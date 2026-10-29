@@ -9,7 +9,7 @@ scope:
   - docs/adr/**
   - docs/tasks/s1-ocr-tolerance.md
 depends_on: [s1-ocr-unlimited, s1-eval-harness]
-status: doing
+status: done
 dod:
   - broken-pages-recovered
   - loss-is-counted
@@ -60,6 +60,27 @@ dod:
 - eval до/после: `skipped_pages` 8 -> 0, метрики не падают больше порога гейта,
   `dropped_blocks` посчитан.
 - `make check` и `make eval` зелёные.
+
+## Результаты
+Отчёт: `docs/experiments/2026-10-29-ocr-parser-tolerance.md` (+ `.json`), решение:
+`docs/adr/0011-ocr-parser-tolerance.md`.
+
+- Корпус 100 документов: 2569/2569 страниц разобраны (было 2542, 27 отказов), у 2542
+  ранее успешных страниц IR идентичен поблочно, индексы страниц не съехали.
+  Счётчики на 27 восстановленных: `recovered_blocks=14`, `dropped_blocks=36`, `extra_forks=4`.
+  Учёт текста точный: сумма тел блоков равна сумме сохранённых тел заготовок, ни один
+  символ не пропал молча.
+- `subset30`: `skipped_pages` 8 -> 0, `dropped_blocks=15`, 506 -> 518 чанков. Парное
+  сравнение по 131 общему вопросу: recall@10 −0.38 п.п. CI [−2.29, +1.15], recall@40
+  0.00 (ни один вопрос не изменился), ndcg@10 −0.58 п.п. CI [−1.77, +0.53]. Гейт 2 п.п.
+  не задет, сигнала «retrieval испорчен» нет.
+- `strict_parse: true` / `--strict-parse` воспроизводят прежнее поведение на тех же
+  страницах (5 фикстур), `strict_parse` входит в отпечаток кэша, `CACHE_VERSION=2`.
+- `make check` зелёный; `make eval` на CI-корпусе зелёный (феки, без модели и БД).
+
+Что осталось за рамками (для отдельных задач): шум модели на восстановленных страницах
+(`antidepressiva` рядом с текстом ЛИЦЕНЗИИ) - цена терпимости, видимая в IR; кеш
+эмбеддингов (прогон `subset30` ~9-10 минут) и `tokenizer_path` в namespace.
 
 ## Не входит
 - политика `finish_reason` и ретраи (остаются как есть);
