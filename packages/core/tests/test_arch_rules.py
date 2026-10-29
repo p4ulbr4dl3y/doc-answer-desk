@@ -290,6 +290,34 @@ def test_entry_point_targets_must_resolve_inside_the_plugin(tmp_path):
     assert arch._check_entry_point_targets(arch.Repo(root=tmp_path, packages=(good,))) == []
 
 
+def test_workspace_imports_must_be_declared_dependencies(tmp_path):
+    plugin = package(
+        tmp_path,
+        "plugin-demo",
+        entry_points={"ocrrag.ocr": {"demo": "ocrrag_plugin_demo.engine:Engine"}},
+    )
+    lib = package(tmp_path, "lib-demo")
+    engine = plugin.path / "src/ocrrag_plugin_demo/engine.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("from ocrrag_lib_demo import helper\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, packages=(plugin, lib))
+    violations = arch._check_declared_dependencies(repo)
+    assert [v.code for v in violations] == ["ARCH028"]
+    assert "ocrrag-lib-demo" in violations[0].message
+
+    declared = arch.Package(
+        path=plugin.path,
+        dir_name="plugin-demo",
+        project_name="ocrrag-plugin-demo",
+        modules=("ocrrag_plugin_demo",),
+        entry_points=plugin.entry_points,
+        dependencies=("ocrrag-lib-demo>=0.1",),
+    )
+    assert (
+        arch._check_declared_dependencies(arch.Repo(root=tmp_path, packages=(declared, lib))) == []
+    )
+
+
 def test_entry_point_group_must_name_a_known_port(tmp_path):
     plugin = package(
         tmp_path,

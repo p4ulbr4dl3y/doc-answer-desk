@@ -1010,6 +1010,45 @@ def _check_plugin_conformance(repo: Repo) -> list[Violation]:
     return out
 
 
+def _requirement_name(requirement: str) -> str:
+    """`psycopg[binary,pool]>=3.2,<4` -> `psycopg`."""
+    return requirement.split("[")[0].split(">")[0].split("<")[0].split("=")[0].strip()
+
+
+def _check_declared_dependencies(repo: Repo) -> list[Violation]:
+    """A workspace import that is not a declared dependency only works by accident.
+
+    `uv` resolves every workspace member into one environment, so a missing
+    `dependencies` entry passes locally and breaks a wheel install.
+    """
+    module_to_project = {
+        module: package.project_name for package in repo.packages for module in package.modules
+    }
+    out: list[Violation] = []
+    for package in repo.packages:
+        declared = {_requirement_name(dep) for dep in package.dependencies}
+        own = set(package.modules)
+        for path in sorted((package.path / "src").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for module, line in _imports(tree):
+                top = module.split(".")[0]
+                if top in own or not top.startswith(NON_CORE_PREFIX):
+                    continue
+                project = module_to_project.get(top)
+                if project is None or project in declared:
+                    continue
+                out.append(
+                    Violation(
+                        path,
+                        line,
+                        "ARCH028",
+                        f"imports '{top}' but {package.project_name} does not depend on "
+                        f"'{project}'",
+                    )
+                )
+    return out
+
+
 def _check_entry_point_targets(repo: Repo) -> list[Violation]:
     """`module:attr` must resolve inside the plugin's own module."""
     out: list[Violation] = []
@@ -1103,6 +1142,11 @@ REPO_RULES: tuple[RepoRule, ...] = (
         "ARCH027",
         "entry point targets resolve inside the plugin",
         _check_entry_point_targets,
+    ),
+    RepoRule(
+        "ARCH028",
+        "every workspace import is a declared dependency",
+        _check_declared_dependencies,
     ),
 )
 
