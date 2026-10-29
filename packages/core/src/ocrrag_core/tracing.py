@@ -5,7 +5,7 @@ An OpenTelemetry adapter lives in `apps/`, never here.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
@@ -20,7 +20,7 @@ class Tracer(Protocol):
 
 class NullTracer:
     @contextmanager
-    def span(self, name: str, attrs: Mapping[str, Any]) -> Iterator[None]:
+    def span(self, name: str, attrs: Mapping[str, Any]) -> Generator[None, None, None]:
         yield
 
 
@@ -30,4 +30,4 @@ NULL_TRACER = NullTracer()
 @dataclass(frozen=True)
 class SpanRecord:
     name: str
-    attrs: Mapping[str, Any] = field(default_factory=dict)
+    attrs: Mapping[str, Any] = field(default_factory=dict[str, Any])

@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -94,9 +94,9 @@ class FakeOcr(OcrEngine):
         self.closed = True
 
     async def to_document(self, raw: RawDoc) -> Document:
-        pages = []
+        pages: list[Page] = []
         for page_index, page_text in enumerate(raw.data.decode("utf-8").split(PAGE_BREAK)):
-            blocks = []
+            blocks: list[Block] = []
             for line_index, line in enumerate(page_text.splitlines()):
                 if not line.strip():
                     continue
@@ -186,7 +186,7 @@ class FakeEmbedder(Embedder):
     ) -> list[Embedding]:
         self.last_kind = kind
         self.kinds.append(kind)
-        vectors = []
+        vectors: list[Embedding] = []
         for text in texts:
             digest = _sha(text).encode("ascii")
             raw = [digest[i % len(digest)] / 255.0 - 0.5 for i in range(self.dim)]
@@ -228,7 +228,7 @@ class FakeStore(Store):
     ) -> list[Hit]:
         if k <= 0:
             return []
-        scored = []
+        scored: list[Hit] = []
         for (item_ns, _), item in self._items.items():
             if item_ns != ns:
                 continue
@@ -447,7 +447,7 @@ class RecordingTracer:
         self.attrs: list[dict[str, str]] = []
 
     @contextmanager
-    def span(self, name: str, attrs: Mapping[str, Any]) -> Iterator[None]:
+    def span(self, name: str, attrs: Mapping[str, Any]) -> Generator[None, None, None]:
         self.names.append(name)
         self.attrs.append({str(k): str(v) for k, v in attrs.items()})
         yield

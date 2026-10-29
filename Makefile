@@ -20,7 +20,8 @@ fmt:
 	uv run ruff check --fix .
 
 typecheck:
-	uv run --with pyright pyright packages/core/src packages/*/src
+	uv run --with pyright pyright -p packages/core
+	uv run --with pyright pyright
 
 test:
 	uv run pytest -q -m "not integration and not bench"

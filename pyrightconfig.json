@@ -1,0 +1,6 @@
+{
+  "include": ["packages"],
+  "exclude": ["packages/core", "**/tests", "**/__pycache__"],
+  "typeCheckingMode": "basic",
+  "pythonVersion": "3.12"
+}

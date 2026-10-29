@@ -10,7 +10,7 @@ from .plugin import check_plugin_identity
 
 
 def seed_items(doc_id: str, n: int, dim: int, offset: float = 0.0) -> list[ChunkVec]:
-    result = []
+    result: list[ChunkVec] = []
     for i in range(n):
         vec = [0.0] * dim
         vec[i % dim] = 1.0
