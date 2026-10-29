@@ -104,6 +104,7 @@ def test_module_level_mutable_globals_are_banned():
 def test_port_signatures_must_not_be_any():
     ports = "packages/core/src/ocrrag_core/ports.py"
     assert codes("def search(query: Any) -> None: ...\n", ports) == ["ARCH010"]
+    assert codes("def search(query: str) -> Any: ...\n", ports) == ["ARCH010"]
     assert codes("def setup(settings: Any, deps: Mapping[str, Any]) -> None: ...\n", ports) == []
 
 
@@ -129,6 +130,12 @@ def test_plugin_cannot_import_core_runtime():
 
 def test_eval_cannot_import_a_plugin():
     assert codes("from ocrrag_plugin_ocr_unlimited import parser", EVAL) == ["ARCH018"]
+    assert codes("from ocrrag_session_jsonl import log", EVAL) == ["ARCH018"]
+
+
+def test_eval_may_import_core_and_libs():
+    assert codes("from ocrrag_lib_uocr_format import parser", EVAL) == []
+    assert codes("from ocrrag_core.eval import ndcg_at_k", EVAL) == []
 
 
 def test_plugin_cannot_import_core_test_doubles():
@@ -139,7 +146,9 @@ def test_plugin_cannot_import_core_test_doubles():
 
 def test_lib_depends_on_core_only():
     assert codes("from ocrrag_plugin_ocr_unlimited import engine", LIB) == ["ARCH022"]
+    assert codes("from ocrrag_eval.replay import replay", LIB) == ["ARCH022"]
     assert codes("from ocrrag_core.types import Block", LIB) == []
+    assert codes("from ocrrag_lib_other import helper", LIB) == []
 
 
 def test_core_cannot_import_upper_layers():
@@ -206,6 +215,16 @@ def test_contract_docs_must_list_exactly_the_ports(tmp_path):
     assert messages == [
         "contract documents port 'ghost' not in PORTS",
         "port 'store' is in PORTS but not in the contract",
+    ]
+
+
+def test_conformance_must_export_the_check_named_after_the_port(tmp_path):
+    conformance = tmp_path / "packages/core/src/ocrrag_core/conformance"
+    conformance.mkdir(parents=True)
+    (conformance / "ocr.py").write_text("async def check_engine(engine): ...\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr"}))
+    assert [v.message for v in arch._check_conformance(repo)] == [
+        "conformance/ocr.py exports no check_ocr() function"
     ]
 
 

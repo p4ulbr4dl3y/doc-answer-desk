@@ -45,18 +45,18 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 | ARCH006 | core must not compare a plugin `name` | that is behaviour in the wrong layer |
 | ARCH007 | no `Pipeline.part()` outside tests/labs | escape hatch must not become an API |
 | ARCH009 | no module-level mutable globals | shared state across pipelines |
-| ARCH010 | port signatures must be typed, not `Any` | ports are the contract |
+| ARCH010 | port signatures and return types must be typed, not `Any` | ports are the contract |
 | ARCH011 | every port has a conformance suite | docs-driven becomes test-driven |
 | ARCH012 | every plugin package declares `ocrrag.<port>` entry points | discovery is packaging, not imports |
 | ARCH013 | staged files are inside an active task scope | one task = one branch = one worktree |
 | ARCH014 | core uses anyio, not asyncio/threading | one async backend, cancellable budgets |
 | ARCH016 | no bare `except:` / `except: pass` | silent failure is a bug factory |
 | ARCH017 | a plugin may import only the core contract: the package root, `.ports`, `.types`, `.errors` | plugins see the contract, never the machinery; a new core module is denied by default |
-| ARCH018 | eval must not import a plugin | shared code lives in a lib; replay reads recorded artifacts |
+| ARCH018 | eval may import only the core, libs and itself | eval reads recorded artifacts; shared code lives in a lib, never in a plugin |
 | ARCH019 | ports, stage kinds and capability ports agree | a port nobody composes and a stage with no port are both dead |
 | ARCH020 | every `*Options` field is read somewhere | a config knob nobody reads is a promise the core does not keep |
 | ARCH021 | plugin code must not import `ocrrag_core.testing`/`conformance` | doubles stay in tests, conformance runs from tests |
-| ARCH022 | a lib may depend on core only | libs are shared, never composed |
+| ARCH022 | a lib may import only the core, other libs and itself | libs are shared, never composed |
 | ARCH023 | `docs/contracts/ports@1.md` lists exactly the ports in `PORTS` | the contract page cannot drift from the code |
 | ARCH024 | core must not import eval, libs, sessions or apps | the dependency arrow points inward |
 | ARCH025 | package directory, project name and wheel module agree | a package that does not import under its own name is a trap |

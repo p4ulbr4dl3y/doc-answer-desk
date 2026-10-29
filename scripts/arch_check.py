@@ -441,6 +441,15 @@ def _check_port_signatures(source: Source) -> list[Violation]:
     for node in ast.walk(source.tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
+        if node.returns is not None and "Any" in _annotation_text(node.returns):
+            out.append(
+                Violation(
+                    source.path,
+                    node.lineno,
+                    "ARCH010",
+                    f"{node.name}() returns Any - type the port",
+                )
+            )
         args = [*node.args.args, *node.args.kwonlyargs]
         for arg in args:
             if arg.annotation is None:
@@ -491,6 +500,50 @@ def _check_error_handling(source: Source) -> list[Violation]:
                 )
             )
     return out
+
+
+def _foreign_package_imports(source: Source, allowed: Iterable[str]) -> list[tuple[str, int]]:
+    """Imports of other ocrrag packages outside the allowlist, submodules included."""
+    own = source.module.split(".")[0]
+    return [
+        (module, line)
+        for module, line in _imports(source.tree)
+        if module.startswith(NON_CORE_PREFIX)
+        and module.split(".")[0] != own
+        and not _matches(module, (*allowed, own))
+    ]
+
+
+def _check_eval_dependencies(source: Source) -> list[Violation]:
+    """ARCH018: eval reads recorded artifacts and metrics, never a plugin or a session log."""
+    if source.layer != "eval":
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH018",
+            "eval may import only the core, libs and itself - "
+            f"a plugin belongs behind a recorded artifact ('{module}')",
+        )
+        for module, line in _foreign_package_imports(source, ("ocrrag_core", "ocrrag_lib"))
+    ]
+
+
+def _check_lib_dependencies(source: Source) -> list[Violation]:
+    """ARCH022: a lib is shared code, so it may lean on the core and other libs only."""
+    if source.layer != "lib":
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH022",
+            "lib may import only the core, other libs and itself - "
+            f"libs are shared, not composed ('{module}')",
+        )
+        for module, line in _foreign_package_imports(source, ("ocrrag_core", "ocrrag_lib"))
+    ]
 
 
 def _check_plugin_core_api(source: Source) -> list[Violation]:
@@ -591,24 +644,14 @@ RULES: tuple[Rule, ...] = (
         "a plugin may import only the core contract (ports, types, errors)",
         _check_plugin_core_api,
     ),
-    _ban(
-        "ARCH018",
-        "eval must not import a plugin",
-        applies=lambda source: source.layer == "eval",
-        prefixes=("ocrrag_plugin",),
-        reason="eval imports a plugin - share code through a lib, replay recorded artifacts",
-    ),
+    Rule("ARCH018", "eval may import only the core, libs and itself", _check_eval_dependencies),
     Rule(
         "ARCH021",
         "plugin code must not import core testing/conformance doubles",
         _check_plugin_test_doubles,
     ),
-    _ban(
-        "ARCH022",
-        "a lib may depend on core only",
-        applies=lambda source: source.layer == "lib",
-        prefixes=("ocrrag_plugin", "ocrrag_eval", "ocrrag_session_jsonl"),
-        reason="lib imports an upper layer - libs are shared, not composed",
+    Rule(
+        "ARCH022", "a lib may import only the core, other libs and itself", _check_lib_dependencies
     ),
     Rule("ARCH024", "core must not import eval, libs, sessions or apps", _check_core_upper_layers),
 )
@@ -770,12 +813,14 @@ def _check_conformance(repo: Repo) -> list[Violation]:
             node.name
             for node in tree.body
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-            and node.name.startswith("check_")
         }
-        if not exports:
+        if f"check_{port}" not in exports:
             out.append(
                 Violation(
-                    module, 1, "ARCH011", f"conformance/{port}.py exports no check_* function"
+                    module,
+                    1,
+                    "ARCH011",
+                    f"conformance/{port}.py exports no check_{port}() function",
                 )
             )
     return out
