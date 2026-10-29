@@ -254,16 +254,6 @@ def _annotation_text(node: ast.AST) -> str:
         return type(node).__name__
 
 
-def _imports_os_usage(tree: ast.Module) -> bool:
-    return any(
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "os"
-        and node.attr in {"environ", "getenv", "putenv"}
-        for node in ast.walk(tree)
-    )
-
-
 # --- rule registry ---------------------------------------------------------
 
 
@@ -309,19 +299,28 @@ def _check_core_heavy(source: Source) -> list[Violation]:
     out: list[Violation] = []
     for module, line in _imports(source.tree):
         top = module.split(".")[0]
-        if top == "os":
-            if not _imports_os_usage(source.tree):
-                continue
-            out.append(
-                Violation(source.path, line, "ARCH002", "core reads os.environ - pass config in")
-            )
-        elif top in HEAVY_OR_UI:
+        if top in HEAVY_OR_UI:
             out.append(
                 Violation(
                     source.path,
                     line,
                     "ARCH002",
                     f"core imports '{top}' - heavy/UI deps belong in a plugin",
+                )
+            )
+    for node in ast.walk(source.tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "os"
+            and node.attr in {"environ", "getenv", "putenv"}
+        ):
+            out.append(
+                Violation(
+                    source.path,
+                    node.lineno,
+                    "ARCH002",
+                    f"core reads os.{node.attr} - pass configuration in",
                 )
             )
     return out
@@ -950,6 +949,29 @@ def _check_contract_docs(repo: Repo) -> list[Violation]:
     return out
 
 
+PACKAGE_KINDS = ("core", "eval", "session-jsonl")
+
+
+def _check_package_kind(repo: Repo) -> list[Violation]:
+    """A new top-level package kind is a decision, not an accident.
+
+    `core` and `eval` are singletons, `plugin-*` implements a port, `lib-*` is shared
+    code, `session-jsonl` is an app-level adapter. Anything else needs a rule first.
+    """
+    return [
+        Violation(
+            package.path,
+            1,
+            "ARCH029",
+            f"unknown package kind '{package.dir_name}' - expected core, eval, "
+            "plugin-*, lib-* or session-jsonl",
+        )
+        for package in repo.packages
+        if package.dir_name not in PACKAGE_KINDS
+        and not package.dir_name.startswith(("plugin-", "lib-"))
+    ]
+
+
 def _check_package_layout(repo: Repo) -> list[Violation]:
     """Directory, project name and importable module agree; plugins follow `plugin-<slug>`."""
     out: list[Violation] = []
@@ -1148,6 +1170,7 @@ REPO_RULES: tuple[RepoRule, ...] = (
         "every workspace import is a declared dependency",
         _check_declared_dependencies,
     ),
+    RepoRule("ARCH029", "every package directory is a known kind", _check_package_kind),
 )
 
 
@@ -1298,6 +1321,8 @@ def main(argv: list[str] | None = None) -> int:
         _list_rules()
         return 0
 
+    if args.select and "ARCH013" in args.select.upper():
+        args.scope = True  # selecting the scope rule without --scope would be a silent no-op
     allowed = _selector(args.select, args.ignore)
     repo = Repo.load(ROOT)
 

@@ -124,7 +124,7 @@
 4. conformance-матрица: все плагины × свой порт
 5. `pytest -m integration` (postgres+pgvector через services)
 6. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, нет TODO без таска)
-7. `make arch` + `make arch-scope` (ARCH001..027: направления слоёв, таблица портов,
+7. `make arch` + `make arch-scope` (все ARCH-коды: направления слоёв, таблица портов,
    упаковка плагинов, мёртвые поля конфига; изменённые файлы внутри scope активной таски)
 8. `make e2e` (walking skeleton)
 9. `make eval` с порогами

@@ -63,6 +63,7 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 | ARCH026 | every plugin calls `check_<port>()` in its tests | a plugin that skips conformance is only type-compatible |
 | ARCH027 | entry point `module:attr` resolves inside the plugin | packaging typos fail before a pipeline is built |
 | ARCH028 | every workspace import is a declared `dependencies` entry | one shared `uv` environment hides missing deps until a wheel install |
+| ARCH029 | every `packages/*` directory is a known kind | a new layer or package type is a decision, not an accident |
 
 Codes are stable identifiers: never renumbered, never reused. Gaps in the table are
 retired codes. `python scripts/arch_check.py --list` is the authoritative list.

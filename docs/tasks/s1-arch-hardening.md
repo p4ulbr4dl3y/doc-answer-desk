@@ -42,7 +42,7 @@ dod: [no-vacuous-contracts, pyright-strict-core, scope-in-check, ci-green, docs-
    ARCH019 порт↔стадия↔capability, ARCH020 мёртвое поле `*Options`,
    ARCH021 plugin↛testing/conformance, ARCH022 lib→только core, ARCH023 docs↔PORTS,
    ARCH024 core↛верхние слои, ARCH025 layout пакета, ARCH026 плагин вызывает
-   conformance, ARCH027 цель entry point резолвится, ARCH028 импорт workspace-пакета объявлен в зависимостях.
+   conformance, ARCH027 цель entry point резолвится, ARCH028 импорт workspace-пакета объявлен в зависимостях, ARCH029 вид пакета известен.
 7. Вынести парсер Unlimited-OCR-2 в `packages/lib-uocr-format`: его читают и
    плагин, и eval replay, поэтому ARCH018 требует общего lib, а не импорта плагина.
    `CAPABILITY_PORTS` в `stage_kinds.py` отделяет `lexical` от стадий для ARCH019.

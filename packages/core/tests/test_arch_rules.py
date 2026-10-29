@@ -290,6 +290,15 @@ def test_entry_point_targets_must_resolve_inside_the_plugin(tmp_path):
     assert arch._check_entry_point_targets(arch.Repo(root=tmp_path, packages=(good,))) == []
 
 
+def test_package_kind_must_be_known(tmp_path):
+    known = package(tmp_path, "plugin-demo")
+    assert arch._check_package_kind(arch.Repo(root=tmp_path, packages=(known,))) == []
+    unknown = package(tmp_path, "misc")
+    violations = arch._check_package_kind(arch.Repo(root=tmp_path, packages=(unknown,)))
+    assert [v.code for v in violations] == ["ARCH029"]
+    assert "unknown package kind 'misc'" in violations[0].message
+
+
 def test_workspace_imports_must_be_declared_dependencies(tmp_path):
     plugin = package(
         tmp_path,
@@ -403,6 +412,12 @@ def test_select_and_ignore_filter_rules():
     assert _run("--select", "ARCH001").returncode == 0
     assert _run("--select", "ARCH999").returncode != 0
     assert _run("--ignore", "ARCH001,ARCH002").returncode == 0
+
+
+def test_selecting_the_scope_rule_runs_it():
+    result = _run("--select", "ARCH013", "--base", "HEAD")
+    assert result.returncode == 0
+    assert result.stdout == ""
 
 
 def test_json_format_is_machine_readable():

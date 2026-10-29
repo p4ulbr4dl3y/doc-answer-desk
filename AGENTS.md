@@ -30,7 +30,7 @@ docs/{contracts,adr,tasks}/
 ## Команды
 ```
 make check    # lint + arch + types + unit + conformance + docs-check  (перед PR)
-make arch     # scripts/arch_check.py (ARCH001..027; --list, --select, --format)
+make arch     # scripts/arch_check.py (--list: все правила и коды)
 make test-all # + integration + e2e
 make bench    # бенч стадий против baseline
 make eval     # качество на golden-set
