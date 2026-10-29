@@ -37,6 +37,7 @@ class AgentSettings(Spec):
 
     base_url: str = "http://127.0.0.1:8091"
     model: str = "Qwen2.5-7B-Instruct"
+    headers: dict[str, str] = Field(default_factory=dict)
     max_steps: int = Field(default=6, ge=1)
     max_tool_calls: int = Field(default=12, ge=1)
     max_tool_calls_per_step: int = Field(default=4, ge=1)
@@ -62,4 +63,11 @@ class AgentSettings(Spec):
     def _window_has_room(self) -> AgentSettings:
         if self.reserve_tokens >= self.context_window:
             raise ValueError("reserve_tokens must be smaller than context_window")
+        return self
+
+    @model_validator(mode="after")
+    def _headers_are_single_line(self) -> AgentSettings:
+        for name, value in self.headers.items():
+            if "\r" in name or "\n" in name or "\r" in value or "\n" in value:
+                raise ValueError(f"header {name!r} must not contain line breaks")
         return self

@@ -13,8 +13,9 @@ embedder + store/lexical + RRF + reranker. Второго индекса и вт
 
 | поле | дефолт | смысл |
 |---|---|---|
-| `base_url` | `http://127.0.0.1:8091` | OpenAI-compatible endpoint llama-server |
+| `base_url` | `http://127.0.0.1:8091` | OpenAI-compatible endpoint; `/v1` в конце можно указывать или нет |
 | `model` | `Qwen2.5-7B-Instruct` | имя модели в запросе |
+| `headers` | `{}` | дополнительные заголовки (сессия, идентификация клиента); перекрывают `Content-Type` и `Authorization` |
 | `max_steps` | `6` | потолок раундов; после него финальный вызов без тулов |
 | `max_tool_calls` | `12` | потолок вызовов тула за ход |
 | `max_tool_calls_per_step` | `4` | потолок вызовов тула в одном раунде |
@@ -35,6 +36,27 @@ embedder + store/lexical + RRF + reranker. Второго индекса и вт
 | `retry_backoff_s` | `0.5` | база экспоненциального backoff |
 | `repair_truncated` | `true` | один ремонтный вызов при `finish_reason=length` |
 | `system_prompt` | встроенный | инструкция про цитаты, повторы и отказ |
+
+## Провайдер
+
+Путь чата выводится из `base_url`: если path заканчивается на `/v1`, плагин зовёт
+`/chat/completions`, иначе `/v1/chat/completions`. Поэтому работают и llama.cpp
+(`http://127.0.0.1:8091`), и шлюзы вида `https://gateway.example/openai/v1`, и OpenCode Go
+(`https://opencode.ai/inference/go/openai`).
+
+Провайдеру с обязательными заголовками они передаются через `headers`; значения
+с переводами строк отвергаются на этапе настроек. Пример для OpenCode Go:
+
+```yaml
+base_url: "https://opencode.ai/inference/go/openai"
+model: "deepseek-v4.1-flash"
+api_key: "..."            # лучше через секрет-конфиг, не в git
+headers:
+  User-Agent: "opencode/2.1.4"
+  x-opencode-session: "<uuid>"
+```
+
+HTTP-ошибка содержит URL запроса: `chat HTTP 404 at <url>: <body>`.
 
 ## Поведение
 

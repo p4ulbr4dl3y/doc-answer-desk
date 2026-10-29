@@ -27,6 +27,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import anyio
 import httpx
@@ -72,6 +73,12 @@ BUDGET_PROMPT = "error: tool call budget exhausted; answer from what you have"
 SearchKey = tuple[str, int, tuple[str, ...]]
 
 
+def chat_path_for(base_url: str) -> str:
+    """Path to chat completions, tolerating `base_url` with or without a trailing `/v1`."""
+    path = urlsplit(base_url).path.rstrip("/")
+    return "/chat/completions" if path.endswith("/v1") else CHAT_PATH
+
+
 @dataclass(frozen=True)
 class ToolCall:
     id: str
@@ -112,6 +119,7 @@ class AgentAnswerer(Answerer):
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
         self._search: SearchFn | None = None
+        self._chat_path = CHAT_PATH
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self._settings = AgentSettings.model_validate(config)
@@ -122,6 +130,8 @@ class AgentAnswerer(Answerer):
         headers = {"Content-Type": "application/json"}
         if self._settings.api_key:
             headers["Authorization"] = f"Bearer {self._settings.api_key}"
+        headers.update(self._settings.headers)
+        self._chat_path = chat_path_for(self._settings.base_url)
         self._client = httpx.AsyncClient(
             base_url=self._settings.base_url,
             timeout=self._settings.timeout_s,
@@ -369,7 +379,7 @@ class AgentAnswerer(Answerer):
             attempt += 1
             stats.llm_calls += 1
             try:
-                response = await client.post(CHAT_PATH, json=body)
+                response = await client.post(self._chat_path, json=body)
             except httpx.TransportError as exc:
                 if attempt > self._settings.retry_attempts:
                     raise LlmFailed(f"{self.name}: chat transport error: {exc}") from exc
@@ -381,11 +391,16 @@ class AgentAnswerer(Answerer):
             status = response.status_code
             if status >= 500 or status in RETRYABLE_STATUS:
                 if attempt > self._settings.retry_attempts:
-                    raise LlmFailed(f"{self.name}: chat HTTP {status}: {_snippet(response)}")
+                    raise LlmFailed(
+                        f"{self.name}: chat HTTP {status} at "
+                        f"{_where(response)}: {_snippet(response)}"
+                    )
                 await self._backoff(attempt)
                 continue
             if status >= 400:
-                raise PermanentError(f"{self.name}: chat HTTP {status}: {_snippet(response)}")
+                raise PermanentError(
+                    f"{self.name}: chat HTTP {status} at {_where(response)}: {_snippet(response)}"
+                )
             return self._parse(response, step=step)
 
     async def _backoff(self, attempt: int) -> None:
@@ -639,4 +654,9 @@ def _snippet(response: httpx.Response) -> str:
     return response.text[:200].replace("\n", " ")
 
 
-__all__ = ["CHAT_PATH", "AgentAnswerer", "Reply", "ToolCall"]
+def _where(response: httpx.Response) -> str:
+    request = response.request
+    return str(request.url) if request is not None else "unknown url"
+
+
+__all__ = ["CHAT_PATH", "AgentAnswerer", "Reply", "ToolCall", "chat_path_for"]
