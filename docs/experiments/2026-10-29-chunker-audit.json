@@ -1,0 +1,324 @@
+{
+  "pages": 2524,
+  "tolerance": 0.01,
+  "order": {
+    "column-major": 351,
+    "interleaved": 750,
+    "linear": 1355,
+    "mixed": 68
+  },
+  "worst_order": [
+    {
+      "doc": "ecology__mnr-gov-ru__6-_-_-4cfbcd77.pdf",
+      "page": 10,
+      "backtracks": 11,
+      "jumps": 15
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 133,
+      "backtracks": 11,
+      "jumps": 31
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 126,
+      "backtracks": 9,
+      "jumps": 16
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 136,
+      "backtracks": 9,
+      "jumps": 63
+    },
+    {
+      "doc": "hr__www-profiz-ru__sout-profiz-2019-6f845cb8.pdf",
+      "page": 2,
+      "backtracks": 8,
+      "jumps": 11
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 138,
+      "backtracks": 8,
+      "jumps": 37
+    },
+    {
+      "doc": "ecology__mnr-gov-ru__2026-04-006189c2.pdf",
+      "page": 11,
+      "backtracks": 7,
+      "jumps": 18
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 24,
+      "backtracks": 7,
+      "jumps": 15
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 32,
+      "backtracks": 7,
+      "jumps": 15
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 141,
+      "backtracks": 7,
+      "jumps": 16
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 25,
+      "backtracks": 7,
+      "jumps": 20
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 3,
+      "backtracks": 6,
+      "jumps": 11
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 8,
+      "backtracks": 6,
+      "jumps": 7
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 21,
+      "backtracks": 6,
+      "jumps": 8
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 29,
+      "backtracks": 6,
+      "jumps": 12
+    },
+    {
+      "doc": "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a.pdf",
+      "page": 2,
+      "backtracks": 6,
+      "jumps": 16
+    },
+    {
+      "doc": "hr__www-profiz-ru__sout-profiz-2025-93db8f34.pdf",
+      "page": 2,
+      "backtracks": 6,
+      "jumps": 9
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 44,
+      "backtracks": 6,
+      "jumps": 16
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 90,
+      "backtracks": 6,
+      "jumps": 10
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 137,
+      "backtracks": 6,
+      "jumps": 12
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-6mnth2021-presentation-53ded38b.pdf",
+      "page": 4,
+      "backtracks": 6,
+      "jumps": 9
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-6mnth2021-presentation-53ded38b.pdf",
+      "page": 5,
+      "backtracks": 6,
+      "jumps": 4
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-9mnth2021-presentation-c14eac7b.pdf",
+      "page": 5,
+      "backtracks": 6,
+      "jumps": 4
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-in-figures-2021-2025-ru-3877d67a.pdf",
+      "page": 16,
+      "backtracks": 6,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 5,
+      "backtracks": 6,
+      "jumps": 22
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 61,
+      "backtracks": 6,
+      "jumps": 26
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 82,
+      "backtracks": 6,
+      "jumps": 11
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 91,
+      "backtracks": 6,
+      "jumps": 8
+    },
+    {
+      "doc": "ecology__mnr-gov-ru__6-_-_-4cfbcd77.pdf",
+      "page": 8,
+      "backtracks": 5,
+      "jumps": 7
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 20,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 27,
+      "backtracks": 5,
+      "jumps": 17
+    },
+    {
+      "doc": "finance__data-nalog-ru__10m_23-ae505f92.pdf",
+      "page": 30,
+      "backtracks": 5,
+      "jumps": 10
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 55,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 111,
+      "backtracks": 5,
+      "jumps": 15
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-annual-report-2025-ru-b117daf2.pdf",
+      "page": 140,
+      "backtracks": 5,
+      "jumps": 11
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 18,
+      "backtracks": 5,
+      "jumps": 10
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 27,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 29,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 65,
+      "backtracks": 5,
+      "jumps": 6
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 79,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 81,
+      "backtracks": 5,
+      "jumps": 7
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-6mnth2021-presentation-53ded38b.pdf",
+      "page": 8,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-6mnth2021-presentation-53ded38b.pdf",
+      "page": 9,
+      "backtracks": 5,
+      "jumps": 6
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-6mnth2021-presentation-53ded38b.pdf",
+      "page": 19,
+      "backtracks": 5,
+      "jumps": 4
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-9mnth2021-presentation-c14eac7b.pdf",
+      "page": 4,
+      "backtracks": 5,
+      "jumps": 23
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-9mnth2021-presentation-c14eac7b.pdf",
+      "page": 6,
+      "backtracks": 5,
+      "jumps": 4
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-9mnth2021-presentation-c14eac7b.pdf",
+      "page": 9,
+      "backtracks": 5,
+      "jumps": 8
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-ifrs-9mnth2021-presentation-c14eac7b.pdf",
+      "page": 19,
+      "backtracks": 5,
+      "jumps": 4
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 18,
+      "backtracks": 5,
+      "jumps": 17
+    },
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-social-impact-report-2025-ru-7003c00a.pdf",
+      "page": 49,
+      "backtracks": 5,
+      "jumps": 17
+    }
+  ],
+  "collapse": [
+    {
+      "doc": "reports__www-gazprom-ru__gazprom-financial-report-2025-ru-a8fdb689.pdf",
+      "page": 29,
+      "tokens": 9856
+    },
+    {
+      "doc": "sport__storage-minsport-gov-ru__Constitution_e408e9e9e2-7d71dc6d.pdf",
+      "page": 51,
+      "tokens": 23620
+    }
+  ]
+}
