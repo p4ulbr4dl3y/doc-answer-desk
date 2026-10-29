@@ -1,9 +1,16 @@
-# Целевой пайплайн v1. Имена движков/моделей — TBD до ADR-0005 (models baseline).
-# Этот файл валидируется PipelineSpec; сборка требует установленных плагинов.
-version: "1"
-namespace: docs_v1_tbd
+# Целевой пайплайн v1: ингест + гибридный поиск с реранком, всё локально (ADR-0005).
+# Имена плагинов — реальные entry points из packages/; конфиг грузится `load_spec`
+# и проверяется тестом packages/core/tests/test_configs.py.
+#
+# Ответчика в stages нет: плагина пока не существует, строка ADR-0005 про Qwen2.5-7B
+# остаётся открытым вопросом. Когда появится, добавить последним:
+#   - {port: answerer, plugin: <имя>, config: {prompt: cite_v1}}
+version: "2"
+corpus: docs
+corpus_version: v1
 
 options:
+  budget: {deadline_s: 120, max_llm_calls: 8}
   ocr: {languages: [ru, en], bbox: true, tables: true}
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
   embed: {batch: 32}
@@ -13,13 +20,23 @@ options:
     max_citations: 5
     prompt: cite_v1
     context: {max_per_document: 3, reorder: true}
-    budget: {deadline_s: 120, max_llm_calls: 8}
 
-connector: {plugin: fs}
-ocr: {plugin: docling, config: {languages: [ru, en]}}
-chunker: {plugin: layout}
-embedder: {plugin: bge-m3}
-store: {plugin: pgvector, config: {dim: 1024}}
-retriever: null
-reranker: {plugin: bge-reranker}
-answerer: {plugin: llm, config: {prompt: cite_v1}}
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  # dpi/max_side/ngram — значения референсного прогона корпуса (ADR-0005).
+  - port: ocr
+    plugin: unlimited
+    config:
+      dpi: 200
+      max_side: 2600
+      no_repeat_ngram_size: 24
+      no_repeat_ngram_window: 1024
+  - {port: chunker, plugin: layout, config: {reading_order: geometry}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8
