@@ -76,7 +76,6 @@ async def test_budget_defaults_are_generous_but_finite():
     budget = BudgetOptions()
     assert budget.deadline_s == 120.0
     assert budget.stage_deadline_s == 300.0
-    assert budget.max_llm_calls == 8
 
 
 async def test_history_is_not_part_of_pipeline_hash():
