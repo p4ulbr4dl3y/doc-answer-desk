@@ -263,611 +263,718 @@
     "rerank_k16_s": 8.2
   },
   "bootstrap": {
+    "tool": "labs/paired_bootstrap.py",
     "seed": 20261029,
     "resamples": 10000,
+    "unit": "question",
     "comparisons": [
       {
         "comparison": "dev: dense -> hybrid",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.02,
-            "low": 0.0,
-            "high": 0.06,
-            "share_positive": 0.6322,
-            "better": 1,
-            "worse": 0,
-            "equal": 49
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.02,
-            "low": 0.0,
-            "high": 0.06,
-            "share_positive": 0.6312,
-            "better": 1,
-            "worse": 0,
-            "equal": 49
-          },
-          "mrr@10": {
-            "delta": 0.02,
-            "low": -0.02,
-            "high": 0.07,
-            "share_positive": 0.7107,
-            "better": 2,
-            "worse": 1,
-            "equal": 47
-          },
-          "ndcg@10": {
-            "delta": 0.027355034887076392,
-            "low": -0.003702148275910029,
-            "high": 0.0747628098571417,
-            "share_positive": 0.9092,
-            "better": 3,
-            "worse": 1,
-            "equal": 46
-          }
-        }
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6322,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> hybrid",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense -> hybrid",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6312,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> hybrid",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": -0.02,
+        "high": 0.07,
+        "share_positive": 0.7107,
+        "better": 2,
+        "worse": 1,
+        "equal": 47
+      },
+      {
+        "comparison": "dev: dense -> hybrid",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.027355034887076392,
+        "low": -0.003702148275910029,
+        "high": 0.0747628098571417,
+        "share_positive": 0.9092,
+        "better": 3,
+        "worse": 1,
+        "equal": 46
       },
       {
         "comparison": "dev: hybrid -> hybrid+rerank",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.04,
-            "low": 0.0,
-            "high": 0.1,
-            "share_positive": 0.8691,
-            "better": 2,
-            "worse": 0,
-            "equal": 48
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "mrr@10": {
-            "delta": 0.15466666666666667,
-            "low": 0.06835714285714285,
-            "high": 0.24666666666666667,
-            "share_positive": 1.0,
-            "better": 15,
-            "worse": 4,
-            "equal": 31
-          },
-          "ndcg@10": {
-            "delta": 0.12640936177429524,
-            "low": 0.05806514740626297,
-            "high": 0.20080760877082957,
-            "share_positive": 1.0,
-            "better": 17,
-            "worse": 4,
-            "equal": 29
-          }
-        }
+        "delta": 0.04,
+        "low": 0.0,
+        "high": 0.1,
+        "share_positive": 0.8729,
+        "better": 2,
+        "worse": 0,
+        "equal": 48
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.15466666666666667,
+        "low": 0.06880952380952382,
+        "high": 0.24609523809523812,
+        "share_positive": 0.9999,
+        "better": 15,
+        "worse": 4,
+        "equal": 31
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.12640936177429524,
+        "low": 0.057677637535900626,
+        "high": 0.20089052388480524,
+        "share_positive": 0.9999,
+        "better": 17,
+        "worse": 4,
+        "equal": 29
       },
       {
         "comparison": "dev: dense -> dense+rerank",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.06,
-            "low": 0.0,
-            "high": 0.14,
-            "share_positive": 0.9575,
-            "better": 3,
-            "worse": 0,
-            "equal": 47
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.02,
-            "low": 0.0,
-            "high": 0.06,
-            "share_positive": 0.6298,
-            "better": 1,
-            "worse": 0,
-            "equal": 49
-          },
-          "mrr@10": {
-            "delta": 0.17466666666666666,
-            "low": 0.08202380952380953,
-            "high": 0.27064285714285713,
-            "share_positive": 1.0,
-            "better": 16,
-            "worse": 4,
-            "equal": 30
-          },
-          "ndcg@10": {
-            "delta": 0.15376439666137162,
-            "low": 0.07935293884887934,
-            "high": 0.23597452030227967,
-            "share_positive": 1.0,
-            "better": 20,
-            "worse": 4,
-            "equal": 26
-          }
-        }
+        "delta": 0.06,
+        "low": 0.0,
+        "high": 0.14,
+        "share_positive": 0.9548,
+        "better": 3,
+        "worse": 0,
+        "equal": 47
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6312,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.1746666666666667,
+        "low": 0.083,
+        "high": 0.27354761904761904,
+        "share_positive": 1.0,
+        "better": 16,
+        "worse": 4,
+        "equal": 30
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.15376439666137162,
+        "low": 0.07775104247151118,
+        "high": 0.23529166171649352,
+        "share_positive": 1.0,
+        "better": 20,
+        "worse": 4,
+        "equal": 26
       },
       {
         "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "mrr@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "ndcg@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          }
-        }
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
       },
       {
         "comparison": "dev: hybrid+rerank k16 -> k40",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.02,
-            "low": 0.0,
-            "high": 0.06,
-            "share_positive": 0.6315,
-            "better": 1,
-            "worse": 0,
-            "equal": 49
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "mrr@10": {
-            "delta": 0.018333333333333333,
-            "low": -0.004999999999999999,
-            "high": 0.06,
-            "share_positive": 0.6358,
-            "better": 1,
-            "worse": 1,
-            "equal": 48
-          },
-          "ndcg@10": {
-            "delta": 0.018613531161467863,
-            "low": -0.004159406515596416,
-            "high": 0.06,
-            "share_positive": 0.6347,
-            "better": 1,
-            "worse": 1,
-            "equal": 48
-          }
-        }
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6414,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: hybrid+rerank k16 -> k40",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid+rerank k16 -> k40",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.018333333333333333,
+        "low": -0.004999999999999999,
+        "high": 0.06,
+        "share_positive": 0.6351,
+        "better": 1,
+        "worse": 1,
+        "equal": 48
+      },
+      {
+        "comparison": "dev: hybrid+rerank k16 -> k40",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.018613531161467863,
+        "low": -0.004159406515596416,
+        "high": 0.06,
+        "share_positive": 0.6391,
+        "better": 1,
+        "worse": 1,
+        "equal": 48
       },
       {
         "comparison": "dev: hybrid -> hybrid+rerank @60",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.05,
-            "low": 0.0,
-            "high": 0.11,
-            "share_positive": 0.9565,
-            "better": 3,
-            "worse": 0,
-            "equal": 47
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "mrr@10": {
-            "delta": 0.10055555555555555,
-            "low": 0.023777777777777776,
-            "high": 0.18533333333333332,
-            "share_positive": 0.9955,
-            "better": 12,
-            "worse": 4,
-            "equal": 34
-          },
-          "ndcg@10": {
-            "delta": 0.08916971960649463,
-            "low": 0.024613119698252,
-            "high": 0.15832877157521058,
-            "share_positive": 0.9976,
-            "better": 13,
-            "worse": 4,
-            "equal": 33
-          }
-        }
+        "delta": 0.05,
+        "low": 0.0,
+        "high": 0.12,
+        "share_positive": 0.9545,
+        "better": 3,
+        "worse": 0,
+        "equal": 47
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank @60",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank @60",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank @60",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.10055555555555555,
+        "low": 0.021666666666666664,
+        "high": 0.18388888888888888,
+        "share_positive": 0.9956,
+        "better": 12,
+        "worse": 4,
+        "equal": 34
+      },
+      {
+        "comparison": "dev: hybrid -> hybrid+rerank @60",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.08916971960649463,
+        "low": 0.024765342129009483,
+        "high": 0.1605190712681025,
+        "share_positive": 0.9974,
+        "better": 13,
+        "worse": 4,
+        "equal": 33
       },
       {
         "comparison": "dev: hybrid @60 -> @120",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.01,
-            "low": -0.05,
-            "high": 0.07,
-            "share_positive": 0.562,
-            "better": 2,
-            "worse": 1,
-            "equal": 47
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "mrr@10": {
-            "delta": -0.02680952380952381,
-            "low": -0.08864285714285715,
-            "high": 0.03485714285714286,
-            "share_positive": 0.2007,
-            "better": 5,
-            "worse": 11,
-            "equal": 34
-          },
-          "ndcg@10": {
-            "delta": -0.017067955700130172,
-            "low": -0.06451193070267822,
-            "high": 0.030817094060159846,
-            "share_positive": 0.2476,
-            "better": 7,
-            "worse": 11,
-            "equal": 32
-          }
-        }
+        "delta": 0.01,
+        "low": -0.05,
+        "high": 0.07,
+        "share_positive": 0.5504,
+        "better": 2,
+        "worse": 1,
+        "equal": 47
+      },
+      {
+        "comparison": "dev: hybrid @60 -> @120",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid @60 -> @120",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: hybrid @60 -> @120",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": -0.02680952380952381,
+        "low": -0.08978571428571427,
+        "high": 0.03619047619047619,
+        "share_positive": 0.2013,
+        "better": 5,
+        "worse": 11,
+        "equal": 34
+      },
+      {
+        "comparison": "dev: hybrid @60 -> @120",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": -0.017067955700130172,
+        "low": -0.06505483815147145,
+        "high": 0.03171282749207799,
+        "share_positive": 0.239,
+        "better": 7,
+        "worse": 11,
+        "equal": 32
       },
       {
         "comparison": "dev: rerank @60 -> @120",
+        "metric": "recall@10",
         "questions": 50,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 50
-          },
-          "mrr@10": {
-            "delta": 0.027301587301587302,
-            "low": -0.006031746031746032,
-            "high": 0.07,
-            "share_positive": 0.9332,
-            "better": 4,
-            "worse": 2,
-            "equal": 44
-          },
-          "ndcg@10": {
-            "delta": 0.02017168646767044,
-            "low": -0.005591782197746051,
-            "high": 0.052627380160909454,
-            "share_positive": 0.9205,
-            "better": 5,
-            "worse": 3,
-            "equal": 42
-          }
-        }
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: rerank @60 -> @120",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: rerank @60 -> @120",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: rerank @60 -> @120",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.027301587301587302,
+        "low": -0.006031746031746032,
+        "high": 0.07,
+        "share_positive": 0.9324,
+        "better": 4,
+        "worse": 2,
+        "equal": 44
+      },
+      {
+        "comparison": "dev: rerank @60 -> @120",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.020171686467670442,
+        "low": -0.00640075032932323,
+        "high": 0.05311054553610636,
+        "share_positive": 0.9186,
+        "better": 5,
+        "worse": 3,
+        "equal": 42
       },
       {
         "comparison": "heldout: dense -> hybrid",
+        "metric": "recall@10",
         "questions": 25,
-        "metrics": {
-          "recall@10": {
-            "delta": -0.02,
-            "low": -0.06,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 1,
-            "equal": 24
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "mrr@10": {
-            "delta": -0.0022857142857142863,
-            "low": -0.006857142857142859,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 1,
-            "equal": 24
-          },
-          "ndcg@10": {
-            "delta": -0.008402184078594313,
-            "low": -0.025206552235782942,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 1,
-            "equal": 24
-          }
-        }
+        "delta": -0.02,
+        "low": -0.06,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 1,
+        "equal": 24
+      },
+      {
+        "comparison": "heldout: dense -> hybrid",
+        "metric": "recall@40",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense -> hybrid",
+        "metric": "doc_recall@10",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense -> hybrid",
+        "metric": "mrr@10",
+        "questions": 25,
+        "delta": -0.0022857142857142863,
+        "low": -0.006857142857142859,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 1,
+        "equal": 24
+      },
+      {
+        "comparison": "heldout: dense -> hybrid",
+        "metric": "ndcg@10",
+        "questions": 25,
+        "delta": -0.008402184078594313,
+        "low": -0.025206552235782942,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 1,
+        "equal": 24
       },
       {
         "comparison": "heldout: dense -> dense+rerank",
+        "metric": "recall@10",
         "questions": 25,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.015,
-            "low": -0.06,
-            "high": 0.105,
-            "share_positive": 0.5455,
-            "better": 1,
-            "worse": 1,
-            "equal": 23
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "mrr@10": {
-            "delta": 0.07771428571428572,
-            "low": 0.017714285714285714,
-            "high": 0.15104761904761904,
-            "share_positive": 0.9971,
-            "better": 5,
-            "worse": 1,
-            "equal": 19
-          },
-          "ndcg@10": {
-            "delta": 0.07455805758716513,
-            "low": 0.011252989322906522,
-            "high": 0.15527533872148305,
-            "share_positive": 0.9924,
-            "better": 7,
-            "worse": 1,
-            "equal": 17
-          }
-        }
+        "delta": 0.015,
+        "low": -0.06,
+        "high": 0.105,
+        "share_positive": 0.531,
+        "better": 1,
+        "worse": 1,
+        "equal": 23
+      },
+      {
+        "comparison": "heldout: dense -> dense+rerank",
+        "metric": "recall@40",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense -> dense+rerank",
+        "metric": "doc_recall@10",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense -> dense+rerank",
+        "metric": "mrr@10",
+        "questions": 25,
+        "delta": 0.07771428571428571,
+        "low": 0.017714285714285714,
+        "high": 0.15104761904761904,
+        "share_positive": 0.9961,
+        "better": 5,
+        "worse": 1,
+        "equal": 19
+      },
+      {
+        "comparison": "heldout: dense -> dense+rerank",
+        "metric": "ndcg@10",
+        "questions": 25,
+        "delta": 0.07455805758716513,
+        "low": 0.009802450869284883,
+        "high": 0.1531981371800659,
+        "share_positive": 0.9918,
+        "better": 7,
+        "worse": 1,
+        "equal": 17
       },
       {
         "comparison": "heldout: hybrid -> hybrid+rerank",
+        "metric": "recall@10",
         "questions": 25,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.035,
-            "low": 0.0,
-            "high": 0.105,
-            "share_positive": 0.6319,
-            "better": 1,
-            "worse": 0,
-            "equal": 24
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "mrr@10": {
-            "delta": 0.08,
-            "low": 0.02,
-            "high": 0.15333333333333332,
-            "share_positive": 0.9968,
-            "better": 5,
-            "worse": 0,
-            "equal": 20
-          },
-          "ndcg@10": {
-            "delta": 0.08296024166575945,
-            "low": 0.02280331642643082,
-            "high": 0.1594654406185634,
-            "share_positive": 0.9997,
-            "better": 7,
-            "worse": 0,
-            "equal": 18
-          }
-        }
+        "delta": 0.035,
+        "low": 0.0,
+        "high": 0.105,
+        "share_positive": 0.6384,
+        "better": 1,
+        "worse": 0,
+        "equal": 24
+      },
+      {
+        "comparison": "heldout: hybrid -> hybrid+rerank",
+        "metric": "recall@40",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: hybrid -> hybrid+rerank",
+        "metric": "doc_recall@10",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: hybrid -> hybrid+rerank",
+        "metric": "mrr@10",
+        "questions": 25,
+        "delta": 0.08,
+        "low": 0.02,
+        "high": 0.15333333333333335,
+        "share_positive": 0.9968,
+        "better": 5,
+        "worse": 0,
+        "equal": 20
+      },
+      {
+        "comparison": "heldout: hybrid -> hybrid+rerank",
+        "metric": "ndcg@10",
+        "questions": 25,
+        "delta": 0.08296024166575945,
+        "low": 0.022446787842936234,
+        "high": 0.15956483684290576,
+        "share_positive": 0.9996,
+        "better": 7,
+        "worse": 0,
+        "equal": 18
       },
       {
         "comparison": "heldout: dense+rerank vs hybrid+rerank",
+        "metric": "recall@10",
         "questions": 25,
-        "metrics": {
-          "recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "recall@40": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "doc_recall@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "mrr@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          },
-          "ndcg@10": {
-            "delta": 0.0,
-            "low": 0.0,
-            "high": 0.0,
-            "share_positive": 0.0,
-            "better": 0,
-            "worse": 0,
-            "equal": 25
-          }
-        }
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense+rerank vs hybrid+rerank",
+        "metric": "recall@40",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense+rerank vs hybrid+rerank",
+        "metric": "doc_recall@10",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense+rerank vs hybrid+rerank",
+        "metric": "mrr@10",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
+      },
+      {
+        "comparison": "heldout: dense+rerank vs hybrid+rerank",
+        "metric": "ndcg@10",
+        "questions": 25,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 25
       }
     ]
   },
