@@ -11,6 +11,7 @@ members = [
     "ocrrag-plugin-connector-files",
     "ocrrag-plugin-embed-llamacpp",
     "ocrrag-plugin-ocr-unlimited",
+    "ocrrag-plugin-rerank-llamacpp",
     "ocrrag-plugin-store-pgvector",
 ]
 
@@ -464,6 +465,21 @@ requires-dist = [
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2,<3" },
     { name = "pypdfium2", specifier = ">=4.30,<6" },
+]
+
+[[package]]
+name = "ocrrag-plugin-rerank-llamacpp"
+version = "0.0.1"
+source = { editable = "packages/plugin-rerank-llamacpp" }
+dependencies = [
+    { name = "httpx" },
+    { name = "ocrrag-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27,<1" },
+    { name = "ocrrag-core", editable = "packages/core" },
 ]
 
 [[package]]
