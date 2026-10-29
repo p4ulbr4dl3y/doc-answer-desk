@@ -15,6 +15,7 @@ from ocrrag_eval import (
     load_dataset,
     queries_fingerprint,
     resolve_evidence,
+    select_split,
     write_dataset,
 )
 from pydantic import ValidationError
@@ -287,7 +288,7 @@ def test_evidence_for_an_unknown_document_is_an_error() -> None:
 
 
 def test_evidence_names_the_corpus_file_not_the_document_hash() -> None:
-    """Annotators see file names; the pipeline uses content hashes. `documents` carries the bridge."""
+    """Annotators see file names; the pipeline uses content hashes. `documents` bridges them."""
     quote = "срок рассмотрения заявления не превышает тридцати рабочих дней"
     document = _document(quote + " с даты регистрации", document_id="c4ba0dbc").model_copy(
         update={"source": "corpus/procurement__site__doc-1.jsonl"}
@@ -324,3 +325,39 @@ def test_a_refusal_row_must_not_carry_evidence() -> None:
 def test_a_short_evidence_quote_is_refused() -> None:
     with pytest.raises(ValidationError, match="shorter than"):
         Evidence(document_id="doc-1", quote="коротко")
+
+
+def _split_question(identifier: str, split: str) -> Question:
+    return Question.model_validate(
+        {
+            "id": identifier,
+            "query": "сколько страниц",
+            "relevant_chunk_ids": ["c1"],
+            "split": split,
+        }
+    )
+
+
+def test_select_split_keeps_one_side_and_names_it() -> None:
+    dataset = Dataset(
+        name="golden",
+        questions=(_split_question("q1", "dev"), _split_question("q2", "heldout")),
+    )
+
+    dev = select_split(dataset, "dev")
+
+    assert [question.id for question in dev.questions] == ["q1"]
+    assert dev.name == "golden:dev", "a snapshot must say which side produced it"
+    assert select_split(dataset, "") is dataset
+
+
+def test_a_split_without_rows_is_an_error() -> None:
+    dataset = Dataset(name="golden", questions=(_split_question("q1", "dev"),))
+
+    with pytest.raises(ConfigError, match="no question carries split='heldout'"):
+        select_split(dataset, "heldout")
+
+
+def test_an_unknown_split_label_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        _split_question("q1", "test")

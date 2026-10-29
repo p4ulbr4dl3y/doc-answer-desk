@@ -17,6 +17,7 @@ from .dataset import (
     load_dataset,
     queries_fingerprint,
     resolve_evidence,
+    select_split,
     write_dataset,
 )
 from .embed_cache import (
@@ -88,6 +89,7 @@ __all__ = [
     "queries_fingerprint",
     "resolve_evidence",
     "run_eval",
+    "select_split",
     "text_key",
     "write_dataset",
     "write_snapshot",

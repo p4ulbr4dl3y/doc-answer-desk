@@ -73,6 +73,12 @@ def _parser() -> argparse.ArgumentParser:
         default="",
         help="sqlite file of cached embeddings: reuse vectors across runs of the same corpus",
     )
+    run.add_argument(
+        "--split",
+        default="",
+        choices=("", "dev", "heldout"),
+        help="score only one side of a partitioned dataset (default: the whole file)",
+    )
 
     gate = commands.add_parser("gate", help="fail when a metric dropped beyond tolerance")
     gate.add_argument("--baseline", required=True)
@@ -119,6 +125,7 @@ async def _run(args: argparse.Namespace) -> int:
         strict_parse=args.strict_parse,
         k=args.k,
         embed_cache=args.embed_cache or None,
+        split=args.split,
     )
     if args.dataset_out:
         write_dataset(args.dataset_out, result.dataset)
