@@ -7,6 +7,7 @@ members = [
     "ocrrag",
     "ocrrag-core",
     "ocrrag-eval",
+    "ocrrag-plugin-answerer-agent",
     "ocrrag-plugin-chunker-layout",
     "ocrrag-plugin-connector-files",
     "ocrrag-plugin-embed-llamacpp",
@@ -399,6 +400,21 @@ requires-dist = [
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "ocrrag-plugin-ocr-unlimited", editable = "packages/plugin-ocr-unlimited" },
     { name = "pydantic", specifier = ">=2.7" },
+]
+
+[[package]]
+name = "ocrrag-plugin-answerer-agent"
+version = "0.0.1"
+source = { editable = "packages/plugin-answerer-agent" }
+dependencies = [
+    { name = "httpx" },
+    { name = "ocrrag-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27,<1" },
+    { name = "ocrrag-core", editable = "packages/core" },
 ]
 
 [[package]]
