@@ -19,19 +19,40 @@ PAGE_RE = re.compile(re.escape(PAGE_MARKER))
 # `<｜end▁of▁sentence｜>`: a control token the server emits because the markers must stay
 # visible (`skip_special_tokens=false`). It is never part of a page's text.
 SPECIAL_RE = re.compile(r"<\uff5c[^\uff5c\n]{0,40}\uff5c>")
+# The box is captured loosely on purpose: the model sometimes writes `[92. 303, …]`,
+# `[138,, 661, …]` or drops a separator. Geometry is optional in the IR, so a malformed
+# box must cost the box, not the page. `[^\]<\n]*` keeps the match inside one header and
+# stops a missing `]` from swallowing the next block.
 BLOCK_RE = re.compile(
     re.escape(BLOCK_MARKER)
     + r"(?P<type>[a-z_]+)"
     # `title<LEVEL1>`, `text<LEVEL2>`: the checkpoint tags heading levels inline.
     + r"(?:<LEVEL\d+>)?"
-    + r"\[(?P<x0>-?\d+),\s*(?P<y0>-?\d+),\s*"
-    + r"(?P<x1>-?\d+),\s*(?P<y1>-?\d+)\]"
+    + r"\[(?P<box>[^\]<\n]*)\]"
     + re.escape(FORK_MARKER)
     + r"(?P<text>.*?)(?=(?:"
     + re.escape(BLOCK_MARKER)
     + r")|$)",
     re.DOTALL,
 )
+NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def parse_bbox(raw: str) -> tuple[int, int, int, int] | None:
+    """Four ordered, non-negative integers from the model's 0-1000 frame, or nothing.
+
+    Exactly four numbers are required and they must describe a box: a merged or negative
+    value is dropped instead of guessed at. Refusing here keeps a broken coordinate out of
+    the IR while the block text survives.
+    """
+    numbers = [float(match.group()) for match in NUMBER_RE.finditer(raw)]
+    if len(numbers) != 4:
+        return None
+    x0, y0, x1, y1 = (round(value) for value in numbers)
+    if min(x0, y0, x1, y1) < 0 or x1 <= x0 or y1 <= y0:
+        return None
+    return (x0, y0, x1, y1)
+
 
 TO_BLOCK_TYPE: dict[str, BlockType] = {
     "text": "text",
@@ -56,7 +77,7 @@ class ParseError(ValueError):
 @dataclass(frozen=True)
 class ParsedBlock:
     type: BlockType
-    bbox: tuple[int, int, int, int]
+    bbox: tuple[int, int, int, int] | None
     text: str
 
 
@@ -80,7 +101,9 @@ def parse_pages(
     silently shift page boundaries.
 
     Raises ParseError when structure is inconsistent: a silent partial parse would
-    drop document content and look like a successful OCR.
+    drop document content and look like a successful OCR. A malformed *box* is not
+    structural damage: the block keeps its text and loses geometry (`bbox=None`),
+    because the IR treats geometry as optional and a page is worth more than a rectangle.
     """
     if PAGE_MARKER not in text:
         if not allow_missing_marker:
@@ -111,17 +134,10 @@ def parse_pages(
 def _parse_blocks(segment: str) -> tuple[ParsedBlock, ...]:
     blocks: list[ParsedBlock] = []
     for match in BLOCK_RE.finditer(segment):
-        raw_type = match.group("type")
-        bbox = (
-            int(match.group("x0")),
-            int(match.group("y0")),
-            int(match.group("x1")),
-            int(match.group("y1")),
-        )
         blocks.append(
             ParsedBlock(
-                type=TO_BLOCK_TYPE.get(raw_type, "other"),
-                bbox=bbox,
+                type=TO_BLOCK_TYPE.get(match.group("type"), "other"),
+                bbox=parse_bbox(match.group("box")),
                 text=_clean(match.group("text")),
             )
         )

@@ -152,7 +152,11 @@ async def _ocr_window(
 def _page(sha: str, rendered: render.RenderedPage, parsed: parser.ParsedPage) -> Page:
     blocks: list[Block] = []
     for position, item in enumerate(parsed.blocks):
-        bbox = _bbox(item.bbox, width=rendered.width, height=rendered.height)
+        bbox = (
+            _bbox(item.bbox, width=rendered.width, height=rendered.height)
+            if item.bbox is not None
+            else None
+        )
         if not item.text and bbox is None:
             continue  # a picture the model could not place and quoted nothing for
         blocks.append(

@@ -99,7 +99,6 @@ def test_trailing_newline_is_trimmed() -> None:
             "<PAGE><BLOCK>text[0,0,10,10]<FORK>a<BLOCK>text[1,1,2,2]", id="block-without-fork"
         ),
         pytest.param("<PAGE><BLOCK>text[0,0,10,10}<FORK>a", id="broken-bracket"),
-        pytest.param("<PAGE><BLOCK>text[0,0,10]<FORK>a", id="missing-coordinate"),
         pytest.param("<PAGE><BLOCK>[0,0,10,10]<FORK>a", id="no-type"),
         pytest.param("<PAGE><block>text[0,0,10,10]<FORK>a", id="lowercase-marker"),
         pytest.param("<PAGE><BLOCK>text[0,0,10,10]<FORK>a<FORK>b", id="duplicated-fork"),
@@ -116,6 +115,29 @@ def test_truncated_response_is_not_silently_dropped() -> None:
 
     with pytest.raises(ParseError):
         parser.parse_pages(text)
+
+
+@pytest.mark.parametrize(
+    ("box", "expected"),
+    [
+        pytest.param("92. 303, 952, 339", (92, 303, 952, 339), id="dot-as-separator"),
+        pytest.param("138,, 661, 927, 792", (138, 661, 927, 792), id="empty-field"),
+        pytest.param("0,0,10,10", (0, 0, 10, 10), id="clean"),
+        pytest.param("93-274, 275, 309", None, id="merged-numbers"),
+        pytest.param("0,0,10", None, id="three-numbers"),
+        pytest.param("0,0,10,10,20", None, id="five-numbers"),
+        pytest.param("-1,0,10,10", None, id="negative"),
+        pytest.param("10,10,10,20", None, id="zero-width"),
+        pytest.param("0,20,10,10", None, id="inverted"),
+        pytest.param("", None, id="empty"),
+    ],
+)
+def test_malformed_box_costs_the_box_not_the_block(box: str, expected: object) -> None:
+    """Geometry is optional in the IR: the text must survive a broken coordinate."""
+    pages = parser.parse_pages(f"<PAGE><BLOCK>text[{box}]<FORK>аренда")
+
+    assert pages[0].blocks[0].text == "аренда"
+    assert pages[0].blocks[0].bbox == expected
 
 
 def test_control_tokens_are_not_part_of_the_text() -> None:

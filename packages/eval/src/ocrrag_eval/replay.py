@@ -127,7 +127,7 @@ def _seed(raw: RawDoc) -> str:
 def _page(parsed: parser.ParsedPage, *, width: int, height: int, seed: str) -> Page:
     blocks: list[Block] = []
     for position, item in enumerate(parsed.blocks):
-        bbox = _bbox(item.bbox, width=width, height=height)
+        bbox = _bbox(item.bbox, width=width, height=height) if item.bbox is not None else None
         if not item.text and bbox is None:
             continue
         blocks.append(
