@@ -35,7 +35,7 @@ from .dataset import (
     select_split,
 )
 from .embed_cache import CachingRegistry, EmbedCacheStats, EmbeddingCache
-from .metrics import evaluate
+from .metrics import QuestionScore, evaluate, per_question_scores
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
 from .smoke import DIM, SmokeEmbedder
 from .snapshot import Snapshot, make_snapshot
@@ -53,6 +53,7 @@ class EvalRun(Spec):
     dataset: Dataset
     predictions: tuple[Prediction, ...]
     metrics: dict[str, float]
+    per_question: tuple[QuestionScore, ...]
     snapshot: Snapshot
     cache: EmbedCacheStats | None = None
 
@@ -143,6 +144,7 @@ async def run_eval(
         top_k = k or spec.options.retrieve.k
         predictions = await predict_retrieval(pipeline, dataset, k=top_k)
         metrics = evaluate(predictions, dataset.questions)
+        per_question = per_question_scores(predictions, dataset.questions)
         snapshot = make_snapshot(
             dataset=dataset, namespace=pipeline.namespace, k=top_k, metrics=metrics
         )
@@ -158,6 +160,7 @@ async def run_eval(
         dataset=dataset,
         predictions=predictions,
         metrics=metrics,
+        per_question=per_question,
         snapshot=snapshot,
         cache=cache.stats if cache is not None else None,
     )

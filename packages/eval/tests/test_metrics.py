@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 
 import pytest
 from ocrrag_core import ConfigError
-from ocrrag_eval import METRICS, Dataset, Prediction, Question, evaluate
+from ocrrag_eval import (
+    METRICS,
+    Dataset,
+    Prediction,
+    Question,
+    evaluate,
+    per_question_scores,
+    write_question_scores,
+)
 
 QUESTIONS = (
     Question(
@@ -101,3 +111,23 @@ def test_metric_registry_is_versioned_and_self_consistent() -> None:
 
 def test_dataset_helper_is_stable() -> None:
     assert _dataset().questions == QUESTIONS
+
+
+def test_per_question_rows_average_to_the_aggregate() -> None:
+    rows = per_question_scores(PREDICTIONS, QUESTIONS)
+
+    assert [row.id for row in rows] == ["q1", "q2"], "a refusal has no retrieval score"
+    aggregate = evaluate(PREDICTIONS, QUESTIONS)
+    for name, value in aggregate.items():
+        assert sum(row.values[name] for row in rows) / len(rows) == pytest.approx(value)
+
+
+def test_per_question_scores_round_trip_through_jsonl(tmp_path: Path) -> None:
+    rows = per_question_scores(PREDICTIONS, QUESTIONS)
+    target = tmp_path / "scores.jsonl"
+
+    write_question_scores(target, rows)
+
+    loaded = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    assert [row["id"] for row in loaded] == ["q1", "q2"]
+    assert loaded[0]["values"]["recall@10"] == pytest.approx(1.0)
