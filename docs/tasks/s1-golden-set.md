@@ -5,6 +5,9 @@ scope:
   - data/golden/**
   - labs/**
   - packages/eval/**
+  - configs/pipeline/**
+  - docs/experiments/**
+  - docs/adr/0014-retrieval-default-after-rerank.md
   - docs/tasks/s1-golden-set.md
 depends_on: [s1-eval-harness]
 status: doing
@@ -15,6 +18,7 @@ dod:
   - no-duplicate-query-or-quote
   - resolver-and-metrics-tests-green
   - dev-heldout-split-page-disjoint
+  - retrieval-default-justified-by-paired-ci
 ---
 
 # s1-golden-set: размеченный набор вопросов вместо нарезки спанов
@@ -85,7 +89,13 @@ recall@10 0.9405 на subset30 близок к потолку и почти не
    `answer_in_context` (ответ-подстрока присутствует в топ-k), `refusal_accuracy`.
 3. `--dataset data/golden/*.jsonl` в CLI eval и dev-снапшот без гейта. Сделано.
 4. Сравнение dense / hybrid / rerank на `dev` и финальный прогон на `heldout`;
-   отчёт в `docs/experiments/`, решение по `configs/pipeline/default.yaml`.
+   отчёт в `docs/experiments/`, решение по `configs/pipeline/default.yaml`. Сделано:
+   `docs/experiments/2026-10-30-golden-retrieval.md`, дефолт переведён на dense + rerank
+   (ADR-0014). Лексическая ветка при этом не добавляет ни одного кандидата - её чинит
+   `s2-lexical-bm25` (IDF, насыщение TF и AND-семантика запроса), планка - побить
+   `dense + rerank` парным бутстрэпом.
+5. Метрики ответа (пункт 2) остаются открытыми: `answer_in_context` и `refusal_accuracy`
+   в текущем harness не считаются, поэтому прогоны выше меряют только попадание в чанки.
 
 ## Не входит
 
