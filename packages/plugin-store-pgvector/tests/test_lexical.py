@@ -45,10 +45,36 @@ async def test_russian_analyzer_matches_morphology(store: PgVectorStore, ns: str
     assert await store.count_lexical(ns) == await store.count(ns) == 2
 
 
+async def test_question_matches_on_any_term(store: PgVectorStore, ns: str) -> None:
+    """A question is a set of alternatives: no chunk contains all of its terms."""
+    await store.upsert(
+        ns,
+        _seed(
+            "doc-ru",
+            [
+                "договор аренды помещения",
+                "протокол собрания участников",
+                "сведения о доходах физического лица",
+            ],
+        ),
+    )
+    hits = await store.search_lexical(ns, "Какие сведения о доходах указаны в справке?", 5)
+    assert "doc-ru:2" in [hit.chunk.id for hit in hits], "terms are still combined with AND"
+
+
+async def test_numeric_lexemes_are_not_reanalyzed(store: PgVectorStore, ns: str) -> None:
+    """Quoting lexemes keeps `369,9520` two alternatives instead of a proximity phrase."""
+    await store.upsert(ns, _seed("doc-num", ["код 369 указан в отчёте, сумма 9520 рублей"]))
+    hits = await store.search_lexical(ns, "369,9520", 5)
+    assert [hit.chunk.id for hit in hits] == ["doc-num:0"], "lexemes analyzed twice"
+    assert await store.search_lexical(ns, "111,222", 5) == []
+
+
 async def test_lexical_degrades_on_empty_and_zero_k(store: PgVectorStore, ns: str) -> None:
     await store.upsert(ns, _seed("doc-ru", ["договор аренды помещения"]))
     assert await store.search_lexical(ns, "", 5) == []
     assert await store.search_lexical(ns, "   ", 5) == []
+    assert await store.search_lexical(ns, "и в на", 5) == [], "stop-words only must return nothing"
     assert await store.search_lexical(ns, "аренды", 0) == []
     assert await store.search_lexical(ns, "аренды", -1) == []
     assert await store.search_lexical(ns, "ипотека", 5) == [], "unknown term must score nothing"

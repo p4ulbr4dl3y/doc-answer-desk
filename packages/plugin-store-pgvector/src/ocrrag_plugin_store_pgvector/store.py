@@ -59,9 +59,24 @@ _INSERT_SQL = sql.SQL(
 # `ts_rank_cd` is not BM25: PostgreSQL has no IDF over the corpus and no term-frequency
 # saturation. It is a cover-density rank over the same tsvector index, so hits are marked
 # `score_kind="lexical"`: "lexical, not comparable with cosine" (see README).
+#
+# Query semantics: the terms of a question are alternatives, not requirements. `plainto_tsquery`
+# joins them with `&`, so a natural-language question demanded one chunk with every term and
+# matched almost nothing (docs/experiments/2026-10-30-golden-retrieval.md). Here the query is
+# built from the lexemes the analyzer already produced and joined with `|`.
+#
+# `quote_literal` is not cosmetic: re-parsing unquoted lexemes through `to_tsquery` applies the
+# analyzer again and turns `369,9520` into the phrase `'369' <-> '9520'`, tightening the query.
+# A question of stop-words only leaves `string_agg` empty, the cast yields NULL, `tsv @@ NULL`
+# is NULL, and the statement returns no rows instead of failing with a syntax error.
 _LEXICAL_SQL = sql.SQL(
     """
-    WITH q AS (SELECT plainto_tsquery('russian', %s) AS query)
+    WITH q AS MATERIALIZED (
+        SELECT (
+            SELECT string_agg(quote_literal(lexeme), ' | ')
+            FROM unnest(tsvector_to_array(to_tsvector('russian', %s))) AS lexeme
+        )::tsquery AS query
+    )
     SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
            c.block_ids, c.attrs, ts_rank_cd(c.tsv, q.query) AS score
     FROM {table} AS c, q
