@@ -622,3 +622,29 @@ def test_fit_messages_keeps_tool_call_pairing():
 
 def test_estimate_tokens_is_shared_with_the_core():
     assert estimate_tokens("abcd") == 1
+
+
+async def test_only_initial_hits_that_reach_the_prompt_are_citable():
+    first = hit("d:1", "а" * 400)
+    second = hit("d:2", "б" * 400)
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", max_initial_hits=2, max_initial_chars=500),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [first, second], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    prompt = bodies[0]["messages"][-1]["content"]
+    assert "[d:1]" in prompt
+    assert "[d:2]" not in prompt, "second block does not fit the initial budget"
+    assert answer.citations == (), "a hit that never reached the prompt is not citable"
+    assert answer.attrs["chunks_seen"] == "1"

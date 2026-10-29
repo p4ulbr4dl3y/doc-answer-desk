@@ -145,14 +145,17 @@ class AgentAnswerer(Answerer):
                 self.name,
             )
 
-        seen: dict[str, Hit] = {hit.chunk.id: hit for hit in hits}
+        seen: dict[str, Hit] = {}
         history_citations = _history_citations(opts.history)
+        initial_text, initial_hits = self._initial_context(hits)
+        for hit in initial_hits:
+            seen[hit.chunk.id] = hit
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._settings.system_prompt}
         ]
         self._append_history(messages, opts.history)
         history_count = len(messages) - 1
-        messages.append({"role": "user", "content": self._user_message(query, hits)})
+        messages.append({"role": "user", "content": self._user_message(query, initial_text)})
 
         cache: dict[SearchKey, list[Hit]] = {}
         stats = _Stats()
@@ -225,14 +228,30 @@ class AgentAnswerer(Answerer):
 
     # --- internals ---------------------------------------------------------
 
-    def _user_message(self, query: str, hits: Sequence[Hit]) -> str:
-        shown = ""
-        if hits:
-            shown = format_hits(
-                list(hits)[: self._settings.max_initial_hits],
-                max_chars=self._settings.max_hit_chars,
-            )
-            shown = _truncate_chars(shown, self._settings.max_initial_chars)
+    def _initial_context(self, hits: Sequence[Hit]) -> tuple[str, list[Hit]]:
+        """Format only the initial hits that actually fit; `seen` must match them.
+
+        A chunk counts as seen only if its block reached the prompt, otherwise the model
+        could cite an id it never saw and the citation would look grounded.
+        """
+        budget = self._settings.max_initial_chars
+        blocks: list[str] = []
+        shown: list[Hit] = []
+        used = 0
+        for hit in list(hits)[: self._settings.max_initial_hits]:
+            block = format_hits([hit], max_chars=self._settings.max_hit_chars)
+            cost = len(block) + (2 if blocks else 0)
+            if blocks and used + cost > budget:
+                break
+            blocks.append(block)
+            shown.append(hit)
+            used += cost
+        text = "\n\n".join(blocks)
+        if len(text) > budget:
+            text = _truncate_chars(text, budget)
+        return text, shown
+
+    def _user_message(self, query: str, shown: str) -> str:
         return f"Вопрос: {query}\n\nУже найденные фрагменты:\n{shown or '(пусто)'}"
 
     def _append_history(self, messages: list[dict[str, Any]], history: Sequence[Turn]) -> None:
