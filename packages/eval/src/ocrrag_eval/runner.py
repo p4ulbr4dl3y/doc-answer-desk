@@ -26,7 +26,7 @@ from ocrrag_core.spec import load_spec
 from ocrrag_core.testing import FakeStore
 
 from .corpus import CorpusDoc, load_corpus
-from .dataset import Dataset, Prediction, build_span_dataset, load_dataset
+from .dataset import Dataset, Prediction, build_span_dataset, load_dataset, resolve_evidence
 from .metrics import evaluate
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
 from .smoke import DIM, SmokeEmbedder
@@ -119,6 +119,9 @@ async def run_eval(
             dataset = build_span_dataset(
                 corpus_dir.name, documents, chunks, per_document=spans_per_document
             )
+        # Golden rows label quotes, not chunk ids: the ids come from this ingest, so a
+        # different chunker reuses the same questions without re-annotation.
+        dataset = resolve_evidence(dataset, chunks)
         top_k = k or spec.options.retrieve.k
         predictions = await predict_retrieval(pipeline, dataset, k=top_k)
         metrics = evaluate(predictions, dataset.questions)

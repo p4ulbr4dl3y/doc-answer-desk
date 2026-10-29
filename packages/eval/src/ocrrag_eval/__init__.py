@@ -10,11 +10,13 @@ from __future__ import annotations
 from .corpus import CorpusDoc, load_corpus
 from .dataset import (
     Dataset,
+    Evidence,
     Prediction,
     Question,
     build_span_dataset,
     load_dataset,
     queries_fingerprint,
+    resolve_evidence,
     write_dataset,
 )
 from .metrics import METRICS, Metric, evaluate
@@ -48,6 +50,7 @@ __all__ = [
     "Dataset",
     "EvalRegression",
     "EvalRun",
+    "Evidence",
     "Metric",
     "MetricScore",
     "Prediction",
@@ -70,6 +73,7 @@ __all__ = [
     "make_snapshot",
     "predict_retrieval",
     "queries_fingerprint",
+    "resolve_evidence",
     "run_eval",
     "write_dataset",
     "write_snapshot",
