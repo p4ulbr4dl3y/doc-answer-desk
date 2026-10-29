@@ -6,7 +6,7 @@ scope:
   - packages/core/src/ocrrag_core/types.py
   - docs/tasks/s1-ocr-unlimited.md
 depends_on: [s1-core]
-status: doing
+status: done
 dod:
   - parser-tested-on-real-pages
   - conformance-ocr-green
@@ -60,3 +60,8 @@ dod:
 движка, не порт: `cache_dsn` выключен по умолчанию, включение требует `model_fp`
 (имя чекпойнта). Промах/запись при недоступной БД деградируют в обычный OCR;
 недоступность на `setup()` — ошибка конфигурации.
+
+Сделано (`f7f152d`): `cache.py` (`NullCache`, `PgDocumentCache`), `engine_fingerprint`,
+`cache_dsn`/`cache_table`/`cache_pool_size`/`model_fp` в настройках, 10 unit-тестов на ключ
+и путь hit/miss + 3 integration-теста на реальном Postgres (round-trip, изоляция ключа,
+перезапись строки).
