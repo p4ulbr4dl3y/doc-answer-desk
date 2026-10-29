@@ -1,221 +1,185 @@
-"""Chunker grid: run configurations over the recorded corpus and score them.
+"""Chunker grid on the recorded OCR corpus: exact tokens, budget, coverage, orphans.
 
-The metric is *span recovery*: take a text span from inside a chunk, embed it, search the
-whole corpus, and ask whether the chunk that contains the span came back first. It needs
-no human labels, and it measures exactly the chunker property that matters — whether
-content that belongs together survives the boundary.
+The corpus is a reference for how the OCR model behaves on varied documents, not a target to
+tune constants against. Every number here is a property of a *policy*, measured with the
+embedder's tokenizer, so the same grid can be rerun on another corpus.
 
-It cannot be fully trusted alone: tiny chunks win trivially, so the table also prints
-shared counters (chunks, tokens per chunk, orphan share). Read it as A/B, not as a
-quality score.
-
-Usage (server for the embedder must be running):
-    llama-server -m giga-q8_0.gguf --embeddings --pooling mean -c 8192 -np 1 --port 8098
-    uv run python labs/chunker_grid.py --corpus ~/work/corpus/distill-ocr/pages --limit 25
+    uv run python labs/chunker_grid.py \
+      --corpus ~/work/corpus/distill-ocr/pages \
+      --tokenizer ~/models/gguf/tokenizer-giga.json \
+      --dump docs/experiments/2026-10-29-chunker-grid.json
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
-import itertools
 import json
-import random
-import re
-import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import anyio
-from ocrrag_core import Chunk, ChunkOptions, Document
-from ocrrag_eval import REPLAY_MEDIA_TYPE, ReplayOcr, ReplaySettings, load_corpus
-from ocrrag_plugin_chunker_layout import LayoutChunker, LayoutSettings
-from ocrrag_plugin_embed_llamacpp import GigaEmbedder, GigaSettings
-
-SENTENCE = re.compile(r"[^.!?\n]{40,400}[.!?]", re.UNICODE)
+from corpus_io import read_corpus
+from ocrrag_core.types import Block, ChunkOptions, Document
+from ocrrag_plugin_chunker_layout import DEFAULT_DROP_TYPES, LayoutChunker, LayoutSettings
+from tokenizers import Tokenizer
 
 
-@dataclass(frozen=True)
-class Variant:
-    name: str
-    opts: ChunkOptions
-    settings: LayoutSettings
-
-
-def _variants(tokenizer: str) -> list[Variant]:
-    knobs = {
-        "max_tokens": (300, 500, 800),
-        "overlap": (0, 60, 120),
-        "drop_types": (("header", "footer", "page_number"), ()),
-    }
-    variants: list[Variant] = []
-    for max_tokens, overlap, drop in itertools.product(
-        knobs["max_tokens"], knobs["overlap"], knobs["drop_types"]
-    ):
-        keep = "keep-all" if not drop else "no-boilerplate"
-        variants.append(
-            Variant(
-                name=f"{max_tokens}/{overlap}/{keep}",
-                opts=ChunkOptions(max_tokens=max_tokens, overlap=overlap),
-                settings=LayoutSettings(drop_types=drop, tokenizer_path=tokenizer),
-            )
-        )
-    return variants
-
-
-async def _documents(corpus: Path, limit: int) -> list[Document]:
-    engine = ReplayOcr()
-    await engine.setup(ReplaySettings(skip_broken=True), {})
-    docs = []
-    for item in load_corpus(corpus, limit=limit):
-        from ocrrag_core import RawDoc
-
-        docs.append(
-            await engine.to_document(
-                RawDoc(uri=item.uri, data=item.data, media_type=REPLAY_MEDIA_TYPE)
-            )
-        )
-    return docs
-
-
-async def _chunks(variant: Variant, docs: list[Document]) -> list[Chunk]:
-    chunker = LayoutChunker()
-    await chunker.setup(variant.settings, {})
-    try:
-        return [chunk for doc in docs for chunk in await chunker.chunk(doc, variant.opts)]
-    finally:
-        await chunker.aclose()
-
-
-def _needles(chunks: list[Chunk], per_chunk: int, seed: int) -> list[tuple[int, str]]:
-    """(owner index, sentence) pairs: a span that sits inside exactly one chunk."""
-    rng = random.Random(seed)
-    out: list[tuple[int, str]] = []
-    for index, chunk in enumerate(chunks):
-        found = SENTENCE.findall(chunk.text)
-        if not found:
-            continue
-        rng.shuffle(found)
-        for sentence in found[:per_chunk]:
-            out.append((index, sentence.strip()))
-    return out
-
-
-def _cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
-    return sum(x * y for x, y in zip(a, b, strict=True))
-
-
-@dataclass
-class Score:
-    variant: str
+@dataclass(frozen=True, slots=True)
+class Row:
+    max_tokens: int
+    overlap: int
+    split_oversize: bool
     chunks: int
-    tokens_mean: int
-    orphans: float
-    at1: float
-    at5: float
+    over_budget: int
+    p50: int
+    p95: int
+    p99: int
+    largest: int
+    orphan_chunks: int
+    split_chunks: int
+    part_labels: int
+    coverage: float
+    duplication: float
 
 
-async def _score(
-    variant: Variant,
-    chunks: list[Chunk],
-    embedder: GigaEmbedder,
-    *,
-    needles_per_chunk: int,
-    seed: int,
-) -> Score:
-    pairs = _needles(chunks, needles_per_chunk, seed)
-    if not pairs:
-        return Score(variant.name, len(chunks), 0, 0.0, 0.0, 0.0)
+def _tokens(tokenizer: Tokenizer, text: str) -> int:
+    return len(tokenizer.encode(text, add_special_tokens=False).ids)
 
-    chunk_vectors = await embedder.embed(
-        [c.text for c in chunks], opts=_embed_opts(), kind="document"
+
+def _keep(block: Block) -> bool:
+    return bool(block.text.strip()) and block.type not in DEFAULT_DROP_TYPES
+
+
+def _percentile(values: list[int], share: float) -> int:
+    if not values:
+        return 0
+    return values[min(len(values) - 1, int(len(values) * share))]
+
+
+async def _run(
+    documents: list[Document],
+    tokenizer: Tokenizer,
+    settings: LayoutSettings,
+    options: ChunkOptions,
+    split_oversize: bool,
+) -> Row:
+    chunker = LayoutChunker()
+    await chunker.setup(settings.model_copy(update={"split_oversize": split_oversize}), {})
+    sizes: list[int] = []
+    chunks_total = 0
+    over = 0
+    orphans = 0
+    split_chunks = 0
+    labels = 0
+    covered = 0
+    source_tokens = 0
+    chunk_tokens = 0
+    for document in documents:
+        source = {
+            f"{document.id}:{block.id}": _tokens(tokenizer, block.text)
+            for page in document.pages
+            for block in page.blocks
+            if _keep(block)
+        }
+        source_tokens += sum(source.values())
+        seen: set[str] = set()
+        for chunk in await chunker.chunk(document, options):
+            size = _tokens(tokenizer, chunk.text)
+            sizes.append(size)
+            chunks_total += 1
+            chunk_tokens += size
+            over += size > options.max_tokens
+            orphans += size < options.min_tokens
+            if "split" in chunk.attrs:
+                split_chunks += 1
+                labels += len(chunk.attrs["split"].split(","))
+            seen.update(f"{document.id}:{block_id}" for block_id in chunk.block_ids)
+        covered += len(seen & set(source))
+    sizes.sort()
+    kept = sum(
+        1
+        for document in documents
+        for page in document.pages
+        for block in page.blocks
+        if _keep(block)
     )
-    spans = [span for _, span in pairs]
-    needle_vectors = await embedder.embed(spans, opts=_embed_opts(), kind="document")
+    return Row(
+        max_tokens=options.max_tokens,
+        overlap=options.overlap,
+        split_oversize=split_oversize,
+        chunks=chunks_total,
+        over_budget=over,
+        p50=_percentile(sizes, 0.50),
+        p95=_percentile(sizes, 0.95),
+        p99=_percentile(sizes, 0.99),
+        largest=sizes[-1] if sizes else 0,
+        orphan_chunks=orphans,
+        split_chunks=split_chunks,
+        part_labels=labels,
+        coverage=covered / kept if kept else 1.0,
+        duplication=chunk_tokens / source_tokens if source_tokens else 1.0,
+    )
 
-    hits1 = hits5 = 0
-    for (owner, _), needle in zip(pairs, needle_vectors, strict=True):
-        scored = sorted(
-            ((_cosine(needle, vector), index) for index, vector in enumerate(chunk_vectors)),
-            reverse=True,
+
+def _table(rows: list[Row]) -> str:
+    header = (
+        "budget overlap split  chunks  over  p50  p95  p99  max  orphan  split-chunks"
+        "  parts  coverage  dup"
+    )
+    lines = [header]
+    for row in rows:
+        lines.append(
+            f"{row.max_tokens:6} {row.overlap:7} {row.split_oversize!s:5} "
+            f"{row.chunks:7} {row.over_budget:5} {row.p50:4} {row.p95:4} {row.p99:4} "
+            f"{row.largest:4} {row.orphan_chunks:7} {row.split_chunks:13} {row.part_labels:6} "
+            f"{row.coverage:9.4f} {row.duplication:5.2f}"
         )
-        top = [index for _, index in scored[:5]]
-        hits1 += top[0] == owner
-        hits5 += owner in top
-
-    orphan_share = sum(1 for c in chunks if len(c.text) < 200) / len(chunks)
-    tokens = [len(c.text) / 4.0 for c in chunks]
-    return Score(
-        variant=variant.name,
-        chunks=len(chunks),
-        tokens_mean=round(sum(tokens) / len(tokens)),
-        orphans=orphan_share,
-        at1=hits1 / len(pairs),
-        at5=hits5 / len(pairs),
-    )
+    return "\n".join(lines)
 
 
-def _embed_opts() -> object:
-    from ocrrag_core import EmbedOptions
-
-    return EmbedOptions(batch=32)
+def _ints(raw: str) -> list[int]:
+    return [int(part) for part in raw.split(",") if part]
 
 
 async def _main(args: argparse.Namespace) -> int:
-    corpus = Path(args.corpus).expanduser()
-    docs = await _documents(corpus, args.limit)
-    print(f"corpus: {len(docs)} documents, {sum(len(d.pages) for d in docs)} pages")
-
-    embedder = GigaEmbedder()
-    await embedder.setup(GigaSettings(base_url=args.embed_base_url), {})
-
-    scores: list[Score] = []
-    try:
-        for variant in _variants(args.tokenizer):
-            chunks = await _chunks(variant, docs)
-            score = await _score(
-                variant,
-                chunks,
-                embedder,
-                needles_per_chunk=args.needles,
-                seed=args.seed,
-            )
-            scores.append(score)
-            print(
-                f"{score.variant:>26}  chunks={score.chunks:>5}  tok={score.tokens_mean:>4}"
-                f"  orphan={score.orphans:>5.2f}  @1={score.at1:>5.3f}  @5={score.at5:>5.3f}",
-                flush=True,
-            )
-    finally:
-        await embedder.aclose()
-
-    best = max(scores, key=lambda s: (s.at5, -s.chunks))
-    print(f"\nbest by @5: {best.variant} (@1={best.at1:.3f}, @5={best.at5:.3f})")
+    tokenizer = Tokenizer.from_file(args.tokenizer)
+    documents, broken = read_corpus(Path(args.corpus).expanduser(), args.limit)
+    print(f"documents: {len(documents)}, pages dropped by parser: {broken}")
+    settings = LayoutSettings(tokenizer_path=args.tokenizer)
+    rows: list[Row] = []
+    modes = [True, False] if args.legacy else [True]
+    for budget in _ints(args.budgets):
+        for overlap in _ints(args.overlaps):
+            for split_oversize in modes:
+                options = ChunkOptions(
+                    max_tokens=budget, overlap=min(overlap, budget - 1), min_tokens=args.min_tokens
+                )
+                rows.append(await _run(documents, tokenizer, settings, options, split_oversize))
+                print(f"done budget={budget} overlap={overlap} split={split_oversize}", flush=True)
+    print("")
+    print(_table(rows))
     if args.dump:
-        await anyio.to_thread.run_sync(_dump, args.dump, scores)
+        target = Path(args.dump).expanduser()
+        target.write_text(
+            json.dumps([asdict(row) for row in rows], ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        print(f"\ndump: {target}")
     return 0
 
 
-def _dump(path: str, scores: list[Score]) -> None:
-    Path(path).write_text(
-        json.dumps([score.__dict__ for score in scores], ensure_ascii=False, indent=2)
-    )
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="chunker grid over a recorded OCR corpus")
-    parser.add_argument("--corpus", required=True, help="directory with *.jsonl pages")
-    parser.add_argument("--limit", type=int, default=20, help="documents to use")
-    parser.add_argument("--needles", type=int, default=2, help="spans sampled per chunk")
-    parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--embed-base-url", default="http://127.0.0.1:8098")
-    parser.add_argument("--tokenizer", default="", help="tokenizer.json for exact counting")
-    parser.add_argument("--dump", default="", help="write the score table as JSON")
-    return parser
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corpus", required=True)
+    parser.add_argument("--tokenizer", required=True)
+    parser.add_argument("--budgets", default="300,500,800,1200")
+    parser.add_argument("--overlaps", default="0,60,120")
+    parser.add_argument("--min-tokens", type=int, default=24)
+    parser.add_argument("--legacy", action="store_true", help="also run split_oversize=False")
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--dump", default="")
+    return anyio.run(_main, parser.parse_args(argv))
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(_main(_parser().parse_args())))
-
-
-__all__ = ["Score", "Variant", "_needles", "_score", "_variants"]
+    raise SystemExit(main(__import__("sys").argv[1:]))
