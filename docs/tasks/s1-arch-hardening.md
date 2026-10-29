@@ -4,6 +4,8 @@ owner: session-1
 scope:
   - packages/core/**
   - packages/lib-uocr-format/**
+  - packages/plugin-ocr-unlimited/**
+  - packages/eval/**
   - pyproject.toml
   - uv.lock
   - Makefile
