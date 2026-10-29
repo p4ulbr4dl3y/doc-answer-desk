@@ -1,0 +1,179 @@
+"""Ports: the only contract between core and plugins.
+
+Every plugin declares: name, protocol_version ("<port>@N"), settings_model, capabilities.
+Lifecycle is uniform: setup(config: BaseModel, deps) -> aclose().
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any, Protocol, runtime_checkable
+
+from pydantic import BaseModel
+
+from .types import (
+    Answer,
+    AnswerOptions,
+    Capabilities,
+    Chunk,
+    ChunkOptions,
+    ChunkVec,
+    Document,
+    Embedding,
+    EmbedOptions,
+    Hit,
+    RawDoc,
+    RerankOptions,
+    RetrievalRequest,
+    SourceRef,
+    StoreFilter,
+)
+
+
+@runtime_checkable
+class Plugin(Protocol):
+    """Common part of every port."""
+
+    name: str
+    protocol_version: str
+    settings_model: type[BaseModel]
+    capabilities: Capabilities
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None: ...
+
+    async def aclose(self) -> None: ...
+
+
+@runtime_checkable
+class Connector(Plugin, Protocol):
+    """Enumerates and fetches raw bytes. No parsing, no OCR."""
+
+    def discover(self) -> AsyncIterator[SourceRef]: ...
+
+    async def fetch(self, ref: SourceRef) -> RawDoc: ...
+
+
+@runtime_checkable
+class OcrEngine(Plugin, Protocol):
+    """Whole document -> typed blocks. Rasterization and text-layer shortcuts live here."""
+
+    async def to_document(self, raw: RawDoc) -> Document: ...
+
+
+@runtime_checkable
+class Chunker(Plugin, Protocol):
+    """Document -> ordered chunks. Must be deterministic for the same input and options."""
+
+    async def chunk(self, doc: Document, opts: ChunkOptions) -> list[Chunk]: ...
+
+
+@runtime_checkable
+class Embedder(Plugin, Protocol):
+    """Texts -> vectors. `dim` must match the store index dimensionality."""
+
+    dim: int
+
+    async def embed(self, texts: Sequence[str], opts: EmbedOptions) -> list[Embedding]: ...
+
+
+@runtime_checkable
+class Store(Plugin, Protocol):
+    """Vector store. Upsert must be idempotent per chunk id."""
+
+    dim: int
+
+    async def upsert(self, ns: str, items: Sequence[ChunkVec]) -> None: ...
+
+    async def query(
+        self,
+        ns: str,
+        vec: Embedding,
+        k: int,
+        flt: StoreFilter | None = None,
+    ) -> list[Hit]: ...
+
+    async def delete_document(self, ns: str, document_id: str) -> int: ...
+
+    async def count(self, ns: str) -> int: ...
+
+
+@runtime_checkable
+class LexicalIndex(Plugin, Protocol):
+    """BM25-style lexical search over chunk text.
+
+    Usually implemented by the same plugin as Store (pgvector+tsvector, sqlite-vec+FTS5)
+    so that vectors, text and the lexical index stay in one transaction. A separate
+    BM25 engine (Tantivy, ParadeDB) may implement it too, but then the orchestrator has
+    to keep two indexes in sync at ingest.
+    """
+
+    async def search_lexical(
+        self,
+        ns: str,
+        query: str,
+        k: int,
+        flt: StoreFilter | None = None,
+    ) -> list[Hit]: ...
+
+    async def count_lexical(self, ns: str) -> int: ...
+
+
+@runtime_checkable
+class Retriever(Plugin, Protocol):
+    """Exotic retrieval strategies (hybrid, multi-vector, parent-doc).
+
+    Default dense retrieval is composed by core from embedder + store; this port is opt-in.
+    """
+
+    async def retrieve(self, req: RetrievalRequest) -> list[Hit]: ...
+
+
+@runtime_checkable
+class Reranker(Plugin, Protocol):
+    async def rerank(self, query: str, hits: Sequence[Hit], opts: RerankOptions) -> list[Hit]: ...
+
+
+@runtime_checkable
+class Answerer(Plugin, Protocol):
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer: ...
+
+
+@runtime_checkable
+class SearchFn(Protocol):
+    """Retrieval facade injected into plugins that need to search from inside a loop.
+
+    Not a port: no registry entry, no protocol version, implemented by the core pipeline.
+    This is what lets an agentic answerer run several searches without the core having
+    an `if agentic:` branch.
+    """
+
+    async def __call__(
+        self,
+        query: str,
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+    ) -> list[Hit]: ...
+
+
+PORTS: dict[str, type] = {
+    "connector": Connector,
+    "ocr": OcrEngine,
+    "chunker": Chunker,
+    "embedder": Embedder,
+    "store": Store,
+    "lexical": LexicalIndex,
+    "retriever": Retriever,
+    "reranker": Reranker,
+    "answerer": Answerer,
+}
+
+STAGE_ORDER: tuple[str, ...] = (
+    "connector",
+    "ocr",
+    "chunker",
+    "embedder",
+    "store",
+    "retriever",
+    "reranker",
+    "answerer",
+)

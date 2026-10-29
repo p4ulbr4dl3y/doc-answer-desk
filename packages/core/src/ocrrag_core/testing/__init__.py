@@ -1,0 +1,421 @@
+"""Reference in-memory plugins. Shipped so plugin authors can test without infra.
+
+These are fakes: deterministic, no I/O. They are also the subject of the conformance
+self-test in `packages/core/tests/test_conformance.py`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from ..ports import (
+    Answerer,
+    Chunker,
+    Connector,
+    Embedder,
+    OcrEngine,
+    Reranker,
+    Retriever,
+    Store,
+)
+from ..types import (
+    Answer,
+    AnswerOptions,
+    BBox,
+    Block,
+    Capabilities,
+    Chunk,
+    ChunkOptions,
+    ChunkVec,
+    Document,
+    Embedding,
+    EmbedOptions,
+    Hit,
+    Page,
+    RawDoc,
+    RerankOptions,
+    RetrievalRequest,
+    SourceRef,
+    StoreFilter,
+)
+
+PAGE_W = 1000
+PAGE_H = 1000
+PAGE_BREAK = "\f"
+
+
+class FakeSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = ""
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def _unit(vec: list[float]) -> tuple[float, ...]:
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return tuple(v / norm for v in vec)
+
+
+class FakeOcr(OcrEngine):
+    """Splits raw utf-8 bytes into pages on \\f and into blocks on newlines."""
+
+    name = "fake"
+    protocol_version = "ocr@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(
+        languages=("ru", "en"),
+        bbox=True,
+        tables=True,
+        layout=True,
+    )
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def to_document(self, raw: RawDoc) -> Document:
+        pages = []
+        for page_index, page_text in enumerate(raw.data.decode("utf-8").split(PAGE_BREAK)):
+            blocks = []
+            for line_index, line in enumerate(page_text.splitlines()):
+                if not line.strip():
+                    continue
+                blocks.append(
+                    Block(
+                        id=f"p{page_index}-b{line_index}",
+                        text=line.strip(),
+                        bbox=BBox(
+                            x0=0.0,
+                            y0=float(line_index * 20),
+                            x1=float(min(PAGE_W, len(line) * 10 + 20)),
+                            y1=float(line_index * 20 + 18),
+                        ),
+                    )
+                )
+            pages.append(Page(index=page_index, width=PAGE_W, height=PAGE_H, blocks=tuple(blocks)))
+        return Document(id="", source=raw.uri, content_hash=raw.content_hash, pages=tuple(pages))
+
+
+class FakeChunker(Chunker):
+    """Word windows per page, deterministic ids."""
+
+    name = "fake"
+    protocol_version = "chunker@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(layout=True)
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def chunk(self, doc: Document, opts: ChunkOptions) -> list[Chunk]:
+        chunks: list[Chunk] = []
+        step = max(1, opts.max_tokens - opts.overlap)
+        for page in doc.pages:
+            words = page.text.split()
+            for start in range(0, len(words), step):
+                window = words[start : start + opts.max_tokens]
+                if len(window) < opts.min_tokens and chunks:
+                    continue
+                if not window:
+                    continue
+                chunks.append(
+                    Chunk(
+                        id=f"{doc.id}:{len(chunks)}",
+                        document_id=doc.id,
+                        text=" ".join(window),
+                        order=len(chunks),
+                        page_from=page.index,
+                        page_to=page.index,
+                    )
+                )
+        return chunks
+
+
+class FakeEmbedder(Embedder):
+    """Hash-derived unit vectors."""
+
+    name = "fake"
+    protocol_version = "embedder@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(extra={"dim": "8", "context_window": "128000"})
+
+    def __init__(self, dim: int = 8) -> None:
+        self.dim = dim
+        self.closed = False
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def embed(self, texts: Sequence[str], opts: EmbedOptions) -> list[Embedding]:
+        vectors = []
+        for text in texts:
+            digest = _sha(text).encode("ascii")
+            raw = [digest[i % len(digest)] / 255.0 - 0.5 for i in range(self.dim)]
+            vectors.append(_unit(raw))
+        return vectors
+
+
+class FakeStore(Store):
+    """Brute-force cosine store in a dict."""
+
+    name = "fake"
+    protocol_version = "store@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(incremental=True)
+
+    def __init__(self, dim: int = 8) -> None:
+        self.dim = dim
+        self.closed = False
+        self._items: dict[tuple[str, str], ChunkVec] = {}
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def upsert(self, ns: str, items: Sequence[ChunkVec]) -> None:
+        for item in items:
+            if len(item.embedding) != self.dim:
+                raise ValueError(f"vector dim {len(item.embedding)} != store dim {self.dim}")
+            self._items[(ns, item.chunk.id)] = item
+
+    async def query(
+        self,
+        ns: str,
+        vec: Embedding,
+        k: int,
+        flt: StoreFilter | None = None,
+    ) -> list[Hit]:
+        if k <= 0:
+            return []
+        scored = []
+        for (item_ns, _), item in self._items.items():
+            if item_ns != ns:
+                continue
+            if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
+                continue
+            score = sum(a * b for a, b in zip(vec, item.embedding, strict=True))
+            scored.append(Hit(chunk=item.chunk, score=score))
+        scored.sort(key=lambda h: (-h.score, h.chunk.id))
+        return scored[:k]
+
+    async def delete_document(self, ns: str, document_id: str) -> int:
+        keys = [
+            key
+            for key, item in self._items.items()
+            if key[0] == ns and item.chunk.document_id == document_id
+        ]
+        for key in keys:
+            del self._items[key]
+        return len(keys)
+
+    async def count(self, ns: str) -> int:
+        return sum(1 for item_ns, _ in self._items if item_ns == ns)
+
+    async def search_lexical(
+        self,
+        ns: str,
+        query: str,
+        k: int,
+        flt: StoreFilter | None = None,
+    ) -> list[Hit]:
+        """Toy BM25 stand-in: token overlap normalised by chunk length."""
+        if k <= 0:
+            return []
+        query_tokens = set(_tokens(query))
+        if not query_tokens:
+            return []
+        scored: list[Hit] = []
+        for (item_ns, _), item in self._items.items():
+            if item_ns != ns:
+                continue
+            if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
+                continue
+            chunk_tokens = _tokens(item.chunk.text)
+            overlap = len(query_tokens & set(chunk_tokens))
+            if not overlap:
+                continue
+            score = overlap / math.sqrt(len(chunk_tokens) or 1)
+            scored.append(Hit(chunk=item.chunk, score=score))
+        scored.sort(key=lambda h: (-h.score, h.chunk.id))
+        return scored[:k]
+
+    async def count_lexical(self, ns: str) -> int:
+        return await self.count(ns)
+
+
+class FakeAnswerer(Answerer):
+    """Echoes the best hit. Never calls a model, so tests stay offline."""
+
+    name = "fake"
+    protocol_version = "answerer@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(extra={"context_window": "128000"})
+
+    def __init__(self, context_window: int = 128_000) -> None:
+        self.closed = False
+        self.capabilities = Capabilities(extra={"context_window": str(context_window)})
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        best = hits[0].chunk.text if hits else ""
+        return Answer(text=f"[{opts.prompt}] {query} -> {best}")
+
+
+class FakeAgentAnswerer(Answerer):
+    """Agentic stand-in: runs two extra searches through the injected facade.
+
+    Proves the core needs no `if agentic:` branch: the loop lives here, the facade is
+    `deps["search"]`, the budget comes from AnswerOptions.
+    """
+
+    name = "fake-agent"
+    protocol_version = "answerer@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(extra={"context_window": "128000", "agentic": "true"})
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.searches: list[str] = []
+        self._search = None
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self._search = deps.get("search")
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        if self._search is None:
+            raise RuntimeError("agentic answerer requires deps['search']")
+        found = list(hits)
+        for sub_query in (f"{query} оплата", f"{query} штраф"):
+            self.searches.append(sub_query)
+            found.extend(await self._search(sub_query, 2))
+        best = found[0].chunk.text if found else ""
+        return Answer(text=f"agent[{len(self.searches)} searches]: {best}")
+
+
+class FakeRetriever(Retriever):
+    """Delegates to the store from deps; exists to exercise the optional stage."""
+
+    name = "fake"
+    protocol_version = "retriever@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(extra={"mode": "hybrid"})
+
+    def __init__(self) -> None:
+        self.closed = False
+        self._store: Store | None = None
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self._store = deps.get("store")
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def retrieve(self, req: RetrievalRequest) -> list[Hit]:
+        if self._store is None:
+            raise RuntimeError("retriever needs a store in deps")
+        return await self._store.query(req.ns, req.embedding, req.k, req.filter)
+
+
+class FakeReranker(Reranker):
+    """Longest chunk first: stable and obviously different from score order."""
+
+    name = "fake"
+    protocol_version = "reranker@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities()
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def rerank(self, query: str, hits: Sequence[Hit], opts: RerankOptions) -> list[Hit]:
+        ordered = sorted(hits, key=lambda h: (-len(h.chunk.text), h.chunk.id))
+        return ordered[: opts.top_n]
+
+
+class FakeConnector(Connector):
+    """Serves in-memory documents by uri."""
+
+    name = "fake"
+    protocol_version = "connector@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities()
+
+    def __init__(self, docs: Mapping[str, bytes] | None = None) -> None:
+        self.closed = False
+        self._docs: dict[str, bytes] = dict(docs or {})
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+    async def discover(self) -> AsyncIterator[SourceRef]:
+        for uri in sorted(self._docs):
+            yield SourceRef(uri=uri)
+
+    async def fetch(self, ref: SourceRef) -> RawDoc:
+        try:
+            data = self._docs[ref.uri]
+        except KeyError as exc:
+            raise FileNotFoundError(ref.uri) from exc
+        return RawDoc(uri=ref.uri, data=data, media_type="text/plain")
+
+
+__all__ = [
+    "FakeAgentAnswerer",
+    "FakeAnswerer",
+    "FakeChunker",
+    "FakeConnector",
+    "FakeEmbedder",
+    "FakeOcr",
+    "FakeReranker",
+    "FakeRetriever",
+    "FakeSettings",
+    "FakeStore",
+]

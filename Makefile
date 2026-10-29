@@ -1,0 +1,37 @@
+.PHONY: check lint fmt test typecheck docs-check docs-index test-all bench eval clean
+
+check: lint typecheck test docs-check
+	@echo "check: ok"
+
+lint:
+	uv run ruff format --check .
+	uv run ruff check .
+
+fmt:
+	uv run ruff format .
+	uv run ruff check --fix .
+
+typecheck:
+	uv run --with pyright pyright packages/core/src
+
+test:
+	uv run pytest -q -m "not integration and not bench"
+
+test-all:
+	uv run pytest -q
+
+docs-check:
+	uv run python scripts/docs_check.py
+
+docs-index:
+	uv run python scripts/docs_check.py --write-index
+
+bench:
+	uv run pytest -q -m bench --benchmark-only || true
+
+eval:
+	@echo "eval: not wired yet (needs golden-set + models baseline, see docs/tasks/)"
+
+clean:
+	rm -rf .pytest_cache .ruff_cache
+	find . -name __pycache__ -type d -exec rm -rf {} +

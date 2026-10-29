@@ -1,0 +1,29 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+dist/
+build/
+
+# data / models (не коммитим)
+data/corpus/
+data/models/
+*.sqlite
+*.db
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# worktrees
+../ocrrag-s*/

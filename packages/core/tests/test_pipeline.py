@@ -1,0 +1,123 @@
+"""Walking skeleton: plain pipeline over fake plugins, no I/O, no network."""
+
+from __future__ import annotations
+
+import pytest
+from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
+from ocrrag_core import (
+    CapabilityMismatch,
+    ConfigError,
+    Pipeline,
+    RawDoc,
+    RetrieveOptions,
+    SourceRef,
+    StageOptions,
+)
+from ocrrag_core.testing import FakeAnswerer, FakeEmbedder, FakeStore
+
+
+async def test_ingest_then_ask():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        doc = await pipeline.ingest(SourceRef(uri=DOC_URI))
+        assert len(doc.pages) == 2
+        assert doc.id
+
+        store: FakeStore = pipeline.part("store")
+        indexed = await store.count("test")
+        assert indexed > 0
+
+        answer = await pipeline.ask("какая оплата")
+        assert answer.text
+        assert answer.citations, "answer must carry citations"
+        assert answer.citations[0].document_id == doc.id
+        assert answer.citations[0].snippet
+    finally:
+        await pipeline.aclose()
+
+
+async def test_ingest_is_idempotent():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        store: FakeStore = pipeline.part("store")
+        first = await store.count("test")
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        assert await store.count("test") == first, "re-ingest duplicated chunks"
+    finally:
+        await pipeline.aclose()
+
+
+async def test_raw_doc_bypasses_connector():
+    spec = make_spec(connector=None)
+    pipeline = await Pipeline.build(spec, make_registry())
+    try:
+        raw = RawDoc(uri="inline", data=DOC_TEXT.encode(), media_type="text/plain")
+        doc = await pipeline.ingest(raw)
+        assert doc.content_hash
+    finally:
+        await pipeline.aclose()
+
+
+async def test_missing_store_is_a_config_error():
+    pipeline = await Pipeline.build(make_spec(store=None), make_registry())
+    try:
+        with pytest.raises(ConfigError):
+            await pipeline.ingest(SourceRef(uri=DOC_URI))
+    finally:
+        await pipeline.aclose()
+
+
+async def test_dim_mismatch_fails_at_build():
+    with pytest.raises(CapabilityMismatch, match="dim"):
+        await Pipeline.build(make_spec(), make_registry(store={"fake": lambda: FakeStore(dim=4)}))
+
+
+async def test_answerer_context_window_is_checked_up_front():
+    with pytest.raises(CapabilityMismatch, match="context"):
+        await Pipeline.build(
+            make_spec(),
+            make_registry(answerer={"fake": lambda: FakeAnswerer(context_window=5)}),
+        )
+
+
+async def test_hybrid_mode_requires_lexical_index():
+    class DenseOnlyStore(FakeStore):
+        search_lexical = None  # type: ignore[assignment]
+
+    with pytest.raises(CapabilityMismatch, match="lexical"):
+        await Pipeline.build(
+            make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid"))),
+            make_registry(store={"fake": DenseOnlyStore}),
+        )
+
+
+async def test_hybrid_mode_fuses_dense_and_lexical():
+    spec = make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid")))
+    pipeline = await Pipeline.build(spec, make_registry())
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        answer = await pipeline.ask("аренда")
+        assert answer.citations
+        assert len({c.chunk_id for c in answer.citations}) == len(answer.citations), (
+            "duplicate hits"
+        )
+    finally:
+        await pipeline.aclose()
+
+
+async def test_close_closes_every_stage():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    await pipeline.ingest(SourceRef(uri=DOC_URI))
+    await pipeline.aclose()
+    for port in ("ocr", "chunker", "embedder", "store", "answerer"):
+        assert pipeline.part(port).closed is True, f"{port} not closed"
+
+
+async def test_embedder_dim_is_what_store_sees():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        assert pipeline.part("embedder").dim == pipeline.part("store").dim
+        assert isinstance(pipeline.part("embedder"), FakeEmbedder)
+    finally:
+        await pipeline.aclose()

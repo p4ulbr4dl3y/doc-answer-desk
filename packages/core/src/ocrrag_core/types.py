@@ -1,0 +1,193 @@
+"""Typed IR shared by every port.
+
+Rule: no third-party types (PIL, numpy, torch, ORM models) cross these boundaries.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+BlockType = Literal["text", "title", "table", "figure", "formula", "list", "other"]
+Embedding = tuple[float, ...]
+
+
+class Spec(BaseModel):
+    """Base for all IR/config models: frozen and closed to unknown fields."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class BBox(Spec):
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+    @property
+    def width(self) -> float:
+        return self.x1 - self.x0
+
+    @property
+    def height(self) -> float:
+        return self.y1 - self.y0
+
+
+class Block(Spec):
+    """Atomic unit produced by OCR: text plus optional geometry."""
+
+    id: str
+    type: BlockType = "text"
+    text: str
+    bbox: BBox | None = None
+    confidence: float = 1.0
+
+
+class Page(Spec):
+    index: int
+    width: int = 0
+    height: int = 0
+    blocks: tuple[Block, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return "\n".join(b.text for b in self.blocks if b.text)
+
+
+class Document(Spec):
+    id: str
+    source: str
+    content_hash: str
+    pages: tuple[Page, ...] = ()
+    attrs: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def text(self) -> str:
+        return "\n\n".join(p.text for p in self.pages if p.blocks)
+
+
+class RawDoc(Spec):
+    """Bytes as delivered by a connector, before OCR."""
+
+    uri: str
+    data: bytes
+    media_type: str
+    content_hash: str = ""
+
+
+class SourceRef(Spec):
+    uri: str
+    attrs: dict[str, str] = Field(default_factory=dict)
+
+
+class Chunk(Spec):
+    id: str
+    document_id: str
+    text: str
+    order: int
+    page_from: int
+    page_to: int
+    block_ids: tuple[str, ...] = ()
+    attrs: dict[str, str] = Field(default_factory=dict)
+
+
+class ChunkVec(Spec):
+    chunk: Chunk
+    embedding: Embedding
+
+
+class Hit(Spec):
+    chunk: Chunk
+    score: float
+    source: str = ""
+
+
+class Citation(Spec):
+    document_id: str
+    chunk_id: str
+    page_from: int
+    page_to: int
+    snippet: str
+    source: str = ""
+
+
+class Answer(Spec):
+    text: str
+    citations: tuple[Citation, ...] = ()
+    attrs: dict[str, str] = Field(default_factory=dict)
+
+
+class Capabilities(Spec):
+    """Declared, validated before the pipeline starts. Never inferred at runtime."""
+
+    languages: tuple[str, ...] = ("*",)
+    bbox: bool = False
+    tables: bool = False
+    layout: bool = False
+    incremental: bool = False
+    max_batch: int = 1
+    needs_gpu: bool = False
+    extra: dict[str, str] = Field(default_factory=dict)
+
+
+class OcrOptions(Spec):
+    languages: tuple[str, ...] = ("*",)
+    bbox: bool = True
+    tables: bool = False
+
+
+class ChunkOptions(Spec):
+    max_tokens: int = 800
+    overlap: int = 120
+    min_tokens: int = 24
+    respect_layout: bool = True
+
+
+class EmbedOptions(Spec):
+    batch: int = 32
+
+
+class RetrieveOptions(Spec):
+    k: int = 40
+    mode: Literal["dense", "hybrid"] = "dense"
+    rrf_k: int = 60
+
+
+class RerankOptions(Spec):
+    top_n: int = 8
+
+
+class ContextOptions(Spec):
+    """How hits are assembled into the prompt. Pure policy, no model involved."""
+
+    max_per_document: int = 3
+    reorder: bool = True
+
+
+class BudgetOptions(Spec):
+    """Hard limits enforced by the core, so a buggy plugin cannot spin forever."""
+
+    deadline_s: float = 120.0
+    max_llm_calls: int = 8
+
+
+class AnswerOptions(Spec):
+    max_citations: int = 5
+    prompt: str = "cite_v1"
+    context: ContextOptions = ContextOptions()
+    budget: BudgetOptions = BudgetOptions()
+
+
+class StoreFilter(Spec):
+    document_ids: tuple[str, ...] = ()
+    attrs: dict[str, str] = Field(default_factory=dict)
+
+
+class RetrievalRequest(Spec):
+    query: str
+    embedding: Embedding
+    k: int = 40
+    mode: Literal["dense", "hybrid"] = "dense"
+    ns: str = "default"
+    filter: StoreFilter | None = None

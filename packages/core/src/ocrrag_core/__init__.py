@@ -1,0 +1,93 @@
+"""Public surface of the core. Nothing here may import a plugin, an app or a UI toolkit."""
+
+from __future__ import annotations
+
+from .errors import (
+    CapabilityMismatch,
+    ConfigError,
+    DeadlineExceeded,
+    OcrRagError,
+    PluginLoadError,
+    PluginNotFound,
+    ProtocolMismatch,
+)
+from .fusion import reciprocal_rank_fusion
+from .packing import estimate_tokens, pack
+from .pipeline import Pipeline, make_search
+from .ports import PORTS, STAGE_ORDER, SearchFn
+from .registry import Registry, registry_with
+from .spec import PipelineSpec, StageOptions, StageRef, load_spec
+from .types import (
+    Answer,
+    AnswerOptions,
+    BBox,
+    Block,
+    BudgetOptions,
+    Capabilities,
+    Chunk,
+    ChunkOptions,
+    ChunkVec,
+    Citation,
+    ContextOptions,
+    Document,
+    Embedding,
+    EmbedOptions,
+    Hit,
+    OcrOptions,
+    Page,
+    RawDoc,
+    RerankOptions,
+    RetrievalRequest,
+    RetrieveOptions,
+    SourceRef,
+    Spec,
+    StoreFilter,
+)
+
+__all__ = [
+    "PORTS",
+    "STAGE_ORDER",
+    "Answer",
+    "AnswerOptions",
+    "BBox",
+    "Block",
+    "BudgetOptions",
+    "Capabilities",
+    "CapabilityMismatch",
+    "Chunk",
+    "ChunkOptions",
+    "ChunkVec",
+    "Citation",
+    "ConfigError",
+    "ContextOptions",
+    "DeadlineExceeded",
+    "Document",
+    "EmbedOptions",
+    "Embedding",
+    "Hit",
+    "OcrOptions",
+    "OcrRagError",
+    "Page",
+    "Pipeline",
+    "PipelineSpec",
+    "PluginLoadError",
+    "PluginNotFound",
+    "ProtocolMismatch",
+    "RawDoc",
+    "Registry",
+    "RerankOptions",
+    "RetrievalRequest",
+    "RetrieveOptions",
+    "SearchFn",
+    "SourceRef",
+    "Spec",
+    "StageOptions",
+    "StageRef",
+    "StoreFilter",
+    "estimate_tokens",
+    "load_spec",
+    "make_search",
+    "pack",
+    "reciprocal_rank_fusion",
+    "registry_with",
+]

@@ -1,0 +1,95 @@
+"""Registry: capability checks, protocol versions, explicit failures."""
+
+from __future__ import annotations
+
+import pytest
+from ocrrag_core import (
+    Pipeline,
+    PluginNotFound,
+    ProtocolMismatch,
+    Registry,
+    registry_with,
+)
+from ocrrag_core.testing import FakeOcr, FakeStore
+
+
+class BadVersion(FakeOcr):
+    protocol_version = "ocr@2"
+
+
+class WrongPort(FakeOcr):
+    protocol_version = "chunker@1"
+
+
+class MissingCaps(FakeOcr):
+    capabilities = None  # type: ignore[assignment]
+
+
+class NotAModel(FakeOcr):
+    settings_model = dict  # type: ignore[assignment]
+
+
+def test_register_and_create():
+    reg = registry_with({"ocr": {"fake": FakeOcr}})
+    assert reg.names("ocr") == ("fake",)
+    assert isinstance(reg.create("ocr", "fake"), FakeOcr)
+
+
+def test_unknown_plugin_is_reported():
+    reg = registry_with({"ocr": {"fake": FakeOcr}})
+    with pytest.raises(PluginNotFound, match="ocr:missing"):
+        reg.create("ocr", "missing")
+
+
+def test_unknown_port_is_reported():
+    reg = Registry()
+    with pytest.raises(PluginNotFound, match="unknown port"):
+        reg.create("nope", "x")
+
+
+def test_major_version_bump_is_rejected():
+    reg = registry_with({"ocr": {"bad": BadVersion}})
+    with pytest.raises(ProtocolMismatch, match="major"):
+        reg.create("ocr", "bad")
+
+
+def test_declared_port_must_be_implemented():
+    reg = registry_with({"ocr": {"wrong": WrongPort}})
+    with pytest.raises(ProtocolMismatch, match="declares chunker"):
+        reg.create("ocr", "wrong")
+
+
+def test_missing_capabilities_is_rejected():
+    reg = registry_with({"ocr": {"bad": MissingCaps}})
+    with pytest.raises(ProtocolMismatch, match="capabilities"):
+        reg.create("ocr", "bad")
+
+
+def test_settings_model_must_be_pydantic():
+    reg = registry_with({"ocr": {"bad": NotAModel}})
+    with pytest.raises(ProtocolMismatch, match="settings_model"):
+        reg.create("ocr", "bad")
+
+
+def test_load_entry_points_returns_count():
+    assert isinstance(Registry().load(), int)
+
+
+async def test_build_reports_missing_plugin_name():
+    class Empty(Registry):
+        pass
+
+    reg = Empty()
+    reg.register("ocr", "fake", FakeOcr)
+    pipeline_spec = __import__("helpers").make_spec()
+    with pytest.raises(PluginNotFound):
+        await Pipeline.build(pipeline_spec, reg)
+
+
+def test_store_implements_both_ports():
+    """One object, two ports: store also satisfies lexical without a second registration."""
+    store = FakeStore()
+    reg = Registry()
+    reg.register_instance("store", store)
+    reg.register_instance("lexical", store)
+    assert isinstance(reg.create("lexical", "fake"), FakeStore)

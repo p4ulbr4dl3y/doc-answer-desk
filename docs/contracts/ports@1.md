@@ -1,0 +1,102 @@
+---
+port: core
+version: 1
+status: frozen
+---
+
+# Contracts: ports@1
+
+Source of truth: `packages/core/src/ocrrag_core/ports.py` + `types.py` + `conformance/`.
+This page only explains; if it disagrees with the code, the code wins.
+
+## Plugin identity (every port)
+
+| Member | Rule |
+|---|---|
+| `name` | non-empty str, unique per port |
+| `protocol_version` | `"<port>@N"`, N = major; a plugin implementing two ports declares one of them |
+| `settings_model` | pydantic `BaseModel` subclass, `extra="forbid"`; core validates stage config with it |
+| `capabilities` | `Capabilities`, validated against options **before** `setup()` |
+| `setup(config, deps)` | receives validated settings + already built stages (`deps["store"]`, `deps["search"]`, ...) |
+| `aclose()` | releases resources; called in reverse stage order |
+
+Registration: entry point group `ocrrag.<port>` (name = plugin name) or `Registry.register`.
+
+## Ports
+
+port: connector
+```python
+def discover() -> AsyncIterator[SourceRef]
+async def fetch(ref: SourceRef) -> RawDoc
+```
+
+port: ocr
+```python
+async def to_document(raw: RawDoc) -> Document
+```
+Rasterization and text-layer shortcuts live inside the plugin. Blocks carry optional `bbox`;
+ids must be unique within a document; output must be deterministic.
+
+port: chunker
+```python
+async def chunk(doc: Document, opts: ChunkOptions) -> list[Chunk]
+```
+`order` is 0..n-1 globally; `page_from`/`page_to` in range; empty document -> `[]`; deterministic ids.
+
+port: embedder
+```python
+dim: int
+async def embed(texts: Sequence[str], opts: EmbedOptions) -> list[Embedding]
+```
+`dim` must equal `store.dim`; vectors are unit-normalised; cosine is the only supported metric.
+
+port: store
+```python
+dim: int
+async def upsert(ns: str, items: Sequence[ChunkVec]) -> None
+async def query(ns: str, vec: Embedding, k: int, flt: StoreFilter | None) -> list[Hit]
+async def delete_document(ns: str, document_id: str) -> int
+async def count(ns: str) -> int
+```
+Upsert idempotent per chunk id; hits sorted by score desc; filter = `document_ids` + flat `attrs` equality only.
+Namespace encodes the embedding space: `docs_v1_<model>_<dim>` (see ADR-0002).
+
+port: lexical
+```python
+async def search_lexical(ns, query, k, flt) -> list[Hit]
+async def count_lexical(ns) -> int
+```
+BM25-style search over the same chunk text. Usually the same object as `store`, so vectors,
+metadata and the lexical index share one transaction. Parity is checked by conformance.
+
+port: retriever
+```python
+async def retrieve(req: RetrievalRequest) -> list[Hit]
+```
+Optional stage for exotic strategies (multi-vector, parent-doc). Default dense/hybrid retrieval
+is composed by the core from `embedder` + `store` + `fusion`.
+
+port: reranker
+```python
+async def rerank(query: str, hits: Sequence[Hit], opts: RerankOptions) -> list[Hit]
+```
+
+port: answerer
+```python
+async def answer(query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer
+```
+Plain and agentic answerers share this contract. Agentic ones get `deps["search"]`
+(`SearchFn` facade) at `setup()` and loop inside `answer()`; the core enforces
+`AnswerOptions.budget` (see ADR-0004).
+
+## Non-ports (core)
+
+`reciprocal_rank_fusion`, `pack`, `estimate_tokens`, eval metrics, citation assembly, budget
+enforcement. Pure functions or policy: 20 lines of arithmetic with no I/O and no vendor.
+`SearchFn` is a dependency type, not a registered port: no entry point, no version.
+
+## Changing a contract
+
+1. `docs/tasks/contract-<port>-<change>.md` with `status: proposed`.
+2. Owner of core approves, bumps `port@N+1`, adds a compatibility shim if needed.
+3. ADR records the reason; conformance suite updated in the same PR.
