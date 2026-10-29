@@ -59,14 +59,18 @@ async def test_start_append_read_and_history(tmp_path: Path):
         "tool_result",
         "assistant",
     ]
-    assert events[-1].citations == (citation,)
+    last = events[-1]
+    assert isinstance(last, AssistantMessage)
+    assert last.citations == (citation,)
 
     history = await log.history("s1")
     assert history == (
         Turn(role="user", text="какой штраф?"),
-        Turn(role="assistant", text="Штраф 500 [d:2]"),
+        Turn(role="assistant", text="Штраф 500 [d:2]", citations=(citation,)),
     )
-    assert await log.history("s1", limit=1) == (Turn(role="assistant", text="Штраф 500 [d:2]"),)
+    assert await log.history("s1", limit=1) == (
+        Turn(role="assistant", text="Штраф 500 [d:2]", citations=(citation,)),
+    )
     assert await log.history("s1", limit=0) == ()
 
     sessions = await log.list_sessions()
@@ -87,10 +91,13 @@ async def test_replay_rebuilds_dialogue_and_keeps_first_turn_citation(tmp_path: 
     events = await log.read("s")
     dialogue = [event for event in events if isinstance(event, UserMessage | AssistantMessage)]
     assert [event.text for event in dialogue] == ["аренда?", "100 [d:1]", "а штраф?", "500 [d:2]"]
-    assert dialogue[1].citations[0].chunk_id == "d:1"
+    first_reply = dialogue[1]
+    assert isinstance(first_reply, AssistantMessage)
+    assert first_reply.citations[0].chunk_id == "d:1"
 
     history = await log.history("s", limit=3)
     assert [turn.text for turn in history] == ["100 [d:1]", "а штраф?", "500 [d:2]"]
+    assert history[0].citations[0].chunk_id == "d:1", "earlier evidence survives history()"
 
 
 @pytest.mark.parametrize("session_id", ["../x", "a/b", "", ".hidden", "a" * 129])

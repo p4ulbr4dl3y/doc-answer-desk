@@ -194,13 +194,18 @@ class SessionLog:
         return await anyio.to_thread.run_sync(self._read_sync, self.path(session_id))
 
     async def history(self, session_id: str, *, limit: int = 10) -> tuple[Turn, ...]:
-        """Last `limit` user/assistant turns, ready for `AnswerOptions.history`."""
+        """Last `limit` user/assistant turns, ready for `AnswerOptions.history`.
+
+        Assistant turns keep their citations, so an agent can resolve a `[chunk_id]`
+        from an earlier answer even when the chunk is not in the current hits.
+        """
         events = await self.read(session_id)
-        turns = [
-            Turn(role="user" if isinstance(event, UserMessage) else "assistant", text=event.text)
-            for event in events
-            if isinstance(event, UserMessage | AssistantMessage)
-        ]
+        turns: list[Turn] = []
+        for event in events:
+            if isinstance(event, UserMessage):
+                turns.append(Turn(role="user", text=event.text))
+            elif isinstance(event, AssistantMessage):
+                turns.append(Turn(role="assistant", text=event.text, citations=event.citations))
         if limit <= 0:
             return ()
         return tuple(turns[-limit:])

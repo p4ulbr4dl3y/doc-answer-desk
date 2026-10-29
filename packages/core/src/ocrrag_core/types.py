@@ -213,10 +213,15 @@ class RetryOptions(Spec):
 
 
 class Turn(Spec):
-    """One earlier message. History is per-request input, not pipeline configuration."""
+    """One earlier message. History is per-request input, not pipeline configuration.
+
+    `citations` carry the evidence of an earlier assistant turn, so an agent can keep
+    citing a chunk it saw two turns ago even though that chunk is not in the current hits.
+    """
 
     role: Literal["user", "assistant"]
     text: str
+    citations: tuple[Citation, ...] = ()
 
 
 class AnswerOptions(Spec):

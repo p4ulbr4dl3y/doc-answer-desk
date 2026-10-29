@@ -8,6 +8,7 @@ from helpers import DOC_URI, make_registry, make_spec
 from ocrrag_core import (
     Answer,
     BudgetOptions,
+    Citation,
     DeadlineExceeded,
     Pipeline,
     SourceRef,
@@ -92,6 +93,14 @@ async def test_history_is_not_part_of_pipeline_hash():
         }
     )
     assert hash_spec(spec) == hash_spec(with_history), "chat turns must not change the index"
+
+
+def test_turn_keeps_earlier_evidence():
+    citation = Citation(
+        document_id="d", chunk_id="d:2", page_from=3, page_to=3, snippet="штраф 500"
+    )
+    turn = Turn(role="assistant", text="Штраф 500 [d:2]", citations=(citation,))
+    assert turn.citations == (citation,)
 
 
 async def test_ask_passes_history_to_answerer():
