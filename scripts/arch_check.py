@@ -1239,15 +1239,19 @@ def _front_matter(text: str) -> str:
     return ""
 
 
+def _is_active(text: str) -> bool:
+    front = _front_matter(text)
+    return "status: doing" in front or "status: review" in front
+
+
 def _scopes_in(text: str) -> list[str]:
-    """Scopes of an active task, read from its front matter only.
+    """Scopes declared in a task's front matter.
 
     Body prose is not a scope declaration: a bullet in the description that happens to
-    contain a slash must not widen what the task may touch.
+    contain a slash must not widen what the task may touch. Status is a separate
+    question, answered by `_is_active`.
     """
     front = _front_matter(text)
-    if "status: doing" not in front and "status: review" not in front:
-        return []
     scopes: list[str] = []
     inside = False
     for line in front.splitlines():
@@ -1272,21 +1276,40 @@ def _git(args: list[str]) -> str:
 
 
 def _task_scopes(ref: str | None = None) -> list[str]:
-    """Active task scopes in the working tree, or in `ref` when given.
-
-    A task closed in the current branch disappears from the working tree but must still
-    cover its own files, so CI unions the scopes at base and HEAD.
-    """
+    """Scopes of the active tasks in the working tree, or in `ref` when given."""
     if ref is None:
         return [
             scope
             for path in sorted((ROOT / "docs/tasks").glob("*.md"))
-            for scope in _scopes_in(path.read_text(encoding="utf-8"))
+            for text in [path.read_text(encoding="utf-8")]
+            if _is_active(text)
+            for scope in _scopes_in(text)
         ]
     scopes: list[str] = []
     for path in _git(["ls-tree", "--name-only", "-r", ref, "docs/tasks"]).splitlines():
-        if path.endswith(".md"):
-            scopes.extend(_scopes_in(_git(["show", f"{ref}:{path}"])))
+        if not path.endswith(".md"):
+            continue
+        text = _git(["show", f"{ref}:{path}"])
+        if _is_active(text):
+            scopes.extend(_scopes_in(text))
+    return scopes
+
+
+def _closing_task_scopes(changed: Iterable[str]) -> list[str]:
+    """Scopes of tasks this branch edits, whatever their status now.
+
+    A task that reaches `status: done` in the same branch must still cover the files it
+    touched, including the commit that closes it.
+    """
+    scopes: list[str] = []
+    for path in changed:
+        if not path.startswith("docs/tasks/") or not path.endswith(".md"):
+            continue
+        local = ROOT / path
+        text = (
+            local.read_text(encoding="utf-8") if local.exists() else _git(["show", f"HEAD:{path}"])
+        )
+        scopes.extend(_scopes_in(text))
     return scopes
 
 
@@ -1337,6 +1360,7 @@ def check_scope(base: str | None = None) -> list[Violation]:
     scopes = list(_task_scopes())
     if base:
         scopes.extend(_task_scopes(_resolve_ref(base)))
+    scopes.extend(_closing_task_scopes(changed))
     allowed = (*ALWAYS_ALLOWED, *scopes)
     return [
         Violation(

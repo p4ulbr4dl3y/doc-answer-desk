@@ -372,11 +372,23 @@ def test_entry_point_group_must_name_a_known_port(tmp_path):
 
 def test_scopes_come_only_from_active_tasks():
     doing = "---\nstatus: doing\nscope:\n  - packages/core/**\n  - docs/**\n---\n"
+    assert arch._is_active(doing)
     assert arch._scopes_in(doing) == ["packages/core/**", "docs/**"]
     done = "---\nstatus: done\nscope:\n  - packages/core/**\n---\n"
-    assert arch._scopes_in(done) == []
+    assert not arch._is_active(done)
     review = "---\nstatus: review\nscope:\n  - packages/core/**\n---\n"
-    assert arch._scopes_in(review) == ["packages/core/**"]
+    assert arch._is_active(review)
+
+
+def test_closing_a_task_keeps_its_scope(tmp_path, monkeypatch):
+    tasks = tmp_path / "docs/tasks"
+    tasks.mkdir(parents=True)
+    (tasks / "done.md").write_text(
+        "---\nstatus: done\nscope:\n  - packages/core/**\n---\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(arch, "ROOT", tmp_path)
+    assert arch._closing_task_scopes(["docs/tasks/done.md"]) == ["packages/core/**"]
+    assert arch._closing_task_scopes(["packages/core/src/x.py"]) == []
 
 
 def test_body_bullets_are_not_scopes():
