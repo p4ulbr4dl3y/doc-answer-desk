@@ -72,6 +72,27 @@ async def test_chunk_overrides_get_their_own_namespace() -> None:
     assert narrow.snapshot.questions >= 1
 
 
+async def test_strict_parse_gets_its_own_namespace() -> None:
+    """Parser mode is stage config: measuring it must not write into the tolerant index."""
+    base = await run_eval(
+        spec_path=SPEC, corpus_path=DATA, smoke=True, spans_per_document=1, limit=1
+    )
+    strict = await run_eval(
+        spec_path=SPEC,
+        corpus_path=DATA,
+        smoke=True,
+        spans_per_document=1,
+        limit=1,
+        strict_parse=True,
+    )
+
+    assert strict.snapshot.namespace != base.snapshot.namespace
+    # The CI corpus has no malformed page: both modes must produce the same chunks.
+    assert strict.chunks == base.chunks
+    assert strict.skipped_pages == base.skipped_pages == 0
+    assert strict.dropped_blocks == base.dropped_blocks == 0
+
+
 async def test_limit_keeps_the_first_documents_only() -> None:
     result = await run_eval(
         spec_path=SPEC, corpus_path=DATA, smoke=True, spans_per_document=1, limit=1

@@ -36,11 +36,15 @@ class ReplaySettings(Spec):
 
     `require_stop` keeps truncated pages out: a cut-off page is not a document.
     `skip_broken` is for corpus-wide experiments: one corrupt page in 2.5k must not
-    abort a grid run, but it must be counted, never silently dropped.
+    abort a grid run, but it must be counted, never silently dropped. With the tolerant
+    parser it only catches pages that have no readable block left at all.
+    `strict_parse` measures the pre-tolerance behaviour: a page whose marker counters
+    disagree is skipped instead of rebuilt.
     """
 
     require_stop: bool = True
     skip_broken: bool = False
+    strict_parse: bool = False
 
 
 class ReplayOcr:
@@ -71,6 +75,7 @@ class ReplayOcr:
         rows = _rows(raw)
         pages: list[Page] = []
         skipped = 0
+        recovered = dropped = extra_forks = 0
         for row in rows:
             raw_text = str(row["raw"])
             finish = str(row.get("finish_reason") or "stop")
@@ -81,6 +86,7 @@ class ReplayOcr:
                     raw_text,
                     first_index=int(row["page"]) - 1,
                     allow_missing_marker=True,
+                    tolerant=not self._settings.strict_parse,
                 )
             except parser.ParseError as exc:
                 if not self._settings.skip_broken:
@@ -89,6 +95,9 @@ class ReplayOcr:
                 continue
             width, height = _size(row.get("px"))
             for single in parsed:
+                recovered += single.recovered
+                dropped += single.dropped
+                extra_forks += single.extra_forks
                 pages.append(_page(single, width=width, height=height, seed=_seed(raw)))
 
         pages.sort(key=lambda page: page.index)
@@ -97,11 +106,22 @@ class ReplayOcr:
             source=raw.uri,
             content_hash=raw.content_hash,
             pages=tuple(pages),
-            attrs={"ocr": self.name} | ({"skipped_pages": str(skipped)} if skipped else {}),
+            attrs={"ocr": self.name} | _counters(skipped, recovered, dropped, extra_forks),
         )
 
     async def aclose(self) -> None:
         return None
+
+
+def _counters(skipped: int, recovered: int, dropped: int, extra_forks: int) -> dict[str, str]:
+    """Loss counters for the report; healthy documents carry none of them."""
+    counts = {
+        "skipped_pages": skipped,
+        "recovered_blocks": recovered,
+        "dropped_blocks": dropped,
+        "extra_forks": extra_forks,
+    }
+    return {name: str(value) for name, value in counts.items() if value}
 
 
 def _rows(raw: RawDoc) -> list[dict[str, Any]]:

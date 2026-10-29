@@ -57,6 +57,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--tokenizer", default="", help="override chunker.tokenizer_path")
     run.add_argument("--max-tokens", type=int, default=0, help="override options.chunk.max_tokens")
     run.add_argument("--overlap", type=int, default=-1, help="override options.chunk.overlap")
+    run.add_argument(
+        "--strict-parse",
+        action="store_true",
+        help="replay: skip pages the pre-tolerance parser refuses (a separate namespace)",
+    )
     run.add_argument("--k", type=int, default=0, help="hits per question; default: spec k")
     run.add_argument(
         "--smoke",
@@ -77,6 +82,8 @@ class _Report(Spec):
     documents: int
     pages: int
     skipped_pages: int
+    recovered_blocks: int
+    dropped_blocks: int
     chunks: int
     questions: int
     namespace: str
@@ -103,6 +110,7 @@ async def _run(args: argparse.Namespace) -> int:
         tokenizer=args.tokenizer,
         max_tokens=args.max_tokens,
         overlap=args.overlap,
+        strict_parse=args.strict_parse,
         k=args.k,
     )
     if args.dataset_out:
@@ -112,6 +120,8 @@ async def _run(args: argparse.Namespace) -> int:
         documents=result.documents,
         pages=result.pages,
         skipped_pages=result.skipped_pages,
+        recovered_blocks=result.recovered_blocks,
+        dropped_blocks=result.dropped_blocks,
         chunks=result.chunks,
         questions=len(result.dataset.questions),
         namespace=result.snapshot.namespace,

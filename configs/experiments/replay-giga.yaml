@@ -13,9 +13,11 @@ options:
   embed: {batch: 16}
   retrieve: {k: 40, mode: dense}
 stages:
-  # The recorded corpus has one truncated page and one page the parser rejects. A corpus-wide
-  # run must not abort on them; `skipped_pages` in the report keeps the loss visible.
-  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true}}
+  # The recorded corpus has one truncated page: `require_stop: false` keeps a corpus-wide run
+  # from aborting on it. Malformed pages are rebuilt by the tolerant parser and counted in
+  # `dropped_blocks`; `skip_broken` only covers a page with no readable block left at all.
+  # Add `--strict-parse` to measure the pre-tolerance behaviour (its own namespace).
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
   # tokenizer_path is machine-local, hence empty here; pass --tokenizer to measure exact tokens.
   - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
   - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}

@@ -62,6 +62,35 @@ async def test_truncated_page_is_rejected_when_required() -> None:
     assert len(doc.pages) == len(rows)
 
 
+def _broken_page(point: int = 100) -> RawDoc:
+    row = {
+        "page": 1,
+        "raw": "<BLOCK>text[0, 0, 10, 10]<FORK>первая<FORK>вторая",
+        "finish_reason": "stop",
+        "px": [point, point],
+    }
+    return RawDoc(
+        uri="broken.jsonl",
+        data=json.dumps(row, ensure_ascii=False).encode(),
+        media_type=REPLAY_MEDIA_TYPE,
+    )
+
+
+async def test_a_malformed_page_is_recovered_and_the_repair_is_counted() -> None:
+    doc = await (await _engine()).to_document(_broken_page())
+
+    assert len(doc.pages) == 1
+    assert doc.pages[0].blocks[0].text == "первая\nвторая"
+    assert doc.attrs == {"ocr": "replay", "extra_forks": "1"}
+
+
+async def test_strict_parse_skips_the_same_page_and_counts_it() -> None:
+    doc = await (await _engine(strict_parse=True, skip_broken=True)).to_document(_broken_page())
+
+    assert doc.pages == ()
+    assert doc.attrs == {"ocr": "replay", "skipped_pages": "1"}
+
+
 async def test_foreign_media_type_is_refused() -> None:
     raw = RawDoc(uri="x.pdf", data=b"%PDF-1.7", media_type="application/pdf")
 

@@ -39,6 +39,8 @@ class EvalRun(Spec):
     documents: int
     pages: int
     skipped_pages: int
+    recovered_blocks: int
+    dropped_blocks: int
     chunks: int
     dataset: Dataset
     predictions: tuple[Prediction, ...]
@@ -94,13 +96,18 @@ async def run_eval(
     tokenizer: str = "",
     max_tokens: int = 0,
     overlap: int = -1,
+    strict_parse: bool = False,
     k: int = 0,
 ) -> EvalRun:
     """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot."""
     corpus_dir = _as_path(corpus_path)
     registry = build_registry(smoke=smoke)
     spec = load_spec_with_overrides(
-        spec_path, tokenizer=tokenizer, max_tokens=max_tokens, overlap=overlap
+        spec_path,
+        tokenizer=tokenizer,
+        max_tokens=max_tokens,
+        overlap=overlap,
+        strict_parse=strict_parse,
     )
     pipeline = await Pipeline.build(spec, registry)
     try:
@@ -123,13 +130,20 @@ async def run_eval(
     return EvalRun(
         documents=len(documents),
         pages=sum(len(document.pages) for document in documents),
-        skipped_pages=sum(int(document.attrs.get("skipped_pages", 0)) for document in documents),
+        skipped_pages=_total(documents, "skipped_pages"),
+        recovered_blocks=_total(documents, "recovered_blocks"),
+        dropped_blocks=_total(documents, "dropped_blocks"),
         chunks=len(chunks),
         dataset=dataset,
         predictions=predictions,
         metrics=metrics,
         snapshot=snapshot,
     )
+
+
+def _total(documents: Sequence[Document], attr: str) -> int:
+    """Parser loss counters live in `Document.attrs`: text, so they sum like integers."""
+    return sum(int(document.attrs.get(attr, 0)) for document in documents)
 
 
 def _as_path(value: str | Path) -> Path:
@@ -151,12 +165,18 @@ def build_registry(*, smoke: bool) -> Registry:
 
 
 def load_spec_with_overrides(
-    path: str | Path, *, tokenizer: str = "", max_tokens: int = 0, overlap: int = -1
+    path: str | Path,
+    *,
+    tokenizer: str = "",
+    max_tokens: int = 0,
+    overlap: int = -1,
+    strict_parse: bool = False,
 ) -> PipelineSpec:
-    """Apply CLI overrides to a spec: the tokenizer file and the chunk budget.
+    """Apply CLI overrides to a spec: the tokenizer file, the chunk budget, parser mode.
 
-    `max_tokens` and `overlap` live in `options.chunk`, so the pipeline hash (and therefore
-    the store namespace) changes with them: two overlap values never share a namespace.
+    `max_tokens`, `overlap` and `strict_parse` are stage config, so the pipeline hash (and
+    therefore the store namespace) changes with them: two parser modes never share a
+    namespace, exactly like two overlap values.
     """
     spec = load_spec(_as_path(path))
     if max_tokens or overlap >= 0:
@@ -169,16 +189,28 @@ def load_spec_with_overrides(
         spec = spec.model_copy(
             update={"options": spec.options.model_copy(update={"chunk": ChunkOptions(**updated)})}
         )
-    if not tokenizer:
+    if not tokenizer and not strict_parse:
         return spec
     stages: list[StageRef] = []
-    overridden = False
+    tokenizer_done = strict_done = False
     for stage in spec.stages:
-        if stage.port == "chunker":
-            config: dict[str, Any] = {**stage.config, "tokenizer_path": tokenizer}
-            stage = stage.model_copy(update={"config": config})
-            overridden = True
-        stages.append(stage)
-    if not overridden:
+        config: dict[str, Any] = dict(stage.config)
+        if tokenizer and stage.port == "chunker":
+            config["tokenizer_path"] = tokenizer
+            tokenizer_done = True
+        # `strict_parse` belongs to the replay adapter, which is part of this package: the
+        # flag exists to measure what parser tolerance bought on a recorded corpus.
+        if strict_parse and stage.port == "ocr":
+            if stage.plugin != "replay":
+                raise ConfigError(
+                    f"{path}: --strict-parse only applies to the replay engine, "
+                    f"not {stage.plugin!r}"
+                )
+            config["strict_parse"] = True
+            strict_done = True
+        stages.append(stage.model_copy(update={"config": config}))
+    if tokenizer and not tokenizer_done:
         raise ConfigError(f"{path}: --tokenizer given, but the spec has no chunker stage")
+    if strict_parse and not strict_done:
+        raise ConfigError(f"{path}: --strict-parse given, but the spec has no ocr stage")
     return spec.model_copy(update={"stages": tuple(stages)})
