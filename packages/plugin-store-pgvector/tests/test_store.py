@@ -1,0 +1,133 @@
+"""Store conformance plus the properties the pipeline relies on: atomicity, idempotency."""
+
+from __future__ import annotations
+
+from types import MappingProxyType
+from typing import Any
+
+import pytest
+from ocrrag_core.conformance.store import check_store, seed_items
+from ocrrag_core.errors import StoreUnavailable
+from ocrrag_core.types import ChunkVec, StoreFilter
+from ocrrag_plugin_store_pgvector.settings import LOCAL_DSN, PgVectorSettings
+from ocrrag_plugin_store_pgvector.store import PgVectorStore
+
+DIM = 8
+
+pytestmark = [pytest.mark.integration]
+
+
+def _with_attrs(item: ChunkVec, attrs: dict[str, str]) -> ChunkVec:
+    return item.model_copy(update={"chunk": item.chunk.model_copy(update={"attrs": attrs})})
+
+
+def _with_text(item: ChunkVec, text: str) -> ChunkVec:
+    return item.model_copy(update={"chunk": item.chunk.model_copy(update={"text": text})})
+
+
+async def test_store_conformance(store: PgVectorStore, ns: str) -> None:
+    await check_store(store, ns)
+
+
+async def test_upsert_is_idempotent_per_chunk_id(store: PgVectorStore, ns: str) -> None:
+    items = seed_items("doc-a", 3, DIM)
+    await store.upsert(ns, items)
+    await store.upsert(ns, items)
+    assert await store.count(ns) == 3
+
+    rewritten = [_with_text(item, "переписанный текст") for item in items]
+    await store.upsert(ns, rewritten)
+    assert await store.count(ns) == 3, "second upsert appended instead of overwriting"
+    hits = await store.query(ns, rewritten[0].embedding, 3)
+    assert hits[0].chunk.text == "переписанный текст"
+
+
+async def test_query_filters_k0_and_scores(store: PgVectorStore, ns: str) -> None:
+    items = seed_items("doc-a", 2, DIM)
+    items[0] = _with_attrs(items[0], {"lang": "ru"})
+    await store.upsert(ns, items)
+    await store.upsert(ns, seed_items("doc-b", 2, DIM))
+    assert await store.count(ns) == 4
+
+    assert await store.query(ns, items[0].embedding, 0) == [], "k=0 must return no hits"
+    assert await store.query(ns, items[0].embedding, -3) == [], "k<0 must return no hits"
+
+    by_document = await store.query(
+        ns, items[0].embedding, 10, StoreFilter(document_ids=("doc-b",))
+    )
+    assert {hit.chunk.document_id for hit in by_document} == {"doc-b"}
+
+    by_attr = await store.query(ns, items[0].embedding, 10, StoreFilter(attrs={"lang": "ru"}))
+    assert [hit.chunk.id for hit in by_attr] == ["doc-a:0"]
+    assert by_attr[0].score_kind == "cosine"
+    assert by_attr[0].chunk.block_ids == ()
+    assert by_attr[0].chunk.attrs == {"lang": "ru"}
+
+
+async def test_delete_document_counts(store: PgVectorStore, ns: str) -> None:
+    await store.upsert(ns, seed_items("doc-a", 3, DIM))
+    assert await store.delete_document(ns, "doc-a") == 3
+    assert await store.delete_document(ns, "doc-a") == 0
+    assert await store.count(ns) == 0
+
+
+async def test_replace_document_rolls_back_mid_insert(
+    store: PgVectorStore, ns: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crash in the middle of the swap must leave the previous document intact."""
+    old = seed_items("doc-a", 3, DIM)
+    await store.upsert(ns, old)
+    await store.upsert(ns, seed_items("doc-b", 2, DIM))
+
+    original: Any = store._insert_rows
+
+    async def failing_insert(conn: Any, rows: Any) -> None:
+        await original(conn, rows[:1])
+        raise StoreUnavailable("injected failure in the middle of the insert")
+
+    monkeypatch.setattr(store, "_insert_rows", failing_insert)
+    with pytest.raises(StoreUnavailable):
+        await store.replace_document(ns, "doc-a", seed_items("doc-a", 3, DIM))
+    monkeypatch.undo()
+
+    assert await store.count(ns) == 5, "rollback lost the other document"
+    kept = await store.query(ns, old[0].embedding, 10, StoreFilter(document_ids=("doc-a",)))
+    assert sorted(hit.chunk.id for hit in kept) == ["doc-a:0", "doc-a:1", "doc-a:2"]
+    assert await store.replace_document(ns, "doc-a", []) is None
+    assert await store.count(ns) == 2
+
+
+async def test_replace_document_rejects_foreign_chunks(store: PgVectorStore, ns: str) -> None:
+    await store.upsert(ns, seed_items("doc-b", 1, DIM))
+    with pytest.raises(ValueError, match="belongs to"):
+        await store.replace_document(ns, "doc-a", seed_items("doc-b", 1, DIM))
+    assert await store.count(ns) == 1, "rejected replace must not touch the table"
+
+
+async def test_setup_is_idempotent_and_namespaces_are_isolated(
+    store: PgVectorStore, ns: str
+) -> None:
+    await store.upsert(ns, seed_items("doc-a", 2, DIM))
+    again = PgVectorStore()
+    await again.setup(PgVectorSettings(dsn=LOCAL_DSN, dim=DIM), MappingProxyType({}))
+    try:
+        assert await again.count(ns) == 2, "re-running setup lost data"
+        assert await again.count(f"{ns}_other") == 0, "namespaces are not isolated"
+    finally:
+        await again.aclose()
+
+
+async def test_dim_mismatch_raises_store_unavailable(store: PgVectorStore) -> None:
+    wrong = PgVectorStore()
+    settings = PgVectorSettings(dsn=LOCAL_DSN, dim=DIM + 1)
+    with pytest.raises(StoreUnavailable, match=r"store\.dim"):
+        await wrong.setup(settings, MappingProxyType({}))
+    await wrong.aclose()
+
+
+async def test_aclose_closes_pool(store: PgVectorStore, ns: str) -> None:
+    plugin = PgVectorStore()
+    await plugin.setup(PgVectorSettings(dsn=LOCAL_DSN, dim=DIM), MappingProxyType({}))
+    await plugin.aclose()
+    with pytest.raises(StoreUnavailable, match=r"not set up"):
+        await plugin.count(ns)
