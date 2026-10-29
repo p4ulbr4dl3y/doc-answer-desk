@@ -31,7 +31,7 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 | AST rules | `scripts/arch_check.py` | see ARCH codes below |
 | rule self-tests | `packages/core/tests/test_arch_rules.py` | a rule that silently stops firing, a code missing from this table |
 | behaviour | `conformance/` suites | a plugin that satisfies the type but not the contract |
-| typing | `pyright` strict on `packages/core/src`, basic elsewhere | `Any` creep, wrong port signatures |
+| typing | `pyright` strict on `packages/core/src`, basic on packages and `scripts` | `Any` creep, wrong port signatures |
 
 ## ARCH codes
 
@@ -51,7 +51,7 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 | ARCH013 | staged files are inside an active task scope | one task = one branch = one worktree |
 | ARCH014 | core uses anyio, not asyncio/threading | one async backend, cancellable budgets |
 | ARCH016 | no bare `except:` / `except: pass` | silent failure is a bug factory |
-| ARCH017 | a plugin must not import core runtime (`pipeline`, `registry`, `spec`, `rules`, `stage_kinds`, `fusion`) | plugins get contracts via ports and runtime via `deps` |
+| ARCH017 | a plugin may import only the core contract: the package root, `.ports`, `.types`, `.errors` | plugins see the contract, never the machinery; a new core module is denied by default |
 | ARCH018 | eval must not import a plugin | shared code lives in a lib; replay reads recorded artifacts |
 | ARCH019 | ports, stage kinds and capability ports agree | a port nobody composes and a stage with no port are both dead |
 | ARCH020 | every `*Options` field is read somewhere | a config knob nobody reads is a promise the core does not keep |

@@ -42,14 +42,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = ROOT / "packages"
 
 CORE_MODULE = "ocrrag_core"
-CORE_RUNTIME_MODULES = (
-    "ocrrag_core.pipeline",
-    "ocrrag_core.registry",
-    "ocrrag_core.spec",
-    "ocrrag_core.rules",
-    "ocrrag_core.stage_kinds",
-    "ocrrag_core.fusion",
-)
+# What a plugin may import from the core. Everything else - the runtime (pipeline,
+# registry, spec, rules, stage kinds, fusion, packing) and the seams - is off limits:
+# a new core module is forbidden by default, so the allowlist only grows on purpose.
+CORE_PLUGIN_API = ("ocrrag_core.ports", "ocrrag_core.types", "ocrrag_core.errors")
 CORE_TEST_MODULES = ("ocrrag_core.testing", "ocrrag_core.conformance")
 
 # Libraries the core may never import: UI, model runtimes, database drivers. A plugin
@@ -135,9 +131,17 @@ class Source:
     package: str = ""  # directory under packages/ or apps/, e.g. "plugin-ocr-unlimited"
     module: str = ""  # importable top-level module, e.g. "ocrrag_plugin_ocr_unlimited"
     plugin_slug: str = ""  # "ocr-unlimited" for plugin-ocr-unlimited
+    # Core submodule names, so `from ocrrag_core import testing` can be told apart from
+    # `from ocrrag_core import estimate_tokens` without importing anything.
+    core_modules: frozenset[str] = frozenset()
 
     @classmethod
-    def parse(cls, path: Path, text: str | None = None) -> Source:
+    def parse(
+        cls,
+        path: Path,
+        text: str | None = None,
+        core_modules: frozenset[str] = frozenset(),
+    ) -> Source:
         layer, package, module, slug = _classify(path)
         source = text if text is not None else path.read_text(encoding="utf-8")
         return cls(
@@ -147,6 +151,7 @@ class Source:
             package=package,
             module=module,
             plugin_slug=slug,
+            core_modules=core_modules,
         )
 
     @property
@@ -200,7 +205,7 @@ def _source_files(root: Path = ROOT) -> Iterator[Path]:
 
 
 def _imports(tree: ast.Module) -> Iterator[tuple[str, int]]:
-    """Every absolute module a file imports, including `from pkg import submodule`."""
+    """Every absolute module path a file imports."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -209,9 +214,20 @@ def _imports(tree: ast.Module) -> Iterator[tuple[str, int]]:
             if node.level or not node.module:
                 continue  # relative import stays inside the package
             yield node.module, node.lineno
-            for alias in node.names:
-                if alias.name != "*":
-                    yield f"{node.module}.{alias.name}", node.lineno
+
+
+def _submodule_imports(tree: ast.Module, known: frozenset[str]) -> Iterator[tuple[str, int]]:
+    """`from ocrrag_core import testing` -> `ocrrag_core.testing` when `testing` is a module.
+
+    `from ocrrag_core import estimate_tokens` imports a name, not a submodule; only names
+    that exist as modules in the imported package count.
+    """
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+            continue
+        for alias in node.names:
+            if alias.name in known:
+                yield f"{node.module}.{alias.name}", node.lineno
 
 
 def _matches(module: str, prefixes: Iterable[str]) -> bool:
@@ -477,6 +493,50 @@ def _check_error_handling(source: Source) -> list[Violation]:
     return out
 
 
+def _check_plugin_core_api(source: Source) -> list[Violation]:
+    """ARCH017: a plugin sees the contract, never the machinery behind it."""
+    if not source.is_plugin:
+        return []
+    out: list[Violation] = []
+    for module, line in (
+        *_imports(source.tree),
+        *_submodule_imports(source.tree, source.core_modules),
+    ):
+        if not module.startswith(f"{CORE_MODULE}."):
+            continue
+        if _matches(module, CORE_PLUGIN_API) or _matches(module, CORE_TEST_MODULES):
+            continue
+        out.append(
+            Violation(
+                source.path,
+                line,
+                "ARCH017",
+                "plugin imports core internals - the plugin API is the package root, "
+                f"ports, types and errors ('{module}')",
+            )
+        )
+    return out
+
+
+def _check_plugin_test_doubles(source: Source) -> list[Violation]:
+    """ARCH021: doubles live in tests, so a plugin cannot lean on them at runtime."""
+    if not source.is_plugin:
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH021",
+            f"plugin imports a core test double - conformance runs from tests ('{module}')",
+        )
+        for module, line in (
+            *_imports(source.tree),
+            *_submodule_imports(source.tree, source.core_modules),
+        )
+        if _matches(module, CORE_TEST_MODULES)
+    ]
+
+
 def _check_core_upper_layers(source: Source) -> list[Violation]:
     """ARCH001 owns plugin imports; this rule owns everything else above the core."""
     if not source.is_core:
@@ -526,12 +586,10 @@ RULES: tuple[Rule, ...] = (
     Rule("ARCH010", "port signatures must be typed, not Any", _check_port_signatures),
     Rule("ARCH014", "core uses anyio, not asyncio/threading", _check_asyncio),
     Rule("ARCH016", "no bare except / except: pass", _check_error_handling),
-    _ban(
+    Rule(
         "ARCH017",
-        "a plugin must not import core runtime modules",
-        applies=lambda source: source.is_plugin,
-        prefixes=CORE_RUNTIME_MODULES,
-        reason="plugin imports core runtime - the runtime injects ports via deps",
+        "a plugin may import only the core contract (ports, types, errors)",
+        _check_plugin_core_api,
     ),
     _ban(
         "ARCH018",
@@ -540,12 +598,10 @@ RULES: tuple[Rule, ...] = (
         prefixes=("ocrrag_plugin",),
         reason="eval imports a plugin - share code through a lib, replay recorded artifacts",
     ),
-    _ban(
+    Rule(
         "ARCH021",
         "plugin code must not import core testing/conformance doubles",
-        applies=lambda source: source.is_plugin,
-        prefixes=CORE_TEST_MODULES,
-        reason="plugin imports a core test double - conformance runs from tests",
+        _check_plugin_test_doubles,
     ),
     _ban(
         "ARCH022",
@@ -602,7 +658,7 @@ class Repo:
     stage_kinds: frozenset[str] = frozenset()
     capability_ports: frozenset[str] = frozenset()
     options_fields: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    tests: tuple[Path, ...] = ()
+    core_modules: frozenset[str] = frozenset()
 
     @classmethod
     def load(cls, root: Path) -> Repo:
@@ -618,18 +674,21 @@ class Repo:
             stage_kinds=frozenset(_dict_keys(root, "stage_kinds.py", "STAGE_KINDS")),
             capability_ports=frozenset(_assigned_names(root, "stage_kinds.py", "CAPABILITY_PORTS")),
             options_fields=_options_fields(root),
-            tests=tuple(
-                sorted(
-                    path
-                    for package in packages
-                    for path in (package.path / "tests").rglob("test_*.py")
-                )
-            ),
+            core_modules=frozenset(_core_module_names(root)),
         )
 
 
 def _core_file(root: Path, name: str) -> Path:
     return root / "packages/core/src/ocrrag_core" / name
+
+
+def _core_module_names(root: Path) -> set[str]:
+    core = _core_file(root, "")
+    names = {path.stem for path in core.glob("*.py") if path.name != "__init__.py"}
+    names |= {
+        path.name for path in core.iterdir() if path.is_dir() and not path.name.startswith("__")
+    }
+    return names
 
 
 def _dict_keys(root: Path, filename: str, variable: str) -> list[str]:
@@ -1140,7 +1199,9 @@ def main(argv: list[str] | None = None) -> int:
 
     violations = [
         violation
-        for source in (Source.parse(path) for path in _source_files())
+        for source in (
+            Source.parse(path, core_modules=repo.core_modules) for path in _source_files()
+        )
         for violation in analyze_source(source)
     ]
     violations.extend(analyze_repo(repo))

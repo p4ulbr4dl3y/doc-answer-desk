@@ -119,7 +119,7 @@
 ## 6. CI (гейты PR)
 
 1. `ruff check` + `ruff format --check`
-2. `pyright` (core strict)
+2. `pyright` (core strict, packages и `scripts` basic)
 3. `pytest -q` (unit + conformance)
 4. conformance-матрица: все плагины × свой порт
 5. `pytest -m integration` (postgres+pgvector через services)

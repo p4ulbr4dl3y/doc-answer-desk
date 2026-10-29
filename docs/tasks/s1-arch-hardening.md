@@ -38,7 +38,7 @@ dod: [no-vacuous-contracts, pyright-strict-core, scope-in-check, ci-green, docs-
    `BudgetOptions.max_llm_calls` (бюджет цикла принадлежит плагину, ADR-0010).
 6. Переписать `scripts/arch_check.py` в реестр правил: `--list`, `--select`,
    `--ignore`, `--format text|github|json`, чистый `analyze_source` и самотесты
-   на каждое правило. Новые правила: ARCH017 plugin↛runtime, ARCH018 eval↛plugin,
+   на каждое правило. Новые правила: ARCH017 plugin видит только контракт ядра, ARCH018 eval↛plugin,
    ARCH019 порт↔стадия↔capability, ARCH020 мёртвое поле `*Options`,
    ARCH021 plugin↛testing/conformance, ARCH022 lib→только core, ARCH023 docs↔PORTS,
    ARCH024 core↛верхние слои, ARCH025 layout пакета, ARCH026 плагин вызывает

@@ -28,8 +28,12 @@ LIB = "packages/lib-demo/src/ocrrag_lib_demo/sample.py"
 EVAL = "packages/eval/src/ocrrag_eval/sample.py"
 
 
+CORE_MODULES = frozenset(arch._core_module_names(ROOT))
+
+
 def codes(source: str, path: str = CORE) -> list[str]:
-    return sorted(v.code for v in arch.analyze_source(arch.Source.parse(ROOT / path, source)))
+    parsed = arch.Source.parse(ROOT / path, source, CORE_MODULES)
+    return sorted(v.code for v in arch.analyze_source(parsed))
 
 
 def package(
@@ -116,6 +120,10 @@ def test_bare_and_silent_except_are_banned():
 def test_plugin_cannot_import_core_runtime():
     assert codes("from ocrrag_core.pipeline import Pipeline", PLUGIN) == ["ARCH017"]
     assert codes("from ocrrag_core import registry", PLUGIN) == ["ARCH017"]
+    # Default deny: a module added to the core is not plugin API until it is allowlisted.
+    assert codes("from ocrrag_core.tracing import Tracer", PLUGIN) == ["ARCH017"]
+    # `from ocrrag_core import x` is a submodule only when `x` really is a module.
+    assert codes("from ocrrag_core import estimate_tokens", PLUGIN) == []
     assert codes("from ocrrag_core import Hit, Spec", PLUGIN) == []
 
 
@@ -126,6 +134,7 @@ def test_eval_cannot_import_a_plugin():
 def test_plugin_cannot_import_core_test_doubles():
     assert codes("from ocrrag_core.testing import FakeStore", PLUGIN) == ["ARCH021"]
     assert codes("from ocrrag_core.conformance import check_ocr", PLUGIN) == ["ARCH021"]
+    assert codes("from ocrrag_core import testing", PLUGIN) == ["ARCH021"]
 
 
 def test_lib_depends_on_core_only():
