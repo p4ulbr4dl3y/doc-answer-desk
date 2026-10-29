@@ -15,8 +15,9 @@ Policy (ADR-0010):
   message list is kept under the context window;
 - transient HTTP failures are retried with backoff; a `length` finish gets one repair call.
 
-Error policy mirrors the other llama.cpp plugins: transport failures, timeouts, 5xx and
-429 are `LlmFailed` (transient); 4xx and malformed bodies are `PermanentError`.
+The transport is `ocrrag_lib_llm.ChatClient`: retries and status-to-error mapping are the
+same for every chat plugin, so this module only owns the loop. Transport failures, 5xx and
+429 arrive as `LlmFailed`; 4xx and malformed bodies as `PermanentError`.
 """
 
 from __future__ import annotations
@@ -27,9 +28,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
 
-import anyio
 import httpx
 from ocrrag_core import (
     Answer,
@@ -37,7 +36,6 @@ from ocrrag_core import (
     Capabilities,
     Citation,
     Hit,
-    LlmFailed,
     OcrRagError,
     PermanentError,
     SearchFn,
@@ -45,6 +43,7 @@ from ocrrag_core import (
     estimate_tokens,
 )
 from ocrrag_core.ports import Answerer
+from ocrrag_lib_llm import ChatClient, Reply, ToolCall
 from pydantic import BaseModel, ValidationError
 
 from .settings import AgentSettings
@@ -60,7 +59,6 @@ from .tools import (
 log = logging.getLogger(__name__)
 
 CHAT_PATH = "/v1/chat/completions"
-RETRYABLE_STATUS: frozenset[int] = frozenset({408, 425, 429})
 CITATION_RE = re.compile(r"\[([^\[\]\s]+)\]")
 SNIPPET_CHARS = 280
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
@@ -82,26 +80,6 @@ TOOL_MARKUP_MARKERS: tuple[str, ...] = (
 )
 
 SearchKey = tuple[str, int, tuple[str, ...]]
-
-
-def chat_path_for(base_url: str) -> str:
-    """Path to chat completions, tolerating `base_url` with or without a trailing `/v1`."""
-    path = urlsplit(base_url).path.rstrip("/")
-    return "/chat/completions" if path.endswith("/v1") else CHAT_PATH
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    id: str
-    name: str
-    arguments: str
-
-
-@dataclass(frozen=True)
-class Reply:
-    content: str
-    tool_calls: list[ToolCall]
-    finish_reason: str = ""
 
 
 @dataclass
@@ -128,9 +106,8 @@ class AgentAnswerer(Answerer):
         # `transport` is the test seam: httpx.MockTransport in unit tests, None in production.
         self._settings = AgentSettings()
         self._transport = transport
-        self._client: httpx.AsyncClient | None = None
+        self._client: ChatClient | None = None
         self._search: SearchFn | None = None
-        self._chat_path = CHAT_PATH
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self._settings = AgentSettings.model_validate(config)
@@ -138,15 +115,14 @@ class AgentAnswerer(Answerer):
         if search is None:
             raise PermanentError(f"{self.name}: deps['search'] is required")
         self._search = search
-        headers = {"Content-Type": "application/json"}
-        if self._settings.api_key:
-            headers["Authorization"] = f"Bearer {self._settings.api_key}"
-        headers.update(self._settings.headers)
-        self._chat_path = chat_path_for(self._settings.base_url)
-        self._client = httpx.AsyncClient(
-            base_url=self._settings.base_url,
-            timeout=self._settings.timeout_s,
-            headers=headers,
+        self._client = ChatClient(
+            self._settings.base_url,
+            model=self._settings.model,
+            api_key=self._settings.api_key,
+            headers=self._settings.headers,
+            timeout_s=self._settings.timeout_s,
+            retry_attempts=self._settings.retry_attempts,
+            retry_backoff_s=self._settings.retry_backoff_s,
             transport=self._transport,
         )
 
@@ -186,7 +162,7 @@ class AgentAnswerer(Answerer):
 
         for steps in range(1, self._settings.max_steps + 1):
             history_count = self._fit_messages(messages, history_count=history_count)
-            reply = await self._chat(messages, stats=stats, step=steps, tools=[SEARCH_TOOL])
+            reply = await self._chat(messages, stats=stats, tools=[SEARCH_TOOL])
             log.debug(
                 "%s: step %d finish=%s tool_calls=%d",
                 self.name,
@@ -196,7 +172,7 @@ class AgentAnswerer(Answerer):
             )
             if not reply.tool_calls:
                 final, history_count = await self._final_answer(
-                    messages, stats=stats, step=steps, history_count=history_count, reply=reply
+                    messages, stats=stats, history_count=history_count, reply=reply
                 )
                 break
 
@@ -235,7 +211,7 @@ class AgentAnswerer(Answerer):
                         stalled,
                     )
                     final, history_count = await self._final_answer(
-                        messages, stats=stats, step=steps, history_count=history_count
+                        messages, stats=stats, history_count=history_count
                     )
                     break
             else:
@@ -243,7 +219,7 @@ class AgentAnswerer(Answerer):
 
         if final is None:
             final, history_count = await self._final_answer(
-                messages, stats=stats, step=max(1, steps), history_count=history_count
+                messages, stats=stats, history_count=history_count
             )
         return self._finish(final, seen, history_citations, opts, stats, steps=steps)
 
@@ -341,14 +317,13 @@ class AgentAnswerer(Answerer):
         messages: list[dict[str, Any]],
         *,
         stats: _Stats,
-        step: int,
         history_count: int,
         reply: Reply | None = None,
     ) -> tuple[Reply, int]:
         history_count = self._fit_messages(messages, history_count=history_count)
         if reply is None:
             messages.append({"role": "user", "content": FORCED_FINAL_PROMPT})
-            reply = await self._chat(messages, stats=stats, step=step)
+            reply = await self._chat(messages, stats=stats)
         if reply.finish_reason != "length" or not self._settings.repair_truncated:
             return reply, history_count
         repair_tokens = min(max(self._settings.max_tokens, 1024) * 2, 8192)
@@ -359,7 +334,6 @@ class AgentAnswerer(Answerer):
                 {"role": "user", "content": REPAIR_PROMPT},
             ],
             stats=stats,
-            step=step,
             max_tokens=repair_tokens,
         )
         return (repaired if repaired.content.strip() else reply), history_count
@@ -369,84 +343,18 @@ class AgentAnswerer(Answerer):
         messages: Sequence[dict[str, Any]],
         *,
         stats: _Stats,
-        step: int,
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
     ) -> Reply:
         client = self._client
         if client is None:
             raise PermanentError(f"{self.name}: chat() called before setup()")
-
-        body: dict[str, Any] = {
-            "model": self._settings.model,
-            "messages": list(messages),
-            "temperature": self._settings.temperature,
-            "max_tokens": max_tokens or self._settings.max_tokens,
-        }
-        if tools:
-            body["tools"] = list(tools)
-
-        attempt = 0
-        while True:
-            attempt += 1
-            stats.llm_calls += 1
-            try:
-                response = await client.post(self._chat_path, json=body)
-            except httpx.TransportError as exc:
-                if attempt > self._settings.retry_attempts:
-                    raise LlmFailed(f"{self.name}: chat transport error: {exc}") from exc
-                await self._backoff(attempt)
-                continue
-            except httpx.HTTPError as exc:
-                raise PermanentError(f"{self.name}: chat request failed: {exc}") from exc
-
-            status = response.status_code
-            if status >= 500 or status in RETRYABLE_STATUS:
-                if attempt > self._settings.retry_attempts:
-                    raise LlmFailed(
-                        f"{self.name}: chat HTTP {status} at "
-                        f"{_where(response)}: {_snippet(response)}"
-                    )
-                await self._backoff(attempt)
-                continue
-            if status >= 400:
-                raise PermanentError(
-                    f"{self.name}: chat HTTP {status} at {_where(response)}: {_snippet(response)}"
-                )
-            return self._parse(response, step=step)
-
-    async def _backoff(self, attempt: int) -> None:
-        delay = self._settings.retry_backoff_s * 2 ** (attempt - 1)
-        if delay > 0:
-            await anyio.sleep(delay)
-
-    def _parse(self, response: httpx.Response, *, step: int) -> Reply:
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise PermanentError(f"{self.name}: chat body is not JSON") from exc
-        if not isinstance(payload, dict):
-            raise PermanentError(f"{self.name}: chat body is not an object")
-
-        choices = payload.get("choices")
-        if not isinstance(choices, list) or not choices:
-            raise PermanentError(f"{self.name}: chat body has no choices")
-        first = choices[0]
-        if not isinstance(first, dict) or not isinstance(first.get("message"), dict):
-            raise PermanentError(f"{self.name}: chat choice has no message")
-        message = first["message"]
-
-        content = message.get("content")
-        if content is None:
-            content = ""
-        if not isinstance(content, str):
-            raise PermanentError(f"{self.name}: message content is not a string")
-
-        finish = first.get("finish_reason")
-        return Reply(
-            content=content,
-            tool_calls=_tool_calls(message, self.name, prefix=f"s{step}"),
-            finish_reason=finish if isinstance(finish, str) else "",
+        stats.llm_calls += 1
+        return await client.complete(
+            messages,
+            tools=tools,
+            temperature=self._settings.temperature,
+            max_tokens=max_tokens or self._settings.max_tokens,
         )
 
     def _finish(
@@ -545,37 +453,6 @@ def _tool_message(call_id: str, content: str) -> dict[str, Any]:
     return {"role": "tool", "tool_call_id": call_id, "content": content}
 
 
-def _tool_calls(message: dict[str, Any], plugin: str, *, prefix: str) -> list[ToolCall]:
-    raw = message.get("tool_calls")
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise PermanentError(f"{plugin}: 'tool_calls' is not a list")
-
-    calls: list[ToolCall] = []
-    for index, item in enumerate(raw):
-        if not isinstance(item, dict) or not isinstance(item.get("function"), dict):
-            raise PermanentError(f"{plugin}: tool call is not an object with a function")
-        function = item["function"]
-        name = function.get("name")
-        if not isinstance(name, str) or not name:
-            raise PermanentError(f"{plugin}: tool call has no name")
-        arguments = function.get("arguments", "{}")
-        if isinstance(arguments, dict):
-            arguments = json.dumps(arguments, ensure_ascii=False)
-        if not isinstance(arguments, str):
-            raise PermanentError(f"{plugin}: tool call arguments are not a JSON string")
-        call_id = item.get("id")
-        calls.append(
-            ToolCall(
-                id=call_id if isinstance(call_id, str) and call_id else f"call_{prefix}_{index}",
-                name=name,
-                arguments=arguments,
-            )
-        )
-    return calls
-
-
 def _history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
     citations: dict[str, Citation] = {}
     for turn in history:
@@ -665,10 +542,6 @@ def _short(exc: BaseException) -> str:
     return str(exc).replace("\n", " ")[:200]
 
 
-def _snippet(response: httpx.Response) -> str:
-    return response.text[:200].replace("\n", " ")
-
-
 def _strip_tool_markup(text: str) -> tuple[str, bool]:
     """Cut a textual tool call: models put calls at the end, so prose before it survives."""
     cut = len(text)
@@ -681,9 +554,4 @@ def _strip_tool_markup(text: str) -> tuple[str, bool]:
     return text[:cut].strip(), True
 
 
-def _where(response: httpx.Response) -> str:
-    request = response.request
-    return str(request.url) if request is not None else "unknown url"
-
-
-__all__ = ["CHAT_PATH", "AgentAnswerer", "Reply", "ToolCall", "chat_path_for"]
+__all__ = ["CHAT_PATH", "AgentAnswerer", "Reply"]

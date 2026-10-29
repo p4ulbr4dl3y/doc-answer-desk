@@ -392,9 +392,9 @@ async def test_transient_http_error_is_retried():
     finally:
         await plugin.aclose()
 
-    assert len(attempts) == 2
+    assert len(attempts) == 2, "the shared client must retry a 500 once"
     assert answer.text == "ok"
-    assert answer.attrs["llm_calls"] == "2"
+    assert answer.attrs["llm_calls"] == "1", "llm_calls counts chat rounds, not HTTP attempts"
 
 
 async def test_truncated_answer_is_repaired_once():
