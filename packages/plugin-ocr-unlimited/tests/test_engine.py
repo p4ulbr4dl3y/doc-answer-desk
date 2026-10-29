@@ -124,6 +124,27 @@ async def test_unparsable_answer_is_an_ocr_failure() -> None:
         await engine.to_document(_pdf(1))
 
 
+async def test_a_recoverable_page_is_kept_and_the_repair_is_counted() -> None:
+    """One extra `<FORK>` used to cost the whole page; now it is a line break plus a counter."""
+    client = FakeClient(reply="<BLOCK>text[10, 20, 900, 300]<FORK>первая<FORK>вторая")
+    engine = await _engine(client, pages_per_request=1)
+
+    doc = await engine.to_document(_pdf(1))
+
+    assert len(doc.pages) == 1
+    assert doc.pages[0].blocks[0].text == "первая\nвторая"
+    assert doc.attrs["extra_forks"] == "1"
+    assert "dropped_blocks" not in doc.attrs
+
+
+async def test_strict_parse_turns_the_same_page_into_a_failure() -> None:
+    client = FakeClient(reply="<BLOCK>text[10, 20, 900, 300]<FORK>первая<FORK>вторая")
+    engine = await _engine(client, pages_per_request=1, strict_parse=True)
+
+    with pytest.raises(OcrFailed, match="unparsable"):
+        await engine.to_document(_pdf(1))
+
+
 async def test_page_count_mismatch_is_an_ocr_failure() -> None:
     engine = await _engine(
         FakeClient(reply="<PAGE><BLOCK>text[0,0,10,10]<FORK>a"), pages_per_request=2

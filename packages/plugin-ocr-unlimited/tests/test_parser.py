@@ -104,17 +104,61 @@ def test_trailing_newline_is_trimmed() -> None:
         pytest.param("<PAGE><BLOCK>text[0,0,10,10]<FORK>a<FORK>b", id="duplicated-fork"),
     ],
 )
-def test_malformed_output_raises(text: str) -> None:
+def test_strict_mode_refuses_malformed_output(text: str) -> None:
+    """`strict_parse` is the pre-tolerance rule: one bad counter, no page."""
+    with pytest.raises(ParseError):
+        parser.parse_pages(text, tolerant=False)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            "<PAGE><BLOCK>text[0,0,10,10]<FORK>a<FORK>b", "a\nb", id="stray-fork-is-a-break"
+        ),
+        pytest.param("<PAGE><BLOCK>text[0,0,10,10]a", "a", id="header-without-fork"),
+        pytest.param("<PAGE><BLOCK>[0,0,10,10]<FORK>a", "a", id="header-without-type"),
+    ],
+)
+def test_recoverable_damage_keeps_its_text(text: str, expected: str) -> None:
+    pages = parser.parse_pages(text)
+
+    assert len(pages) == 1
+    assert [block.text for block in pages[0].blocks] == [expected]
+
+
+def test_a_cut_off_block_is_counted_not_silently_dropped() -> None:
+    """The header was cut before its box: no text to keep, but the readable block survives."""
+    text = "<PAGE><BLOCK>text[0,0,10,10]<FORK>a<BLOCK>text[0,0,10,"
+
+    pages = parser.parse_pages(text)
+
+    assert [block.text for block in pages[0].blocks] == ["a"]
+    assert pages[0].dropped == 1
+    assert pages[0].recovered == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("<PAGE><BLOCK>text[0,0,10,", id="nothing-but-a-cut-header"),
+        pytest.param("<PAGE><BLOCK>text[0,0,10,10}<FORK>a", id="broken-bracket"),
+    ],
+)
+def test_a_page_with_nothing_readable_is_still_an_error(text: str) -> None:
+    """Tolerance is about keeping content, not about inventing pages from garbage."""
     with pytest.raises(ParseError):
         parser.parse_pages(text)
 
 
-def test_truncated_response_is_not_silently_dropped() -> None:
-    """A cut-off response must fail loudly: a partial document looks like a full one."""
-    text = "<PAGE><BLOCK>text[0,0,10,10]<FORK>a<PAGE><BLOCK>text[0,0,10,10]"
+def test_single_page_response_ignores_a_repeated_page_marker() -> None:
+    """One request is one page: a `<PAGE>` repeated mid-page must not shift the next index."""
+    text = "<BLOCK>text[0,0,10,10]<FORK>a<PAGE><BLOCK>text[0,0,10,10]<FORK>b"
 
-    with pytest.raises(ParseError):
-        parser.parse_pages(text)
+    pages = parser.parse_pages(text, first_index=4, allow_missing_marker=True)
+
+    assert [page.index for page in pages] == [4]
+    assert [block.text for block in pages[0].blocks] == ["a", "b"]
 
 
 @pytest.mark.parametrize(
@@ -168,3 +212,96 @@ def test_markerless_single_page_is_accepted_when_allowed() -> None:
 def test_markerless_response_is_rejected_by_default() -> None:
     with pytest.raises(ParseError):
         parser.parse_pages("<BLOCK>text[0,0,10,10]<FORK>а")
+
+
+# Real malformed pages from the reference corpus (full model output, one page per file).
+# They are the reason the tolerant pass exists: strict parsing dropped each of them whole.
+# Provenance: `~/work/corpus/distill-ocr/pages`, `uocr2-q4km-ru-20261028`.
+
+
+def test_a_stray_fork_costs_a_line_break_not_the_page() -> None:
+    # ecology__mnr-gov-ru__2026-04-006189c2, page 9: one table, 1987 chars, one extra <FORK>.
+    pages = parser.parse_pages(_raw("uocr2_stray_fork_p9.txt"), allow_missing_marker=True)
+
+    page = pages[0]
+    assert [block.type for block in page.blocks] == ["table", "page_number"]
+    assert page.blocks[0].text.startswith("<table><tr><th>1</th><th>2</th>")
+    assert page.blocks[1].text == "9"
+    assert page.extra_forks == 1
+    assert page.dropped == 0
+
+
+def test_nested_and_forkless_headers_keep_every_readable_block() -> None:
+    # education__spbu-ru__licenziya-391b6202, page 1: the model restarts the page mid-stream,
+    # writes `image[...]table[...]<FORK>` twice and repeats boxes without a <FORK>.
+    pages = parser.parse_pages(_raw("uocr2_nested_headers_p1.txt"), allow_missing_marker=True)
+
+    page = pages[0]
+    text = "\n".join(block.text for block in page.blocks)
+    assert len(page.blocks) + page.dropped == 83  # every <BLOCK> accounts for one outcome
+    assert page.dropped == 9  # all nine are headers cut before their box
+    assert page.recovered == 8
+    assert "ЛИЦЕНЗИЯ" in text
+    assert text.count("<table><tr><td>№</td><td>2063") == 2  # both nested tables survived
+
+
+def test_a_repeated_page_marker_inside_one_request_stays_one_page() -> None:
+    # finance__data-nalog-ru__10m_23-ae505f92, page 4: two <PAGE> markers for one page.
+    raw = _raw("uocr2_repeated_page_marker_p4.txt")
+    assert raw.count("<PAGE>") == 2
+
+    pages = parser.parse_pages(raw, first_index=3, allow_missing_marker=True)
+
+    assert [page.index for page in pages] == [3]
+    text = "\n".join(block.text for block in pages[0].blocks)
+    assert "АДМИНИСТРАТОРЫ ДОХОДОВ ЗА 9 МЕСЯЦЕВ" in text
+    assert "ЯНВ" in text
+
+
+def test_a_fork_inside_a_table_is_not_dropped() -> None:
+    # finance__data-nalog-ru__infplan17_1819-d04ed63a, page 7: one 9410-char table.
+    page = parser.parse_pages(_raw("uocr2_table_with_fork_p7.txt"), allow_missing_marker=True)[0]
+
+    assert len(page.blocks) == 1
+    assert page.blocks[0].type == "table"
+    assert len(page.blocks[0].text) > 9_000
+    assert "<FORK>" not in page.blocks[0].text
+    assert page.extra_forks == 1
+
+
+def test_a_cut_header_mid_page_keeps_the_rest_of_the_page() -> None:
+    # sport__...__FZ_o_fizkulture_i_sporte, page 52: one header is cut after `text[138,`.
+    page = parser.parse_pages(_raw("uocr2_cut_header_p52.txt"), allow_missing_marker=True)[0]
+
+    text = "\n".join(block.text for block in page.blocks)
+    assert page.dropped == 1
+    assert "Статья 20.4. Привлечение иностранных" in text
+    assert "text[138," not in text
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "uocr2_stray_fork_p9.txt",
+        "uocr2_nested_headers_p1.txt",
+        "uocr2_repeated_page_marker_p4.txt",
+        "uocr2_table_with_fork_p7.txt",
+        "uocr2_cut_header_p52.txt",
+    ],
+)
+def test_strict_mode_still_fails_on_the_five_real_pages(name: str) -> None:
+    with pytest.raises(ParseError):
+        parser.parse_pages(_raw(name), allow_missing_marker=True, tolerant=False)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["ecology_akt_1_26_p1.txt", "ecology_akt_1_26_p3.txt", "spbu_prilozhenie_p4.txt"],
+)
+def test_healthy_pages_are_untouched_by_the_tolerant_pass(name: str) -> None:
+    """The strict result is the normal path: no recovery may change a page that parses."""
+    strict = parser.parse_pages(_raw(name), tolerant=False)
+    tolerant = parser.parse_pages(_raw(name))
+
+    assert tolerant == strict
+    assert all(page.recovered == page.dropped == page.extra_forks == 0 for page in tolerant)

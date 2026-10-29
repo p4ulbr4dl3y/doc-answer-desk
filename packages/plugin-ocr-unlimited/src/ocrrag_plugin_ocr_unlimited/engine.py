@@ -12,6 +12,7 @@ import hashlib
 import itertools
 import logging
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import anyio
@@ -116,17 +117,19 @@ class UnlimitedOcr:
             max_side=settings.max_side,
         )
         pages: list[Page] = []
+        recovery = _Recovery()
         while True:
             window = await _window(rendered, settings.pages_per_request)
             if not window:
                 break
-            pages.extend(await _ocr_window(client, window, settings, sha))
+            pages.extend(await _ocr_window(client, window, settings, sha, recovery))
         document = Document(
             id=sha[:16],
             source=raw.uri,
             content_hash=sha,
             pages=tuple(pages),
-            attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)},
+            attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)}
+            | recovery.attrs(),
         )
         await cache.put(sha, self._fingerprint, document)
         return document
@@ -174,6 +177,7 @@ async def _ocr_window(
     window: list[render.RenderedPage],
     settings: UnlimitedSettings,
     sha: str,
+    recovery: _Recovery,
 ) -> tuple[Page, ...]:
     span = _span(window)
     result = await client.parse(
@@ -190,12 +194,41 @@ async def _ocr_window(
             result.text,
             first_index=window[0].index,
             allow_missing_marker=len(window) == 1,
+            tolerant=not settings.strict_parse,
         )
     except parser.ParseError as exc:
         raise OcrFailed(f"unparsable model output at {span}: {exc}") from exc
     if len(parsed) != len(window):
         raise OcrFailed(f"model returned {len(parsed)} page(s) at {span}, expected {len(window)}")
+    for page in parsed:
+        recovery.add(page)
     return tuple(_page(sha, rendered, page) for rendered, page in zip(window, parsed, strict=True))
+
+
+@dataclass
+class _Recovery:
+    """Parser repairs for one document, kept in `Document.attrs` so the loss stays visible.
+
+    `dropped` is the only real loss (a header cut before its box); an empty attrs dict means
+    every page was structurally clean, which keeps the IR of healthy documents unchanged.
+    """
+
+    recovered: int = 0
+    dropped: int = 0
+    extra_forks: int = 0
+
+    def add(self, page: parser.ParsedPage) -> None:
+        self.recovered += page.recovered
+        self.dropped += page.dropped
+        self.extra_forks += page.extra_forks
+
+    def attrs(self) -> dict[str, str]:
+        counts = {
+            "recovered_blocks": self.recovered,
+            "dropped_blocks": self.dropped,
+            "extra_forks": self.extra_forks,
+        }
+        return {name: str(value) for name, value in counts.items() if value}
 
 
 def _page(sha: str, rendered: render.RenderedPage, parsed: parser.ParsedPage) -> Page:

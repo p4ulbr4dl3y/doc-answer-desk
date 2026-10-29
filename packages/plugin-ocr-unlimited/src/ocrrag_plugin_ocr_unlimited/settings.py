@@ -20,6 +20,9 @@ class UnlimitedSettings(Spec):
 
     base_url: str = "http://127.0.0.1:8099"
     mode: Literal["base", "gundam"] = "base"
+    # A response whose marker counters disagree is rebuilt block by block (see parser);
+    # `strict_parse` restores the old all-or-nothing rule and fails the whole page.
+    strict_parse: bool = False
     # llama.cpp strips <PAGE> and returns a single page per request; >1 needs SGLang.
     pages_per_request: int = Field(1, ge=1, le=50)
     dpi: int = Field(200, ge=72, le=600)

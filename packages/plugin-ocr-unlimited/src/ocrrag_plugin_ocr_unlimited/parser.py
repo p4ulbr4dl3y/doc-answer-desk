@@ -37,6 +37,21 @@ BLOCK_RE = re.compile(
 )
 NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?")
 
+# Tolerant pass. Strict parsing is the normal path; the patterns below only run when the
+# marker counters disagree, i.e. the response is already known to be malformed.
+#
+# A block that starts with a complete header but is missing its `<FORK>`: the model then
+# just writes the text after the box.
+# A header with no type is still a header: the type is unknown, not the block absent.
+HEADER_RE = re.compile(
+    r"(?P<type>[a-z_]+)(?:<LEVEL\d+>)?\[(?P<box>[^\]<\n]*)\]" + re.escape(FORK_MARKER)
+)
+LOOSE_HEADER_RE = re.compile(r"\s*(?P<type>[a-z_]+)?(?:<LEVEL\d+>)?\[(?P<box>[^\]\n]*)\]")
+# `image` followed by `[` and then nothing that closes: the header itself was cut off.
+HEADER_FRAGMENT_RE = re.compile(r"\s*[a-z_]+(?:<LEVEL\d+>)?\[")
+# `image[79, 583, 149, 935]` written right before the real header: geometry with no text.
+GEOMETRY_ONLY_RE = re.compile(r"\A[a-z_]+(?:<LEVEL\d+>)?\[[^\]\n]*\]\s*\Z")
+
 
 def parse_bbox(raw: str) -> tuple[int, int, int, int] | None:
     """Four ordered, non-negative integers from the model's 0-1000 frame, or nothing.
@@ -85,6 +100,10 @@ class ParsedBlock:
 class ParsedPage:
     index: int
     blocks: tuple[ParsedBlock, ...]
+    # Recovery accounting. Zero on every page that was structurally well-formed.
+    recovered: int = 0
+    dropped: int = 0
+    extra_forks: int = 0
 
 
 def parse_pages(
@@ -92,6 +111,7 @@ def parse_pages(
     *,
     first_index: int = 0,
     allow_missing_marker: bool = False,
+    tolerant: bool = True,
 ) -> tuple[ParsedPage, ...]:
     """Split one model response into pages of blocks.
 
@@ -100,35 +120,116 @@ def parse_pages(
     With several pages expected the marker is mandatory — splitting blind would
     silently shift page boundaries.
 
-    Raises ParseError when structure is inconsistent: a silent partial parse would
-    drop document content and look like a successful OCR. A malformed *box* is not
-    structural damage: the block keeps its text and loses geometry (`bbox=None`),
-    because the IR treats geometry as optional and a page is worth more than a rectangle.
+    Structural damage is decided by `<BLOCK>` separators, not by the strict header regex.
+    A `<BLOCK>` opens exactly one block, so the only unrecoverable failure is a marker
+    sequence with no readable block left at all. With `tolerant=True` (the default) a
+    response whose counters disagree is rebuilt block by block instead of being dropped:
+
+    - a stray `<FORK>` inside text is a line break, counted in `extra_forks`;
+    - a header without `<FORK>` still carries its type, box and text (`recovered`);
+    - a geometry-only header repeated before the real one is discarded (`recovered`);
+    - a header cut off before `]` has no content to keep (`dropped`).
+
+    `tolerant=False` keeps the old all-or-nothing rule. In both modes a response with
+    no `<PAGE>`/`<BLOCK>` markers, or one that yields no block on any page, raises
+    `ParseError`: there is nothing to reconstruct from.
     """
-    if PAGE_MARKER not in text:
-        if not allow_missing_marker:
-            raise ParseError(f"response has no {PAGE_MARKER} marker: {_preview(text)}")
+    if allow_missing_marker:
+        # The caller says this response is one page. A `<PAGE>` the model repeats in the
+        # middle of that page must not invent a second page: its index would collide with
+        # the next real page, and the blocks before the repeated marker would be dropped.
         if BLOCK_MARKER not in text:
             raise ParseError(
                 f"response has neither {PAGE_MARKER} nor {BLOCK_MARKER}: {_preview(text)}"
             )
-        return (ParsedPage(index=first_index, blocks=_parse_blocks(text)),)
+        segments = [text]
+    elif PAGE_MARKER not in text:
+        raise ParseError(f"response has no {PAGE_MARKER} marker: {_preview(text)}")
+    else:
+        segments = PAGE_RE.split(text)[1:]
 
-    segments = PAGE_RE.split(text)[1:]
-    pages: list[ParsedPage] = []
-    for offset, segment in enumerate(segments):
-        blocks = _parse_blocks(segment)
-        pages.append(ParsedPage(index=first_index + offset, blocks=blocks))
+    pages = tuple(
+        ParsedPage(index=first_index + offset, blocks=_parse_blocks(segment))
+        for offset, segment in enumerate(segments)
+    )
+    if _well_formed(text, pages):
+        return pages
+    if not tolerant:
+        raise ParseError(_mismatch(text, pages))
 
+    recovered = tuple(
+        _recover_page(index=first_index + offset, segment=segment)
+        for offset, segment in enumerate(segments)
+    )
+    if not any(page.blocks for page in recovered):
+        raise ParseError(_mismatch(text, pages))
+    return recovered
+
+
+def _well_formed(text: str, pages: tuple[ParsedPage, ...]) -> bool:
     opened = text.count(BLOCK_MARKER)
     forked = text.count(FORK_MARKER)
     parsed = sum(len(page.blocks) for page in pages)
-    if opened != forked or parsed != opened:
-        raise ParseError(
-            f"malformed blocks: {opened} {BLOCK_MARKER}, {forked} {FORK_MARKER}, "
-            f"{parsed} parsed — response is truncated or corrupt"
-        )
-    return tuple(pages)
+    return opened == forked == parsed
+
+
+def _mismatch(text: str, pages: tuple[ParsedPage, ...]) -> str:
+    return (
+        f"malformed blocks: {text.count(BLOCK_MARKER)} {BLOCK_MARKER}, "
+        f"{text.count(FORK_MARKER)} {FORK_MARKER}, "
+        f"{sum(len(page.blocks) for page in pages)} parsed — response is truncated or corrupt"
+    )
+
+
+def _recover_page(*, index: int, segment: str) -> ParsedPage:
+    """One block per `<BLOCK>` payload: every piece of text finds a block or is counted."""
+    blocks: list[ParsedBlock] = []
+    recovered = dropped = extra_forks = 0
+    for payload in segment.split(BLOCK_MARKER)[1:]:
+        header = _header_of(payload)
+        if header is not None:
+            text = payload[header.end() :]
+            repaired = bool(payload[: header.start()].strip())
+        else:
+            loose = LOOSE_HEADER_RE.match(payload)
+            if loose is not None:
+                header, text, repaired = loose, payload[loose.end() :], True
+                if text.startswith(FORK_MARKER):
+                    text = text[len(FORK_MARKER) :]
+            elif HEADER_FRAGMENT_RE.match(payload) or not payload.strip():
+                dropped += 1  # a header cut before its box: nothing to keep
+                continue
+            else:
+                # No header at all: keep the text untyped rather than lose the content.
+                blocks.append(ParsedBlock(type="other", bbox=None, text=_clean(payload)))
+                recovered += 1
+                continue
+
+        block_type = TO_BLOCK_TYPE.get(header.group("type") or "", "other")
+        bbox = parse_bbox(header.group("box"))
+        extra_forks += text.count(FORK_MARKER)
+        cleaned = _clean(text.replace(FORK_MARKER, "\n"))
+        if not cleaned and bbox is None:
+            dropped += 1  # a header with neither text nor usable geometry
+            continue
+        blocks.append(ParsedBlock(type=block_type, bbox=bbox, text=cleaned))
+        recovered += int(repaired)
+    return ParsedPage(
+        index=index,
+        blocks=tuple(blocks),
+        recovered=recovered,
+        dropped=dropped,
+        extra_forks=extra_forks,
+    )
+
+
+def _header_of(payload: str) -> re.Match[str] | None:
+    """A complete header, allowing a geometry-only header to precede the real one."""
+    for match in HEADER_RE.finditer(payload):
+        prefix = payload[: match.start()]
+        if not prefix.strip() or GEOMETRY_ONLY_RE.match(prefix):
+            return match
+    return None
 
 
 def _parse_blocks(segment: str) -> tuple[ParsedBlock, ...]:
@@ -145,7 +246,10 @@ def _parse_blocks(segment: str) -> tuple[ParsedBlock, ...]:
 
 
 def _clean(text: str) -> str:
-    lines = [line.rstrip() for line in SPECIAL_RE.sub("", text).strip().splitlines()]
+    # A `<PAGE>` inside one block is marker noise: the segment boundaries were decided by
+    # the caller, and on a single-page request a repeated marker carries no page break.
+    text = SPECIAL_RE.sub("", text).replace(PAGE_MARKER, "")
+    lines = [line.rstrip() for line in text.strip().splitlines()]
     return "\n".join(lines).strip()
 
 

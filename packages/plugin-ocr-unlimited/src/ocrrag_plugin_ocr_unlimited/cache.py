@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 # Bump whenever `parser.py` or the parser -> IR mapping in `engine._page` changes: the
 # fingerprint is the only thing that invalidates a row, there is no schema migration.
-CACHE_VERSION = "1"
+CACHE_VERSION = "2"
 
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]{0,39}$")
 
@@ -40,6 +40,7 @@ _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]{0,39}$")
 # the same checkpoint to another host or raising a timeout does not change its output.
 _FINGERPRINT_FIELDS = (
     "mode",
+    "strict_parse",
     "pages_per_request",
     "dpi",
     "max_side",

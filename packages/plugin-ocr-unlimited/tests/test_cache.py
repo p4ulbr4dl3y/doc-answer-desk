@@ -62,6 +62,7 @@ def test_fingerprint_changes_with_every_output_setting() -> None:
     base = engine_fingerprint(_settings())
     changes: dict[str, object] = {
         "mode": "gundam",
+        "strict_parse": True,
         "pages_per_request": 2,
         "dpi": 200,
         "max_side": 2600,
