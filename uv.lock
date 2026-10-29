@@ -14,6 +14,7 @@ members = [
     "ocrrag-plugin-ocr-unlimited",
     "ocrrag-plugin-rerank-llamacpp",
     "ocrrag-plugin-store-pgvector",
+    "ocrrag-session-jsonl",
 ]
 
 [[package]]
@@ -511,6 +512,23 @@ dependencies = [
 requires-dist = [
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
+]
+
+[[package]]
+name = "ocrrag-session-jsonl"
+version = "0.0.1"
+source = { editable = "packages/session-jsonl" }
+dependencies = [
+    { name = "anyio" },
+    { name = "ocrrag-core" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
 ]
 
 [[package]]
