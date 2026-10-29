@@ -1,0 +1,313 @@
+"""Self-tests for `scripts/arch_check.py`: a checker that cannot fail is decoration.
+
+File rules are pure, so most tests are synthetic snippets: one snippet, one expected
+code. Repo rules are exercised against a minimal tree in `tmp_path`. The final tests
+keep the rule table, the CLI and `docs/ARCHITECTURE.md` in sync.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+_SPEC = importlib.util.spec_from_file_location("arch_check", ROOT / "scripts/arch_check.py")
+assert _SPEC is not None
+assert _SPEC.loader is not None
+arch = importlib.util.module_from_spec(_SPEC)
+sys.modules[_SPEC.name] = arch  # dataclasses resolve annotations through sys.modules
+_SPEC.loader.exec_module(arch)
+
+CORE = "packages/core/src/ocrrag_core/sample.py"
+PLUGIN = "packages/plugin-demo/src/ocrrag_plugin_demo/sample.py"
+OTHER_PLUGIN = "packages/plugin-other/src/ocrrag_plugin_other/sample.py"
+LIB = "packages/lib-demo/src/ocrrag_lib_demo/sample.py"
+EVAL = "packages/eval/src/ocrrag_eval/sample.py"
+
+
+def codes(source: str, path: str = CORE) -> list[str]:
+    return sorted(v.code for v in arch.analyze_source(arch.Source.parse(ROOT / path, source)))
+
+
+def package(
+    root: Path,
+    dir_name: str,
+    *,
+    modules: tuple[str, ...] | None = None,
+    entry_points: dict[str, dict[str, str]] | None = None,
+    project_name: str | None = None,
+) -> arch.Package:
+    return arch.Package(
+        path=root / "packages" / dir_name,
+        dir_name=dir_name,
+        project_name=project_name or f"ocrrag-{dir_name}",
+        modules=modules or (f"ocrrag_{dir_name.replace('-', '_')}",),
+        entry_points=entry_points or {},
+        dependencies=(),
+    )
+
+
+# --- file rules ------------------------------------------------------------
+
+
+def test_core_cannot_import_a_plugin():
+    assert codes("from ocrrag_plugin_ocr_unlimited import engine") == ["ARCH001"]
+
+
+def test_core_cannot_import_heavy_or_ui_libraries():
+    assert codes("import torch\nimport typer\n") == ["ARCH002", "ARCH002"]
+
+
+def test_core_cannot_read_os_environ_but_may_import_os():
+    assert codes("import os\n\nprint(os.sep)\n") == ["ARCH004"]
+    assert codes("import os\n\nvalue = os.environ['X']\n") == ["ARCH002"]
+
+
+def test_plugin_cannot_import_another_plugin():
+    assert codes("from ocrrag_plugin_other import engine", PLUGIN) == ["ARCH003"]
+
+
+def test_plugin_may_import_itself():
+    assert codes("from ocrrag_plugin_demo import helpers", PLUGIN) == []
+
+
+def test_print_is_banned_in_library_code():
+    assert codes("print('debug')") == ["ARCH004"]
+
+
+def test_assert_is_banned_outside_tests_and_conformance():
+    assert codes("assert value, 'boom'") == ["ARCH005"]
+    conformance = "packages/core/src/ocrrag_core/conformance/ocr.py"
+    assert codes("assert value, 'boom'", conformance) == []
+
+
+def test_core_cannot_dispatch_on_a_plugin_name():
+    assert codes("if plugin.name == 'giga':\n    pass\n") == ["ARCH006"]
+
+
+def test_pipeline_part_is_banned_outside_tests():
+    assert codes("pipeline.part('store')", PLUGIN) == ["ARCH007"]
+
+
+def test_module_level_mutable_globals_are_banned():
+    assert codes("REGISTRY = {}\n") == ["ARCH009"]
+    assert codes("PORTS: dict[str, type] = {}\n") == []
+
+
+def test_port_signatures_must_not_be_any():
+    ports = "packages/core/src/ocrrag_core/ports.py"
+    assert codes("def search(query: Any) -> None: ...\n", ports) == ["ARCH010"]
+    assert codes("def setup(settings: Any, deps: Mapping[str, Any]) -> None: ...\n", ports) == []
+
+
+def test_core_cannot_use_asyncio_directly():
+    assert codes("import asyncio\n") == ["ARCH014"]
+
+
+def test_bare_and_silent_except_are_banned():
+    assert codes("try:\n    run()\nexcept:\n    log()\n") == ["ARCH016"]
+    assert codes("try:\n    run()\nexcept ValueError:\n    pass\n") == ["ARCH016"]
+    assert codes("try:\n    run()\nexcept ValueError as error:\n    log(error)\n") == []
+
+
+def test_plugin_cannot_import_core_runtime():
+    assert codes("from ocrrag_core.pipeline import Pipeline", PLUGIN) == ["ARCH017"]
+    assert codes("from ocrrag_core import registry", PLUGIN) == ["ARCH017"]
+    assert codes("from ocrrag_core import Hit, Spec", PLUGIN) == []
+
+
+def test_eval_cannot_import_a_plugin():
+    assert codes("from ocrrag_plugin_ocr_unlimited import parser", EVAL) == ["ARCH018"]
+
+
+def test_plugin_cannot_import_core_test_doubles():
+    assert codes("from ocrrag_core.testing import FakeStore", PLUGIN) == ["ARCH021"]
+    assert codes("from ocrrag_core.conformance import check_ocr", PLUGIN) == ["ARCH021"]
+
+
+def test_lib_depends_on_core_only():
+    assert codes("from ocrrag_plugin_ocr_unlimited import engine", LIB) == ["ARCH022"]
+    assert codes("from ocrrag_core.types import Block", LIB) == []
+
+
+def test_core_cannot_import_upper_layers():
+    assert codes("from ocrrag_eval.replay import replay", CORE) == ["ARCH024"]
+    assert codes("from ocrrag_lib_uocr_format import parser", CORE) == ["ARCH024"]
+    # A plugin import is ARCH001's job, not a second violation.
+    assert codes("from ocrrag_plugin_ocr_unlimited import engine") == ["ARCH001"]
+
+
+# --- repo rules ------------------------------------------------------------
+
+
+def test_port_stage_map_rejects_orphans_and_double_duty(tmp_path):
+    repo = arch.Repo(
+        root=tmp_path,
+        ports=frozenset({"ocr", "lexical"}),
+        stage_kinds=frozenset({"ocr", "ghost"}),
+        capability_ports=frozenset({"lexical", "ocr"}),
+    )
+    messages = sorted(v.message for v in arch._check_port_stage_map(repo))
+    assert messages == [
+        "port 'ocr' is both a stage and a capability - pick one",
+        "stage kind 'ghost' has no port in PORTS",
+    ]
+
+
+def test_port_stage_map_accepts_a_consistent_table(tmp_path):
+    repo = arch.Repo(
+        root=tmp_path,
+        ports=frozenset({"ocr", "lexical"}),
+        stage_kinds=frozenset({"ocr"}),
+        capability_ports=frozenset({"lexical"}),
+    )
+    assert arch._check_port_stage_map(repo) == []
+
+
+def test_dead_options_field_is_reported(tmp_path):
+    core = tmp_path / "packages/core/src/ocrrag_core"
+    core.mkdir(parents=True)
+    (core / "types.py").write_text("class SampleOptions:\n    live: int = 1\n", encoding="utf-8")
+    plugin = tmp_path / "packages/plugin-demo/src/ocrrag_plugin_demo"
+    plugin.mkdir(parents=True)
+    (plugin / "engine.py").write_text("def run(opts):\n    return opts.live\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, options_fields={"SampleOptions": ("live", "dead")})
+    messages = [v.message for v in arch._check_dead_options(repo)]
+    assert messages == ["SampleOptions.dead is never read - wire it or delete it"]
+
+
+def test_contract_docs_must_list_exactly_the_ports(tmp_path):
+    docs = tmp_path / "docs/contracts"
+    docs.mkdir(parents=True)
+    (docs / "ports@1.md").write_text(
+        "---\nport: core\n---\n## Ports\n\nport: ocr\nport: ghost\n", encoding="utf-8"
+    )
+    repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr", "store"}))
+    messages = sorted(v.message for v in arch._check_contract_docs(repo))
+    assert messages == [
+        "contract documents port 'ghost' not in PORTS",
+        "port 'store' is in PORTS but not in the contract",
+    ]
+
+
+def test_every_port_needs_a_conformance_suite(tmp_path):
+    conformance = tmp_path / "packages/core/src/ocrrag_core/conformance"
+    conformance.mkdir(parents=True)
+    (conformance / "ocr.py").write_text("async def check_ocr(engine): ...\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr", "store"}))
+    messages = [v.message for v in arch._check_conformance(repo)]
+    assert messages == ["no conformance suite for port 'store'"]
+
+
+def test_package_layout_must_agree_with_the_directory(tmp_path):
+    broken = package(tmp_path, "plugin-demo", modules=("wrong_module",))
+    repo = arch.Repo(root=tmp_path, packages=(broken,))
+    messages = [v.message for v in arch._check_package_layout(repo)]
+    assert any("wheel packages" in message for message in messages)
+    ok = arch.Repo(root=tmp_path, packages=(package(tmp_path, "plugin-demo"),))
+    assert arch._check_package_layout(ok) == []
+
+
+def test_plugin_must_call_the_conformance_suite(tmp_path):
+    plugin = package(
+        tmp_path,
+        "plugin-demo",
+        entry_points={"ocrrag.ocr": {"demo": "ocrrag_plugin_demo.engine:Engine"}},
+    )
+    tests = plugin.path / "tests"
+    tests.mkdir(parents=True)
+    (tests / "test_engine.py").write_text("def test_engine():\n    pass\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, packages=(plugin,))
+    messages = [v.message for v in arch._check_plugin_conformance(repo)]
+    assert messages == ["plugin implements 'ocr' but never calls check_ocr()"]
+
+    (tests / "test_conformance.py").write_text(
+        "def test_ocr(engine):\n    check_ocr(engine)\n", encoding="utf-8"
+    )
+    assert arch._check_plugin_conformance(repo) == []
+
+
+def test_entry_point_targets_must_resolve_inside_the_plugin(tmp_path):
+    plugin = package(
+        tmp_path,
+        "plugin-demo",
+        entry_points={"ocrrag.ocr": {"demo": "ocrrag_plugin_demo.engine:Missing"}},
+    )
+    engine = plugin.path / "src/ocrrag_plugin_demo/engine.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("class Engine:\n    pass\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, packages=(plugin,))
+    assert [v.code for v in arch._check_entry_point_targets(repo)] == ["ARCH027"]
+
+    good = package(
+        tmp_path,
+        "plugin-demo",
+        entry_points={"ocrrag.ocr": {"demo": "ocrrag_plugin_demo.engine:Engine"}},
+    )
+    assert arch._check_entry_point_targets(arch.Repo(root=tmp_path, packages=(good,))) == []
+
+
+def test_entry_point_group_must_name_a_known_port(tmp_path):
+    plugin = package(
+        tmp_path,
+        "plugin-demo",
+        entry_points={"ocrrag.drawing": {"demo": "ocrrag_plugin_demo.engine:Engine"}},
+    )
+    repo = arch.Repo(root=tmp_path, packages=(plugin,), ports=frozenset({"ocr"}))
+    messages = [v.message for v in arch._check_entry_points(repo)]
+    assert messages == ["entry point group 'ocrrag.drawing' names unknown port 'drawing'"]
+
+
+# --- the table, the CLI and the docs stay in sync --------------------------
+
+
+def test_rule_codes_are_unique():
+    rule_codes = [rule.code for rule in (*arch.RULES, *arch.REPO_RULES, arch.SCOPE_RULE)]
+    assert len(rule_codes) == len(set(rule_codes))
+
+
+def test_every_rule_code_is_documented():
+    table = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
+    documented = {
+        line.split("|")[1].strip()
+        for line in table.splitlines()
+        if line.startswith("| ARCH") and line.split("|")[1].strip()
+    }
+    assert documented == set(arch._all_codes()), sorted(set(arch._all_codes()) - documented)
+
+
+def _run(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/arch_check.py"), *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_list_prints_each_code_once():
+    listed = [line.split()[0] for line in _run("--list").stdout.splitlines()]
+    assert listed == sorted(set(listed))
+    assert set(listed) == set(arch._all_codes())
+
+
+def test_select_and_ignore_filter_rules():
+    assert _run("--select", "ARCH001").returncode == 0
+    assert _run("--select", "ARCH999").returncode != 0
+    assert _run("--ignore", "ARCH001,ARCH002").returncode == 0
+
+
+def test_json_format_is_machine_readable():
+    result = _run("--format", "json")
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == []
+
+
+def test_github_format_annotates_files():
+    result = _run("--format", "github", "--select", "ARCH013", "--base", "HEAD")
+    assert result.returncode == 0
+    assert result.stdout == ""

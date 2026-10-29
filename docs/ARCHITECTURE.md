@@ -23,10 +23,13 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 
 | check | tool | catches |
 |---|---|---|
-| layer direction | `scripts/arch_check.py` ARCH001/002/003 | core importing a plugin, a plugin importing a plugin, UI/heavy libs |
+| layer direction | `scripts/arch_check.py` ARCH001/002/003/017/018/021/022/024 | core importing a plugin or an upper layer, a plugin importing another plugin or the runtime, eval importing a plugin, UI/heavy libs |
+| port table | `scripts/arch_check.py` ARCH019/011/012/023/026/027 | a port with no stage, a stage with no port, a missing conformance suite, a plugin that never runs it, a broken entry point |
+| config surface | `scripts/arch_check.py` ARCH020 | an `*Options` field nobody reads |
 | import weight | `tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core transitively |
 | task scope | `scripts/arch_check.py --scope` ARCH013 | a change outside the active task scope |
 | AST rules | `scripts/arch_check.py` | see ARCH codes below |
+| rule self-tests | `packages/core/tests/test_arch_rules.py` | a rule that silently stops firing, a code missing from this table |
 | behaviour | `conformance/` suites | a plugin that satisfies the type but not the contract |
 | typing | `pyright` strict on `packages/core/src`, basic elsewhere | `Any` creep, wrong port signatures |
 
@@ -48,6 +51,20 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 | ARCH013 | staged files are inside an active task scope | one task = one branch = one worktree |
 | ARCH014 | core uses anyio, not asyncio/threading | one async backend, cancellable budgets |
 | ARCH016 | no bare `except:` / `except: pass` | silent failure is a bug factory |
+| ARCH017 | a plugin must not import core runtime (`pipeline`, `registry`, `spec`, `rules`, `stage_kinds`, `fusion`) | plugins get contracts via ports and runtime via `deps` |
+| ARCH018 | eval must not import a plugin | shared code lives in a lib; replay reads recorded artifacts |
+| ARCH019 | ports, stage kinds and capability ports agree | a port nobody composes and a stage with no port are both dead |
+| ARCH020 | every `*Options` field is read somewhere | a config knob nobody reads is a promise the core does not keep |
+| ARCH021 | plugin code must not import `ocrrag_core.testing`/`conformance` | doubles stay in tests, conformance runs from tests |
+| ARCH022 | a lib may depend on core only | libs are shared, never composed |
+| ARCH023 | `docs/contracts/ports@1.md` lists exactly the ports in `PORTS` | the contract page cannot drift from the code |
+| ARCH024 | core must not import eval, libs, sessions or apps | the dependency arrow points inward |
+| ARCH025 | package directory, project name and wheel module agree | a package that does not import under its own name is a trap |
+| ARCH026 | every plugin calls `check_<port>()` in its tests | a plugin that skips conformance is only type-compatible |
+| ARCH027 | entry point `module:attr` resolves inside the plugin | packaging typos fail before a pipeline is built |
+
+Codes are stable identifiers: never renumbered, never reused. Gaps in the table are
+retired codes. `python scripts/arch_check.py --list` is the authoritative list.
 
 `RUF100` (unused noqa) and `ERA001` (commented-out code) cover the rest.
 
@@ -55,11 +72,15 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 
 1. Add the `Protocol` to `ports.py`, register it in `PORTS`.
 2. Add a `StageKind` entry in `stage_kinds.py` (ordering, ingest/query, injected deps).
+   A port that is a capability of another stage, not a stage itself, goes into
+   `CAPABILITY_PORTS` instead (`lexical` is the only one today).
 3. Add `conformance/<port>.py` with a `check_<port>` function.
-4. Add a rule to `RULES` only if a composition is invalid (e.g. dim mismatch).
-5. No edits to `pipeline.py`, `spec.py` or any `if stage.port == ...`.
+4. Document the port in `docs/contracts/ports@1.md` under `## Ports`.
+5. Add a rule to `RULES` only if a composition is invalid (e.g. dim mismatch).
+6. No edits to `pipeline.py`, `spec.py` or any `if stage.port == ...`.
 
-`make arch` fails if 1-4 is skipped.
+`make arch` fails if 1-4 is skipped: ARCH019 catches a port with no stage and a stage
+with no port, ARCH011 a missing conformance suite, ARCH023 a contract page that lags.
 
 ## Adding a plugin
 
@@ -70,7 +91,10 @@ my_engine = "my_pkg.engine:Engine"
 
 The pipeline gets `settings_model` from the plugin and validates the stage `config`
 against it at build time. `protocol_version` must be `"<port>@<major>"`; a major
-mismatch fails before any document is touched.
+mismatch fails before any document is touched. `make arch` checks the packaging:
+ARCH012 the entry point group names a known port, ARCH025 the directory, project name
+and wheel module agree, ARCH026 every declared port has a `check_<port>()` call in the
+plugin's tests, ARCH027 the `module:attr` target actually resolves.
 
 ## Rules that are soft on purpose
 
@@ -89,6 +113,12 @@ make arch-scope    # ARCH013 against staged files; BASE=origin/main in CI
 make lint          # ruff format --check + ruff check
 make check         # lint + arch + arch-scope + typecheck + tests + docs-check
 ```
+
+`arch_check.py` is a registry: `--list` prints every rule, `--select ARCH017,ARCH020`
+runs a subset, `--ignore` skips codes, `--format github` emits CI annotations and
+`--format json` is machine-readable. File rules are pure (`analyze_source`), so
+`packages/core/tests/test_arch_rules.py` proves each one fires on a synthetic snippet and
+stays silent on the legal form. Add a rule by registering it and adding both tests.
 
 ## What is deliberately *not* checked
 
