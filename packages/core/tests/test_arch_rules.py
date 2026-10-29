@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[3]
 _SPEC = importlib.util.spec_from_file_location("arch_check", ROOT / "scripts/arch_check.py")
 assert _SPEC is not None
@@ -456,6 +458,13 @@ def test_selecting_the_scope_rule_runs_it():
     result = _run("--select", "ARCH013", "--base", "HEAD")
     assert result.returncode == 0
     assert result.stdout == ""
+
+
+def test_missing_base_ref_fails_loudly():
+    assert arch._resolve_ref("HEAD") == "HEAD"
+    assert arch._resolve_ref("main") in {"main", "origin/main"}
+    with pytest.raises(SystemExit):
+        arch._resolve_ref("no-such-ref")
 
 
 def test_base_implies_scope():

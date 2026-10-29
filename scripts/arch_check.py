@@ -1290,6 +1290,23 @@ def _task_scopes(ref: str | None = None) -> list[str]:
     return scopes
 
 
+def _resolve_ref(base: str) -> str:
+    """`main` -> `origin/main` when the local branch is not fetched (CI PR checkouts)."""
+    for candidate in (base, f"origin/{base}"):
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0:
+            return candidate
+    raise SystemExit(
+        f"arch_check: base ref '{base}' not found - pass --base <ref> or fetch it first"
+    )
+
+
 def _changed_files(base: str | None) -> list[str]:
     """Files a task touched: staged now, plus everything committed on the branch.
 
@@ -1298,7 +1315,7 @@ def _changed_files(base: str | None) -> list[str]:
     """
     args = [["diff", "--cached", "--name-only", "--diff-filter=ACMR"]]
     if base:
-        args.append(["diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"])
+        args.append(["diff", "--name-only", "--diff-filter=ACMR", f"{_resolve_ref(base)}...HEAD"])
     files: set[str] = set()
     for command in args:
         files.update(line for line in _git(command).splitlines() if line)
@@ -1319,7 +1336,7 @@ def check_scope(base: str | None = None) -> list[Violation]:
         return []
     scopes = list(_task_scopes())
     if base:
-        scopes.extend(_task_scopes(base))
+        scopes.extend(_task_scopes(_resolve_ref(base)))
     allowed = (*ALWAYS_ALLOWED, *scopes)
     return [
         Violation(
