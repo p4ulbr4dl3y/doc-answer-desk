@@ -6,7 +6,7 @@ scope:
   - packages/plugin-answerer-agent/**
   - packages/core/src/ocrrag_core/errors.py
   - packages/core/tests/test_foundation.py
-  - docs/adr/0013-llm-transport-lib.md
+  - docs/adr/0015-llm-transport-lib.md
   - docs/tasks/s1-llm-client.md
 depends_on: [s1-agent-answerer]
 status: doing
@@ -27,7 +27,7 @@ dod: [lib-without-entry-point, one-status-to-error-table, answerer-on-lib, embed
 - `plugin-answerer-agent` строит `ChatClient` в `setup()`; `_chat` стал адаптером на один
   вызов, `_parse`/`_backoff`/`_tool_calls`/`_snippet`/`_where` удалены.
 - `errors.EmbedFailed` наследуется от `PermanentError`; ядро больше не ретраит 4xx эмбеддера.
-- `docs/adr/0013-llm-transport-lib.md`: почему библиотека, а не порт и не базовый класс.
+- `docs/adr/0015-llm-transport-lib.md`: почему библиотека, а не порт и не базовый класс.
 
 ## Проверки
 - lib: пути `/v1` не дублируются, заголовки и `api_key` доходят, `tools` не отправляется

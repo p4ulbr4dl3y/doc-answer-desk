@@ -6,7 +6,7 @@ scope:
   - packages/core/tests/**
   - packages/plugin-contextualizer-llm/**
   - docs/contracts/**
-  - docs/adr/0014-context-in-text.md
+  - docs/adr/0016-context-in-text.md
   - docs/tasks/s1-contextualizer.md
 depends_on: [s1-llm-client]
 status: doing
@@ -53,7 +53,7 @@ dod:
 - пустой ответ модели -> `LlmFailed` (ядро ретраит стадию, кэш сохраняет готовые чанки);
   4xx -> `PermanentError`; несколько одновременных сбоев разворачиваются в первую
   типизированную ошибку, чтобы ядро классифицировало её, а не `ExceptionGroup`.
-- `docs/adr/0014-context-in-text.md`: почему контекст идёт в `text`, а не в отдельное поле.
+- `docs/adr/0016-context-in-text.md`: почему контекст идёт в `text`, а не в отдельное поле.
 
 ## Проверки
 - conformance: пустой вход, сохранение идентичности, префикс, повтор даёт тот же результат,
