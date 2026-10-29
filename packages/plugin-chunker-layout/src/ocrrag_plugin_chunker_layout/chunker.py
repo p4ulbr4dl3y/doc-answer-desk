@@ -38,6 +38,9 @@ TR_OPEN_RE = re.compile(r"<tr\b[^>]*>", re.IGNORECASE)
 HEAD_RE = re.compile(r"<thead\b[^>]*>.*?</thead>", re.IGNORECASE | re.DOTALL)
 OPEN_TABLE_RE = re.compile(r"<table\b[^>]*>", re.IGNORECASE)
 WORD_RE = re.compile(r"\S+\s*")
+# Tags and text runs: a fallback for markup the table rules cannot parse must never cut
+# inside `<...>` — a fragment like `row="2"></td>` is not HTML and not quoteable text.
+MARKUP_RE = re.compile(r"<[^>]*>|[^<]+")
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +150,10 @@ def _row_to_rows(
     cells = list(CELL_RE.finditer(row))
     if open_tag is None or not cells:
         return None
+    if _content("".join(cell.group(0) for cell in cells)) != _content(row):
+        # A tag the cell regex cannot read (`<tdrowspan=1>` without a space): splitting by
+        # the matched cells would silently drop the rest of the row.
+        return None
     opening = open_tag.group(0)
     rows: list[str] = []
     current: list[str] = []
@@ -163,7 +170,11 @@ def _row_to_rows(
             inner_budget = budget - overhead
             if inner_budget <= 0:
                 return None
-            pieces = _split_text(cell["inner"], inner_budget, counter, chars_per_token)
+            pieces = (
+                _split_markup(cell["inner"], inner_budget, counter, chars_per_token)
+                if "<" in cell["inner"]
+                else _split_text(cell["inner"], inner_budget, counter, chars_per_token)
+            )
             rows.extend(opening + tag + piece + close + "</tr>" for piece in pieces)
             continue
         current.append(cell.group(0))
@@ -269,9 +280,28 @@ def _split_text(text: str, budget: int, counter: _Counter, chars_per_token: floa
     return [character for character in text]
 
 
+def _split_markup(text: str, budget: int, counter: _Counter, chars_per_token: float) -> list[str]:
+    """Tag-safe split for markup the structural rules refused (truncated or broken by OCR).
+
+    Every tag stays whole and only the text between tags goes through the line/word/char
+    rules, so no part starts inside `<...>`. Concatenating the parts gives the input back.
+    A single tag longer than the whole budget is still cut by characters: the hard budget
+    wins over markup, as everywhere else (ADR-0007).
+    """
+    pieces: list[str] = []
+    for unit in MARKUP_RE.findall(text):
+        if counter.count(unit) <= budget:
+            pieces.append(unit)
+        else:
+            pieces.extend(_split_text(unit, budget, counter, chars_per_token))
+    return _pack_pieces(pieces, budget, counter)
+
+
 def _split_unit(unit: _Unit, budget: int, counter: _Counter, chars_per_token: float) -> list[_Unit]:
     """Parts of an over-budget block, or the unit itself when nothing had to be cut."""
     parts = _split_table(unit.text, budget, counter, chars_per_token) if unit.is_table else None
+    if not parts and unit.is_table and "<" in unit.text:
+        parts = _split_markup(unit.text, budget, counter, chars_per_token)
     if not parts:
         parts = _split_text(unit.text, budget, counter, chars_per_token)
     if len(parts) <= 1:

@@ -275,6 +275,44 @@ async def test_oversize_table_is_split_by_rows_with_repeated_header() -> None:
     assert rows == re.findall(r"<tr><td>\d+</td><td>value \d+</td></tr>", table)
 
 
+def _tags(text: str) -> list[str]:
+    """Markup units in order: any difference means a tag was cut across parts."""
+    return [unit for unit in re.findall(r"<[^>]*>|[^<]+", text) if unit.startswith("<")]
+
+
+async def test_broken_cell_tag_does_not_drop_content() -> None:
+    # `<tdrowspan=1>` has no space after the tag name: the cell regex cannot read it.
+    # The row is over budget, so the cell path is the only structural option left.
+    beta = "beta " * 60
+    body = "".join(f"<tr><td>{index}</td><td>value {index}</td></tr>" for index in range(20))
+    table = f"<table><tr><td>alpha</td><tdrowspan=1 colspan=1>{beta}</td></tr>{body}</table>"
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=40, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    joined = "".join(chunk.text for chunk in chunks)
+    assert joined.count("beta") == table.count("beta"), "an unreadable cell tag cost the cell"
+    assert joined == table, "the fallback must be lossless"
+    assert [tag for chunk in chunks for tag in _tags(chunk.text)] == _tags(table)
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 40
+
+
+async def test_truncated_table_is_not_cut_inside_a_tag() -> None:
+    # The model sometimes stops mid-table: no closing `</td>`, `</tr>` or `</table>`.
+    table = "<table><tr><td>" + "value " * 120
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=30, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    assert "".join(chunk.text for chunk in chunks) == table.strip(), "no text loss"
+    assert [tag for chunk in chunks for tag in _tags(chunk.text)] == _tags(table)
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 30
+
+
 async def test_oversize_text_is_split_on_line_boundaries() -> None:
     line = "x" * 200
     text = "\n".join([line] * 20)
