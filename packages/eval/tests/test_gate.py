@@ -54,6 +54,24 @@ async def test_retrieval_is_not_trivially_perfect_on_the_ci_corpus() -> None:
     assert 0.3 <= result.metrics["recall@10"] <= 0.99
 
 
+async def test_chunk_overrides_get_their_own_namespace() -> None:
+    """Two overlap values must never share a store namespace: a re-chunk is a new index."""
+    base = await run_eval(
+        spec_path=SPEC, corpus_path=DATA, smoke=True, spans_per_document=1, limit=1
+    )
+    narrow = await run_eval(
+        spec_path=SPEC,
+        corpus_path=DATA,
+        smoke=True,
+        spans_per_document=1,
+        limit=1,
+        overlap=60,
+    )
+
+    assert narrow.snapshot.namespace != base.snapshot.namespace
+    assert narrow.snapshot.questions >= 1
+
+
 async def test_limit_keeps_the_first_documents_only() -> None:
     result = await run_eval(
         spec_path=SPEC, corpus_path=DATA, smoke=True, spans_per_document=1, limit=1

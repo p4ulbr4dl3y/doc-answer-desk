@@ -55,6 +55,8 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--spans-per-document", type=int, default=5)
     run.add_argument("--limit", type=int, default=None, help="first N documents only")
     run.add_argument("--tokenizer", default="", help="override chunker.tokenizer_path")
+    run.add_argument("--max-tokens", type=int, default=0, help="override options.chunk.max_tokens")
+    run.add_argument("--overlap", type=int, default=-1, help="override options.chunk.overlap")
     run.add_argument("--k", type=int, default=0, help="hits per question; default: spec k")
     run.add_argument(
         "--smoke",
@@ -73,6 +75,8 @@ class _Report(Spec):
     """What `run` prints: counts, identity and scores, never the whole prediction set."""
 
     documents: int
+    pages: int
+    skipped_pages: int
     chunks: int
     questions: int
     namespace: str
@@ -97,6 +101,8 @@ async def _run(args: argparse.Namespace) -> int:
         spans_per_document=args.spans_per_document,
         limit=args.limit,
         tokenizer=args.tokenizer,
+        max_tokens=args.max_tokens,
+        overlap=args.overlap,
         k=args.k,
     )
     if args.dataset_out:
@@ -104,6 +110,8 @@ async def _run(args: argparse.Namespace) -> int:
     write_snapshot(args.out, result.snapshot)
     report = _Report(
         documents=result.documents,
+        pages=result.pages,
+        skipped_pages=result.skipped_pages,
         chunks=result.chunks,
         questions=len(result.dataset.questions),
         namespace=result.snapshot.namespace,

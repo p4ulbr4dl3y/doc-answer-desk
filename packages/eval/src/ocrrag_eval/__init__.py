@@ -23,7 +23,7 @@ from .runner import (
     EvalRun,
     build_registry,
     ingest_corpus,
-    load_spec_with_tokenizer,
+    load_spec_with_overrides,
     predict_retrieval,
     run_eval,
 )
@@ -66,7 +66,7 @@ __all__ = [
     "load_corpus",
     "load_dataset",
     "load_snapshot",
-    "load_spec_with_tokenizer",
+    "load_spec_with_overrides",
     "make_snapshot",
     "predict_retrieval",
     "queries_fingerprint",

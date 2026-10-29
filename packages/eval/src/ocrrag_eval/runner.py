@@ -12,6 +12,7 @@ from typing import Any
 
 from ocrrag_core import (
     Chunk,
+    ChunkOptions,
     ConfigError,
     Document,
     Pipeline,
@@ -36,6 +37,8 @@ class EvalRun(Spec):
     """Everything one eval run produced, so callers print or assert without re-deriving."""
 
     documents: int
+    pages: int
+    skipped_pages: int
     chunks: int
     dataset: Dataset
     predictions: tuple[Prediction, ...]
@@ -89,12 +92,16 @@ async def run_eval(
     spans_per_document: int = 5,
     limit: int | None = None,
     tokenizer: str = "",
+    max_tokens: int = 0,
+    overlap: int = -1,
     k: int = 0,
 ) -> EvalRun:
     """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot."""
     corpus_dir = _as_path(corpus_path)
     registry = build_registry(smoke=smoke)
-    spec = load_spec_with_tokenizer(spec_path, tokenizer=tokenizer)
+    spec = load_spec_with_overrides(
+        spec_path, tokenizer=tokenizer, max_tokens=max_tokens, overlap=overlap
+    )
     pipeline = await Pipeline.build(spec, registry)
     try:
         corpus = load_corpus(corpus_dir, limit=limit)
@@ -115,6 +122,8 @@ async def run_eval(
         await pipeline.aclose()
     return EvalRun(
         documents=len(documents),
+        pages=sum(len(document.pages) for document in documents),
+        skipped_pages=sum(int(document.attrs.get("skipped_pages", 0)) for document in documents),
         chunks=len(chunks),
         dataset=dataset,
         predictions=predictions,
@@ -141,9 +150,25 @@ def build_registry(*, smoke: bool) -> Registry:
     return registry
 
 
-def load_spec_with_tokenizer(path: str | Path, *, tokenizer: str) -> PipelineSpec:
-    """Read the spec and, when asked, point its chunker at a local tokenizer file."""
+def load_spec_with_overrides(
+    path: str | Path, *, tokenizer: str = "", max_tokens: int = 0, overlap: int = -1
+) -> PipelineSpec:
+    """Apply CLI overrides to a spec: the tokenizer file and the chunk budget.
+
+    `max_tokens` and `overlap` live in `options.chunk`, so the pipeline hash (and therefore
+    the store namespace) changes with them: two overlap values never share a namespace.
+    """
     spec = load_spec(_as_path(path))
+    if max_tokens or overlap >= 0:
+        chunk = spec.options.chunk
+        updated = chunk.model_dump()
+        if max_tokens:
+            updated["max_tokens"] = max_tokens
+        if overlap >= 0:
+            updated["overlap"] = overlap
+        spec = spec.model_copy(
+            update={"options": spec.options.model_copy(update={"chunk": ChunkOptions(**updated)})}
+        )
     if not tokenizer:
         return spec
     stages: list[StageRef] = []
