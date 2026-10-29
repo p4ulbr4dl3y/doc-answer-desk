@@ -31,6 +31,8 @@ ignore = ["ANN401", "RUF001", "RUF002", "RUF003"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["ANN001", "ANN201", "ANN202", "S101", "T20"]
 "scripts/**" = ["T20", "ANN001", "ANN201"]
+# labs/ is the experiment zone: console output and blocking report dumps are the point.
+"labs/**" = ["T20", "ASYNC240", "ANN001", "ANN201"]
 "**/conformance/**" = ["S101"]
 
 [tool.pytest.ini_options]
