@@ -43,6 +43,18 @@ async def chunk(doc: Document, opts: ChunkOptions) -> list[Chunk]
 ```
 `order` is 0..n-1 globally; `page_from`/`page_to` in range; empty document -> `[]`; deterministic ids.
 
+port: contextualizer
+```python
+async def contextualize(doc: Document, chunks: Sequence[Chunk]) -> list[Chunk]
+```
+Ingest-only stage between `chunker` and `embedder`: it prepends a situating sentence to every
+chunk before anything is embedded or indexed (contextual retrieval). The contract is narrow:
+same ids, same order, same page spans, same `document_id`; `text` only grows by a prefix and
+nothing else changes. Prepending to `text` instead of adding a field keeps one indexable
+string, so vectors and BM25 see the context without any store-side support. Empty input yields
+empty output. Output must be deterministic for the same document and chunks, so a plugin
+caches generated context by content hash; conformance calls it twice and compares.
+
 port: embedder
 ```python
 dim: int

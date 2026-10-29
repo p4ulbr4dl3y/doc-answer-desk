@@ -5,6 +5,7 @@ from __future__ import annotations
 from .errors import (
     CapabilityMismatch,
     ConfigError,
+    ContextFailed,
     DeadlineExceeded,
     EmbedFailed,
     LlmFailed,
@@ -78,6 +79,7 @@ __all__ = [
     "ChunkVec",
     "Citation",
     "ConfigError",
+    "ContextFailed",
     "ContextOptions",
     "DeadlineExceeded",
     "Document",

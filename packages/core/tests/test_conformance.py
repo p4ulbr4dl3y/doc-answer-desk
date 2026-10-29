@@ -8,12 +8,19 @@ from __future__ import annotations
 import pytest
 from ocrrag_core.conformance import (
     check_chunker,
+    check_contextualizer,
     check_embedder,
     check_lexical,
     check_ocr,
     check_store,
 )
-from ocrrag_core.testing import FakeChunker, FakeEmbedder, FakeOcr, FakeStore
+from ocrrag_core.testing import (
+    FakeChunker,
+    FakeContextualizer,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
 from ocrrag_core.types import ChunkOptions, RawDoc
 
 SAMPLE = "страница один\nвторая строка\n\fстраница два\nтретья строка"
@@ -30,6 +37,13 @@ async def test_chunker_conformance():
     )
     doc = doc.model_copy(update={"id": "doc-a"})
     await check_chunker(FakeChunker(), doc, ChunkOptions(max_tokens=4, overlap=1, min_tokens=1))
+
+
+async def test_contextualizer_conformance():
+    doc = await FakeOcr().to_document(
+        RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain")
+    )
+    await check_contextualizer(FakeContextualizer(), doc.model_copy(update={"id": "doc-a"}))
 
 
 async def test_embedder_conformance():

@@ -18,6 +18,7 @@ import anyio
 from .errors import (
     CapabilityMismatch,
     ConfigError,
+    ContextFailed,
     DeadlineExceeded,
     EmbedFailed,
     TransientError,
@@ -129,6 +130,16 @@ class Pipeline:
             opts = self.spec.options
             chunker = self._need("chunker")
             chunks = await self._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
+
+            contextualizer = self._parts.get("contextualizer")
+            if contextualizer is not None:
+                enriched = await self._stage(
+                    "contextualizer",
+                    "contextualize",
+                    lambda: contextualizer.contextualize(doc, chunks),
+                )
+                _require_same_chunks(chunks, enriched)
+                chunks = enriched
 
             embedder = self._need("embedder")
             vectors = await self._stage(
@@ -336,6 +347,18 @@ def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Any], spec_hash: st
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _require_same_chunks(before: Sequence[Chunk], after: Sequence[Chunk]) -> None:
+    """A contextualizer may only rewrite text: identity and order belong to the chunker."""
+    if len(before) != len(after):
+        raise ContextFailed(f"contextualizer returned {len(after)} chunks for {len(before)}")
+    for old, new in zip(before, after, strict=True):
+        if (old.id, old.order) != (new.id, new.order):
+            raise ContextFailed(
+                f"contextualizer changed chunk identity: "
+                f"{old.id}#{old.order} -> {new.id}#{new.order}"
+            )
 
 
 async def _aclose_all(parts: Mapping[str, Any]) -> None:
