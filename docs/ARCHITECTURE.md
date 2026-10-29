@@ -71,9 +71,12 @@ mismatch fails before any document is touched.
 
 ## Rules that are soft on purpose
 
-`RULES` (`rules.py`) run once at build, before any expensive work: missing stages,
-hybrid retrieval without a lexical index, embedder/store dim mismatch, answer context
-window. Cost: milliseconds. They are the "fail fast" seam between config and runtime.
+`RULES` (`rules.py`) run at build in two phases. `before_setup` checks declarations and
+fails before any expensive work: missing stages, hybrid retrieval without a lexical index,
+OCR options the engine does not support, answer context window. `after_setup` runs once all
+plugins are initialised and checks values that only exist after `setup()` - currently the
+embedder/store dim match, because a store learns its `dim` from its settings. Cost is
+milliseconds either way; a failed `after_setup` rule closes the plugins it just built.
 
 ## Commands
 

@@ -69,6 +69,62 @@ async def test_dim_mismatch_fails_at_build():
         await Pipeline.build(make_spec(), make_registry(store={"fake": lambda: FakeStore(dim=4)}))
 
 
+async def test_store_dim_may_be_known_only_after_setup():
+    """pgvector reports dim from its settings, not from the class: build must wait for setup()."""
+
+    class LateDimStore(FakeStore):
+        def __init__(self) -> None:
+            super().__init__(dim=0)
+
+        async def setup(self, config, deps):
+            await super().setup(config, deps)
+            self.dim = 8
+
+    pipeline = await Pipeline.build(make_spec(), make_registry(store={"fake": LateDimStore}))
+    try:
+        assert pipeline.part("store").dim == pipeline.part("embedder").dim
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        assert await pipeline.part("store").count(pipeline.namespace) > 0
+    finally:
+        await pipeline.aclose()
+
+
+async def test_dim_mismatch_after_setup_fails_and_closes_created_plugins():
+    created: dict[str, FakeStore] = {}
+
+    class WrongDimStore(FakeStore):
+        def __init__(self) -> None:
+            super().__init__(dim=0)
+
+        async def setup(self, config, deps):
+            await super().setup(config, deps)
+            self.dim = 4
+
+    def factory():
+        created["store"] = WrongDimStore()
+        return created["store"]
+
+    with pytest.raises(CapabilityMismatch, match="dim"):
+        await Pipeline.build(make_spec(), make_registry(store={"fake": factory}))
+    assert created["store"].closed is True, "failed post-setup rule must close created plugins"
+
+
+async def test_composition_rules_fail_before_any_setup():
+    touched: list[str] = []
+
+    class RecordingStore(FakeStore):
+        async def setup(self, config, deps):
+            touched.append("store")
+            await super().setup(config, deps)
+
+    with pytest.raises(CapabilityMismatch, match="incomplete"):
+        await Pipeline.build(
+            make_spec(without=("embedder",)),
+            make_registry(store={"fake": RecordingStore}),
+        )
+    assert touched == [], "structural rules must fail before expensive setup"
+
+
 async def test_answerer_context_window_is_checked_up_front():
     with pytest.raises(CapabilityMismatch, match="context"):
         await Pipeline.build(

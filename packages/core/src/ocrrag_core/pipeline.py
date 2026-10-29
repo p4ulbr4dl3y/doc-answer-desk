@@ -76,7 +76,7 @@ class Pipeline:
             created[stage.port] = registry.create(stage.port, stage.plugin)
             refs[stage.port] = stage
 
-        check_rules(spec, created)
+        check_rules(spec, created, phase="before_setup")
 
         pipeline = cls(spec, tracer=tracer)
         try:
@@ -89,6 +89,8 @@ class Pipeline:
                 settings = plugin.settings_model.model_validate(stage.config)
                 await plugin.setup(settings, MappingProxyType(deps))
                 pipeline._parts[stage.port] = plugin
+            # Rules that need values produced by setup(), e.g. a store's dim.
+            check_rules(spec, pipeline._parts, phase="after_setup")
         except Exception:
             await pipeline.aclose()
             raise

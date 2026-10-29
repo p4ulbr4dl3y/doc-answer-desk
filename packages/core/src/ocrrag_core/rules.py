@@ -1,24 +1,32 @@
 """Compatibility rules as a table, not as an if-ladder in pipeline code.
 
 Each rule is a small object with `apply(spec, parts)`; adding a check = appending here
-plus one test. Rules run at build time, before any heavy work starts.
+plus one test. Rules run at build time in two phases:
+
+- `before_setup` - only needs declarations (capabilities, stage list, options);
+- `after_setup` - needs values produced by `setup()` (e.g. a store's `dim`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from .errors import CapabilityMismatch
 from .ports import PORTS
 from .spec import PipelineSpec
 from .stage_kinds import INGEST_PORTS, QUERY_PORTS
 
+RulePhase = Literal["before_setup", "after_setup"]
+
 
 class Rule(Protocol):
     @property
     def name(self) -> str: ...
+
+    @property
+    def phase(self) -> RulePhase: ...
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None: ...
 
@@ -26,6 +34,7 @@ class Rule(Protocol):
 @dataclass(frozen=True)
 class IngestCompleteness:
     name: str = "ingest-completeness"
+    phase: RulePhase = "before_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
         # Ingest is opt-in: a query-only pipeline (store + embedder + answerer) is legal.
@@ -40,6 +49,7 @@ class IngestCompleteness:
 @dataclass(frozen=True)
 class QueryCompleteness:
     name: str = "query-completeness"
+    phase: RulePhase = "before_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
         if "answerer" not in parts:
@@ -54,6 +64,7 @@ class QueryCompleteness:
 @dataclass(frozen=True)
 class DimMatch:
     name: str = "dim-match"
+    phase: RulePhase = "after_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
         embedder = parts.get("embedder")
@@ -69,6 +80,7 @@ class DimMatch:
 @dataclass(frozen=True)
 class HybridNeedsLexical:
     name: str = "hybrid-needs-lexical"
+    phase: RulePhase = "before_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
         store = parts.get("store")
@@ -85,6 +97,7 @@ class HybridNeedsLexical:
 @dataclass(frozen=True)
 class OcrOptionsSupported:
     name: str = "ocr-options-supported"
+    phase: RulePhase = "before_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
         ocr = parts.get("ocr")
@@ -110,6 +123,7 @@ class OcrOptionsSupported:
 @dataclass(frozen=True)
 class ContextFits:
     name: str = "context-fits"
+    phase: RulePhase = "before_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
         answerer = parts.get("answerer")
@@ -135,9 +149,15 @@ RULES: tuple[Rule, ...] = (
 )
 
 
-def check_rules(spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+def check_rules(
+    spec: PipelineSpec,
+    parts: Mapping[str, Any],
+    *,
+    phase: RulePhase = "before_setup",
+) -> None:
     for rule in RULES:
-        rule.apply(spec, parts)
+        if rule.phase == phase:
+            rule.apply(spec, parts)
 
 
 def _int_or_none(raw: str | None) -> int | None:
