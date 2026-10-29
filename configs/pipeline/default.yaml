@@ -1,6 +1,11 @@
-# Целевой пайплайн v1: ингест + гибридный поиск с реранком, всё локально (ADR-0005).
+# Целевой пайплайн v1: ингест + dense-поиск с реранком, всё локально (ADR-0005).
 # Имена плагинов — реальные entry points из packages/; конфиг грузится `load_spec`
 # и проверяется тестом packages/core/tests/test_configs.py.
+#
+# `mode: dense`, а не hybrid: на размеченном наборе hybrid не добавляет ни одного
+# кандидата к dense top-40, а с реранком даёт побитово тот же результат
+# (docs/experiments/2026-10-30-golden-retrieval.md, ADR-0014). Hybrid остаётся
+# доступным режимом и вернётся в дефолт только после настоящего BM25 (s2-lexical-bm25).
 #
 # Ответчика в stages нет: плагина пока не существует, строка ADR-0005 про Qwen2.5-7B
 # остаётся открытым вопросом. Когда появится, добавить последним:
@@ -14,7 +19,7 @@ options:
   ocr: {languages: [ru, en], bbox: true, tables: true}
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
   embed: {batch: 32}
-  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+  retrieve: {k: 40, mode: dense}
   rerank: {top_n: 8}
   answer:
     max_citations: 5
