@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from ocrrag_core import AnswerOptions, Hit, LlmFailed, PermanentError
+from ocrrag_core import AnswerOptions, Hit, LlmFailed, PermanentError, Turn
 from ocrrag_core.conformance import check_answerer
 from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_agent import AgentAnswerer, AgentSettings
@@ -94,6 +94,30 @@ async def test_tool_search_returns_cited_chunks():
     assert bodies[0]["tools"][0]["function"]["name"] == "search_documents"
     assert bodies[1]["messages"][-1]["role"] == "tool"
     assert "[d:2]" in bodies[1]["messages"][-1]["content"]
+
+
+async def test_history_is_sent_before_the_current_question():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply(content="ok"))
+
+    history = (
+        Turn(role="user", text="прошлый вопрос"),
+        Turn(role="assistant", text="прошлый ответ"),
+    )
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        await plugin.answer("новый вопрос", [hit("d:1", "текст")], AnswerOptions(history=history))
+    finally:
+        await plugin.aclose()
+
+    messages = bodies[0]["messages"]
+    assert [message["role"] for message in messages] == ["system", "user", "assistant", "user"]
+    assert messages[1]["content"] == "прошлый вопрос"
+    assert messages[2]["content"] == "прошлый ответ"
+    assert messages[3]["content"].startswith("Вопрос: новый вопрос")
 
 
 async def test_answer_without_tool_cites_initial_hit():

@@ -12,6 +12,7 @@ build/
 # data / models (не коммитим)
 data/corpus/
 data/models/
+data/sessions/
 *.sqlite
 *.db
 

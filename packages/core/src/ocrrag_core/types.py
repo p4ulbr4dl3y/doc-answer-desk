@@ -212,11 +212,19 @@ class RetryOptions(Spec):
     max_backoff_s: float = 5.0
 
 
+class Turn(Spec):
+    """One earlier message. History is per-request input, not pipeline configuration."""
+
+    role: Literal["user", "assistant"]
+    text: str
+
+
 class AnswerOptions(Spec):
     max_citations: int = 5
     prompt: str = "cite_v1"
     context: ContextOptions = ContextOptions()
     auto_citations: bool = True
+    history: tuple[Turn, ...] = ()
 
 
 class StageOptions(Spec):

@@ -1,0 +1,162 @@
+"""Session log: append-only, tolerant tail, path safety, history and replay."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from ocrrag_core import Citation, Turn
+from ocrrag_session_jsonl import (
+    AssistantMessage,
+    HitRef,
+    SessionCorrupt,
+    SessionError,
+    SessionExists,
+    SessionLog,
+    SessionNotFound,
+    ToolCallEvent,
+    ToolResultEvent,
+    UserMessage,
+)
+
+
+async def test_start_append_read_and_history(tmp_path: Path):
+    log = SessionLog(tmp_path / "sessions")
+    started = await log.start("s1", namespace="ns", pipeline_hash="h", model="m", title="штрафы")
+    assert started.session_id == "s1"
+
+    await log.append("s1", UserMessage(seq=1, text="какой штраф?"))
+    await log.append(
+        "s1",
+        ToolCallEvent(
+            seq=2,
+            call_id="c1",
+            name="search_documents",
+            arguments='{"query": "штраф"}',
+        ),
+    )
+    await log.append(
+        "s1",
+        ToolResultEvent(
+            seq=3,
+            call_id="c1",
+            hits=(HitRef(chunk_id="d:2", document_id="d", score=0.9),),
+        ),
+    )
+    citation = Citation(
+        document_id="d", chunk_id="d:2", page_from=3, page_to=3, snippet="штраф 500"
+    )
+    await log.append(
+        "s1",
+        AssistantMessage(seq=4, text="Штраф 500 [d:2]", citations=(citation,)),
+    )
+
+    events = await log.read("s1")
+    assert [event.type for event in events] == [
+        "session",
+        "user",
+        "tool_call",
+        "tool_result",
+        "assistant",
+    ]
+    assert events[-1].citations == (citation,)
+
+    history = await log.history("s1")
+    assert history == (
+        Turn(role="user", text="какой штраф?"),
+        Turn(role="assistant", text="Штраф 500 [d:2]"),
+    )
+    assert await log.history("s1", limit=1) == (Turn(role="assistant", text="Штраф 500 [d:2]"),)
+    assert await log.history("s1", limit=0) == ()
+
+    sessions = await log.list_sessions()
+    assert [session.session_id for session in sessions] == ["s1"]
+
+
+async def test_replay_rebuilds_dialogue_and_keeps_first_turn_citation(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    first_citation = Citation(
+        document_id="d", chunk_id="d:1", page_from=0, page_to=0, snippet="аренда 100"
+    )
+    await log.append("s", UserMessage(seq=1, text="аренда?"))
+    await log.append("s", AssistantMessage(seq=2, text="100 [d:1]", citations=(first_citation,)))
+    await log.append("s", UserMessage(seq=3, text="а штраф?"))
+    await log.append("s", AssistantMessage(seq=4, text="500 [d:2]"))
+
+    events = await log.read("s")
+    dialogue = [event for event in events if isinstance(event, UserMessage | AssistantMessage)]
+    assert [event.text for event in dialogue] == ["аренда?", "100 [d:1]", "а штраф?", "500 [d:2]"]
+    assert dialogue[1].citations[0].chunk_id == "d:1"
+
+    history = await log.history("s", limit=3)
+    assert [turn.text for turn in history] == ["100 [d:1]", "а штраф?", "500 [d:2]"]
+
+
+@pytest.mark.parametrize("session_id", ["../x", "a/b", "", ".hidden", "a" * 129])
+def test_path_traversal_and_bad_ids_are_rejected(tmp_path: Path, session_id: str):
+    with pytest.raises(SessionError):
+        SessionLog(tmp_path).path(session_id)
+
+
+async def test_duplicate_start_and_missing_session_are_typed(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    with pytest.raises(SessionExists):
+        await log.start("s", namespace="ns", pipeline_hash="h")
+    with pytest.raises(SessionNotFound):
+        await log.read("missing")
+    with pytest.raises(SessionNotFound):
+        await log.append("missing", UserMessage(seq=1, text="q"))
+
+
+async def test_append_assigns_monotonic_seq(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+
+    first = await log.append("s", UserMessage(seq=42, text="a"))
+    second = await log.append("s", UserMessage(seq=42, text="b"))
+
+    assert (first.seq, second.seq) == (1, 2), "caller seq is ignored, log assigns it"
+    events = await log.read("s")
+    assert [event.seq for event in events] == [0, 1, 2]
+
+
+async def test_truncated_last_line_is_dropped(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    await log.append("s", UserMessage(seq=1, text="q"))
+    with log.path("s").open("a", encoding="utf-8") as handle:
+        handle.write('{"v":1,"type":"assistant"')
+
+    events = await log.read("s")
+    assert [event.type for event in events] == ["session", "user"]
+
+    stored = await log.append("s", UserMessage(text="after crash"))
+    assert stored.seq == 2, "seq resumes after the last complete line"
+
+
+async def test_valid_json_with_unknown_schema_is_an_error_at_the_tail(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    with log.path("s").open("a", encoding="utf-8") as handle:
+        handle.write('{"v":2,"type":"future_event","seq":1}\n')
+
+    with pytest.raises(SessionCorrupt, match="future_event"):
+        await log.read("s")
+
+
+async def test_corrupt_middle_line_is_an_error(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    started = await log.start("s", namespace="ns", pipeline_hash="h")
+    path = log.path("s")
+    path.write_text(
+        started.model_dump_json()
+        + "\nnot json\n"
+        + UserMessage(seq=1, text="q").model_dump_json()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SessionCorrupt):
+        await log.read("s")

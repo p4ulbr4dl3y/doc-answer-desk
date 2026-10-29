@@ -101,9 +101,11 @@ class AgentAnswerer(Answerer):
 
         seen: dict[str, Hit] = {hit.chunk.id: hit for hit in hits}
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self._settings.system_prompt},
-            {"role": "user", "content": self._user_message(query, hits)},
+            {"role": "system", "content": self._settings.system_prompt}
         ]
+        for turn in opts.history:
+            messages.append({"role": turn.role, "content": turn.text})
+        messages.append({"role": "user", "content": self._user_message(query, hits)})
 
         steps = 0
         for steps in range(1, max(1, self._settings.max_steps) + 1):

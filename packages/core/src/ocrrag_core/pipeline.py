@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Self
@@ -42,6 +42,7 @@ from .types import (
     RetrievalRequest,
     SourceRef,
     StoreFilter,
+    Turn,
 )
 
 
@@ -209,10 +210,18 @@ class Pipeline:
             )
         return hits
 
-    async def ask(self, query: str, flt: StoreFilter | None = None) -> Answer:
-        """One-shot question. Identical for plain and agentic answerers."""
+    async def ask(
+        self,
+        query: str,
+        flt: StoreFilter | None = None,
+        *,
+        history: Sequence[Turn] = (),
+    ) -> Answer:
+        """One question. `history` is earlier dialogue, passed through to the answerer."""
         with self._tracer.span("pipeline.ask", {"namespace": self.namespace}):
             opts = self.spec.options
+            # History comes from the request only; anything in the spec is ignored.
+            answer_opts = opts.answer.model_copy(update={"history": tuple(history)})
             hits = await self.retrieve(query, flt=flt)
             hits = pack(
                 hits,
@@ -224,7 +233,7 @@ class Pipeline:
             with self._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
                 try:
                     with anyio.fail_after(opts.budget.deadline_s):
-                        answer = await answerer.answer(query, hits, opts.answer)
+                        answer = await answerer.answer(query, hits, answer_opts)
                 except TimeoutError as exc:
                     raise DeadlineExceeded(
                         f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
@@ -308,10 +317,13 @@ def make_search(pipeline: Pipeline) -> SearchFn:
 
 
 def hash_spec(spec: PipelineSpec) -> str:
-    payload = json.dumps(
-        spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    payload: dict[str, Any] = spec.model_dump(mode="json")
+    # Per-request dialogue is not part of pipeline identity: hashing it would change the
+    # namespace on every chat turn and force a full reindex. Drop the key instead of
+    # emptying it, so hashes computed before `history` existed stay valid.
+    payload["options"]["answer"].pop("history", None)
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Any], spec_hash: str) -> str:

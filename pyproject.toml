@@ -59,6 +59,7 @@ source_modules = ["ocrrag_core"]
 forbidden_modules = [
     "ocrrag_plugin_ocr_docling",
     "ocrrag_plugin_store_pgvector",
+    "ocrrag_session_jsonl",
     "ocrrag_eval",
     "litestar",
     "fastapi",

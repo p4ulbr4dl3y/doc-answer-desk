@@ -12,6 +12,8 @@ from ocrrag_core import (
     Pipeline,
     SourceRef,
     StageOptions,
+    Turn,
+    hash_spec,
 )
 from ocrrag_core.testing import FakeAgentAnswerer, FakeAnswerer, FakeSettings
 
@@ -74,3 +76,44 @@ async def test_budget_defaults_are_generous_but_finite():
     assert budget.deadline_s == 120.0
     assert budget.stage_deadline_s == 300.0
     assert budget.max_llm_calls == 8
+
+
+async def test_history_is_not_part_of_pipeline_hash():
+    spec = make_spec()
+    with_history = spec.model_copy(
+        update={
+            "options": spec.options.model_copy(
+                update={
+                    "answer": spec.options.answer.model_copy(
+                        update={"history": (Turn(role="user", text="прошлый вопрос"),)}
+                    )
+                }
+            )
+        }
+    )
+    assert hash_spec(spec) == hash_spec(with_history), "chat turns must not change the index"
+
+
+async def test_ask_passes_history_to_answerer():
+    class HistoryAnswerer(FakeAnswerer):
+        history: tuple[Turn, ...] = ()
+
+        async def answer(self, query, hits, opts) -> Answer:  # type: ignore[override]
+            self.history = opts.history
+            return await super().answer(query, hits, opts)
+
+    answerer = HistoryAnswerer()
+    pipeline = await Pipeline.build(make_spec(), make_registry(answerer={"fake": lambda: answerer}))
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        history = (
+            Turn(role="user", text="какая оплата"),
+            Turn(role="assistant", text="оплата ежемесячно [d:0]"),
+        )
+        await pipeline.ask("а штраф?", history=history)
+        assert answerer.history == history
+
+        await pipeline.ask("ещё вопрос")
+        assert answerer.history == (), "history comes from the request, not from the spec"
+    finally:
+        await pipeline.aclose()

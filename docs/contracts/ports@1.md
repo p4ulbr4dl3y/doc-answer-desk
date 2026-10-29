@@ -95,6 +95,12 @@ An answerer that searched through the facade may cite chunks found there: citati
 stay within everything it saw - the initial `hits` plus tool results. The conformance
 suite takes those tool results as `seen_hits`, because it cannot observe the facade.
 
+`AnswerOptions.history` carries earlier `Turn(role, text)` messages. It is per-request
+input, not pipeline configuration: the core stays stateless and stores nothing. `ask()` copies
+the caller's turns into the options; a plain answerer may ignore them, an agentic one prepends
+them to its message list. Persisting a dialogue is the application's job - the core neither
+reads nor writes session storage.
+
 ## Non-ports (core)
 
 `reciprocal_rank_fusion`, `pack`, `estimate_tokens`, eval metrics, citation assembly, budget
