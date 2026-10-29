@@ -19,6 +19,14 @@ from .dataset import (
     resolve_evidence,
     write_dataset,
 )
+from .embed_cache import (
+    CachingRegistry,
+    EmbedCacheStats,
+    EmbeddingCache,
+    EmbeddingCacheStore,
+    cache_scope,
+    text_key,
+)
 from .metrics import METRICS, Metric, evaluate
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr, ReplaySettings
 from .runner import (
@@ -46,8 +54,12 @@ __all__ = [
     "DROP_TOLERANCE",
     "METRICS",
     "REPLAY_MEDIA_TYPE",
+    "CachingRegistry",
     "CorpusDoc",
     "Dataset",
+    "EmbedCacheStats",
+    "EmbeddingCache",
+    "EmbeddingCacheStore",
     "EvalRegression",
     "EvalRun",
     "Evidence",
@@ -63,6 +75,7 @@ __all__ = [
     "Snapshot",
     "build_registry",
     "build_span_dataset",
+    "cache_scope",
     "compare",
     "evaluate",
     "ingest_corpus",
@@ -75,6 +88,7 @@ __all__ = [
     "queries_fingerprint",
     "resolve_evidence",
     "run_eval",
+    "text_key",
     "write_dataset",
     "write_snapshot",
 ]
