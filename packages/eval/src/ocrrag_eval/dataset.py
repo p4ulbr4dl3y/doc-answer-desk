@@ -1,0 +1,194 @@
+"""Dataset rows: what a question is, how it is stored, and how spans become questions.
+
+A dataset is JSONL, one question per line. `relevant_chunk_ids` are ids from the store,
+so a dataset is always tied to one ingest; `queries_fingerprint` covers only the question
+texts, and that is what invalidates a baseline: a re-ingest may rename chunks, but the
+measuring stick must not move.
+
+The span builder is label-free: it takes a structural slice of an OCR block and marks every
+chunk that contains it. That measures retrievability of content that belongs together, not
+answer quality; a golden set with human labels plugs into the same schema.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+from ocrrag_core import Chunk, ConfigError, Document, Spec
+from pydantic import ValidationError, model_validator
+
+# A span is a prefix of a block, not a sentence: no sentence-boundary guesses, and a span
+# is guaranteed to appear verbatim in the rendered chunk text.
+SPAN_MIN_CHARS = 80
+SPAN_MAX_CHARS = 240
+SPAN_BLOCK_TYPES = frozenset({"text", "title", "list", "footnote", "caption", "other"})
+
+
+class Question(Spec):
+    """One row of the dataset. `must_refuse` questions carry no relevance by definition."""
+
+    id: str
+    query: str
+    relevant_chunk_ids: tuple[str, ...] = ()
+    relevant_doc_ids: tuple[str, ...] = ()
+    reference_answer: str | None = None
+    must_refuse: bool = False
+
+    @model_validator(mode="after")
+    def _check_row(self) -> Question:
+        if not self.id.strip():
+            raise ValueError("id must not be empty")
+        if not self.query.strip():
+            raise ValueError("query must not be empty")
+        if self.must_refuse and (self.relevant_chunk_ids or self.relevant_doc_ids):
+            raise ValueError("a must_refuse question cannot carry relevant ids")
+        if not self.must_refuse and not (self.relevant_chunk_ids or self.relevant_doc_ids):
+            raise ValueError("a question needs relevant_chunk_ids or relevant_doc_ids")
+        return self
+
+
+class Dataset(Spec):
+    name: str
+    questions: tuple[Question, ...]
+
+    @model_validator(mode="after")
+    def _check_unique(self) -> Dataset:
+        if not self.questions:
+            raise ValueError("dataset has no questions")
+        seen: set[str] = set()
+        for question in self.questions:
+            if question.id in seen:
+                raise ValueError(f"duplicate question id {question.id!r}")
+            seen.add(question.id)
+        return self
+
+
+class Prediction(Spec):
+    """What a pipeline returned for one question, reduced to what metrics need."""
+
+    id: str
+    chunk_ids: tuple[str, ...]
+    document_ids: tuple[str, ...] = ()
+
+
+def queries_fingerprint(dataset: Dataset) -> str:
+    """Hash of the question texts only: labels may follow a re-chunking, queries may not."""
+    payload = [[question.id, question.query] for question in dataset.questions]
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def load_dataset(path: str | Path) -> Dataset:
+    """Read JSONL rows; a malformed line names its line number and stops the run."""
+    file = Path(path)
+    questions: list[Question] = []
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"{file.name}:{number}: not JSON ({exc.msg})") from exc
+        if not isinstance(raw, dict):
+            raise ConfigError(f"{file.name}:{number}: a row must be a JSON object")
+        try:
+            questions.append(Question.model_validate(raw))
+        except ValidationError as exc:
+            raise ConfigError(f"{file.name}:{number}: {exc.errors()[0]['msg']}") from exc
+    if not questions:
+        raise ConfigError(f"{file}: no questions")
+    try:
+        return Dataset(name=file.stem, questions=tuple(questions))
+    except ValidationError as exc:
+        raise ConfigError(f"{file.name}: {exc.errors()[0]['msg']}") from exc
+
+
+def write_dataset(path: str | Path, dataset: Dataset) -> None:
+    rows = [
+        json.dumps(question.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
+        for question in dataset.questions
+    ]
+    Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def build_span_dataset(
+    name: str,
+    documents: Sequence[Document],
+    chunks: Sequence[Chunk],
+    *,
+    per_document: int = 4,
+) -> Dataset:
+    """Evenly spaced block prefixes, each labelled with the chunks that contain them.
+
+    `per_document` is a sampling budget, not a tuning knob: the same document always yields
+    the same spans, so two pipelines are measured on the same question texts.
+    """
+    if per_document < 1:
+        raise ConfigError(f"per_document must be >= 1, got {per_document}")
+    by_document: dict[str, list[Chunk]] = {}
+    for chunk in chunks:
+        by_document.setdefault(chunk.document_id, []).append(chunk)
+    for owned in by_document.values():
+        owned.sort(key=lambda chunk: chunk.order)
+
+    questions: list[Question] = []
+    for document in documents:
+        owned = by_document.get(document.id, [])
+        candidates = [
+            (span, tuple(chunk.id for chunk in owned if span in chunk.text))
+            for span in _spans(document)
+        ]
+        kept = [(span, owners) for span, owners in candidates if owners]
+        for position in _even(kept, per_document):
+            span, owners = kept[position]
+            questions.append(
+                Question(
+                    id=f"{document.id}:{_digest(span)[:16]}",
+                    query=span,
+                    relevant_chunk_ids=owners,
+                    relevant_doc_ids=(document.id,),
+                )
+            )
+    if not questions:
+        raise ConfigError(
+            "no span survived: every candidate was dropped or split beyond recognition"
+        )
+    return Dataset(name=name, questions=tuple(questions))
+
+
+def _spans(document: Document) -> Iterable[str]:
+    for page in document.pages:
+        for block in page.blocks:
+            if block.type not in SPAN_BLOCK_TYPES:
+                continue
+            span = _span(block.text)
+            if span is not None:
+                yield span
+
+
+def _span(text: str) -> str | None:
+    stripped = text.strip()
+    if len(stripped) < SPAN_MIN_CHARS or "<" in stripped:
+        return None
+    if len(stripped) <= SPAN_MAX_CHARS:
+        return stripped
+    cut = stripped.rfind(" ", SPAN_MIN_CHARS, SPAN_MAX_CHARS)
+    return stripped[: cut if cut > 0 else SPAN_MAX_CHARS].rstrip()
+
+
+def _even(items: Sequence[object], count: int) -> list[int]:
+    """At most `count` evenly spaced indexes; deterministic for a fixed input length."""
+    if not items:
+        return []
+    if len(items) <= count:
+        return list(range(len(items)))
+    if count == 1:
+        return [0]
+    return sorted({round(index * (len(items) - 1) / (count - 1)) for index in range(count)})
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

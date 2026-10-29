@@ -1,0 +1,14 @@
+# CI smoke spec: replay OCR + the real layout chunker + deterministic smoke services.
+# No GPU, no model server, no database; `make eval` runs this spec and gates the snapshot.
+version: "2"
+corpus: eval
+corpus_version: smoke
+options:
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: dense}
+stages:
+  - {port: ocr, plugin: replay}
+  - {port: chunker, plugin: layout}
+  - {port: embedder, plugin: smoke}
+  - {port: store, plugin: fake}

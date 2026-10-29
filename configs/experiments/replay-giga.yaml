@@ -1,0 +1,18 @@
+# Eval on the recorded OCR corpus: no GPU and no source PDFs, but a live Giga server and
+# Postgres with pgvector. Overrides: --corpus, --tokenizer, --limit.
+#
+#   llama-server -m giga-embeddings-480m-0826-q8_0.gguf --embeddings --pooling mean \
+#     -c 8192 -np 1 -b 8192 -ub 8192 --port 8098
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+stages:
+  - {port: ocr, plugin: replay}
+  # tokenizer_path is machine-local, hence empty here; pass --tokenizer to measure exact tokens.
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024}}

@@ -1,0 +1,129 @@
+"""Eval harness entry point: run a recorded corpus through a pipeline, then gate a change.
+
+    python -m ocrrag_eval run --spec configs/experiments/replay-giga.yaml \\
+        --corpus ~/work/corpus/distill-ocr/pages --out snapshot.json
+    python -m ocrrag_eval gate --baseline baseline.json --current snapshot.json
+
+`run` ingests, builds span questions (or reads a dataset), retrieves and writes a snapshot.
+`--smoke` swaps the model and the database for deterministic services, so the same code path
+runs in CI. The CLI is the only place that prints; the library returns data.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import anyio
+from ocrrag_core import ConfigError, Spec
+
+from .dataset import write_dataset
+from .runner import run_eval
+from .snapshot import (
+    DROP_TOLERANCE,
+    EvalRegression,
+    compare,
+    load_snapshot,
+    write_snapshot,
+)
+
+
+def main(argv: list[str]) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "run":
+            return anyio.run(_run, _with_paths(args))
+        return _gate(args)
+    except (ConfigError, EvalRegression) as exc:
+        sys.stderr.write(f"eval: {exc}\n")
+        return 2
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="ocrrag_eval", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    run = commands.add_parser("run", help="ingest a corpus, score a dataset, write a snapshot")
+    run.add_argument("--spec", required=True, help="pipeline spec (yaml)")
+    run.add_argument("--corpus", required=True, help="directory of recorded *.jsonl pages")
+    run.add_argument("--out", required=True, help="snapshot path to write")
+    run.add_argument("--dataset", default="", help="JSONL dataset; default: build spans")
+    run.add_argument("--dataset-out", default="", help="write the generated dataset here")
+    run.add_argument("--spans-per-document", type=int, default=5)
+    run.add_argument("--limit", type=int, default=None, help="first N documents only")
+    run.add_argument("--tokenizer", default="", help="override chunker.tokenizer_path")
+    run.add_argument("--k", type=int, default=0, help="hits per question; default: spec k")
+    run.add_argument(
+        "--smoke",
+        action="store_true",
+        help="register the smoke embedder and the in-memory store (no model, no database)",
+    )
+
+    gate = commands.add_parser("gate", help="fail when a metric dropped beyond tolerance")
+    gate.add_argument("--baseline", required=True)
+    gate.add_argument("--current", required=True)
+    gate.add_argument("--tolerance", type=float, default=DROP_TOLERANCE)
+    return parser
+
+
+class _Report(Spec):
+    """What `run` prints: counts, identity and scores, never the whole prediction set."""
+
+    documents: int
+    chunks: int
+    questions: int
+    namespace: str
+    metrics: dict[str, float]
+    snapshot: str
+
+
+def _with_paths(args: argparse.Namespace) -> argparse.Namespace:
+    """Turn CLI strings into `Path`s in sync code: the async body must not touch the filesystem."""
+    args.out = Path(args.out).expanduser()
+    args.dataset = Path(args.dataset).expanduser() if args.dataset else None
+    args.dataset_out = Path(args.dataset_out).expanduser() if args.dataset_out else None
+    return args
+
+
+async def _run(args: argparse.Namespace) -> int:
+    result = await run_eval(
+        spec_path=args.spec,
+        corpus_path=args.corpus,
+        smoke=args.smoke,
+        dataset_path=args.dataset,
+        spans_per_document=args.spans_per_document,
+        limit=args.limit,
+        tokenizer=args.tokenizer,
+        k=args.k,
+    )
+    if args.dataset_out:
+        write_dataset(args.dataset_out, result.dataset)
+    write_snapshot(args.out, result.snapshot)
+    report = _Report(
+        documents=result.documents,
+        chunks=result.chunks,
+        questions=len(result.dataset.questions),
+        namespace=result.snapshot.namespace,
+        metrics=result.metrics,
+        snapshot=str(args.out),
+    )
+    sys.stdout.write(
+        json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
+    )
+    return 0
+
+
+def _gate(args: argparse.Namespace) -> int:
+    baseline = load_snapshot(Path(args.baseline).expanduser())
+    current = load_snapshot(Path(args.current).expanduser())
+    regressions = compare(baseline, current, tolerance=args.tolerance)
+    if regressions:
+        raise EvalRegression(regressions)
+    sys.stdout.write(
+        f"eval: no regression beyond {args.tolerance:.4f} "
+        f"({len(current.scores)} metrics, dataset {current.dataset!r})\n"
+    )
+    return 0

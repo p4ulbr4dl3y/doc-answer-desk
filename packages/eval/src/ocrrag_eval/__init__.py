@@ -1,19 +1,76 @@
 """Eval and replay infrastructure.
 
 `replay` turns recorded OCR output back into typed documents, so a pipeline can be
-exercised end to end without a model, a GPU or a PDF. `datasets` (later) owns the
-golden sets; `metrics` (later) the scoring.
+exercised end to end without a model, a GPU or a PDF. `dataset` owns golden and span
+questions, `metrics` the versioned definitions of "worse", `snapshot` the gate.
 """
 
 from __future__ import annotations
 
 from .corpus import CorpusDoc, load_corpus
+from .dataset import (
+    Dataset,
+    Prediction,
+    Question,
+    build_span_dataset,
+    load_dataset,
+    queries_fingerprint,
+    write_dataset,
+)
+from .metrics import METRICS, Metric, evaluate
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr, ReplaySettings
+from .runner import (
+    EvalRun,
+    build_registry,
+    ingest_corpus,
+    load_spec_with_tokenizer,
+    predict_retrieval,
+    run_eval,
+)
+from .smoke import SmokeEmbedder, SmokeSettings
+from .snapshot import (
+    DROP_TOLERANCE,
+    EvalRegression,
+    MetricScore,
+    Regression,
+    Snapshot,
+    compare,
+    load_snapshot,
+    make_snapshot,
+    write_snapshot,
+)
 
 __all__ = [
+    "DROP_TOLERANCE",
+    "METRICS",
     "REPLAY_MEDIA_TYPE",
     "CorpusDoc",
+    "Dataset",
+    "EvalRegression",
+    "EvalRun",
+    "Metric",
+    "MetricScore",
+    "Prediction",
+    "Question",
+    "Regression",
     "ReplayOcr",
     "ReplaySettings",
+    "SmokeEmbedder",
+    "SmokeSettings",
+    "Snapshot",
+    "build_registry",
+    "build_span_dataset",
+    "compare",
+    "evaluate",
+    "ingest_corpus",
     "load_corpus",
+    "load_dataset",
+    "load_snapshot",
+    "load_spec_with_tokenizer",
+    "make_snapshot",
+    "predict_retrieval",
+    "queries_fingerprint",
+    "run_eval",
+    "write_dataset",
+    "write_snapshot",
 ]

@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch fmt test typecheck docs-check docs-index test-all bench eval clean
+.PHONY: check deps lint arch fmt test typecheck docs-check docs-index test-all bench eval eval-baseline clean
 
 # Every plugin is a workspace member: without --all-packages `uv run pytest` cannot
 # import a plugin that the root project does not list as its own dependency.
@@ -38,8 +38,22 @@ docs-index:
 bench:
 	uv run pytest -q -m bench --benchmark-only || true
 
-eval:
-	@echo "eval: not wired yet (needs golden-set + models baseline, see docs/tasks/)"
+# CI eval: replay OCR + the real layout chunker + deterministic stand-ins. No model, no DB.
+# The gate compares against the committed snapshot and fails on a drop beyond 2 pp.
+EVAL_SPEC := configs/experiments/smoke.yaml
+EVAL_CORPUS := packages/eval/tests/data
+EVAL_BASELINE := $(EVAL_CORPUS)/eval-baseline.json
+
+eval: deps
+	mkdir -p .eval
+	uv run python -m ocrrag_eval run --spec $(EVAL_SPEC) --corpus $(EVAL_CORPUS) \
+		--smoke --spans-per-document 10 --out .eval/current.json
+	uv run python -m ocrrag_eval gate --baseline $(EVAL_BASELINE) --current .eval/current.json
+
+# Regenerate the baseline after an intended change to questions or metrics, never to hide a drop.
+eval-baseline: deps
+	uv run python -m ocrrag_eval run --spec $(EVAL_SPEC) --corpus $(EVAL_CORPUS) \
+		--smoke --spans-per-document 10 --out $(EVAL_BASELINE)
 
 clean:
 	rm -rf .pytest_cache .ruff_cache

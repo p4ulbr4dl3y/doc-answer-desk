@@ -9,6 +9,9 @@ __pycache__/
 dist/
 build/
 
+# eval run output (снапшот-база и датасеты лежат в packages/eval/tests/data)
+.eval/
+
 # data / models (не коммитим)
 data/corpus/
 data/models/
