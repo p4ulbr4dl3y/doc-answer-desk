@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 members = [
     "ocrrag",
     "ocrrag-core",
+    "ocrrag-eval",
     "ocrrag-plugin-chunker-layout",
     "ocrrag-plugin-connector-files",
     "ocrrag-plugin-embed-llamacpp",
@@ -380,6 +381,23 @@ requires-dist = [
     { name = "anyio", specifier = ">=4.4,<5" },
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pyyaml", specifier = ">=6,<7" },
+]
+
+[[package]]
+name = "ocrrag-eval"
+version = "0.0.1"
+source = { editable = "packages/eval" }
+dependencies = [
+    { name = "ocrrag-core" },
+    { name = "ocrrag-plugin-ocr-unlimited" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-plugin-ocr-unlimited", editable = "packages/plugin-ocr-unlimited" },
+    { name = "pydantic", specifier = ">=2.7" },
 ]
 
 [[package]]
