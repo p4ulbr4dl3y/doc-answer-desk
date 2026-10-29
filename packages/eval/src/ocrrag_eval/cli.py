@@ -20,7 +20,7 @@ import anyio
 from ocrrag_core import ConfigError, Spec
 
 from .dataset import write_dataset
-from .runner import run_eval
+from .runner import EvalRun, run_eval
 from .snapshot import (
     DROP_TOLERANCE,
     EvalRegression,
@@ -68,6 +68,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="register the smoke embedder and the in-memory store (no model, no database)",
     )
+    run.add_argument(
+        "--embed-cache",
+        default="",
+        help="sqlite file of cached embeddings: reuse vectors across runs of the same corpus",
+    )
 
     gate = commands.add_parser("gate", help="fail when a metric dropped beyond tolerance")
     gate.add_argument("--baseline", required=True)
@@ -89,6 +94,7 @@ class _Report(Spec):
     namespace: str
     metrics: dict[str, float]
     snapshot: str
+    cache: dict[str, float | int | str] | None = None
 
 
 def _with_paths(args: argparse.Namespace) -> argparse.Namespace:
@@ -112,6 +118,7 @@ async def _run(args: argparse.Namespace) -> int:
         overlap=args.overlap,
         strict_parse=args.strict_parse,
         k=args.k,
+        embed_cache=args.embed_cache or None,
     )
     if args.dataset_out:
         write_dataset(args.dataset_out, result.dataset)
@@ -127,11 +134,26 @@ async def _run(args: argparse.Namespace) -> int:
         namespace=result.snapshot.namespace,
         metrics=result.metrics,
         snapshot=str(args.out),
+        cache=_cache_report(result),
     )
     sys.stdout.write(
         json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
     )
     return 0
+
+
+def _cache_report(result: EvalRun) -> dict[str, float | int | str] | None:
+    cache = result.cache
+    if cache is None:
+        return None
+    return {
+        "path": cache.path,
+        "scope": cache.scope,
+        "texts": cache.texts,
+        "hits": cache.hits,
+        "misses": cache.misses,
+        "hit_rate": round(cache.hit_rate, 4),
+    }
 
 
 def _gate(args: argparse.Namespace) -> int:

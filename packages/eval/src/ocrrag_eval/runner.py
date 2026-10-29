@@ -27,6 +27,7 @@ from ocrrag_core.testing import FakeStore
 
 from .corpus import CorpusDoc, load_corpus
 from .dataset import Dataset, Prediction, build_span_dataset, load_dataset, resolve_evidence
+from .embed_cache import CachingRegistry, EmbedCacheStats, EmbeddingCache
 from .metrics import evaluate
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
 from .smoke import DIM, SmokeEmbedder
@@ -46,6 +47,7 @@ class EvalRun(Spec):
     predictions: tuple[Prediction, ...]
     metrics: dict[str, float]
     snapshot: Snapshot
+    cache: EmbedCacheStats | None = None
 
 
 async def ingest_corpus(
@@ -98,10 +100,15 @@ async def run_eval(
     overlap: int = -1,
     strict_parse: bool = False,
     k: int = 0,
+    embed_cache: str | Path | None = None,
 ) -> EvalRun:
     """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot."""
     corpus_dir = _as_path(corpus_path)
-    registry = build_registry(smoke=smoke)
+    registry: Registry = build_registry(smoke=smoke)
+    caching: CachingRegistry | None = None
+    if embed_cache is not None:
+        caching = CachingRegistry(registry, embed_cache)
+        registry = caching
     spec = load_spec_with_overrides(
         spec_path,
         tokenizer=tokenizer,
@@ -110,6 +117,7 @@ async def run_eval(
         strict_parse=strict_parse,
     )
     pipeline = await Pipeline.build(spec, registry)
+    cache: EmbeddingCache | None = caching.cache if caching is not None else None
     try:
         corpus = load_corpus(corpus_dir, limit=limit)
         documents, chunks = await ingest_corpus(pipeline, corpus)
@@ -121,7 +129,7 @@ async def run_eval(
             )
         # Golden rows label quotes, not chunk ids: the ids come from this ingest, so a
         # different chunker reuses the same questions without re-annotation.
-        dataset = resolve_evidence(dataset, chunks)
+        dataset = resolve_evidence(dataset, chunks, documents)
         top_k = k or spec.options.retrieve.k
         predictions = await predict_retrieval(pipeline, dataset, k=top_k)
         metrics = evaluate(predictions, dataset.questions)
@@ -141,6 +149,7 @@ async def run_eval(
         predictions=predictions,
         metrics=metrics,
         snapshot=snapshot,
+        cache=cache.stats if cache is not None else None,
     )
 
 
