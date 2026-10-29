@@ -5,6 +5,7 @@ If a fake fails here, the suite is wrong or the contract is wrong — both block
 
 from __future__ import annotations
 
+import pytest
 from ocrrag_core.conformance import (
     check_chunker,
     check_embedder,
@@ -81,3 +82,46 @@ async def test_answerer_conformance():
 
     chunk = Chunk(id="d:1", document_id="d", text="аренда 100", order=0, page_from=0, page_to=0)
     await check_answerer(FakeAnswerer(), [Hit(chunk=chunk, score=1.0, score_kind="cosine")])
+
+
+async def test_answerer_conformance_allows_citations_from_tool_search():
+    from ocrrag_core.conformance import check_answerer
+    from ocrrag_core.testing import FakeAnswerer, FakeSettings
+    from ocrrag_core.types import Answer, Chunk, Citation, Hit
+
+    def hit(chunk_id: str, text: str) -> Hit:
+        chunk = Chunk(id=chunk_id, document_id="d", text=text, order=0, page_from=1, page_to=1)
+        return Hit(chunk=chunk, score=1.0, score_kind="cosine")
+
+    initial = hit("d:1", "аренда 100")
+    tool_found = hit("d:2", "штраф 500")
+
+    async def search(query, k=None, flt=None):
+        return [tool_found]
+
+    class ToolCitingAnswerer(FakeAnswerer):
+        async def setup(self, config, deps):
+            await super().setup(config, deps)
+            self._search = deps["search"]
+
+        async def answer(self, query, hits, opts):
+            chunk = (await self._search(query))[0].chunk
+            return Answer(
+                text="штраф указан в другом чанке",
+                citations=(
+                    Citation(
+                        document_id=chunk.document_id,
+                        chunk_id=chunk.id,
+                        page_from=chunk.page_from,
+                        page_to=chunk.page_to,
+                        snippet=chunk.text,
+                    ),
+                ),
+            )
+
+    plugin = ToolCitingAnswerer()
+    await plugin.setup(FakeSettings(), {"search": search})
+
+    await check_answerer(plugin, [initial], seen_hits=[tool_found])
+    with pytest.raises(AssertionError, match="never saw"):
+        await check_answerer(plugin, [initial])

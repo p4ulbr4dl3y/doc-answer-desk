@@ -15,13 +15,19 @@ async def check_answerer(
     *,
     query: str = "сколько стоит аренда",
     opts: AnswerOptions | None = None,
+    seen_hits: Sequence[Hit] = (),
 ) -> None:
+    """`seen_hits` are chunks found through the injected `deps["search"]`.
+
+    The suite cannot observe the search facade, so an agentic plugin passes its tool
+    results explicitly. Citations must stay inside everything the answerer saw.
+    """
     check_plugin_identity("answerer", answerer)
 
     answer = await answerer.answer(query, hits, opts or AnswerOptions())
     assert isinstance(answer, Answer), "answerer must return Answer"
     assert answer.text.strip(), "answer text must be non-empty"
-    allowed = {hit.chunk.id for hit in hits}
+    allowed = {hit.chunk.id for hit in hits} | {hit.chunk.id for hit in seen_hits}
     cited = {citation.chunk_id for citation in answer.citations}
     assert cited <= allowed, f"answerer cited chunks it never saw: {sorted(cited - allowed)}"
     assert answer.grounding in ("answerer", "auto"), "grounding must be explicit"
