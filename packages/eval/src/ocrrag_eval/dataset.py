@@ -5,9 +5,11 @@ so a dataset is always tied to one ingest; `queries_fingerprint` covers only the
 texts, and that is what invalidates a baseline: a re-ingest may rename chunks, but the
 measuring stick must not move.
 
-The span builder is label-free: it takes a structural slice of an OCR block and marks every
-chunk that contains it. That measures retrievability of content that belongs together, not
-answer quality; a golden set with human labels plugs into the same schema.
+A golden row carries `evidence` - verbatim quotes from the corpus - instead of chunk ids:
+`resolve_evidence` maps them to chunks after ingest, so the same labels survive a different
+`max_tokens`, tokenizer or chunker. The span builder is the label-free opposite: it takes a
+structural slice of an OCR block and marks every chunk that contains it. That measures
+retrievability of content that belongs together, not answer quality.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from ocrrag_core import Chunk, ConfigError, Document, Spec
@@ -26,6 +29,29 @@ SPAN_MIN_CHARS = 80
 SPAN_MAX_CHARS = 240
 SPAN_BLOCK_TYPES = frozenset({"text", "title", "list", "footnote", "caption", "other"})
 
+# Shortest acceptable evidence quote: below this a substring match labels chunks by accident.
+EVIDENCE_MIN_CHARS = 20
+
+
+class Evidence(Spec):
+    """A verbatim quote from one page. `page` is provenance for review, not a match key.
+
+    Matching is document-wide and whitespace-insensitive, so a quote that spans two chunks
+    (an overlap, a block boundary) labels both instead of failing the whole run.
+    """
+
+    document_id: str
+    page: int | None = None
+    quote: str
+
+    @model_validator(mode="after")
+    def _check_evidence(self) -> Evidence:
+        if not self.document_id.strip():
+            raise ValueError("evidence document_id must not be empty")
+        if len(" ".join(self.quote.split())) < EVIDENCE_MIN_CHARS:
+            raise ValueError(f"evidence quote is shorter than {EVIDENCE_MIN_CHARS} characters")
+        return self
+
 
 class Question(Spec):
     """One row of the dataset. `must_refuse` questions carry no relevance by definition."""
@@ -34,8 +60,12 @@ class Question(Spec):
     query: str
     relevant_chunk_ids: tuple[str, ...] = ()
     relevant_doc_ids: tuple[str, ...] = ()
+    evidence: tuple[Evidence, ...] = ()
     reference_answer: str | None = None
     must_refuse: bool = False
+    # "fact", "numeric", "table", "multi_hop", "short", "refusal" in the golden set; free text
+    # here on purpose: the schema validates labels, not a taxonomy that will keep growing.
+    type: str = ""
 
     @model_validator(mode="after")
     def _check_row(self) -> Question:
@@ -43,10 +73,11 @@ class Question(Spec):
             raise ValueError("id must not be empty")
         if not self.query.strip():
             raise ValueError("query must not be empty")
-        if self.must_refuse and (self.relevant_chunk_ids or self.relevant_doc_ids):
-            raise ValueError("a must_refuse question cannot carry relevant ids")
-        if not self.must_refuse and not (self.relevant_chunk_ids or self.relevant_doc_ids):
-            raise ValueError("a question needs relevant_chunk_ids or relevant_doc_ids")
+        labelled = bool(self.relevant_chunk_ids or self.relevant_doc_ids or self.evidence)
+        if self.must_refuse and labelled:
+            raise ValueError("a must_refuse question cannot carry relevant ids or evidence")
+        if not self.must_refuse and not labelled:
+            raise ValueError("a question needs evidence, relevant_chunk_ids or relevant_doc_ids")
         return self
 
 
@@ -112,6 +143,88 @@ def write_dataset(path: str | Path, dataset: Dataset) -> None:
         for question in dataset.questions
     ]
     Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def resolve_evidence(dataset: Dataset, chunks: Sequence[Chunk]) -> Dataset:
+    """Label `evidence` rows with chunk ids from this ingest; span rows pass through.
+
+    A quote that matches nothing is a `ConfigError` naming the question: silently dropping
+    the label would turn a broken dataset into a perfect score.
+    """
+    if not any(question.evidence for question in dataset.questions):
+        return dataset
+    by_document: dict[str, list[Chunk]] = {}
+    for chunk in chunks:
+        by_document.setdefault(chunk.document_id, []).append(chunk)
+    indexes = {doc_id: _DocumentText.build(owned) for doc_id, owned in by_document.items()}
+
+    resolved: list[Question] = []
+    for question in dataset.questions:
+        if not question.evidence:
+            resolved.append(question)
+            continue
+        chunk_ids: set[str] = set()
+        document_ids: set[str] = set()
+        for item in question.evidence:
+            index = indexes.get(item.document_id)
+            if index is None:
+                raise ConfigError(
+                    f"{question.id}: evidence document {item.document_id!r} is not in the corpus"
+                )
+            owners = index.owners(item.quote)
+            if not owners:
+                raise ConfigError(
+                    f"{question.id}: quote not found in {item.document_id} page {item.page}: "
+                    f"{item.quote[:60]!r}"
+                )
+            chunk_ids.update(owners)
+            document_ids.add(item.document_id)
+        resolved.append(
+            question.model_copy(
+                update={
+                    "relevant_chunk_ids": tuple(sorted(chunk_ids)),
+                    "relevant_doc_ids": tuple(sorted(document_ids)),
+                }
+            )
+        )
+    return dataset.model_copy(update={"questions": tuple(resolved)})
+
+
+@dataclass(frozen=True, slots=True)
+class _DocumentText:
+    """All chunk texts of one document, normalised, with a char interval -> chunk map."""
+
+    text: str
+    spans: tuple[tuple[int, int, str], ...]
+
+    @classmethod
+    def build(cls, chunks: Sequence[Chunk]) -> _DocumentText:
+        parts: list[str] = []
+        spans: list[tuple[int, int, str]] = []
+        position = 0
+        for chunk in chunks:
+            text = _normalise(chunk.text)
+            if not text:
+                continue
+            spans.append((position, position + len(text), chunk.id))
+            parts.append(text)
+            position += len(text) + 1
+        return cls(text=" ".join(parts), spans=tuple(spans))
+
+    def owners(self, quote: str) -> set[str]:
+        """Every chunk the quote covers; a repeated quote labels every occurrence."""
+        needle = _normalise(quote)
+        found: set[str] = set()
+        start = self.text.find(needle)
+        while start != -1:
+            end = start + len(needle)
+            found.update(cid for begin, stop, cid in self.spans if begin < end and stop > start)
+            start = self.text.find(needle, start + 1)
+        return found
+
+
+def _normalise(text: str) -> str:
+    return " ".join(text.split())
 
 
 def build_span_dataset(

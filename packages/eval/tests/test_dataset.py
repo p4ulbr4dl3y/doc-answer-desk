@@ -9,10 +9,12 @@ import pytest
 from ocrrag_core import Block, Chunk, ConfigError, Document, Page
 from ocrrag_eval import (
     Dataset,
+    Evidence,
     Question,
     build_span_dataset,
     load_dataset,
     queries_fingerprint,
+    resolve_evidence,
     write_dataset,
 )
 from pydantic import ValidationError
@@ -87,7 +89,7 @@ def test_duplicate_question_ids_are_refused() -> None:
 
 
 def test_an_answerable_question_needs_relevance() -> None:
-    with pytest.raises(ValidationError, match="needs relevant_chunk_ids or relevant_doc_ids"):
+    with pytest.raises(ValidationError, match="needs evidence, relevant_chunk_ids"):
         Question(id="q", query="вопрос", must_refuse=False)
 
 
@@ -220,3 +222,88 @@ def test_long_blocks_are_cut_at_a_word_boundary() -> None:
 def test_per_document_must_be_positive() -> None:
     with pytest.raises(ConfigError, match="per_document"):
         build_span_dataset("spans", [], (), per_document=0)
+
+
+def _golden(quote: str, document_id: str = "doc-1", page: int = 1) -> Question:
+    return Question(
+        id="g1",
+        query="какой срок рассмотрения заявления",
+        type="fact",
+        evidence=(Evidence(document_id=document_id, page=page, quote=quote),),
+    )
+
+
+def test_evidence_resolves_to_the_chunk_that_contains_the_quote() -> None:
+    quote = "срок рассмотрения заявления не превышает тридцати рабочих дней"
+    chunks = _chunks("преамбула документа без нужных слов", quote + " с даты регистрации")
+
+    (question,) = resolve_evidence(
+        Dataset(name="golden", questions=(_golden(quote),)), chunks
+    ).questions
+
+    assert question.relevant_chunk_ids == ("c1",)
+    assert question.relevant_doc_ids == ("doc-1",)
+
+
+def test_a_quote_that_spans_two_chunks_labels_both() -> None:
+    first = "заявление рассматривается уполномоченным органом в течение тридцати"
+    second = "рабочих дней со дня его регистрации в установленном порядке"
+    chunks = _chunks(first, second)
+
+    (question,) = resolve_evidence(
+        Dataset(name="golden", questions=(_golden(f"{first} {second}"),)), chunks
+    ).questions
+
+    assert question.relevant_chunk_ids == ("c0", "c1")
+
+
+def test_evidence_matching_ignores_whitespace_and_layout() -> None:
+    quote = "приём документов ведётся по адресу указанному на сайте"
+    chunks = _chunks("Преамбула.\nприём   документов ведётся по адресу\nуказанному на сайте.")
+
+    (question,) = resolve_evidence(
+        Dataset(name="golden", questions=(_golden(quote, page=7),)), chunks
+    ).questions
+
+    assert question.relevant_chunk_ids == ("c0",)
+
+
+def test_a_quote_that_matches_nothing_names_the_question() -> None:
+    chunks = _chunks("совершенно другой текст про порядок обжалования решений органа")
+
+    with pytest.raises(ConfigError, match=r"g1: quote not found in doc-1 page 3"):
+        resolve_evidence(
+            Dataset(name="golden", questions=(_golden("текст которого нет в документе", page=3),)),
+            chunks,
+        )
+
+
+def test_evidence_for_an_unknown_document_is_an_error() -> None:
+    with pytest.raises(ConfigError, match="evidence document 'doc-x' is not in the corpus"):
+        resolve_evidence(
+            Dataset(name="golden", questions=(_golden("любой достаточно длинный текст", "doc-x"),)),
+            _chunks("любой достаточно длинный текст про порядок работы органа"),
+        )
+
+
+def test_span_rows_pass_through_the_resolver_unchanged() -> None:
+    dataset = Dataset(name="spans", questions=(_question("q1"),))
+
+    assert resolve_evidence(dataset, _chunks("текст")) == dataset
+
+
+def test_a_refusal_row_must_not_carry_evidence() -> None:
+    with pytest.raises(ValidationError, match="cannot carry relevant ids"):
+        Question(
+            id="q",
+            query="вопрос вне корпуса",
+            must_refuse=True,
+            evidence=(
+                Evidence(document_id="doc-1", quote="достаточно длинная цитата для проверки"),
+            ),
+        )
+
+
+def test_a_short_evidence_quote_is_refused() -> None:
+    with pytest.raises(ValidationError, match="shorter than"):
+        Evidence(document_id="doc-1", quote="коротко")
