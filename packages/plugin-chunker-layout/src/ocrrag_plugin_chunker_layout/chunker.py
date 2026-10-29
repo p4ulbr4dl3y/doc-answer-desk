@@ -12,13 +12,16 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 from ocrrag_core.ports import Chunker
 from ocrrag_core.types import Capabilities, Chunk, ChunkOptions, Document
 from pydantic import BaseModel, ConfigDict, Field
 from tokenizers import Tokenizer
+
+from .reading_order import DEFAULT_GAP_RATIO
+from .reading_order import reading_order as geometric_order
 
 DEFAULT_DROP_TYPES: tuple[str, ...] = ("header", "footer", "page_number")
 
@@ -33,6 +36,10 @@ class LayoutSettings(BaseModel):
     drop_types: tuple[str, ...] = DEFAULT_DROP_TYPES
     tokenizer_path: str = ""
     chars_per_token: float = Field(default=4.0, gt=0)
+    # OCR emission order is not guaranteed to be reading order; geometry is the only
+    # evidence the IR carries. `emission` exists for engines that already sort.
+    reading_order: Literal["geometry", "emission"] = "geometry"
+    gap_ratio: float = Field(default=DEFAULT_GAP_RATIO, gt=0, lt=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +150,10 @@ class LayoutChunker(Chunker):
         blocked = set(self._settings.drop_types)
         units: list[_Unit] = []
         for page in doc.pages:
-            for block in page.blocks:
+            blocks = page.blocks
+            if self._settings.reading_order == "geometry":
+                blocks = geometric_order(blocks, gap_ratio=self._settings.gap_ratio)
+            for block in blocks:
                 text = block.text.strip()
                 if not text or block.type in blocked:
                     continue
