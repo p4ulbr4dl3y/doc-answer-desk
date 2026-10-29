@@ -12,6 +12,7 @@ members = [
     "ocrrag-plugin-answerer-agent",
     "ocrrag-plugin-chunker-layout",
     "ocrrag-plugin-connector-files",
+    "ocrrag-plugin-contextualizer-llm",
     "ocrrag-plugin-embed-llamacpp",
     "ocrrag-plugin-ocr-unlimited",
     "ocrrag-plugin-rerank-llamacpp",
@@ -353,6 +354,27 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "ocrrag-core", editable = "packages/core" }]
+
+[[package]]
+name = "ocrrag-plugin-contextualizer-llm"
+version = "0.0.1"
+source = { editable = "packages/plugin-contextualizer-llm" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx" },
+    { name = "ocrrag-core" },
+    { name = "ocrrag-lib-llm" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
+    { name = "httpx", specifier = ">=0.27,<1" },
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-llm", editable = "packages/lib-llm" },
+    { name = "pydantic", specifier = ">=2,<3" },
+]
 
 [[package]]
 name = "ocrrag-plugin-embed-llamacpp"
