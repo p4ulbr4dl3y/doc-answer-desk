@@ -7,6 +7,7 @@ members = [
     "ocrrag",
     "ocrrag-core",
     "ocrrag-eval",
+    "ocrrag-lib-llm",
     "ocrrag-lib-uocr-format",
     "ocrrag-plugin-answerer-agent",
     "ocrrag-plugin-chunker-layout",
@@ -283,6 +284,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "ocrrag-lib-llm"
+version = "0.0.1"
+source = { editable = "packages/lib-llm" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx" },
+    { name = "ocrrag-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
+    { name = "httpx", specifier = ">=0.27,<1" },
+    { name = "ocrrag-core", editable = "packages/core" },
+]
+
+[[package]]
 name = "ocrrag-lib-uocr-format"
 version = "0.0.1"
 source = { editable = "packages/lib-uocr-format" }
@@ -300,12 +318,14 @@ source = { editable = "packages/plugin-answerer-agent" }
 dependencies = [
     { name = "httpx" },
     { name = "ocrrag-core" },
+    { name = "ocrrag-lib-llm" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-llm", editable = "packages/lib-llm" },
 ]
 
 [[package]]
