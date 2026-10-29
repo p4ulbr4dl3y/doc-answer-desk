@@ -9,7 +9,8 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -223,9 +224,29 @@ class FakeStore(Store):
             if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
                 continue
             score = sum(a * b for a, b in zip(vec, item.embedding, strict=True))
-            scored.append(Hit(chunk=item.chunk, score=score))
+            scored.append(Hit(chunk=item.chunk, score=score, score_kind="cosine"))
         scored.sort(key=lambda h: (-h.score, h.chunk.id))
         return scored[:k]
+
+    async def replace_document(
+        self,
+        ns: str,
+        document_id: str,
+        items: Sequence[ChunkVec],
+    ) -> None:
+        """Atomic swap: build the new mapping, then rebind. Never leaves a gap."""
+        staged = {
+            key: item
+            for key, item in self._items.items()
+            if not (key[0] == ns and item.chunk.document_id == document_id)
+        }
+        for item in items:
+            if len(item.embedding) != self.dim:
+                raise ValueError(f"vector dim {len(item.embedding)} != store dim {self.dim}")
+            if item.chunk.document_id != document_id:
+                raise ValueError("chunk belongs to another document")
+            staged[(ns, item.chunk.id)] = item
+        self._items = staged
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         keys = [
@@ -264,7 +285,7 @@ class FakeStore(Store):
             if not overlap:
                 continue
             score = overlap / math.sqrt(len(chunk_tokens) or 1)
-            scored.append(Hit(chunk=item.chunk, score=score))
+            scored.append(Hit(chunk=item.chunk, score=score, score_kind="bm25"))
         scored.sort(key=lambda h: (-h.score, h.chunk.id))
         return scored[:k]
 
@@ -373,8 +394,8 @@ class FakeReranker(Reranker):
         self.closed = True
 
     async def rerank(self, query: str, hits: Sequence[Hit], opts: RerankOptions) -> list[Hit]:
-        ordered = sorted(hits, key=lambda h: (-len(h.chunk.text), h.chunk.id))
-        return ordered[: opts.top_n]
+        ordered = sorted(hits, key=lambda h: (-len(h.chunk.text), h.chunk.id))[: opts.top_n]
+        return [hit.model_copy(update={"score_kind": "rerank"}) for hit in ordered]
 
 
 class FakeConnector(Connector):
@@ -407,6 +428,20 @@ class FakeConnector(Connector):
         return RawDoc(uri=ref.uri, data=data, media_type="text/plain")
 
 
+class RecordingTracer:
+    """Test tracer: records span names in order."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+        self.attrs: list[dict[str, str]] = []
+
+    @contextmanager
+    def span(self, name: str, attrs: Mapping[str, Any]) -> Iterator[None]:
+        self.names.append(name)
+        self.attrs.append({str(k): str(v) for k, v in attrs.items()})
+        yield
+
+
 __all__ = [
     "FakeAgentAnswerer",
     "FakeAnswerer",
@@ -418,4 +453,5 @@ __all__ = [
     "FakeRetriever",
     "FakeSettings",
     "FakeStore",
+    "RecordingTracer",
 ]

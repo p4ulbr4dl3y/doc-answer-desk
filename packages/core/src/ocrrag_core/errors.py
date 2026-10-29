@@ -30,6 +30,10 @@ class CapabilityMismatch(OcrRagError):
 # --- side effect errors, safe to retry unless stated otherwise -----------------
 
 
+class DeadlineExceeded(OcrRagError):
+    """The stage blew its budget. Not retried: a bigger budget or a faster plugin is needed."""
+
+
 class TransientError(OcrRagError):
     """Retryable: timeout, throttling, connection reset."""
 
@@ -40,10 +44,6 @@ class PermanentError(OcrRagError):
 
 class UnsupportedFormat(PermanentError):
     pass
-
-
-class DeadlineExceeded(TransientError):
-    """The stage blew its budget. Retry with a bigger budget or a faster plugin."""
 
 
 class OcrTimeout(TransientError):

@@ -42,3 +42,42 @@ async def test_store_conformance():
 async def test_lexical_conformance():
     store = FakeStore()
     await check_lexical(store, store, ns="conf-lexical")
+
+
+async def test_connector_conformance():
+    from ocrrag_core.conformance import check_connector
+    from ocrrag_core.testing import FakeConnector
+
+    await check_connector(FakeConnector({"a.txt": b"payload"}))
+
+
+async def test_retriever_conformance():
+    from ocrrag_core.conformance import check_retriever
+    from ocrrag_core.testing import FakeRetriever
+
+    store = FakeStore()
+    retriever = FakeRetriever()
+    await retriever.setup(object(), {"store": store})  # type: ignore[arg-type]
+    await check_retriever(retriever, store, ns="conf-retriever")
+
+
+async def test_reranker_conformance():
+    from ocrrag_core.conformance import check_reranker
+    from ocrrag_core.types import Chunk, Hit
+
+    def hit(chunk_id: str, text: str) -> Hit:
+        chunk = Chunk(id=chunk_id, document_id="d", text=text, order=0, page_from=0, page_to=0)
+        return Hit(chunk=chunk, score=1.0, score_kind="cosine")
+
+    from ocrrag_core.testing import FakeReranker
+
+    await check_reranker(FakeReranker(), [hit("d:1", "aa"), hit("d:2", "bbbb")])
+
+
+async def test_answerer_conformance():
+    from ocrrag_core.conformance import check_answerer
+    from ocrrag_core.testing import FakeAnswerer
+    from ocrrag_core.types import Chunk, Hit
+
+    chunk = Chunk(id="d:1", document_id="d", text="аренда 100", order=0, page_from=0, page_to=0)
+    await check_answerer(FakeAnswerer(), [Hit(chunk=chunk, score=1.0, score_kind="cosine")])

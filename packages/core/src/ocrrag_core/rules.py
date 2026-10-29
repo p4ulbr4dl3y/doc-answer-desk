@@ -1,0 +1,149 @@
+"""Compatibility rules as a table, not as an if-ladder in pipeline code.
+
+Each rule is a small object with `apply(spec, parts)`; adding a check = appending here
+plus one test. Rules run at build time, before any heavy work starts.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from .errors import CapabilityMismatch
+from .ports import PORTS
+from .spec import PipelineSpec
+from .stage_kinds import INGEST_PORTS, QUERY_PORTS
+
+
+class Rule(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None: ...
+
+
+@dataclass(frozen=True)
+class IngestCompleteness:
+    name: str = "ingest-completeness"
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+        # Ingest is opt-in: a query-only pipeline (store + embedder + answerer) is legal.
+        ingest_only = {"connector", "ocr", "chunker"}
+        if not ingest_only & set(parts):
+            return
+        missing = [port for port in INGEST_PORTS if port not in parts]
+        if missing:
+            raise CapabilityMismatch(f"ingest pipeline is incomplete, missing stages: {missing}")
+
+
+@dataclass(frozen=True)
+class QueryCompleteness:
+    name: str = "query-completeness"
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+        if "answerer" not in parts:
+            return
+        missing = [port for port in QUERY_PORTS if port not in parts]
+        if missing:
+            raise CapabilityMismatch(f"query pipeline is incomplete, missing stages: {missing}")
+        if "store" not in parts and "retriever" not in parts:
+            raise CapabilityMismatch("query pipeline needs a 'store' or a 'retriever'")
+
+
+@dataclass(frozen=True)
+class DimMatch:
+    name: str = "dim-match"
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+        embedder = parts.get("embedder")
+        store = parts.get("store")
+        if embedder is None or store is None:
+            return
+        if embedder.dim != store.dim:
+            raise CapabilityMismatch(
+                f"embedder:{embedder.name} dim={embedder.dim} != store:{store.name} dim={store.dim}"
+            )
+
+
+@dataclass(frozen=True)
+class HybridNeedsLexical:
+    name: str = "hybrid-needs-lexical"
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+        store = parts.get("store")
+        if spec.options.retrieve.mode != "hybrid" or store is None:
+            return
+        if parts.get("retriever") is not None:
+            return
+        if not isinstance(store, PORTS["lexical"]):
+            raise CapabilityMismatch(
+                f"store:{store.name}: retrieve.mode=hybrid needs a LexicalIndex implementation"
+            )
+
+
+@dataclass(frozen=True)
+class OcrOptionsSupported:
+    name: str = "ocr-options-supported"
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+        ocr = parts.get("ocr")
+        if ocr is None:
+            return
+        caps = ocr.capabilities
+        opts = spec.options
+        if opts.ocr.bbox and not caps.bbox:
+            raise CapabilityMismatch(f"ocr:{ocr.name}: bbox requested, not supported")
+        if opts.ocr.tables and not caps.tables:
+            raise CapabilityMismatch(f"ocr:{ocr.name}: tables requested, not supported")
+        requested = [lang for lang in opts.ocr.languages if lang != "*"]
+        if "*" not in caps.languages and any(lang not in caps.languages for lang in requested):
+            raise CapabilityMismatch(
+                f"ocr:{ocr.name}: languages {requested} not in {caps.languages}"
+            )
+        if "chunker" in parts and opts.chunk.respect_layout and not caps.layout:
+            raise CapabilityMismatch(
+                f"ocr:{ocr.name}: chunker.respect_layout=true but OCR has no layout"
+            )
+
+
+@dataclass(frozen=True)
+class ContextFits:
+    name: str = "context-fits"
+
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+        answerer = parts.get("answerer")
+        if answerer is None:
+            return
+        window = _int_or_none(answerer.capabilities.extra.get("context_window"))
+        if window is None:
+            return
+        estimate = spec.options.retrieve.k * spec.options.chunk.max_tokens
+        if estimate > window:
+            raise CapabilityMismatch(
+                f"answerer:{answerer.name}: k*max_tokens={estimate} exceeds context {window}"
+            )
+
+
+RULES: tuple[Rule, ...] = (
+    IngestCompleteness(),
+    QueryCompleteness(),
+    DimMatch(),
+    HybridNeedsLexical(),
+    OcrOptionsSupported(),
+    ContextFits(),
+)
+
+
+def check_rules(spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    for rule in RULES:
+        rule.apply(spec, parts)
+
+
+def _int_or_none(raw: str | None) -> int | None:
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None

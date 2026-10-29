@@ -1,11 +1,15 @@
-.PHONY: check lint fmt test typecheck docs-check docs-index test-all bench eval clean
+.PHONY: check lint arch fmt test typecheck docs-check docs-index test-all bench eval clean
 
-check: lint typecheck test docs-check
+check: lint arch typecheck test docs-check
 	@echo "check: ok"
 
 lint:
 	uv run ruff format --check .
 	uv run ruff check .
+
+arch:
+	uv run lint-imports
+	uv run python scripts/arch_check.py
 
 fmt:
 	uv run ruff format .

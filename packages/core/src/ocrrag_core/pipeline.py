@@ -1,14 +1,13 @@
-"""Pipeline orchestration: build stage plugins from a spec, run ingest and ask.
+"""Pipeline orchestration: stages from a spec, strict capabilities, budgets, tracing.
 
-The core is deliberately dumb: it sequences calls, checks capabilities up front and
-never branches on a concrete plugin name. Agentic RAG is not special-cased here: the
-loop lives in an answerer plugin, which receives `deps["search"]` (a retrieval facade)
-and a hard budget from `AnswerOptions`.
+Deliberately no branching on plugin names, no `if agentic:`. Agentic RAG is an answerer
+plugin that loops over `deps["search"]`; the core only enforces budgets and provenance.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -16,18 +15,29 @@ from typing import Any, Self
 
 import anyio
 
-from .errors import CapabilityMismatch, ConfigError, DeadlineExceeded, EmbedFailed
+from .errors import (
+    CapabilityMismatch,
+    ConfigError,
+    DeadlineExceeded,
+    EmbedFailed,
+    TransientError,
+)
 from .fusion import reciprocal_rank_fusion
 from .packing import pack
-from .ports import PORTS, STAGE_ORDER, SearchFn
+from .ports import SearchFn
 from .registry import Registry
+from .rules import check_rules
 from .spec import PipelineSpec, load_spec
+from .stage_kinds import STAGE_KINDS, validate_structure
+from .tracing import NULL_TRACER, Tracer
 from .types import (
     Answer,
+    Chunk,
     ChunkVec,
     Citation,
     Document,
     Hit,
+    IngestResult,
     RawDoc,
     RetrievalRequest,
     SourceRef,
@@ -36,98 +46,188 @@ from .types import (
 
 
 class Pipeline:
-    def __init__(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def __init__(
+        self,
+        spec: PipelineSpec,
+        parts: Mapping[str, Any] | None = None,
+        *,
+        tracer: Tracer = NULL_TRACER,
+    ) -> None:
         self.spec = spec
-        self._parts = dict(parts)
+        self._parts: dict[str, Any] = dict(parts or {})
+        self._tracer = tracer
+        self.pipeline_hash = hash_spec(spec)
+        self.namespace = derive_namespace(spec, self._parts, self.pipeline_hash)
 
     # --- construction ------------------------------------------------------
 
     @classmethod
-    async def build(cls, spec: PipelineSpec, registry: Registry) -> Self:
+    async def build(
+        cls,
+        spec: PipelineSpec,
+        registry: Registry,
+        *,
+        tracer: Tracer = NULL_TRACER,
+    ) -> Self:
+        validate_structure(spec)
         created: dict[str, Any] = {}
-        refs: dict[str, Any] = {}
-        for port in STAGE_ORDER:
-            ref = spec.stage(port)
-            if ref is None:
-                continue
-            created[port] = registry.create(port, ref.plugin)
-            refs[port] = ref
+        refs = {}
+        for stage in spec.enabled_stages():
+            created[stage.port] = registry.create(stage.port, stage.plugin)
+            refs[stage.port] = stage
 
-        _validate_capabilities(spec, created)
+        check_rules(spec, created)
 
-        parts: dict[str, Any] = {}
+        pipeline = cls(spec, tracer=tracer)
         try:
-            for port in STAGE_ORDER:
-                if port not in created:
-                    continue
-                plugin = created[port]
-                deps: dict[str, Any] = dict(parts)
-                if port == "answerer":
-                    deps["search"] = make_search(spec, parts)
-                settings = plugin.settings_model.model_validate(refs[port].config)
+            for stage in spec.enabled_stages():
+                plugin = created[stage.port]
+                deps: dict[str, Any] = dict(pipeline._parts)
+                for injected in STAGE_KINDS[stage.port].injects:
+                    if injected == "search":
+                        deps["search"] = make_search(pipeline)
+                settings = plugin.settings_model.model_validate(stage.config)
                 await plugin.setup(settings, MappingProxyType(deps))
-                parts[port] = plugin
+                pipeline._parts[stage.port] = plugin
         except Exception:
-            await _aclose_all(parts)
+            await pipeline.aclose()
             raise
-        return cls(spec, parts)
+        pipeline.namespace = derive_namespace(spec, pipeline._parts, pipeline.pipeline_hash)
+        return pipeline
 
     @classmethod
-    async def from_yaml(cls, path: str | Path, registry: Registry) -> Self:
-        return await cls.build(load_spec(path), registry)
+    async def from_yaml(
+        cls, path: str | Path, registry: Registry, *, tracer: Tracer = NULL_TRACER
+    ) -> Self:
+        return await cls.build(load_spec(path), registry, tracer=tracer)
 
     # --- use cases ---------------------------------------------------------
 
     async def ingest(self, source: SourceRef | RawDoc) -> Document:
-        """Fetch (if needed), OCR, chunk, embed, index. Idempotent per document id."""
-        if isinstance(source, RawDoc):
-            raw = source
-        else:
-            raw = await self._need("connector").fetch(source)
+        return (await self.ingest_document(source)).document
 
-        if not raw.content_hash:
-            raw = raw.model_copy(update={"content_hash": _sha256(raw.data)})
+    async def ingest_document(self, source: SourceRef | RawDoc) -> IngestResult:
+        """Fetch (if needed), OCR, chunk, embed, atomically index. Idempotent per doc id."""
+        with self._tracer.span("pipeline.ingest", {"namespace": self.namespace}):
+            if isinstance(source, RawDoc):
+                raw = source
+            else:
+                connector = self._need("connector")
+                raw = await self._stage("connector", "fetch", lambda: connector.fetch(source))
 
-        doc = await self._need("ocr").to_document(raw)
-        if not doc.id:
-            doc = doc.model_copy(update={"id": raw.content_hash[:16]})
+            if not raw.content_hash:
+                raw = raw.model_copy(update={"content_hash": _sha256(raw.data)})
 
-        opts = self.spec.options
-        chunks = await self._need("chunker").chunk(doc, opts.chunk)
-        vectors = await self._need("embedder").embed([c.text for c in chunks], opts.embed)
-        if len(vectors) != len(chunks):
-            raise EmbedFailed(f"embedder returned {len(vectors)} vectors for {len(chunks)} chunks")
+            ocr = self._need("ocr")
+            doc = await self._stage("ocr", "to_document", lambda: ocr.to_document(raw))
+            if not doc.id:
+                doc = doc.model_copy(update={"id": raw.content_hash[:16]})
 
-        store = self._need("store")
-        ns = self.spec.namespace
-        await store.delete_document(ns, doc.id)
-        if chunks:
+            opts = self.spec.options
+            chunker = self._need("chunker")
+            chunks = await self._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
+
+            embedder = self._need("embedder")
+            vectors = await self._stage(
+                "embedder",
+                "embed",
+                lambda: embedder.embed([c.text for c in chunks], opts.embed),
+            )
+            if len(vectors) != len(chunks):
+                raise EmbedFailed(
+                    f"embedder returned {len(vectors)} vectors for {len(chunks)} chunks"
+                )
+
             items = [
                 ChunkVec(chunk=chunk, embedding=vec)
                 for chunk, vec in zip(chunks, vectors, strict=True)
             ]
-            await store.upsert(ns, items)
-        return doc
+            store = self._need("store")
+            await self._stage(
+                "store",
+                "replace_document",
+                lambda: store.replace_document(self.namespace, doc.id, items),
+            )
+            return IngestResult(document=doc, chunks=tuple(chunks), namespace=self.namespace)
+
+    async def retrieve(
+        self,
+        query: str,
+        *,
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+    ) -> list[Hit]:
+        """Embed -> dense/hybrid search -> optional rerank. Public for eval and debugging."""
+        opts = self.spec.options
+        embedder = self._need("embedder")
+        vectors = await self._stage(
+            "embedder", "embed", lambda: embedder.embed([query], opts.embed)
+        )
+        vec = vectors[0]
+        wanted = k or opts.retrieve.k
+
+        retriever = self._parts.get("retriever")
+        if retriever is not None:
+            request = RetrievalRequest(
+                query=query,
+                embedding=vec,
+                k=wanted,
+                ns=self.namespace,
+                mode=opts.retrieve.mode,
+                filter=flt,
+            )
+            hits: list[Hit] = list(
+                await self._stage("retriever", "retrieve", lambda: retriever.retrieve(request))
+            )
+        elif opts.retrieve.mode == "hybrid":
+            store = self._need("store")
+            dense = await self._stage(
+                "store", "query", lambda: store.query(self.namespace, vec, wanted, flt)
+            )
+            lexical = await self._stage(
+                "store",
+                "search_lexical",
+                lambda: store.search_lexical(self.namespace, query, wanted, flt),
+            )
+            hits = reciprocal_rank_fusion([dense, lexical], k=opts.retrieve.rrf_k)[:wanted]
+        else:
+            store = self._need("store")
+            hits = list(
+                await self._stage(
+                    "store", "query", lambda: store.query(self.namespace, vec, wanted, flt)
+                )
+            )
+
+        reranker = self._parts.get("reranker")
+        if reranker is not None:
+            hits = list(
+                await self._stage(
+                    "reranker", "rerank", lambda: reranker.rerank(query, hits, opts.rerank)
+                )
+            )
+        return hits
 
     async def ask(self, query: str, flt: StoreFilter | None = None) -> Answer:
-        """One-shot question. Works for plain and agentic answerers alike."""
-        opts = self.spec.options
-        hits = await _retrieve(self.spec, self._parts, query, opts.retrieve.k, flt)
-        hits = pack(
-            hits,
-            max_per_document=opts.answer.context.max_per_document,
-            reorder=opts.answer.context.reorder,
-        )
+        """One-shot question. Identical for plain and agentic answerers."""
+        with self._tracer.span("pipeline.ask", {"namespace": self.namespace}):
+            opts = self.spec.options
+            hits = await self.retrieve(query, flt=flt)
+            hits = pack(
+                hits,
+                max_per_document=opts.answer.context.max_per_document,
+                reorder=opts.answer.context.reorder,
+            )
 
-        answerer = self._need("answerer")
-        try:
-            with anyio.fail_after(opts.answer.budget.deadline_s):
-                answer = await answerer.answer(query, hits, opts.answer)
-        except TimeoutError as exc:
-            raise DeadlineExceeded(
-                f"answerer:{answerer.name} exceeded {opts.answer.budget.deadline_s}s"
-            ) from exc
-        return _attach_citations(answer, hits, opts.answer.max_citations)
+            answerer = self._need("answerer")
+            with self._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
+                try:
+                    with anyio.fail_after(opts.budget.deadline_s):
+                        answer = await answerer.answer(query, hits, opts.answer)
+                except TimeoutError as exc:
+                    raise DeadlineExceeded(
+                        f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
+                    ) from exc
+            return self._finalize(answer, hits)
 
     # --- lifecycle ---------------------------------------------------------
 
@@ -143,154 +243,104 @@ class Pipeline:
     # --- helpers -----------------------------------------------------------
 
     def part(self, port: str) -> Any:
+        """Escape hatch for tests and diagnostics. Production code must use use cases."""
         return self._parts.get(port)
 
     def _need(self, port: str) -> Any:
-        return _need(self._parts, port)
+        plugin = self._parts.get(port)
+        if plugin is None:
+            raise ConfigError(f"pipeline has no '{port}' stage, required for this operation")
+        return plugin
 
+    async def _stage(self, port: str, op: str, fn: Any) -> Any:
+        """Deadline + transient retries + span for one port call."""
+        plugin = self._need(port)
+        opts = self.spec.options
+        with self._tracer.span(f"stage.{port}.{op}", {"plugin": plugin.name}):
+            attempt = 0
+            while True:
+                attempt += 1
+                try:
+                    with anyio.fail_after(opts.budget.stage_deadline_s):
+                        return await fn()
+                except TimeoutError as exc:
+                    raise DeadlineExceeded(
+                        f"{port}:{plugin.name}.{op} exceeded {opts.budget.stage_deadline_s}s"
+                    ) from exc
+                except TransientError:
+                    if attempt > opts.retry.transient:
+                        raise
+                    delay = min(opts.retry.max_backoff_s, opts.retry.backoff_s * 2 ** (attempt - 1))
+                    await anyio.sleep(delay)
 
-def _need(parts: Mapping[str, Any], port: str) -> Any:
-    plugin = parts.get(port)
-    if plugin is None:
-        raise ConfigError(f"pipeline has no '{port}' stage, required for this operation")
-    return plugin
-
-
-async def _retrieve(
-    spec: PipelineSpec,
-    parts: Mapping[str, Any],
-    query: str,
-    k: int,
-    flt: StoreFilter | None,
-) -> list[Hit]:
-    """Embed -> dense or hybrid search -> optional rerank. Shared by ask() and the facade."""
-    opts = spec.options
-    embedder = _need(parts, "embedder")
-    vectors = await embedder.embed([query], opts.embed)
-    vec = vectors[0]
-    ns = spec.namespace
-
-    retriever = parts.get("retriever")
-    if retriever is not None:
-        request = RetrievalRequest(
-            query=query, embedding=vec, k=k, ns=ns, mode=opts.retrieve.mode, filter=flt
+    def _finalize(self, answer: Answer, hits: list[Hit]) -> Answer:
+        if answer.citations:
+            return answer
+        if not self.spec.options.answer.auto_citations:
+            return answer
+        citations = tuple(
+            Citation(
+                document_id=hit.chunk.document_id,
+                chunk_id=hit.chunk.id,
+                page_from=hit.chunk.page_from,
+                page_to=hit.chunk.page_to,
+                snippet=hit.chunk.text[:280],
+                source=hit.source,
+            )
+            for hit in hits[: self.spec.options.answer.max_citations]
         )
-        hits: list[Hit] = list(await retriever.retrieve(request))
-    elif opts.retrieve.mode == "hybrid":
-        store = _need(parts, "store")
-        dense = await store.query(ns, vec, k, flt)
-        lexical = await store.search_lexical(ns, query, k, flt)
-        hits = reciprocal_rank_fusion([dense, lexical], k=opts.retrieve.rrf_k)[:k]
-    else:
-        hits = list(await _need(parts, "store").query(ns, vec, k, flt))
-
-    reranker = parts.get("reranker")
-    if reranker is not None:
-        hits = list(await reranker.rerank(query, hits, opts.rerank))
-    return hits
+        return answer.model_copy(update={"citations": citations, "grounding": "auto"})
 
 
-def make_search(spec: PipelineSpec, parts: Mapping[str, Any]) -> SearchFn:
-    """Retrieval facade for plugins that need to search from inside a loop."""
+def make_search(pipeline: Pipeline) -> SearchFn:
+    """Retrieval facade for plugins that search from inside a loop (agentic answerers)."""
 
     async def search(
         query: str,
         k: int | None = None,
         flt: StoreFilter | None = None,
     ) -> list[Hit]:
-        return await _retrieve(spec, parts, query, k or spec.options.retrieve.k, flt)
+        return await pipeline.retrieve(query, k=k, flt=flt)
 
     return search
+
+
+def hash_spec(spec: PipelineSpec) -> str:
+    payload = json.dumps(
+        spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Any], spec_hash: str) -> str:
+    """Namespace = embedding space + pipeline fingerprint. Derived, never configured."""
+    embedder = parts.get("embedder")
+    if embedder is None:
+        return f"{spec.corpus}_{spec.corpus_version}_{spec_hash[:8]}"
+    return f"{spec.corpus}_{spec.corpus_version}_{embedder.name}_{embedder.dim}_{spec_hash[:8]}"
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _attach_citations(answer: Answer, hits: list[Hit], max_citations: int) -> Answer:
-    if answer.citations:
-        return answer
-    citations = tuple(
-        Citation(
-            document_id=hit.chunk.document_id,
-            chunk_id=hit.chunk.id,
-            page_from=hit.chunk.page_from,
-            page_to=hit.chunk.page_to,
-            snippet=hit.chunk.text[:280],
-            source=hit.source,
-        )
-        for hit in hits[:max_citations]
-    )
-    return answer.model_copy(update={"citations": citations})
-
-
 async def _aclose_all(parts: Mapping[str, Any]) -> None:
     errors: list[Exception] = []
-    for port in reversed(STAGE_ORDER):
-        plugin = parts.get(port)
-        if plugin is None:
-            continue
+    for port in reversed(tuple(parts)):
+        plugin = parts[port]
         try:
             await plugin.aclose()
-        except Exception as exc:
+        except Exception as exc:  # boundary: close best effort, keep first error
             errors.append(exc)
     if errors:
         raise errors[0]
 
 
-def _validate_capabilities(spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
-    ocr = parts.get("ocr")
-    embedder = parts.get("embedder")
-    store = parts.get("store")
-    answerer = parts.get("answerer")
-    opts = spec.options
-
-    if ocr is not None:
-        caps = ocr.capabilities
-        if opts.ocr.bbox and not caps.bbox:
-            raise CapabilityMismatch(f"ocr:{ocr.name}: bbox requested, not supported")
-        if opts.ocr.tables and not caps.tables:
-            raise CapabilityMismatch(f"ocr:{ocr.name}: tables requested, not supported")
-        requested = [lang for lang in opts.ocr.languages if lang != "*"]
-        if "*" not in caps.languages and any(lang not in caps.languages for lang in requested):
-            raise CapabilityMismatch(
-                f"ocr:{ocr.name}: languages {requested} not in {caps.languages}"
-            )
-        if parts.get("chunker") is not None and opts.chunk.respect_layout and not caps.layout:
-            raise CapabilityMismatch(
-                f"ocr:{ocr.name}: chunker.respect_layout=true but OCR has no layout"
-            )
-
-    if (
-        store is not None
-        and opts.retrieve.mode == "hybrid"
-        and parts.get("retriever") is None
-        and not isinstance(store, PORTS["lexical"])
-    ):
-        raise CapabilityMismatch(
-            f"store:{store.name}: retrieve.mode=hybrid needs a lexical index (LexicalIndex port)"
-        )
-
-    if embedder is not None and store is not None and embedder.dim != store.dim:
-        raise CapabilityMismatch(
-            f"embedder:{embedder.name} dim={embedder.dim} != store:{store.name} dim={store.dim}"
-        )
-
-    if answerer is not None:
-        window = _context_window(answerer.capabilities)
-        if window is not None:
-            estimate = opts.retrieve.k * opts.chunk.max_tokens
-            if estimate > window:
-                raise CapabilityMismatch(
-                    f"answerer:{answerer.name}: k*max_tokens={estimate} exceeds context {window}"
-                )
-
-
-def _context_window(caps: Any) -> int | None:
-    raw = caps.extra.get("context_window")
-    if raw is None:
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        return None
+__all__ = [
+    "CapabilityMismatch",
+    "Chunk",
+    "Pipeline",
+    "derive_namespace",
+    "hash_spec",
+    "make_search",
+]

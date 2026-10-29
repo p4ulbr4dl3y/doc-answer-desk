@@ -6,17 +6,28 @@ from .errors import (
     CapabilityMismatch,
     ConfigError,
     DeadlineExceeded,
+    EmbedFailed,
+    LlmFailed,
+    OcrFailed,
     OcrRagError,
+    OcrTimeout,
+    PermanentError,
     PluginLoadError,
     PluginNotFound,
     ProtocolMismatch,
+    StoreUnavailable,
+    TransientError,
+    UnsupportedFormat,
 )
 from .fusion import reciprocal_rank_fusion
 from .packing import estimate_tokens, pack
-from .pipeline import Pipeline, make_search
+from .pipeline import Pipeline, derive_namespace, hash_spec, make_search
 from .ports import PORTS, STAGE_ORDER, SearchFn
 from .registry import Registry, registry_with
-from .spec import PipelineSpec, StageOptions, StageRef, load_spec
+from .rules import RULES, check_rules
+from .spec import PipelineSpec, StageRef, load_spec
+from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
+from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
     Answer,
     AnswerOptions,
@@ -33,19 +44,25 @@ from .types import (
     Embedding,
     EmbedOptions,
     Hit,
+    IngestResult,
     OcrOptions,
     Page,
     RawDoc,
     RerankOptions,
     RetrievalRequest,
     RetrieveOptions,
+    RetryOptions,
     SourceRef,
     Spec,
+    StageOptions,
     StoreFilter,
 )
 
 __all__ = [
+    "NULL_TRACER",
     "PORTS",
+    "RULES",
+    "STAGE_KINDS",
     "STAGE_ORDER",
     "Answer",
     "AnswerOptions",
@@ -62,12 +79,19 @@ __all__ = [
     "ContextOptions",
     "DeadlineExceeded",
     "Document",
+    "EmbedFailed",
     "EmbedOptions",
     "Embedding",
     "Hit",
+    "IngestResult",
+    "LlmFailed",
+    "NullTracer",
+    "OcrFailed",
     "OcrOptions",
     "OcrRagError",
+    "OcrTimeout",
     "Page",
+    "PermanentError",
     "Pipeline",
     "PipelineSpec",
     "PluginLoadError",
@@ -78,16 +102,26 @@ __all__ = [
     "RerankOptions",
     "RetrievalRequest",
     "RetrieveOptions",
+    "RetryOptions",
     "SearchFn",
     "SourceRef",
     "Spec",
+    "StageKind",
     "StageOptions",
     "StageRef",
     "StoreFilter",
+    "StoreUnavailable",
+    "Tracer",
+    "TransientError",
+    "UnsupportedFormat",
+    "check_rules",
+    "derive_namespace",
     "estimate_tokens",
+    "hash_spec",
     "load_spec",
     "make_search",
     "pack",
     "reciprocal_rank_fusion",
     "registry_with",
+    "validate_structure",
 ]

@@ -34,6 +34,8 @@ DOC_TEXT = (
 DOC_URI = "doc-1"
 OTHER_TEXT = "инструкция по охране труда и технике безопасности"
 
+DEFAULT_STAGES: tuple[str, ...] = ("connector", "ocr", "chunker", "embedder", "store", "answerer")
+
 
 def factories(**overrides: dict[str, Any]) -> dict[str, dict[str, Any]]:
     base: dict[str, dict[str, Any]] = {
@@ -54,19 +56,37 @@ def make_registry(**overrides: dict[str, Any]) -> Registry:
     return registry_with(factories(**overrides))
 
 
-def make_spec(**overrides: Any) -> PipelineSpec:
-    params: dict[str, Any] = {
-        "namespace": "test",
-        "options": StageOptions(
-            chunk=ChunkOptions(max_tokens=6, overlap=2, min_tokens=1),
-            retrieve=RetrieveOptions(k=3),
-        ),
-        "connector": StageRef(plugin="fake"),
-        "ocr": StageRef(plugin="fake"),
-        "chunker": StageRef(plugin="fake"),
-        "embedder": StageRef(plugin="fake"),
-        "store": StageRef(plugin="fake"),
-        "answerer": StageRef(plugin="fake"),
-    }
-    params.update(overrides)
-    return PipelineSpec(**params)
+def default_options() -> StageOptions:
+    return StageOptions(
+        chunk=ChunkOptions(max_tokens=6, overlap=2, min_tokens=1),
+        retrieve=RetrieveOptions(k=3),
+    )
+
+
+def make_spec(
+    *,
+    without: tuple[str, ...] = (),
+    extra: tuple[str, ...] = (),
+    options: StageOptions | None = None,
+    **spec_kwargs: Any,
+) -> PipelineSpec:
+    ports = [port for port in DEFAULT_STAGES if port not in without]
+    ports.extend(extra)
+    stages = tuple(StageRef(port=port, plugin="fake") for port in ports)
+    return PipelineSpec(
+        corpus="test",
+        corpus_version="v1",
+        options=options or default_options(),
+        stages=stages,
+        **spec_kwargs,
+    )
+
+
+__all__ = [
+    "DOC_TEXT",
+    "DOC_URI",
+    "OTHER_TEXT",
+    "factories",
+    "make_registry",
+    "make_spec",
+]

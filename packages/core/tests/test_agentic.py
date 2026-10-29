@@ -7,7 +7,6 @@ import pytest
 from helpers import DOC_URI, make_registry, make_spec
 from ocrrag_core import (
     Answer,
-    AnswerOptions,
     BudgetOptions,
     DeadlineExceeded,
     Pipeline,
@@ -55,13 +54,12 @@ async def test_core_enforces_deadline():
             await anyio.sleep(0.5)
             return Answer(text="too late")
 
-    spec = make_spec(
-        options=StageOptions(
-            chunk=make_spec().options.chunk,
-            retrieve=make_spec().options.retrieve,
-            answer=AnswerOptions(budget=BudgetOptions(deadline_s=0.01)),
-        )
+    options = StageOptions(
+        budget=BudgetOptions(deadline_s=0.01),
+        chunk=make_spec().options.chunk,
+        retrieve=make_spec().options.retrieve,
     )
+    spec = make_spec(options=options)
     pipeline = await Pipeline.build(spec, make_registry(answerer={"fake": SlowAnswerer}))
     try:
         await pipeline.ingest(SourceRef(uri=DOC_URI))
@@ -72,5 +70,7 @@ async def test_core_enforces_deadline():
 
 
 async def test_budget_defaults_are_generous_but_finite():
-    assert AnswerOptions().budget.deadline_s == 120.0
-    assert AnswerOptions().budget.max_llm_calls == 8
+    budget = BudgetOptions()
+    assert budget.deadline_s == 120.0
+    assert budget.stage_deadline_s == 300.0
+    assert budget.max_llm_calls == 8

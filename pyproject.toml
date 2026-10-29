@@ -7,6 +7,7 @@ dependencies = ["ocrrag-core"]
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.1",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
@@ -24,11 +25,13 @@ target-version = "py312"
 src = ["packages", "apps"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "ASYNC", "PT", "SIM"]
+select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "ASYNC", "PT", "SIM", "T20", "ERA"]
 ignore = ["ANN401", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["ANN001", "ANN201", "ANN202", "S101"]
+"**/tests/**" = ["ANN001", "ANN201", "ANN202", "S101", "T20"]
+"scripts/**" = ["T20", "ANN001", "ANN201"]
+"**/conformance/**" = ["S101"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -39,3 +42,32 @@ markers = [
     "integration: requires external services (docker, real engines)",
     "bench: benchmark, excluded from PR gate",
 ]
+
+# --- architecture contracts (import-linter) --------------------------------
+# Core may not depend on any upper layer. New layers add a contract, never loosen these.
+
+[tool.importlinter]
+root_packages = ["ocrrag_core"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core does not import plugins, apps or UI/heavy libraries"
+type = "forbidden"
+source_modules = ["ocrrag_core"]
+forbidden_modules = [
+    "ocrrag_plugin_ocr_docling",
+    "ocrrag_plugin_store_pgvector",
+    "ocrrag_eval",
+    "litestar",
+    "fastapi",
+    "typer",
+    "rich",
+    "torch",
+    "numpy",
+    "sqlalchemy",
+]
+
+[[tool.importlinter.contracts]]
+name = "core package is self-contained (no upward imports)"
+type = "independence"
+modules = ["ocrrag_core"]

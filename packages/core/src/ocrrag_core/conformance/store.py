@@ -9,7 +9,7 @@ from ..types import Chunk, ChunkVec, StoreFilter
 from .plugin import check_plugin_identity
 
 
-def _items(doc_id: str, n: int, dim: int, offset: float = 0.0) -> list[ChunkVec]:
+def seed_items(doc_id: str, n: int, dim: int, offset: float = 0.0) -> list[ChunkVec]:
     result = []
     for i in range(n):
         vec = [0.0] * dim
@@ -35,7 +35,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
 
     assert await store.count(ns) == 0, f"namespace {ns!r} must start empty"
 
-    items = _items("doc-a", 3, store.dim)
+    items = seed_items("doc-a", 3, store.dim)
     await store.upsert(ns, items)
     assert await store.count(ns) == 3, "upsert lost items"
 
@@ -50,14 +50,24 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert scores == sorted(scores, reverse=True), "hits must be ordered by score desc"
     assert hits[0].chunk.id == items[0].chunk.id, "exact vector must rank its own chunk first"
     assert all(math.isfinite(h.score) for h in hits), "non-finite score"
+    assert all(h.score_kind == "cosine" for h in hits), "store must report score_kind=cosine"
 
     assert await store.query(ns, probe, 0) == [], "k=0 must return no hits"
 
-    other = _items("doc-b", 2, store.dim)
+    other = seed_items("doc-b", 2, store.dim)
     await store.upsert(ns, other)
     filtered = await store.query(ns, probe, 10, StoreFilter(document_ids=("doc-b",)))
     assert filtered, "document_ids filter returned nothing"
     assert {h.chunk.document_id for h in filtered} == {"doc-b"}, "filter leaked other documents"
+
+    replaced = seed_items("doc-a", 2, store.dim)
+    await store.replace_document(ns, "doc-a", replaced)
+    assert await store.count(ns) == 4, "replace_document must swap chunks, not append"
+    swapped = await store.query(ns, replaced[0].embedding, 10, StoreFilter(document_ids=("doc-a",)))
+    assert len(swapped) == 2, "replace_document left stale chunks behind"
+    await store.replace_document(ns, "doc-a", [])
+    assert await store.count(ns) == 2, "replace_document with empty items must delete the document"
+    await store.upsert(ns, items)
 
     removed = await store.delete_document(ns, "doc-a")
     assert removed == 3, f"delete_document returned {removed}, expected 3"

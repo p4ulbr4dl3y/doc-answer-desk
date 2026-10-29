@@ -81,6 +81,14 @@ class SourceRef(Spec):
     attrs: dict[str, str] = Field(default_factory=dict)
 
 
+class IngestResult(Spec):
+    """What `ingest` produced, for callers that need chunk ids (eval, debugging)."""
+
+    document: Document
+    chunks: tuple[Chunk, ...] = ()
+    namespace: str = ""
+
+
 class Chunk(Spec):
     id: str
     document_id: str
@@ -97,9 +105,15 @@ class ChunkVec(Spec):
     embedding: Embedding
 
 
+ScoreKind = Literal["cosine", "bm25", "rrf", "rerank", "other"]
+
+
 class Hit(Spec):
+    """A ranked chunk. `score_kind` makes scores non-comparable across stages explicit."""
+
     chunk: Chunk
     score: float
+    score_kind: ScoreKind = "other"
     source: str = ""
 
 
@@ -115,6 +129,7 @@ class Citation(Spec):
 class Answer(Spec):
     text: str
     citations: tuple[Citation, ...] = ()
+    grounding: Literal["answerer", "auto"] = "answerer"
     attrs: dict[str, str] = Field(default_factory=dict)
 
 
@@ -169,14 +184,36 @@ class BudgetOptions(Spec):
     """Hard limits enforced by the core, so a buggy plugin cannot spin forever."""
 
     deadline_s: float = 120.0
+    stage_deadline_s: float = 300.0
     max_llm_calls: int = 8
+
+
+class RetryOptions(Spec):
+    """Core-level retries. Only TransientError is retried, never a deadline."""
+
+    transient: int = 2
+    backoff_s: float = 0.2
+    max_backoff_s: float = 5.0
 
 
 class AnswerOptions(Spec):
     max_citations: int = 5
     prompt: str = "cite_v1"
     context: ContextOptions = ContextOptions()
+    auto_citations: bool = True
+
+
+class StageOptions(Spec):
+    """Global pipeline knobs. Stage-specific plugins read their own `config`."""
+
     budget: BudgetOptions = BudgetOptions()
+    retry: RetryOptions = RetryOptions()
+    ocr: OcrOptions = OcrOptions()
+    chunk: ChunkOptions = ChunkOptions()
+    embed: EmbedOptions = EmbedOptions()
+    retrieve: RetrieveOptions = RetrieveOptions()
+    rerank: RerankOptions = RerankOptions()
+    answer: AnswerOptions = AnswerOptions()
 
 
 class StoreFilter(Spec):

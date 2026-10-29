@@ -38,4 +38,7 @@ def reciprocal_rank_fusion(
             scores[chunk_id] = scores.get(chunk_id, 0.0) + weight / (k + rank)
 
     ordered = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
-    return [first_seen[cid].model_copy(update={"score": score}) for cid, score in ordered]
+    return [
+        first_seen[cid].model_copy(update={"score": score, "score_kind": "rrf"})
+        for cid, score in ordered
+    ]

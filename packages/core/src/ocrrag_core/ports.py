@@ -92,6 +92,19 @@ class Store(Plugin, Protocol):
         flt: StoreFilter | None = None,
     ) -> list[Hit]: ...
 
+    async def replace_document(
+        self,
+        ns: str,
+        document_id: str,
+        items: Sequence[ChunkVec],
+    ) -> None:
+        """Atomically swap all chunks of a document. Empty `items` means delete.
+
+        Either the new chunks are visible or the old ones stay: no window where the
+        document has disappeared. This is what `ingest` relies on.
+        """
+        ...
+
     async def delete_document(self, ns: str, document_id: str) -> int: ...
 
     async def count(self, ns: str) -> int: ...

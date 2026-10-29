@@ -81,7 +81,9 @@ async def test_build_reports_missing_plugin_name():
 
     reg = Empty()
     reg.register("ocr", "fake", FakeOcr)
-    pipeline_spec = __import__("helpers").make_spec()
+    from helpers import make_spec
+
+    pipeline_spec = make_spec()
     with pytest.raises(PluginNotFound):
         await Pipeline.build(pipeline_spec, reg)
 

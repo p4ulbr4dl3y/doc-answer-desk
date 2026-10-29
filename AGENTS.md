@@ -7,6 +7,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 2. `docs/tasks/<свой-id>.md` — scope и DoD твоей задачи.
 3. `docs/contracts/ports@1.md` + `packages/core/src/ocrrag_core/ports.py` — контракты.
 4. `docs/adr/` — принятые решения.
+5. `docs/ARCHITECTURE.md` — fitness functions (ARCH0xx): что линтер запретит.
 
 ## Карта
 ```
@@ -23,10 +24,12 @@ docs/{contracts,adr,tasks}/
 - Порт = `Protocol`, не ABC. Данные = pydantic `frozen`, `extra="forbid"`.
 - Каждый плагин проходит conformance своего порта.
 - Свой worktree, свой scope, свой `git add <paths>`.
+- Архитектуру проверяет `make arch`, а не ревьюер. Нарушил ARCH0xx → чини код, не линтер.
 
 ## Команды
 ```
-make check    # lint + types + unit + conformance + docs-check  (перед PR)
+make check    # lint + arch + types + unit + conformance + docs-check  (перед PR)
+make arch     # import-linter + scripts/arch_check.py (ARCH001..016)
 make test-all # + integration + e2e
 make bench    # бенч стадий против baseline
 make eval     # качество на golden-set

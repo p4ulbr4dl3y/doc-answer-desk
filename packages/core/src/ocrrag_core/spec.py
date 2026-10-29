@@ -1,4 +1,4 @@
-"""Pipeline is data, not inheritance: a yaml spec plus stage options."""
+"""Pipeline is data: a list of stages plus options. No stage names in the core code."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 from pydantic import Field
 
+from .stage_kinds import validate_structure
 from .types import (
     AnswerOptions,
     ChunkOptions,
@@ -16,45 +17,53 @@ from .types import (
     RerankOptions,
     RetrieveOptions,
     Spec,
+    StageOptions,
 )
 
 
 class StageRef(Spec):
+    port: str
     plugin: str
     config: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True
 
 
-class StageOptions(Spec):
-    ocr: OcrOptions = OcrOptions()
-    chunk: ChunkOptions = ChunkOptions()
-    embed: EmbedOptions = EmbedOptions()
-    retrieve: RetrieveOptions = RetrieveOptions()
-    rerank: RerankOptions = RerankOptions()
-    answer: AnswerOptions = AnswerOptions()
-
-
 class PipelineSpec(Spec):
-    version: str = "1"
-    namespace: str = "default"
+    version: str = "2"
+    corpus: str = "docs"
+    corpus_version: str = "v1"
     options: StageOptions = StageOptions()
+    stages: tuple[StageRef, ...] = ()
 
-    connector: StageRef | None = None
-    ocr: StageRef | None = None
-    chunker: StageRef | None = None
-    embedder: StageRef | None = None
-    store: StageRef | None = None
-    retriever: StageRef | None = None
-    reranker: StageRef | None = None
-    answerer: StageRef | None = None
+    def enabled_stages(self) -> tuple[StageRef, ...]:
+        return tuple(stage for stage in self.stages if stage.enabled)
 
     def stage(self, port: str) -> StageRef | None:
-        ref = getattr(self, port)
-        if ref is not None and not ref.enabled:
-            return None
-        return ref
+        for stage in self.enabled_stages():
+            if stage.port == port:
+                return stage
+        return None
+
+    def ports(self) -> tuple[str, ...]:
+        return tuple(stage.port for stage in self.enabled_stages())
 
 
 def load_spec(path: str | Path) -> PipelineSpec:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    return PipelineSpec.model_validate(raw)
+    spec = PipelineSpec.model_validate(raw)
+    validate_structure(spec)
+    return spec
+
+
+__all__ = [
+    "AnswerOptions",
+    "ChunkOptions",
+    "EmbedOptions",
+    "OcrOptions",
+    "PipelineSpec",
+    "RerankOptions",
+    "RetrieveOptions",
+    "StageOptions",
+    "StageRef",
+    "load_spec",
+]

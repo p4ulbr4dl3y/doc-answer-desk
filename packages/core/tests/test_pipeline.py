@@ -6,7 +6,6 @@ import pytest
 from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
 from ocrrag_core import (
     CapabilityMismatch,
-    ConfigError,
     Pipeline,
     RawDoc,
     RetrieveOptions,
@@ -24,7 +23,7 @@ async def test_ingest_then_ask():
         assert doc.id
 
         store: FakeStore = pipeline.part("store")
-        indexed = await store.count("test")
+        indexed = await store.count(pipeline.namespace)
         assert indexed > 0
 
         answer = await pipeline.ask("какая оплата")
@@ -41,15 +40,15 @@ async def test_ingest_is_idempotent():
     try:
         await pipeline.ingest(SourceRef(uri=DOC_URI))
         store: FakeStore = pipeline.part("store")
-        first = await store.count("test")
+        first = await store.count(pipeline.namespace)
         await pipeline.ingest(SourceRef(uri=DOC_URI))
-        assert await store.count("test") == first, "re-ingest duplicated chunks"
+        assert await store.count(pipeline.namespace) == first, "re-ingest duplicated chunks"
     finally:
         await pipeline.aclose()
 
 
 async def test_raw_doc_bypasses_connector():
-    spec = make_spec(connector=None)
+    spec = make_spec(without=("connector",))
     pipeline = await Pipeline.build(spec, make_registry())
     try:
         raw = RawDoc(uri="inline", data=DOC_TEXT.encode(), media_type="text/plain")
@@ -59,13 +58,10 @@ async def test_raw_doc_bypasses_connector():
         await pipeline.aclose()
 
 
-async def test_missing_store_is_a_config_error():
-    pipeline = await Pipeline.build(make_spec(store=None), make_registry())
-    try:
-        with pytest.raises(ConfigError):
-            await pipeline.ingest(SourceRef(uri=DOC_URI))
-    finally:
-        await pipeline.aclose()
+async def test_incomplete_ingest_pipeline_fails_at_build():
+    """Fail fast: an ingest stage without a store is a composition error, not a runtime one."""
+    with pytest.raises(CapabilityMismatch, match="incomplete"):
+        await Pipeline.build(make_spec(without=("store",)), make_registry())
 
 
 async def test_dim_mismatch_fails_at_build():
@@ -85,7 +81,7 @@ async def test_hybrid_mode_requires_lexical_index():
     class DenseOnlyStore(FakeStore):
         search_lexical = None  # type: ignore[assignment]
 
-    with pytest.raises(CapabilityMismatch, match="lexical"):
+    with pytest.raises(CapabilityMismatch, match="LexicalIndex"):
         await Pipeline.build(
             make_spec(options=StageOptions(retrieve=RetrieveOptions(k=3, mode="hybrid"))),
             make_registry(store={"fake": DenseOnlyStore}),
