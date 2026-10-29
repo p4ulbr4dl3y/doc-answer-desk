@@ -364,6 +364,7 @@ ALWAYS_ALLOWED = (
     "scripts/",
     "Makefile",
     "pyproject.toml",
+    "uv.lock",
     ".pre-commit-config.yaml",
     "README.md",
     "AGENTS.md",
@@ -371,42 +372,73 @@ ALWAYS_ALLOWED = (
 )
 
 
-def _task_scopes() -> list[str]:
+def _scopes_in(text: str) -> list[str]:
+    if "status: doing" not in text and "status: review" not in text:
+        return []
     scopes: list[str] = []
-    for path in sorted((ROOT / "docs/tasks").glob("*.md")):
-        text = path.read_text()
-        if "status: doing" not in text and "status: review" not in text:
-            continue
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("- ") and ("/" in stripped or "*" in stripped):
-                scopes.append(stripped.removeprefix("- ").strip())
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- ") and ("/" in stripped or "*" in stripped):
+            scopes.append(stripped.removeprefix("- ").strip())
     return scopes
 
 
-def _staged_files() -> list[str]:
+def _task_scopes(ref: str | None = None) -> list[str]:
+    """Active task scopes in the working tree, or in `ref` when given.
+
+    A task that is closed in the current branch disappears from the working tree but
+    must still cover its own files, so the CI check unions the scopes at base and HEAD.
+    """
+    if ref is None:
+        return [
+            scope
+            for path in sorted((ROOT / "docs/tasks").glob("*.md"))
+            for scope in _scopes_in(path.read_text())
+        ]
+
+    listing = _git(["ls-tree", "--name-only", "-r", ref, "docs/tasks"])
+    scopes: list[str] = []
+    for path in listing.splitlines():
+        if path.endswith(".md"):
+            scopes.extend(_scopes_in(_git(["show", f"{ref}:{path}"])))
+    return scopes
+
+
+def _git(args: list[str]) -> str:
     result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+        ["git", *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
-    return [line for line in result.stdout.splitlines() if line]
+    if result.returncode != 0:
+        raise SystemExit(f"arch_check: git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def _changed_files(base: str | None) -> list[str]:
+    if base is None:
+        args = ["diff", "--cached", "--name-only", "--diff-filter=ACMR"]
+    else:
+        args = ["diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"]
+    return [line for line in _git(args).splitlines() if line]
 
 
 def _matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatch(path, pattern) or path.startswith(pattern) for pattern in patterns)
 
 
-def check_scope() -> list[Violation]:
-    staged = _staged_files()
-    if not staged:
+def check_scope(base: str | None = None) -> list[Violation]:
+    changed = _changed_files(base)
+    if not changed:
         return []
-    scopes = _task_scopes()
+    scopes = list(_task_scopes())
+    if base:
+        scopes.extend(_task_scopes(base))
     allowed = (*ALWAYS_ALLOWED, *scopes)
     out: list[Violation] = []
-    for path in staged:
+    for path in changed:
         if _matches(path, allowed):
             continue
         out.append(
@@ -414,16 +446,25 @@ def check_scope() -> list[Violation]:
                 ROOT / path,
                 1,
                 "ARCH013",
-                "staged file is outside every active task scope (docs/tasks/*.md)",
+                "changed file is outside every active task scope (docs/tasks/*.md)",
             )
         )
     return out
 
 
+def _option(argv: list[str], name: str) -> str | None:
+    if name not in argv:
+        return None
+    index = argv.index(name)
+    if index + 1 >= len(argv):
+        raise SystemExit(f"arch_check: {name} needs a value")
+    return argv[index + 1]
+
+
 def main(argv: list[str]) -> int:
     violations = check_repo()
     if "--scope" in argv:
-        violations.extend(check_scope())
+        violations.extend(check_scope(_option(argv, "--base")))
     for violation in violations:
         print(violation)
     if violations:

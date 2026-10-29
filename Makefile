@@ -1,11 +1,14 @@
-.PHONY: check deps lint arch fmt test typecheck docs-check docs-index test-all bench eval eval-baseline clean
+.PHONY: check deps lint arch arch-scope fmt test typecheck docs-check docs-index test-all bench eval eval-baseline clean
+
+# PR CI passes BASE=origin/main; locally ARCH013 reads the staged files.
+BASE ?=
 
 # Every plugin is a workspace member: without --all-packages `uv run pytest` cannot
 # import a plugin that the root project does not list as its own dependency.
 deps:
 	uv sync --all-packages --quiet
 
-check: deps lint arch typecheck test docs-check
+check: deps lint arch arch-scope typecheck test docs-check
 	@echo "check: ok"
 
 lint:
@@ -14,6 +17,9 @@ lint:
 
 arch:
 	uv run python scripts/arch_check.py
+
+arch-scope:
+	uv run python scripts/arch_check.py --scope $(if $(BASE),--base $(BASE),)
 
 fmt:
 	uv run ruff format .

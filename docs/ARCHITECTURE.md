@@ -82,8 +82,9 @@ milliseconds either way; a failed `after_setup` rule closes the plugins it just 
 
 ```
 make arch          # scripts/arch_check.py (fast, part of `make check`)
+make arch-scope    # ARCH013 against staged files; BASE=origin/main in CI
 make lint          # ruff format --check + ruff check
-make check         # lint + arch + typecheck + tests + docs-check
+make check         # lint + arch + arch-scope + typecheck + tests + docs-check
 ```
 
 ## What is deliberately *not* checked
