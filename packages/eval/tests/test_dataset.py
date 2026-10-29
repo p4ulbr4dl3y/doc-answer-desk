@@ -159,6 +159,17 @@ def test_every_span_lands_inside_every_labelled_chunk() -> None:
         assert question.query in chunks[0].text
 
 
+def test_a_span_repeated_in_a_document_is_one_question() -> None:
+    text = "Повторяющийся заголовок раздела присутствует на каждой странице документа подряд."
+    document = _document(text, text)
+    chunks = _chunks(text, text)
+
+    dataset = build_span_dataset("spans", [document], chunks, per_document=10)
+
+    (question,) = dataset.questions
+    assert question.relevant_chunk_ids == ("c0", "c1")
+
+
 def test_short_and_markup_blocks_are_skipped() -> None:
     short = "коротко"
     markup = "<table><tr><td>ячейка</td></tr></table>" + " " * 100

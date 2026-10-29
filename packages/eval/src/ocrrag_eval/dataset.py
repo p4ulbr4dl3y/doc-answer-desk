@@ -124,7 +124,9 @@ def build_span_dataset(
     """Evenly spaced block prefixes, each labelled with the chunks that contain them.
 
     `per_document` is a sampling budget, not a tuning knob: the same document always yields
-    the same spans, so two pipelines are measured on the same question texts.
+    the same spans, so two pipelines are measured on the same question texts. A span that
+    repeats inside a document (a running title, a copied clause) is one question: asking it
+    twice would weight that text twice and collide on the id.
     """
     if per_document < 1:
         raise ConfigError(f"per_document must be >= 1, got {per_document}")
@@ -137,11 +139,12 @@ def build_span_dataset(
     questions: list[Question] = []
     for document in documents:
         owned = by_document.get(document.id, [])
-        candidates = [
-            (span, tuple(chunk.id for chunk in owned if span in chunk.text))
-            for span in _spans(document)
-        ]
-        kept = [(span, owners) for span, owners in candidates if owners]
+        merged: dict[str, set[str]] = {}
+        for span in _spans(document):
+            owners = {chunk.id for chunk in owned if span in chunk.text}
+            if owners:
+                merged.setdefault(span, set()).update(owners)
+        kept = [(span, tuple(sorted(owners))) for span, owners in merged.items()]
         for position in _even(kept, per_document):
             span, owners = kept[position]
             questions.append(
