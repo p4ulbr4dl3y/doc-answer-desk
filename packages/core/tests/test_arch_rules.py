@@ -159,7 +159,9 @@ def test_port_stage_map_rejects_orphans_and_double_duty(tmp_path):
         stage_kinds=frozenset({"ocr", "ghost"}),
         capability_ports=frozenset({"lexical", "ocr"}),
     )
-    messages = sorted(v.message for v in arch._check_port_stage_map(repo))
+    violations = arch._check_port_stage_map(repo)
+    assert {v.code for v in violations} == {"ARCH019"}
+    messages = sorted(v.message for v in violations)
     assert messages == [
         "port 'ocr' is both a stage and a capability - pick one",
         "stage kind 'ghost' has no port in PORTS",
@@ -184,8 +186,11 @@ def test_dead_options_field_is_reported(tmp_path):
     plugin.mkdir(parents=True)
     (plugin / "engine.py").write_text("def run(opts):\n    return opts.live\n", encoding="utf-8")
     repo = arch.Repo(root=tmp_path, options_fields={"SampleOptions": ("live", "dead")})
-    messages = [v.message for v in arch._check_dead_options(repo)]
-    assert messages == ["SampleOptions.dead is never read - wire it or delete it"]
+    violations = arch._check_dead_options(repo)
+    assert [v.code for v in violations] == ["ARCH020"]
+    assert [v.message for v in violations] == [
+        "SampleOptions.dead is never read - wire it or delete it"
+    ]
 
 
 def test_contract_docs_must_list_exactly_the_ports(tmp_path):
@@ -195,7 +200,9 @@ def test_contract_docs_must_list_exactly_the_ports(tmp_path):
         "---\nport: core\n---\n## Ports\n\nport: ocr\nport: ghost\n", encoding="utf-8"
     )
     repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr", "store"}))
-    messages = sorted(v.message for v in arch._check_contract_docs(repo))
+    violations = arch._check_contract_docs(repo)
+    assert {v.code for v in violations} == {"ARCH023"}
+    messages = sorted(v.message for v in violations)
     assert messages == [
         "contract documents port 'ghost' not in PORTS",
         "port 'store' is in PORTS but not in the contract",
@@ -207,15 +214,17 @@ def test_every_port_needs_a_conformance_suite(tmp_path):
     conformance.mkdir(parents=True)
     (conformance / "ocr.py").write_text("async def check_ocr(engine): ...\n", encoding="utf-8")
     repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr", "store"}))
-    messages = [v.message for v in arch._check_conformance(repo)]
-    assert messages == ["no conformance suite for port 'store'"]
+    violations = arch._check_conformance(repo)
+    assert [v.code for v in violations] == ["ARCH011"]
+    assert [v.message for v in violations] == ["no conformance suite for port 'store'"]
 
 
 def test_package_layout_must_agree_with_the_directory(tmp_path):
     broken = package(tmp_path, "plugin-demo", modules=("wrong_module",))
     repo = arch.Repo(root=tmp_path, packages=(broken,))
-    messages = [v.message for v in arch._check_package_layout(repo)]
-    assert any("wheel packages" in message for message in messages)
+    violations = arch._check_package_layout(repo)
+    assert {v.code for v in violations} == {"ARCH025"}
+    assert any("wheel packages" in v.message for v in violations)
     ok = arch.Repo(root=tmp_path, packages=(package(tmp_path, "plugin-demo"),))
     assert arch._check_package_layout(ok) == []
 
@@ -230,8 +239,11 @@ def test_plugin_must_call_the_conformance_suite(tmp_path):
     tests.mkdir(parents=True)
     (tests / "test_engine.py").write_text("def test_engine():\n    pass\n", encoding="utf-8")
     repo = arch.Repo(root=tmp_path, packages=(plugin,))
-    messages = [v.message for v in arch._check_plugin_conformance(repo)]
-    assert messages == ["plugin implements 'ocr' but never calls check_ocr()"]
+    violations = arch._check_plugin_conformance(repo)
+    assert [v.code for v in violations] == ["ARCH026"]
+    assert [v.message for v in violations] == [
+        "plugin implements 'ocr' but never calls check_ocr()"
+    ]
 
     (tests / "test_conformance.py").write_text(
         "def test_ocr(engine):\n    check_ocr(engine)\n", encoding="utf-8"
@@ -266,11 +278,47 @@ def test_entry_point_group_must_name_a_known_port(tmp_path):
         entry_points={"ocrrag.drawing": {"demo": "ocrrag_plugin_demo.engine:Engine"}},
     )
     repo = arch.Repo(root=tmp_path, packages=(plugin,), ports=frozenset({"ocr"}))
-    messages = [v.message for v in arch._check_entry_points(repo)]
-    assert messages == ["entry point group 'ocrrag.drawing' names unknown port 'drawing'"]
+    violations = arch._check_entry_points(repo)
+    assert [v.code for v in violations] == ["ARCH012"]
+    assert [v.message for v in violations] == [
+        "entry point group 'ocrrag.drawing' names unknown port 'drawing'"
+    ]
+
+
+# --- scope, formatting and the table stay honest ---------------------------
+
+
+def test_scopes_come_only_from_active_tasks():
+    doing = "status: doing\nscope:\n  - packages/core/**\n  - docs/**\n"
+    assert arch._scopes_in(doing) == ["packages/core/**", "docs/**"]
+    assert arch._scopes_in("status: done\nscope:\n  - packages/core/**\n") == []
+
+
+def test_scope_globs_match_paths():
+    assert arch._glob_matches("packages/core/src/x.py", ["packages/core/**"])
+    assert arch._glob_matches("Makefile", ["Makefile"])
+    assert not arch._glob_matches("packages/eval/x.py", ["packages/core/**"])
+
+
+def test_violation_formats_are_stable():
+    violation = arch.Violation(ROOT / "packages/core/src/x.py", 7, "ARCH001", "boom")
+    assert violation.as_text() == "packages/core/src/x.py:7: ARCH001 boom"
+    assert violation.as_github() == "::error file=packages/core/src/x.py,line=7,title=ARCH001::boom"
+    assert violation.as_json() == {
+        "path": "packages/core/src/x.py",
+        "line": 7,
+        "code": "ARCH001",
+        "message": "boom",
+    }
 
 
 # --- the table, the CLI and the docs stay in sync --------------------------
+
+
+def test_every_rule_is_exercised_by_a_test():
+    text = Path(__file__).read_text(encoding="utf-8")
+    missing = [code for code in arch._all_codes() if f'"{code}"' not in text]
+    assert missing == [], f"no test mentions {missing}"
 
 
 def test_rule_codes_are_unique():

@@ -1,7 +1,7 @@
 .PHONY: check deps lint arch arch-scope fmt test typecheck docs-check docs-index test-all bench eval eval-baseline clean
 
-# PR CI passes BASE=origin/main; locally ARCH013 reads the staged files.
-BASE ?=
+# ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
+BASE ?= main
 
 # Every plugin is a workspace member: without --all-packages `uv run pytest` cannot
 # import a plugin that the root project does not list as its own dependency.

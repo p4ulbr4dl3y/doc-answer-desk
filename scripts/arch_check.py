@@ -851,7 +851,11 @@ def _check_port_stage_map(repo: Repo) -> list[Violation]:
 
 
 def _check_dead_options(repo: Repo) -> list[Violation]:
-    """A config field nobody reads is a promise the core does not keep."""
+    """A config field nobody reads is a promise the core does not keep.
+
+    A field counts as read when any source mentions it as an attribute or as a string
+    key: a plugin may read `model_dump()` output by name, and that is still a read.
+    """
     used: set[str] = set()
     for path in _source_files(repo.root):
         if path == _core_file(repo.root, "types.py"):
@@ -931,7 +935,11 @@ def _check_package_layout(repo: Repo) -> list[Violation]:
 
 
 def _check_plugin_conformance(repo: Repo) -> list[Violation]:
-    """A plugin that never calls the conformance suite is only type-compatible."""
+    """A plugin that never calls the conformance suite is only type-compatible.
+
+    Any `check_<port>(...)` call in the plugin's tests counts; how the plugin builds the
+    arguments is its business.
+    """
     out: list[Violation] = []
     for package in repo.packages:
         if not package.dir_name.startswith("plugin-"):
@@ -1111,11 +1119,18 @@ def _task_scopes(ref: str | None = None) -> list[str]:
 
 
 def _changed_files(base: str | None) -> list[str]:
-    if base is None:
-        args = ["diff", "--cached", "--name-only", "--diff-filter=ACMR"]
-    else:
-        args = ["diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"]
-    return [line for line in _git(args).splitlines() if line]
+    """Files a task touched: staged now, plus everything committed on the branch.
+
+    `base...HEAD` is the merge base, so merging main into the branch does not make the
+    whole merged history look like this task's work.
+    """
+    args = [["diff", "--cached", "--name-only", "--diff-filter=ACMR"]]
+    if base:
+        args.append(["diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"])
+    files: set[str] = set()
+    for command in args:
+        files.update(line for line in _git(command).splitlines() if line)
+    return sorted(files)
 
 
 def _glob_matches(path: str, patterns: Iterable[str]) -> bool:
