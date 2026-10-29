@@ -286,6 +286,23 @@ def test_evidence_for_an_unknown_document_is_an_error() -> None:
         )
 
 
+def test_evidence_names_the_corpus_file_not_the_document_hash() -> None:
+    """Annotators see file names; the pipeline uses content hashes. `documents` carries the bridge."""
+    quote = "срок рассмотрения заявления не превышает тридцати рабочих дней"
+    document = _document(quote + " с даты регистрации", document_id="c4ba0dbc").model_copy(
+        update={"source": "corpus/procurement__site__doc-1.jsonl"}
+    )
+
+    (question,) = resolve_evidence(
+        Dataset(name="golden", questions=(_golden(quote, "procurement__site__doc-1"),)),
+        _chunks(quote + " с даты регистрации", document_id="c4ba0dbc"),
+        (document,),
+    ).questions
+
+    assert question.relevant_chunk_ids == ("c0",)
+    assert question.relevant_doc_ids == ("c4ba0dbc",)
+
+
 def test_span_rows_pass_through_the_resolver_unchanged() -> None:
     dataset = Dataset(name="spans", questions=(_question("q1"),))
 

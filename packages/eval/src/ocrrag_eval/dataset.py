@@ -145,14 +145,21 @@ def write_dataset(path: str | Path, dataset: Dataset) -> None:
     Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
-def resolve_evidence(dataset: Dataset, chunks: Sequence[Chunk]) -> Dataset:
+def resolve_evidence(
+    dataset: Dataset,
+    chunks: Sequence[Chunk],
+    documents: Sequence[Document] = (),
+) -> Dataset:
     """Label `evidence` rows with chunk ids from this ingest; span rows pass through.
 
-    A quote that matches nothing is a `ConfigError` naming the question: silently dropping
-    the label would turn a broken dataset into a perfect score.
+    `evidence.document_id` names a document the way a human writes it - the corpus file name,
+    while the pipeline uses `Document.id` (a content hash). `documents` carries the alias map;
+    a quote that matches nothing is a `ConfigError` naming the question, because silently
+    dropping the label would turn a broken dataset into a perfect score.
     """
     if not any(question.evidence for question in dataset.questions):
         return dataset
+    aliases = _document_aliases(documents)
     by_document: dict[str, list[Chunk]] = {}
     for chunk in chunks:
         by_document.setdefault(chunk.document_id, []).append(chunk)
@@ -166,7 +173,8 @@ def resolve_evidence(dataset: Dataset, chunks: Sequence[Chunk]) -> Dataset:
         chunk_ids: set[str] = set()
         document_ids: set[str] = set()
         for item in question.evidence:
-            index = indexes.get(item.document_id)
+            document_id = aliases.get(item.document_id, item.document_id)
+            index = indexes.get(document_id)
             if index is None:
                 raise ConfigError(
                     f"{question.id}: evidence document {item.document_id!r} is not in the corpus"
@@ -178,7 +186,7 @@ def resolve_evidence(dataset: Dataset, chunks: Sequence[Chunk]) -> Dataset:
                     f"{item.quote[:60]!r}"
                 )
             chunk_ids.update(owners)
-            document_ids.add(item.document_id)
+            document_ids.add(document_id)
         resolved.append(
             question.model_copy(
                 update={
@@ -188,6 +196,15 @@ def resolve_evidence(dataset: Dataset, chunks: Sequence[Chunk]) -> Dataset:
             )
         )
     return dataset.model_copy(update={"questions": tuple(resolved)})
+
+
+def _document_aliases(documents: Sequence[Document]) -> dict[str, str]:
+    """`Document.id` plus the corpus file stem, so labels survive a re-ingest."""
+    aliases: dict[str, str] = {}
+    for document in documents:
+        aliases[document.id] = document.id
+        aliases[Path(document.source).stem] = document.id
+    return aliases
 
 
 @dataclass(frozen=True, slots=True)
