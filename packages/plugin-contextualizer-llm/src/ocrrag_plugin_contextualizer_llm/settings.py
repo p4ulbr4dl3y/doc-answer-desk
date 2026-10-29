@@ -9,7 +9,9 @@ DEFAULT_PROMPT = """Ты помогаешь поисковой системе. �
 Напиши одно-два предложения контекста, которые ставят фрагмент в рамки документа: о чём
 документ, какая это часть, какие сущности, период или раздел имеются в виду.
 Не пересказывай фрагмент и не добавляй фактов, которых нет в документе.
-Ответ - только контекст, без вводных слов и без кавычек."""
+Документ может быть показан вырезкой: многоточие в начале или в конце означает, что текст
+продолжается. Не утверждай ничего о частях, которых не видно.
+Ответ - только контекст, на языке документа, без вводных слов и без кавычек."""
 
 
 class ContextualizerSettings(Spec):
@@ -28,8 +30,11 @@ class ContextualizerSettings(Spec):
     retry_backoff_s: float = Field(default=0.5, ge=0)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_tokens: int = Field(default=256, ge=16)
+    # Window of the document shown to the model when the document is longer than this.
     max_doc_chars: int = Field(default=20000, ge=1000)
     max_chunk_chars: int = Field(default=4000, ge=100)
     max_context_chars: int = Field(default=400, ge=50)
     concurrency: int = Field(default=4, ge=1, le=32)
+    # SQLite file for generated context; empty keeps the cache in memory only.
+    cache_path: str = ""
     prompt: str = DEFAULT_PROMPT

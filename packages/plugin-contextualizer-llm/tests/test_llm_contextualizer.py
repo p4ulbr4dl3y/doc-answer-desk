@@ -1,4 +1,4 @@
-"""Unit tests for the LLM contextualizer: prompt shape, prefix, cache, error mapping.
+"""Unit tests for the LLM contextualizer: prompt shape, window, cache, error mapping.
 
 No network: `httpx.MockTransport` is injected through the constructor.
 """
@@ -17,6 +17,7 @@ from ocrrag_plugin_contextualizer_llm import (
     LlmContextualizer,
 )
 from ocrrag_plugin_contextualizer_llm.contextualizer import SEPARATOR
+from ocrrag_plugin_contextualizer_llm.excerpt import ELLIPSIS
 
 API = "http://llm.test"
 DOC_TEXT = "договор аренды помещения\n\nарендодатель: ООО Ромашка\n\nштраф за просрочку платежа"
@@ -63,6 +64,10 @@ def recording(responder=None):
     return handler, calls
 
 
+def refusing(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"unexpected request: {request.url}")
+
+
 async def make(handler, **overrides: object) -> LlmContextualizer:
     settings = ContextualizerSettings(base_url=API, retry_backoff_s=0.0, **overrides)
     plugin = LlmContextualizer(transport=httpx.MockTransport(handler))
@@ -70,11 +75,30 @@ async def make(handler, **overrides: object) -> LlmContextualizer:
     return plugin
 
 
-async def test_conformance():
+def factory(handler, **overrides: object):
+    """A ready-to-use builder for the conformance `fresh` check."""
+
+    async def build() -> LlmContextualizer:
+        return await make(handler, **overrides)
+
+    return build
+
+
+def system_message(payload: dict[str, object]) -> str:
+    messages = payload["messages"]
+    return str(messages[0]["content"])
+
+
+def document_window(payload: dict[str, object]) -> str:
+    return system_message(payload).split("Документ:\n", 1)[1]
+
+
+async def test_conformance(tmp_path):
+    cache = str(tmp_path / "context.sqlite")
     handler, _ = recording()
-    plugin = await make(handler)
+    plugin = await make(handler, cache_path=cache)
     try:
-        await check_contextualizer(plugin, make_doc())
+        await check_contextualizer(plugin, make_doc(), fresh=factory(refusing, cache_path=cache))
     finally:
         await plugin.aclose()
 
@@ -144,18 +168,50 @@ async def test_empty_input_makes_no_request():
     assert calls == []
 
 
-async def test_document_is_clipped_to_max_doc_chars():
+async def test_window_is_centred_on_the_chunk():
     handler, calls = recording()
-    long_text = "я" * 5000
+    head = "а" * 3000
+    target = "штраф за просрочку платежа"
+    tail = "я" * 3000
     plugin = await make(handler, max_doc_chars=1000)
     try:
-        await plugin.contextualize(make_doc(long_text), [chunk(0, "x")])
+        await plugin.contextualize(make_doc(head + target + tail), [chunk(0, target)])
     finally:
         await plugin.aclose()
 
-    system = calls[0]["messages"][0]["content"]
+    system = document_window(calls[0])
+    assert target in system, "the model must see the chunk it is asked about"
+    assert system.startswith(ELLIPSIS), "the document continues before the window"
+    assert system.rstrip().endswith(ELLIPSIS), "the document continues after the window"
+    assert "а" * 1000 not in system, "the head is not the window"
+    assert "я" * 1000 not in system, "the tail is not the window"
+
+
+async def test_short_document_is_sent_whole():
+    handler, calls = recording()
+    plugin = await make(handler, max_doc_chars=20000)
+    try:
+        await plugin.contextualize(make_doc(), [chunk(0)])
+    finally:
+        await plugin.aclose()
+
+    system = system_message(calls[0])
+    assert DOC_TEXT in system
+    assert ELLIPSIS not in system
+
+
+async def test_chunk_missing_from_the_document_falls_back_to_the_head():
+    handler, calls = recording()
+    plugin = await make(handler, max_doc_chars=1000)
+    try:
+        await plugin.contextualize(make_doc("я" * 5000), [chunk(0, "этого текста нет в документе")])
+    finally:
+        await plugin.aclose()
+
+    system = document_window(calls[0])
     assert "я" * 1000 in system
     assert "я" * 1001 not in system
+    assert ELLIPSIS in system, "a truncated fallback must say that the document continues"
 
 
 async def test_chunk_is_clipped_to_max_chunk_chars():
@@ -197,11 +253,11 @@ async def test_context_whitespace_is_collapsed():
     assert out[0].text == f"много пробелов{SEPARATOR}x"
 
 
-async def test_empty_model_answer_is_permanent():
+async def test_empty_model_answer_is_transient():
     handler, _ = recording(lambda request, payload: httpx.Response(200, json=chat_reply("   ")))
     plugin = await make(handler)
     try:
-        with pytest.raises(PermanentError, match="empty context"):
+        with pytest.raises(LlmFailed, match="empty context"):
             await plugin.contextualize(make_doc(), [chunk(0)])
     finally:
         await plugin.aclose()
@@ -245,3 +301,22 @@ async def test_contextualize_before_setup_is_permanent():
     plugin = LlmContextualizer()
     with pytest.raises(PermanentError, match="before setup"):
         await plugin.contextualize(make_doc(), [chunk(0)])
+
+
+async def test_cache_file_survives_the_process(tmp_path):
+    cache = str(tmp_path / "nested" / "context.sqlite")
+    handler, calls = recording()
+    first = await make(handler, cache_path=cache)
+    try:
+        before = await first.contextualize(make_doc(), [chunk(0, "штраф 500")])
+    finally:
+        await first.aclose()
+    assert len(calls) == 1
+
+    second = await make(refusing, cache_path=cache)
+    try:
+        after = await second.contextualize(make_doc(), [chunk(0, "штраф 500")])
+    finally:
+        await second.aclose()
+
+    assert after == before, "a new process must reuse the generated context"

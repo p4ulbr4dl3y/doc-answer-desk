@@ -7,10 +7,12 @@ string - no store-side support is needed.
 
 The document goes into the system message and the chunk into the user message, so a server
 with prefix caching pays for the document once per chunk group instead of once per chunk.
+The document is shown as a window around the chunk (`excerpt.py`), never as the head of a
+long document: the model must not explain text it cannot see.
 
 The contract is narrow (see `ports@1`): ids, order and page spans survive, `text` only grows
-by a prefix. The generated context is cached by content hash, which makes a repeated ingest
-of the same document deterministic and free.
+by a prefix. Generated context is cached by content hash - in memory, and in a sqlite file
+when `cache_path` is set - so a repeated ingest is free and reproducible across processes.
 """
 
 from __future__ import annotations
@@ -22,16 +24,13 @@ from typing import Any
 
 import anyio
 import httpx
-from ocrrag_core import (
-    Capabilities,
-    Chunk,
-    Document,
-    PermanentError,
-)
+from ocrrag_core import Capabilities, Chunk, Document, LlmFailed, PermanentError
 from ocrrag_core.ports import Contextualizer
 from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
+from .cache import ContextCache
+from .excerpt import excerpts
 from .settings import ContextualizerSettings
 
 log = logging.getLogger(__name__)
@@ -55,11 +54,11 @@ class LlmContextualizer(Contextualizer):
         self._settings = ContextualizerSettings()
         self._transport = transport
         self._client: ChatClient | None = None
-        self._cache: dict[str, str] = {}
+        self._cache = ContextCache()
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self._settings = ContextualizerSettings.model_validate(config)
-        self._cache = {}
+        self._cache = ContextCache(self._settings.cache_path)
         self._client = ChatClient(
             self._settings.base_url,
             model=self._settings.model,
@@ -73,7 +72,8 @@ class LlmContextualizer(Contextualizer):
 
     async def aclose(self) -> None:
         client, self._client = self._client, None
-        self._cache = {}
+        cache, self._cache = self._cache, ContextCache()
+        await cache.aclose()
         if client is not None:
             await client.aclose()
 
@@ -84,85 +84,92 @@ class LlmContextualizer(Contextualizer):
         if client is None:
             raise PermanentError(f"{self.name}: contextualize() called before setup()")
 
-        document = _clip(doc.text, self._settings.max_doc_chars)
+        windows = excerpts(doc.text, chunks, self._settings.max_doc_chars)
         enriched: dict[int, Chunk] = {}
         limiter = anyio.CapacityLimiter(self._settings.concurrency)
         try:
             async with anyio.create_task_group() as group:
                 for index, chunk in enumerate(chunks):
                     group.start_soon(
-                        self._enrich, client, document, chunk, index, enriched, limiter
+                        self._enrich, client, windows[index], chunk, index, enriched, limiter
                     )
         except BaseExceptionGroup as exc:
             # anyio wraps child failures; the core classifies plain errors, not groups.
-            raise _leaf(exc) from None
-        return [_present(enriched, index) for index in range(len(chunks))]
+            raise _first(exc, self.name) from None
+        return [_present(enriched, index, self.name) for index in range(len(chunks))]
 
     # --- internals ---------------------------------------------------------
 
     async def _enrich(
         self,
         client: ChatClient,
-        document: str,
+        window: str,
         chunk: Chunk,
         index: int,
         out: dict[int, Chunk],
         limiter: anyio.CapacityLimiter,
     ) -> None:
         async with limiter:
-            context = await self._context(client, document, chunk)
+            context = await self._context(client, window, chunk)
             out[index] = chunk.model_copy(update={"text": f"{context}{SEPARATOR}{chunk.text}"})
 
-    async def _context(self, client: ChatClient, document: str, chunk: Chunk) -> str:
-        key = _key(self._settings.model, self._settings.prompt, document, chunk)
-        cached = self._cache.get(key)
+    async def _context(self, client: ChatClient, window: str, chunk: Chunk) -> str:
+        visible = _clip(chunk.text, self._settings.max_chunk_chars)
+        key = _key(self._settings.model, self._settings.prompt, window, visible)
+        cached = await self._cache.get(key)
         if cached is not None:
+            log.debug("%s: context for %s served from cache", self.name, chunk.id)
             return cached
 
         reply = await client.complete(
             [
                 {
                     "role": "system",
-                    "content": f"{self._settings.prompt}\n\nДокумент:\n{document}",
+                    "content": f"{self._settings.prompt}\n\nДокумент:\n{window}",
                 },
-                {
-                    "role": "user",
-                    "content": f"Фрагмент:\n{_clip(chunk.text, self._settings.max_chunk_chars)}",
-                },
+                {"role": "user", "content": f"Фрагмент:\n{visible}"},
             ],
             temperature=self._settings.temperature,
             max_tokens=self._settings.max_tokens,
         )
         context = _clip(" ".join(reply.content.split()), self._settings.max_context_chars)
         if not context:
-            raise PermanentError(f"{self.name}: model returned an empty context for {chunk.id}")
+            # A well-formed body with no text is a model failure, not a bad input: the stage
+            # retries once and the cache keeps the chunks that already succeeded.
+            raise LlmFailed(f"{self.name}: model returned an empty context for {chunk.id}")
 
-        self._cache[key] = context
+        await self._cache.put(key, context)
         return context
 
 
-def _key(model: str, prompt: str, document: str, chunk: Chunk) -> str:
-    """Content-addressed: same model, prompt, document and chunk -> same prefix, no request."""
-    payload = "\x00".join((model, prompt, document, chunk.id, chunk.text))
+def _key(model: str, prompt: str, window: str, chunk_text: str) -> str:
+    """Content-addressed: same prompt, window and chunk -> same prefix, no request."""
+    payload = "\x00".join((model, prompt, window, chunk_text))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _leaf(exc: BaseExceptionGroup[BaseException]) -> BaseException:
-    """Unwrap single-child groups; keep a multi-failure group as is."""
-    current: BaseException = exc
-    while isinstance(current, BaseExceptionGroup) and len(current.exceptions) == 1:
-        current = current.exceptions[0]
-    return current
+def _first(exc: BaseExceptionGroup[BaseException], name: str) -> BaseException:
+    """Flatten a task-group failure to its first leaf, so the core sees a typed error."""
+    leaves = _leaves(exc)
+    if len(leaves) > 1:
+        log.warning("%s: %d chunks failed, reporting the first: %s", name, len(leaves), leaves[0])
+    return leaves[0]
+
+
+def _leaves(exc: BaseException) -> list[BaseException]:
+    if isinstance(exc, BaseExceptionGroup):
+        return [leaf for inner in exc.exceptions for leaf in _leaves(inner)]
+    return [exc]
 
 
 def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip()
 
 
-def _present(out: Mapping[int, Chunk], index: int) -> Chunk:
+def _present(out: Mapping[int, Chunk], index: int, name: str) -> Chunk:
     chunk = out.get(index)
     if chunk is None:
-        raise PermanentError(f"llm: chunk {index} was not enriched")
+        raise PermanentError(f"{name}: chunk {index} was not enriched")
     return chunk
 
 
