@@ -44,11 +44,11 @@ imports the runtime (pipeline, registry, spec, rules, stage kinds), only the con
 | ARCH005 | no `assert` outside tests/conformance | stripped by `-O` |
 | ARCH006 | core must not compare a plugin `name` | that is behaviour in the wrong layer |
 | ARCH007 | no `Pipeline.part()` outside tests/labs | escape hatch must not become an API |
-| ARCH009 | no module-level mutable globals | shared state across pipelines |
+| ARCH009 | no module-level mutable globals unless annotated `Final` | shared state across pipelines |
 | ARCH010 | port signatures and return types must be typed, not `Any` | ports are the contract |
 | ARCH011 | every port has a conformance suite | docs-driven becomes test-driven |
 | ARCH012 | every plugin package declares `ocrrag.<port>` entry points | discovery is packaging, not imports |
-| ARCH013 | staged files are inside an active task scope | one task = one branch = one worktree |
+| ARCH013 | staged files and branch commits are inside an active task scope | one task = one branch = one worktree |
 | ARCH014 | core uses anyio, not asyncio/threading | one async backend, cancellable budgets |
 | ARCH016 | no bare `except:` / `except: pass` | silent failure is a bug factory |
 | ARCH017 | a plugin may import only the core contract: the package root, `.ports`, `.types`, `.errors` | plugins see the contract, never the machinery; a new core module is denied by default |

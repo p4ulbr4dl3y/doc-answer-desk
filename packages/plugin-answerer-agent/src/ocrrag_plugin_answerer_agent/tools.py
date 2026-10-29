@@ -9,7 +9,7 @@ after fusion they are RRF constants - the order already carries the ranking.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from ocrrag_core import Hit, SearchFn, Spec, StoreFilter
 from pydantic import Field
@@ -22,7 +22,7 @@ MAX_QUERY_CHARS = 512
 MAX_DOCUMENT_IDS = 20
 MAX_DOCUMENT_ID_CHARS = 128
 
-SEARCH_TOOL: dict[str, Any] = {
+SEARCH_TOOL: Final[dict[str, Any]] = {
     "type": "function",
     "function": {
         "name": SEARCH_TOOL_NAME,

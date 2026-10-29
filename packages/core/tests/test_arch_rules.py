@@ -98,6 +98,10 @@ def test_pipeline_part_is_banned_outside_tests():
 
 def test_module_level_mutable_globals_are_banned():
     assert codes("REGISTRY = {}\n") == ["ARCH009"]
+    # An annotation is not a defence: the mutable value is still shared state.
+    assert codes("REGISTRY: dict[str, int] = {}\n") == ["ARCH009"]
+    # `Final` is the explicit declaration that the value is a constant.
+    assert codes("REGISTRY: Final[dict[str, int]] = {}\n") == []
     assert codes("PORTS: dict[str, type] = {}\n") == []
 
 
@@ -327,6 +331,14 @@ def test_workspace_imports_must_be_declared_dependencies(tmp_path):
     )
 
 
+def test_plugin_without_ocrrag_entry_points_is_reported(tmp_path):
+    plugin = package(tmp_path, "plugin-demo", entry_points={"console_scripts": {"demo": "x:y"}})
+    repo = arch.Repo(root=tmp_path, packages=(plugin,), ports=frozenset({"ocr"}))
+    violations = arch._check_entry_points(repo)
+    assert [v.code for v in violations] == ["ARCH012"]
+    assert [v.message for v in violations] == ["plugin declares no 'ocrrag.<port>' entry point"]
+
+
 def test_entry_point_group_must_name_a_known_port(tmp_path):
     plugin = package(
         tmp_path,
@@ -345,15 +357,29 @@ def test_entry_point_group_must_name_a_known_port(tmp_path):
 
 
 def test_scopes_come_only_from_active_tasks():
-    doing = "status: doing\nscope:\n  - packages/core/**\n  - docs/**\n"
+    doing = "---\nstatus: doing\nscope:\n  - packages/core/**\n  - docs/**\n---\n"
     assert arch._scopes_in(doing) == ["packages/core/**", "docs/**"]
-    assert arch._scopes_in("status: done\nscope:\n  - packages/core/**\n") == []
+    done = "---\nstatus: done\nscope:\n  - packages/core/**\n---\n"
+    assert arch._scopes_in(done) == []
+    review = "---\nstatus: review\nscope:\n  - packages/core/**\n---\n"
+    assert arch._scopes_in(review) == ["packages/core/**"]
+
+
+def test_body_bullets_are_not_scopes():
+    text = (
+        "---\nstatus: doing\nscope:\n  - packages/core/**\n---\n\n"
+        "## Не входит\n- Разделение `contract`/`runtime` как модулей\n"
+    )
+    assert arch._scopes_in(text) == ["packages/core/**"]
 
 
 def test_scope_globs_match_paths():
     assert arch._glob_matches("packages/core/src/x.py", ["packages/core/**"])
+    assert arch._glob_matches("docs/tasks/x.md", ["docs/"])
     assert arch._glob_matches("Makefile", ["Makefile"])
     assert not arch._glob_matches("packages/eval/x.py", ["packages/core/**"])
+    # A file name is not a prefix: `Makefile.bak` is not covered by `Makefile`.
+    assert not arch._glob_matches("Makefile.bak", ["Makefile"])
 
 
 def test_violation_formats_are_stable():
@@ -418,6 +444,12 @@ def test_selecting_the_scope_rule_runs_it():
     result = _run("--select", "ARCH013", "--base", "HEAD")
     assert result.returncode == 0
     assert result.stdout == ""
+
+
+def test_base_implies_scope():
+    # `--base` alone must not be a silent no-op.
+    assert _run("--base", "HEAD").returncode == 0
+    assert _run("--base", "HEAD", "--format", "json").stdout.strip() == "[]"
 
 
 def test_json_format_is_machine_readable():

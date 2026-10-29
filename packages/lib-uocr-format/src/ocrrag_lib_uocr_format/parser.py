@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Final
 
 from ocrrag_core.types import BlockType
 
@@ -69,7 +70,7 @@ def parse_bbox(raw: str) -> tuple[int, int, int, int] | None:
     return (x0, y0, x1, y1)
 
 
-TO_BLOCK_TYPE: dict[str, BlockType] = {
+TO_BLOCK_TYPE: Final[dict[str, BlockType]] = {
     "text": "text",
     "title": "title",
     "header": "header",

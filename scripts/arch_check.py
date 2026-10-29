@@ -9,7 +9,8 @@ stays a gap in the table.
 Rules come in two shapes:
 
 - file rules (`analyze_source`) inspect one source file and are pure: same AST in,
-  same violations out, no filesystem. `tests/test_arch_rules.py` relies on that.
+  same violations out, no filesystem. `packages/core/tests/test_arch_rules.py` relies
+  on that.
 - repo rules (`analyze_repo`) need the whole tree: ports, stage kinds, package
   metadata, docs, task scopes.
 
@@ -39,7 +40,6 @@ from pathlib import Path
 from typing import Literal
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = ROOT / "packages"
 
 CORE_MODULE = "ocrrag_core"
 # What a plugin may import from the core. Everything else - the runtime (pipeline,
@@ -128,7 +128,6 @@ class Source:
     path: Path
     tree: ast.Module
     layer: Layer
-    package: str = ""  # directory under packages/ or apps/, e.g. "plugin-ocr-unlimited"
     module: str = ""  # importable top-level module, e.g. "ocrrag_plugin_ocr_unlimited"
     plugin_slug: str = ""  # "ocr-unlimited" for plugin-ocr-unlimited
     # Core submodule names, so `from ocrrag_core import testing` can be told apart from
@@ -142,13 +141,12 @@ class Source:
         text: str | None = None,
         core_modules: frozenset[str] = frozenset(),
     ) -> Source:
-        layer, package, module, slug = _classify(path)
+        layer, module, slug = _classify(path)
         source = text if text is not None else path.read_text(encoding="utf-8")
         return cls(
             path=path,
             tree=ast.parse(source, filename=str(path)),
             layer=layer,
-            package=package,
             module=module,
             plugin_slug=slug,
             core_modules=core_modules,
@@ -162,36 +160,30 @@ class Source:
     def is_plugin(self) -> bool:
         return self.layer == "plugin"
 
-    @property
-    def is_test(self) -> bool:
-        return "tests" in self.path.parts
 
-
-def _classify(path: Path) -> tuple[Layer, str, str, str]:
+def _classify(path: Path) -> tuple[Layer, str, str]:
+    """Layer, importable module and plugin slug, from the path alone."""
     try:
         parts = path.relative_to(ROOT).parts
     except ValueError:
-        return "other", "", "", ""
-    if len(parts) < 2:
-        return "other", "", "", ""
-    top = parts[0]
-    if top not in {"packages", "apps"}:
-        return "other", "", "", ""
+        return "other", "", ""
+    if len(parts) < 2 or parts[0] not in {"packages", "apps"}:
+        return "other", "", ""
     package = parts[1]
     module = parts[3] if len(parts) > 3 and parts[2] == "src" else ""
-    if top == "apps":
-        return "app", package, module, ""
+    if parts[0] == "apps":
+        return "app", module, ""
     if package == "core":
-        return "core", package, module, ""
+        return "core", module, ""
     if package == "eval":
-        return "eval", package, module, ""
+        return "eval", module, ""
     if package.startswith("plugin-"):
-        return "plugin", package, module, package.removeprefix("plugin-")
+        return "plugin", module, package.removeprefix("plugin-")
     if package.startswith("lib-"):
-        return "lib", package, module, ""
+        return "lib", module, ""
     if package == "session-jsonl":
-        return "session", package, module, ""
-    return "other", package, module, ""
+        return "session", module, ""
+    return "other", module, ""
 
 
 def _source_files(root: Path = ROOT) -> Iterator[Path]:
@@ -414,20 +406,28 @@ def _check_part_usage(source: Source) -> list[Violation]:
 def _check_mutable_globals(source: Source) -> list[Violation]:
     out: list[Violation] = []
     for node in source.tree.body:
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+        annotation = None
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+            annotation = _annotation_text(node.annotation)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        else:
             continue
-        target = node.targets[0]
-        if not isinstance(target, ast.Name) or target.id in MUTABLE_GLOBALS_OK:
+        if not isinstance(target, ast.Name) or target.id in MUTABLE_GLOBALS_OK or value is None:
             continue
+        if annotation is not None and "Final" in annotation:
+            continue  # `Final` is the declaration that this is a constant
         if (
-            isinstance(node.value, ast.Call) and _call_name(node.value) in {"list", "dict", "set"}
-        ) or isinstance(node.value, ast.Dict | ast.List | ast.Set):
+            isinstance(value, ast.Call) and _call_name(value) in {"list", "dict", "set"}
+        ) or isinstance(value, ast.Dict | ast.List | ast.Set):
             out.append(
                 Violation(
                     source.path,
                     node.lineno,
                     "ARCH009",
-                    f"module-level mutable global '{target.id}'",
+                    f"module-level mutable global '{target.id}' - "
+                    "annotate it Final if it is a constant",
                 )
             )
     return out
@@ -800,6 +800,7 @@ def _options_fields(root: Path) -> dict[str, tuple[str, ...]]:
 
 
 def _check_conformance(repo: Repo) -> list[Violation]:
+    """Each port has a conformance module exporting `check_<port>`."""
     out: list[Violation] = []
     conf = repo.root / "packages/core/src/ocrrag_core/conformance"
     for port in sorted(repo.ports):
@@ -830,7 +831,8 @@ def _check_entry_points(repo: Repo) -> list[Violation]:
     for package in repo.packages:
         if not package.dir_name.startswith("plugin-"):
             continue
-        if not package.entry_points:
+        groups = [group for group in package.entry_points if group.startswith("ocrrag.")]
+        if not groups:
             out.append(
                 Violation(
                     package.path / "pyproject.toml",
@@ -1193,14 +1195,39 @@ ALWAYS_ALLOWED = (
 )
 
 
+def _front_matter(text: str) -> str:
+    """The YAML block between the first two `---` lines, or an empty string."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for index, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return "\n".join(lines[1:index])
+    return ""
+
+
 def _scopes_in(text: str) -> list[str]:
-    if "status: doing" not in text and "status: review" not in text:
+    """Scopes of an active task, read from its front matter only.
+
+    Body prose is not a scope declaration: a bullet in the description that happens to
+    contain a slash must not widen what the task may touch.
+    """
+    front = _front_matter(text)
+    if "status: doing" not in front and "status: review" not in front:
         return []
     scopes: list[str] = []
-    for line in text.splitlines():
+    inside = False
+    for line in front.splitlines():
         stripped = line.strip()
-        if stripped.startswith("- ") and ("/" in stripped or "*" in stripped):
+        if stripped == "scope:":
+            inside = True
+            continue
+        if not inside:
+            continue
+        if stripped.startswith("- "):
             scopes.append(stripped.removeprefix("- ").strip())
+        elif stripped:
+            inside = False
     return scopes
 
 
@@ -1246,7 +1273,11 @@ def _changed_files(base: str | None) -> list[str]:
 
 
 def _glob_matches(path: str, patterns: Iterable[str]) -> bool:
-    return any(fnmatch.fnmatch(path, pattern) or path.startswith(pattern) for pattern in patterns)
+    """`packages/core/**` globs, `docs/` directory prefixes and exact file names."""
+    return any(
+        fnmatch.fnmatch(path, pattern) or (pattern.endswith("/") and path.startswith(pattern))
+        for pattern in patterns
+    )
 
 
 def check_scope(base: str | None = None) -> list[Violation]:
@@ -1323,6 +1354,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.select and "ARCH013" in args.select.upper():
         args.scope = True  # selecting the scope rule without --scope would be a silent no-op
+    if args.base:
+        args.scope = True  # `--base` without `--scope` would also be a silent no-op
     allowed = _selector(args.select, args.ignore)
     repo = Repo.load(ROOT)
 
