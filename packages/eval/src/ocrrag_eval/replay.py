@@ -25,7 +25,7 @@ from ocrrag_core import (
     RawDoc,
     Spec,
 )
-from ocrrag_uocr_format import parser
+from ocrrag_lib_uocr_format import parser
 
 REPLAY_MEDIA_TYPE = "application/vnd.ocrrag.replay+jsonl"
 FRAME = 1000.0

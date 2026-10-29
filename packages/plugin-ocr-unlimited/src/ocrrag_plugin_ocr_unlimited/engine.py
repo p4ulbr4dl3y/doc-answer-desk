@@ -26,7 +26,7 @@ from ocrrag_core import (
     Page,
     RawDoc,
 )
-from ocrrag_uocr_format import parser
+from ocrrag_lib_uocr_format import parser
 from pydantic import BaseModel, ValidationError
 
 from . import render

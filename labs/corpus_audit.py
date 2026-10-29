@@ -36,13 +36,13 @@ from pathlib import Path
 
 import anyio
 from ocrrag_core.types import BBox, Block, ChunkOptions, Document, Page
+from ocrrag_lib_uocr_format.parser import ParsedBlock, ParseError, parse_pages
 from ocrrag_plugin_chunker_layout import (
     DEFAULT_DROP_TYPES,
     LayoutChunker,
     LayoutSettings,
     reading_order,
 )
-from ocrrag_uocr_format.parser import ParsedBlock, ParseError, parse_pages
 from tokenizers import Tokenizer
 
 # Coordinates are defined by the OCR model's output format, not by a document domain.
