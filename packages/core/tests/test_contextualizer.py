@@ -72,6 +72,49 @@ async def test_renaming_a_chunk_is_a_typed_failure():
         await pipeline.aclose()
 
 
+async def test_changing_document_id_is_a_typed_failure():
+    class Foreign(FakeContextualizer):
+        async def contextualize(self, doc, chunks):  # type: ignore[override]
+            return [chunk.model_copy(update={"document_id": "other"}) for chunk in chunks]
+
+    await _expect_failure(Foreign, "document_id")
+
+
+async def test_changing_page_span_is_a_typed_failure():
+    class Shifting(FakeContextualizer):
+        async def contextualize(self, doc, chunks):  # type: ignore[override]
+            return [chunk.model_copy(update={"page_to": chunk.page_to + 1}) for chunk in chunks]
+
+    await _expect_failure(Shifting, "page span")
+
+
+async def test_rewriting_text_is_a_typed_failure():
+    class Rewriting(FakeContextualizer):
+        async def contextualize(self, doc, chunks):  # type: ignore[override]
+            return [chunk.model_copy(update={"text": f"{chunk.text} хвост"}) for chunk in chunks]
+
+    await _expect_failure(Rewriting, "prepend")
+
+
+async def test_returning_a_chunk_unchanged_is_a_typed_failure():
+    class Idle(FakeContextualizer):
+        async def contextualize(self, doc, chunks):  # type: ignore[override]
+            return list(chunks)
+
+    await _expect_failure(Idle, "unchanged")
+
+
+async def _expect_failure(plugin: type[FakeContextualizer], match: str) -> None:
+    pipeline = await Pipeline.build(
+        make_spec(with_contextualizer=True), make_registry(contextualizer={"fake": plugin})
+    )
+    try:
+        with pytest.raises(ContextFailed, match=match):
+            await pipeline.ingest(SourceRef(uri=DOC_URI))
+    finally:
+        await pipeline.aclose()
+
+
 def test_contextualizer_must_run_before_the_embedder():
     with pytest.raises(ConfigError, match="must come after"):
         validate_structure(make_spec(extra=("contextualizer",)))

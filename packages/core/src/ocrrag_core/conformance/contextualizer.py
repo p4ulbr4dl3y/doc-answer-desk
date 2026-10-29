@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 from ..ports import Contextualizer
 from ..types import Chunk, Document
 from .plugin import check_plugin_identity
 
 
-async def check_contextualizer(contextualizer: Contextualizer, doc: Document) -> None:
+async def check_contextualizer(
+    contextualizer: Contextualizer,
+    doc: Document,
+    *,
+    fresh: Callable[[], Awaitable[Contextualizer]] | None = None,
+) -> None:
+    """`fresh` builds a configured instance of the same plugin.
+
+    With it the suite also proves that the prefixes are reproducible: a second instance must
+    return the same text. A plugin backed by a chat model can only promise that by caching
+    generated context by content, so passing `fresh` is the honest way to test the promise.
+    """
     check_plugin_identity("contextualizer", contextualizer)
 
     empty = await contextualizer.contextualize(doc, [])
@@ -33,6 +46,18 @@ async def check_contextualizer(contextualizer: Contextualizer, doc: Document) ->
 
     again = await contextualizer.contextualize(doc, source)
     assert again == out, "contextualize must be deterministic for the same input"
+
+    if fresh is not None:
+        other = await fresh()
+        check_plugin_identity("contextualizer", other)
+        try:
+            repeated = await other.contextualize(doc, source)
+        finally:
+            await other.aclose()
+        assert repeated == out, (
+            "a fresh instance reproduced different prefixes: cache the generated context by "
+            "content, not by instance, or the same corpus will index differently on every run"
+        )
 
     empty_doc = doc.model_copy(update={"pages": ()})
     assert await contextualizer.contextualize(empty_doc, []) == [], "empty document is a no-op"

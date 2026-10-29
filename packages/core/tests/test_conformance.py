@@ -39,11 +39,38 @@ async def test_chunker_conformance():
     await check_chunker(FakeChunker(), doc, ChunkOptions(max_tokens=4, overlap=1, min_tokens=1))
 
 
-async def test_contextualizer_conformance():
+async def sample_document():
     doc = await FakeOcr().to_document(
         RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain")
     )
-    await check_contextualizer(FakeContextualizer(), doc.model_copy(update={"id": "doc-a"}))
+    return doc.model_copy(update={"id": "doc-a"})
+
+
+async def test_contextualizer_conformance():
+    await check_contextualizer(FakeContextualizer(), await sample_document())
+
+
+async def test_contextualizer_conformance_accepts_a_reproducible_fresh_instance():
+    async def fresh():
+        return FakeContextualizer()
+
+    await check_contextualizer(FakeContextualizer(), await sample_document(), fresh=fresh)
+
+
+async def test_contextualizer_conformance_rejects_a_drifting_fresh_instance():
+    class Drifting(FakeContextualizer):
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def contextualize(self, doc, chunks):  # type: ignore[override]
+            self.calls += 1
+            return [c.model_copy(update={"text": f"[{self.calls}] {c.text}"}) for c in chunks]
+
+    async def fresh():
+        return Drifting()
+
+    with pytest.raises(AssertionError, match="fresh instance"):
+        await check_contextualizer(FakeContextualizer(), await sample_document(), fresh=fresh)
 
 
 async def test_embedder_conformance():
