@@ -7,6 +7,7 @@ members = [
     "ocrrag",
     "ocrrag-core",
     "ocrrag-eval",
+    "ocrrag-lib-uocr-format",
     "ocrrag-plugin-answerer-agent",
     "ocrrag-plugin-chunker-layout",
     "ocrrag-plugin-connector-files",
@@ -270,16 +271,27 @@ version = "0.0.1"
 source = { editable = "packages/eval" }
 dependencies = [
     { name = "ocrrag-core" },
-    { name = "ocrrag-plugin-ocr-unlimited" },
+    { name = "ocrrag-lib-uocr-format" },
     { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "ocrrag-core", editable = "packages/core" },
-    { name = "ocrrag-plugin-ocr-unlimited", editable = "packages/plugin-ocr-unlimited" },
+    { name = "ocrrag-lib-uocr-format", editable = "packages/lib-uocr-format" },
     { name = "pydantic", specifier = ">=2.7" },
 ]
+
+[[package]]
+name = "ocrrag-lib-uocr-format"
+version = "0.0.1"
+source = { editable = "packages/lib-uocr-format" }
+dependencies = [
+    { name = "ocrrag-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "ocrrag-core", editable = "packages/core" }]
 
 [[package]]
 name = "ocrrag-plugin-answerer-agent"
@@ -345,6 +357,7 @@ dependencies = [
     { name = "anyio" },
     { name = "httpx" },
     { name = "ocrrag-core" },
+    { name = "ocrrag-lib-uocr-format" },
     { name = "pillow" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic" },
@@ -356,6 +369,7 @@ requires-dist = [
     { name = "anyio", specifier = ">=4,<5" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-uocr-format", editable = "packages/lib-uocr-format" },
     { name = "pillow", specifier = ">=10,<12" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2,<3" },
