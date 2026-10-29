@@ -28,7 +28,14 @@ from .embed_cache import (
     cache_scope,
     text_key,
 )
-from .metrics import METRICS, Metric, evaluate
+from .metrics import (
+    METRICS,
+    Metric,
+    QuestionScore,
+    evaluate,
+    per_question_scores,
+    write_question_scores,
+)
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr, ReplaySettings
 from .runner import (
     EvalRun,
@@ -68,6 +75,7 @@ __all__ = [
     "MetricScore",
     "Prediction",
     "Question",
+    "QuestionScore",
     "Regression",
     "ReplayOcr",
     "ReplaySettings",
@@ -85,6 +93,7 @@ __all__ = [
     "load_snapshot",
     "load_spec_with_overrides",
     "make_snapshot",
+    "per_question_scores",
     "predict_retrieval",
     "queries_fingerprint",
     "resolve_evidence",
@@ -92,5 +101,6 @@ __all__ = [
     "select_split",
     "text_key",
     "write_dataset",
+    "write_question_scores",
     "write_snapshot",
 ]

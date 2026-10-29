@@ -20,6 +20,7 @@ import anyio
 from ocrrag_core import ConfigError, Spec
 
 from .dataset import write_dataset
+from .metrics import write_question_scores
 from .runner import EvalRun, run_eval
 from .snapshot import (
     DROP_TOLERANCE,
@@ -74,6 +75,11 @@ def _parser() -> argparse.ArgumentParser:
         help="sqlite file of cached embeddings: reuse vectors across runs of the same corpus",
     )
     run.add_argument(
+        "--scores-out",
+        default="",
+        help="JSONL of per-question metric values, for a paired bootstrap",
+    )
+    run.add_argument(
         "--split",
         default="",
         choices=("", "dev", "heldout"),
@@ -108,6 +114,7 @@ def _with_paths(args: argparse.Namespace) -> argparse.Namespace:
     args.out = Path(args.out).expanduser()
     args.dataset = Path(args.dataset).expanduser() if args.dataset else None
     args.dataset_out = Path(args.dataset_out).expanduser() if args.dataset_out else None
+    args.scores_out = Path(args.scores_out).expanduser() if args.scores_out else None
     return args
 
 
@@ -129,6 +136,8 @@ async def _run(args: argparse.Namespace) -> int:
     )
     if args.dataset_out:
         write_dataset(args.dataset_out, result.dataset)
+    if args.scores_out:
+        write_question_scores(args.scores_out, result.per_question)
     write_snapshot(args.out, result.snapshot)
     report = _Report(
         documents=result.documents,

@@ -1,0 +1,22 @@
+# Dev ablation: dense retrieval followed by the cross-encoder reranker.
+#
+# Same chunks, embedder and reranker as `replay-giga-hybrid-rerank.yaml`; only the lexical
+# half of the fusion is missing. The pair answers "is hybrid worth its index at all once a
+# reranker reorders the candidates?" without changing anything else.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  budget: {deadline_s: 3600, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 40}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
+  - port: reranker
+    plugin: llamacpp
+    config: {base_url: "http://127.0.0.1:8090", model: ru-reranker-edge-150m, batch: 8}

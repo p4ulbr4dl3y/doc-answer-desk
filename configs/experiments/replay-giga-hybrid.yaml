@@ -1,0 +1,20 @@
+# Dev experiment: hybrid retrieval (dense + lexical RRF), no rerank.
+#
+#   llama-server -m giga-embeddings-480m-0826-q8_0.gguf --embeddings --pooling mean \
+#     -c 8192 -np 1 -b 8192 -ub 8192 --port 8098
+#
+# Same chunks and the same embedder as `replay-giga.yaml`, so only `retrieve.mode` differs:
+# the pair of runs isolates the lexical index from everything else.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  budget: {deadline_s: 3600, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: hybrid, rrf_k: 60}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
