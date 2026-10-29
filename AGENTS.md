@@ -12,6 +12,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 ## Карта
 ```
 packages/core/          IR, порты, registry, pipeline, conformance  (владелец: S1)
+packages/lib-*/         общий код без портов: форматы, транспорты
 packages/plugin-*/      реализации портов (владелец: автор плагина)
 apps/{cli,api}/         адаптеры поверх services
 configs/pipeline/       yaml-описание пайплайна

@@ -42,7 +42,7 @@ from ocrrag_plugin_chunker_layout import (
     LayoutSettings,
     reading_order,
 )
-from ocrrag_plugin_ocr_unlimited.parser import ParsedBlock, ParseError, parse_pages
+from ocrrag_uocr_format.parser import ParsedBlock, ParseError, parse_pages
 from tokenizers import Tokenizer
 
 # Coordinates are defined by the OCR model's output format, not by a document domain.

@@ -17,6 +17,7 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-uocr-format = { workspace = true }
 
 [tool.ruff]
 line-length = 100

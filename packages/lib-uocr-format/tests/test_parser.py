@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ocrrag_plugin_ocr_unlimited import parser
-from ocrrag_plugin_ocr_unlimited.parser import ParseError
+from ocrrag_uocr_format import parser
+from ocrrag_uocr_format.parser import ParseError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

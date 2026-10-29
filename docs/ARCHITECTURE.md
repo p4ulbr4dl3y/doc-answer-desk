@@ -9,12 +9,15 @@ conformance suites; the enforcement is `make arch`.
 apps/        CLI, HTTP, web          thin: parse args, call services, render
 services/    use cases               composition root: registry + spec -> Pipeline
 plugins/     one port each           heavy deps allowed here and nowhere else
-packages/eval/  metrics, datasets   depends on core only
+libs/        shared code             wire formats, transports; no ports, no orchestration
+packages/eval/  metrics, datasets   depends on core and libs, never on plugins
 core/        types, ports, pipeline  pydantic + pyyaml + anyio, nothing else
 ```
 
-Direction is one-way: `apps -> services -> core`, `plugins -> core`, `eval -> core`.
-Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
+Direction is one-way: `apps -> services -> core`, `plugins -> core + libs`,
+`libs -> core`, `eval -> core + libs`. Nothing imports sideways. A plugin never
+imports the runtime (pipeline, registry, spec, rules, stage kinds), only the contract.
+`import ocrrag_core` must not pull a heavy dependency.
 
 ## Fitness functions
 

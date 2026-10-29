@@ -3,6 +3,7 @@ id: s1-arch-hardening
 owner: session-1
 scope:
   - packages/core/**
+  - packages/lib-uocr-format/**
   - pyproject.toml
   - uv.lock
   - Makefile
@@ -10,6 +11,7 @@ scope:
   - pyrightconfig*.json
   - .github/**
   - configs/pipeline/default.yaml
+  - labs/**
   - docs/**
 status: doing
 dod: [no-vacuous-contracts, pyright-strict-core, scope-in-check, ci-green, docs-match-gates]
