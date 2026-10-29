@@ -72,10 +72,9 @@ async def test_foreign_media_type_is_refused() -> None:
 async def test_corpus_loader_reads_documents() -> None:
     docs = load_corpus(DATA)
 
-    assert len(docs) == 1
-    assert docs[0].pages > 0
-    assert docs[0].doc_id != ""
-    assert docs[0].content_hash
+    assert len(docs) >= 2, "the CI corpus must cover more than one document"
+    assert [doc.doc_id for doc in docs] == sorted(doc.doc_id for doc in docs)
+    assert all(doc.pages > 0 and doc.content_hash for doc in docs)
     assert len(load_corpus(DATA, limit=1)) == 1
 
 
