@@ -38,6 +38,10 @@ STAGE_KINDS: dict[str, StageKind] = {
 INGEST_PORTS: tuple[str, ...] = ("ocr", "chunker", "embedder", "store")
 QUERY_PORTS: tuple[str, ...] = ("embedder", "answerer")
 
+# Ports without a stage: they are capabilities a stage may implement and the core may
+# require, but they are never composed on their own (a lexical index is part of a store).
+CAPABILITY_PORTS: frozenset[str] = frozenset({"lexical"})
+
 
 def validate_structure(spec: PipelineSpec) -> None:
     """Unknown ports, duplicates and broken ordering fail before any plugin is created."""
