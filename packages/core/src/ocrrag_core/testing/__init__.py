@@ -36,6 +36,7 @@ from ..types import (
     ChunkVec,
     Document,
     Embedding,
+    EmbedKind,
     EmbedOptions,
     Hit,
     Page,
@@ -157,7 +158,7 @@ class FakeChunker(Chunker):
 
 
 class FakeEmbedder(Embedder):
-    """Hash-derived unit vectors."""
+    """Hash-derived unit vectors. Records the kind it was asked for, ignores it in the math."""
 
     name = "fake"
     protocol_version = "embedder@1"
@@ -167,6 +168,8 @@ class FakeEmbedder(Embedder):
     def __init__(self, dim: int = 8) -> None:
         self.dim = dim
         self.closed = False
+        self.last_kind: EmbedKind | None = None
+        self.kinds: list[EmbedKind] = []
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self.closed = False
@@ -174,7 +177,15 @@ class FakeEmbedder(Embedder):
     async def aclose(self) -> None:
         self.closed = True
 
-    async def embed(self, texts: Sequence[str], opts: EmbedOptions) -> list[Embedding]:
+    async def embed(
+        self,
+        texts: Sequence[str],
+        opts: EmbedOptions,
+        *,
+        kind: EmbedKind = "document",
+    ) -> list[Embedding]:
+        self.last_kind = kind
+        self.kinds.append(kind)
         vectors = []
         for text in texts:
             digest = _sha(text).encode("ascii")

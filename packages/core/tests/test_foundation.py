@@ -114,11 +114,11 @@ async def test_transient_errors_are_retried():
             super().__init__()
             self.failures = 1
 
-        async def embed(self, texts, opts):  # type: ignore[override]
+        async def embed(self, texts, opts, *, kind="document"):  # type: ignore[override]
             if self.failures:
                 self.failures -= 1
                 raise EmbedFailed("temporary")
-            return await super().embed(texts, opts)
+            return await super().embed(texts, opts, kind=kind)
 
     options = StageOptions(
         retry=RetryOptions(transient=1, backoff_s=0.0),
@@ -156,9 +156,9 @@ async def test_permanent_errors_are_not_retried():
 
 async def test_stage_deadline_is_enforced():
     class SlowEmbedder(FakeEmbedder):
-        async def embed(self, texts, opts):  # type: ignore[override]
+        async def embed(self, texts, opts, *, kind="document"):  # type: ignore[override]
             await anyio.sleep(0.5)
-            return await super().embed(texts, opts)
+            return await super().embed(texts, opts, kind=kind)
 
     options = StageOptions(
         budget=BudgetOptions(stage_deadline_s=0.01),

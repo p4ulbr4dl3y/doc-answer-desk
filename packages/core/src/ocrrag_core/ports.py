@@ -20,6 +20,7 @@ from .types import (
     ChunkVec,
     Document,
     Embedding,
+    EmbedKind,
     EmbedOptions,
     Hit,
     RawDoc,
@@ -69,11 +70,22 @@ class Chunker(Plugin, Protocol):
 
 @runtime_checkable
 class Embedder(Plugin, Protocol):
-    """Texts -> vectors. `dim` must match the store index dimensionality."""
+    """Texts -> vectors. `dim` must match the store index dimensionality.
+
+    `kind` is not decoration: asymmetric models embed a question differently from a
+    passage (instruction prefix, different prompt template). Both kinds must live in
+    the same vector space and return the same `dim`.
+    """
 
     dim: int
 
-    async def embed(self, texts: Sequence[str], opts: EmbedOptions) -> list[Embedding]: ...
+    async def embed(
+        self,
+        texts: Sequence[str],
+        opts: EmbedOptions,
+        *,
+        kind: EmbedKind = "document",
+    ) -> list[Embedding]: ...
 
 
 @runtime_checkable

@@ -131,7 +131,7 @@ class Pipeline:
             vectors = await self._stage(
                 "embedder",
                 "embed",
-                lambda: embedder.embed([c.text for c in chunks], opts.embed),
+                lambda: embedder.embed([c.text for c in chunks], opts.embed, kind="document"),
             )
             if len(vectors) != len(chunks):
                 raise EmbedFailed(
@@ -161,7 +161,7 @@ class Pipeline:
         opts = self.spec.options
         embedder = self._need("embedder")
         vectors = await self._stage(
-            "embedder", "embed", lambda: embedder.embed([query], opts.embed)
+            "embedder", "embed", lambda: embedder.embed([query], opts.embed, kind="query")
         )
         vec = vectors[0]
         wanted = k or opts.retrieve.k

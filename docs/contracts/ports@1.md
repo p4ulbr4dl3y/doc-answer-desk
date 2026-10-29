@@ -46,9 +46,12 @@ async def chunk(doc: Document, opts: ChunkOptions) -> list[Chunk]
 port: embedder
 ```python
 dim: int
-async def embed(texts: Sequence[str], opts: EmbedOptions) -> list[Embedding]
+async def embed(texts: Sequence[str], opts: EmbedOptions, *, kind: EmbedKind = "document") -> list[Embedding]
 ```
 `dim` must equal `store.dim`; vectors are unit-normalised; cosine is the only supported metric.
+`kind` is `"document"` for indexed chunk text and `"query"` for a user question: the core
+chooses it (ingest vs retrieve), the plugin owns the template (instruction prefix for
+asymmetric models). Both kinds must share one space and one `dim`; conformance calls both.
 
 port: store
 ```python
