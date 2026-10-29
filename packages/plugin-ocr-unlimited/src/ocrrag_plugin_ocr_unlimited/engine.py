@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import logging
 from collections.abc import Iterator, Mapping
 from typing import Any
 
@@ -27,8 +28,11 @@ from ocrrag_core import (
 from pydantic import BaseModel, ValidationError
 
 from . import parser, render
+from .cache import DocumentCache, NullCache, PgDocumentCache, engine_fingerprint
 from .client import LlamaServerClient, ParseClient
 from .settings import UnlimitedSettings
+
+log = logging.getLogger(__name__)
 
 # The model emits boxes in a fixed 0..1000 page frame, independent of the render dpi.
 FRAME = 1000.0
@@ -50,9 +54,16 @@ class UnlimitedOcr:
         max_batch=1,
     )
 
-    def __init__(self, client: ParseClient | None = None) -> None:
+    def __init__(
+        self,
+        client: ParseClient | None = None,
+        cache: DocumentCache | None = None,
+    ) -> None:
         self._client = client
         self._owns_client = False
+        self._cache = cache
+        self._owns_cache = False
+        self._fingerprint = ""
         self._settings: UnlimitedSettings | None = None
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
@@ -67,11 +78,37 @@ class UnlimitedOcr:
                 api_key=settings.api_key,
             )
             self._owns_client = True
+        try:
+            if self._cache is None:
+                self._cache = (
+                    await PgDocumentCache.connect(
+                        settings.cache_dsn,
+                        settings.cache_table,
+                        pool_size=settings.cache_pool_size,
+                    )
+                    if settings.cache_dsn
+                    else NullCache()
+                )
+                self._owns_cache = True
+            self._fingerprint = engine_fingerprint(settings)
+        except BaseException:
+            await self.aclose()
+            raise
 
     async def to_document(self, raw: RawDoc) -> Document:
         settings = self._require_settings()
-        client = self._require_client()
+        cache = self._require_cache()
         sha = raw.content_hash or hashlib.sha256(raw.data).hexdigest()
+        cached = await cache.get(sha, self._fingerprint)
+        if cached is not None:
+            log.info(
+                "ocr cache hit", extra={"document": sha[:16], "fingerprint": self._fingerprint}
+            )
+            # The IR belongs to the bytes, not to the path they arrived on.
+            if cached.source == raw.uri:
+                return cached
+            return cached.model_copy(update={"source": raw.uri})
+        client = self._require_client()
         rendered = render.iter_pages(
             raw.data,
             media_type=raw.media_type,
@@ -84,20 +121,27 @@ class UnlimitedOcr:
             if not window:
                 break
             pages.extend(await _ocr_window(client, window, settings, sha))
-        return Document(
+        document = Document(
             id=sha[:16],
             source=raw.uri,
             content_hash=sha,
             pages=tuple(pages),
             attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)},
         )
+        await cache.put(sha, self._fingerprint, document)
+        return document
 
     async def aclose(self) -> None:
         client, self._client = self._client, None
-        self._settings = None
+        cache, self._cache = self._cache, None
         if client is not None and self._owns_client:
             await client.aclose()
+        if cache is not None and self._owns_cache:
+            await cache.aclose()
         self._owns_client = False
+        self._owns_cache = False
+        self._fingerprint = ""
+        self._settings = None
 
     # --- internals ---------------------------------------------------------
 
@@ -110,6 +154,11 @@ class UnlimitedOcr:
         if self._client is None:
             raise ConfigError(f"{self.name}: no client — setup() was not called")
         return self._client
+
+    def _require_cache(self) -> DocumentCache:
+        if self._cache is None:
+            raise ConfigError(f"{self.name}: no cache — setup() was not called")
+        return self._cache
 
 
 async def _window(

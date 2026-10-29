@@ -11,6 +11,7 @@ dod:
   - parser-tested-on-real-pages
   - conformance-ocr-green
   - engine-green-against-live-server
+  - canonical-ir-cache-in-postgres
   - make-check-green
 ---
 
@@ -52,3 +53,10 @@ dod:
 
 Гейты: `ruff format/check`, `scripts/arch_check.py`, `pyright` (core + плагин),
 `pytest -q` (127 passed, 1 skipped = live), `scripts/docs_check.py`.
+
+## Кэш IR
+Канонический IR хранится в Postgres (`ocr_documents`, PK `(content_hash, engine_fp)`),
+чтобы re-chunk/re-embed не требовали GPU (`ADR-0008`). Кэш — внутреннее свойство
+движка, не порт: `cache_dsn` выключен по умолчанию, включение требует `model_fp`
+(имя чекпойнта). Промах/запись при недоступной БД деградируют в обычный OCR;
+недоступность на `setup()` — ошибка конфигурации.

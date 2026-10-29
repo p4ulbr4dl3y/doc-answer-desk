@@ -10,6 +10,7 @@ dependencies = [
     "pydantic>=2,<3",
     "pypdfium2>=4.30,<6",
     "pillow>=10,<12",
+    "psycopg[binary,pool]>=3.2,<4",
 ]
 
 [project.entry-points."ocrrag.ocr"]
