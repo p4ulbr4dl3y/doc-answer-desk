@@ -68,6 +68,7 @@ def test_core_cannot_import_heavy_or_ui_libraries():
 def test_core_cannot_read_os_environ_but_may_import_os():
     assert codes("import os\n\nprint(os.sep)\n") == ["ARCH004"]
     assert codes("import os\n\nvalue = os.environ['X']\n") == ["ARCH002"]
+    assert codes("from os import environ\n\nvalue = environ['X']\n") == ["ARCH002"]
 
 
 def test_plugin_cannot_import_another_plugin():
@@ -219,6 +220,17 @@ def test_contract_docs_must_list_exactly_the_ports(tmp_path):
     assert messages == [
         "contract documents port 'ghost' not in PORTS",
         "port 'store' is in PORTS but not in the contract",
+    ]
+
+
+def test_conformance_for_an_unknown_port_is_reported(tmp_path):
+    conformance = tmp_path / "packages/core/src/ocrrag_core/conformance"
+    conformance.mkdir(parents=True)
+    (conformance / "ocr.py").write_text("async def check_ocr(plugin): ...\n", encoding="utf-8")
+    (conformance / "ghost.py").write_text("async def check_ghost(plugin): ...\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr"}))
+    assert [v.message for v in arch._check_conformance(repo)] == [
+        "conformance/ghost.py has no port 'ghost' in PORTS"
     ]
 
 

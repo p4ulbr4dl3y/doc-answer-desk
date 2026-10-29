@@ -5,6 +5,7 @@ scope:
   - packages/core/**
   - packages/lib-uocr-format/**
   - packages/plugin-ocr-unlimited/**
+  - packages/plugin-answerer-agent/**
   - packages/eval/**
   - pyproject.toml
   - uv.lock

@@ -70,6 +70,8 @@ HEAVY_OR_UI = frozenset(
     }
 )
 
+OS_ENV_NAMES = frozenset({"environ", "getenv", "putenv"})
+
 MUTABLE_GLOBALS_OK = frozenset(
     {
         "PORTS",
@@ -305,7 +307,7 @@ def _check_core_heavy(source: Source) -> list[Violation]:
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and node.value.id == "os"
-            and node.attr in {"environ", "getenv", "putenv"}
+            and node.attr in OS_ENV_NAMES
         ):
             out.append(
                 Violation(
@@ -313,6 +315,19 @@ def _check_core_heavy(source: Source) -> list[Violation]:
                     node.lineno,
                     "ARCH002",
                     f"core reads os.{node.attr} - pass configuration in",
+                )
+            )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "os"
+            and any(alias.name in OS_ENV_NAMES for alias in node.names)
+        ):
+            out.append(
+                Violation(
+                    source.path,
+                    node.lineno,
+                    "ARCH002",
+                    "core imports the environment from os - pass configuration in",
                 )
             )
     return out
@@ -821,6 +836,24 @@ def _check_conformance(repo: Repo) -> list[Violation]:
                     1,
                     "ARCH011",
                     f"conformance/{port}.py exports no check_{port}() function",
+                )
+            )
+    for module in sorted(conf.glob("*.py")):
+        if module.stem == "__init__" or module.stem in repo.ports:
+            continue
+        # `conformance/plugin.py` is a shared helper; a suite for a retired port is not.
+        functions = {
+            node.name
+            for node in ast.parse(module.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        if f"check_{module.stem}" in functions:
+            out.append(
+                Violation(
+                    module,
+                    1,
+                    "ARCH011",
+                    f"conformance/{module.stem}.py has no port '{module.stem}' in PORTS",
                 )
             )
     return out
