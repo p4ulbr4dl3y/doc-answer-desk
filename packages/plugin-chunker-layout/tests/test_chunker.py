@@ -198,21 +198,143 @@ async def test_drop_types_is_configurable() -> None:
     assert boilerplate <= _blocks_of(chunks)
 
 
-# --- tables ----------------------------------------------------------------
+# --- tables and oversize blocks --------------------------------------------
+
+
+def _tokens(text: str) -> int:
+    """The chunker's fallback counter with the default `chars_per_token=4`."""
+    return max(1, math.ceil(len(text) / 4))
+
+
+def _table(rows: int) -> str:
+    body = "".join(f"<tr><td>{index}</td><td>value {index}</td></tr>" for index in range(rows))
+    return f"<table><thead><tr><th>id</th><th>name</th></tr></thead>{body}</table>"
 
 
 @pytest.mark.parametrize("name", sorted(DOCUMENTS))
-async def test_table_never_cut(name: str) -> None:
+async def test_tables_are_never_lost(name: str) -> None:
     chunker = await _chunker()
     doc = DOCUMENTS[name]
-    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=64, overlap=16))
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=64, overlap=0, min_tokens=0))
 
     tables = [block for page in doc.pages for block in page.blocks if block.type == "table"]
     assert tables, f"{name}: fixture must contain tables"
     for table in tables:
         owners = [chunk for chunk in chunks if table.id in chunk.block_ids]
-        assert len(owners) == 1, f"{name}: table {table.id} appears in {len(owners)} chunks"
-        assert table.text.strip() in owners[0].text
+        assert owners, f"{name}: table {table.id} disappeared"
+        header = _header_cells(table.text)
+        source = "".join(_cells(table.text)[len(header) :])
+        seen = ""
+        for chunk in owners:
+            cells = _cells(chunk.text)
+            if header and cells[: len(header)] == header:
+                cells = cells[len(header) :]
+            seen += "".join(cells)
+        assert _squash(seen) == _squash(source), f"{name}: table {table.id} lost content"
+        for chunk in owners:
+            assert chunk.text.count("<tr") == chunk.text.count("</tr>"), "unbalanced row"
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 64 + len(chunk.block_ids), "budget overrun"
+
+
+def _cells(text: str) -> list[str]:
+    return re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", text, re.S | re.I)
+
+
+def _header_cells(text: str) -> list[str]:
+    """Cells the splitter treats as a repeating header, mirroring the production rule."""
+    head = re.search(r"<thead\b[^>]*>.*?</thead>", text, re.S | re.I)
+    if head is not None:
+        return _cells(head.group(0))
+    rows = re.findall(r"<tr\b[^>]*>.*?</tr>", text, re.S | re.I)
+    return _cells(rows[0]) if rows and "<th" in rows[0].lower() else []
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"<[^>]*>|\s+", "", text)
+
+
+async def test_oversize_table_is_split_by_rows_with_repeated_header() -> None:
+    table = _table(rows=40)
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=60, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1, "fixture must not fit in one chunk"
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 60
+        assert chunk.text.startswith("<table><thead><tr><th>id</th><th>name</th></tr></thead>")
+        assert chunk.text.endswith("</table>")
+        # Rows are whole: every `<tr>` opens and closes exactly once in the part.
+        assert chunk.text.count("<tr>") == chunk.text.count("</tr>")
+        assert chunk.attrs["split"].startswith("p0-b0:")
+    labels = [chunk.attrs["split"] for chunk in chunks]
+    assert labels == [f"p0-b0:{index}/{len(chunks)}" for index in range(1, len(chunks) + 1)]
+
+    rows = re.findall(r"<tr><td>\d+</td><td>value \d+</td></tr>", "\n".join(c.text for c in chunks))
+    assert rows == re.findall(r"<tr><td>\d+</td><td>value \d+</td></tr>", table)
+
+
+async def test_oversize_text_is_split_on_line_boundaries() -> None:
+    line = "x" * 200
+    text = "\n".join([line] * 20)
+    doc = _synthetic([text])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=100, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 100
+        assert len(chunk.text.splitlines()) == 1, "one line per part at this budget"
+    assert "".join(chunk.text for chunk in chunks) == text, "no text loss"
+    assert [chunk.attrs["split"] for chunk in chunks] == [
+        f"p0-b0:{index}/{len(chunks)}" for index in range(1, len(chunks) + 1)
+    ]
+
+
+async def test_oversize_text_without_breaks_falls_back_to_characters() -> None:
+    text = "y" * 1000  # no line break, no word break
+    doc = _synthetic([text])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=50, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    assert "".join(chunk.text for chunk in chunks) == text, "no text loss"
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 50
+
+
+async def test_split_oversize_can_be_disabled() -> None:
+    text = "\n".join(["z" * 200] * 5)
+    doc = _synthetic([text])
+    chunker = await _chunker(split_oversize=False)
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=60, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].text == text
+    assert chunks[0].attrs == {}
+
+
+async def test_splitting_is_deterministic() -> None:
+    doc = _synthetic([_table(rows=30), "\n".join(["q" * 300] * 3)])
+    chunker = await _chunker()
+    opts = ChunkOptions(max_tokens=80, overlap=0, min_tokens=0)
+
+    first = await chunker.chunk(doc, opts)
+    second = await chunker.chunk(doc, opts)
+    assert [(chunk.id, chunk.text, chunk.attrs) for chunk in first] == [
+        (chunk.id, chunk.text, chunk.attrs) for chunk in second
+    ]
+
+
+async def test_a_part_of_a_split_block_never_seeds_overlap() -> None:
+    text = "\n".join(f"line-{index}-" + "w" * 200 for index in range(10))
+    doc = _synthetic([text])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=100, overlap=60, min_tokens=0))
+
+    for left, right in pairwise(chunks):
+        assert left.text.strip() not in right.text, "a fragment must not be repeated as overlap"
 
 
 # --- budget ----------------------------------------------------------------
@@ -223,7 +345,8 @@ async def test_overlap_carries_whole_blocks() -> None:
     chunker = await _chunker()
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=30, overlap=10, min_tokens=0))
 
-    assert [len(chunk.block_ids) for chunk in chunks] == [3, 3, 2]
+    # Two 40-char blocks plus the `\n` between them are 21 tokens; three are 31 > 30.
+    assert [len(chunk.block_ids) for chunk in chunks] == [2, 2, 2, 2, 2]
     for left, right in pairwise(chunks):
         assert set(left.block_ids) & set(right.block_ids), "overlap must repeat blocks"
 
@@ -233,18 +356,18 @@ async def test_zero_overlap_is_clean_cut() -> None:
     chunker = await _chunker()
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=30, overlap=0, min_tokens=0))
 
-    assert [len(chunk.block_ids) for chunk in chunks] == [3, 3]
+    assert [len(chunk.block_ids) for chunk in chunks] == [2, 2, 2]
     for left, right in pairwise(chunks):
         assert not set(left.block_ids) & set(right.block_ids)
 
 
-async def test_short_tail_is_glued_to_previous_chunk() -> None:
+async def test_short_tail_that_would_break_budget_stays_alone() -> None:
     doc = _synthetic([_ten_tokens()] * 7)
     chunker = await _chunker()
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=30, overlap=0, min_tokens=25))
 
-    assert [len(chunk.block_ids) for chunk in chunks] == [3, 4]
-    assert len(set(chunks[-1].block_ids)) == len(chunks[-1].block_ids), "no duplicated block ids"
+    # Gluing the tail would be 32 > 30: `min_tokens` is best-effort, the budget is not.
+    assert [len(chunk.block_ids) for chunk in chunks] == [2, 2, 2, 1]
 
 
 async def test_long_tail_kept_alone() -> None:
@@ -252,7 +375,7 @@ async def test_long_tail_kept_alone() -> None:
     chunker = await _chunker()
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=30, overlap=0, min_tokens=5))
 
-    assert [len(chunk.block_ids) for chunk in chunks] == [3, 3, 1]
+    assert [len(chunk.block_ids) for chunk in chunks] == [2, 2, 2, 1]
 
 
 async def test_chunk_spans_pages() -> None:
@@ -273,7 +396,8 @@ async def test_fallback_token_budget_uses_chars_per_token() -> None:
 
     chunker = await _chunker(chars_per_token=4.0)
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=50, overlap=0, min_tokens=0))
-    assert [len(chunk.block_ids) for chunk in chunks] == [2, 1]
+    # 100 chars = 25 tokens, but two blocks plus the separator ceil to 51 > 50.
+    assert [len(chunk.block_ids) for chunk in chunks] == [1, 1, 1]
 
     coarse = await _chunker(chars_per_token=40.0)
     merged = await coarse.chunk(doc, ChunkOptions(max_tokens=50, overlap=0, min_tokens=0))
@@ -299,7 +423,7 @@ async def test_missing_tokenizer_file_falls_back(tmp_path: Path) -> None:
     chunker = await _chunker(tokenizer_path=str(tmp_path / "absent.json"))
     doc = _synthetic([_ten_tokens()] * 3)
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=20, overlap=0, min_tokens=0))
-    assert [len(chunk.block_ids) for chunk in chunks] == [2, 1]
+    assert [len(chunk.block_ids) for chunk in chunks] == [1, 1, 1]
 
 
 # --- ids and determinism ---------------------------------------------------
