@@ -78,9 +78,14 @@ HTTP-ошибка содержит URL запроса: `chat HTTP 404 at <url>: 
 - **Ошибки.** Transport/5xx/429 ретраятся с backoff, затем `LlmFailed`; 4xx и битый JSON -
   `PermanentError`. Ошибка `SearchFn` возвращается модели как текст тул-результата, а не
   роняет ход. Невалидные аргументы тула тоже не роняют цикл.
+- **Финальный ответ.** Форсированный финал (лимит шагов или остановка по прогрессу)
+  идёт без `tools` и с явной репликой, что инструменты недоступны. Если модель всё равно
+  пишет вызов текстом (`<tool_call>`, `<|tool_call`, `<｜tool▁calls▁begin｜>`,
+  `<function=`), маркап отбрасывается вместе со всем, что после него; проза до маркера
+  сохраняется. Пустой остаток заменяется на `EMPTY_ANSWER`.
 - **Метрики.** `Answer.attrs`: `steps`, `llm_calls`, `tool_calls`, `tool_calls_rejected`,
   `searches`, `duplicate_searches`, `chunks_seen`, `history_citations`, `citations`,
-  `truncated`, `model`.
+  `tool_markup`, `truncated`, `model`.
 
 ## Границы
 

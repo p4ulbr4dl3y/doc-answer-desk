@@ -69,6 +69,17 @@ REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. С�
 DUPLICATE_PROMPT = "Повторный запрос с теми же аргументами. Результаты уже выше; используй их."
 TOO_MANY_PROMPT = "error: too many tool calls in one step; answer from what you have"
 BUDGET_PROMPT = "error: tool call budget exhausted; answer from what you have"
+FORCED_FINAL_PROMPT = (
+    "Инструменты больше недоступны. Ответь по уже найденным фрагментам; "
+    "если фактов нет, скажи, что ответа нет."
+)
+# Models that lost the tool schema sometimes write the call as text; these open the markup.
+TOOL_MARKUP_MARKERS: tuple[str, ...] = (
+    "<tool_call",
+    "<|tool_call",
+    "<｜tool▁calls▁begin｜>",
+    "<function=",
+)
 
 SearchKey = tuple[str, int, tuple[str, ...]]
 
@@ -336,6 +347,7 @@ class AgentAnswerer(Answerer):
     ) -> tuple[Reply, int]:
         history_count = self._fit_messages(messages, history_count=history_count)
         if reply is None:
+            messages.append({"role": "user", "content": FORCED_FINAL_PROMPT})
             reply = await self._chat(messages, stats=stats, step=step)
         if reply.finish_reason != "length" or not self._settings.repair_truncated:
             return reply, history_count
@@ -447,7 +459,9 @@ class AgentAnswerer(Answerer):
         *,
         steps: int,
     ) -> Answer:
-        text = reply.content.strip()
+        text, stripped_markup = _strip_tool_markup(reply.content.strip())
+        if stripped_markup:
+            log.warning("%s: dropped a textual tool call from the final answer", self.name)
         truncated = reply.finish_reason == "length"
         citations = _resolve_citations(text, seen, history_citations)[: opts.max_citations]
 
@@ -470,6 +484,7 @@ class AgentAnswerer(Answerer):
                 "chunks_seen": str(len(seen)),
                 "history_citations": str(len(history_citations)),
                 "citations": "model" if citations else "none",
+                "tool_markup": "stripped" if stripped_markup else "none",
                 "truncated": "true" if truncated else "false",
                 "model": self._settings.model,
             },
@@ -652,6 +667,18 @@ def _short(exc: BaseException) -> str:
 
 def _snippet(response: httpx.Response) -> str:
     return response.text[:200].replace("\n", " ")
+
+
+def _strip_tool_markup(text: str) -> tuple[str, bool]:
+    """Cut a textual tool call: models put calls at the end, so prose before it survives."""
+    cut = len(text)
+    for marker in TOOL_MARKUP_MARKERS:
+        index = text.find(marker)
+        if index != -1:
+            cut = min(cut, index)
+    if cut == len(text):
+        return text, False
+    return text[:cut].strip(), True
 
 
 def _where(response: httpx.Response) -> str:

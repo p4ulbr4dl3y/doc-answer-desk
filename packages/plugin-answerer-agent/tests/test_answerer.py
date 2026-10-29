@@ -22,8 +22,11 @@ from ocrrag_plugin_answerer_agent import AgentAnswerer, AgentSettings
 from ocrrag_plugin_answerer_agent.answerer import (
     BUDGET_PROMPT,
     DUPLICATE_PROMPT,
+    EMPTY_ANSWER,
+    FORCED_FINAL_PROMPT,
     TOO_MANY_PROMPT,
     _estimate_messages,
+    _strip_tool_markup,
 )
 from ocrrag_plugin_answerer_agent.tools import EMPTY_RESULT
 
@@ -648,3 +651,89 @@ async def test_only_initial_hits_that_reach_the_prompt_are_citable():
     assert "[d:2]" not in prompt, "second block does not fit the initial budget"
     assert answer.citations == (), "a hit that never reached the prompt is not citable"
     assert answer.attrs["chunks_seen"] == "1"
+
+
+async def test_forced_final_tells_the_model_tools_are_gone():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if "tools" in bodies[-1]:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "x"})]))
+        return httpx.Response(200, json=chat_reply(content="ответа нет"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", max_stalled_steps=1),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert "tools" not in bodies[-1]
+    assert bodies[-1]["messages"][-1] == {"role": "user", "content": FORCED_FINAL_PROMPT}
+    assert answer.text == "ответа нет"
+
+
+async def test_textual_tool_call_never_becomes_the_answer():
+    markup = (
+        "<tool_call>\n<function=search_documents>\n"
+        '<parameter name="query">животные</parameter>\n</function>\n</tool_call>'
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content=markup))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == EMPTY_ANSWER
+    assert answer.citations == ()
+    assert answer.attrs["tool_markup"] == "stripped"
+
+
+async def test_prose_before_a_textual_tool_call_survives():
+    content = (
+        "В документах нет данных о животных.\n"
+        '<tool_call><function=search_documents><parameter name="query">животные</parameter>'
+        "</function></tool_call>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content=content))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "В документах нет данных о животных."
+    assert answer.attrs["tool_markup"] == "stripped"
+
+
+async def test_plain_answer_is_not_marked_as_stripped():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="ответ"))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["tool_markup"] == "none"
+
+
+@pytest.mark.parametrize(
+    "marker",
+    ["<tool_call>", "<|tool_call|>", "<｜tool▁calls▁begin｜>", "<function=search_documents>"],
+)
+def test_strip_tool_markup_cuts_at_every_known_marker(marker: str):
+    assert _strip_tool_markup(f"до {marker} после") == ("до", True)
+    assert _strip_tool_markup("обычный ответ") == ("обычный ответ", False)
