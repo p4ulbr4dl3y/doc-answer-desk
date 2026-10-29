@@ -26,7 +26,14 @@ from ocrrag_core.spec import load_spec
 from ocrrag_core.testing import FakeStore
 
 from .corpus import CorpusDoc, load_corpus
-from .dataset import Dataset, Prediction, build_span_dataset, load_dataset, resolve_evidence
+from .dataset import (
+    Dataset,
+    Prediction,
+    build_span_dataset,
+    load_dataset,
+    resolve_evidence,
+    select_split,
+)
 from .embed_cache import CachingRegistry, EmbedCacheStats, EmbeddingCache
 from .metrics import evaluate
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
@@ -101,6 +108,7 @@ async def run_eval(
     strict_parse: bool = False,
     k: int = 0,
     embed_cache: str | Path | None = None,
+    split: str = "",
 ) -> EvalRun:
     """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot."""
     corpus_dir = _as_path(corpus_path)
@@ -128,7 +136,9 @@ async def run_eval(
                 corpus_dir.name, documents, chunks, per_document=spans_per_document
             )
         # Golden rows label quotes, not chunk ids: the ids come from this ingest, so a
-        # different chunker reuses the same questions without re-annotation.
+        # different chunker reuses the same questions without re-annotation. The split is
+        # applied before resolution, so a dev run depends only on dev rows.
+        dataset = select_split(dataset, split)
         dataset = resolve_evidence(dataset, chunks, documents)
         top_k = k or spec.options.retrieve.k
         predictions = await predict_retrieval(pipeline, dataset, k=top_k)

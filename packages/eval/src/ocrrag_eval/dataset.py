@@ -19,6 +19,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from ocrrag_core import Chunk, ConfigError, Document, Spec
 from pydantic import ValidationError, model_validator
@@ -66,6 +67,9 @@ class Question(Spec):
     # "fact", "numeric", "table", "multi_hop", "short", "refusal" in the golden set; free text
     # here on purpose: the schema validates labels, not a taxonomy that will keep growing.
     type: str = ""
+    # "dev" or "heldout" in a partitioned set; empty when the rows are not split. The split is
+    # question-level and page-disjoint, so a held-out score is not inflated by its neighbours.
+    split: Literal["", "dev", "heldout"] = ""
 
     @model_validator(mode="after")
     def _check_row(self) -> Question:
@@ -110,6 +114,20 @@ def queries_fingerprint(dataset: Dataset) -> str:
     payload = [[question.id, question.query] for question in dataset.questions]
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def select_split(dataset: Dataset, split: str) -> Dataset:
+    """Keep one side of the split; the dataset name carries it into the snapshot.
+
+    A missing side is a `ConfigError`, not an empty run: a zero-question score looks like a
+    result and hides a typo in `--split`.
+    """
+    if not split:
+        return dataset
+    questions = tuple(question for question in dataset.questions if question.split == split)
+    if not questions:
+        raise ConfigError(f"{dataset.name}: no question carries split={split!r}")
+    return dataset.model_copy(update={"name": f"{dataset.name}:{split}", "questions": questions})
 
 
 def load_dataset(path: str | Path) -> Dataset:
