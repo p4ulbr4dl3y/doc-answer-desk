@@ -57,8 +57,8 @@ _INSERT_SQL = sql.SQL(
 )
 
 # `ts_rank_cd` is not BM25: PostgreSQL has no IDF over the corpus and no term-frequency
-# saturation. It is a cover-density rank over the same tsvector index, which is what the
-# `bm25` score_kind means here: "lexical, not comparable with cosine" (see README).
+# saturation. It is a cover-density rank over the same tsvector index, so hits are marked
+# `score_kind="lexical"`: "lexical, not comparable with cosine" (see README).
 _LEXICAL_SQL = sql.SQL(
     """
     WITH q AS (SELECT plainto_tsquery('russian', %s) AS query)
@@ -85,7 +85,7 @@ class PgVectorStore:
             "index": "hnsw",
             "metric": "cosine",
             "analyzer": "russian",
-            "score_kinds": "cosine,bm25",
+            "score_kinds": "cosine,lexical",
         },
     )
 
@@ -221,7 +221,7 @@ class PgVectorStore:
         async with self._connection() as conn, conn.cursor() as cur:
             await cur.execute(stmt, [query, *params, k])
             rows = await cur.fetchall()
-        return [self._hit(row, "bm25") for row in rows]
+        return [self._hit(row, "lexical") for row in rows]
 
     async def count_lexical(self, ns: str) -> int:
         """Every row carries a tsvector, so the lexical index cannot drift from the store."""

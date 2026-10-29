@@ -279,7 +279,7 @@ class FakeStore(Store):
         k: int,
         flt: StoreFilter | None = None,
     ) -> list[Hit]:
-        """Toy BM25 stand-in: token overlap normalised by chunk length."""
+        """Toy lexical stand-in: token overlap normalised by chunk length."""
         if k <= 0:
             return []
         query_tokens = set(_tokens(query))
@@ -296,7 +296,7 @@ class FakeStore(Store):
             if not overlap:
                 continue
             score = overlap / math.sqrt(len(chunk_tokens) or 1)
-            scored.append(Hit(chunk=item.chunk, score=score, score_kind="bm25"))
+            scored.append(Hit(chunk=item.chunk, score=score, score_kind="lexical"))
         scored.sort(key=lambda h: (-h.score, h.chunk.id))
         return scored[:k]
 

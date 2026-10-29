@@ -40,7 +40,7 @@ async def test_russian_analyzer_matches_morphology(store: PgVectorStore, ns: str
     )
     hits = await store.search_lexical(ns, "помещение", 5)
     assert [hit.chunk.id for hit in hits] == ["doc-ru:0"], "russian stemming not applied"
-    assert hits[0].score_kind == "bm25"
+    assert hits[0].score_kind == "lexical"
     assert hits[0].chunk.document_id == "doc-ru"
     assert await store.count_lexical(ns) == await store.count(ns) == 2
 

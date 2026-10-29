@@ -39,6 +39,12 @@ async def check_lexical(index: LexicalIndex, store: Store, ns: str = "conformanc
     assert hits[0].chunk.id == "doc-ru:0", "lexical search ranked the wrong chunk first"
     scores = [h.score for h in hits]
     assert scores == sorted(scores, reverse=True), "lexical hits must be ordered by score desc"
+    # `lexical` covers ts_rank_cd and friends, `bm25` only a real BM25 (IDF + TF saturation).
+    # A vector score here would make hybrid fusion silently compare incomparable scales.
+    kinds = [hit.score_kind for hit in hits]
+    assert all(kind in {"lexical", "bm25"} for kind in kinds), (
+        f"lexical hits must report score_kind 'lexical' or 'bm25', got {kinds}"
+    )
 
     assert await index.search_lexical(ns, "аренды", 0) == [], "k=0 must return no hits"
     assert await index.search_lexical(ns, "", 5) == [], "empty query must return no hits"

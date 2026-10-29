@@ -121,7 +121,9 @@ class ChunkVec(Spec):
     embedding: Embedding
 
 
-ScoreKind = Literal["cosine", "bm25", "rrf", "rerank", "other"]
+# `lexical` is any lexical (non-vector) score; `bm25` is reserved for an implementation with
+# corpus IDF and term-frequency saturation. None of these are comparable with `cosine`.
+ScoreKind = Literal["cosine", "lexical", "bm25", "rrf", "rerank", "other"]
 
 
 class Hit(Spec):

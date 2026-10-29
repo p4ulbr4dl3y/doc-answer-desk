@@ -64,14 +64,19 @@ docker compose -f packages/plugin-store-pgvector/docker-compose.yml down -v
 
 `search_lexical` использует `to_tsvector('russian', ...)` + `plainto_tsquery('russian', ...)`
 и `ts_rank_cd`. **Это не BM25**: у Postgres нет IDF по корпусу и нет насыщения term frequency,
-`ts_rank_cd` — cover-density ранг. `score_kind="bm25"` здесь означает «лексический score,
-несравнимый с cosine», а не конкретную формулу: фузия всё равно идёт через RRF
-(`retrieval.mode=hybrid`), который score-шкалы не сравнивает. Нужен настоящий BM25 —
-отдельный `LexicalIndex` (ParadeDB/Tantivy) за тем же портом, тогда синхронизацию двух
-индексов на ingest держит оркестратор.
+`ts_rank_cd` - cover-density ранг. Поэтому хиты помечаются `score_kind="lexical"`, а не
+`"bm25"`: «лексический score, несравнимый с cosine». Фузия всё равно идёт через RRF
+(`retrieval.mode=hybrid`), который score-шкалы не сравнивает, так что на ранжирование это
+не влияет; влияет на отчёты - метка больше не выдаёт cover-density за BM25.
 
-## Известное ограничение (вне scope пакета)
+`"bm25"` зарезервирован за реализацией, у которой есть IDF по корпусу и насыщение TF.
+Настоящий BM25 в этой архитектуре - это `pg_search` (ParadeDB) в той же таблице и той же
+транзакции, а не отдельный плагин: conformance `lexical` требует паритета с `store`
+(`count_lexical == count`, удаление документа чистит оба индекса), а отдельный процесс
+BM25 этот паритет не держит без оркестрации. Задача: `docs/tasks/s2-lexical-bm25.md`.
 
-`rules.DimMatch` в ядре срабатывает **до** `setup()`, а `dim` приходит только из настроек,
-т.е. `store.dim == 0` на момент проверки -> `CapabilityMismatch` при сборке полного пайплайна.
-Правка — в `core` (правила после `setup` либо фабрика с конфигом); плагин это обойти не может.
+## Порядок правил и `dim`
+
+`dim` приходит только из настроек, то есть после `setup()`. Правило `rules.DimMatch` объявлено
+с `phase="after_setup"` (`packages/core/src/ocrrag_core/rules.py`), поэтому расхождение
+embedder/store ловится при сборке пайплайна, а не до конфигурации плагинов.

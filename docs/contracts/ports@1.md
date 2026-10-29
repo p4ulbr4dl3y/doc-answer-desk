@@ -69,8 +69,10 @@ port: lexical
 async def search_lexical(ns, query, k, flt) -> list[Hit]
 async def count_lexical(ns) -> int
 ```
-BM25-style search over the same chunk text. Usually the same object as `store`, so vectors,
+Lexical search over the same chunk text. Usually the same object as `store`, so vectors,
 metadata and the lexical index share one transaction. Parity is checked by conformance.
+Hits report `score_kind="lexical"`; `"bm25"` is reserved for an implementation with corpus IDF
+and TF saturation (ADR-0012). Neither is comparable with `cosine`.
 
 port: retriever
 ```python
