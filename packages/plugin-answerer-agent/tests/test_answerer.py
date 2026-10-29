@@ -7,10 +7,25 @@ from typing import Any
 
 import httpx
 import pytest
-from ocrrag_core import AnswerOptions, Hit, LlmFailed, PermanentError, Turn
+from ocrrag_core import (
+    AnswerOptions,
+    Citation,
+    Hit,
+    LlmFailed,
+    PermanentError,
+    Turn,
+    estimate_tokens,
+)
 from ocrrag_core.conformance import check_answerer
 from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_agent import AgentAnswerer, AgentSettings
+from ocrrag_plugin_answerer_agent.answerer import (
+    BUDGET_PROMPT,
+    DUPLICATE_PROMPT,
+    TOO_MANY_PROMPT,
+    _estimate_messages,
+)
+from ocrrag_plugin_answerer_agent.tools import EMPTY_RESULT
 
 
 def hit(chunk_id: str, text: str, *, page: int = 0) -> Hit:
@@ -31,11 +46,13 @@ def hit(chunk_id: str, text: str, *, page: int = 0) -> Hit:
 def chat_reply(
     content: str | None = None,
     tool_calls: list[dict[str, Any]] | None = None,
+    *,
+    finish_reason: str = "stop",
 ) -> dict[str, Any]:
     message: dict[str, Any] = {"role": "assistant", "content": content}
     if tool_calls is not None:
         message["tool_calls"] = tool_calls
-    return {"choices": [{"message": message}]}
+    return {"choices": [{"message": message, "finish_reason": finish_reason}]}
 
 
 def tool_call(
@@ -189,7 +206,11 @@ async def test_http_errors_are_typed(status, error):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status, text="boom")
 
-    plugin = await make_plugin(handler, fake_search([]))
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", retry_attempts=1, retry_backoff_s=0),
+    )
     try:
         with pytest.raises(error):
             await plugin.answer("вопрос", [], AnswerOptions())
@@ -218,3 +239,386 @@ async def test_agent_passes_answerer_conformance_with_tool_citations():
         await check_answerer(plugin, [initial], seen_hits=[found])
     finally:
         await plugin.aclose()
+
+
+async def test_multiple_tool_calls_in_one_step_are_all_executed():
+    found_a = hit("d:2", "штраф 500")
+    found_b = hit("d:3", "пеня 10")
+    queries: list[str] = []
+
+    async def search(query, k=None, flt=None):
+        queries.append(query)
+        return [found_a] if query == "штраф" else [found_b]
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(
+                    tool_calls=[
+                        tool_call({"query": "штраф"}, call_id="a"),
+                        tool_call({"query": "пеня"}, call_id="b"),
+                    ]
+                ),
+            )
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2], пеня 10 [d:3]"))
+
+    plugin = await make_plugin(handler, search)
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert queries == ["штраф", "пеня"]
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2", "d:3"]
+    assert answer.attrs["tool_calls"] == "2"
+    assert answer.attrs["steps"] == "2"
+    tool_messages = [message for message in bodies[1]["messages"] if message["role"] == "tool"]
+    assert [message["tool_call_id"] for message in tool_messages] == ["a", "b"]
+
+
+async def test_repeated_query_is_served_from_cache():
+    found = hit("d:2", "штраф 500")
+    calls: list[str] = []
+    bodies: list[dict[str, Any]] = []
+
+    async def search(query, k=None, flt=None):
+        calls.append(query)
+        return [found]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        step = len(bodies)
+        if step <= 2:
+            query = "штраф 500" if step == 1 else "  Штраф   500 "
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"query": query}, call_id=f"c{step}")])
+            )
+        return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
+
+    plugin = await make_plugin(handler, search)
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert calls == ["штраф 500"], "case and whitespace do not make a new query"
+    assert answer.attrs["searches"] == "1"
+    assert answer.attrs["duplicate_searches"] == "1"
+    assert bodies[2]["messages"][-1]["content"] == DUPLICATE_PROMPT
+
+
+async def test_empty_search_result_is_explained_to_the_model():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"query": "нет такого"})])
+            )
+        return httpx.Response(200, json=chat_reply(content="В документах нет данных"))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert bodies[1]["messages"][-1]["content"] == EMPTY_RESULT
+    assert answer.citations == ()
+    assert answer.attrs["citations"] == "none"
+
+
+async def test_answer_without_markers_gets_no_citations():
+    initial = hit("d:1", "аренда 100")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="Аренда 100 рублей [d:404]"))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("аренда", [initial], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.citations == (), "no silent fallback to the first seen hit"
+    assert answer.attrs["citations"] == "none"
+    assert answer.attrs["chunks_seen"] == "1"
+
+
+async def test_history_citation_is_resolved_from_an_earlier_turn():
+    earlier = Citation(document_id="d", chunk_id="d:9", page_from=7, page_to=7, snippet="пеня 10")
+    history = (
+        Turn(role="user", text="а пеня?"),
+        Turn(role="assistant", text="Пеня 10 [d:9]", citations=(earlier,)),
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="Пеня 10 [d:9]"))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("напомни", [], AnswerOptions(history=history))
+    finally:
+        await plugin.aclose()
+
+    assert answer.citations == (earlier,)
+    assert answer.attrs["history_citations"] == "1"
+
+
+async def test_transient_http_error_is_retried():
+    attempts: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return httpx.Response(500, text="boom")
+        return httpx.Response(200, json=chat_reply(content="ok"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", retry_attempts=1, retry_backoff_s=0),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert len(attempts) == 2
+    assert answer.text == "ok"
+    assert answer.attrs["llm_calls"] == "2"
+
+
+async def test_truncated_answer_is_repaired_once():
+    initial = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(content="Штраф 500 [d:2]", finish_reason="length"),
+            )
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]."))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("штраф", [initial], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]."
+    assert answer.attrs["truncated"] == "false"
+    repair_messages = bodies[1]["messages"]
+    assert repair_messages[-1]["content"].startswith("Ответ обрезан")
+    assert repair_messages[-2] == {"role": "assistant", "content": "Штраф 500 [d:2]"}
+    assert "tools" not in bodies[1]
+
+
+async def test_unrepaired_truncated_answer_is_marked():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=chat_reply(content="Штраф 500 [d:2]", finish_reason="length")
+        )
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", repair_truncated=False),
+    )
+    try:
+        answer = await plugin.answer("штраф", [hit("d:2", "штраф 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert "обрезан" in answer.text
+    assert answer.attrs["truncated"] == "true"
+
+
+async def test_per_step_tool_call_cap_rejects_extra_calls():
+    found = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(
+                    tool_calls=[
+                        tool_call({"query": "штраф"}, call_id="a"),
+                        tool_call({"query": "пеня"}, call_id="b"),
+                    ]
+                ),
+            )
+        return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([found]),
+        AgentSettings(base_url="http://test", max_tool_calls_per_step=1),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["tool_calls"] == "1"
+    assert answer.attrs["tool_calls_rejected"] == "1"
+    tool_messages = [message for message in bodies[1]["messages"] if message["role"] == "tool"]
+    assert tool_messages[0]["content"] != TOO_MANY_PROMPT
+    assert tool_messages[1]["content"] == TOO_MANY_PROMPT
+
+
+async def test_total_tool_call_cap_rejects_further_searches():
+    found = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) <= 2:
+            return httpx.Response(
+                200,
+                json=chat_reply(
+                    tool_calls=[tool_call({"query": "штраф"}, call_id=f"c{len(bodies)}")]
+                ),
+            )
+        return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([found]),
+        AgentSettings(base_url="http://test", max_tool_calls=1),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["tool_calls"] == "1"
+    assert answer.attrs["tool_calls_rejected"] == "1"
+    assert bodies[2]["messages"][-1]["content"] == BUDGET_PROMPT
+
+
+async def test_search_failure_is_reported_to_the_model():
+    async def search(query, k=None, flt=None):
+        raise LlmFailed("index down")
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+        return httpx.Response(200, json=chat_reply(content="Поиск недоступен"))
+
+    plugin = await make_plugin(handler, search)
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert "error: search failed" in bodies[1]["messages"][-1]["content"]
+    assert answer.text == "Поиск недоступен"
+
+
+async def test_loop_stops_when_search_stops_finding_new_chunks():
+    found = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if "tools" in bodies[-1]:
+            query = f"запрос {len(bodies)}"
+            return httpx.Response(
+                200,
+                json=chat_reply(
+                    tool_calls=[tool_call({"query": query}, call_id=f"c{len(bodies)}")]
+                ),
+            )
+        return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([found]),
+        AgentSettings(base_url="http://test", max_stalled_steps=1),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 3, "two search rounds plus one forced final call"
+    assert "tools" not in bodies[-1]
+    assert answer.attrs["steps"] == "2"
+    assert answer.attrs["searches"] == "2"
+
+
+async def test_long_history_is_trimmed_under_the_context_window():
+    bodies: list[dict[str, Any]] = []
+    history = tuple(
+        Turn(role="user" if index % 2 == 0 else "assistant", text=f"{index}:" + "x" * 2000)
+        for index in range(10)
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply(content="ok"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(
+            base_url="http://test",
+            context_window=4096,
+            reserve_tokens=2048,
+            max_history_tokens=100_000,
+        ),
+    )
+    try:
+        await plugin.answer("вопрос", [], AnswerOptions(history=history))
+    finally:
+        await plugin.aclose()
+
+    messages = bodies[0]["messages"]
+    assert len(messages) < 11, "oldest history turns are dropped"
+    assert _estimate_messages(messages) <= 2048
+    assert messages[-1]["content"].startswith("Вопрос:")
+    assert messages[1]["content"].startswith("7:"), "oldest history turns are dropped"
+    assert messages[-2]["content"].startswith("9:"), "newest history survives"
+
+
+def test_fit_messages_keeps_tool_call_pairing():
+    plugin = AgentAnswerer()
+    plugin._settings = AgentSettings(context_window=4096, reserve_tokens=2048)
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "s"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "c",
+                    "type": "function",
+                    "function": {"name": "search_documents", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c", "content": "x" * 40_000},
+        {"role": "user", "content": "вопрос"},
+    ]
+
+    assert plugin._fit_messages(messages, history_count=0) == 0
+    assert [message["role"] for message in messages] == ["system", "assistant", "tool", "user"]
+    assert len(messages[2]["content"]) < 40_000
+    assert _estimate_messages(messages) <= 2048
+
+
+def test_estimate_tokens_is_shared_with_the_core():
+    assert estimate_tokens("abcd") == 1
