@@ -19,7 +19,7 @@ from ocrrag_core import (
     StageOptions,
     StageRef,
 )
-from ocrrag_core.errors import TransientError
+from ocrrag_core.errors import PermanentError, TransientError
 from ocrrag_core.stage_kinds import validate_structure
 from ocrrag_core.testing import (
     FakeEmbedder,
@@ -117,7 +117,7 @@ async def test_transient_errors_are_retried():
         async def embed(self, texts, opts, *, kind="document"):  # type: ignore[override]
             if self.failures:
                 self.failures -= 1
-                raise EmbedFailed("temporary")
+                raise TransientError("temporary")
             return await super().embed(texts, opts, kind=kind)
 
     options = StageOptions(
@@ -133,6 +133,12 @@ async def test_transient_errors_are_retried():
         assert await pipeline.part("store").count(pipeline.namespace) > 0
     finally:
         await pipeline.aclose()
+
+
+def test_embed_failure_is_permanent():
+    """A 4xx or a wrong dim cannot be fixed by a retry, so the core must not spend the budget."""
+    assert issubclass(EmbedFailed, PermanentError)
+    assert not issubclass(EmbedFailed, TransientError)
 
 
 async def test_permanent_errors_are_not_retried():

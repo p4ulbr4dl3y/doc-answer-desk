@@ -58,8 +58,8 @@ class StoreUnavailable(TransientError):
     pass
 
 
-class EmbedFailed(TransientError):
-    pass
+class EmbedFailed(PermanentError):
+    """The embedder cannot produce a vector for this input: wrong shape, wrong dim, 4xx."""
 
 
 class LlmFailed(TransientError):
