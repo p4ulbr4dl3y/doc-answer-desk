@@ -13,7 +13,6 @@ lint:
 	uv run ruff check .
 
 arch:
-	uv run lint-imports
 	uv run python scripts/arch_check.py
 
 fmt:

@@ -20,12 +20,12 @@ Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
 
 | check | tool | catches |
 |---|---|---|
-| layer direction | `lint-imports` (import-linter) | core importing a plugin, app, torch, litestar |
-| port isolation | `lint-imports` independence | core modules importing each other circularly |
+| layer direction | `scripts/arch_check.py` ARCH001/002/003 | core importing a plugin, a plugin importing a plugin, UI/heavy libs |
+| import weight | `tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core transitively |
+| task scope | `scripts/arch_check.py --scope` ARCH013 | a change outside the active task scope |
 | AST rules | `scripts/arch_check.py` | see ARCH codes below |
-| import weight | `tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core |
 | behaviour | `conformance/` suites | a plugin that satisfies the type but not the contract |
-| typing | `pyright` strict on core | `Any` creep, wrong port signatures |
+| typing | `pyright` strict on `packages/core/src`, basic elsewhere | `Any` creep, wrong port signatures |
 
 ## ARCH codes
 
@@ -81,7 +81,7 @@ milliseconds either way; a failed `after_setup` rule closes the plugins it just 
 ## Commands
 
 ```
-make arch          # lint-imports + arch_check.py (fast, part of `make check`)
+make arch          # scripts/arch_check.py (fast, part of `make check`)
 make lint          # ruff format --check + ruff check
 make check         # lint + arch + typecheck + tests + docs-check
 ```

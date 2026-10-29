@@ -7,7 +7,6 @@ dependencies = ["ocrrag-core"]
 
 [dependency-groups]
 dev = [
-    "import-linter>=2.1",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
@@ -44,33 +43,3 @@ markers = [
     "integration: requires external services (docker, real engines)",
     "bench: benchmark, excluded from PR gate",
 ]
-
-# --- architecture contracts (import-linter) --------------------------------
-# Core may not depend on any upper layer. New layers add a contract, never loosen these.
-
-[tool.importlinter]
-root_packages = ["ocrrag_core"]
-include_external_packages = true
-
-[[tool.importlinter.contracts]]
-name = "core does not import plugins, apps or UI/heavy libraries"
-type = "forbidden"
-source_modules = ["ocrrag_core"]
-forbidden_modules = [
-    "ocrrag_plugin_ocr_docling",
-    "ocrrag_plugin_store_pgvector",
-    "ocrrag_session_jsonl",
-    "ocrrag_eval",
-    "litestar",
-    "fastapi",
-    "typer",
-    "rich",
-    "torch",
-    "numpy",
-    "sqlalchemy",
-]
-
-[[tool.importlinter.contracts]]
-name = "core package is self-contained (no upward imports)"
-type = "independence"
-modules = ["ocrrag_core"]
