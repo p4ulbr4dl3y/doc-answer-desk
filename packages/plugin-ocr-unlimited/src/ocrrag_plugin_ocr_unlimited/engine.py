@@ -1,0 +1,209 @@
+"""`OcrEngine` over Unlimited-OCR-2 served by a patched `llama-server`.
+
+One request carries `pages_per_request` rasterised pages, the answer is the model's
+marker stream; this module turns it into typed pages and blocks and translates every
+failure into a core error type. Rendering happens lazily, window by window, so a long
+PDF costs one window of RAM instead of one PNG per page.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+from collections.abc import Iterator, Mapping
+from typing import Any
+
+import anyio
+from ocrrag_core import (
+    BBox,
+    Block,
+    Capabilities,
+    ConfigError,
+    Document,
+    OcrFailed,
+    Page,
+    RawDoc,
+)
+from pydantic import BaseModel, ValidationError
+
+from . import parser, render
+from .client import LlamaServerClient, ParseClient
+from .settings import UnlimitedSettings
+
+# The model emits boxes in a fixed 0..1000 page frame, independent of the render dpi.
+FRAME = 1000.0
+COORD_DIGITS = 2
+
+
+class UnlimitedOcr:
+    """Multi-page OCR of PDFs and images; needs a live server, hence `needs_gpu`."""
+
+    name = "unlimited"
+    protocol_version = "ocr@1"
+    settings_model = UnlimitedSettings
+    capabilities = Capabilities(
+        languages=("ru", "en"),
+        bbox=True,
+        tables=True,
+        layout=True,
+        needs_gpu=True,
+        max_batch=1,
+    )
+
+    def __init__(self, client: ParseClient | None = None) -> None:
+        self._client = client
+        self._owns_client = False
+        self._settings: UnlimitedSettings | None = None
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        """Store validated settings; build the HTTP client unless a test injected one."""
+        del deps  # the OCR stage depends on no other stage
+        settings = _as_settings(config)
+        self._settings = settings
+        if self._client is None:
+            self._client = LlamaServerClient(
+                settings.base_url,
+                timeout_s=settings.timeout_s,
+                api_key=settings.api_key,
+            )
+            self._owns_client = True
+
+    async def to_document(self, raw: RawDoc) -> Document:
+        settings = self._require_settings()
+        client = self._require_client()
+        sha = raw.content_hash or hashlib.sha256(raw.data).hexdigest()
+        rendered = render.iter_pages(
+            raw.data,
+            media_type=raw.media_type,
+            dpi=settings.dpi,
+            max_side=settings.max_side,
+        )
+        pages: list[Page] = []
+        while True:
+            window = await _window(rendered, settings.pages_per_request)
+            if not window:
+                break
+            pages.extend(await _ocr_window(client, window, settings, sha))
+        return Document(
+            id=sha[:16],
+            source=raw.uri,
+            content_hash=sha,
+            pages=tuple(pages),
+            attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)},
+        )
+
+    async def aclose(self) -> None:
+        client, self._client = self._client, None
+        self._settings = None
+        if client is not None and self._owns_client:
+            await client.aclose()
+        self._owns_client = False
+
+    # --- internals ---------------------------------------------------------
+
+    def _require_settings(self) -> UnlimitedSettings:
+        if self._settings is None:
+            raise ConfigError(f"{self.name}: setup() was not called")
+        return self._settings
+
+    def _require_client(self) -> ParseClient:
+        if self._client is None:
+            raise ConfigError(f"{self.name}: no client — setup() was not called")
+        return self._client
+
+
+async def _window(
+    pages: Iterator[render.RenderedPage],
+    size: int,
+) -> list[render.RenderedPage]:
+    """Rasterise the next `size` pages off the event loop; `[]` means the PDF is done."""
+    return await anyio.to_thread.run_sync(lambda: list(itertools.islice(pages, size)))
+
+
+async def _ocr_window(
+    client: ParseClient,
+    window: list[render.RenderedPage],
+    settings: UnlimitedSettings,
+    sha: str,
+) -> tuple[Page, ...]:
+    span = _span(window)
+    result = await client.parse(
+        [page.png for page in window],
+        gundam=settings.mode == "gundam",
+        max_tokens=settings.max_tokens_per_page * len(window),
+        no_repeat_ngram_size=settings.no_repeat_ngram_size,
+        no_repeat_ngram_window=settings.no_repeat_ngram_window,
+    )
+    if result.finish_reason != "stop":
+        raise OcrFailed(f"truncated: finish_reason={result.finish_reason} at {span}")
+    try:
+        parsed = parser.parse_pages(
+            result.text,
+            first_index=window[0].index,
+            allow_missing_marker=len(window) == 1,
+        )
+    except parser.ParseError as exc:
+        raise OcrFailed(f"unparsable model output at {span}: {exc}") from exc
+    if len(parsed) != len(window):
+        raise OcrFailed(f"model returned {len(parsed)} page(s) at {span}, expected {len(window)}")
+    return tuple(_page(sha, rendered, page) for rendered, page in zip(window, parsed, strict=True))
+
+
+def _page(sha: str, rendered: render.RenderedPage, parsed: parser.ParsedPage) -> Page:
+    blocks: list[Block] = []
+    for position, item in enumerate(parsed.blocks):
+        bbox = _bbox(item.bbox, width=rendered.width, height=rendered.height)
+        if not item.text and bbox is None:
+            continue  # a picture the model could not place and quoted nothing for
+        blocks.append(
+            Block(
+                id=f"{sha[:8]}-p{rendered.index}-b{position}",
+                type=item.type,
+                text=item.text,
+                bbox=bbox,
+            )
+        )
+    return Page(
+        index=rendered.index,
+        width=rendered.width,
+        height=rendered.height,
+        blocks=tuple(blocks),
+    )
+
+
+def _bbox(
+    frame: tuple[int, int, int, int],
+    *,
+    width: int,
+    height: int,
+) -> BBox | None:
+    """0..1000 model frame -> pixels of this page, normalised, clamped, rounded."""
+    if width <= 0 or height <= 0:
+        return None
+    x0, x1 = sorted((frame[0], frame[2]))
+    y0, y1 = sorted((frame[1], frame[3]))
+    return BBox(
+        x0=_clamp(x0, width),
+        y0=_clamp(y0, height),
+        x1=_clamp(x1, width),
+        y1=_clamp(y1, height),
+    )
+
+
+def _clamp(value: int, side: int) -> float:
+    scaled = value * side / FRAME
+    return round(min(max(scaled, 0.0), float(side)), COORD_DIGITS)
+
+
+def _span(window: list[render.RenderedPage]) -> str:
+    first, last = window[0].index + 1, window[-1].index + 1
+    return f"page {first}" if first == last else f"pages {first}-{last}"
+
+
+def _as_settings(config: BaseModel) -> UnlimitedSettings:
+    if isinstance(config, UnlimitedSettings):
+        return config
+    try:
+        return UnlimitedSettings.model_validate(config.model_dump())
+    except ValidationError as exc:
+        raise ConfigError(f"unlimited OCR settings are invalid: {exc}") from exc

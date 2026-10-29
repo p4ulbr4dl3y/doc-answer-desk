@@ -9,7 +9,20 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-BlockType = Literal["text", "title", "table", "figure", "formula", "list", "other"]
+BlockType = Literal[
+    "text",
+    "title",
+    "table",
+    "figure",
+    "formula",
+    "list",
+    "header",
+    "footer",
+    "page_number",
+    "footnote",
+    "caption",
+    "other",
+]
 Embedding = tuple[float, ...]
 # Asymmetric embedding: a passage and a question do not live in the same space.
 # `document` = indexed chunk text, `query` = user question (instruction-prefixed by the plugin).
