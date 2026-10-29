@@ -299,6 +299,25 @@ async def test_broken_cell_tag_does_not_drop_content() -> None:
         assert _tokens(chunk.text) <= 40
 
 
+async def test_table_header_is_not_dropped_just_because_the_body_fits() -> None:
+    # Without its header the body fits in one part; dropping the header would turn an
+    # over-budget block into one smaller part, i.e. silently lose a row.
+    header = "<tr><th>" + "header " * 30 + "</th></tr>"
+    body = "<tr><td>" + "value " * 30 + "</td><tdrowspan=1>tail</td></tr>"
+    table = f"<table>{header}{body}</table>"
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=60, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    joined = "".join(chunk.text for chunk in chunks)
+    assert _squash(joined) == _squash(table), "dropping the header loses a row"
+    assert joined.count("<th>") == 1, "the header must appear exactly once"
+    assert [tag for chunk in chunks for tag in _tags(chunk.text)] == _tags(table)
+    for chunk in chunks:
+        assert _tokens(chunk.text) <= 60
+
+
 async def test_truncated_table_is_not_cut_inside_a_tag() -> None:
     # The model sometimes stops mid-table: no closing `</td>`, `</tr>` or `</table>`.
     table = "<table><tr><td>" + "value " * 120

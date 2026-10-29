@@ -298,13 +298,27 @@ def _split_markup(text: str, budget: int, counter: _Counter, chars_per_token: fl
 
 
 def _split_unit(unit: _Unit, budget: int, counter: _Counter, chars_per_token: float) -> list[_Unit]:
-    """Parts of an over-budget block, or the unit itself when nothing had to be cut."""
-    parts = _split_table(unit.text, budget, counter, chars_per_token) if unit.is_table else None
-    if not parts and unit.is_table and "<" in unit.text:
-        parts = _split_markup(unit.text, budget, counter, chars_per_token)
+    """Parts of an over-budget block, or the unit itself when nothing had to be cut.
+
+    A strategy that returns one part did not split anything, so it must not be trusted:
+    the table rules can drop a header to make the rows fit, which would turn an oversize
+    block into a single part that is *smaller* than the source. Such a result is skipped
+    and the next strategy (tag-safe markup, then text) runs on the whole block.
+    """
+    parts: list[str] = []
+    if unit.is_table:
+        structural = _split_table(unit.text, budget, counter, chars_per_token)
+        if structural and len(structural) > 1:
+            parts = structural
+        elif "<" in unit.text:
+            markup = _split_markup(unit.text, budget, counter, chars_per_token)
+            if len(markup) > 1:
+                parts = markup
     if not parts:
-        parts = _split_text(unit.text, budget, counter, chars_per_token)
-    if len(parts) <= 1:
+        split = _split_text(unit.text, budget, counter, chars_per_token)
+        if len(split) > 1:
+            parts = split
+    if not parts:
         return [unit]
     return [
         replace(unit, text=part, tokens=counter.count(part), part=index + 1, parts=len(parts))
