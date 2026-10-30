@@ -19,6 +19,7 @@ from ocrrag_core.conformance import (
     check_retriever,
     check_store,
 )
+from ocrrag_core.stage_kinds import INDEX_PORTS, INGEST_PORTS, QUERY_PORTS
 
 ROOT = Path(__file__).resolve().parents[3]
 CHECKS = {
@@ -58,6 +59,18 @@ def test_every_conformance_check_takes_the_port_as_first_argument():
 def test_stage_kinds_cover_every_orchestrated_port():
     assert set(STAGE_KINDS) <= set(PORTS)
     assert {"ocr", "chunker", "embedder", "store", "answerer"} <= set(STAGE_KINDS)
+    for port, kind in STAGE_KINDS.items():
+        assert kind.port == port, f"STAGE_KINDS[{port!r}] is keyed under another port"
+
+
+def test_requirement_sets_are_derived_from_the_stage_table():
+    assert set(INGEST_PORTS) == {port for port, kind in STAGE_KINDS.items() if kind.ingest_required}
+    assert set(QUERY_PORTS) == {port for port, kind in STAGE_KINDS.items() if kind.query_required}
+
+
+def test_index_identity_ignores_query_only_stages():
+    assert {"retriever", "reranker", "answerer"}.isdisjoint(INDEX_PORTS)
+    assert {"ocr", "chunker", "embedder", "store"} <= set(INDEX_PORTS)
 
 
 def test_plugin_protocol_declares_the_common_surface():

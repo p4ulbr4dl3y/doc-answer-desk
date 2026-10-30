@@ -84,9 +84,11 @@ retired codes. `python scripts/arch_check.py --list` is the authoritative list.
 ## Adding a stage
 
 1. Add the `Protocol` to `ports.py`, register it in `PORTS`.
-2. Add a `StageKind` entry in `stage_kinds.py` (ordering, ingest/query, injected deps).
-   A port that is a capability of another stage, not a stage itself, goes into
-   `CAPABILITY_PORTS` instead (`lexical` is the only one today).
+2. Add a `StageKind` entry in `stage_kinds.py` (ordering, ingest/query requirement,
+   index membership, injected deps). `INGEST_PORTS`, `QUERY_PORTS` and `INDEX_PORTS`
+   are derived from that table, never written by hand. A port that is a capability of
+   another stage, not a stage itself, goes into `CAPABILITY_PORTS` instead (`lexical`
+   is the only one today).
 3. Add `conformance/<port>.py` with a `check_<port>` function.
 4. Document the port in `docs/contracts/ports@1.md` under `## Ports`.
 5. Add a rule to `RULES` only if a composition is invalid (e.g. dim mismatch).

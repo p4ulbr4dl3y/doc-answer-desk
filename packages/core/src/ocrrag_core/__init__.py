@@ -24,7 +24,7 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, make_search
-from .ports import PORTS, STAGE_ORDER, SearchFn
+from .ports import PORTS, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .spec import PipelineSpec, StageRef, load_spec
@@ -67,7 +67,6 @@ __all__ = [
     "PORTS",
     "RULES",
     "STAGE_KINDS",
-    "STAGE_ORDER",
     "Answer",
     "AnswerOptions",
     "BBox",

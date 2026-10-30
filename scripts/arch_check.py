@@ -78,9 +78,9 @@ MUTABLE_GLOBALS_OK = frozenset(
         "STAGE_KINDS",
         "CAPABILITY_PORTS",
         "RULES",
-        "STAGE_ORDER",
         "INGEST_PORTS",
         "QUERY_PORTS",
+        "INDEX_PORTS",
         "__all__",
     }
 )

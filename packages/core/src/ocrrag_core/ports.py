@@ -209,15 +209,3 @@ PORTS: dict[str, type] = {
     "reranker": Reranker,
     "answerer": Answerer,
 }
-
-STAGE_ORDER: tuple[str, ...] = (
-    "connector",
-    "ocr",
-    "chunker",
-    "contextualizer",
-    "embedder",
-    "store",
-    "retriever",
-    "reranker",
-    "answerer",
-)
