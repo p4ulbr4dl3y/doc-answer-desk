@@ -169,6 +169,9 @@ class PipelineService:
         """Ranked chunks without an answerer: the same retrieval `ask` performs.
 
         `k` widens or narrows the window for one call; `None` keeps the spec default.
+        With a reranker, `k` is also the candidate pool the reranker sees: a chunk that
+        dense retrieval ranks below `k` never reaches it. Agent answerers ask for a wider
+        pool and truncate afterwards, so their defaults differ from a raw `k`.
         Scores are only comparable inside one result set, which `score_kind` makes explicit.
         """
         principal.require("ask")
