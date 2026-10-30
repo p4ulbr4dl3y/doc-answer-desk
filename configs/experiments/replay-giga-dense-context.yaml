@@ -1,0 +1,33 @@
+# Dev experiment: can the ingest-time context prefix replace the cross-encoder reranker?
+#
+# Same chunks, embedder and prefixes as `replay-giga-dense-rerank-context.yaml`, minus the
+# `reranker` stage. The pair answers a deployment question, not a modelling one: the reranker
+# costs ~20 s per query on CPU, the prefix costs $0.31 once per corpus and nothing per query.
+# If dense+context recovers most of the rerank gap, CPU-only deployments can drop the reranker.
+#
+# The prefix cache is the same file as in the A/B run, so this run re-asks the model nothing:
+# identical (window, visible chunk) pairs are already stored.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  budget: {deadline_s: 3600, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - port: contextualizer
+    plugin: llm
+    config:
+      base_url: "http://127.0.0.1:8091"
+      model: deepseek-v4.1-flash
+      timeout_s: 300
+      max_tokens: 80
+      max_doc_chars: 8000
+      head_chars: 1000
+      concurrency: 8
+      cache_path: /tmp/opencode/context-cache.sqlite
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}

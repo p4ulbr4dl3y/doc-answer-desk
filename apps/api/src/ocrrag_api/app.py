@@ -1,4 +1,4 @@
-"""HTTP adapter: Litestar routes over `ocrrag-services` (ADR-0015).
+"""HTTP adapter: Litestar routes over `ocrrag-services` (ADR-0018).
 
 The app owns HTTP concerns only: DTOs, status codes, error mapping and the in-process job
 queue. Pipeline construction, ingest and sessions stay use cases; `Pipeline` and plugins

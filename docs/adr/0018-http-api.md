@@ -1,4 +1,4 @@
-# ADR-0015: HTTP API - Litestar, in-process jobs, sessions через use case
+# ADR-0018: HTTP API - Litestar, in-process jobs, sessions через use case
 
 - Статус: accepted
 - Дата: 2026-10-30

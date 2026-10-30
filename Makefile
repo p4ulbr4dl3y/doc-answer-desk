@@ -1,11 +1,14 @@
-.PHONY: check deps lint arch fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean
+.PHONY: check deps lint arch arch-scope fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean
+
+# ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
+BASE ?= main
 
 # Every plugin is a workspace member: without --all-packages `uv run pytest` cannot
 # import a plugin that the root project does not list as its own dependency.
 deps:
 	uv sync --all-packages --quiet
 
-check: deps lint arch typecheck test docs-check
+check: deps lint arch arch-scope typecheck test docs-check
 	@echo "check: ok"
 
 lint:
@@ -13,15 +16,18 @@ lint:
 	uv run ruff check .
 
 arch:
-	uv run lint-imports
 	uv run python scripts/arch_check.py
+
+arch-scope:
+	uv run python scripts/arch_check.py --scope $(if $(BASE),--base $(BASE),)
 
 fmt:
 	uv run ruff format .
 	uv run ruff check --fix .
 
 typecheck:
-	uv run --with pyright pyright packages/core/src packages/*/src services/src apps/*/src
+	uv run --with pyright pyright -p packages/core
+	uv run --with pyright pyright
 
 test:
 	uv run pytest -q -m "not integration and not bench and not e2e"

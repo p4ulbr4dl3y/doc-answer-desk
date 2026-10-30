@@ -6,7 +6,7 @@ scope:
   - services/**
   - tests/e2e/**
   - docs/tasks/s1-apps-api.md
-  - docs/adr/0015-http-api.md
+  - docs/adr/0018-http-api.md
   - docs/ARCHITECTURE.md
   - pyproject.toml
   - uv.lock
@@ -26,7 +26,7 @@ dod:
 
 ## Цель
 Дать пайплайну сетевой вход, не заводя второй composition root и не протаскивая плагины в
-приложение. Решение и ограничения - ADR-0015.
+приложение. Решение и ограничения - ADR-0018.
 
 ## Границы
 - `apps/api/` - пакет `ocrrag-api`, entry point `ocrrag-api`. Зависимости: `litestar`,

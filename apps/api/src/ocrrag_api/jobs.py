@@ -1,4 +1,4 @@
-"""In-process ingest jobs: one worker, no broker (ADR-0015).
+"""In-process ingest jobs: one worker, no broker (ADR-0018).
 
 OCR costs seconds per page, so `POST /ingest` cannot run inside a request. Jobs queue on
 an anyio lock, report progress, and die with the process: this is a single local node, not

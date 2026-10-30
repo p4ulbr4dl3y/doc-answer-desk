@@ -43,6 +43,25 @@ async def chunk(doc: Document, opts: ChunkOptions) -> list[Chunk]
 ```
 `order` is 0..n-1 globally; `page_from`/`page_to` in range; empty document -> `[]`; deterministic ids.
 
+port: contextualizer
+```python
+async def contextualize(doc: Document, chunks: Sequence[Chunk]) -> list[Chunk]
+```
+Ingest-only stage between `chunker` and `embedder`: it prepends a situating sentence to every
+chunk before anything is embedded or indexed (contextual retrieval). Prepending to `text`
+instead of adding a field keeps one indexable string, so vectors and BM25 see the context
+without any store-side support.
+
+The contract is narrow, and the core enforces it on every ingest (a violation is
+`ContextFailed`, raised before anything is embedded):
+
+- same `id`, `order`, `page_from`, `page_to`, `document_id`; nothing but `text` may change;
+- `text` only grows by a prefix - the old text stays its suffix, never rewritten or dropped;
+- empty input yields empty output, and a non-empty input never comes back shorter;
+- the output is deterministic for the same document and chunks. A model-backed plugin can
+  only promise that by caching generated context by content, and conformance checks a second,
+  freshly built instance when the plugin can provide one.
+
 port: embedder
 ```python
 dim: int
@@ -93,6 +112,9 @@ async def answer(query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer
 Plain and agentic answerers share this contract. Agentic ones get `deps["search"]`
 (`SearchFn` facade) at `setup()` and loop inside `answer()`; the core enforces the
 wall-clock deadline from `StageOptions.budget` around `answer()` (see ADR-0004).
+A plugin may keep a smaller turn budget of its own: the core deadline is the hard stop,
+the plugin budget is what turns a slow provider into a partial answer instead of
+`DeadlineExceeded` (ADR-0017).
 An answerer that searched through the facade may cite chunks found there: citations must
 stay within everything it saw - the initial `hits` plus tool results. The conformance
 suite takes those tool results as `seen_hits`, because it cannot observe the facade.

@@ -28,7 +28,8 @@ STAGE_KINDS: dict[str, StageKind] = {
     "connector": StageKind("connector", (), ingest=True),
     "ocr": StageKind("ocr", (), ingest=True),
     "chunker": StageKind("chunker", ("ocr",), ingest=True),
-    "embedder": StageKind("embedder", (), ingest=True, query=True),
+    "contextualizer": StageKind("contextualizer", ("chunker",), ingest=True),
+    "embedder": StageKind("embedder", ("contextualizer",), ingest=True, query=True),
     "store": StageKind("store", ("embedder",), ingest=True, query=True),
     "retriever": StageKind("retriever", ("embedder",), query=True),
     "reranker": StageKind("reranker", ("embedder",), query=True),
@@ -37,6 +38,10 @@ STAGE_KINDS: dict[str, StageKind] = {
 
 INGEST_PORTS: tuple[str, ...] = ("ocr", "chunker", "embedder", "store")
 QUERY_PORTS: tuple[str, ...] = ("embedder", "answerer")
+
+# Ports without a stage: they are capabilities a stage may implement and the core may
+# require, but they are never composed on their own (a lexical index is part of a store).
+CAPABILITY_PORTS: frozenset[str] = frozenset({"lexical"})
 
 
 def validate_structure(spec: PipelineSpec) -> None:

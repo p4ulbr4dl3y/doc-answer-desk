@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -19,6 +19,7 @@ from ..ports import (
     Answerer,
     Chunker,
     Connector,
+    Contextualizer,
     Embedder,
     OcrEngine,
     Reranker,
@@ -94,9 +95,9 @@ class FakeOcr(OcrEngine):
         self.closed = True
 
     async def to_document(self, raw: RawDoc) -> Document:
-        pages = []
+        pages: list[Page] = []
         for page_index, page_text in enumerate(raw.data.decode("utf-8").split(PAGE_BREAK)):
-            blocks = []
+            blocks: list[Block] = []
             for line_index, line in enumerate(page_text.splitlines()):
                 if not line.strip():
                     continue
@@ -157,6 +158,25 @@ class FakeChunker(Chunker):
         return chunks
 
 
+class FakeContextualizer(Contextualizer):
+    """Prefixes every chunk with its document source. Deterministic, no I/O."""
+
+    name = "fake"
+    protocol_version = "contextualizer@1"
+    settings_model = FakeSettings
+    capabilities = Capabilities(languages=("ru", "en"), extra={"prefix": "source"})
+
+    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+    async def contextualize(self, doc: Document, chunks: Sequence[Chunk]) -> list[Chunk]:
+        prefix = f"[{doc.source}] "
+        return [chunk.model_copy(update={"text": prefix + chunk.text}) for chunk in chunks]
+
+
 class FakeEmbedder(Embedder):
     """Hash-derived unit vectors. Records the kind it was asked for, ignores it in the math."""
 
@@ -186,7 +206,7 @@ class FakeEmbedder(Embedder):
     ) -> list[Embedding]:
         self.last_kind = kind
         self.kinds.append(kind)
-        vectors = []
+        vectors: list[Embedding] = []
         for text in texts:
             digest = _sha(text).encode("ascii")
             raw = [digest[i % len(digest)] / 255.0 - 0.5 for i in range(self.dim)]
@@ -228,7 +248,7 @@ class FakeStore(Store):
     ) -> list[Hit]:
         if k <= 0:
             return []
-        scored = []
+        scored: list[Hit] = []
         for (item_ns, _), item in self._items.items():
             if item_ns != ns:
                 continue
@@ -447,7 +467,7 @@ class RecordingTracer:
         self.attrs: list[dict[str, str]] = []
 
     @contextmanager
-    def span(self, name: str, attrs: Mapping[str, Any]) -> Iterator[None]:
+    def span(self, name: str, attrs: Mapping[str, Any]) -> Generator[None, None, None]:
         self.names.append(name)
         self.attrs.append({str(k): str(v) for k, v in attrs.items()})
         yield
@@ -458,6 +478,7 @@ __all__ = [
     "FakeAnswerer",
     "FakeChunker",
     "FakeConnector",
+    "FakeContextualizer",
     "FakeEmbedder",
     "FakeOcr",
     "FakeReranker",

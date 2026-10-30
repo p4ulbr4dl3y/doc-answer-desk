@@ -119,12 +119,13 @@
 ## 6. CI (гейты PR)
 
 1. `ruff check` + `ruff format --check`
-2. `pyright` (core strict)
+2. `pyright` (core strict, packages и `scripts` basic)
 3. `pytest -q` (unit + conformance)
 4. conformance-матрица: все плагины × свой порт
 5. `pytest -m integration` (postgres+pgvector через services)
 6. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, нет TODO без таска)
-7. `make arch` (import-linter: `core` ↛ `plugins|services|apps`, `plugin-*` ↛ `plugin-*`)
+7. `make arch` + `make arch-scope` (все ARCH-коды: направления слоёв, таблица портов,
+   упаковка плагинов, мёртвые поля конфига; изменённые файлы внутри scope активной таски)
 8. `make e2e` (walking skeleton)
 9. `make eval` с порогами
 

@@ -17,6 +17,7 @@ from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
     FakeConnector,
+    FakeContextualizer,
     FakeEmbedder,
     FakeOcr,
     FakeReranker,
@@ -42,6 +43,7 @@ def factories(**overrides: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "connector": {"fake": lambda: FakeConnector({DOC_URI: DOC_TEXT.encode()})},
         "ocr": {"fake": FakeOcr},
         "chunker": {"fake": FakeChunker},
+        "contextualizer": {"fake": FakeContextualizer},
         "embedder": {"fake": FakeEmbedder},
         "store": {"fake": FakeStore},
         "answerer": {"fake": FakeAnswerer},
@@ -67,10 +69,13 @@ def make_spec(
     *,
     without: tuple[str, ...] = (),
     extra: tuple[str, ...] = (),
+    with_contextualizer: bool = False,
     options: StageOptions | None = None,
     **spec_kwargs: Any,
 ) -> PipelineSpec:
     ports = [port for port in DEFAULT_STAGES if port not in without]
+    if with_contextualizer:
+        ports.insert(ports.index("chunker") + 1, "contextualizer")
     ports.extend(extra)
     stages = tuple(StageRef(port=port, plugin="fake") for port in ports)
     return PipelineSpec(

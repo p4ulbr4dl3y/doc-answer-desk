@@ -199,11 +199,14 @@ class ContextOptions(Spec):
 
 
 class BudgetOptions(Spec):
-    """Hard limits enforced by the core, so a buggy plugin cannot spin forever."""
+    """Hard limits enforced by the core, so a buggy plugin cannot spin forever.
+
+    The loop budget (steps, tool calls, tokens) belongs to the plugin that runs the loop;
+    the core only bounds wall-clock time.
+    """
 
     deadline_s: float = 120.0
     stage_deadline_s: float = 300.0
-    max_llm_calls: int = 8
 
 
 class RetryOptions(Spec):

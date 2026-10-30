@@ -7,8 +7,8 @@ from typing import Any
 import httpx
 import pytest
 from ocrrag_core import AnswerOptions, Hit, PermanentError
+from ocrrag_lib_llm import chat_path_for
 from ocrrag_plugin_answerer_agent import AgentAnswerer, AgentSettings
-from ocrrag_plugin_answerer_agent.answerer import chat_path_for
 from pydantic import ValidationError
 
 

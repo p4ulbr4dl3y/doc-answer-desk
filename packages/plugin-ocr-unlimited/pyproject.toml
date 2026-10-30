@@ -5,6 +5,7 @@ description = "Unlimited-OCR-2 (GGUF) OCR engine served by a patched llama.cpp"
 requires-python = ">=3.12"
 dependencies = [
     "ocrrag-core",
+    "ocrrag-lib-uocr-format",
     "anyio>=4,<5",
     "httpx>=0.27,<1",
     "pydantic>=2,<3",
@@ -25,3 +26,4 @@ packages = ["src/ocrrag_plugin_ocr_unlimited"]
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-uocr-format = { workspace = true }

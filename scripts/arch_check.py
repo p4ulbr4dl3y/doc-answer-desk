@@ -2,64 +2,93 @@
 """Architecture fitness functions: fail the build when the seams rot.
 
 Static AST checks, no imports of the analysed code, so it runs fast and cannot be
-fooled by import side effects. Each rule has a stable code (ARCH0xx) so the CI log
-and the review comment can cite it.
+fooled by import side effects. Each rule has a stable code (ARCH0xx) so the CI log and
+the review comment can cite it. Codes are never renumbered or reused: a retired code
+stays a gap in the table.
+
+Rules come in two shapes:
+
+- file rules (`analyze_source`) inspect one source file and are pure: same AST in,
+  same violations out, no filesystem. `packages/core/tests/test_arch_rules.py` relies
+  on that.
+- repo rules (`analyze_repo`) need the whole tree: ports, stage kinds, package
+  metadata, docs, task scopes.
 
 Usage:
-    python scripts/arch_check.py            # whole repo
-    python scripts/arch_check.py --scope    # also: staged files are inside task scope
+    python scripts/arch_check.py                       # whole repo
+    python scripts/arch_check.py --list                # every rule, one line each
+    python scripts/arch_check.py --select ARCH017      # only these rules
+    python scripts/arch_check.py --ignore ARCH005      # all but these
+    python scripts/arch_check.py --format github       # CI annotations
+    python scripts/arch_check.py --format json         # machine-readable
+    python scripts/arch_check.py --scope --base main   # staged/changed files in task scope
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
 import fnmatch
 import itertools
+import json
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+import tomllib
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = ROOT / "packages"
 
-CORE = "ocrrag_core"
-APP_MODULES = {"ocrrag_cli", "ocrrag_api"}
-SERVICE_MODULES = {"ocrrag_services"}
-# Libraries that are deliberately outside the app path: the app talks to ports, not to
-# a particular engine or eval harness. The session journal is different: services own the
-# chat use case, apps must not read the journal behind their back.
-OUTSIDE_APPS = {"ocrrag_eval"}
-SESSION_MODULE = "ocrrag_session_jsonl"
-HEAVY_OR_UI = {
-    "litestar",
-    "fastapi",
-    "starlette",
-    "typer",
-    "click",
-    "rich",
-    "textual",
-    "torch",
-    "numpy",
-    "scipy",
-    "sqlalchemy",
-    "transformers",
-    "docling",
-    "httpx",
-    "requests",
-}
-CORE_FORBIDDEN = HEAVY_OR_UI | {"os"}  # os.environ is config smuggling
-MUTABLE_GLOBALS_OK = {
-    "PORTS",
-    "STAGE_KINDS",
-    "RULES",
-    "STAGE_ORDER",
-    "INGEST_PORTS",
-    "QUERY_PORTS",
-    "__all__",
-}
-CONFORMANCE_REQUIRED = set()  # filled from PORTS at runtime via AST, see _check_conformance
+CORE_MODULE = "ocrrag_core"
+# What a plugin may import from the core. Everything else - the runtime (pipeline,
+# registry, spec, rules, stage kinds, fusion, packing) and the seams - is off limits:
+# a new core module is forbidden by default, so the allowlist only grows on purpose.
+CORE_PLUGIN_API = ("ocrrag_core.ports", "ocrrag_core.types", "ocrrag_core.errors")
+CORE_TEST_MODULES = ("ocrrag_core.testing", "ocrrag_core.conformance")
+
+# Libraries the core may never import: UI, model runtimes, database drivers. A plugin
+# owns the heavy dependency; the core stays importable in a bare interpreter.
+HEAVY_OR_UI = frozenset(
+    {
+        "litestar",
+        "fastapi",
+        "starlette",
+        "typer",
+        "click",
+        "rich",
+        "textual",
+        "torch",
+        "numpy",
+        "scipy",
+        "sqlalchemy",
+        "transformers",
+        "docling",
+        "httpx",
+        "requests",
+    }
+)
+
+OS_ENV_NAMES = frozenset({"environ", "getenv", "putenv"})
+
+MUTABLE_GLOBALS_OK = frozenset(
+    {
+        "PORTS",
+        "STAGE_KINDS",
+        "CAPABILITY_PORTS",
+        "RULES",
+        "STAGE_ORDER",
+        "INGEST_PORTS",
+        "QUERY_PORTS",
+        "__all__",
+    }
+)
+
+Layer = Literal["core", "plugin", "lib", "eval", "session", "app", "service", "other"]
+
+# Packages that are neither a plugin nor the core. The core must not know any of them.
+NON_CORE_PREFIX = "ocrrag_"
 
 
 @dataclass(frozen=True)
@@ -69,47 +98,144 @@ class Violation:
     code: str
     message: str
 
-    def __str__(self) -> str:
-        rel = self.path.relative_to(ROOT)
-        return f"{rel}:{self.line}: {self.code} {self.message}"
+    def as_text(self) -> str:
+        return f"{self.rel}:{self.line}: {self.code} {self.message}"
+
+    def as_github(self) -> str:
+        return f"::error file={self.rel},line={self.line},title={self.code}::{self.message}"
+
+    def as_json(self) -> dict[str, object]:
+        return {
+            "path": self.rel,
+            "line": self.line,
+            "code": self.code,
+            "message": self.message,
+        }
+
+    @property
+    def rel(self) -> str:
+        try:
+            return self.path.relative_to(ROOT).as_posix()
+        except ValueError:
+            return self.path.as_posix()
 
 
-def _python_files(base: Path) -> Iterator[Path]:
-    if not base.exists():
-        return
-    for path in sorted(base.rglob("*.py")):
-        if "__pycache__" in path.parts:
-            continue
-        yield path
+# --- sources ---------------------------------------------------------------
 
 
-def _source_files() -> Iterator[Path]:
-    for package in sorted(PACKAGES.glob("*")):
-        yield from _python_files(package / "src")
-    yield from _python_files(ROOT / "services" / "src")
-    for app in sorted((ROOT / "apps").glob("*")):
-        yield from _python_files(app / "src")
+@dataclass(frozen=True)
+class Source:
+    """One Python file, already parsed, with the layer facts the rules need."""
+
+    path: Path
+    tree: ast.Module
+    layer: Layer
+    module: str = ""  # importable top-level module, e.g. "ocrrag_plugin_ocr_unlimited"
+    plugin_slug: str = ""  # "ocr-unlimited" for plugin-ocr-unlimited
+    # Core submodule names, so `from ocrrag_core import testing` can be told apart from
+    # `from ocrrag_core import estimate_tokens` without importing anything.
+    core_modules: frozenset[str] = frozenset()
+
+    @classmethod
+    def parse(
+        cls,
+        path: Path,
+        text: str | None = None,
+        core_modules: frozenset[str] = frozenset(),
+    ) -> Source:
+        layer, module, slug = _classify(path)
+        source = text if text is not None else path.read_text(encoding="utf-8")
+        return cls(
+            path=path,
+            tree=ast.parse(source, filename=str(path)),
+            layer=layer,
+            module=module,
+            plugin_slug=slug,
+            core_modules=core_modules,
+        )
+
+    @property
+    def is_core(self) -> bool:
+        return self.layer == "core"
+
+    @property
+    def is_plugin(self) -> bool:
+        return self.layer == "plugin"
 
 
-def _layer(path: Path) -> str:
+def _classify(path: Path) -> tuple[Layer, str, str]:
+    """Layer, importable module and plugin slug, from the path alone."""
     try:
-        return path.relative_to(PACKAGES).parts[0]
+        parts = path.relative_to(ROOT).parts
     except ValueError:
-        pass
-    parts = path.relative_to(ROOT).parts
-    return parts[0] if parts and parts[0] in {"apps", "services"} else ""
+        return "other", "", ""
+    if len(parts) > 3 and parts[0] == "services" and parts[1] == "src":
+        return "service", parts[2], ""
+    if len(parts) < 2 or parts[0] not in {"packages", "apps"}:
+        return "other", "", ""
+    package = parts[1]
+    module = parts[3] if len(parts) > 3 and parts[2] == "src" else ""
+    if parts[0] == "apps":
+        return "app", module, ""
+    if package == "core":
+        return "core", module, ""
+    if package == "eval":
+        return "eval", module, ""
+    if package.startswith("plugin-"):
+        return "plugin", module, package.removeprefix("plugin-")
+    if package.startswith("lib-"):
+        return "lib", module, ""
+    if package == "session-jsonl":
+        return "session", module, ""
+    return "other", module, ""
 
 
-def _imported_names(tree: ast.AST) -> Iterator[tuple[str, int]]:
+def _source_files(root: Path = ROOT) -> Iterator[Path]:
+    for base in (root / "packages", root / "apps"):
+        if not base.exists():
+            continue
+        for package in sorted(base.glob("*")):
+            for path in sorted((package / "src").rglob("*.py")):
+                if "__pycache__" not in path.parts:
+                    yield path
+    # `services/` is a single package at the repository root, not `services/<name>/src`.
+    for path in sorted((root / "services" / "src").rglob("*.py")):
+        if "__pycache__" not in path.parts:
+            yield path
+
+
+def _imports(tree: ast.Module) -> Iterator[tuple[str, int]]:
+    """Every absolute module path a file imports."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield alias.name, node.lineno
         elif isinstance(node, ast.ImportFrom):
-            if node.level:
+            if node.level or not node.module:
                 continue  # relative import stays inside the package
-            if node.module:
-                yield node.module, node.lineno
+            yield node.module, node.lineno
+
+
+def _submodule_imports(tree: ast.Module, known: frozenset[str]) -> Iterator[tuple[str, int]]:
+    """`from ocrrag_core import testing` -> `ocrrag_core.testing` when `testing` is a module.
+
+    `from ocrrag_core import estimate_tokens` imports a name, not a submodule; only names
+    that exist as modules in the imported package count.
+    """
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
+            continue
+        for alias in node.names:
+            if alias.name in known:
+                yield f"{node.module}.{alias.name}", node.lineno
+
+
+def _matches(module: str, prefixes: Iterable[str]) -> bool:
+    """Prefix match on module paths and on name families (`ocrrag_plugin` -> `ocrrag_plugin_*`)."""
+    return any(
+        module == prefix or module.startswith(f"{prefix}.") or module.startswith(f"{prefix}_")
+        for prefix in prefixes
+    )
 
 
 def _call_name(node: ast.Call) -> str:
@@ -124,139 +250,144 @@ def _call_name(node: ast.Call) -> str:
 def _annotation_text(node: ast.AST) -> str:
     try:
         return ast.unparse(node)
-    except Exception:  # pragma: no cover - defensive
+    except Exception:  # pragma: no cover - defensive, unparse handles valid AST
         return type(node).__name__
 
 
-def _is_core(path: Path) -> bool:
-    return _layer(path) == "core"
+# --- rule registry ---------------------------------------------------------
 
 
-def _own_plugin(path: Path) -> str | None:
-    layer = _layer(path)
-    if not layer.startswith("plugin-"):
-        return None
-    return layer.removeprefix("plugin-").replace("-", "_")
+@dataclass(frozen=True)
+class Rule:
+    code: str
+    title: str
+    check: Callable[[Source], Iterable[Violation]]
 
 
-def _check_imports(path: Path, tree: ast.AST) -> list[Violation]:
-    out: list[Violation] = []
-    own = _own_plugin(path)
-    for name, line in _imported_names(tree):
-        top = name.split(".")[0]
-        if _is_core(path) and top.startswith("ocrrag_plugin"):
-            out.append(Violation(path, line, "ARCH001", f"core imports plugin '{name}'"))
-        if _is_core(path) and top in CORE_FORBIDDEN:
-            if top == "os" and not _imports_os_usage(tree):
-                continue
-            out.append(
-                Violation(path, line, "ARCH002", f"core imports '{top}' — belongs in a plugin")
-            )
-        if own and top.startswith("ocrrag_plugin") and top != f"ocrrag_plugin_{own}":
-            out.append(Violation(path, line, "ARCH003", f"plugin '{own}' imports plugin '{name}'"))
-    return out
+@dataclass(frozen=True)
+class RepoRule:
+    code: str
+    title: str
+    check: Callable[[Repo], Iterable[Violation]]
 
 
-def _check_layers(path: Path, tree: ast.AST) -> list[Violation]:
-    """ARCH017/018: dependencies point down; apps never import an engine or eval."""
-    layer = _layer(path)
-    if not layer:
+def _ban(
+    code: str,
+    title: str,
+    *,
+    applies: Callable[[Source], bool],
+    prefixes: Iterable[str],
+    reason: str,
+) -> Rule:
+    """A rule that forbids an importer layer from importing a set of module prefixes."""
+
+    def check(source: Source) -> list[Violation]:
+        if not applies(source):
+            return []
+        return [
+            Violation(source.path, line, code, f"{reason} ('{module}')")
+            for module, line in _imports(source.tree)
+            if _matches(module, prefixes)
+        ]
+
+    return Rule(code, title, check)
+
+
+def _check_core_heavy(source: Source) -> list[Violation]:
+    if not source.is_core:
         return []
     out: list[Violation] = []
-    for name, line in _imported_names(tree):
-        top = name.split(".")[0]
-        if (
-            layer in {"core", "services", "apps"}
-            and top.startswith("ocrrag_plugin")
-            and layer != "core"  # core -> plugin already reported as ARCH001
-        ):
+    for module, line in _imports(source.tree):
+        top = module.split(".")[0]
+        if top in HEAVY_OR_UI:
             out.append(
                 Violation(
-                    path,
+                    source.path,
                     line,
-                    "ARCH018",
-                    f"{layer} imports plugin '{name}' — apps reach ports, not engines",
+                    "ARCH002",
+                    f"core imports '{top}' - heavy/UI deps belong in a plugin",
                 )
             )
-        if layer in {"core", "services", "apps"} and top in OUTSIDE_APPS:
-            out.append(
-                Violation(
-                    path,
-                    line,
-                    "ARCH018",
-                    f"{layer} imports '{name}' — eval builds on core, not the reverse",
-                )
-            )
-        if layer in {"core", "apps"} and top == SESSION_MODULE:
-            out.append(
-                Violation(
-                    path,
-                    line,
-                    "ARCH018",
-                    f"{layer} imports the session journal directly — the chat use case owns it",
-                )
-            )
-        if layer == "core" and top in SERVICE_MODULES | APP_MODULES:
-            out.append(
-                Violation(path, line, "ARCH017", f"core imports '{name}' — upward dependency")
-            )
-        if layer == "services" and top in APP_MODULES:
-            out.append(
-                Violation(path, line, "ARCH017", f"services import '{name}' — upward dependency")
-            )
-        if layer.startswith("plugin-") and (
-            top in SERVICE_MODULES | APP_MODULES | OUTSIDE_APPS or top == SESSION_MODULE
-        ):
-            out.append(
-                Violation(
-                    path,
-                    line,
-                    "ARCH017",
-                    f"plugin imports '{name}' — only core and its own package are below it",
-                )
-            )
-    return out
-
-
-def _imports_os_usage(tree: ast.AST) -> bool:
-    for node in ast.walk(tree):
+    for node in ast.walk(source.tree):
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and node.value.id == "os"
-            and node.attr in {"environ", "getenv", "putenv"}
+            and node.attr in OS_ENV_NAMES
         ):
-            return True
-    return False
+            out.append(
+                Violation(
+                    source.path,
+                    node.lineno,
+                    "ARCH002",
+                    f"core reads os.{node.attr} - pass configuration in",
+                )
+            )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "os"
+            and any(alias.name in OS_ENV_NAMES for alias in node.names)
+        ):
+            out.append(
+                Violation(
+                    source.path,
+                    node.lineno,
+                    "ARCH002",
+                    "core imports the environment from os - pass configuration in",
+                )
+            )
+    return out
 
 
-def _check_prints(path: Path, tree: ast.AST) -> list[Violation]:
+def _check_plugin_sideways(source: Source) -> list[Violation]:
+    if not source.is_plugin:
+        return []
+    own = f"ocrrag_plugin_{source.plugin_slug.replace('-', '_')}"
     return [
         Violation(
-            path, node.lineno, "ARCH004", "print() in library code — use a logger or return data"
+            source.path,
+            line,
+            "ARCH003",
+            f"plugin '{source.plugin_slug}' imports plugin '{module}' - compose via ports",
         )
-        for node in ast.walk(tree)
+        for module, line in _imports(source.tree)
+        if module.startswith("ocrrag_plugin") and not _matches(module, (own,))
+    ]
+
+
+def _check_prints(source: Source) -> list[Violation]:
+    return [
+        Violation(
+            source.path,
+            node.lineno,
+            "ARCH004",
+            "print() in library code - use a logger or return data",
+        )
+        for node in ast.walk(source.tree)
         if isinstance(node, ast.Call) and _call_name(node) == "print"
     ]
 
 
-def _check_asserts(path: Path, tree: ast.AST) -> list[Violation]:
-    if "conformance" in path.parts or "testing" in path.parts or "tests" in path.parts:
+def _check_asserts(source: Source) -> list[Violation]:
+    if {"conformance", "testing", "tests"} & set(source.path.parts):
         return []
     return [
         Violation(
-            path, node.lineno, "ARCH005", "assert outside tests/conformance — use explicit errors"
+            source.path,
+            node.lineno,
+            "ARCH005",
+            "assert outside tests/conformance - use an explicit error",
         )
-        for node in ast.walk(tree)
+        for node in ast.walk(source.tree)
         if isinstance(node, ast.Assert)
     ]
 
 
-def _check_name_dispatch(path: Path, tree: ast.AST) -> list[Violation]:
-    if not _is_core(path):
+def _check_name_dispatch(source: Source) -> list[Violation]:
+    if not source.is_core:
         return []
     out: list[Violation] = []
-    for node in ast.walk(tree):
+    for node in ast.walk(source.tree):
         if not isinstance(node, ast.Compare):
             continue
         sides = [node.left, *node.comparators]
@@ -269,51 +400,76 @@ def _check_name_dispatch(path: Path, tree: ast.AST) -> list[Violation]:
             if has_const and has_name:
                 out.append(
                     Violation(
-                        path,
+                        source.path,
                         node.lineno,
                         "ARCH006",
-                        "core dispatches on a plugin name — move it into the plugin",
+                        "core dispatches on a plugin name - move it into the plugin",
                     )
                 )
     return out
 
 
-def _check_part_usage(path: Path, tree: ast.AST) -> list[Violation]:
-    if _is_core(path) or "tests" in path.parts or "labs" in path.parts:
+def _check_part_usage(source: Source) -> list[Violation]:
+    if source.is_core or "tests" in source.path.parts or "labs" in source.path.parts:
         return []
     return [
-        Violation(path, node.lineno, "ARCH007", "Pipeline.part() leaks plugins — use a use case")
-        for node in ast.walk(tree)
+        Violation(
+            source.path,
+            node.lineno,
+            "ARCH007",
+            "Pipeline.part() leaks plugins - use a use case",
+        )
+        for node in ast.walk(source.tree)
         if isinstance(node, ast.Call) and _call_name(node) == "part"
     ]
 
 
-def _check_mutable_globals(path: Path, tree: ast.AST) -> list[Violation]:
+def _check_mutable_globals(source: Source) -> list[Violation]:
     out: list[Violation] = []
-    for node in tree.body if isinstance(tree, ast.Module) else []:
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+    for node in source.tree.body:
+        annotation = None
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+            annotation = _annotation_text(node.annotation)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        else:
             continue
-        target = node.targets[0]
-        if not isinstance(target, ast.Name) or target.id in MUTABLE_GLOBALS_OK:
+        if not isinstance(target, ast.Name) or target.id in MUTABLE_GLOBALS_OK or value is None:
             continue
+        if annotation is not None and "Final" in annotation:
+            continue  # `Final` is the declaration that this is a constant
         if (
-            isinstance(node.value, ast.Call) and _call_name(node.value) in {"list", "dict", "set"}
-        ) or isinstance(node.value, ast.Dict | ast.List | ast.Set):
+            isinstance(value, ast.Call) and _call_name(value) in {"list", "dict", "set"}
+        ) or isinstance(value, ast.Dict | ast.List | ast.Set):
             out.append(
                 Violation(
-                    path, node.lineno, "ARCH009", f"module-level mutable global '{target.id}'"
+                    source.path,
+                    node.lineno,
+                    "ARCH009",
+                    f"module-level mutable global '{target.id}' - "
+                    "annotate it Final if it is a constant",
                 )
             )
     return out
 
 
-def _check_port_signatures(path: Path, tree: ast.AST) -> list[Violation]:
-    if path.name != "ports.py" or not _is_core(path):
+def _check_port_signatures(source: Source) -> list[Violation]:
+    if source.path.name != "ports.py" or not source.is_core:
         return []
     out: list[Violation] = []
-    for node in ast.walk(tree):
+    for node in ast.walk(source.tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
+        if node.returns is not None and "Any" in _annotation_text(node.returns):
+            out.append(
+                Violation(
+                    source.path,
+                    node.lineno,
+                    "ARCH010",
+                    f"{node.name}() returns Any - type the port",
+                )
+            )
         args = [*node.args.args, *node.args.kwonlyargs]
         for arg in args:
             if arg.annotation is None:
@@ -322,115 +478,791 @@ def _check_port_signatures(path: Path, tree: ast.AST) -> list[Violation]:
             if "Any" in text and arg.arg not in {"settings", "deps"} and "Mapping[" not in text:
                 out.append(
                     Violation(
-                        path, node.lineno, "ARCH010", f"{node.name}({arg.arg}: Any) — type the port"
+                        source.path,
+                        node.lineno,
+                        "ARCH010",
+                        f"{node.name}({arg.arg}: Any) - type the port",
                     )
                 )
     return out
 
 
-def _check_asyncio(path: Path, tree: ast.AST) -> list[Violation]:
-    if not _is_core(path):
+def _check_asyncio(source: Source) -> list[Violation]:
+    if not source.is_core:
         return []
     return [
-        Violation(path, line, "ARCH014", "core uses asyncio directly — use anyio")
-        for name, line in _imported_names(tree)
-        if name.split(".")[0] in {"asyncio", "threading", "multiprocessing"}
+        Violation(source.path, line, "ARCH014", "core uses asyncio directly - use anyio")
+        for module, line in _imports(source.tree)
+        if module.split(".")[0] in {"asyncio", "threading", "multiprocessing"}
     ]
 
 
-def _port_names() -> set[str]:
-    ports = ROOT / "packages/core/src/ocrrag_core/ports.py"
-    tree = ast.parse(ports.read_text())
-    names: set[str] = set()
-    for node in tree.body:
-        is_ports_assign = isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "PORTS" for t in node.targets
-        )
-        if is_ports_assign and isinstance(node.value, ast.Dict):
-            names = {
-                key.value
-                for key in node.value.keys
-                if isinstance(key, ast.Constant) and isinstance(key.value, str)
-            }
-    return names
-
-
-def _check_conformance() -> list[Violation]:
-    out: list[Violation] = []
-    conf = ROOT / "packages/core/src/ocrrag_core/conformance"
-    for port in sorted(_port_names()):
-        module = conf / f"{port}.py"
-        if not module.exists():
-            out.append(Violation(module, 1, "ARCH011", f"no conformance suite for port '{port}'"))
-            continue
-        tree = ast.parse(module.read_text())
-        exports = {
-            node.name
-            for node in tree.body
-            if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef)
-            and node.name.startswith("check_")
-        }
-        if not exports:
-            out.append(
-                Violation(
-                    module, 1, "ARCH011", f"conformance/{port}.py exports no check_* function"
-                )
-            )
-    return out
-
-
-def _check_plugin_entry_points() -> list[Violation]:
-    out: list[Violation] = []
-    for package in sorted(PACKAGES.glob("plugin-*")):
-        pyproject = package / "pyproject.toml"
-        if not pyproject.exists():
-            out.append(Violation(package, 1, "ARCH012", "plugin package without pyproject.toml"))
-            continue
-        text = pyproject.read_text()
-        if "ocrrag." not in text:
-            out.append(
-                Violation(pyproject, 1, "ARCH012", "plugin declares no 'ocrrag.<port>' entry point")
-            )
-    return out
-
-
-def _check_error_handling(path: Path, tree: ast.AST) -> list[Violation]:
+def _check_error_handling(source: Source) -> list[Violation]:
     """Bare `except:` and silent `except ...: pass` hide bugs."""
     out: list[Violation] = []
-    for node in ast.walk(tree):
+    for node in ast.walk(source.tree):
         if not isinstance(node, ast.ExceptHandler):
             continue
         if node.type is None:
             out.append(
-                Violation(path, node.lineno, "ARCH016", "bare except: — catch a specific error")
+                Violation(
+                    source.path, node.lineno, "ARCH016", "bare except: - catch a specific error"
+                )
             )
         body = [stmt for stmt in node.body if not isinstance(stmt, ast.Pass)]
         if not body and node.type is not None:
             out.append(
                 Violation(
-                    path, node.lineno, "ARCH016", "except ...: pass swallows the error silently"
+                    source.path,
+                    node.lineno,
+                    "ARCH016",
+                    "except ...: pass swallows the error silently",
                 )
             )
     return out
 
 
-def check_repo() -> list[Violation]:
-    violations: list[Violation] = []
-    for path in _source_files():
-        tree = ast.parse(path.read_text(), filename=str(path))
-        violations.extend(_check_imports(path, tree))
-        violations.extend(_check_layers(path, tree))
-        violations.extend(_check_prints(path, tree))
-        violations.extend(_check_asserts(path, tree))
-        violations.extend(_check_name_dispatch(path, tree))
-        violations.extend(_check_part_usage(path, tree))
-        violations.extend(_check_mutable_globals(path, tree))
-        violations.extend(_check_port_signatures(path, tree))
-        violations.extend(_check_asyncio(path, tree))
-        violations.extend(_check_error_handling(path, tree))
-    violations.extend(_check_conformance())
-    violations.extend(_check_plugin_entry_points())
-    return violations
+def _foreign_package_imports(source: Source, allowed: Iterable[str]) -> list[tuple[str, int]]:
+    """Imports of other ocrrag packages outside the allowlist, submodules included."""
+    own = source.module.split(".")[0]
+    return [
+        (module, line)
+        for module, line in _imports(source.tree)
+        if module.startswith(NON_CORE_PREFIX)
+        and module.split(".")[0] != own
+        and not _matches(module, (*allowed, own))
+    ]
+
+
+def _check_eval_dependencies(source: Source) -> list[Violation]:
+    """ARCH018: eval reads recorded artifacts and metrics, never a plugin or a session log."""
+    if source.layer != "eval":
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH018",
+            "eval may import only the core, libs and itself - "
+            f"a plugin belongs behind a recorded artifact ('{module}')",
+        )
+        for module, line in _foreign_package_imports(source, ("ocrrag_core", "ocrrag_lib"))
+    ]
+
+
+def _check_lib_dependencies(source: Source) -> list[Violation]:
+    """ARCH022: a lib is shared code, so it may lean on the core and other libs only."""
+    if source.layer != "lib":
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH022",
+            "lib may import only the core, other libs and itself - "
+            f"libs are shared, not composed ('{module}')",
+        )
+        for module, line in _foreign_package_imports(source, ("ocrrag_core", "ocrrag_lib"))
+    ]
+
+
+def _check_plugin_core_api(source: Source) -> list[Violation]:
+    """ARCH017: a plugin sees the contract, never the machinery behind it."""
+    if not source.is_plugin:
+        return []
+    out: list[Violation] = []
+    for module, line in (
+        *_imports(source.tree),
+        *_submodule_imports(source.tree, source.core_modules),
+    ):
+        if not module.startswith(f"{CORE_MODULE}."):
+            continue
+        if _matches(module, CORE_PLUGIN_API) or _matches(module, CORE_TEST_MODULES):
+            continue
+        out.append(
+            Violation(
+                source.path,
+                line,
+                "ARCH017",
+                "plugin imports core internals - the plugin API is the package root, "
+                f"ports, types and errors ('{module}')",
+            )
+        )
+    return out
+
+
+def _check_plugin_test_doubles(source: Source) -> list[Violation]:
+    """ARCH021: doubles live in tests, so a plugin cannot lean on them at runtime."""
+    if not source.is_plugin:
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH021",
+            f"plugin imports a core test double - conformance runs from tests ('{module}')",
+        )
+        for module, line in (
+            *_imports(source.tree),
+            *_submodule_imports(source.tree, source.core_modules),
+        )
+        if _matches(module, CORE_TEST_MODULES)
+    ]
+
+
+def _check_app_dependencies(source: Source) -> list[Violation]:
+    """ARCH030: an app is a thin adapter; another app or a plugin is never its dependency."""
+    if source.layer != "app":
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH030",
+            "an app may import only the core, services, libs and itself - "
+            f"'{module}' belongs to another layer",
+        )
+        for module, line in _foreign_package_imports(
+            source, ("ocrrag_core", "ocrrag_services", "ocrrag_lib")
+        )
+    ]
+
+
+def _check_service_dependencies(source: Source) -> list[Violation]:
+    """ARCH031: the use-case layer is the composition root; it never imports an adapter."""
+    if source.layer != "service":
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH031",
+            "services may import only the core, libs, sessions and itself - "
+            f"'{module}' belongs above or beside the use cases",
+        )
+        for module, line in _foreign_package_imports(
+            source, ("ocrrag_core", "ocrrag_lib", "ocrrag_session_jsonl")
+        )
+    ]
+
+
+def _check_core_upper_layers(source: Source) -> list[Violation]:
+    """ARCH001 owns plugin imports; this rule owns everything else above the core."""
+    if not source.is_core:
+        return []
+    return [
+        Violation(
+            source.path,
+            line,
+            "ARCH024",
+            f"core imports an upper layer - the arrow points inward ('{module}')",
+        )
+        for module, line in _imports(source.tree)
+        if module.startswith(NON_CORE_PREFIX)
+        and not _matches(module, (CORE_MODULE,))
+        and not module.startswith("ocrrag_plugin")
+    ]
+
+
+def _unique(violations: Iterable[Violation]) -> list[Violation]:
+    """One violation per (file, line, rule): a line that breaks a rule once breaks it once."""
+    seen: dict[tuple[Path, int, str], Violation] = {}
+    for violation in violations:
+        seen.setdefault((violation.path, violation.line, violation.code), violation)
+    return list(seen.values())
+
+
+def analyze_source(source: Source) -> list[Violation]:
+    """Every file rule against one parsed file. Pure: no filesystem, no globals mutated."""
+    return _unique(violation for rule in RULES for violation in rule.check(source))
+
+
+RULES: tuple[Rule, ...] = (
+    _ban(
+        "ARCH001",
+        "core must not import a plugin",
+        applies=lambda source: source.is_core,
+        prefixes=("ocrrag_plugin",),
+        reason="core imports a plugin - depend on the port, not the implementation",
+    ),
+    Rule("ARCH002", "core must not import UI/heavy libs or os.environ", _check_core_heavy),
+    Rule("ARCH003", "a plugin must not import another plugin", _check_plugin_sideways),
+    Rule("ARCH004", "no print() in library code", _check_prints),
+    Rule("ARCH005", "no assert outside tests/conformance", _check_asserts),
+    Rule("ARCH006", "core must not dispatch on a plugin name", _check_name_dispatch),
+    Rule("ARCH007", "no Pipeline.part() outside tests/labs", _check_part_usage),
+    Rule("ARCH009", "no module-level mutable globals", _check_mutable_globals),
+    Rule("ARCH010", "port signatures must be typed, not Any", _check_port_signatures),
+    Rule("ARCH014", "core uses anyio, not asyncio/threading", _check_asyncio),
+    Rule("ARCH016", "no bare except / except: pass", _check_error_handling),
+    Rule(
+        "ARCH017",
+        "a plugin may import only the core contract (ports, types, errors)",
+        _check_plugin_core_api,
+    ),
+    Rule("ARCH018", "eval may import only the core, libs and itself", _check_eval_dependencies),
+    Rule(
+        "ARCH021",
+        "plugin code must not import core testing/conformance doubles",
+        _check_plugin_test_doubles,
+    ),
+    Rule(
+        "ARCH022", "a lib may import only the core, other libs and itself", _check_lib_dependencies
+    ),
+    Rule("ARCH024", "core must not import eval, libs, sessions or apps", _check_core_upper_layers),
+    Rule(
+        "ARCH030",
+        "an app may import only the core, services, libs and itself",
+        _check_app_dependencies,
+    ),
+    Rule(
+        "ARCH031",
+        "services may import only the core, libs, sessions and itself",
+        _check_service_dependencies,
+    ),
+)
+
+
+# --- repo context ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Package:
+    path: Path
+    dir_name: str
+    project_name: str
+    modules: tuple[str, ...]
+    entry_points: Mapping[str, Mapping[str, str]]
+    dependencies: tuple[str, ...]
+
+    @classmethod
+    def load(cls, path: Path) -> Package:
+        data = tomllib.loads((path / "pyproject.toml").read_text(encoding="utf-8"))
+        project = data.get("project", {})
+        wheel = data.get("tool", {}).get("hatch", {}).get("build", {}).get("targets", {})
+        modules = tuple(Path(entry).name for entry in wheel.get("wheel", {}).get("packages", []))
+        return cls(
+            path=path,
+            dir_name=path.name,
+            project_name=project.get("name", ""),
+            modules=modules,
+            entry_points=project.get("entry-points", {}),
+            dependencies=tuple(project.get("dependencies", [])),
+        )
+
+    @property
+    def ports(self) -> tuple[str, ...]:
+        return tuple(
+            group.removeprefix("ocrrag.")
+            for group in self.entry_points
+            if group.startswith("ocrrag.")
+        )
+
+
+@dataclass(frozen=True)
+class Repo:
+    root: Path
+    packages: tuple[Package, ...] = ()
+    ports: frozenset[str] = frozenset()
+    stage_kinds: frozenset[str] = frozenset()
+    capability_ports: frozenset[str] = frozenset()
+    options_fields: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    core_modules: frozenset[str] = frozenset()
+
+    @classmethod
+    def load(cls, root: Path) -> Repo:
+        packages = tuple(
+            Package.load(path)
+            for path in sorted((root / "packages").glob("*"))
+            if (path / "pyproject.toml").exists()
+        )
+        return cls(
+            root=root,
+            packages=packages,
+            ports=frozenset(_port_names(root)),
+            stage_kinds=frozenset(_dict_keys(root, "stage_kinds.py", "STAGE_KINDS")),
+            capability_ports=frozenset(_assigned_names(root, "stage_kinds.py", "CAPABILITY_PORTS")),
+            options_fields=_options_fields(root),
+            core_modules=frozenset(_core_module_names(root)),
+        )
+
+
+def _core_file(root: Path, name: str) -> Path:
+    return root / "packages/core/src/ocrrag_core" / name
+
+
+def _core_module_names(root: Path) -> set[str]:
+    core = _core_file(root, "")
+    names = {path.stem for path in core.glob("*.py") if path.name != "__init__.py"}
+    names |= {
+        path.name for path in core.iterdir() if path.is_dir() and not path.name.startswith("__")
+    }
+    return names
+
+
+def _dict_keys(root: Path, filename: str, variable: str) -> list[str]:
+    tree = ast.parse(_core_file(root, filename).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        elif isinstance(node, ast.Assign):
+            target, value = node.targets[0], node.value
+        else:
+            continue
+        if not isinstance(target, ast.Name) or target.id != variable:
+            continue
+        if isinstance(value, ast.Dict):
+            return [
+                key.value
+                for key in value.keys
+                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+            ]
+    return []
+
+
+def _assigned_names(root: Path, filename: str, variable: str) -> list[str]:
+    tree = ast.parse(_core_file(root, filename).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        elif isinstance(node, ast.Assign):
+            target = node.targets[0]
+            value = node.value
+        else:
+            continue
+        if not (isinstance(target, ast.Name) and target.id == variable):
+            continue
+        if isinstance(value, ast.Call) and value.args:
+            value = value.args[0]
+        if isinstance(value, ast.Set | ast.Tuple | ast.List):
+            return [
+                item.value
+                for item in value.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            ]
+    return []
+
+
+def _port_names(root: Path) -> list[str]:
+    return _dict_keys(root, "ports.py", "PORTS")
+
+
+def _options_fields(root: Path) -> dict[str, tuple[str, ...]]:
+    """`*Options` pydantic models and their declared fields, from core types.py."""
+    tree = ast.parse(_core_file(root, "types.py").read_text(encoding="utf-8"))
+    out: dict[str, tuple[str, ...]] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef) or not node.name.endswith("Options"):
+            continue
+        fields = tuple(
+            stmt.target.id
+            for stmt in node.body
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+        )
+        out[node.name] = fields
+    return out
+
+
+# --- repo rules ------------------------------------------------------------
+
+
+def _check_conformance(repo: Repo) -> list[Violation]:
+    """Each port has a conformance module exporting `check_<port>`."""
+    out: list[Violation] = []
+    conf = repo.root / "packages/core/src/ocrrag_core/conformance"
+    for port in sorted(repo.ports):
+        module = conf / f"{port}.py"
+        if not module.exists():
+            out.append(Violation(module, 1, "ARCH011", f"no conformance suite for port '{port}'"))
+            continue
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        exports = {
+            node.name
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        if f"check_{port}" not in exports:
+            out.append(
+                Violation(
+                    module,
+                    1,
+                    "ARCH011",
+                    f"conformance/{port}.py exports no check_{port}() function",
+                )
+            )
+    for module in sorted(conf.glob("*.py")):
+        if module.stem == "__init__" or module.stem in repo.ports:
+            continue
+        # `conformance/plugin.py` is a shared helper; a suite for a retired port is not.
+        functions = {
+            node.name
+            for node in ast.parse(module.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        if f"check_{module.stem}" in functions:
+            out.append(
+                Violation(
+                    module,
+                    1,
+                    "ARCH011",
+                    f"conformance/{module.stem}.py has no port '{module.stem}' in PORTS",
+                )
+            )
+    return out
+
+
+def _check_entry_points(repo: Repo) -> list[Violation]:
+    out: list[Violation] = []
+    for package in repo.packages:
+        if not package.dir_name.startswith("plugin-"):
+            continue
+        groups = [group for group in package.entry_points if group.startswith("ocrrag.")]
+        if not groups:
+            out.append(
+                Violation(
+                    package.path / "pyproject.toml",
+                    1,
+                    "ARCH012",
+                    "plugin declares no 'ocrrag.<port>' entry point",
+                )
+            )
+            continue
+        for group, entries in package.entry_points.items():
+            if not group.startswith("ocrrag."):
+                continue
+            port = group.removeprefix("ocrrag.")
+            if port not in repo.ports:
+                out.append(
+                    Violation(
+                        package.path / "pyproject.toml",
+                        1,
+                        "ARCH012",
+                        f"entry point group '{group}' names unknown port '{port}'",
+                    )
+                )
+            if not entries:
+                out.append(
+                    Violation(
+                        package.path / "pyproject.toml",
+                        1,
+                        "ARCH012",
+                        f"entry point group '{group}' is empty",
+                    )
+                )
+    return out
+
+
+def _check_port_stage_map(repo: Repo) -> list[Violation]:
+    """Every port is either a stage or a documented capability, and never both."""
+    out: list[Violation] = []
+    where = repo.root / "packages/core/src/ocrrag_core/stage_kinds.py"
+    for port in sorted(repo.stage_kinds - repo.ports):
+        out.append(Violation(where, 1, "ARCH019", f"stage kind '{port}' has no port in PORTS"))
+    for port in sorted(repo.capability_ports - repo.ports):
+        out.append(Violation(where, 1, "ARCH019", f"capability port '{port}' has no port in PORTS"))
+    for port in sorted(repo.capability_ports & repo.stage_kinds):
+        out.append(
+            Violation(
+                where,
+                1,
+                "ARCH019",
+                f"port '{port}' is both a stage and a capability - pick one",
+            )
+        )
+    for port in sorted(repo.ports - repo.stage_kinds - repo.capability_ports):
+        out.append(
+            Violation(
+                where,
+                1,
+                "ARCH019",
+                f"port '{port}' is neither a stage kind nor a capability port",
+            )
+        )
+    return out
+
+
+def _check_dead_options(repo: Repo) -> list[Violation]:
+    """A config field nobody reads is a promise the core does not keep.
+
+    A field counts as read when any source mentions it as an attribute or as a string
+    key: a plugin may read `model_dump()` output by name, and that is still a read.
+    """
+    used: set[str] = set()
+    for path in _source_files(repo.root):
+        if path == _core_file(repo.root, "types.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute):
+                used.add(node.attr)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                used.add(node.value)
+    where = _core_file(repo.root, "types.py")
+    out: list[Violation] = []
+    for model, fields in sorted(repo.options_fields.items()):
+        for name in fields:
+            if name in used:
+                continue
+            out.append(
+                Violation(
+                    where,
+                    1,
+                    "ARCH020",
+                    f"{model}.{name} is never read - wire it or delete it",
+                )
+            )
+    return out
+
+
+def _check_contract_docs(repo: Repo) -> list[Violation]:
+    """The contract page must list exactly the ports the code registers."""
+    docs = repo.root / "docs/contracts/ports@1.md"
+    if not docs.exists():
+        return [Violation(docs, 1, "ARCH023", "contract page docs/contracts/ports@1.md is missing")]
+    text = docs.read_text(encoding="utf-8")
+    ports_section = text.split("## Ports", 1)[-1]
+    documented = {
+        line.removeprefix("port:").strip()
+        for line in ports_section.splitlines()
+        if line.startswith("port:")
+    }
+    out: list[Violation] = []
+    for port in sorted(repo.ports - documented):
+        out.append(
+            Violation(docs, 1, "ARCH023", f"port '{port}' is in PORTS but not in the contract")
+        )
+    for port in sorted(documented - repo.ports):
+        out.append(Violation(docs, 1, "ARCH023", f"contract documents port '{port}' not in PORTS"))
+    return out
+
+
+PACKAGE_KINDS = ("core", "eval", "session-jsonl")
+
+
+def _check_package_kind(repo: Repo) -> list[Violation]:
+    """A new top-level package kind is a decision, not an accident.
+
+    `core` and `eval` are singletons, `plugin-*` implements a port, `lib-*` is shared
+    code, `session-jsonl` is an app-level adapter. Anything else needs a rule first.
+    """
+    return [
+        Violation(
+            package.path,
+            1,
+            "ARCH029",
+            f"unknown package kind '{package.dir_name}' - expected core, eval, "
+            "plugin-*, lib-* or session-jsonl",
+        )
+        for package in repo.packages
+        if package.dir_name not in PACKAGE_KINDS
+        and not package.dir_name.startswith(("plugin-", "lib-"))
+    ]
+
+
+def _check_package_layout(repo: Repo) -> list[Violation]:
+    """Directory, project name and importable module agree; plugins follow `plugin-<slug>`."""
+    out: list[Violation] = []
+    for package in repo.packages:
+        pyproject = package.path / "pyproject.toml"
+        expected_project = f"ocrrag-{package.dir_name}"
+        if package.project_name != expected_project:
+            out.append(
+                Violation(
+                    pyproject,
+                    1,
+                    "ARCH025",
+                    f"project name '{package.project_name}' does not match directory "
+                    f"'{package.dir_name}' (expected '{expected_project}')",
+                )
+            )
+        expected_module = "ocrrag_" + package.dir_name.replace("-", "_")
+        if package.modules != (expected_module,):
+            out.append(
+                Violation(
+                    pyproject,
+                    1,
+                    "ARCH025",
+                    f"wheel packages {list(package.modules)} != ['{expected_module}']",
+                )
+            )
+    return out
+
+
+def _check_plugin_conformance(repo: Repo) -> list[Violation]:
+    """A plugin that never calls the conformance suite is only type-compatible.
+
+    Any `check_<port>(...)` call in the plugin's tests counts; how the plugin builds the
+    arguments is its business.
+    """
+    out: list[Violation] = []
+    for package in repo.packages:
+        if not package.dir_name.startswith("plugin-"):
+            continue
+        calls: set[str] = set()
+        for path in (package.path / "tests").rglob("test_*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    name = _call_name(node)
+                    if name.startswith("check_"):
+                        calls.add(name.removeprefix("check_"))
+        for port in package.ports:
+            if port not in calls:
+                out.append(
+                    Violation(
+                        package.path / "tests",
+                        1,
+                        "ARCH026",
+                        f"plugin implements '{port}' but never calls check_{port}()",
+                    )
+                )
+    return out
+
+
+def _requirement_name(requirement: str) -> str:
+    """`psycopg[binary,pool]>=3.2,<4` -> `psycopg`."""
+    return requirement.split("[")[0].split(">")[0].split("<")[0].split("=")[0].strip()
+
+
+def _check_declared_dependencies(repo: Repo) -> list[Violation]:
+    """A workspace import that is not a declared dependency only works by accident.
+
+    `uv` resolves every workspace member into one environment, so a missing
+    `dependencies` entry passes locally and breaks a wheel install.
+    """
+    module_to_project = {
+        module: package.project_name for package in repo.packages for module in package.modules
+    }
+    out: list[Violation] = []
+    for package in repo.packages:
+        declared = {_requirement_name(dep) for dep in package.dependencies}
+        own = set(package.modules)
+        for path in sorted((package.path / "src").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for module, line in _imports(tree):
+                top = module.split(".")[0]
+                if top in own or not top.startswith(NON_CORE_PREFIX):
+                    continue
+                project = module_to_project.get(top)
+                if project is None or project in declared:
+                    continue
+                out.append(
+                    Violation(
+                        path,
+                        line,
+                        "ARCH028",
+                        f"imports '{top}' but {package.project_name} does not depend on "
+                        f"'{project}'",
+                    )
+                )
+    return out
+
+
+def _check_entry_point_targets(repo: Repo) -> list[Violation]:
+    """`module:attr` must resolve inside the plugin's own module."""
+    out: list[Violation] = []
+    for package in repo.packages:
+        if not package.dir_name.startswith("plugin-"):
+            continue
+        for group, entries in package.entry_points.items():
+            for name, target in entries.items():
+                where = package.path / "pyproject.toml"
+                module_path, _, attr = target.partition(":")
+                if not attr:
+                    out.append(
+                        Violation(
+                            where,
+                            1,
+                            "ARCH027",
+                            f"entry point '{group}:{name}' = '{target}' has no ':attr'",
+                        )
+                    )
+                    continue
+                root_module = module_path.split(".")[0]
+                if root_module not in package.modules:
+                    out.append(
+                        Violation(
+                            where,
+                            1,
+                            "ARCH027",
+                            f"entry point '{group}:{name}' points at '{root_module}', "
+                            f"not at this package {list(package.modules)}",
+                        )
+                    )
+                    continue
+                if not _target_exists(package, module_path, attr):
+                    out.append(
+                        Violation(
+                            where,
+                            1,
+                            "ARCH027",
+                            f"entry point '{group}:{name}' target '{target}' does not resolve",
+                        )
+                    )
+    return out
+
+
+def _target_exists(package: Package, module_path: str, attr: str) -> bool:
+    relative = module_path.split(".")
+    base = package.path / "src"
+    candidates = [
+        base.joinpath(*relative).with_suffix(".py"),
+        base.joinpath(*relative, "__init__.py"),
+    ]
+    for candidate in candidates:
+        if not candidate.exists():
+            continue
+        tree = ast.parse(candidate.read_text(encoding="utf-8"), filename=str(candidate))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+                if node.name == attr:
+                    return True
+            elif isinstance(node, ast.Assign):
+                if any(isinstance(t, ast.Name) and t.id == attr for t in node.targets):
+                    return True
+            elif isinstance(node, ast.ImportFrom) and any(
+                alias.asname == attr or alias.name == attr for alias in node.names
+            ):
+                return True
+    return False
+
+
+REPO_RULES: tuple[RepoRule, ...] = (
+    RepoRule("ARCH011", "every port has a conformance suite", _check_conformance),
+    RepoRule(
+        "ARCH012",
+        "every plugin declares valid `ocrrag.<port>` entry points",
+        _check_entry_points,
+    ),
+    RepoRule("ARCH019", "ports, stage kinds and capability ports agree", _check_port_stage_map),
+    RepoRule("ARCH020", "no Options field is dead", _check_dead_options),
+    RepoRule("ARCH023", "docs/contracts ports list matches PORTS", _check_contract_docs),
+    RepoRule(
+        "ARCH025",
+        "package directory, project name and module agree",
+        _check_package_layout,
+    ),
+    RepoRule(
+        "ARCH026",
+        "every plugin runs the conformance suite of each port",
+        _check_plugin_conformance,
+    ),
+    RepoRule(
+        "ARCH027",
+        "entry point targets resolve inside the plugin",
+        _check_entry_point_targets,
+    ),
+    RepoRule(
+        "ARCH028",
+        "every workspace import is a declared dependency",
+        _check_declared_dependencies,
+    ),
+    RepoRule("ARCH029", "every package directory is a known kind", _check_package_kind),
+)
+
+
+def analyze_repo(repo: Repo) -> list[Violation]:
+    return _unique(violation for rule in REPO_RULES for violation in rule.check(repo))
 
 
 # --- task scope ------------------------------------------------------------
@@ -448,66 +1280,230 @@ ALWAYS_ALLOWED = (
 )
 
 
-def _task_scopes() -> list[str]:
+def _front_matter(text: str) -> str:
+    """The YAML block between the first two `---` lines, or an empty string."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for index, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return "\n".join(lines[1:index])
+    return ""
+
+
+def _is_active(text: str) -> bool:
+    front = _front_matter(text)
+    return "status: doing" in front or "status: review" in front
+
+
+def _scopes_in(text: str) -> list[str]:
+    """Scopes declared in a task's front matter.
+
+    Body prose is not a scope declaration: a bullet in the description that happens to
+    contain a slash must not widen what the task may touch. Status is a separate
+    question, answered by `_is_active`.
+    """
+    front = _front_matter(text)
     scopes: list[str] = []
-    for path in sorted((ROOT / "docs/tasks").glob("*.md")):
-        text = path.read_text()
-        if "status: doing" not in text and "status: review" not in text:
+    inside = False
+    for line in front.splitlines():
+        stripped = line.strip()
+        if stripped == "scope:":
+            inside = True
             continue
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("- ") and ("/" in stripped or "*" in stripped):
-                scopes.append(stripped.removeprefix("- ").strip())
+        if not inside:
+            continue
+        if stripped.startswith("- "):
+            scopes.append(stripped.removeprefix("- ").strip())
+        elif stripped:
+            inside = False
     return scopes
 
 
-def _staged_files() -> list[str]:
-    result = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return [line for line in result.stdout.splitlines() if line]
+def _git(args: list[str]) -> str:
+    result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise SystemExit(f"arch_check: git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout
 
 
-def _matches(path: str, patterns: Iterable[str]) -> bool:
-    return any(fnmatch.fnmatch(path, pattern) or path.startswith(pattern) for pattern in patterns)
-
-
-def check_scope() -> list[Violation]:
-    staged = _staged_files()
-    if not staged:
-        return []
-    scopes = _task_scopes()
-    allowed = (*ALWAYS_ALLOWED, *scopes)
-    out: list[Violation] = []
-    for path in staged:
-        if _matches(path, allowed):
+def _task_scopes(ref: str | None = None) -> list[str]:
+    """Scopes of the active tasks in the working tree, or in `ref` when given."""
+    if ref is None:
+        return [
+            scope
+            for path in sorted((ROOT / "docs/tasks").glob("*.md"))
+            for text in [path.read_text(encoding="utf-8")]
+            if _is_active(text)
+            for scope in _scopes_in(text)
+        ]
+    scopes: list[str] = []
+    for path in _git(["ls-tree", "--name-only", "-r", ref, "docs/tasks"]).splitlines():
+        if not path.endswith(".md"):
             continue
-        out.append(
-            Violation(
-                ROOT / path,
-                1,
-                "ARCH013",
-                "staged file is outside every active task scope (docs/tasks/*.md)",
-            )
+        text = _git(["show", f"{ref}:{path}"])
+        if _is_active(text):
+            scopes.extend(_scopes_in(text))
+    return scopes
+
+
+def _closing_task_scopes(changed: Iterable[str]) -> list[str]:
+    """Scopes of tasks this branch edits, whatever their status now.
+
+    A task that reaches `status: done` in the same branch must still cover the files it
+    touched, including the commit that closes it.
+    """
+    scopes: list[str] = []
+    for path in changed:
+        if not path.startswith("docs/tasks/") or not path.endswith(".md"):
+            continue
+        local = ROOT / path
+        text = (
+            local.read_text(encoding="utf-8") if local.exists() else _git(["show", f"HEAD:{path}"])
         )
-    return out
+        scopes.extend(_scopes_in(text))
+    return scopes
 
 
-def main(argv: list[str]) -> int:
-    violations = check_repo()
-    if "--scope" in argv:
-        violations.extend(check_scope())
+def _resolve_ref(base: str) -> str:
+    """`main` -> `origin/main` when the local branch is not fetched (CI PR checkouts)."""
+    for candidate in (base, f"origin/{base}"):
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0:
+            return candidate
+    raise SystemExit(
+        f"arch_check: base ref '{base}' not found - pass --base <ref> or fetch it first"
+    )
+
+
+def _changed_files(base: str | None) -> list[str]:
+    """Files a task touched: staged now, plus everything committed on the branch.
+
+    `base...HEAD` is the merge base, so merging main into the branch does not make the
+    whole merged history look like this task's work.
+    """
+    args = [["diff", "--cached", "--name-only", "--diff-filter=ACMR"]]
+    if base:
+        args.append(["diff", "--name-only", "--diff-filter=ACMR", f"{_resolve_ref(base)}...HEAD"])
+    files: set[str] = set()
+    for command in args:
+        files.update(line for line in _git(command).splitlines() if line)
+    return sorted(files)
+
+
+def _glob_matches(path: str, patterns: Iterable[str]) -> bool:
+    """`packages/core/**` globs, `docs/` directory prefixes and exact file names."""
+    return any(
+        fnmatch.fnmatch(path, pattern) or (pattern.endswith("/") and path.startswith(pattern))
+        for pattern in patterns
+    )
+
+
+def check_scope(base: str | None = None) -> list[Violation]:
+    changed = _changed_files(base)
+    if not changed:
+        return []
+    scopes = list(_task_scopes())
+    if base:
+        scopes.extend(_task_scopes(_resolve_ref(base)))
+    scopes.extend(_closing_task_scopes(changed))
+    allowed = (*ALWAYS_ALLOWED, *scopes)
+    return [
+        Violation(
+            ROOT / path,
+            1,
+            "ARCH013",
+            "changed file is outside every active task scope (docs/tasks/*.md)",
+        )
+        for path in changed
+        if not _glob_matches(path, allowed)
+    ]
+
+
+# --- cli -------------------------------------------------------------------
+
+Format = Literal["text", "github", "json"]
+SCOPE_RULE = RepoRule("ARCH013", "changed files stay inside the active task scope", lambda repo: [])
+
+
+def _all_codes() -> list[str]:
+    return sorted({rule.code for rule in (*RULES, *REPO_RULES, SCOPE_RULE)})
+
+
+def _selector(select: str | None, ignore: str | None) -> Callable[[str], bool]:
+    def split(value: str | None) -> set[str]:
+        return {item.strip().upper() for item in (value or "").split(",") if item.strip()}
+
+    wanted, skipped = split(select), split(ignore)
+    unknown = (wanted | skipped) - set(_all_codes())
+    if unknown:
+        raise SystemExit(f"arch_check: unknown rule code(s): {', '.join(sorted(unknown))}")
+    return lambda code: (not wanted or code in wanted) and code not in skipped
+
+
+def _list_rules() -> None:
+    for rule in sorted((*RULES, *REPO_RULES, SCOPE_RULE), key=lambda rule: rule.code):
+        print(f"{rule.code}  {rule.title}")
+
+
+def _emit(violations: list[Violation], fmt: Format) -> None:
+    if fmt == "json":
+        print(json.dumps([violation.as_json() for violation in violations], indent=2))
+        return
     for violation in violations:
-        print(violation)
-    if violations:
-        print(f"\n{len(violations)} architecture violation(s)", file=sys.stderr)
-        return 1
-    return 0
+        print(violation.as_github() if fmt == "github" else violation.as_text())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="ocrrag architecture fitness functions")
+    parser.add_argument("--list", action="store_true", help="print every rule and exit")
+    parser.add_argument("--select", metavar="CODES", help="only these codes (comma separated)")
+    parser.add_argument("--ignore", metavar="CODES", help="all rules except these codes")
+    parser.add_argument(
+        "--format", choices=("text", "github", "json"), default="text", help="output format"
+    )
+    parser.add_argument("--scope", action="store_true", help="also check task scope (ARCH013)")
+    parser.add_argument(
+        "--base", metavar="REF", help="scope against `REF...HEAD` instead of staged"
+    )
+    args = parser.parse_args(argv)
+
+    if args.list:
+        _list_rules()
+        return 0
+
+    if args.select and "ARCH013" in args.select.upper():
+        args.scope = True  # selecting the scope rule without --scope would be a silent no-op
+    if args.base:
+        args.scope = True  # `--base` without `--scope` would also be a silent no-op
+    allowed = _selector(args.select, args.ignore)
+    repo = Repo.load(ROOT)
+
+    violations = [
+        violation
+        for source in (
+            Source.parse(path, core_modules=repo.core_modules) for path in _source_files()
+        )
+        for violation in analyze_source(source)
+    ]
+    violations.extend(analyze_repo(repo))
+    if args.scope:
+        violations.extend(check_scope(args.base))
+    violations = [violation for violation in violations if allowed(violation.code)]
+    violations.sort(key=lambda violation: (violation.rel, violation.line, violation.code))
+
+    _emit(violations, args.format)
+    if not violations:
+        return 0
+    print(f"\n{len(violations)} architecture violation(s)", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    sys.exit(main())

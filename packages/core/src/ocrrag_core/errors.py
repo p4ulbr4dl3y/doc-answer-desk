@@ -58,9 +58,17 @@ class StoreUnavailable(TransientError):
     pass
 
 
-class EmbedFailed(TransientError):
-    pass
+class EmbedFailed(PermanentError):
+    """The embedder cannot produce a vector for this input: wrong shape, wrong dim, 4xx."""
+
+
+class ContextFailed(PermanentError):
+    """The contextualizer broke the chunk contract: dropped, reordered or renamed chunks."""
 
 
 class LlmFailed(TransientError):
     pass
+
+
+class ContextOverflow(PermanentError):
+    """The prompt does not fit the model window. A plugin must shrink it, not retry blindly."""

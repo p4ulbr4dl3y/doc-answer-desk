@@ -27,12 +27,13 @@ class AgentSettings(Spec):
     """Connection to an OpenAI-compatible `/v1/chat/completions` with tool calling.
 
     The plugin owns the agent budget: `max_steps` chat rounds, `max_tool_calls` per turn
-    and `max_tool_calls_per_step` per round. The core still enforces the wall-clock
-    `deadline_s` around `answer()`.
+    and `max_tool_calls_per_step` per round, plus `turn_budget_s` wall-clock for the whole
+    turn. The core still enforces the wall-clock `deadline_s` around `answer()`.
 
     Context is bounded before every request: history is trimmed to
     `max_history_tokens`, each tool result to `max_tool_result_chars`, and the whole
-    message list is shrunk under `context_window - reserve_tokens`.
+    message list is shrunk under `context_window - reserve_tokens`. When the provider
+    reports `usage`, its prompt size corrects the estimate for the rest of the turn.
     """
 
     base_url: str = "http://127.0.0.1:8091"
@@ -42,6 +43,8 @@ class AgentSettings(Spec):
     max_tool_calls: int = Field(default=12, ge=1)
     max_tool_calls_per_step: int = Field(default=4, ge=1)
     max_stalled_steps: int = Field(default=2, ge=0)
+    turn_budget_s: float = Field(default=45.0, gt=0)
+    final_reserve_s: float = Field(default=8.0, ge=0)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, ge=1)
     timeout_s: float = Field(default=120.0, gt=0)
@@ -63,6 +66,12 @@ class AgentSettings(Spec):
     def _window_has_room(self) -> AgentSettings:
         if self.reserve_tokens >= self.context_window:
             raise ValueError("reserve_tokens must be smaller than context_window")
+        return self
+
+    @model_validator(mode="after")
+    def _final_has_time(self) -> AgentSettings:
+        if self.final_reserve_s >= self.turn_budget_s:
+            raise ValueError("final_reserve_s must be smaller than turn_budget_s")
         return self
 
     @model_validator(mode="after")

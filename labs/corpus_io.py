@@ -12,8 +12,8 @@ import json
 from pathlib import Path
 
 from ocrrag_core.types import BBox, Block, Document, Page
-from ocrrag_plugin_ocr_unlimited import parser
-from ocrrag_plugin_ocr_unlimited.parser import ParseError, parse_pages
+from ocrrag_lib_uocr_format import parser
+from ocrrag_lib_uocr_format.parser import ParseError, parse_pages
 
 
 def page(parsed: parser.ParsedPage) -> Page:

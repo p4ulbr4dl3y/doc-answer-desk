@@ -91,6 +91,14 @@ def test_estimate_tokens_is_monotonic():
     assert estimate_tokens("a" * 400) > estimate_tokens("a" * 40)
 
 
+def test_estimate_tokens_counts_cyrillic_denser_than_latin():
+    latin = estimate_tokens("a" * 400)
+    cyrillic = estimate_tokens("я" * 400)
+    assert latin == 100
+    assert cyrillic >= 160, "400 Cyrillic chars must be ~160 tokens, not 100"
+    assert estimate_tokens("я" * 400) > estimate_tokens("a" * 400)
+
+
 # --- metrics ---------------------------------------------------------------
 
 

@@ -18,6 +18,7 @@ import anyio
 from .errors import (
     CapabilityMismatch,
     ConfigError,
+    ContextFailed,
     DeadlineExceeded,
     EmbedFailed,
     TransientError,
@@ -148,6 +149,16 @@ class Pipeline:
             opts = self.spec.options
             chunker = self._need("chunker")
             chunks = await self._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
+
+            contextualizer = self._parts.get("contextualizer")
+            if contextualizer is not None:
+                enriched = await self._stage(
+                    "contextualizer",
+                    "contextualize",
+                    lambda: contextualizer.contextualize(doc, chunks),
+                )
+                _require_same_chunks(chunks, enriched)
+                chunks = enriched
 
             embedder = self._need("embedder")
             vectors = await self._stage(
@@ -360,6 +371,33 @@ def _sha256(data: bytes) -> str:
 async def _collect(refs: AsyncIterator[SourceRef]) -> tuple[SourceRef, ...]:
     """Drain a connector's discovery stream, so it fits the budgeted `_stage` contract."""
     return tuple([ref async for ref in refs])
+
+
+def _require_same_chunks(before: Sequence[Chunk], after: Sequence[Chunk]) -> None:
+    """A contextualizer may only prepend text: identity, order and provenance belong elsewhere.
+
+    The same rules are checked by `check_contextualizer`, but conformance runs in tests, not
+    in production, and a plugin that silently drops a chunk would leave the index smaller than
+    the document. So the pipeline guards the contract on every ingest, before any embedding.
+    """
+    if len(before) != len(after):
+        raise ContextFailed(f"contextualizer returned {len(after)} chunks for {len(before)}")
+    for old, new in zip(before, after, strict=True):
+        if (old.id, old.order) != (new.id, new.order):
+            raise ContextFailed(
+                f"contextualizer changed chunk identity: "
+                f"{old.id}#{old.order} -> {new.id}#{new.order}"
+            )
+        if old.document_id != new.document_id:
+            raise ContextFailed(f"contextualizer changed document_id in {old.id}")
+        if (old.page_from, old.page_to) != (new.page_from, new.page_to):
+            raise ContextFailed(f"contextualizer changed the page span in {old.id}")
+        if not new.text.endswith(old.text):
+            raise ContextFailed(
+                f"contextualizer must only prepend to text, it rewrote the chunk: {old.id}"
+            )
+        if len(new.text) <= len(old.text):
+            raise ContextFailed(f"contextualizer returned the chunk unchanged: {old.id}")
 
 
 async def _aclose_all(parts: Mapping[str, Any]) -> None:

@@ -15,7 +15,7 @@ corpus: docs
 corpus_version: v1
 
 options:
-  budget: {deadline_s: 120, max_llm_calls: 8}
+  budget: {deadline_s: 120}
   ocr: {languages: [ru, en], bbox: true, tables: true}
   chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
   embed: {batch: 32}

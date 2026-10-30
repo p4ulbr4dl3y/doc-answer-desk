@@ -12,6 +12,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 ## Карта
 ```
 packages/core/          IR, порты, registry, pipeline, conformance  (владелец: S1)
+packages/lib-*/         общий код без портов: форматы, транспорты
 packages/plugin-*/      реализации портов (владелец: автор плагина)
 apps/{cli,api}/         адаптеры поверх services
 configs/pipeline/       yaml-описание пайплайна
@@ -29,7 +30,7 @@ docs/{contracts,adr,tasks}/
 ## Команды
 ```
 make check    # lint + arch + types + unit + conformance + docs-check  (перед PR)
-make arch     # import-linter + scripts/arch_check.py (ARCH001..016)
+make arch     # scripts/arch_check.py (--list: все правила и коды)
 make test-all # + integration + e2e
 make bench    # бенч стадий против baseline
 make eval     # качество на golden-set

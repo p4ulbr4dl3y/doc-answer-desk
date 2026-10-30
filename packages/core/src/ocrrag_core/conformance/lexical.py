@@ -8,7 +8,7 @@ from .plugin import check_plugin_identity
 
 
 def _seed(doc_id: str, texts: list[str], dim: int) -> list[ChunkVec]:
-    items = []
+    items: list[ChunkVec] = []
     for order, text in enumerate(texts):
         vec = [0.0] * dim
         vec[order % dim] = 1.0

@@ -26,9 +26,10 @@ from ocrrag_core import (
     Page,
     RawDoc,
 )
+from ocrrag_lib_uocr_format import parser
 from pydantic import BaseModel, ValidationError
 
-from . import parser, render
+from . import render
 from .cache import DocumentCache, NullCache, PgDocumentCache, engine_fingerprint
 from .client import LlamaServerClient, ParseClient
 from .settings import UnlimitedSettings
