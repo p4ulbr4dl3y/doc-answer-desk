@@ -81,6 +81,9 @@ def test_http_corpus_to_answer_with_citation(tmp_path: Path) -> None:
         assert job["processed"] == 2
 
         answer = client.post("/ask", json={"query": "кто подписал акт"}).json()["answer"]
+        hits = client.post("/search", json={"query": "кто подписал акт", "k": 3}).json()["hits"]
 
     assert answer["citations"], "the answer must be grounded in the ingested corpus"
     assert answer["citations"][0]["document_id"]
+    assert hits, "search must return the same chunks the answerer saw"
+    assert hits[0]["chunk_id"] == answer["citations"][0]["chunk_id"]
