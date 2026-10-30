@@ -16,6 +16,7 @@ from ocrrag_core import (
     ChunkOptions,
     ConfigError,
     Document,
+    Hit,
     Pipeline,
     PipelineSpec,
     RawDoc,
@@ -31,6 +32,7 @@ from .dataset import (
     AnswerRecord,
     Dataset,
     Prediction,
+    Question,
     build_span_dataset,
     load_dataset,
     resolve_evidence,
@@ -83,6 +85,18 @@ async def ingest_corpus(
     return tuple(documents), tuple(chunks)
 
 
+def _prediction(question: Question, hits: Sequence[Hit]) -> Prediction:
+    document_ids: list[str] = []
+    for hit in hits:
+        if hit.chunk.document_id not in document_ids:
+            document_ids.append(hit.chunk.document_id)
+    return Prediction(
+        id=question.id,
+        chunk_ids=tuple(hit.chunk.id for hit in hits),
+        document_ids=tuple(document_ids),
+    )
+
+
 async def predict_retrieval(
     pipeline: Pipeline, dataset: Dataset, *, k: int
 ) -> tuple[Prediction, ...]:
@@ -92,17 +106,7 @@ async def predict_retrieval(
     predictions: list[Prediction] = []
     for question in dataset.questions:
         hits = await pipeline.retrieve(question.query, k=k)
-        document_ids: list[str] = []
-        for hit in hits:
-            if hit.chunk.document_id not in document_ids:
-                document_ids.append(hit.chunk.document_id)
-        predictions.append(
-            Prediction(
-                id=question.id,
-                chunk_ids=tuple(hit.chunk.id for hit in hits),
-                document_ids=tuple(document_ids),
-            )
-        )
+        predictions.append(_prediction(question, hits))
     return tuple(predictions)
 
 
@@ -113,14 +117,17 @@ async def predict_answers(
 
     Retrieval is done separately from `ask` on purpose: `Prediction.chunk_ids` must describe
     the retrieval stage, not the chunks the model chose to cite, otherwise a citation change
-    would silently look like a retrieval change.
+    would silently look like a retrieval change. The hits are then handed back to `ask`, so
+    the same search is not paid for twice.
     """
-    predictions = await predict_retrieval(pipeline, dataset, k=k)
+    if k < 1:
+        raise ConfigError(f"k must be >= 1, got {k}")
     answered: list[Prediction] = []
-    for prediction, question in zip(predictions, dataset.questions, strict=True):
-        answer = await pipeline.ask(question.query)
+    for question in dataset.questions:
+        hits = await pipeline.retrieve(question.query, k=k)
+        answer = await pipeline.ask(question.query, hits=hits)
         answered.append(
-            prediction.model_copy(
+            _prediction(question, hits).model_copy(
                 update={
                     "answer": AnswerRecord(
                         text=answer.text,

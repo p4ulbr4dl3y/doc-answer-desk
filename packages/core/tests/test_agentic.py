@@ -34,6 +34,22 @@ async def test_agentic_answerer_uses_injected_search():
         await pipeline.aclose()
 
 
+async def test_ask_reuses_hits_without_a_second_search():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        hits = await pipeline.retrieve("оплата")
+
+        async def no_search(*args: object, **kwargs: object) -> object:
+            raise AssertionError("ask retrieved again despite explicit hits")
+
+        pipeline.retrieve = no_search  # type: ignore[method-assign]
+        answer = await pipeline.ask("оплата", hits=hits)
+        assert answer.text, "the answerer still ran on the passed hits"
+    finally:
+        await pipeline.aclose()
+
+
 async def test_plain_and_agentic_share_the_same_spec_shape():
     plain = await Pipeline.build(make_spec(), make_registry())
     agentic = await Pipeline.build(make_spec(), make_registry(answerer={"fake": FakeAgentAnswerer}))

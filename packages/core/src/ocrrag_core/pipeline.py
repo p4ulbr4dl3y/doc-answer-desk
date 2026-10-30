@@ -283,15 +283,21 @@ class Pipeline:
         flt: StoreFilter | None = None,
         *,
         history: Sequence[Turn] = (),
+        hits: Sequence[Hit] | None = None,
     ) -> Answer:
-        """One question. `history` is earlier dialogue, passed through to the answerer."""
+        """One question. `history` is earlier dialogue, passed through to the answerer.
+
+        `hits` reuses a retrieval the caller already did, so a harness that scores
+        retrieval ids does not pay for the same search twice. The caller owns the
+        namespace: hits from another pipeline would answer from another index.
+        """
         with self._tracer.span("pipeline.ask", {"namespace": self.namespace}):
             opts = self.spec.options
             # History comes from the request only; anything in the spec is ignored.
             answer_opts = opts.answer.model_copy(update={"history": tuple(history)})
-            hits = await self.retrieve(query, flt=flt)
-            hits = pack(
-                hits,
+            found = hits if hits is not None else await self.retrieve(query, flt=flt)
+            found = pack(
+                found,
                 max_per_document=opts.answer.context.max_per_document,
                 reorder=opts.answer.context.reorder,
             )
@@ -300,12 +306,12 @@ class Pipeline:
             with self._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
                 try:
                     with anyio.fail_after(opts.budget.deadline_s):
-                        answer = await answerer.answer(query, hits, answer_opts)
+                        answer = await answerer.answer(query, found, answer_opts)
                 except TimeoutError as exc:
                     raise DeadlineExceeded(
                         f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
                     ) from exc
-            return self._finalize(answer, hits)
+            return self._finalize(answer, found)
 
     # --- lifecycle ---------------------------------------------------------
 

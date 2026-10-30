@@ -77,7 +77,9 @@ dod:
   baseline (`answer metric sets differ`). `write_snapshot` не пишет пустой `answer_scores`,
   чтобы файл retrieval-прогона не менялся.
 - `predict_answers` делает retrieval отдельно от `ask`: `chunk_ids` описывают поиск, а не
-  выбор модели, иначе смена цитат выглядела бы как смена retrieval. `run --answers` пишет
+  выбор модели, иначе смена цитат выглядела бы как смена retrieval. Найденные хиты при этом
+  передаются в `Pipeline.ask(hits=...)`, поэтому реранк не выполняется второй раз: живой
+  прогон платил за один и тот же поиск дважды (для `chunk_ids` и внутри `ask`). `run --answers` пишет
   `--predictions-out`, `--answer-scores-out` и `--dataset-out` (уже разрешённый набор), а
   `score` пересчитывает снапшот по записанным файлам без модели и без БД.
 - Конфиг живого прогона - `configs/experiments/replay-giga-agent.yaml`: тот же ingest и

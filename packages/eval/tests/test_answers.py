@@ -10,6 +10,7 @@ class _StubPipeline:
     """Duck-typed stand-in: `predict_answers` only calls `retrieve` and `ask`."""
 
     def __init__(self) -> None:
+        self.asked_hits: tuple[Hit, ...] | None = None
         self.hit = Hit(
             chunk=Chunk(
                 id="c1",
@@ -44,7 +45,8 @@ class _StubPipeline:
     async def retrieve(self, query: str, *, k: int | None = None) -> tuple[Hit, ...]:
         return (self.hit,)
 
-    async def ask(self, query: str) -> Answer:
+    async def ask(self, query: str, *, hits: tuple[Hit, ...] | None = None) -> Answer:
+        self.asked_hits = hits
         return self.answers[query]
 
 
@@ -63,8 +65,10 @@ DATASET = Dataset(
 
 
 async def test_predict_answers_records_citations_and_explicit_refusal() -> None:
-    predictions = await predict_answers(_StubPipeline(), DATASET, k=40)
+    pipeline = _StubPipeline()
+    predictions = await predict_answers(pipeline, DATASET, k=40)
 
+    assert pipeline.asked_hits == (pipeline.hit,), "ask reuses the scored retrieval"
     assert [prediction.id for prediction in predictions] == ["q1", "r1"]
     assert predictions[0].chunk_ids == ("c1",), "retrieval ids, not citation ids"
     assert predictions[0].answer == AnswerRecord(
@@ -76,7 +80,7 @@ async def test_predict_answers_records_citations_and_explicit_refusal() -> None:
 
 async def test_predict_answers_leaves_an_unflagged_answer_unrecorded() -> None:
     class _NoFlag(_StubPipeline):
-        async def ask(self, query: str) -> Answer:
+        async def ask(self, query: str, *, hits: tuple[Hit, ...] | None = None) -> Answer:
             return Answer(text="30 дней", citations=())
 
     predictions = await predict_answers(_NoFlag(), DATASET, k=5)
