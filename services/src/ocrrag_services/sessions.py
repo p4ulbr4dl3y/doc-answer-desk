@@ -23,7 +23,7 @@ from ocrrag_session_jsonl import (
 
 from .models import ServiceModel
 from .principal import Principal
-from .service import PipelineService, check_query
+from .service import PipelineService, check_filter, check_query
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
@@ -105,6 +105,7 @@ class ChatService:
         # Validate before the journal: a rejected query must not leave a session with a
         # question that was never answered.
         check_query(query)
+        check_filter(flt)
         started = await self._ensure_session(
             principal, session_id, title or query.strip()[:TITLE_CHARS]
         )

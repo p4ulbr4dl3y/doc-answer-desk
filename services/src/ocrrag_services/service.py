@@ -40,6 +40,9 @@ DEFAULT_SEARCH_K = 10
 MAX_SEARCH_K = 50
 MAX_SEARCH_CANDIDATES = 200
 MAX_QUERY_CHARS = 2000
+# A filter is a list of ids, so it must be bounded like every other list on the wire:
+# an unbounded one becomes an unbounded SQL parameter list downstream.
+MAX_FILTER_DOCUMENTS = 200
 
 
 class StageInfo(ServiceModel):
@@ -220,6 +223,7 @@ class PipelineService:
         """
         principal.require("search")
         check_query(query)
+        check_filter(flt)
         _check_range("k", k, MIN_SEARCH_K, MAX_SEARCH_K)
         pool = k if candidates is None else max(k, candidates)
         _check_range("candidates", pool, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
@@ -239,6 +243,7 @@ class PipelineService:
     ) -> Answer:
         principal.require("ask")
         check_query(query)
+        check_filter(flt)
         return await self._pipeline.ask(query, flt, history=history)
 
     async def aclose(self) -> None:
@@ -251,6 +256,11 @@ def check_query(query: str) -> None:
         raise ConfigError("query is empty")
     if len(query) > MAX_QUERY_CHARS:
         raise ConfigError(f"query is longer than {MAX_QUERY_CHARS} characters")
+
+
+def check_filter(flt: StoreFilter | None) -> None:
+    if flt is not None and len(flt.document_ids) > MAX_FILTER_DOCUMENTS:
+        raise ConfigError(f"at most {MAX_FILTER_DOCUMENTS} document ids per filter")
 
 
 def _check_range(name: str, value: int, low: int, high: int) -> None:

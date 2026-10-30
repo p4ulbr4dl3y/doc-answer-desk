@@ -12,6 +12,7 @@ from ocrrag_core import (
     ConfigError,
     Hit,
     Registry,
+    StoreFilter,
     Turn,
 )
 from ocrrag_core.testing import (
@@ -170,6 +171,18 @@ async def test_empty_query_does_not_create_a_session(tmp_path: Path) -> None:
     ) as chat:
         with pytest.raises(ConfigError, match="query is empty"):
             await chat.ask(LOCAL_PRINCIPAL, "s1", "   ")
+
+    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+
+
+async def test_an_oversized_filter_does_not_create_a_session(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    flt = StoreFilter(document_ids=tuple(f"doc-{number}" for number in range(201)))
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(RecordingAnswerer())
+    ) as chat:
+        with pytest.raises(ConfigError, match="at most 200 document ids"):
+            await chat.ask(LOCAL_PRINCIPAL, "s1", "акт", flt=flt)
 
     assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
 
