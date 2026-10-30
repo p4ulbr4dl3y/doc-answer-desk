@@ -14,11 +14,17 @@ import uvicorn
 from ocrrag_services import DEFAULT_SESSIONS_ROOT
 
 from .app import create_app
+from .auth import AuthSettings
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    app = create_app(spec_path=args.spec, sessions_root=args.sessions)
+    app = create_app(
+        spec_path=args.spec,
+        sessions_root=args.sessions,
+        auth=AuthSettings.from_env(),
+        host=args.host,
+    )
     uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
     return 0
 

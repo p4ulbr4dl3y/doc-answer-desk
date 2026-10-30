@@ -15,7 +15,7 @@ from enum import StrEnum
 import anyio
 from anyio.abc import TaskGroup
 from ocrrag_core import ConfigError, OcrRagError
-from ocrrag_services import PipelineService
+from ocrrag_services import PipelineService, Principal
 
 log = logging.getLogger(__name__)
 
@@ -30,10 +30,15 @@ class JobState(StrEnum):
 @dataclass
 class Job:
     id: str
+    principal: Principal
     state: JobState = JobState.queued
     total: int | None = None
     processed: int = 0
     error: str | None = None
+
+    @property
+    def subject(self) -> str:
+        return self.principal.subject
 
 
 class JobRegistry:
@@ -45,8 +50,10 @@ class JobRegistry:
         self._jobs: dict[str, Job] = {}
         self._lock = anyio.Lock()
 
-    def submit(self) -> Job:
-        job = Job(id=secrets.token_hex(6))
+    def submit(self, principal: Principal) -> Job:
+        """Authorize at submission: a rejected caller gets 403, not a failed job later."""
+        principal.require("ingest")
+        job = Job(id=secrets.token_hex(6), principal=principal)
         self._jobs[job.id] = job
         self._tasks.start_soon(self._run, job)
         return job
@@ -58,12 +65,12 @@ class JobRegistry:
         async with self._lock:
             job.state = JobState.running
             try:
-                sources = await self._service.sources()
+                sources = await self._service.sources(job.principal)
                 if not sources:
                     raise ConfigError("connector found no sources")
                 job.total = len(sources)
                 for source in sources:
-                    await self._service.ingest_source(source.uri)
+                    await self._service.ingest_source(job.principal, source.uri)
                     job.processed += 1
             except OcrRagError as exc:
                 job.state = JobState.failed

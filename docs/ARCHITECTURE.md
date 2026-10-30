@@ -33,6 +33,12 @@ through `services` and know nothing about plugins. The HTTP adapter (`apps/api`,
 ADR-0018) is Litestar; ingest there is a `202` plus an in-process job, because OCR costs
 seconds per page.
 
+Identity is not a stage (ADR-0021). `apps/api` authenticates (tokens, secrets, HTTP
+status codes stay there) and produces a `Principal`; `services` authorizes: every use
+case takes the principal as an explicit argument, checks a scope and owns the session
+owner check. The core never sees a user, and there is no `auth` port: an `auth` stage
+would land in `INDEX_PORTS` and make a login method change the index identity.
+
 ## Fitness functions
 
 | check | tool | catches |

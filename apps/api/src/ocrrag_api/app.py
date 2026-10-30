@@ -7,13 +7,14 @@ never appear here (ARCH030).
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio
 from litestar import Litestar, Request, Response, get, post
 from litestar.datastructures import State
+from litestar.di import NamedDependency, Provide
 from litestar.exceptions import NotFoundException
 from litestar.params import FromPath, JSONBody
 from ocrrag_core import (
@@ -27,13 +28,20 @@ from ocrrag_core import (
 from ocrrag_services import (
     DEFAULT_SESSIONS_ROOT,
     ChatService,
+    Forbidden,
     PipelineInfo,
     PipelineService,
+    Principal,
+    SessionNotFound,
+    Unauthenticated,
     list_sessions,
 )
 
+from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
 from .jobs import JobRegistry
 from .schemas import AskRequest, AskResponse, IngestAccepted, JobStatus, SessionsResponse
+
+PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
 
 
 def create_app(
@@ -41,8 +49,17 @@ def create_app(
     spec_path: str | Path,
     sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
     registry: Registry | None = None,
+    auth: AuthSettings | None = None,
+    host: str = "127.0.0.1",
 ) -> Litestar:
-    """Build the ASGI app; `registry` is a test seam, production resolves entry points."""
+    """Build the ASGI app; `registry` is a test seam, production resolves entry points.
+
+    Auth defaults to `off` and is refused on a non-loopback bind (ADR-0021), so a
+    deployment that forgets to configure tokens cannot silently expose the corpus.
+    """
+    settings = auth or AuthSettings()
+    settings.check_bind(host)
+    authenticator = build_authenticator(settings)
 
     @asynccontextmanager
     async def lifespan(app: Litestar) -> AsyncIterator[None]:
@@ -68,12 +85,32 @@ def create_app(
             job_status,
             list_recorded_sessions,
         ],
+        before_request=_guard(authenticator),
+        dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
         exception_handlers={
             OcrRagError: _ocrrag_error,
             NotFoundException: _not_found,
+            SessionNotFound: _session_not_found,
+            Unauthenticated: _unauthorized,
+            Forbidden: _forbidden,
         },
     )
+
+
+def _guard(authenticator: Authenticator) -> Callable[[Request], Awaitable[None]]:
+    """Authenticate every request except the public paths.
+
+    Fail-closed by construction: a new route is closed unless it is added to
+    `PUBLIC_PATHS`, so a forgotten guard is not a possible mistake.
+    """
+
+    async def authenticate(request: Request) -> None:
+        if request.url.path in PUBLIC_PATHS:
+            return
+        request.state.principal = await authenticator.authenticate(request)
+
+    return authenticate
 
 
 # --- routes -----------------------------------------------------------------
@@ -100,26 +137,30 @@ async def info(state: State) -> PipelineInfo:
 
 
 @post("/ask")
-async def ask(data: JSONBody[AskRequest], state: State) -> AskResponse:
+async def ask(
+    data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
+) -> AskResponse:
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
     if data.session:
-        answer = await state.chat.ask(data.session, data.query, flt=flt)
+        answer = await state.chat.ask(principal, data.session, data.query, flt=flt)
     else:
-        answer = await state.service.ask(data.query, flt=flt)
+        answer = await state.service.ask(principal, data.query, flt=flt)
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
 
 
 @post("/ingest", status_code=202)
-async def ingest(state: State) -> IngestAccepted:
+async def ingest(principal: NamedDependency[Principal], state: State) -> IngestAccepted:
     """Queue a corpus ingest; poll `/jobs/{id}` for progress."""
-    job = state.jobs.submit()
+    job = state.jobs.submit(principal)
     return IngestAccepted(job_id=job.id, state=job.state.value)
 
 
 @get("/jobs/{job_id:str}")
-async def job_status(job_id: FromPath[str], state: State) -> JobStatus:
+async def job_status(
+    job_id: FromPath[str], principal: NamedDependency[Principal], state: State
+) -> JobStatus:
     job = state.jobs.get(job_id)
-    if job is None:
+    if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
         raise NotFoundException(detail=f"unknown job {job_id!r}")
     return JobStatus(
         job_id=job.id,
@@ -131,8 +172,10 @@ async def job_status(job_id: FromPath[str], state: State) -> JobStatus:
 
 
 @get("/sessions")
-async def list_recorded_sessions(state: State) -> SessionsResponse:
-    return SessionsResponse(sessions=await list_sessions(state.sessions_root))
+async def list_recorded_sessions(
+    principal: NamedDependency[Principal], state: State
+) -> SessionsResponse:
+    return SessionsResponse(sessions=await list_sessions(principal, state.sessions_root))
 
 
 # --- error mapping ----------------------------------------------------------
@@ -159,6 +202,30 @@ def _not_found(request: Request, exc: NotFoundException) -> Response[dict[str, o
     return Response(
         {"error": {"code": "NotFound", "message": exc.detail}},
         status_code=404,
+    )
+
+
+def _session_not_found(request: Request, exc: SessionNotFound) -> Response[dict[str, object]]:
+    """A foreign session and a missing one look the same: no dialogue id enumeration."""
+    return Response(
+        {"error": {"code": "NotFound", "message": str(exc)}},
+        status_code=404,
+    )
+
+
+def _unauthorized(request: Request, exc: Unauthenticated) -> Response[dict[str, object]]:
+    return Response(
+        {"error": {"code": type(exc).__name__, "message": str(exc)}},
+        status_code=401,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _forbidden(request: Request, exc: Forbidden) -> Response[dict[str, object]]:
+    """The message names the missing scope but never the resource: no existence leak."""
+    return Response(
+        {"error": {"code": type(exc).__name__, "message": str(exc)}},
+        status_code=403,
     )
 
 

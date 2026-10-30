@@ -1,0 +1,204 @@
+"""Auth at the HTTP boundary: token modes, fail-closed bind and session privacy (ADR-0021)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+from litestar.testing import TestClient
+from ocrrag_api import AuthMode, AuthSettings, create_app
+from ocrrag_core import ConfigError, Registry
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeChunker,
+    FakeConnector,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
+
+SPEC = """
+version: "2"
+corpus: auth
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
+DOCS = {"act.txt": "Акт подписан директором Ивановым.".encode()}
+ALICE = "alice-token"
+BOB = "bob-token"
+
+
+def _registry() -> Registry:
+    registry = Registry()
+    registry.register_instance("connector", FakeConnector(DOCS))
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+    return registry
+
+
+def _tokens(tmp_path: Path, *tokens: str) -> Path:
+    path = tmp_path / "tokens.txt"
+    path.write_text("\n".join(tokens) + "\n", encoding="utf-8")
+    return path
+
+
+def _client(
+    tmp_path: Path,
+    *,
+    tokens: tuple[str, ...] = (ALICE, BOB),
+    scopes: tuple[str, ...] = ("ask", "ingest", "sessions:read"),
+) -> TestClient:
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    auth = AuthSettings(
+        mode="token",
+        tokens_file=_tokens(tmp_path, *tokens),
+        scopes=scopes,
+    )
+    return TestClient(
+        create_app(
+            spec_path=spec,
+            sessions_root=tmp_path / "sessions",
+            registry=_registry(),
+            auth=auth,
+        )
+    )
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _ingest(client: TestClient, token: str) -> None:
+    accepted = client.post("/ingest", headers=_bearer(token))
+    assert accepted.status_code == 202
+    job_id = accepted.json()["job_id"]
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        status = client.get(f"/jobs/{job_id}", headers=_bearer(token)).json()
+        if status["state"] in {"done", "failed"}:
+            assert status["state"] == "done", status["error"]
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
+def test_public_paths_stay_open_in_token_mode(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.get("/healthz").status_code == 200
+        assert client.get("/readyz").status_code == 200
+        assert client.get("/info").status_code == 200
+
+
+def test_missing_token_is_a_structured_401(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/ask", json={"query": "кто подписал"})
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.json()["error"]["code"] == "Unauthenticated"
+
+
+def test_invalid_token_is_401_and_does_not_echo_the_secret(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/ask", json={"query": "кто подписал"}, headers=_bearer("nope"))
+
+    assert response.status_code == 401
+    assert "nope" not in response.text
+
+
+def test_valid_token_reaches_the_use_case(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest(client, ALICE)
+        answer = client.post("/ask", json={"query": "кто подписал"}, headers=_bearer(ALICE))
+        info = client.get("/info", headers=_bearer(ALICE))
+
+    assert answer.status_code == 201
+    assert answer.json()["answer"]["citations"]
+    assert ALICE not in info.text
+
+
+def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
+    with _client(tmp_path, scopes=("ask",)) as client:
+        assert client.post("/ask", json={"query": "x"}, headers=_bearer(ALICE)).status_code == 201
+        response = client.post("/ingest", headers=_bearer(ALICE))
+        sessions = client.get("/sessions", headers=_bearer(ALICE))
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "Forbidden"
+    assert sessions.status_code == 403
+
+
+def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest(client, ALICE)
+        first = client.post(
+            "/ask", json={"query": "кто подписал", "session": "s1"}, headers=_bearer(ALICE)
+        )
+        foreign = client.post(
+            "/ask", json={"query": "а оплата?", "session": "s1"}, headers=_bearer(BOB)
+        )
+        alice_list = client.get("/sessions", headers=_bearer(ALICE)).json()["sessions"]
+        bob_list = client.get("/sessions", headers=_bearer(BOB)).json()["sessions"]
+
+    assert first.status_code == 201
+    assert foreign.status_code == 404
+    assert [item["session_id"] for item in alice_list] == ["s1"]
+    assert bob_list == []
+
+
+def test_off_mode_refuses_a_public_bind(tmp_path: Path) -> None:
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    with pytest.raises(ConfigError, match="refuses to bind"):
+        create_app(spec_path=spec, registry=_registry(), host="0.0.0.0")
+
+
+def test_token_mode_requires_a_token_file(tmp_path: Path) -> None:
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    with pytest.raises(ConfigError, match="OCRAG_AUTH_TOKENS_FILE"):
+        create_app(spec_path=spec, registry=_registry(), auth=AuthSettings(mode="token"))
+
+
+def test_an_empty_token_file_does_not_start(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# only comments\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="has no tokens"):
+        create_app(
+            spec_path=tmp_path / "pipeline.yaml",
+            registry=_registry(),
+            auth=AuthSettings(mode="token", tokens_file=empty),
+        )
+
+
+def test_settings_read_the_environment(tmp_path: Path) -> None:
+    settings = AuthSettings.from_env(
+        {
+            "OCRAG_AUTH": "token",
+            "OCRAG_AUTH_TOKENS_FILE": str(tmp_path / "tokens.txt"),
+            "OCRAG_AUTH_SCOPES": "ask, sessions:read",
+        }
+    )
+
+    assert settings.mode is AuthMode.token
+    assert settings.scopes == ("ask", "sessions:read")
+    assert settings.tokens_file == tmp_path / "tokens.txt"
+
+
+def test_an_unknown_mode_is_a_config_error() -> None:
+    with pytest.raises(ConfigError, match="OCRAG_AUTH must be one of"):
+        AuthSettings.from_env({"OCRAG_AUTH": "oauth"})
