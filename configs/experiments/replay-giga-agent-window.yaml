@@ -46,7 +46,9 @@ stages:
       max_tool_calls: 12
       max_tool_calls_per_step: 4
       max_stalled_steps: 2
-      turn_budget_s: 60
+      # A step can carry a 24k-char prompt and take 45-60 s on this provider; at 60 s the
+      # forced final call got a fraction of a second and died in backoff.
+      turn_budget_s: 120
       search_k: 8
       # The reranker only sees the dense candidate list, so ask dense for 40 and show 8:
       # with 8 candidates the gold chunk of 11 questions never reaches the rerank.

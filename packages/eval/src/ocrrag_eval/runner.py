@@ -6,6 +6,7 @@ same path, otherwise a green test proves nothing about the command that guards t
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from ocrrag_core import (
     ConfigError,
     Document,
     Hit,
+    LlmFailed,
     Pipeline,
     PipelineSpec,
     RawDoc,
@@ -50,6 +52,8 @@ from .metrics import (
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
 from .smoke import DIM, SmokeEmbedder
 from .snapshot import Snapshot, make_snapshot
+
+log = logging.getLogger(__name__)
 
 
 class EvalRun(Spec):
@@ -125,7 +129,19 @@ async def predict_answers(
     answered: list[Prediction] = []
     for question in dataset.questions:
         hits = await pipeline.retrieve(question.query, k=k)
-        answer = await pipeline.ask(question.query, hits=hits)
+        try:
+            answer = await pipeline.ask(question.query, hits=hits)
+        except LlmFailed as exc:
+            # A slow or flaky provider must not throw away a run of hours: the question is
+            # recorded with an empty answer, which the metrics count as a miss, and the
+            # warning names it. Permanent errors still abort - those are plugin bugs.
+            log.warning("answerer failed on %s: %s", question.id, exc)
+            answered.append(
+                _prediction(question, hits).model_copy(
+                    update={"answer": AnswerRecord(text="", citations=(), refused=None)}
+                )
+            )
+            continue
         answered.append(
             _prediction(question, hits).model_copy(
                 update={

@@ -935,6 +935,58 @@ async def test_turn_budget_forces_a_final_answer_without_another_tool_round():
     assert answer.attrs["deadline"] == "hit"
 
 
+async def test_call_timeout_keeps_the_final_reserve():
+    plugin = await make_plugin(
+        lambda request: httpx.Response(200, json=chat_reply(content="ok")),
+        fake_search([]),
+        AgentSettings(
+            base_url="http://test",
+            timeout_s=120.0,
+            turn_budget_s=60.0,
+            final_reserve_s=8.0,
+        ),
+        clock=lambda: 0.0,
+    )
+    try:
+        assert plugin._call_timeout(60.0) == 60.0, "a normal call may use what is left"
+        assert plugin._call_timeout(60.0, reserve_s=8.0) == 52.0, "the final answer keeps 8 s"
+        assert plugin._call_timeout(10.0, reserve_s=8.0) == 2.0
+    finally:
+        await plugin.aclose()
+
+
+async def test_slow_final_call_records_an_empty_answer_instead_of_raising():
+    """A provider slower than the reserve must not abort the whole eval run."""
+    calls = [0]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls[0] += 1
+        if calls[0] == 1:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "q"})]))
+        raise httpx.ReadTimeout("the final call outlived its slice")
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([hit("d:2", "текст")]),
+        AgentSettings(
+            base_url="http://test",
+            max_steps=1,
+            turn_budget_s=5.0,
+            final_reserve_s=1.0,
+            timeout_s=0.2,
+            retry_attempts=0,
+        ),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert calls[0] == 2, "the forced final call was attempted once"
+    assert answer.text == EMPTY_ANSWER
+    assert answer.attrs["deadline"] == "hit"
+
+
 async def test_context_overflow_shrinks_and_retries_once():
     bodies: list[dict[str, Any]] = []
     history = tuple(

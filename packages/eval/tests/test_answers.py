@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ocrrag_core import Answer, Chunk, Citation, Hit
+from ocrrag_core import Answer, Chunk, Citation, Hit, LlmFailed
 from ocrrag_eval import AnswerRecord, Dataset, Question, predict_answers
 
 
@@ -85,3 +85,20 @@ async def test_predict_answers_leaves_an_unflagged_answer_unrecorded() -> None:
 
     predictions = await predict_answers(_NoFlag(), DATASET, k=5)
     assert predictions[0].answer == AnswerRecord(text="30 дней", citations=(), refused=None)
+
+
+async def test_predict_answers_records_a_transport_failure_and_keeps_going() -> None:
+    """One slow turn must not abort a run of hours; permanent errors still abort."""
+
+    class _Flaky(_StubPipeline):
+        async def ask(self, query: str, *, hits: tuple[Hit, ...] | None = None) -> Answer:
+            if query == "какой срок оплаты":
+                raise LlmFailed("chat transport error: timeout")
+            return Answer(text="ОТКАЗ", attrs={"refused": "true"})
+
+    predictions = await predict_answers(_Flaky(), DATASET, k=5)
+
+    assert [prediction.id for prediction in predictions] == ["q1", "r1"]
+    assert predictions[0].chunk_ids == ("c1",), "retrieval still describes the retrieval stage"
+    assert predictions[0].answer == AnswerRecord(text="", citations=(), refused=None)
+    assert predictions[1].answer == AnswerRecord(text="ОТКАЗ", citations=(), refused=True)

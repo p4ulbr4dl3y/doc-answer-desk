@@ -88,6 +88,27 @@ def block(chunk: dict[str, Any], limit: int, algorithm: str) -> str:
     )
 
 
+def pack_for_reader(
+    hits: Sequence[dict[str, Any]], max_per_document: int = 3
+) -> list[dict[str, Any]]:
+    """The core's `pack`: at most N per document, then odd ranks at the end.
+
+    The answerer used to clip this list, so the second-best hit - rank 1, moved to the
+    tail - never reached the prompt. Measured here to show what the fix recovered.
+    """
+    seen: dict[str, int] = {}
+    kept: list[dict[str, Any]] = []
+    for chunk in hits:
+        count = seen.get(chunk["document_id"], 0)
+        if count >= max_per_document:
+            continue
+        seen[chunk["document_id"]] = count + 1
+        kept.append(chunk)
+    front = [chunk for index, chunk in enumerate(kept) if index % 2 == 0]
+    back = [chunk for index, chunk in enumerate(kept) if index % 2 == 1]
+    return front + back[::-1]
+
+
 def initial_context(hits: Sequence[dict[str, Any]], cfg: dict[str, Any]) -> str:
     blocks: list[str] = []
     used = 0
@@ -146,6 +167,7 @@ def measure(
         for name in VARIANTS
     }
     totals = {"quotes": 0, "not_retrieved": 0, "questions": 0, "answerable": 0}
+    shipped = {"initial": 0, "questions_all": 0}
     unreachable: list[dict[str, Any]] = []
 
     for question in questions:
@@ -170,6 +192,12 @@ def measure(
             continue
         totals["answerable"] += 1
         totals["quotes"] += len(gold)
+
+        packed = pack_for_reader(hits)
+        packed_initial = norm(initial_context(packed, VARIANTS["3200"]))
+        shipped_flags = [needle in packed_initial for _, _, needle in gold]
+        shipped["initial"] += sum(shipped_flags)
+        shipped["questions_all"] += all(shipped_flags)
 
         for name, cfg in VARIANTS.items():
             initial = norm(initial_context(hits, cfg))
@@ -225,6 +253,11 @@ def measure(
             for name, row in outcome.items()
         },
         "unreachable_3200": unreachable,
+        "shipped_before_fix": {
+            "config": {**VARIANTS["3200"], "order": "packed (dedupe + reorder), then clip"},
+            "initial": shipped["initial"] / totals["quotes"],
+            "questions_all": shipped["questions_all"] / totals["answerable"],
+        },
     }
 
 

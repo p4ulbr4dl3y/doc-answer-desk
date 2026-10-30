@@ -40,6 +40,7 @@ from ocrrag_core import (
     Citation,
     ContextOverflow,
     Hit,
+    LlmFailed,
     OcrRagError,
     PermanentError,
     SearchFn,
@@ -207,6 +208,7 @@ class AgentAnswerer(Answerer):
                 tool_hits=tool_hits,
                 tools=[search_tool(max_k=self._settings.search_k)],
                 deadline=deadline,
+                reserve_s=self._settings.final_reserve_s,
             )
             log.debug(
                 "%s: step %d finish=%s tool_calls=%d",
@@ -362,8 +364,9 @@ class AgentAnswerer(Answerer):
         except ValidationError as exc:
             return f"error: invalid tool arguments: {_short(exc)}", [], False
 
-        # The schema advertises the cap, but a model can still ask for more; reranking
-        # 20 chunks when the turn budget is 60 s is how a search eats the answer.
+        # The schema advertises the cap, but a model can still ask for more: showing it
+        # forty blocks when the initial context already holds six costs context and
+        # attention, and the extra hits are not what it asked about.
         if args.k > self._settings.search_k:
             args = args.model_copy(update={"k": self._settings.search_k})
 
@@ -399,13 +402,20 @@ class AgentAnswerer(Answerer):
     ) -> tuple[Reply, int]:
         if reply is None and self._time_left(deadline) > 0.5:
             messages.append({"role": "user", "content": FORCED_FINAL_PROMPT})
-            reply, history_count = await self._chat_fitted(
-                messages,
-                stats=stats,
-                history_count=history_count,
-                tool_hits=tool_hits,
-                deadline=deadline,
-            )
+            try:
+                reply, history_count = await self._chat_fitted(
+                    messages,
+                    stats=stats,
+                    history_count=history_count,
+                    tool_hits=tool_hits,
+                    deadline=deadline,
+                )
+            except LlmFailed as exc:
+                # The final reserve is small and the provider can still be slower than it.
+                # A recorded empty answer is a failed question; a raised error would abort
+                # the whole eval run over one slow turn.
+                log.warning("%s: no time left for the final answer: %s", self.name, exc)
+                reply = None
         if reply is None:
             # No time left for even one final call: say so instead of overshooting.
             stats.deadline_hit = True
@@ -438,6 +448,7 @@ class AgentAnswerer(Answerer):
         deadline: float,
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
+        reserve_s: float = 0.0,
     ) -> tuple[Reply, int]:
         """Fit, chat, and on a server-side overflow shrink once and try again."""
         for attempt in (1, 2):
@@ -454,6 +465,7 @@ class AgentAnswerer(Answerer):
                     tools=tools,
                     max_tokens=max_tokens,
                     deadline=deadline,
+                    reserve_s=reserve_s,
                 )
                 return reply, history_count
             except ContextOverflow as exc:
@@ -468,8 +480,15 @@ class AgentAnswerer(Answerer):
     def _time_left(self, deadline: float) -> float:
         return deadline - self._clock()
 
-    def _call_timeout(self, deadline: float) -> float:
-        return max(0.1, min(self._settings.timeout_s, self._time_left(deadline)))
+    def _call_timeout(self, deadline: float, *, reserve_s: float = 0.0) -> float:
+        """Seconds this call may take, keeping `reserve_s` for the forced final answer.
+
+        Without the reserve the last tool step can spend the whole turn budget and leave
+        the final call a fraction of a second; `complete` then fails on backoff even though
+        the transport would still answer.
+        """
+        budget = self._time_left(deadline) - reserve_s
+        return max(0.1, min(self._settings.timeout_s, budget))
 
     async def _chat(
         self,
@@ -479,6 +498,7 @@ class AgentAnswerer(Answerer):
         deadline: float,
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
+        reserve_s: float = 0.0,
     ) -> Reply:
         client = self._client
         if client is None:
@@ -489,7 +509,7 @@ class AgentAnswerer(Answerer):
             tools=tools,
             temperature=self._settings.temperature,
             max_tokens=max_tokens or self._settings.max_tokens,
-            timeout_s=self._call_timeout(deadline),
+            timeout_s=self._call_timeout(deadline, reserve_s=reserve_s),
         )
         if reply.usage is not None:
             stats.prompt_tokens += reply.usage.prompt_tokens

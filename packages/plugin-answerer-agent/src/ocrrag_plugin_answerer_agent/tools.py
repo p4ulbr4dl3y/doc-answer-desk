@@ -80,9 +80,9 @@ def normalize_query(query: str) -> str:
 def search_tool(*, max_k: int) -> dict[str, Any]:
     """The tool schema with `k` capped at the configured fan-out.
 
-    The static schema advertises 40, but the answerer only pays for `search_k` chunks per
-    search; a model that asks for 20 turns one search into several seconds of reranking
-    and burns the turn budget without seeing more evidence.
+    `k` is how many chunks the model is shown, not how many are reranked: the facade
+    always gets the wide `search_candidates` pool. A cap keeps one search from returning
+    forty blocks the model did not ask for and cannot cite usefully.
     """
     tool = deepcopy(SEARCH_TOOL)
     k = tool["function"]["parameters"]["properties"]["k"]
