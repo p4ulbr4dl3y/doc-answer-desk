@@ -214,6 +214,35 @@ async def test_api_key_and_explicit_headers():
     assert seen == {"auth": "Bearer secret", "extra": "1"}
 
 
+async def test_extra_body_reaches_the_request_and_loses_to_mandatory_fields():
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json=reply())
+
+    extra = {"thinking": {"type": "disabled"}, "model": "hijacked", "messages": []}
+    async with client(handler, extra_body=extra) as chat:
+        await chat.complete([{"role": "user", "content": "x"}])
+
+    assert seen["thinking"] == {"type": "disabled"}
+    assert seen["model"] == "test-model"
+    assert seen["messages"] == [{"role": "user", "content": "x"}]
+
+
+async def test_no_extra_keys_without_extra_body():
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json=reply())
+
+    async with client(handler) as chat:
+        await chat.complete([{"role": "user", "content": "x"}])
+
+    assert set(seen) == {"model", "messages", "temperature"}
+
+
 async def test_explicit_authorization_overrides_api_key():
     seen: dict[str, str] = {}
 

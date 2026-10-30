@@ -3,10 +3,11 @@
 Launched detached by `scripts/eval_colab.py`; not meant to be called by hand. Two stages:
 
     --stage bootstrap   system python, stdlib only: unpack the repo and corpus, `uv sync`,
-                        fetch the llama.cpp CUDA build and the GGUF, start `llama-server`,
-                        warm it up, then re-run this file with the venv interpreter
-    --stage eval        venv python: `pgserver` in-process, patch the spec with the live DSN,
-                        run `ocrrag_eval`, write `status.json`
+                        fetch the llama.cpp CUDA build and the GGUFs, start `llama-server`
+                        (embedder, plus the reranker when the spec has one), warm both up,
+                        then re-run this file with the venv interpreter
+    --stage eval        venv python: `pgserver` in-process, patch the spec with the live DSN
+                        and the endpoints, run `ocrrag_eval`, write `status.json`
 
 Every wait is bounded and every failure lands in `status.json`: the orchestrator reads that
 file instead of keeping a shell open, because `colab exec` drops long cells.
@@ -33,6 +34,14 @@ VULKAN_VARIANT = "vulkan-x64"
 RELEASE = "https://github.com/ggml-org/llama.cpp/releases/download"
 HEALTH_TIMEOUT_S = 420.0
 WARMUP_TEXT = "прогрев ядра перед eval"
+# Embedder and reranker share the binary but not the flags. `-np 1 -b/-ub 8192` is the stable
+# set for b12015 on a T4: 2048-token ubatches with four slots dropped the connection.
+SERVER_FLAGS: dict[str, str] = {
+    "embed": "--embeddings --pooling mean",
+    "rerank": "--rerank --pooling rank",
+}
+SERVER_PATHS: dict[str, str] = {"embed": "/v1/embeddings", "rerank": "/v1/rerank"}
+REDACTED = "<redacted>"
 
 
 def _say(message: str) -> None:
@@ -107,43 +116,45 @@ def _ensure_llama(root: Path, tag: str) -> Path:
     return binary_dir
 
 
-def _start_server(binary_dir: Path, model: Path, port: int, log: Path) -> None:
+def _start_server(binary_dir: Path, model: Path, port: int, log: Path, *, mode: str) -> None:
     """Idempotent: an answering server is reused, a stale one is replaced."""
     if _healthy(port):
         _say(f"llama-server already answers on {port}")
         return
-    _sh("pgrep -f '^[.]/llama-server' | xargs -r kill", check=False)
+    _kill_servers()
     # The release is relocatable: run it from its own directory so `$ORIGIN` finds the libs.
-    # Flags are the empirically stable set for giga on T4; `-b/-ub 2048` and the default four
-    # slots made b12015 drop the connection mid-request.
     command = (
         f"cd {binary_dir} && setsid nohup ./llama-server -m {model} "
-        f"--host 127.0.0.1 --port {port} --embeddings --pooling mean "
+        f"{SERVER_FLAGS[mode]} --host 127.0.0.1 --port {port} "
         f"-c 8192 -np 1 -b 8192 -ub 8192 > {log} 2>&1 &"
     )
     _sh(command)
     deadline = time.monotonic() + HEALTH_TIMEOUT_S
     while time.monotonic() < deadline:
         if _healthy(port):
-            _say(f"llama-server healthy on {port}")
+            _say(f"llama-server ({mode}) healthy on {port}")
             return
         time.sleep(2)
     tail = _sh(f"tail -30 {log}", check=False).stdout
     raise RuntimeError(f"llama-server did not become healthy in {HEALTH_TIMEOUT_S}s\n{tail}")
 
 
-def _start_and_warm(binary_dir: Path, model: Path, port: int, log: Path) -> None:
+def _kill_servers() -> None:
+    _sh("pgrep -f '^[.]/llama-server' | xargs -r kill", check=False)
+
+
+def _start_and_warm(binary_dir: Path, model: Path, port: int, log: Path, *, mode: str) -> None:
     """One retry: b12015 has been seen to drop the connection to the very first request."""
     for attempt in range(2):
-        _start_server(binary_dir, model, port, log)
+        _start_server(binary_dir, model, port, log, mode=mode)
         try:
-            _warmup(port)
+            _warmup(port, mode)
             return
         except (urllib.error.URLError, OSError) as exc:
             if attempt:
                 raise
             _say(f"warmup failed ({exc}); restarting llama-server once")
-            _sh("pgrep -f '^[.]/llama-server' | xargs -r kill", check=False)
+            _kill_servers()
             time.sleep(3)
 
 
@@ -155,29 +166,36 @@ def _healthy(port: int) -> bool:
         return False
 
 
-def _warmup(port: int) -> None:
+def _warmup(port: int, mode: str) -> None:
     """First CUDA call JITs sm_75 PTX from the release build: pay it before the timer starts."""
-    body = json.dumps({"input": [WARMUP_TEXT]}).encode()
+    payload = (
+        {"input": [WARMUP_TEXT]}
+        if mode == "embed"
+        else {"query": WARMUP_TEXT, "documents": [WARMUP_TEXT]}
+    )
     request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/embeddings",
-        data=body,
+        f"http://127.0.0.1:{port}{SERVER_PATHS[mode]}",
+        data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
     started = time.monotonic()
     with urllib.request.urlopen(request, timeout=600) as response:
         response.read()
-    _say(f"warmup {time.monotonic() - started:.1f}s")
+    _say(f"warmup ({mode}) {time.monotonic() - started:.1f}s")
 
 
 # --- stages ----------------------------------------------------------------
 
 
 def _unpack(root: Path) -> Path:
-    """Idempotent: a warm VM keeps its venv, its GGUF and its llama.cpp build."""
+    """Idempotent: a warm VM keeps its venv, its GGUFs and its llama.cpp build.
+
+    The repo is always re-extracted: `--reuse` must not silently run last attempt's code.
+    `.venv` and the models live outside the archive, so the overwrite is cheap.
+    """
     repo = root / "repo"
-    if not (repo / "pyproject.toml").exists():
-        repo.mkdir(parents=True, exist_ok=True)
-        _sh(f"tar xzf {root / 'repo.tar.gz'} -C {repo}")
+    repo.mkdir(parents=True, exist_ok=True)
+    _sh(f"tar xzf {root / 'repo.tar.gz'} -C {repo}")
     corpus = root / "corpus"
     if not any(corpus.glob("*.jsonl")):
         # Arcnames already carry `corpus/`, so the archive unpacks next to the workdir.
@@ -199,7 +217,23 @@ def _eval_argv(args: argparse.Namespace, repo: Path, workdir: Path) -> list[str]
         str(workdir / "corpus"),
         "--port",
         str(args.port),
+        "--rerank-port",
+        str(args.rerank_port),
+        "--answerer-url",
+        args.answerer_url,
+        "--answerer-model",
+        args.answerer_model,
+        "--answerer-key",
+        args.answerer_key,
+        "--answerer-extra-body",
+        args.answerer_extra_body,
+        "--split",
+        args.split,
     ]
+    if args.rerank_model:
+        argv += ["--rerank-model", str(workdir / Path(args.rerank_model).name)]
+    if args.dataset:
+        argv += ["--dataset", str(workdir / Path(args.dataset).name)]
     for flag, value in (
         ("--tokenizer", args.tokenizer),
         ("--embed-cache", args.embed_cache),
@@ -212,6 +246,10 @@ def _eval_argv(args: argparse.Namespace, repo: Path, workdir: Path) -> list[str]
         argv += ["--limit", str(args.limit)]
     if args.k:
         argv += ["--k", str(args.k)]
+    if args.answers:
+        argv += ["--answers"]
+    if args.trace:
+        argv += ["--trace"]
     return argv
 
 
@@ -228,7 +266,15 @@ def _bootstrap(args: argparse.Namespace) -> int:
     _sh(f"uv pip install -q --python {repo / '.venv/bin/python'} pgserver", timeout=600)
     binary = _ensure_llama(root / "llama", args.tag)
     model = _download(args.model_url, root / "models" / Path(args.model_url).name)
-    _start_and_warm(binary, model, args.port, root / "llama-server.log")
+    _start_and_warm(binary, model, args.port, root / "llama-server.log", mode="embed")
+    if args.rerank_model:
+        # Converted locally: the GGUF has no public HF repo, so the orchestrator uploads it.
+        rerank_model = root / Path(args.rerank_model).name
+        if not rerank_model.is_file():
+            raise RuntimeError(f"reranker GGUF missing in the VM: {rerank_model}")
+        _start_and_warm(
+            binary, rerank_model, args.rerank_port, root / "llama-server-rerank.log", mode="rerank"
+        )
     venv_python = repo / ".venv/bin/python"
     _say(f"bootstrap done, switching to {venv_python}")
     return subprocess.call([str(venv_python), __file__, *_eval_argv(args, repo, root)], cwd=root)
@@ -245,18 +291,106 @@ def _start_postgres(pgdata: Path) -> Any:
     return server
 
 
-def _patched_spec(source: Path, target: Path, dsn: str, port: int) -> Path:
-    """The spec keeps plugin choice; only the live endpoint and DSN are injected."""
+def _patched_spec(
+    source: Path, run_target: Path, public_target: Path, dsn: str, args: argparse.Namespace
+) -> Path:
+    """The spec keeps plugin choice; only the live endpoints, DSN and secret are injected.
+
+    Two files: `run_target` carries the real `api_key` for the run, `public_target` is what
+    travels back to the laptop. The orchestrator only ever downloads the public one.
+    """
+    import copy
+
     import yaml
 
     spec = yaml.safe_load(source.read_text(encoding="utf-8"))
     for stage in spec.get("stages", []):
-        if stage.get("port") == "embedder":
-            stage.setdefault("config", {})["base_url"] = f"http://127.0.0.1:{port}"
-        if stage.get("port") == "store" and stage.get("plugin") == "pgvector":
-            stage.setdefault("config", {})["dsn"] = dsn
-    target.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    return target
+        config = stage.setdefault("config", {})
+        port = stage.get("port")
+        if port == "embedder":
+            config["base_url"] = f"http://127.0.0.1:{args.port}"
+        # Without an uploaded GGUF the spec's own `base_url` stays in charge.
+        if port == "reranker" and args.rerank_model:
+            config["base_url"] = f"http://127.0.0.1:{args.rerank_port}"
+        if port == "store" and stage.get("plugin") == "pgvector":
+            config["dsn"] = dsn
+        if port == "answerer" and args.answerer_url:
+            config["base_url"] = args.answerer_url
+            config["model"] = args.answerer_model
+            if args.answerer_key:
+                config["api_key"] = args.answerer_key
+            extra = json.loads(args.answerer_extra_body or "{}")
+            if extra:
+                config["extra_body"] = extra
+    run_target.write_text(
+        yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+
+    public = copy.deepcopy(spec)
+    for stage in public.get("stages", []):
+        config = stage.get("config") or {}
+        if config.get("api_key"):
+            config["api_key"] = REDACTED
+    public_target.write_text(
+        yaml.safe_dump(public, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    return run_target
+
+
+def _eval_command(args: argparse.Namespace, spec: Path, status: dict[str, Any]) -> list[str]:
+    """`ocrrag_eval run` argv; snapshot paths stay inside the VM except the snapshot itself."""
+    workdir = Path(args.workdir)
+    command = [
+        str(Path(args.workdir) / "repo/.venv/bin/python"),
+        "-m",
+        "ocrrag_eval",
+        "run",
+        "--spec",
+        str(spec),
+        "--corpus",
+        str(Path(args.corpus)),
+        "--out",
+        str(status["snapshot"]),
+        "--spans-per-document",
+        str(args.spans_per_document),
+    ]
+    if args.tokenizer:
+        command += ["--tokenizer", args.tokenizer]
+    if args.limit:
+        command += ["--limit", str(args.limit)]
+    if args.k:
+        command += ["--k", str(args.k)]
+    if args.embed_cache:
+        command += ["--embed-cache", args.embed_cache]
+    if args.dataset:
+        command += [
+            "--dataset",
+            args.dataset,
+            "--scores-out",
+            str(workdir / "scores.jsonl"),
+            "--predictions-out",
+            str(workdir / "predictions.jsonl"),
+        ]
+    if args.split:
+        command += ["--split", args.split]
+    if args.answers:
+        command += ["--answers", "--answer-scores-out", str(workdir / "answer-scores.jsonl")]
+        if args.trace:
+            command += ["--trace-out", str(workdir / "trace.jsonl")]
+    return command
+
+
+def _snapshot_digest(path: Path) -> dict[str, Any]:
+    """Metrics only: the snapshot stays on disk, the orchestrator reports from `status.json`."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {
+        key: payload[key]
+        for key in ("namespace", "questions", "metrics", "answer_metrics", "cache")
+        if key in payload
+    }
 
 
 def _evaluate(args: argparse.Namespace, status: dict[str, Any]) -> int:
@@ -266,29 +400,10 @@ def _evaluate(args: argparse.Namespace, status: dict[str, Any]) -> int:
         raise ValueError("--corpus is required for the eval stage")
     server = _start_postgres(root / "pgdata")
     try:
-        spec = _patched_spec(Path(args.spec), root / "spec.eval.yaml", server.get_uri(), args.port)
-        command = [
-            str(repo / ".venv/bin/python"),
-            "-m",
-            "ocrrag_eval",
-            "run",
-            "--spec",
-            str(spec),
-            "--corpus",
-            str(Path(args.corpus)),
-            "--out",
-            str(status["snapshot"]),
-            "--spans-per-document",
-            str(args.spans_per_document),
-        ]
-        if args.tokenizer:
-            command += ["--tokenizer", args.tokenizer]
-        if args.limit:
-            command += ["--limit", str(args.limit)]
-        if args.k:
-            command += ["--k", str(args.k)]
-        if args.embed_cache:
-            command += ["--embed-cache", args.embed_cache]
+        spec = _patched_spec(
+            Path(args.spec), root / "spec.run.yaml", root / "spec.eval.yaml", server.get_uri(), args
+        )
+        command = _eval_command(args, spec, status)
         _say("$ " + " ".join(command))
         started = time.monotonic()
         completed = subprocess.run(command, cwd=repo, text=True, capture_output=True)
@@ -297,6 +412,8 @@ def _evaluate(args: argparse.Namespace, status: dict[str, Any]) -> int:
         if completed.returncode != 0:
             print(completed.stderr.rstrip(), flush=True)
             status["error"] = completed.stderr.strip()[-4000:]
+        else:
+            status.update(_snapshot_digest(Path(status["snapshot"])))
         return completed.returncode
     finally:
         server.cleanup()
@@ -339,6 +456,28 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--k", type=int, default=0)
     parser.add_argument("--port", type=int, default=8098)
+    parser.add_argument("--rerank-port", type=int, default=8090)
+    parser.add_argument(
+        "--rerank-model",
+        default="",
+        help="reranker GGUF in the VM workdir; empty means no reranker server is started",
+    )
+    parser.add_argument("--dataset", default="", help="dataset JSONL in the VM workdir")
+    parser.add_argument("--split", default="")
+    parser.add_argument("--answers", action="store_true")
+    parser.add_argument("--trace", action="store_true")
+    parser.add_argument(
+        "--answerer-url",
+        default="",
+        help="OpenAI-compatible base URL; empty keeps the spec's own answerer config",
+    )
+    parser.add_argument("--answerer-model", default="")
+    parser.add_argument("--answerer-key", default="")
+    parser.add_argument(
+        "--answerer-extra-body",
+        default="",
+        help='JSON merged into every chat body, e.g. {"thinking": {"type": "disabled"}}',
+    )
     parser.add_argument("--tag", default=LLAMA_TAG)
     parser.add_argument(
         "--model-url",

@@ -14,13 +14,18 @@ Stages, all visible in `--out/run.log` of the VM and mirrored locally:
     preflight  `colab` present, token cached, session free (or `--reuse`)
     bundle     `git ls-files` view of this worktree + corpus + tokenizer, uploaded once
     launch     `scripts/colab_eval_remote.py` detached under system python; bootstrap does
-               `uv sync`, fetches llama.cpp CUDA + the GGUF, starts the server, warms it up
-               and re-runs the same file under `.venv/bin/python` for the eval
+               `uv sync`, fetches llama.cpp CUDA + the GGUFs, starts the servers, warms them
+               up and re-runs the same file under `.venv/bin/python` for the eval
     poll       `status.json` from the VM, one line per poll
-    collect    snapshot, status, spec, log and embed cache into `--out`; stop the VM
+    collect    snapshot, status, redacted spec, log and embed cache into `--out`; stop the VM
 
 GPU math on a T4: an eval needs the embedder, not the rasteriser. `--spec` therefore defaults
 to `replay-giga.yaml` (recorded OCR pages) - the `smoke` spec has no model to accelerate.
+
+`--answers` adds the agent stage: the answerer is a remote OpenAI-compatible endpoint, so the
+GPU accelerates only the embedder and the reranker, and the run is provider-latency-bound.
+The API key is read from `--answerer-key` or `~/.local/share/opencode/auth.json`, passed on
+the VM command line only, and the downloaded spec has it replaced with `<redacted>`.
 """
 
 from __future__ import annotations
@@ -43,6 +48,22 @@ DEFAULT_MODEL = (
     "https://huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF"
     "/resolve/main/giga-embeddings-480m-0826-q8_0.gguf"
 )
+# Converted from `sshalimov04/ru-reranker-edge-150m` by llama.cpp: no public GGUF repo, so the
+# file is uploaded from the laptop instead of downloaded in the VM.
+DEFAULT_RERANK_MODEL = Path("~/rrk-lab/edge150m-Q8_0.gguf")
+DEFAULT_ANSWERER_URL = "https://opencode.ai/inference/go/openai"
+DEFAULT_ANSWERER_MODEL = "deepseek-v4.1-flash"
+# The gateway reasons by default: 38 prompt / 13 completion tokens on a one-word probe, and
+# `reasoning_tokens: 10` of them. Off, the same probe is 12/2.
+DEFAULT_ANSWERER_EXTRA_BODY = '{"thinking": {"type": "disabled"}}'
+AUTH_FILE = Path("~/.local/share/opencode/auth.json")
+# Artifacts the harness writes next to the snapshot; downloaded when they were requested.
+ARTIFACTS: dict[str, str] = {
+    "scores": "scores.jsonl",
+    "predictions": "predictions.jsonl",
+    "answer_scores": "answer-scores.jsonl",
+    "trace": "trace.jsonl",
+}
 
 
 def _say(message: str) -> None:
@@ -93,6 +114,12 @@ def _preflight(args: argparse.Namespace) -> None:
         raise SystemExit(f"spec not found in the repo: {args.spec}")
     if args.tokenizer and not Path(args.tokenizer).is_file():
         raise SystemExit(f"tokenizer not found: {args.tokenizer}")
+    if args.dataset and not Path(args.dataset).is_file():
+        raise SystemExit(f"dataset not found: {args.dataset}")
+    if args.questions and not args.dataset:
+        raise SystemExit("--questions needs --dataset")
+    if args.rerank_model and not Path(args.rerank_model).expanduser().is_file():
+        raise SystemExit(f"reranker GGUF not found: {args.rerank_model}")
 
 
 def _session_exists(name: str) -> bool:
@@ -132,6 +159,43 @@ def _bundle_dir(source: Path, target: Path, arcname: str) -> Path:
                 archive.add(path, arcname=f"{arcname}/{path.relative_to(source)}")
     _say(f"{arcname} bundle: {target.stat().st_size // 1024} KiB")
     return target
+
+
+def _spec_ports(spec: Path) -> set[str]:
+    """Which stages the spec wires in: the uploads depend on it, not on the flags."""
+    import yaml
+
+    payload = yaml.safe_load((ROOT / spec).read_text(encoding="utf-8")) or {}
+    return {str(stage.get("port")) for stage in payload.get("stages", [])}
+
+
+def _slice_dataset(source: Path, target: Path, questions: int) -> Path:
+    """Even stride over the file: a short slice must not be thirty questions of one document."""
+    rows = [
+        json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    if questions and questions < len(rows):
+        step = len(rows) / questions
+        rows = [rows[int(index * step)] for index in range(questions)]
+    target.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n", encoding="utf-8"
+    )
+    _say(f"dataset slice: {len(rows)} questions -> {target.name}")
+    return target
+
+
+def _answerer_key(explicit: str) -> str:
+    """`opencode-go` key from the local auth file; never written into the repo bundle."""
+    if explicit:
+        return explicit
+    try:
+        payload = json.loads(AUTH_FILE.expanduser().read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"no --answerer-key and no readable {AUTH_FILE}: {exc}") from exc
+    key = (payload.get("opencode-go") or {}).get("key")
+    if not key:
+        raise SystemExit(f"{AUTH_FILE} has no opencode-go.key: pass --answerer-key")
+    return str(key)
 
 
 # --- remote control --------------------------------------------------------
@@ -200,6 +264,14 @@ def _download(session: str, remote: str, local: Path) -> bool:
     return result.returncode == 0 and local.exists()
 
 
+def _remote_has(session: str, name: str) -> bool:
+    """Skips a 162 MiB upload when a reused VM still holds the file."""
+    result = _run(["colab", "ls", REMOTE_DIR, "-s", session], quiet=True)
+    if result.returncode != 0:
+        return False
+    return any(line.split() and line.split()[-1] == name for line in result.stdout.splitlines())
+
+
 # --- main ------------------------------------------------------------------
 
 
@@ -210,6 +282,32 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--corpus", required=True, help="local corpus directory to upload")
     parser.add_argument("--spec", default="configs/experiments/replay-giga.yaml")
     parser.add_argument("--tokenizer", default="", help="tokenizer JSON for chunk sizing")
+    parser.add_argument("--dataset", default="", help="golden-set JSONL to score")
+    parser.add_argument("--split", default="", choices=("", "dev", "heldout"))
+    parser.add_argument(
+        "--questions", type=int, default=0, help="keep an even slice of N dataset questions"
+    )
+    parser.add_argument(
+        "--answers",
+        action="store_true",
+        help="run the answerer too; the spec must carry an answerer stage",
+    )
+    parser.add_argument("--answerer-url", default=DEFAULT_ANSWERER_URL)
+    parser.add_argument("--answerer-model", default=DEFAULT_ANSWERER_MODEL)
+    parser.add_argument(
+        "--answerer-key", default="", help="default: opencode-go.key from the local auth file"
+    )
+    parser.add_argument(
+        "--answerer-extra-body",
+        default=DEFAULT_ANSWERER_EXTRA_BODY,
+        help="JSON merged into every chat body; an empty string disables it",
+    )
+    parser.add_argument("--trace", action="store_true", help="download the answerer transcript")
+    parser.add_argument(
+        "--rerank-model",
+        default="",
+        help=f"local reranker GGUF to upload; default {DEFAULT_RERANK_MODEL} when the spec reranks",
+    )
     parser.add_argument("--session", default="eval", help="Colab session name")
     parser.add_argument("--gpu", default="T4", help="T4, L4, A100, ...")
     parser.add_argument("--out", default=".eval/colab", help="local directory for artifacts")
@@ -224,6 +322,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--tag", default="b12015", help="llama.cpp release tag")
     parser.add_argument("--model-url", default=DEFAULT_MODEL)
     parser.add_argument("--port", type=int, default=8098)
+    parser.add_argument("--rerank-port", type=int, default=8090)
     parser.add_argument("--timeout-min", type=float, default=120.0)
     parser.add_argument("--reuse", action="store_true", help="reuse an existing session")
     parser.add_argument("--keep-session", action="store_true", help="do not stop the VM")
@@ -231,9 +330,33 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _public(remote_args: list[str]) -> list[str]:
+    """Same argv with the answerer key masked: `--dry-run` output ends up in shell history."""
+    masked = list(remote_args)
+    for index, item in enumerate(masked[:-1]):
+        if item == "--answerer-key" and masked[index + 1]:
+            masked[index + 1] = "<redacted>"
+    return masked
+
+
 def main(argv: list[str]) -> int:
     args = _parser().parse_args(argv)
     out = Path(args.out).resolve()
+    ports = _spec_ports(Path(args.spec))
+    if args.answers and "answerer" not in ports:
+        raise SystemExit(f"spec {args.spec} has no answerer stage: --answers needs one")
+    if not args.answers and "answerer" in ports:
+        raise SystemExit(
+            f"spec {args.spec} carries an answerer: pass --answers, or use a retrieval-only spec"
+        )
+    rerank = Path(args.rerank_model).expanduser() if args.rerank_model else None
+    if rerank is None and "reranker" in ports:
+        rerank = DEFAULT_RERANK_MODEL.expanduser()
+    if rerank is not None and not rerank.is_file():
+        raise SystemExit(f"spec {args.spec} reranks but no GGUF at {rerank}: pass --rerank-model")
+    rerank_file = rerank if rerank is not None else None
+    key = _answerer_key(args.answerer_key) if args.answers else ""
+
     remote_args = [
         "--workdir",
         REMOTE_DIR,
@@ -243,11 +366,27 @@ def main(argv: list[str]) -> int:
         str(args.spans_per_document),
         "--port",
         str(args.port),
+        "--rerank-port",
+        str(args.rerank_port),
         "--tag",
         args.tag,
         "--model-url",
         args.model_url,
+        "--answerer-url",
+        args.answerer_url if args.answers else "",
+        "--answerer-model",
+        args.answerer_model,
+        "--answerer-key",
+        key,
+        "--answerer-extra-body",
+        args.answerer_extra_body,
+        "--split",
+        args.split,
     ]
+    if rerank_file is not None:
+        remote_args += ["--rerank-model", rerank_file.name]
+    if args.dataset:
+        remote_args += ["--dataset", "dataset.jsonl"]
     for flag, value in (("--tokenizer", args.tokenizer), ("--embed-cache", args.embed_cache)):
         if value:
             remote_args += [flag, Path(value).name]
@@ -255,10 +394,14 @@ def main(argv: list[str]) -> int:
         remote_args += ["--limit", str(args.limit)]
     if args.k:
         remote_args += ["--k", str(args.k)]
+    if args.answers:
+        remote_args += ["--answers"]
+        if args.trace:
+            remote_args += ["--trace"]
 
     if args.dry_run:
         _say(f"session {args.session!r} on {args.gpu}, artifacts -> {out}")
-        _say("remote: " + shlex.join(["python3", "colab_eval_remote.py", *remote_args]))
+        _say("remote: " + shlex.join(["python3", "colab_eval_remote.py", *_public(remote_args)]))
         return 0
 
     _preflight(args)
@@ -267,6 +410,11 @@ def main(argv: list[str]) -> int:
     staging.mkdir(exist_ok=True)
     _bundle_repo(staging / "repo.tar.gz")
     _bundle_dir(Path(args.corpus).resolve(), staging / "corpus.tar.gz", "corpus")
+    dataset: Path | None = None
+    if args.dataset:
+        dataset = Path(args.dataset).resolve()
+        if args.questions:
+            dataset = _slice_dataset(dataset, staging / "dataset.jsonl", args.questions)
 
     exists = _session_exists(args.session)
     if exists and not args.reuse:
@@ -317,6 +465,22 @@ def main(argv: list[str]) -> int:
             _colab(
                 "upload", flag, f"{REMOTE_DIR}/{Path(flag).name}", "-s", args.session, timeout=None
             )
+    if dataset is not None:
+        _colab(
+            "upload", str(dataset), f"{REMOTE_DIR}/{dataset.name}", "-s", args.session, timeout=None
+        )
+    # 162 MiB over the tunnel is minutes: a reused session already has the file.
+    if rerank_file is not None and not _remote_has(args.session, rerank_file.name):
+        size_mib = rerank_file.stat().st_size // 1048576
+        _say(f"uploading reranker GGUF {rerank_file.name} ({size_mib} MiB)")
+        _colab(
+            "upload",
+            str(rerank_file),
+            f"{REMOTE_DIR}/{rerank_file.name}",
+            "-s",
+            args.session,
+            timeout=None,
+        )
 
     # A stale verdict from a previous attempt must not shadow the new one.
     for stale in ("status.json", "run.exit"):
@@ -332,6 +496,10 @@ def main(argv: list[str]) -> int:
         ("run.log", out / "run.log"),
     ):
         _download(args.session, f"{REMOTE_DIR}/{remote}", local)
+    wanted = ["scores", "predictions"]
+    wanted += (["answer_scores"] + (["trace"] if args.trace else [])) if args.answers else []
+    for name in wanted:
+        _download(args.session, f"{REMOTE_DIR}/{ARTIFACTS[name]}", out / ARTIFACTS[name])
     if args.embed_cache:
         _download(
             args.session, f"{REMOTE_DIR}/{Path(args.embed_cache).name}", Path(args.embed_cache)
@@ -345,8 +513,21 @@ def main(argv: list[str]) -> int:
         _say(f"eval failed: {status.get('error') or status.get('exit_code')}")
         _say(f"session {args.session!r} left running: inspect with --reuse, then stop it")
         return 1
-    _say(f"eval ok in {status.get('eval_seconds')}s, snapshot -> {out / 'snapshot.json'}")
+    _report(status, out)
     return 0
+
+
+def _report(status: dict[str, Any], out: Path) -> None:
+    """One screen of numbers: metrics, answer metrics, cache hits, seconds."""
+    _say(f"eval ok in {status.get('eval_seconds')}s, snapshot -> {out / 'snapshot.json'}")
+    _say(f"questions: {status.get('questions')}, namespace: {status.get('namespace')}")
+    for key, value in (status.get("metrics") or {}).items():
+        _say(f"  {key}: {value}")
+    for key, value in (status.get("answer_metrics") or {}).items():
+        _say(f"  answer.{key}: {value}")
+    cache = status.get("cache") or {}
+    if cache:
+        _say(f"  embed cache: {cache}")
 
 
 if __name__ == "__main__":

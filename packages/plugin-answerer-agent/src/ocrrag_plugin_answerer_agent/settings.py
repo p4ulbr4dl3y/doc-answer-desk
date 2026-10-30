@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from ocrrag_core import Spec
 from pydantic import Field, model_validator
 
@@ -52,6 +54,9 @@ class AgentSettings(Spec):
     base_url: str = "http://127.0.0.1:8091"
     model: str = "Qwen2.5-7B-Instruct"
     headers: dict[str, str] = Field(default_factory=dict)
+    # Provider switches with no OpenAI-schema field: `{"thinking": {"type": "disabled"}}`
+    # turns reasoning off on gateways that reason by default. Mandatory body fields win.
+    extra_body: dict[str, Any] = Field(default_factory=dict)
     max_steps: int = Field(default=6, ge=1)
     max_tool_calls: int = Field(default=12, ge=1)
     max_tool_calls_per_step: int = Field(default=4, ge=1)

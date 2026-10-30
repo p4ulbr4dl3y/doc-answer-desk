@@ -82,6 +82,7 @@ class ChatClient:
         model: str,
         api_key: str = "",
         headers: Mapping[str, str] | None = None,
+        extra_body: Mapping[str, Any] | None = None,
         timeout_s: float = 120.0,
         retry_attempts: int = 2,
         retry_backoff_s: float = 0.5,
@@ -92,6 +93,10 @@ class ChatClient:
             merged["Authorization"] = f"Bearer {api_key}"
         merged.update(headers or {})
         self._model = model
+        # Provider-specific switches the OpenAI schema has no field for (`thinking`,
+        # `reasoning_effort`, vendor flags). Mandatory fields overwrite them, so a caller
+        # cannot smuggle a different model or a broken message list through this dict.
+        self._extra_body = dict(extra_body or {})
         self._chat_path = chat_path_for(base_url)
         self._retry_attempts = retry_attempts
         self._retry_backoff_s = retry_backoff_s
@@ -118,6 +123,7 @@ class ChatClient:
         turn budget must not have its retries outlive the budget.
         """
         body: dict[str, Any] = {
+            **self._extra_body,
             "model": self._model,
             "messages": [dict(message) for message in messages],
             "temperature": temperature,

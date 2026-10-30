@@ -16,6 +16,7 @@ embedder + store/lexical + RRF + reranker. Второго индекса и вт
 | `base_url` | `http://127.0.0.1:8091` | OpenAI-compatible endpoint; `/v1` в конце можно указывать или нет |
 | `model` | `Qwen2.5-7B-Instruct` | имя модели в запросе |
 | `headers` | `{}` | дополнительные заголовки (сессия, идентификация клиента); перекрывают `Content-Type` и `Authorization` |
+| `extra_body` | `{}` | поля тела вне OpenAI-схемы (`thinking`, `reasoning_effort` и флаги шлюза); обязательные поля запроса перекрывают их |
 | `max_steps` | `6` | потолок раундов; после него финальный вызов без тулов |
 | `max_tool_calls` | `12` | потолок вызовов тула за ход |
 | `max_tool_calls_per_step` | `4` | потолок вызовов тула в одном раунде |
@@ -54,6 +55,7 @@ api_key: "..."            # лучше через секрет-конфиг, н�
 headers:
   User-Agent: "opencode/2.1.4"
   x-opencode-session: "<uuid>"
+extra_body: {thinking: {type: disabled}}   # без этого шлюз тратит токены на reasoning
 ```
 
 HTTP-ошибка содержит URL запроса: `chat HTTP 404 at <url>: <body>`.
