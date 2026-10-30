@@ -38,6 +38,12 @@ TR_OPEN_RE = re.compile(r"<tr\b[^>]*>", re.IGNORECASE)
 HEAD_RE = re.compile(r"<thead\b[^>]*>.*?</thead>", re.IGNORECASE | re.DOTALL)
 OPEN_TABLE_RE = re.compile(r"<table\b[^>]*>", re.IGNORECASE)
 WORD_RE = re.compile(r"\S+\s*")
+TR_CLOSE = "</tr>"
+TABLE_CLOSE = "</table>"
+# A repeated header must leave room for the body: it is context, not the payload. Half the
+# budget is the point where a two-row `<td rowspan>` header (the nalog tables: 275 tokens)
+# still fits next to the row that carries the answer.
+HEADER_BUDGET_DIVISOR = 2
 # Tags and text runs: a fallback for markup the table rules cannot parse must never cut
 # inside `<...>` — a fragment like `row="2"></td>` is not HTML and not quoteable text.
 MARKUP_RE = re.compile(r"<[^>]*>|[^<]+")
@@ -131,6 +137,101 @@ def _content(text: str) -> str:
     return re.sub(r"<[^>]*>|\s+", "", text)
 
 
+def _close_dangling_row(text: str) -> str:
+    """Close the last `<tr>` OCR left unterminated, i.e. insert `</tr>` before `</table>`.
+
+    `ROW_RE` needs both tags. Without the repair a table whose final row lost its closing
+    tag looks unparseable, the structural splitter refuses the whole table, and the tag-safe
+    fallback cuts between tags inside a row — the chunk that starts with a bare `</td>`.
+    """
+    last_close = text.rfind(TR_CLOSE)
+    last_open = text.rfind("<tr")
+    if last_open <= last_close:
+        return text
+    table_close = text.rfind(TABLE_CLOSE)
+    if table_close < last_open:
+        return text  # truncated table: there is no close to anchor the row against
+    return text[:table_close] + TR_CLOSE + text[table_close:]
+
+
+def _span(attrs: str, attribute: str = r"(?:rowspan|colspan)") -> int:
+    """Declared span of a cell (`rowspan`, `colspan`, or either), `1` when absent."""
+    match = re.search(rf"\b{attribute}\s*=\s*[\"']?\s*(\d+)", attrs, re.IGNORECASE)
+    return int(match.group(1)) if match is not None else 1
+
+
+def _header_split(rows: Sequence[str], budget: int, counter: _Counter) -> tuple[str, list[str]]:
+    """Leading rows that name the columns, and the body after them.
+
+    `<thead>` and `<th>` are the explicit markers. OCR also emits multi-level headers as a
+    `<td rowspan="2">` block without a single `<th>`: two or more non-empty cells declaring
+    a span are the evidence, and `rowspan` says how many rows the header covers (`colspan`
+    only says how many columns a label spans, so it never deepens the header).
+    A lone span cell is not enough — in the vcot lists it is a data row with a merged cell.
+    """
+    depth = 0
+    while depth < len(rows) and "<th" in rows[depth].lower():
+        depth += 1
+    if not depth:
+        cells = list(CELL_RE.finditer(rows[0]))
+        spans = [_span(cell["attrs"]) for cell in cells]
+        rowspans = [_span(cell["attrs"], "rowspan") for cell in cells]
+        if (
+            len(cells) < 2
+            or len([span for span in spans if span > 1]) < 2
+            or not all(_content(cell.group(0)) for cell in cells)
+        ):
+            return "", list(rows)
+        depth = min(len(rows) - 1, max(rowspans))
+    if depth >= len(rows):
+        depth = len(rows) - 1
+    # Repeat at most half the budget: the rest is the rows the question is about.
+    limit = max(1, budget // HEADER_BUDGET_DIVISOR)
+    header = list(rows[:1])
+    for row in rows[1:depth]:
+        if counter.count("".join([*header, row])) > limit:
+            break
+        header.append(row)
+    return "".join(header), list(rows[len(header) :])
+
+
+def _cell_rows(
+    opening: str,
+    cell: re.Match[str],
+    wrapper: str,
+    suffix: str,
+    budget: int,
+    counter: _Counter,
+    chars_per_token: float,
+) -> list[str] | None:
+    """One over-budget cell -> rows that each still fit the budget.
+
+    The inner budget is an estimate: BPE counts are not additive, so a piece that fits on
+    its own can overflow once the cell and row tags are joined to it. The assembled row is
+    therefore measured, and the split is retried narrower until every row fits.
+    """
+    tag = f"<t{cell['tag']}{cell['attrs']}>"
+    close = f"</t{cell['tag']}>"
+    inner = cell["inner"]
+    overhead = counter.count(wrapper + opening + tag + close + TR_CLOSE + suffix)
+    inner_budget = budget - overhead
+    rows: list[str] = []
+    for _ in range(8):
+        if inner_budget <= 0:
+            return None
+        pieces = (
+            _split_markup(inner, inner_budget, counter, chars_per_token)
+            if "<" in inner
+            else _split_text(inner, inner_budget, counter, chars_per_token)
+        )
+        rows = [opening + tag + piece + close + TR_CLOSE for piece in pieces]
+        over = max(counter.count(wrapper + row + suffix) for row in rows) - budget
+        if over <= 0:
+            return rows
+        inner_budget -= over
+    return None
+
+
 def _row_to_rows(
     row: str,
     wrapper: str,
@@ -158,28 +259,20 @@ def _row_to_rows(
     rows: list[str] = []
     current: list[str] = []
     for cell in cells:
-        candidate = opening + "".join(current) + cell.group(0) + "</tr>"
+        candidate = opening + "".join(current) + cell.group(0) + TR_CLOSE
         if current and counter.count(wrapper + candidate + suffix) > budget:
-            rows.append(opening + "".join(current) + "</tr>")
+            rows.append(opening + "".join(current) + TR_CLOSE)
             current = []
-            candidate = opening + cell.group(0) + "</tr>"
+            candidate = opening + cell.group(0) + TR_CLOSE
         if not current and counter.count(wrapper + candidate + suffix) > budget:
-            tag = f"<t{cell['tag']}{cell['attrs']}>"
-            close = f"</t{cell['tag']}>"
-            overhead = counter.count(wrapper + opening + tag + close + "</tr>" + suffix)
-            inner_budget = budget - overhead
-            if inner_budget <= 0:
+            pieces = _cell_rows(opening, cell, wrapper, suffix, budget, counter, chars_per_token)
+            if pieces is None:
                 return None
-            pieces = (
-                _split_markup(cell["inner"], inner_budget, counter, chars_per_token)
-                if "<" in cell["inner"]
-                else _split_text(cell["inner"], inner_budget, counter, chars_per_token)
-            )
-            rows.extend(opening + tag + piece + close + "</tr>" for piece in pieces)
+            rows.extend(pieces)
             continue
         current.append(cell.group(0))
     if current:
-        rows.append(opening + "".join(current) + "</tr>")
+        rows.append(opening + "".join(current) + TR_CLOSE)
     if _content("".join(rows)) != _content(row):
         return None
     if any(counter.count(wrapper + row_text + suffix) > budget for row_text in rows):
@@ -227,10 +320,13 @@ def _split_table(
     """Rows stay whole; a declared header repeats in every part.
 
     Repeated markup is the OCR contract for tables, not a guess about the document domain.
-    Only an explicit `<thead>` or a `<th>` first row counts as a header: repeating a data row
-    would duplicate content, which is worse than losing column names. If the header itself is
-    too big to keep next to a row, it is dropped and the rows are still split structurally.
+    The header is a `<thead>` block or the leading header rows (`<th>`, or a `<td>` block
+    whose cells declare row spans). Repeating a data row would duplicate content, which is
+    worse than losing column names, so the span rule needs more than one spanned cell. If
+    the header itself is too big to keep next to a row, it is dropped and the rows are still
+    split structurally.
     """
+    text = _close_dangling_row(text)
     rows = [match.group(0) for match in ROW_RE.finditer(text)]
     if len(rows) < 2:
         return None
@@ -240,12 +336,8 @@ def _split_table(
     if head is not None:
         header = head.group(0)
         body = [match.group(0) for match in ROW_RE.finditer(text[head.end() :])]
-    elif "<th" in rows[0].lower():
-        header = rows[0]
-        body = rows[1:]
     else:
-        header = ""
-        body = rows
+        header, body = _header_split(rows, budget, counter)
     if not body:
         return None
 
@@ -253,7 +345,9 @@ def _split_table(
     prefix = open_tag.group(0) if open_tag else "<table>"
     parts = _table_parts(prefix, header, body, budget, counter, chars_per_token)
     if parts is None and header:
-        parts = _table_parts(prefix, "", body, budget, counter, chars_per_token)
+        # The header does not fit next to a row: put it back into the body instead of
+        # dropping it, otherwise the first rows of the table would disappear.
+        parts = _table_parts(prefix, "", rows, budget, counter, chars_per_token)
     return parts
 
 
@@ -280,20 +374,120 @@ def _split_text(text: str, budget: int, counter: _Counter, chars_per_token: floa
     return [character for character in text]
 
 
-def _split_markup(text: str, budget: int, counter: _Counter, chars_per_token: float) -> list[str]:
+def _row_segments(text: str) -> list[tuple[bool, str]]:
+    """Markup units grouped into `(is_row, segment)`; a `<tr>...</tr>` is never broken.
+
+    Rows are the atoms of a table. Grouping them before packing means a part boundary can
+    only fall between rows, never inside a cell, even when the rows cannot be parsed by
+    `CELL_RE` and the structural splitter has already refused the table.
+    """
+    segments: list[tuple[bool, str]] = []
+    current: list[str] = []
+    in_row = False
+    for unit in MARKUP_RE.findall(text):
+        if not in_row and TR_OPEN_RE.fullmatch(unit):
+            if current:
+                segments.append((False, "".join(current)))
+                current = []
+            in_row = True
+        current.append(unit)
+        if in_row and unit.lower() == TR_CLOSE:
+            segments.append((True, "".join(current)))
+            current = []
+            in_row = False
+    if current:
+        segments.append((in_row, "".join(current)))
+    return segments
+
+
+def _as_row(piece: str, *, complete: bool) -> str:
+    """Re-open a fragment of a broken table row so it cannot start with `</td>`.
+
+    A truncated table (the model stopped mid-table, no `</table>`) keeps the old lossless
+    contract: there is no row to close against, and inventing tags would misrepresent it.
+    """
+    if not complete:
+        return piece
+    suffix = ""
+    body = piece
+    if body.endswith(TABLE_CLOSE):
+        body = body[: -len(TABLE_CLOSE)]
+        suffix = TABLE_CLOSE
+    if not body.lstrip().lower().startswith(("<tr", "<table")):
+        body = "<tr>" + body
+    if not body.rstrip().lower().endswith(TR_CLOSE):
+        body += TR_CLOSE
+    return body + suffix
+
+
+def _split_markup(
+    text: str,
+    budget: int,
+    counter: _Counter,
+    chars_per_token: float,
+    *,
+    rows_atomic: bool = True,
+) -> list[str]:
     """Tag-safe split for markup the structural rules refused (truncated or broken by OCR).
 
     Every tag stays whole and only the text between tags goes through the line/word/char
     rules, so no part starts inside `<...>`. Concatenating the parts gives the input back.
     A single tag longer than the whole budget is still cut by characters: the hard budget
     wins over markup, as everywhere else (ADR-0007).
+
+    A table row is also atomic: it is packed as one piece. Only when the row alone exceeds
+    the budget is it cut, between cells when the cells parse, and any fragment is re-opened
+    as a `<tr>` so the part never begins with a dangling cell tag.
     """
+    if rows_atomic:
+        segments = _row_segments(text)
+    else:
+        segments = [(False, unit) for unit in MARKUP_RE.findall(text)]
     pieces: list[str] = []
-    for unit in MARKUP_RE.findall(text):
-        if counter.count(unit) <= budget:
-            pieces.append(unit)
+    for is_row, segment in segments:
+        if counter.count(segment) <= budget:
+            pieces.append(segment)
+            continue
+        if not is_row:
+            pieces.extend(_split_text(segment, budget, counter, chars_per_token))
+            continue
+        row = segment
+        suffix = ""
+        if row.endswith(TABLE_CLOSE):
+            row = row[: -len(TABLE_CLOSE)]
+            suffix = TABLE_CLOSE
+        rows = _row_to_rows(row, "", suffix, budget, counter, chars_per_token)
+        if rows is not None:
+            rows[-1] += suffix
+            pieces.extend(rows)
+            continue
+        # The cell regex cannot read this row: split it tag-safe, then reopen every fragment
+        # as a row. The split budget is narrowed until the added `<tr></tr>` also fits.
+        complete = TABLE_CLOSE in text
+        reserve = (
+            counter.count("<tr>" + TR_CLOSE) + (counter.count(TABLE_CLOSE) if suffix else 0)
+            if complete
+            else 0
+        )
+        inner_budget = max(1, budget - reserve)
+        raw = _split_markup(row, inner_budget, counter, chars_per_token, rows_atomic=False)
+        wrapped = [_as_row(piece, complete=complete) for piece in raw]
+        if suffix:
+            wrapped[-1] += suffix
+        for _ in range(8):
+            over = max(counter.count(piece) for piece in wrapped) - budget
+            if over <= 0 or inner_budget <= 1:
+                break
+            inner_budget = max(1, inner_budget - over)
+            raw = _split_markup(row, inner_budget, counter, chars_per_token, rows_atomic=False)
+            wrapped = [_as_row(piece, complete=complete) for piece in raw]
+            if suffix:
+                wrapped[-1] += suffix
+        if max(counter.count(piece) for piece in wrapped) > budget:
+            # The wrapper cannot be paid for without cutting text, and the hard budget wins.
+            pieces.extend(raw)
         else:
-            pieces.extend(_split_text(unit, budget, counter, chars_per_token))
+            pieces.extend(wrapped)
     return _pack_pieces(pieces, budget, counter)
 
 
@@ -310,10 +504,12 @@ def _split_unit(unit: _Unit, budget: int, counter: _Counter, chars_per_token: fl
         structural = _split_table(unit.text, budget, counter, chars_per_token)
         if structural and len(structural) > 1:
             parts = structural
-        elif "<" in unit.text:
-            markup = _split_markup(unit.text, budget, counter, chars_per_token)
-            if len(markup) > 1:
-                parts = markup
+    if not parts and "<" in unit.text:
+        # Markup can arrive under any block type (a table OCR labelled as text); splitting it
+        # by words cuts `<td colspan="3">` in half.
+        markup = _split_markup(unit.text, budget, counter, chars_per_token)
+        if len(markup) > 1:
+            parts = markup
     if not parts:
         split = _split_text(unit.text, budget, counter, chars_per_token)
         if len(split) > 1:

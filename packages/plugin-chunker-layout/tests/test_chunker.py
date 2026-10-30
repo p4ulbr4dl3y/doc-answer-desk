@@ -222,7 +222,9 @@ async def test_tables_are_never_lost(name: str) -> None:
     for table in tables:
         owners = [chunk for chunk in chunks if table.id in chunk.block_ids]
         assert owners, f"{name}: table {table.id} disappeared"
-        header = _header_cells(table.text)
+        # A repeated header is whatever the parts share as a prefix — no mirror of the
+        # production rule needed. A table split without a header shares nothing.
+        header = _common_prefix([_cells(chunk.text) for chunk in owners])
         source = "".join(_cells(table.text)[len(header) :])
         seen = ""
         for chunk in owners:
@@ -233,6 +235,7 @@ async def test_tables_are_never_lost(name: str) -> None:
         assert _squash(seen) == _squash(source), f"{name}: table {table.id} lost content"
         for chunk in owners:
             assert chunk.text.count("<tr") == chunk.text.count("</tr>"), "unbalanced row"
+            assert not re.match(r"\s*</?t[dh]", chunk.text), "part starts inside a row"
     for chunk in chunks:
         assert _tokens(chunk.text) <= 64 + len(chunk.block_ids), "budget overrun"
 
@@ -241,13 +244,15 @@ def _cells(text: str) -> list[str]:
     return re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", text, re.S | re.I)
 
 
-def _header_cells(text: str) -> list[str]:
-    """Cells the splitter treats as a repeating header, mirroring the production rule."""
-    head = re.search(r"<thead\b[^>]*>.*?</thead>", text, re.S | re.I)
-    if head is not None:
-        return _cells(head.group(0))
-    rows = re.findall(r"<tr\b[^>]*>.*?</tr>", text, re.S | re.I)
-    return _cells(rows[0]) if rows and "<th" in rows[0].lower() else []
+def _common_prefix(rows: list[list[str]]) -> list[str]:
+    if not rows:
+        return []
+    prefix: list[str] = []
+    for index, cell in enumerate(rows[0]):
+        if any(len(row) <= index or row[index] != cell for row in rows[1:]):
+            break
+        prefix.append(cell)
+    return prefix
 
 
 def _squash(text: str) -> str:
@@ -280,6 +285,12 @@ def _tags(text: str) -> list[str]:
     return [unit for unit in re.findall(r"<[^>]*>|[^<]+", text) if unit.startswith("<")]
 
 
+def _is_subsequence(expected: list[str], actual: list[str]) -> bool:
+    """Every expected tag appears in `actual` in order; injected wrappers are allowed."""
+    remaining = iter(actual)
+    return all(any(tag == item for item in remaining) for tag in expected)
+
+
 async def test_broken_cell_tag_does_not_drop_content() -> None:
     # `<tdrowspan=1>` has no space after the tag name: the cell regex cannot read it.
     # The row is over budget, so the cell path is the only structural option left.
@@ -293,10 +304,13 @@ async def test_broken_cell_tag_does_not_drop_content() -> None:
     assert len(chunks) > 1
     joined = "".join(chunk.text for chunk in chunks)
     assert joined.count("beta") == table.count("beta"), "an unreadable cell tag cost the cell"
-    assert joined == table, "the fallback must be lossless"
-    assert [tag for chunk in chunks for tag in _tags(chunk.text)] == _tags(table)
+    # The fallback reopens every fragment as a row, so the bytes differ by the wrapper only:
+    # visible content and every source tag must still survive, in order, uncut.
+    assert _squash(joined) == _squash(table), "the fallback lost content"
+    assert _is_subsequence(_tags(table), _tags(joined)), "a tag was cut or lost"
     for chunk in chunks:
         assert _tokens(chunk.text) <= 40
+        assert not re.match(r"\s*</?t[dh]", chunk.text), "part starts inside a row"
 
 
 async def test_table_header_is_not_dropped_just_because_the_body_fits() -> None:
@@ -312,8 +326,9 @@ async def test_table_header_is_not_dropped_just_because_the_body_fits() -> None:
     assert len(chunks) > 1
     joined = "".join(chunk.text for chunk in chunks)
     assert _squash(joined) == _squash(table), "dropping the header loses a row"
-    assert joined.count("<th>") == 1, "the header must appear exactly once"
-    assert [tag for chunk in chunks for tag in _tags(chunk.text)] == _tags(table)
+    assert joined.count("header") == 30, "header text must survive exactly once"
+    assert joined.count("tail") == 1, "the body row must survive"
+    assert _is_subsequence(_tags(table), _tags(joined)), "a tag was cut or lost"
     for chunk in chunks:
         assert _tokens(chunk.text) <= 60
 
@@ -330,6 +345,94 @@ async def test_truncated_table_is_not_cut_inside_a_tag() -> None:
     assert [tag for chunk in chunks for tag in _tags(chunk.text)] == _tags(table)
     for chunk in chunks:
         assert _tokens(chunk.text) <= 30
+
+
+async def test_td_rowspan_header_repeats_in_every_part() -> None:
+    # nalog tables: the header is `<td rowspan="2">` and `<td colspan>`, without a `<th>`
+    # in sight. The year labels live in the second header row, so both rows must repeat.
+    first = (
+        '<tr><td rowspan="2">Код строки</td><td rowspan="2">Код мероприятия</td>'
+        '<td colspan="2">Потребность</td></tr>'
+    )
+    second = "<tr><td>2014</td><td>2015</td></tr>"
+    body = "".join(
+        f"<tr><td>{index}</td><td>item {index}</td><td>{index}</td><td>{index}</td></tr>"
+        for index in range(30)
+    )
+    table = f"<table>{first}{second}{body}</table>"
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=180, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 2, "fixture must split"
+    for chunk in chunks:
+        assert chunk.text.startswith('<table><tr><td rowspan="2">Код строки</td>')
+        assert "<td>2014</td><td>2015</td>" in chunk.text, "year labels must repeat"
+        assert chunk.text.endswith("</table>")
+        assert chunk.text.count("<tr") == chunk.text.count("</tr>")
+    joined = "".join(chunk.text for chunk in chunks)
+    for index in range(30):
+        assert joined.count(f"item {index}<") == 1, f"row {index} lost or duplicated"
+    assert joined.count("Код строки") == len(chunks), "header repeats once per part"
+
+
+async def test_lone_span_cell_is_not_a_header() -> None:
+    # vcot lists: the first data row has one empty `<td rowspan="N">` cell. Treating it as a
+    # header would duplicate a data row into every part.
+    first = '<tr><td rowspan="3">Гибщик судовой</td><td>утв. приказом</td></tr>'
+    body = "".join(
+        f"<tr><td>Профессия {index}</td><td>приказ {index}</td></tr>" for index in range(20)
+    )
+    table = f"<table>{first}{body}</table>"
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=40, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 2, "fixture must split"
+    joined = "".join(chunk.text for chunk in chunks)
+    assert joined.count("Гибщик судовой") == 1, "a data row was repeated as a header"
+    assert joined.count("утв. приказом") == 1
+
+
+async def test_unterminated_last_row_is_still_split_as_rows() -> None:
+    # OCR drops the final `</tr>` before `</table>`. The table is still parseable, so it must
+    # be split by rows with a valid wrapper instead of falling back to a mid-row tag cut.
+    header = "<tr><th>id</th><th>name</th></tr>"
+    body = "".join(f"<tr><td>{index}</td><td>value {index}</td></tr>" for index in range(12))
+    dangling = "<tr><td>12</td><td>value 12</td>"
+    table = f"<table>{header}{body}{dangling}</table>"
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=60, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert chunk.text.startswith("<table>"), "every part is a table"
+        assert chunk.text.endswith("</table>")
+        assert chunk.text.count("<tr") == chunk.text.count("</tr>"), "row left open"
+        assert not re.match(r"\s*</?t[dh]", chunk.text), "part starts inside a row"
+    joined = "".join(chunk.text for chunk in chunks)
+    for index in range(13):
+        assert joined.count(f"<td>{index}</td><td>value {index}</td>") == 1
+
+
+async def test_oversized_cell_is_split_between_cells_not_inside_markup() -> None:
+    huge = "word " * 120
+    header = "<tr><th>id</th><th>name</th></tr>"
+    row = f"<tr><td>1</td><td>{huge}</td></tr>"
+    body = "".join(f"<tr><td>{index}</td><td>value {index}</td></tr>" for index in range(2, 12))
+    table = f"<table>{header}{row}{body}</table>"
+    doc = _synthetic([table], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=50, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 2
+    for chunk in chunks:
+        assert chunk.text.startswith("<table>")
+        assert chunk.text.endswith("</table>")
+        assert chunk.text.count("<tr") == chunk.text.count("</tr>")
+        assert not re.match(r"\s*</?t[dh]", chunk.text)
+    assert "".join(chunk.text for chunk in chunks).count("word") == 120
 
 
 async def test_oversize_text_is_split_on_line_boundaries() -> None:
