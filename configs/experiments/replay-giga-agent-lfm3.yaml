@@ -1,0 +1,61 @@
+# Live answer run for the agent mode, pinned to the same local model as
+# `replay-giga-plain.yaml`. The two specs differ only in the answerer stage, so the plain
+# and agent numbers measure the mode, not two different models.
+#
+# `s1-plain-answerer` compares them on one dev slice:
+#
+#   uv run python -m ocrrag_eval run --spec configs/experiments/replay-giga-agent-lfm3.yaml \
+#     --corpus ~/work/corpus/distill-ocr/subset30 --dataset <slice>.jsonl --split dev \
+#     --answers --trace-out ... --predictions-out ... --out ...
+#
+# Single-slot llama-server: the agent's three rounds cost minutes per question on a 1.7B
+# model, which is exactly the cost this spec exists to expose.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  budget: {deadline_s: 3600, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 40}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    # The agent cites only what it saw; the core adds no fallback citations (ADR-0010).
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
+  - port: reranker
+    plugin: llamacpp
+    config: {base_url: "http://127.0.0.1:8090", model: ru-reranker-edge-150m, batch: 8}
+  - port: answerer
+    plugin: agent
+    config:
+      base_url: "http://127.0.0.1:8081"
+      model: LFM3-1.7B
+      # Thinking off in both modes: the comparison measures the mode, not how much of the
+      # budget a reasoning trace eats. Without it the loop burns its final answer too.
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      max_steps: 6
+      max_tool_calls: 12
+      max_tool_calls_per_step: 4
+      max_stalled_steps: 2
+      # Three searches on this model took 186 s end to end, so the turn budget must not
+      # cut the forced final answer short.
+      turn_budget_s: 300
+      timeout_s: 300
+      search_k: 8
+      search_candidates: 40
+      # Same starting window as the plain mode: eight whole chunks.
+      max_initial_hits: 8
+      max_initial_chars: 20000
+      max_hit_chars: 3200
+      max_tool_result_chars: 24000
+      context_window: 32768
+      reserve_tokens: 2048
+      max_history_tokens: 1500

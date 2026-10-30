@@ -39,6 +39,10 @@ stages:
     config:
       base_url: "http://127.0.0.1:8081"
       model: LFM3-1.7B
+      # The server runs with `--reasoning on`; on a 20k-char prompt this model spends the
+      # whole budget on `reasoning_content` and returns an empty `content` with
+      # `finish_reason: length`. llama.cpp honours `enable_thinking` through the template.
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
       # Same ceiling as `plain.yaml`: the model runs past any "be brief" instruction, and
       # verbosity is what flattens token_f1 on short reference answers.
       max_tokens: 400

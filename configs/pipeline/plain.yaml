@@ -45,6 +45,9 @@ stages:
     config:
       base_url: "http://127.0.0.1:8081"
       model: LFM3-1.7B
+      # llama-server запущен с `--reasoning on`: без этого переключателя модель тратит
+      # весь `max_tokens` на `reasoning_content`, а `content` возвращается пустым.
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
       # Модель не останавливается по просьбе «кратко»: 400 токенов - это и есть предел
       # длины ответа (на прогонах выходило 420-700 без ограничения).
       max_tokens: 400
