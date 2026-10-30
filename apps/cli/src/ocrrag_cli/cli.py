@@ -22,6 +22,7 @@ import anyio
 from ocrrag_core import Answer, ConfigError, OcrRagError, Registry, StoreFilter
 from ocrrag_services import (
     DEFAULT_SESSIONS_ROOT,
+    LOCAL_PRINCIPAL,
     ChatService,
     PipelineInfo,
     PipelineService,
@@ -134,7 +135,7 @@ async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
             sessions_root=args.sessions,
             registry=registry,
         ) as chat:
-            answer = await chat.ask(args.session, args.query, flt=_filter(args))
+            answer = await chat.ask(LOCAL_PRINCIPAL, args.session, args.query, flt=_filter(args))
             return _emit_answer(chat.namespace, answer, args.as_json, session=args.session)
     service = await PipelineService.open(args.spec, registry=registry)
     try:
@@ -149,7 +150,9 @@ async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
 
 async def _index(service: PipelineService, args: argparse.Namespace) -> int:
     reports = (
-        await service.ingest_paths(args.paths) if args.paths else await service.ingest_corpus()
+        await service.ingest_paths(LOCAL_PRINCIPAL, args.paths)
+        if args.paths
+        else await service.ingest_corpus(LOCAL_PRINCIPAL)
     )
     if args.as_json:
         _write_json(
@@ -170,7 +173,7 @@ async def _index(service: PipelineService, args: argparse.Namespace) -> int:
 
 
 async def _ask(service: PipelineService, args: argparse.Namespace) -> int:
-    answer = await service.ask(args.query, flt=_filter(args))
+    answer = await service.ask(LOCAL_PRINCIPAL, args.query, flt=_filter(args))
     return _emit_answer(service.namespace, answer, args.as_json)
 
 
@@ -212,7 +215,7 @@ def _emit_answer(
 
 
 async def _list_sessions(args: argparse.Namespace) -> int:
-    entries = await list_sessions(args.sessions)
+    entries = await list_sessions(LOCAL_PRINCIPAL, args.sessions)
     if args.as_json:
         _write_json(
             {

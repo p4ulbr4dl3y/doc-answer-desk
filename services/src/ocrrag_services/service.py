@@ -24,15 +24,11 @@ from ocrrag_core import (
     Turn,
     load_spec,
 )
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import ValidationError
 
 from .documents import expand_paths, read_raw
-
-
-class ServiceModel(BaseModel):
-    """Frozen, closed data crossing the use-case boundary."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
+from .models import ServiceModel
+from .principal import Principal
 
 
 class StageInfo(ServiceModel):
@@ -125,8 +121,11 @@ class PipelineService:
             ),
         )
 
-    async def ingest_paths(self, paths: Sequence[Path]) -> tuple[IngestReport, ...]:
+    async def ingest_paths(
+        self, principal: Principal, paths: Sequence[Path]
+    ) -> tuple[IngestReport, ...]:
         """Ingest explicit files or directories; deterministic order, idempotent per document."""
+        principal.require("ingest")
         files = await anyio.to_thread.run_sync(expand_paths, tuple(paths))
         reports: list[IngestReport] = []
         for path in files:
@@ -134,34 +133,39 @@ class PipelineService:
             reports.append(IngestReport.from_result(result))
         return tuple(reports)
 
-    async def sources(self) -> tuple[SourceInfo, ...]:
+    async def sources(self, principal: Principal) -> tuple[SourceInfo, ...]:
         """What the connector discovers, in a stable order; the connector owns the where."""
+        principal.require("ingest")
         refs = await self._pipeline.sources()
         return tuple(SourceInfo(uri=ref.uri) for ref in refs)
 
-    async def ingest_source(self, uri: str) -> IngestReport:
+    async def ingest_source(self, principal: Principal, uri: str) -> IngestReport:
         """Ingest one discovered source; idempotent per document id."""
+        principal.require("ingest")
         result = await self._pipeline.ingest_document(SourceRef(uri=uri))
         return IngestReport.from_result(result)
 
-    async def ingest_corpus(self) -> tuple[IngestReport, ...]:
+    async def ingest_corpus(self, principal: Principal) -> tuple[IngestReport, ...]:
         """Ingest everything the connector discovers.
 
         An empty corpus is a configuration mistake, not a no-op: the operator asked for an
         index and the pipeline has nothing to index.
         """
-        sources = await self.sources()
+        principal.require("ingest")
+        sources = await self.sources(principal)
         if not sources:
             raise ConfigError("connector found no sources")
-        return tuple([await self.ingest_source(source.uri) for source in sources])
+        return tuple([await self.ingest_source(principal, source.uri) for source in sources])
 
     async def ask(
         self,
+        principal: Principal,
         query: str,
         *,
         flt: StoreFilter | None = None,
         history: Sequence[Turn] = (),
     ) -> Answer:
+        principal.require("ask")
         if not query.strip():
             raise ConfigError("query is empty")
         return await self._pipeline.ask(query, flt, history=history)

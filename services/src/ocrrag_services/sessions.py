@@ -21,7 +21,9 @@ from ocrrag_session_jsonl import (
     UserMessage,
 )
 
-from .service import PipelineService, ServiceModel
+from .models import ServiceModel
+from .principal import Principal
+from .service import PipelineService
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
@@ -87,6 +89,7 @@ class ChatService:
 
     async def ask(
         self,
+        principal: Principal,
         session_id: str,
         query: str,
         *,
@@ -98,13 +101,17 @@ class ChatService:
         The question is journaled even if the answerer fails: a turn happened. Retrying
         is a new turn, and `seq` stays monotonic without guesswork.
         """
+        principal.require("ask")
         if not query.strip():
             raise ConfigError("query is empty")
-        started = await self._ensure_session(session_id, title or query.strip()[:TITLE_CHARS])
+        started = await self._ensure_session(
+            principal, session_id, title or query.strip()[:TITLE_CHARS]
+        )
         self._check_identity(session_id, started)
+        self._check_owner(session_id, started, principal)
         history = await self._log.history(session_id, limit=self._history_limit)
         await self._log.append(session_id, UserMessage(text=query))
-        answer = await self._pipeline.ask(query, flt=flt, history=history)
+        answer = await self._pipeline.ask(principal, query, flt=flt, history=history)
         await self._log.append(
             session_id,
             AssistantMessage(text=answer.text, citations=answer.citations, attrs=answer.attrs),
@@ -114,7 +121,9 @@ class ChatService:
     async def aclose(self) -> None:
         await self._pipeline.aclose()
 
-    async def _ensure_session(self, session_id: str, title: str) -> SessionStarted:
+    async def _ensure_session(
+        self, principal: Principal, session_id: str, title: str
+    ) -> SessionStarted:
         try:
             return await self._read_started(session_id)
         except SessionNotFound:
@@ -124,6 +133,7 @@ class ChatService:
                     namespace=self._pipeline.namespace,
                     pipeline_hash=self._pipeline.pipeline_hash,
                     title=title,
+                    attrs={"subject": principal.subject},
                 )
             except SessionExists:
                 # Another writer won the start race; read what it wrote.
@@ -149,11 +159,36 @@ class ChatService:
             f"pipeline is {self._pipeline.namespace}"
         )
 
+    def _check_owner(self, session_id: str, started: SessionStarted, principal: Principal) -> None:
+        """A session belongs to the subject that started it.
 
-async def list_sessions(root: str | Path = DEFAULT_SESSIONS_ROOT) -> tuple[SessionInfo, ...]:
-    """Newest first, header only; corrupt journals are skipped by the log itself."""
+        A foreign session answers 404, not 403: confirming existence would leak which
+        dialogue ids are in use. A journal written before ADR-0021 has no owner and stays
+        local-only, so the CLI keeps working on old files while tokens never see them.
+        """
+        if principal.sees_every_session():
+            return
+        owner = started.attrs.get("subject")
+        if owner is None or owner != principal.subject:
+            raise SessionNotFound(f"session {session_id!r} not found")
+
+
+async def list_sessions(
+    principal: Principal, root: str | Path = DEFAULT_SESSIONS_ROOT
+) -> tuple[SessionInfo, ...]:
+    """Newest first, header only; corrupt journals are skipped by the log itself.
+
+    A token principal sees only its own sessions, so two clients sharing one node cannot
+    enumerate each other's dialogues.
+    """
+    principal.require("sessions:read")
     entries = await SessionLog(root).list_sessions()
-    return tuple(_to_info(entry) for entry in entries)
+    visible = (
+        entries
+        if principal.sees_every_session()
+        else [entry for entry in entries if entry.attrs.get("subject") == principal.subject]
+    )
+    return tuple(_to_info(entry) for entry in visible)
 
 
 def _to_info(entry: SessionStarted) -> SessionInfo:
@@ -171,5 +206,6 @@ __all__ = [
     "DEFAULT_SESSIONS_ROOT",
     "ChatService",
     "SessionInfo",
+    "SessionNotFound",
     "list_sessions",
 ]

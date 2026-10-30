@@ -14,7 +14,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
-from ocrrag_services import PipelineService
+from ocrrag_services import LOCAL_PRINCIPAL, PipelineService
 
 SPEC = """
 version: "2"
@@ -84,8 +84,8 @@ async def test_ingest_then_ask_returns_citations(tmp_path: Path) -> None:
     document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
 
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
-        reports = await service.ingest_paths([document])
-        answer = await service.ask("кто подписал акт")
+        reports = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        answer = await service.ask(LOCAL_PRINCIPAL, "кто подписал акт")
 
     assert len(reports) == 1
     report = reports[0]
@@ -103,8 +103,8 @@ async def test_ingest_is_idempotent_per_document(tmp_path: Path) -> None:
     document.write_text("Один и тот же документ.", encoding="utf-8")
 
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
-        first = await service.ingest_paths([document])
-        second = await service.ingest_paths([document])
+        first = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        second = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
 
     assert first[0].document_id == second[0].document_id
     assert first[0].namespace == second[0].namespace
@@ -120,7 +120,7 @@ async def test_ingest_corpus_ingests_what_the_connector_discovers(tmp_path: Path
     async with await PipelineService.open(
         _spec(tmp_path, CORPUS_SPEC), registry=_registry(docs)
     ) as service:
-        reports = await service.ingest_corpus()
+        reports = await service.ingest_corpus(LOCAL_PRINCIPAL)
 
     assert [report.source for report in reports] == ["a.txt", "b.txt"]
     assert all(report.chunks >= 1 for report in reports)
@@ -132,7 +132,7 @@ async def test_ingest_corpus_with_nothing_discovered_is_a_config_error(tmp_path:
         _spec(tmp_path, CORPUS_SPEC), registry=_registry({})
     ) as service:
         with pytest.raises(ConfigError, match="no sources"):
-            await service.ingest_corpus()
+            await service.ingest_corpus(LOCAL_PRINCIPAL)
 
 
 async def test_ask_can_be_restricted_to_a_document(tmp_path: Path) -> None:
@@ -140,8 +140,9 @@ async def test_ask_can_be_restricted_to_a_document(tmp_path: Path) -> None:
     document.write_text("Текст для поиска.", encoding="utf-8")
 
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
-        await service.ingest_paths([document])
+        await service.ingest_paths(LOCAL_PRINCIPAL, [document])
         answer = await service.ask(
+            LOCAL_PRINCIPAL,
             "поиск",
             flt=StoreFilter(document_ids=("another-document",)),
         )
@@ -152,7 +153,7 @@ async def test_ask_can_be_restricted_to_a_document(tmp_path: Path) -> None:
 async def test_ask_rejects_an_empty_query(tmp_path: Path) -> None:
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
         with pytest.raises(ConfigError, match="query is empty"):
-            await service.ask("   ")
+            await service.ask(LOCAL_PRINCIPAL, "   ")
 
 
 async def test_open_reports_a_broken_spec_as_config_error(tmp_path: Path) -> None:
