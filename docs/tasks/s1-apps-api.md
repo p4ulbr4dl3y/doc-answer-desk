@@ -11,7 +11,7 @@ scope:
   - pyproject.toml
   - uv.lock
 depends_on: [s1-cli-services-e2e, s1-core-corpus-discovery]
-status: doing
+status: done
 dod:
   - litestar-adapter
   - async-ingest-jobs
