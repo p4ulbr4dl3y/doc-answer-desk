@@ -117,11 +117,11 @@ def _ensure_llama(root: Path, tag: str) -> Path:
 
 
 def _start_server(binary_dir: Path, model: Path, port: int, log: Path, *, mode: str) -> None:
-    """Idempotent: an answering server is reused, a stale one is replaced."""
+    """Idempotent: an answering server is reused, a stale one on the same port is replaced."""
     if _healthy(port):
         _say(f"llama-server already answers on {port}")
         return
-    _kill_servers()
+    _kill_port(port)
     # The release is relocatable: run it from its own directory so `$ORIGIN` finds the libs.
     command = (
         f"cd {binary_dir} && setsid nohup ./llama-server -m {model} "
@@ -139,8 +139,13 @@ def _start_server(binary_dir: Path, model: Path, port: int, log: Path, *, mode: 
     raise RuntimeError(f"llama-server did not become healthy in {HEALTH_TIMEOUT_S}s\n{tail}")
 
 
-def _kill_servers() -> None:
-    _sh("pgrep -f '^[.]/llama-server' | xargs -r kill", check=False)
+def _kill_port(port: int) -> None:
+    """Only this port's server: the embedder and the reranker share the binary and the name.
+
+    The `[l]` keeps the pattern from matching the `bash -c` that carries it, and the runner's
+    own argv (`colab_eval_remote.py ... --port 8098`) has no `llama-server` in it.
+    """
+    _sh(f"pgrep -f -- '[l]lama-server.*--port {port}' | xargs -r kill", check=False)
 
 
 def _start_and_warm(binary_dir: Path, model: Path, port: int, log: Path, *, mode: str) -> None:
@@ -154,7 +159,7 @@ def _start_and_warm(binary_dir: Path, model: Path, port: int, log: Path, *, mode
             if attempt:
                 raise
             _say(f"warmup failed ({exc}); restarting llama-server once")
-            _kill_servers()
+            _kill_port(port)
             time.sleep(3)
 
 
@@ -225,6 +230,8 @@ def _eval_argv(args: argparse.Namespace, repo: Path, workdir: Path) -> list[str]
         args.answerer_model,
         "--answerer-key",
         args.answerer_key,
+        "--answerer-session",
+        args.answerer_session,
         "--answerer-extra-body",
         args.answerer_extra_body,
         "--split",
@@ -319,6 +326,12 @@ def _patched_spec(
             config["model"] = args.answerer_model
             if args.answerer_key:
                 config["api_key"] = args.answerer_key
+            if args.answerer_session:
+                # The gateway refuses a request without it: "MissingSessionID ... cannot be
+                # routed efficiently" comes back as a plain 400.
+                headers = dict(config.get("headers") or {})
+                headers["x-opencode-session"] = args.answerer_session
+                config["headers"] = headers
             extra = json.loads(args.answerer_extra_body or "{}")
             if extra:
                 config["extra_body"] = extra
@@ -380,11 +393,11 @@ def _eval_command(args: argparse.Namespace, spec: Path, status: dict[str, Any]) 
     return command
 
 
-def _snapshot_digest(path: Path) -> dict[str, Any]:
-    """Metrics only: the snapshot stays on disk, the orchestrator reports from `status.json`."""
+def _report_fields(stdout: str) -> dict[str, Any]:
+    """The CLI prints one JSON report; the snapshot itself holds only per-question scores."""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        payload = json.loads(stdout[stdout.index("{") :])
+    except ValueError:
         return {}
     return {
         key: payload[key]
@@ -413,7 +426,7 @@ def _evaluate(args: argparse.Namespace, status: dict[str, Any]) -> int:
             print(completed.stderr.rstrip(), flush=True)
             status["error"] = completed.stderr.strip()[-4000:]
         else:
-            status.update(_snapshot_digest(Path(status["snapshot"])))
+            status.update(_report_fields(completed.stdout))
         return completed.returncode
     finally:
         server.cleanup()
@@ -473,6 +486,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--answerer-model", default="")
     parser.add_argument("--answerer-key", default="")
+    parser.add_argument("--answerer-session", default="")
     parser.add_argument(
         "--answerer-extra-body",
         default="",

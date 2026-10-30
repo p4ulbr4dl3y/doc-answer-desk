@@ -33,8 +33,52 @@ uv run python scripts/eval_colab.py \
 Полезные флаги: `--reuse` (не пересоздавать сессию, сохранить venv и модели), `--keep-session`
 (не гасить VM после успеха), `--timeout-min` (по умолчанию 120), `--dry-run` (только план).
 
+### Реранкер и агент
+
+Спек сам решает, что поднимать: если в нём есть стадия `reranker`, оркестратор грузит GGUF
+реранкера, и раннер поднимает второй `llama-server` на `--rerank-port` (8090). GGUF
+`ru-reranker-edge-150m` сконвертирован локально и публичного HF-репозитория не имеет,
+поэтому файл едет с ноутбука (по умолчанию `~/rrk-lab/edge150m-Q8_0.gguf`, переопределяется
+`--rerank-model`), а не скачивается в VM.
+
+```bash
+# retrieval на golden-set: 156 вопросов dev, реранк на T4
+uv run python scripts/eval_colab.py \
+  --corpus ~/work/corpus/distill-ocr/subset30 \
+  --tokenizer ~/models/gguf/tokenizer-giga.json \
+  --spec configs/experiments/replay-giga-dense-rerank.yaml \
+  --dataset data/golden/distill-subset30-v1.jsonl --split dev \
+  --embed-cache /tmp/opencode/embed-cache.sqlite \
+  --out .eval/colab/retrieval
+
+# агентный спек: 12 вопросов, ответчик - удалённый OpenAI-compatible endpoint
+uv run python scripts/eval_colab.py \
+  --corpus ~/work/corpus/distill-ocr/subset30 \
+  --tokenizer ~/models/gguf/tokenizer-giga.json \
+  --spec configs/experiments/replay-giga-agent-window.yaml \
+  --dataset data/golden/distill-subset30-v1.jsonl --split dev --questions 12 \
+  --answers --trace \
+  --embed-cache /tmp/opencode/embed-cache.sqlite \
+  --out .eval/colab/agent --timeout-min 180
+```
+
+`--dataset` без `--questions` берёт файл целиком; `--questions N` режет его ровным шагом,
+чтобы короткий срез не оказался тридцатью вопросами одного документа. `--answers` передаёт
+`--answers` в харнесс и добавляет `--answer-scores-out`; `--trace` добавляет `--trace-out`.
+
+Ключ ответчика берётся из `--answerer-key` или `~/.local/share/opencode/auth.json`
+(`opencode-go.key`), уходит в VM только в командной строке запуска, а скачанный
+`spec.eval.yaml` содержит `<redacted>`: в бандл репозитория и в артефакты ключ не попадает.
+`--dry-run` тоже печатает его замаскированным.
+
+Reasoning выключается через `extra_body: {thinking: {type: disabled}}` в стадии ответчика
+(поле `extra_body` есть и в `ChatClient`, и в `AgentSettings`). Без этого шлюз отвечает
+`reasoning_content`, и на пробе «скажи ок» выходит 38/13 токенов против 12/2.
+
 Артефакты в `--out` (по умолчанию `.eval/colab`, каталог в `.gitignore`): `snapshot.json`,
-`status.json`, `spec.eval.yaml` (фактический спек с подставленным DSN), `run.log`.
+`status.json`, `spec.eval.yaml` (фактический спек с подставленным DSN, без ключа), `run.log`,
+плюс `predictions.jsonl`, `scores.jsonl` и, при `--answers`, `answer-scores.jsonl` и
+`trace.jsonl`.
 
 При падении сессия **не** гасится: `--reuse` переиспользует тёплую VM, разбор - по `run.log`.
 После успеха VM останавливается автоматически.
@@ -55,13 +99,15 @@ uv run python scripts/eval_colab.py \
 
 Две стадии, обе - один и тот же файл:
 
-- `bootstrap` (системный python): распаковать бандлы, `uv python install 3.12`,
+- `bootstrap` (системный python): распаковать бандлы (репозиторий пере-распаковывается
+  каждый раз: `--reuse` не должен молча исполнять код прошлой попытки), `uv python install 3.12`,
   `uv sync --all-packages --python 3.12`, `uv pip install pgserver` в venv, скачать
-  llama.cpp CUDA-сборку и GGUF, поднять `llama-server`, прогреть, передать управление
-  `.venv/bin/python`;
+  llama.cpp CUDA-сборку и GGUF эмбеддера, поднять `llama-server` (и второй - реранкера, если
+  в спеке есть эта стадия), прогреть оба, передать управление `.venv/bin/python`;
 - `eval`: `pgserver.get_server()` поднимает Postgres 16.2 с расширением `vector`, спек
-  патчится (`base_url` эмбеддера, `dsn` стора), запускается `python -m ocrrag_eval run`.
-  Всё, включая падение, пишется в `status.json`.
+  патчится (эндпоинты эмбеддера/реранкера/ответчика, `dsn` стора), запускается
+  `python -m ocrrag_eval run`. Всё, включая падение, пишется в `status.json`; после успеха
+  туда же попадают `namespace`, `questions` и метрики, поэтому итог видно без разбора снапшота.
 
 `pgserver` ставится в venv на месте и не попадает ни в `pyproject.toml`, ни в `uv.lock`:
 это Colab-специфика, а не зависимость репозитория.
@@ -77,10 +123,19 @@ uv run python scripts/eval_colab.py \
 - флаги сервера:
 
 ```bash
+# эмбеддер
 llama-server -m giga-embeddings-480m-0826-q8_0.gguf \
   --host 127.0.0.1 --port 8098 --embeddings --pooling mean \
   -c 8192 -np 1 -b 8192 -ub 8192
+
+# реранкер: тот же бинарник, другой режим; -ub должен покрывать batch * 512 токенов
+llama-server -m edge150m-Q8_0.gguf \
+  --host 127.0.0.1 --port 8090 --rerank --pooling rank \
+  -c 8192 -np 1 -b 8192 -ub 8192
 ```
+
+- прогрев разный: эмбеддер дёргает `/v1/embeddings`, реранкер - `/v1/rerank` с одним
+  документом. Оба сервера переживают один рестарт, если b12015 рвёт соединение с первым запросом.
 
 - первый запрос после загрузки платит JIT PTX для `sm_75` (сборка идёт как `75-virtual`):
   ~8 с, дальше миллисекунды. Прогрев делается до старта таймера и повторяется один раз,
@@ -105,6 +160,15 @@ llama-server -m giga-embeddings-480m-0826-q8_0.gguf \
 
 ## Грабли
 
+- **`colab upload` не берёт 154 MiB.** Файловый API отвечает `400 Bad Request` на тело
+  такого размера; 32 MiB проходят. Поэтому GGUF режется на части, части грузятся по
+  отдельности и сшиваются короткой ячейкой в VM; `sha256` сшитого файла сверяется с локальным.
+  На канале Colab это ~15-20 с на часть, весь GGUF - около полутора минут.
+- **Один бинарник, два сервера.** Эмбеддер и реранкер - это один и тот же `llama-server`
+  с разными флагами, поэтому `pkill -f llama-server` перед стартом второго убивает первый.
+  Убивать надо только процесс своего порта: `pgrep -f '[l]lama-server.*--port 8090'`.
+  `--reuse` это не лечит: после рестарта сломанный сервер остаётся мёртвым, и eval падает
+  на первом же `embeddings transport error`.
 - **Python 3.13 не подходит.** В Colab теперь 3.13, а у `pgserver` 0.1.4 колёса только до
   `cp312`. Поэтому venv в VM создаётся `uv sync --python 3.12`, иначе `uv pip install pgserver`
   падает на резолве.
@@ -120,3 +184,8 @@ llama-server -m giga-embeddings-480m-0826-q8_0.gguf \
   дрогнуть на границе top-k. Для точных A/B - один и тот же `--embed-cache`.
 - **Docker в Colab нет** - только `pgserver` (или внешняя БД).
 - **Сессия эфемерна.** Долгие прогоны (>нескольких часов) и «сервинг на T4» - не сюда.
+- **Агентный прогон GPU не ускоряет.** Ответчик - удалённый OpenAI-compatible endpoint,
+  T4 ускоряет только эмбеддинг и реранк; время хода определяет провайдер. Зато подготовка
+  индекса на T4 дешевле, а `--embed-cache` убирает эмбеддинг и из повторных прогонов.
+- **Харнесс пишет артефакты только в конце.** Убитая сессия теряет и предсказания, и
+  потраченный бюджет провайдера: срез из `--questions` для агентных замеров - не роскошь.

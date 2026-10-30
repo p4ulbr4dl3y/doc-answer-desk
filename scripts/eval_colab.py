@@ -31,8 +31,10 @@ the VM command line only, and the downloaded spec has it replaced with `<redacte
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -44,6 +46,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE_DIR = "/content/eval"
 POLL_INTERVAL_S = 30.0
+# Colab's contents API answers 400 for a 154 MiB body; 32 MiB parts go through.
+UPLOAD_CHUNK_BYTES = 32 * 1024 * 1024
 DEFAULT_MODEL = (
     "https://huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF"
     "/resolve/main/giga-embeddings-480m-0826-q8_0.gguf"
@@ -53,6 +57,8 @@ DEFAULT_MODEL = (
 DEFAULT_RERANK_MODEL = Path("~/rrk-lab/edge150m-Q8_0.gguf")
 DEFAULT_ANSWERER_URL = "https://opencode.ai/inference/go/openai"
 DEFAULT_ANSWERER_MODEL = "deepseek-v4.1-flash"
+# The Go gateway answers 400 `MissingSessionID` without it; the value only needs to be stable.
+DEFAULT_ANSWERER_SESSION = "ses_ocrrag_colab_eval"
 # The gateway reasons by default: 38 prompt / 13 completion tokens on a one-word probe, and
 # `reasoning_tokens: 10` of them. Off, the same probe is 12/2.
 DEFAULT_ANSWERER_EXTRA_BODY = '{"thinking": {"type": "disabled"}}'
@@ -169,11 +175,15 @@ def _spec_ports(spec: Path) -> set[str]:
     return {str(stage.get("port")) for stage in payload.get("stages", [])}
 
 
-def _slice_dataset(source: Path, target: Path, questions: int) -> Path:
-    """Even stride over the file: a short slice must not be thirty questions of one document."""
+def _slice_dataset(source: Path, target: Path, questions: int, split: str) -> Path:
+    """Even stride over the side being measured: a short slice must not be one document."""
     rows = [
         json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
+    if split:
+        # Slice the side that is measured; `--split` still travels to the harness, where it
+        # has nothing left to filter.
+        rows = [row for row in rows if row.get("split") == split]
     if questions and questions < len(rows):
         step = len(rows) / questions
         rows = [rows[int(index * step)] for index in range(questions)]
@@ -257,6 +267,59 @@ def _wait(session: str, out: Path, timeout_min: float) -> dict[str, Any]:
         time.sleep(POLL_INTERVAL_S)
 
 
+def _upload(session: str, local: Path, remote: str) -> None:
+    """One file, split into parts the contents API accepts and rejoined in the VM.
+
+    `colab upload` answers 400 for a 154 MiB body: the GGUF travels in 32 MiB parts and is
+    concatenated by a short cell. The sha256 of the rejoined file is compared here, so a
+    truncated part fails loudly instead of loading a corrupt model.
+    """
+    if local.stat().st_size <= UPLOAD_CHUNK_BYTES:
+        _colab("upload", str(local), remote, "-s", session, timeout=None)
+        return
+    parts = _split_file(local)
+    for part in parts:
+        _colab("upload", str(part), f"{remote}.{part.name}", "-s", session, timeout=None)
+    target = Path(remote).name
+    _say(f"rejoining {len(parts)} parts into {target}")
+    output = _exec(
+        session,
+        "import hashlib, pathlib\n"
+        f"root = pathlib.Path({REMOTE_DIR!r})\n"
+        f"parts = sorted(root.glob({target + '.part-*'!r}))\n"
+        f"target = root / {target!r}\n"
+        "with target.open('wb') as out:\n"
+        "    for part in parts:\n"
+        "        out.write(part.read_bytes())\n"
+        "        part.unlink()\n"
+        "print('__SHA256__', hashlib.sha256(target.read_bytes()).hexdigest())\n",
+    )
+    if hashlib.sha256(local.read_bytes()).hexdigest() not in output:
+        raise SystemExit(f"uploaded {target} does not match its local sha256:\n{output}")
+
+
+def _split_file(source: Path) -> list[Path]:
+    """Ordered parts in a side directory: `part-000`, `part-001`, ... sorts correctly."""
+    parts_dir = source.parent / f"{source.name}.parts"
+    parts_dir.mkdir(exist_ok=True)
+    for stale in parts_dir.glob("part-*"):
+        stale.unlink()
+    _run(
+        [
+            "split",
+            "-b",
+            str(UPLOAD_CHUNK_BYTES),
+            "-d",
+            "-a",
+            "3",
+            str(source),
+            str(parts_dir / "part-"),
+        ],
+        quiet=True,
+    )
+    return sorted(parts_dir.glob("part-*"))
+
+
 def _download(session: str, remote: str, local: Path) -> bool:
     """Absent files are normal (a log before launch, an embed cache), so failures stay quiet."""
     local.parent.mkdir(parents=True, exist_ok=True)
@@ -297,6 +360,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--answerer-key", default="", help="default: opencode-go.key from the local auth file"
     )
+    parser.add_argument("--answerer-session", default=DEFAULT_ANSWERER_SESSION)
     parser.add_argument(
         "--answerer-extra-body",
         default=DEFAULT_ANSWERER_EXTRA_BODY,
@@ -378,6 +442,8 @@ def main(argv: list[str]) -> int:
         args.answerer_model,
         "--answerer-key",
         key,
+        "--answerer-session",
+        args.answerer_session,
         "--answerer-extra-body",
         args.answerer_extra_body,
         "--split",
@@ -414,7 +480,7 @@ def main(argv: list[str]) -> int:
     if args.dataset:
         dataset = Path(args.dataset).resolve()
         if args.questions:
-            dataset = _slice_dataset(dataset, staging / "dataset.jsonl", args.questions)
+            dataset = _slice_dataset(dataset, staging / "dataset.jsonl", args.questions, args.split)
 
     exists = _session_exists(args.session)
     if exists and not args.reuse:
@@ -466,21 +532,16 @@ def main(argv: list[str]) -> int:
                 "upload", flag, f"{REMOTE_DIR}/{Path(flag).name}", "-s", args.session, timeout=None
             )
     if dataset is not None:
+        # Fixed remote name: the runner's argv already says `dataset.jsonl`.
         _colab(
-            "upload", str(dataset), f"{REMOTE_DIR}/{dataset.name}", "-s", args.session, timeout=None
+            "upload", str(dataset), f"{REMOTE_DIR}/dataset.jsonl", "-s", args.session, timeout=None
         )
     # 162 MiB over the tunnel is minutes: a reused session already has the file.
     if rerank_file is not None and not _remote_has(args.session, rerank_file.name):
         size_mib = rerank_file.stat().st_size // 1048576
         _say(f"uploading reranker GGUF {rerank_file.name} ({size_mib} MiB)")
-        _colab(
-            "upload",
-            str(rerank_file),
-            f"{REMOTE_DIR}/{rerank_file.name}",
-            "-s",
-            args.session,
-            timeout=None,
-        )
+        _upload(args.session, rerank_file, f"{REMOTE_DIR}/{rerank_file.name}")
+        shutil.rmtree(staging / f"{rerank_file.name}.parts", ignore_errors=True)
 
     # A stale verdict from a previous attempt must not shadow the new one.
     for stale in ("status.json", "run.exit"):
