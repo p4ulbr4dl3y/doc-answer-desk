@@ -242,3 +242,63 @@ def test_sessions_human_output(tmp_path: Path, capsys: pytest.CaptureFixture[str
 def test_sessions_on_an_empty_root(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     assert main(["sessions", "--sessions", str(tmp_path / "missing")]) == 0
     assert "no sessions" in capsys.readouterr().out
+
+
+def _indexed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Registry]:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.\nОплата произведена.", encoding="utf-8")
+    spec = _spec(tmp_path)
+    registry = _registry()
+    assert main(["index", str(document), "--spec", str(spec)], registry=registry) == 0
+    capsys.readouterr()
+    return spec, registry
+
+
+def test_search_returns_hits_without_an_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec, registry = _indexed(tmp_path, capsys)
+
+    code = main(["search", "кто подписал", "--spec", str(spec), "--json"], registry=registry)
+
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["command"] == "search"
+    assert payload["hits"]
+    assert payload["hits"][0]["chunk"]["text"]
+    assert payload["hits"][0]["score_kind"] == "cosine"
+
+
+def test_search_human_output_names_pages_and_score(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec, registry = _indexed(tmp_path, capsys)
+
+    code = main(["search", "оплата", "--spec", str(spec), "--limit", "1"], registry=registry)
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "[1] " in out
+    assert "p.1" in out
+    assert "score=" in out
+
+
+def test_search_with_a_foreign_document_prints_no_hits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec, registry = _indexed(tmp_path, capsys)
+
+    code = main(
+        ["search", "акт", "--spec", str(spec), "--document", "nope"],
+        registry=registry,
+    )
+
+    assert code == 0
+    assert "no hits" in capsys.readouterr().out
+
+
+def test_search_limit_is_bounded(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as raised:
+        main(["search", "акт", "--spec", str(_spec(tmp_path)), "--limit", "0"])
+
+    assert raised.value.code == 2

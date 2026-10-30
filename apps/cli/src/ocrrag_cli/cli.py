@@ -4,6 +4,7 @@
     ocrrag index data/corpus --spec configs/pipeline/default.yaml
     ocrrag ask "кто подписал акт" --spec configs/pipeline/agent.yaml --json
     ocrrag ask "а штраф?" --spec configs/pipeline/agent.yaml --session s-1
+    ocrrag search "штраф" --spec configs/pipeline/agent.yaml --limit 5 --json
     ocrrag sessions --json
     ocrrag doctor --spec configs/pipeline/default.yaml
 
@@ -33,6 +34,9 @@ from ocrrag_services import (
 EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
+
+MIN_HITS = 1
+MAX_HITS = 50
 
 
 def main(argv: Sequence[str] | None = None, *, registry: Registry | None = None) -> int:
@@ -102,6 +106,28 @@ def _parser() -> argparse.ArgumentParser:
     )
     _common(ask)
 
+    search = commands.add_parser(
+        "search",
+        help="show ranked chunks without an answerer",
+        description="Retrieval only: embed, search, optional rerank. Same pipeline as `ask`.",
+    )
+    search.add_argument("query", help="query in natural language")
+    search.add_argument(
+        "--document",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="restrict retrieval to this document id (repeatable)",
+    )
+    search.add_argument(
+        "--limit",
+        type=_limit,
+        default=10,
+        metavar="N",
+        help="how many hits to return, 1..50 (default: 10)",
+    )
+    _common(search)
+
     sessions = commands.add_parser("sessions", help="list recorded sessions")
     sessions.add_argument(
         "--sessions",
@@ -126,6 +152,16 @@ def _common(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _limit(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("limit must be an integer") from exc
+    if not MIN_HITS <= number <= MAX_HITS:
+        raise argparse.ArgumentTypeError(f"limit must be {MIN_HITS}..{MAX_HITS}")
+    return number
+
+
 async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
     if args.command == "sessions":
         return await _list_sessions(args)
@@ -143,6 +179,8 @@ async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
             return await _index(service, args)
         if args.command == "ask":
             return await _ask(service, args)
+        if args.command == "search":
+            return await _search(service, args)
         return _doctor(service, args)
     finally:
         await service.aclose()
@@ -175,6 +213,32 @@ async def _index(service: PipelineService, args: argparse.Namespace) -> int:
 async def _ask(service: PipelineService, args: argparse.Namespace) -> int:
     answer = await service.ask(LOCAL_PRINCIPAL, args.query, flt=_filter(args))
     return _emit_answer(service.namespace, answer, args.as_json)
+
+
+async def _search(service: PipelineService, args: argparse.Namespace) -> int:
+    hits = await service.search(LOCAL_PRINCIPAL, args.query, k=args.limit, flt=_filter(args))
+    if args.as_json:
+        _write_json(
+            {
+                "command": "search",
+                "namespace": service.namespace,
+                "hits": [hit.model_dump(mode="json") for hit in hits],
+            }
+        )
+        return EXIT_OK
+    if not hits:
+        sys.stdout.write("no hits\n")
+        return EXIT_OK
+    for number, hit in enumerate(hits, 1):
+        pages = f"p.{hit.chunk.page_from + 1}"
+        if hit.chunk.page_to != hit.chunk.page_from:
+            pages = f"p.{hit.chunk.page_from + 1}-{hit.chunk.page_to + 1}"
+        sys.stdout.write(
+            f"[{number}] {hit.chunk.document_id} {pages} ({hit.chunk.id}) "
+            f"score={hit.score:.4f} kind={hit.score_kind}\n"
+            f"    {hit.chunk.text[:200]}\n"
+        )
+    return EXIT_OK
 
 
 def _filter(args: argparse.Namespace) -> StoreFilter | None:
