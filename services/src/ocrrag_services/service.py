@@ -20,9 +20,11 @@ from ocrrag_core import (
     IngestResult,
     Pipeline,
     Registry,
+    ScoreKind,
     SourceRef,
     StoreFilter,
     Turn,
+    dedupe_by_document,
     load_spec,
 )
 from pydantic import ValidationError
@@ -30,6 +32,14 @@ from pydantic import ValidationError
 from .documents import expand_paths, read_raw
 from .models import ServiceModel
 from .principal import Principal
+
+# Search limits are policy, not a wire detail: both adapters must reject the same inputs.
+# They also bound the cost of one call: embed + rerank over a wide pool is not cheap.
+MIN_SEARCH_K = 1
+DEFAULT_SEARCH_K = 10
+MAX_SEARCH_K = 50
+MAX_SEARCH_CANDIDATES = 200
+MAX_QUERY_CHARS = 2000
 
 
 class StageInfo(ServiceModel):
@@ -67,6 +77,36 @@ class IngestReport(ServiceModel):
             pages=len(result.document.pages),
             chunks=len(result.chunks),
             namespace=result.namespace,
+        )
+
+
+class SearchHit(ServiceModel):
+    """One ranked chunk on the wire: no index internals, only what a caller can use.
+
+    `score_kind` travels with the score because dense, lexical, RRF and rerank scores are
+    not comparable with each other (ADR-0012).
+    """
+
+    chunk_id: str
+    document_id: str
+    page_from: int
+    page_to: int
+    text: str
+    score: float
+    score_kind: ScoreKind
+    source: str = ""
+
+    @classmethod
+    def from_hit(cls, hit: Hit) -> Self:
+        return cls(
+            chunk_id=hit.chunk.id,
+            document_id=hit.chunk.document_id,
+            page_from=hit.chunk.page_from,
+            page_to=hit.chunk.page_to,
+            text=hit.chunk.text,
+            score=hit.score,
+            score_kind=hit.score_kind,
+            source=hit.source,
         )
 
 
@@ -163,21 +203,31 @@ class PipelineService:
         principal: Principal,
         query: str,
         *,
-        k: int | None = None,
+        k: int = DEFAULT_SEARCH_K,
+        candidates: int | None = None,
+        max_per_document: int | None = None,
         flt: StoreFilter | None = None,
-    ) -> tuple[Hit, ...]:
-        """Ranked chunks without an answerer: the same retrieval `ask` performs.
+    ) -> tuple[SearchHit, ...]:
+        """Ranked chunks without an answerer: the retrieval `ask` performs, then `k` of it.
 
-        `k` widens or narrows the window for one call; `None` keeps the spec default.
-        With a reranker, `k` is also the candidate pool the reranker sees: a chunk that
-        dense retrieval ranks below `k` never reaches it. Agent answerers ask for a wider
-        pool and truncate afterwards, so their defaults differ from a raw `k`.
-        Scores are only comparable inside one result set, which `score_kind` makes explicit.
+        `candidates` widens the pool a reranker sees before the result is cut to `k`, so a
+        chunk that dense retrieval ranks below `k` can still surface - the same split the
+        agentic answerer uses. `max_per_document` trades redundancy for coverage: a page
+        that produced ten adjacent chunks should not fill the whole window.
+
+        The window is a per-call knob (`retrieve.k` in the spec is the default for `ask`),
+        which is why the limits are checked here and not in an adapter.
         """
-        principal.require("ask")
-        if not query.strip():
-            raise ConfigError("query is empty")
-        return tuple(await self._pipeline.retrieve(query, k=k, flt=flt))
+        principal.require("search")
+        _check_query(query)
+        _check_range("k", k, MIN_SEARCH_K, MAX_SEARCH_K)
+        pool = k if candidates is None else max(k, candidates)
+        _check_range("candidates", pool, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
+        if max_per_document is not None:
+            _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
+        hits = await self._pipeline.retrieve(query, k=pool, flt=flt)
+        kept = dedupe_by_document(hits, max_per_document) if max_per_document else list(hits)
+        return tuple(SearchHit.from_hit(hit) for hit in kept[:k])
 
     async def ask(
         self,
@@ -188,12 +238,24 @@ class PipelineService:
         history: Sequence[Turn] = (),
     ) -> Answer:
         principal.require("ask")
-        if not query.strip():
-            raise ConfigError("query is empty")
+        _check_query(query)
         return await self._pipeline.ask(query, flt, history=history)
 
     async def aclose(self) -> None:
         await self._pipeline.aclose()
+
+
+def _check_query(query: str) -> None:
+    """One policy for every adapter: blank and oversized queries fail before any work."""
+    if not query.strip():
+        raise ConfigError("query is empty")
+    if len(query) > MAX_QUERY_CHARS:
+        raise ConfigError(f"query is longer than {MAX_QUERY_CHARS} characters")
+
+
+def _check_range(name: str, value: int, low: int, high: int) -> None:
+    if not low <= value <= high:
+        raise ConfigError(f"{name} must be {low}..{high}")
 
 
 def _expand(path: Path) -> Path:

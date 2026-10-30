@@ -6,9 +6,15 @@ from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
 from .models import ServiceModel
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .service import (
+    DEFAULT_SEARCH_K,
+    MAX_QUERY_CHARS,
+    MAX_SEARCH_CANDIDATES,
+    MAX_SEARCH_K,
+    MIN_SEARCH_K,
     IngestReport,
     PipelineInfo,
     PipelineService,
+    SearchHit,
     SourceInfo,
     StageInfo,
 )
@@ -21,15 +27,21 @@ from .sessions import (
 )
 
 __all__ = [
+    "DEFAULT_SEARCH_K",
     "DEFAULT_SESSIONS_ROOT",
     "LOCAL_PRINCIPAL",
+    "MAX_QUERY_CHARS",
+    "MAX_SEARCH_CANDIDATES",
+    "MAX_SEARCH_K",
     "MEDIA_TYPES",
+    "MIN_SEARCH_K",
     "ChatService",
     "Forbidden",
     "IngestReport",
     "PipelineInfo",
     "PipelineService",
     "Principal",
+    "SearchHit",
     "ServiceModel",
     "SessionInfo",
     "SessionNotFound",
