@@ -101,12 +101,37 @@ class Dataset(Spec):
         return self
 
 
+class AnswerRecord(Spec):
+    """What the answerer returned, reduced to what answer metrics need.
+
+    `refused` is tri-state on purpose: `True`/`False` come from an explicit signal (an
+    `Answer.attrs` flag), never from reading the text. `None` means "not recorded", and a
+    refusal metric does not guess it: such a row drops out of `refusal_correct`.
+    """
+
+    text: str
+    citations: tuple[str, ...] = ()
+    refused: bool | None = None
+
+    @model_validator(mode="after")
+    def _check_citations(self) -> AnswerRecord:
+        blank = [citation for citation in self.citations if not citation.strip()]
+        if blank:
+            raise ValueError("answer citations must not be empty")
+        return self
+
+
 class Prediction(Spec):
-    """What a pipeline returned for one question, reduced to what metrics need."""
+    """What a pipeline returned for one question, reduced to what metrics need.
+
+    `answer` is optional so retrieval-only runs stay valid and unchanged: their predictions
+    serialise exactly as before, and answer metrics have no row for them.
+    """
 
     id: str
     chunk_ids: tuple[str, ...]
     document_ids: tuple[str, ...] = ()
+    answer: AnswerRecord | None = None
 
 
 def queries_fingerprint(dataset: Dataset) -> str:
@@ -159,6 +184,41 @@ def write_dataset(path: str | Path, dataset: Dataset) -> None:
     rows = [
         json.dumps(question.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
         for question in dataset.questions
+    ]
+    Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def load_predictions(path: str | Path) -> tuple[Prediction, ...]:
+    """Read a recorded prediction set; a malformed line names its line number and stops.
+
+    Recorded predictions make a live answer run reproducible without the model: the same
+    file can be rescored and regated by `score`.
+    """
+    file = Path(path)
+    predictions: list[Prediction] = []
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"{file.name}:{number}: not JSON ({exc.msg})") from exc
+        if not isinstance(raw, dict):
+            raise ConfigError(f"{file.name}:{number}: a row must be a JSON object")
+        try:
+            predictions.append(Prediction.model_validate(raw))
+        except ValidationError as exc:
+            raise ConfigError(f"{file.name}:{number}: {exc.errors()[0]['msg']}") from exc
+    if not predictions:
+        raise ConfigError(f"{file}: no predictions")
+    return tuple(predictions)
+
+
+def write_predictions(path: str | Path, predictions: Sequence[Prediction]) -> None:
+    """JSONL, one prediction per line: the diffable recording of one run."""
+    rows = [
+        json.dumps(prediction.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
+        for prediction in predictions
     ]
     Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
 

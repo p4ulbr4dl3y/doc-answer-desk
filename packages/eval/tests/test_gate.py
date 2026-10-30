@@ -10,7 +10,18 @@ import json
 from pathlib import Path
 
 import pytest
-from ocrrag_eval import compare, load_snapshot, run_eval, write_snapshot
+from ocrrag_eval import (
+    AnswerRecord,
+    Dataset,
+    Prediction,
+    Question,
+    compare,
+    load_snapshot,
+    run_eval,
+    write_dataset,
+    write_predictions,
+    write_snapshot,
+)
 from ocrrag_eval.cli import main
 
 ROOT = Path(__file__).parents[3]
@@ -161,3 +172,96 @@ def test_run_writes_a_snapshot_and_reports_counts(tmp_path: Path) -> None:
         score.name for score in load_snapshot(BASELINE).scores
     }
     assert json.loads(out.read_text())["version"] == written.version
+
+
+def test_score_rescores_a_recorded_run_without_a_pipeline(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The recorded live run is reproducible and gateable: no model, no database."""
+    dataset = Dataset(
+        name="recorded",
+        questions=(
+            Question(
+                id="q1",
+                query="какой срок оплаты",
+                relevant_chunk_ids=("c1",),
+                relevant_doc_ids=("d1",),
+                reference_answer="30 дней",
+            ),
+            Question(id="r1", query="вопрос вне корпуса", must_refuse=True),
+        ),
+    )
+    predictions = (
+        Prediction(
+            id="q1",
+            chunk_ids=("c1",),
+            answer=AnswerRecord(text="30 дней", citations=("c1",), refused=False),
+        ),
+        Prediction(
+            id="r1",
+            chunk_ids=(),
+            answer=AnswerRecord(text="в документах нет ответа", refused=True),
+        ),
+    )
+    dataset_path = tmp_path / "dataset.jsonl"
+    predictions_path = tmp_path / "predictions.jsonl"
+    out = tmp_path / "snapshot.json"
+    write_dataset(dataset_path, dataset)
+    write_predictions(predictions_path, predictions)
+
+    code = main(
+        [
+            "score",
+            "--dataset",
+            str(dataset_path),
+            "--predictions",
+            str(predictions_path),
+            "--out",
+            str(out),
+            "--namespace",
+            "ns",
+            "--k",
+            "40",
+        ]
+    )
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["answer_metrics"]["token_f1"] == 1.0
+    snapshot = load_snapshot(out)
+    assert {score.name for score in snapshot.answer_scores} == {
+        "citation_precision",
+        "citation_recall",
+        "exact_match",
+        "refusal_correct",
+        "token_f1",
+    }
+    assert snapshot.scores, "retrieval metrics are rescored from the recorded chunk ids"
+
+
+def test_score_refuses_a_prediction_set_for_another_dataset(tmp_path: Path) -> None:
+    dataset = Dataset(
+        name="recorded",
+        questions=(
+            Question(id="q1", query="?", relevant_chunk_ids=("c1",), relevant_doc_ids=("d1",)),
+        ),
+    )
+    dataset_path = tmp_path / "dataset.jsonl"
+    predictions_path = tmp_path / "predictions.jsonl"
+    write_dataset(dataset_path, dataset)
+    write_predictions(predictions_path, (Prediction(id="other", chunk_ids=()),))
+
+    code = main(
+        [
+            "score",
+            "--dataset",
+            str(dataset_path),
+            "--predictions",
+            str(predictions_path),
+            "--out",
+            str(tmp_path / "snapshot.json"),
+            "--namespace",
+            "ns",
+        ]
+    )
+
+    assert code == 2

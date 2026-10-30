@@ -15,7 +15,7 @@ from ocrrag_core import ConfigError, PermanentError, Spec
 from pydantic import ValidationError
 
 from .dataset import Dataset, queries_fingerprint
-from .metrics import METRICS
+from .metrics import ANSWER_METRICS, METRICS
 
 SNAPSHOT_VERSION = "1"
 # Conventions: recall@10 or citation precision down >2 pp is red. Fractions here, not percent.
@@ -36,6 +36,9 @@ class Snapshot(Spec):
     questions: int
     k: int
     scores: tuple[MetricScore, ...]
+    # Answer scores exist only for runs that produced answers; a retrieval-only snapshot
+    # stays byte-identical to the pre-answer format, so its committed baseline is untouched.
+    answer_scores: tuple[MetricScore, ...] = ()
 
 
 class Regression(Spec):
@@ -63,6 +66,7 @@ def make_snapshot(
     namespace: str,
     k: int,
     metrics: Mapping[str, float],
+    answer_metrics: Mapping[str, float] | None = None,
 ) -> Snapshot:
     unknown = [name for name in metrics if name not in METRICS]
     if unknown:
@@ -71,6 +75,13 @@ def make_snapshot(
         MetricScore(name=name, version=METRICS[name].version, value=round(value, 4))
         for name, value in metrics.items()
     )
+    missing = [name for name in (answer_metrics or {}) if name not in ANSWER_METRICS]
+    if missing:
+        raise ConfigError(f"unknown answer metrics {missing}; known: {sorted(ANSWER_METRICS)}")
+    answers = tuple(
+        MetricScore(name=name, version=ANSWER_METRICS[name].version, value=round(value, 4))
+        for name, value in (answer_metrics or {}).items()
+    )
     return Snapshot(
         dataset=dataset.name,
         queries_sha=queries_fingerprint(dataset),
@@ -78,6 +89,7 @@ def make_snapshot(
         questions=len(dataset.questions),
         k=k,
         scores=scores,
+        answer_scores=answers,
     )
 
 
@@ -87,22 +99,39 @@ def compare(
     *,
     tolerance: float = DROP_TOLERANCE,
 ) -> tuple[Regression, ...]:
-    """Drops beyond `tolerance`; structural differences are errors, not regressions."""
+    """Drops beyond `tolerance`; structural differences are errors, not regressions.
+
+    The two families are compared separately: an answer baseline is regenerated when answer
+    metrics first appear, while the retrieval baseline keeps gating retrieval-only runs.
+    """
     if baseline.version != current.version:
         raise ConfigError(
             f"snapshot version {baseline.version!r} != {current.version!r}: regenerate the baseline"
         )
     if baseline.queries_sha != current.queries_sha:
         raise ConfigError("question set changed: regenerate the baseline instead of comparing")
-    expected = {score.name: score for score in baseline.scores}
-    actual = {score.name: score for score in current.scores}
+    regressions = _compare_scores(baseline.scores, current.scores, tolerance, "metric")
+    regressions += _compare_scores(
+        baseline.answer_scores, current.answer_scores, tolerance, "answer metric"
+    )
+    return tuple(sorted(regressions, key=lambda item: item.metric))
+
+
+def _compare_scores(
+    baseline: tuple[MetricScore, ...],
+    current: tuple[MetricScore, ...],
+    tolerance: float,
+    label: str,
+) -> tuple[Regression, ...]:
+    expected = {score.name: score for score in baseline}
+    actual = {score.name: score for score in current}
     if sorted(expected) != sorted(actual):
         raise ConfigError(
-            f"metric sets differ: baseline {sorted(expected)}, current {sorted(actual)}"
+            f"{label} sets differ: baseline {sorted(expected)}, current {sorted(actual)}"
         )
     changed = [name for name in expected if expected[name].version != actual[name].version]
     if changed:
-        raise ConfigError(f"metric definitions changed {changed}: regenerate the baseline")
+        raise ConfigError(f"{label} definitions changed {changed}: regenerate the baseline")
     return tuple(
         Regression(
             metric=name,
@@ -116,8 +145,12 @@ def compare(
 
 
 def write_snapshot(path: str | Path, snapshot: Snapshot) -> None:
+    payload = snapshot.model_dump(mode="json")
+    if not payload["answer_scores"]:
+        # A retrieval-only snapshot must stay byte-identical to its pre-answer baseline.
+        payload.pop("answer_scores")
     Path(path).write_text(
-        json.dumps(snapshot.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 

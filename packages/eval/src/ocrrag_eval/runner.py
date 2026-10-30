@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ocrrag_core import (
+    Answer,
     Chunk,
     ChunkOptions,
     ConfigError,
@@ -27,6 +28,7 @@ from ocrrag_core.testing import FakeStore
 
 from .corpus import CorpusDoc, load_corpus
 from .dataset import (
+    AnswerRecord,
     Dataset,
     Prediction,
     build_span_dataset,
@@ -35,7 +37,14 @@ from .dataset import (
     select_split,
 )
 from .embed_cache import CachingRegistry, EmbedCacheStats, EmbeddingCache
-from .metrics import QuestionScore, evaluate, per_question_scores
+from .metrics import (
+    QuestionScore,
+    applicable_answer_metrics,
+    evaluate,
+    evaluate_answers,
+    per_answer_scores,
+    per_question_scores,
+)
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
 from .smoke import DIM, SmokeEmbedder
 from .snapshot import Snapshot, make_snapshot
@@ -55,6 +64,8 @@ class EvalRun(Spec):
     metrics: dict[str, float]
     per_question: tuple[QuestionScore, ...]
     snapshot: Snapshot
+    answer_metrics: dict[str, float] | None = None
+    answer_per_question: tuple[QuestionScore, ...] = ()
     cache: EmbedCacheStats | None = None
 
 
@@ -95,6 +106,48 @@ async def predict_retrieval(
     return tuple(predictions)
 
 
+async def predict_answers(
+    pipeline: Pipeline, dataset: Dataset, *, k: int
+) -> tuple[Prediction, ...]:
+    """Retrieval ids plus the answerer's answer, so one run feeds both metric families.
+
+    Retrieval is done separately from `ask` on purpose: `Prediction.chunk_ids` must describe
+    the retrieval stage, not the chunks the model chose to cite, otherwise a citation change
+    would silently look like a retrieval change.
+    """
+    predictions = await predict_retrieval(pipeline, dataset, k=k)
+    answered: list[Prediction] = []
+    for prediction, question in zip(predictions, dataset.questions, strict=True):
+        answer = await pipeline.ask(question.query)
+        answered.append(
+            prediction.model_copy(
+                update={
+                    "answer": AnswerRecord(
+                        text=answer.text,
+                        citations=tuple(citation.chunk_id for citation in answer.citations),
+                        refused=_refused(answer),
+                    )
+                }
+            )
+        )
+    return tuple(answered)
+
+
+def _refused(answer: Answer) -> bool | None:
+    """Only an explicit `answerer@1` attribute counts; the text is never interpreted.
+
+    Refusal is a semantic claim about the corpus, so guessing it from wording would make the
+    metric measure the guesser. Until the answerer emits the flag, `refusal_correct` is
+    undefined by design.
+    """
+    flag = answer.attrs.get("refused", "")
+    if flag == "true":
+        return True
+    if flag == "false":
+        return False
+    return None
+
+
 async def run_eval(
     *,
     spec_path: str | Path,
@@ -110,6 +163,7 @@ async def run_eval(
     k: int = 0,
     embed_cache: str | Path | None = None,
     split: str = "",
+    answers: bool = False,
 ) -> EvalRun:
     """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot."""
     corpus_dir = _as_path(corpus_path)
@@ -142,11 +196,28 @@ async def run_eval(
         dataset = select_split(dataset, split)
         dataset = resolve_evidence(dataset, chunks, documents)
         top_k = k or spec.options.retrieve.k
-        predictions = await predict_retrieval(pipeline, dataset, k=top_k)
+        if answers:
+            predictions = await predict_answers(pipeline, dataset, k=top_k)
+        else:
+            predictions = await predict_retrieval(pipeline, dataset, k=top_k)
         metrics = evaluate(predictions, dataset.questions)
         per_question = per_question_scores(predictions, dataset.questions)
+        answer_metrics: dict[str, float] | None = None
+        answer_rows: tuple[QuestionScore, ...] = ()
+        if any(prediction.answer is not None for prediction in predictions):
+            answer_names = applicable_answer_metrics(predictions, dataset.questions)
+            answer_metrics = (
+                evaluate_answers(predictions, dataset.questions, names=answer_names)
+                if answer_names
+                else None
+            )
+            answer_rows = per_answer_scores(predictions, dataset.questions, names=answer_names)
         snapshot = make_snapshot(
-            dataset=dataset, namespace=pipeline.namespace, k=top_k, metrics=metrics
+            dataset=dataset,
+            namespace=pipeline.namespace,
+            k=top_k,
+            metrics=metrics,
+            answer_metrics=answer_metrics,
         )
     finally:
         await pipeline.aclose()
@@ -161,6 +232,8 @@ async def run_eval(
         predictions=predictions,
         metrics=metrics,
         per_question=per_question,
+        answer_metrics=answer_metrics,
+        answer_per_question=answer_rows,
         snapshot=snapshot,
         cache=cache.stats if cache is not None else None,
     )

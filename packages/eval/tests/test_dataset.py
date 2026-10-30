@@ -8,15 +8,19 @@ from pathlib import Path
 import pytest
 from ocrrag_core import Block, Chunk, ConfigError, Document, Page
 from ocrrag_eval import (
+    AnswerRecord,
     Dataset,
     Evidence,
+    Prediction,
     Question,
     build_span_dataset,
     load_dataset,
+    load_predictions,
     queries_fingerprint,
     resolve_evidence,
     select_split,
     write_dataset,
+    write_predictions,
 )
 from pydantic import ValidationError
 
@@ -361,3 +365,38 @@ def test_a_split_without_rows_is_an_error() -> None:
 def test_an_unknown_split_label_is_refused() -> None:
     with pytest.raises(ValidationError):
         _split_question("q1", "test")
+
+
+# --- recorded predictions ---------------------------------------------------
+
+
+def test_predictions_round_trip_and_a_retrieval_row_stays_unchanged(tmp_path: Path) -> None:
+    predictions = (
+        Prediction(
+            id="q1",
+            chunk_ids=("c1",),
+            document_ids=("d1",),
+            answer=AnswerRecord(text="ответ", citations=("c1",), refused=False),
+        ),
+        Prediction(id="q2", chunk_ids=("c2",)),
+    )
+    target = tmp_path / "predictions.jsonl"
+
+    write_predictions(target, predictions)
+
+    assert load_predictions(target) == predictions
+    rows = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    assert "answer" not in rows[1], "a retrieval-only row serialises as it did before"
+
+
+def test_a_malformed_prediction_names_its_line(tmp_path: Path) -> None:
+    target = tmp_path / "bad.jsonl"
+    target.write_text('{"id": "q1"}\n', encoding="utf-8")
+
+    with pytest.raises(ConfigError, match=r"bad\.jsonl:1: Field required"):
+        load_predictions(target)
+
+
+def test_a_prediction_with_a_blank_citation_is_refused() -> None:
+    with pytest.raises(ValidationError, match="citations must not be empty"):
+        AnswerRecord(text="ответ", citations=("c1", " "))

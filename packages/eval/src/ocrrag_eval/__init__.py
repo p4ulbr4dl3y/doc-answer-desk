@@ -9,16 +9,19 @@ from __future__ import annotations
 
 from .corpus import CorpusDoc, load_corpus
 from .dataset import (
+    AnswerRecord,
     Dataset,
     Evidence,
     Prediction,
     Question,
     build_span_dataset,
     load_dataset,
+    load_predictions,
     queries_fingerprint,
     resolve_evidence,
     select_split,
     write_dataset,
+    write_predictions,
 )
 from .embed_cache import (
     CachingRegistry,
@@ -29,10 +32,14 @@ from .embed_cache import (
     text_key,
 )
 from .metrics import (
+    ANSWER_METRICS,
     METRICS,
     Metric,
     QuestionScore,
+    applicable_answer_metrics,
     evaluate,
+    evaluate_answers,
+    per_answer_scores,
     per_question_scores,
     write_question_scores,
 )
@@ -42,6 +49,7 @@ from .runner import (
     build_registry,
     ingest_corpus,
     load_spec_with_overrides,
+    predict_answers,
     predict_retrieval,
     run_eval,
 )
@@ -59,9 +67,11 @@ from .snapshot import (
 )
 
 __all__ = [
+    "ANSWER_METRICS",
     "DROP_TOLERANCE",
     "METRICS",
     "REPLAY_MEDIA_TYPE",
+    "AnswerRecord",
     "CachingRegistry",
     "CorpusDoc",
     "Dataset",
@@ -82,18 +92,23 @@ __all__ = [
     "SmokeEmbedder",
     "SmokeSettings",
     "Snapshot",
+    "applicable_answer_metrics",
     "build_registry",
     "build_span_dataset",
     "cache_scope",
     "compare",
     "evaluate",
+    "evaluate_answers",
     "ingest_corpus",
     "load_corpus",
     "load_dataset",
+    "load_predictions",
     "load_snapshot",
     "load_spec_with_overrides",
     "make_snapshot",
+    "per_answer_scores",
     "per_question_scores",
+    "predict_answers",
     "predict_retrieval",
     "queries_fingerprint",
     "resolve_evidence",
@@ -101,6 +116,7 @@ __all__ = [
     "select_split",
     "text_key",
     "write_dataset",
+    "write_predictions",
     "write_question_scores",
     "write_snapshot",
 ]

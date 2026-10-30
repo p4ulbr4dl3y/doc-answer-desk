@@ -138,3 +138,79 @@ def test_a_non_snapshot_file_is_a_configuration_error(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="not a snapshot"):
         load_snapshot(target)
+
+
+# --- answer scores ----------------------------------------------------------
+
+
+def _answered(**answer_values: float) -> Snapshot:
+    base = _snapshot()
+    return base.model_copy(
+        update={
+            "answer_scores": tuple(
+                MetricScore(name=name, version=1, value=value)
+                for name, value in answer_values.items()
+            )
+        }
+    )
+
+
+def test_make_snapshot_records_answer_metrics_with_their_own_versions() -> None:
+    snapshot = make_snapshot(
+        dataset=_dataset("q"),
+        namespace="ns",
+        k=40,
+        metrics={"recall@10": 0.5},
+        answer_metrics={"citation_precision": 0.123456},
+    )
+
+    assert snapshot.scores == (MetricScore(name="recall@10", version=1, value=0.5),)
+    assert snapshot.answer_scores == (
+        MetricScore(name="citation_precision", version=1, value=0.1235),
+    )
+
+
+def test_make_snapshot_refuses_unknown_answer_metrics() -> None:
+    with pytest.raises(ConfigError, match="unknown answer metrics"):
+        make_snapshot(
+            dataset=_dataset("q"),
+            namespace="ns",
+            k=40,
+            metrics={"recall@10": 1.0},
+            answer_metrics={"bleu": 1.0},
+        )
+
+
+def test_an_answer_metric_drop_beyond_tolerance_is_a_regression() -> None:
+    baseline = _answered(citation_precision=0.8)
+    current = _answered(citation_precision=0.7)
+
+    (regression,) = compare(baseline, current)
+    assert regression.metric == "citation_precision"
+    assert regression.drop == pytest.approx(0.1)
+
+
+def test_an_answer_metric_drop_within_tolerance_passes() -> None:
+    assert compare(_answered(citation_precision=0.8), _answered(citation_precision=0.79)) == ()
+
+
+def test_a_changed_answer_metric_set_requires_a_new_baseline() -> None:
+    with pytest.raises(ConfigError, match="answer metric sets differ"):
+        compare(_answered(citation_precision=0.8), _answered(token_f1=0.8))
+
+
+def test_a_retrieval_snapshot_does_not_gain_answer_scores(tmp_path: Path) -> None:
+    target = tmp_path / "retrieval.json"
+    write_snapshot(target, _snapshot())
+
+    payload = target.read_text(encoding="utf-8")
+    assert "answer_scores" not in payload
+    assert load_snapshot(target).answer_scores == ()
+
+
+def test_an_answer_snapshot_keeps_answer_scores(tmp_path: Path) -> None:
+    target = tmp_path / "answers.json"
+    write_snapshot(target, _answered(token_f1=0.5))
+
+    round_tripped = load_snapshot(target)
+    assert round_tripped.answer_scores == (MetricScore(name="token_f1", version=1, value=0.5),)

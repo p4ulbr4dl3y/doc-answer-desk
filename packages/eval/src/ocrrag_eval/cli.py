@@ -19,14 +19,21 @@ from pathlib import Path
 import anyio
 from ocrrag_core import ConfigError, Spec
 
-from .dataset import write_dataset
-from .metrics import write_question_scores
+from .dataset import load_dataset, load_predictions, write_dataset, write_predictions
+from .metrics import (
+    ANSWER_METRICS,
+    applicable_answer_metrics,
+    evaluate,
+    evaluate_answers,
+    write_question_scores,
+)
 from .runner import EvalRun, run_eval
 from .snapshot import (
     DROP_TOLERANCE,
     EvalRegression,
     compare,
     load_snapshot,
+    make_snapshot,
     write_snapshot,
 )
 
@@ -37,6 +44,8 @@ def main(argv: list[str]) -> int:
     try:
         if args.command == "run":
             return anyio.run(_run, _with_paths(args))
+        if args.command == "score":
+            return _score(args)
         return _gate(args)
     except (ConfigError, EvalRegression) as exc:
         sys.stderr.write(f"eval: {exc}\n")
@@ -85,6 +94,28 @@ def _parser() -> argparse.ArgumentParser:
         choices=("", "dev", "heldout"),
         help="score only one side of a partitioned dataset (default: the whole file)",
     )
+    run.add_argument(
+        "--answers",
+        action="store_true",
+        help="ask the answerer too; the run then needs an answerer stage in the spec",
+    )
+    run.add_argument(
+        "--predictions-out",
+        default="",
+        help="JSONL recording of predictions (with answers when --answers is set)",
+    )
+    run.add_argument(
+        "--answer-scores-out",
+        default="",
+        help="JSONL of per-question answer metric values, for a paired bootstrap",
+    )
+
+    score = commands.add_parser("score", help="score recorded predictions, no pipeline")
+    score.add_argument("--dataset", required=True, help="JSONL dataset, already resolved")
+    score.add_argument("--predictions", required=True, help="JSONL recorded predictions")
+    score.add_argument("--out", required=True, help="snapshot path to write")
+    score.add_argument("--namespace", required=True, help="namespace of the recorded run")
+    score.add_argument("--k", type=int, default=0, help="hits per question of the recorded run")
 
     gate = commands.add_parser("gate", help="fail when a metric dropped beyond tolerance")
     gate.add_argument("--baseline", required=True)
@@ -106,6 +137,8 @@ class _Report(Spec):
     namespace: str
     metrics: dict[str, float]
     snapshot: str
+    answer_metrics: dict[str, float] | None = None
+    answer_metrics_missing: list[str] | None = None
     cache: dict[str, float | int | str] | None = None
 
 
@@ -115,6 +148,10 @@ def _with_paths(args: argparse.Namespace) -> argparse.Namespace:
     args.dataset = Path(args.dataset).expanduser() if args.dataset else None
     args.dataset_out = Path(args.dataset_out).expanduser() if args.dataset_out else None
     args.scores_out = Path(args.scores_out).expanduser() if args.scores_out else None
+    args.predictions_out = Path(args.predictions_out).expanduser() if args.predictions_out else None
+    args.answer_scores_out = (
+        Path(args.answer_scores_out).expanduser() if args.answer_scores_out else None
+    )
     return args
 
 
@@ -133,11 +170,16 @@ async def _run(args: argparse.Namespace) -> int:
         k=args.k,
         embed_cache=args.embed_cache or None,
         split=args.split,
+        answers=args.answers,
     )
     if args.dataset_out:
         write_dataset(args.dataset_out, result.dataset)
     if args.scores_out:
         write_question_scores(args.scores_out, result.per_question)
+    if args.predictions_out:
+        write_predictions(args.predictions_out, result.predictions)
+    if args.answer_scores_out:
+        write_question_scores(args.answer_scores_out, result.answer_per_question)
     write_snapshot(args.out, result.snapshot)
     report = _Report(
         documents=result.documents,
@@ -149,6 +191,8 @@ async def _run(args: argparse.Namespace) -> int:
         questions=len(result.dataset.questions),
         namespace=result.snapshot.namespace,
         metrics=result.metrics,
+        answer_metrics=result.answer_metrics,
+        answer_metrics_missing=_missing_answer_metrics(result.answer_metrics),
         snapshot=str(args.out),
         cache=_cache_report(result),
     )
@@ -156,6 +200,63 @@ async def _run(args: argparse.Namespace) -> int:
         json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
     )
     return 0
+
+
+class _ScoreReport(Spec):
+    """What `score` prints: identity and scores of a recorded run, no pipeline counts."""
+
+    dataset: str
+    questions: int
+    namespace: str
+    k: int
+    metrics: dict[str, float]
+    answer_metrics: dict[str, float] | None = None
+    answer_metrics_missing: list[str] | None = None
+    snapshot: str
+
+
+def _score(args: argparse.Namespace) -> int:
+    """Re-score a recorded run: no model, no database, same metric definitions as `run`."""
+    dataset = load_dataset(Path(args.dataset).expanduser())
+    predictions = load_predictions(Path(args.predictions).expanduser())
+    metrics = evaluate(predictions, dataset.questions)
+    answer_metrics: dict[str, float] | None = None
+    if any(prediction.answer is not None for prediction in predictions):
+        names = applicable_answer_metrics(predictions, dataset.questions)
+        if names:
+            answer_metrics = evaluate_answers(predictions, dataset.questions, names=names)
+    out = Path(args.out).expanduser()
+    write_snapshot(
+        out,
+        make_snapshot(
+            dataset=dataset,
+            namespace=args.namespace,
+            k=args.k,
+            metrics=metrics,
+            answer_metrics=answer_metrics,
+        ),
+    )
+    report = _ScoreReport(
+        dataset=dataset.name,
+        questions=len(dataset.questions),
+        namespace=args.namespace,
+        k=args.k,
+        metrics=metrics,
+        answer_metrics=answer_metrics,
+        answer_metrics_missing=_missing_answer_metrics(answer_metrics),
+        snapshot=str(out),
+    )
+    sys.stdout.write(
+        json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
+    )
+    return 0
+
+
+def _missing_answer_metrics(answer_metrics: dict[str, float] | None) -> list[str] | None:
+    """Answer metrics this run could not score: no denominator, not a zero."""
+    if answer_metrics is None:
+        return None
+    return sorted(set(ANSWER_METRICS) - set(answer_metrics))
 
 
 def _cache_report(result: EvalRun) -> dict[str, float | int | str] | None:
