@@ -9,16 +9,16 @@ from ocrrag_plugin_store_pgvector.settings import PgVectorSettings
 from pydantic import ValidationError
 
 
-def test_entry_points_expose_one_class_for_two_ports() -> None:
+def test_the_store_is_also_the_lexical_capability() -> None:
+    """`lexical` is not composed on its own: the store that owns the chunks implements it."""
     registry = Registry()
-    assert registry.load() >= 2, "plugin declares no entry points"
+    assert registry.load() >= 1, "plugin declares no entry points"
     assert "pgvector" in registry.names("store")
-    assert "pgvector" in registry.names("lexical")
+    assert "pgvector" not in registry.names("lexical"), "lexical must not be a separate stage"
 
     store = registry.create("store", "pgvector")
-    lexical = registry.create("lexical", "pgvector")
     assert isinstance(store, Store)
-    assert isinstance(lexical, LexicalIndex)
+    assert isinstance(store, LexicalIndex)
     assert store.protocol_version == "store@1"
     assert store.settings_model is PgVectorSettings
     assert store.capabilities.incremental

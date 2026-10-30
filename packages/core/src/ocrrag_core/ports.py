@@ -141,12 +141,16 @@ class Store(Plugin, Protocol):
 
 @runtime_checkable
 class LexicalIndex(Plugin, Protocol):
-    """BM25-style lexical search over chunk text.
+    """Lexical search over chunk text: a capability of `Store`, not a composed stage.
 
-    Usually implemented by the same plugin as Store (pgvector+tsvector, sqlite-vec+FTS5)
-    so that vectors, text and the lexical index stay in one transaction. A separate
-    BM25 engine (Tantivy, ParadeDB) may implement it too, but then the orchestrator has
-    to keep two indexes in sync at ingest.
+    The core composes stages from `STAGE_KINDS`; `lexical` is not there, so it has no
+    entry point and no place in a spec. In hybrid mode the pipeline requires the store
+    object to implement this protocol and calls it directly, which is what keeps vectors,
+    text and the lexical index in one transaction.
+
+    A separate engine (Tantivy, ParadeDB) could implement it, but then the core would
+    have to write two indexes on every ingest and keep them in sync. That is the
+    orchestration this capability exists to avoid (ADR-0019).
     """
 
     async def search_lexical(

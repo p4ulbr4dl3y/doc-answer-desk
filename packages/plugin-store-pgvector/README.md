@@ -5,9 +5,12 @@
 лежат в одной строке, поэтому `upsert`/`replace_document` обновляют всё атомарно
 (ADR-0002, ADR-0003).
 
+`LexicalIndex` - возможность store, а не отдельная стадия: ядро не умеет держать
+второй индекс в синхроне, поэтому `ocrrag.lexical` entry point не объявляется.
+Гибридный режим берёт лексическую ветку у того же объекта, что и плотную.
+
 ```
-"ocrrag.store"   = pgvector -> ocrrag_plugin_store_pgvector.store:PgVectorStore
-"ocrrag.lexical" = pgvector -> ocrrag_plugin_store_pgvector.store:PgVectorStore
+"ocrrag.store" = pgvector -> ocrrag_plugin_store_pgvector.store:PgVectorStore
 ```
 
 ## Конфиг

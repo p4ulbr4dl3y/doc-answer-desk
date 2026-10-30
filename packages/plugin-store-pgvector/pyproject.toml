@@ -11,9 +11,6 @@ dependencies = [
 [project.entry-points."ocrrag.store"]
 pgvector = "ocrrag_plugin_store_pgvector.store:PgVectorStore"
 
-[project.entry-points."ocrrag.lexical"]
-pgvector = "ocrrag_plugin_store_pgvector.store:PgVectorStore"
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
