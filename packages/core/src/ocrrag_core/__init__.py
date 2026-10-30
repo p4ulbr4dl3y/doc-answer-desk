@@ -22,7 +22,7 @@ from .errors import (
     UnsupportedFormat,
 )
 from .fusion import reciprocal_rank_fusion
-from .packing import estimate_tokens, pack
+from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search
 from .ports import PORTS, SearchFn
 from .registry import Registry, registry_with
@@ -55,6 +55,7 @@ from .types import (
     RetrievalRequest,
     RetrieveOptions,
     RetryOptions,
+    ScoreKind,
     SourceRef,
     Spec,
     StageOptions,
@@ -109,6 +110,7 @@ __all__ = [
     "RetrievalRequest",
     "RetrieveOptions",
     "RetryOptions",
+    "ScoreKind",
     "SearchFn",
     "SourceRef",
     "Spec",
@@ -122,6 +124,7 @@ __all__ = [
     "Turn",
     "UnsupportedFormat",
     "check_rules",
+    "dedupe_by_document",
     "derive_namespace",
     "estimate_tokens",
     "hash_spec",
