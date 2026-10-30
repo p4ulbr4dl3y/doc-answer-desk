@@ -10,7 +10,7 @@ scope:
   - pyproject.toml
   - uv.lock
 depends_on: [s1-cli-services-e2e, s1-agent-sessions-jsonl]
-status: doing
+status: done
 dod:
   - chat-use-case
   - cli-session-flag
