@@ -19,6 +19,8 @@
 | `pool_size` | `5` | размер пула `psycopg_pool` |
 | `hnsw_ef_search` | `40` | `hnsw.ef_search` для ANN-поиска (per-transaction) |
 | `table` | `chunks` | имя таблицы (namespace-специфичное) |
+| `bm25_k1` | `1.2` | насыщение term frequency в BM25 (ADR-0018) |
+| `bm25_b` | `0.75` | нормализация длиной документа в BM25 (ADR-0018) |
 
 ## Локальный Postgres
 
