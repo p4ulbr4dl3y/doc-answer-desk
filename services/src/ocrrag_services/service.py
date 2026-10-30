@@ -95,6 +95,10 @@ class PipelineService:
     def namespace(self) -> str:
         return self._pipeline.namespace
 
+    @property
+    def pipeline_hash(self) -> str:
+        return self._pipeline.pipeline_hash
+
     def describe(self) -> PipelineInfo:
         """Public identity of the pipeline: no plugin internals, no config secrets."""
         spec = self._pipeline.spec

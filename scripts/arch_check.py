@@ -28,8 +28,10 @@ CORE = "ocrrag_core"
 APP_MODULES = {"ocrrag_cli", "ocrrag_api"}
 SERVICE_MODULES = {"ocrrag_services"}
 # Libraries that are deliberately outside the app path: the app talks to ports, not to
-# a particular engine, eval harness or session implementation.
-OUTSIDE_APPS = {"ocrrag_eval", "ocrrag_session_jsonl"}
+# a particular engine or eval harness. The session journal is different: services own the
+# chat use case, apps must not read the journal behind their back.
+OUTSIDE_APPS = {"ocrrag_eval"}
+SESSION_MODULE = "ocrrag_session_jsonl"
 HEAVY_OR_UI = {
     "litestar",
     "fastapi",
@@ -182,7 +184,16 @@ def _check_layers(path: Path, tree: ast.AST) -> list[Violation]:
                     path,
                     line,
                     "ARCH018",
-                    f"{layer} imports '{name}' — eval and sessions build on core, not the reverse",
+                    f"{layer} imports '{name}' — eval builds on core, not the reverse",
+                )
+            )
+        if layer in {"core", "apps"} and top == SESSION_MODULE:
+            out.append(
+                Violation(
+                    path,
+                    line,
+                    "ARCH018",
+                    f"{layer} imports the session journal directly — the chat use case owns it",
                 )
             )
         if layer == "core" and top in SERVICE_MODULES | APP_MODULES:
@@ -193,7 +204,9 @@ def _check_layers(path: Path, tree: ast.AST) -> list[Violation]:
             out.append(
                 Violation(path, line, "ARCH017", f"services import '{name}' — upward dependency")
             )
-        if layer.startswith("plugin-") and top in SERVICE_MODULES | APP_MODULES | OUTSIDE_APPS:
+        if layer.startswith("plugin-") and (
+            top in SERVICE_MODULES | APP_MODULES | OUTSIDE_APPS or top == SESSION_MODULE
+        ):
             out.append(
                 Violation(
                     path,

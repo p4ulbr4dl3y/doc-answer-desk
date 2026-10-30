@@ -118,3 +118,82 @@ def test_empty_query_is_a_usage_error(tmp_path: Path, capsys: pytest.CaptureFixt
 
     assert code == 2
     assert "query is empty" in capsys.readouterr().err
+
+
+def test_session_ask_and_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    spec = _spec(tmp_path)
+    sessions = tmp_path / "sessions"
+    registry = _registry()
+
+    assert main(["index", str(document), "--spec", str(spec)], registry=registry) == 0
+    capsys.readouterr()
+
+    first = main(
+        [
+            "ask",
+            "кто подписал",
+            "--spec",
+            str(spec),
+            "--session",
+            "s1",
+            "--sessions",
+            str(sessions),
+            "--json",
+        ],
+        registry=registry,
+    )
+    assert first == 0
+    first_payload = json.loads(capsys.readouterr().out)
+    assert first_payload["session"] == "s1"
+    assert first_payload["answer"]["citations"]
+
+    second = main(
+        [
+            "ask",
+            "а когда?",
+            "--spec",
+            str(spec),
+            "--session",
+            "s1",
+            "--sessions",
+            str(sessions),
+            "--json",
+        ],
+        registry=registry,
+    )
+    assert second == 0
+    assert json.loads(capsys.readouterr().out)["session"] == "s1"
+
+    assert main(["sessions", "--sessions", str(sessions), "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)["sessions"]
+    assert [item["session_id"] for item in listed] == ["s1"]
+    assert listed[0]["title"] == "кто подписал"
+
+
+def test_sessions_human_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Текст.", encoding="utf-8")
+    spec = _spec(tmp_path)
+    sessions = tmp_path / "sessions"
+    registry = _registry()
+    assert main(["index", str(document), "--spec", str(spec)], registry=registry) == 0
+    assert (
+        main(
+            ["ask", "вопрос", "--spec", str(spec), "--session", "s1", "--sessions", str(sessions)],
+            registry=registry,
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    assert main(["sessions", "--sessions", str(sessions)]) == 0
+    out = capsys.readouterr().out
+    assert "s1" in out
+    assert "вопрос" in out
+
+
+def test_sessions_on_an_empty_root(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    assert main(["sessions", "--sessions", str(tmp_path / "missing")]) == 0
+    assert "no sessions" in capsys.readouterr().out

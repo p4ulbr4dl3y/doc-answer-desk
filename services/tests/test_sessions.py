@@ -1,0 +1,141 @@
+"""Chat use case: journaling, history hand-off and session identity."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from ocrrag_core import (
+    Answer,
+    AnswerOptions,
+    ConfigError,
+    Hit,
+    Registry,
+    Turn,
+)
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeChunker,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
+from ocrrag_services import ChatService, PipelineService, list_sessions
+from ocrrag_session_jsonl import SessionError, SessionLog
+
+SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+stages:
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
+
+class RecordingAnswerer(FakeAnswerer):
+    """Remembers the history it was given, so continuity is asserted, not assumed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.histories: list[tuple[Turn, ...]] = []
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        self.histories.append(tuple(opts.history))
+        return await super().answer(query, hits, opts)
+
+
+def _spec(tmp_path: Path) -> Path:
+    path = tmp_path / "pipeline.yaml"
+    path.write_text(SPEC, encoding="utf-8")
+    return path
+
+
+def _registry(answerer: FakeAnswerer) -> Registry:
+    registry = Registry()
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", answerer)
+    return registry
+
+
+async def test_ask_journals_turns_and_passes_history(tmp_path: Path) -> None:
+    answerer = RecordingAnswerer()
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    sessions = tmp_path / "sessions"
+    registry = _registry(answerer)
+    spec = _spec(tmp_path)
+
+    async with await PipelineService.open(spec, registry=registry) as pipeline:
+        await pipeline.ingest_paths([document])
+
+    async with await ChatService.open(spec, sessions_root=sessions, registry=registry) as chat:
+        first = await chat.ask("s1", "кто подписал акт")
+        second = await chat.ask("s1", "а когда?")
+
+    assert first.citations
+    assert second.text
+    assert answerer.histories[0] == ()
+    assert [turn.role for turn in answerer.histories[1]] == ["user", "assistant"]
+    assert answerer.histories[1][0].text == "кто подписал акт"
+    assert answerer.histories[1][1].citations == first.citations
+
+    events = await SessionLog(sessions).read("s1")
+    assert [event.type for event in events] == [
+        "session",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert events[0].title == "кто подписал акт"
+
+    listed = await list_sessions(sessions)
+    assert [item.session_id for item in listed] == ["s1"]
+    assert listed[0].namespace == chat.namespace
+
+
+async def test_session_of_another_pipeline_is_rejected_before_writing(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    await SessionLog(sessions).start("s1", namespace="other", pipeline_hash="deadbeef")
+    answerer = RecordingAnswerer()
+
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(answerer)
+    ) as chat:
+        with pytest.raises(ConfigError, match="belongs to other"):
+            await chat.ask("s1", "вопрос")
+
+    events = await SessionLog(sessions).read("s1")
+    assert [event.type for event in events] == ["session"]
+    assert answerer.histories == []
+
+
+async def test_empty_query_does_not_create_a_session(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(RecordingAnswerer())
+    ) as chat:
+        with pytest.raises(ConfigError, match="query is empty"):
+            await chat.ask("s1", "   ")
+
+    assert await list_sessions(sessions) == ()
+
+
+async def test_invalid_session_id_is_a_typed_error(tmp_path: Path) -> None:
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=tmp_path / "sessions", registry=_registry(FakeAnswerer())
+    ) as chat:
+        with pytest.raises(SessionError):
+            await chat.ask("../escape", "вопрос")
+
+
+async def test_list_sessions_on_a_missing_root_is_empty(tmp_path: Path) -> None:
+    assert await list_sessions(tmp_path / "missing") == ()

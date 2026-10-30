@@ -1,0 +1,162 @@
+"""Chat use case: one pipeline plus the append-only session journal.
+
+The journal is application data, not a port (ADR-0009): history goes into
+`AnswerOptions.history`, the core stays stateless. Services own the orchestration so
+every app gets the same ordering, identity checks and history window.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Self
+
+from ocrrag_core import Answer, ConfigError, Registry, StoreFilter
+from ocrrag_session_jsonl import (
+    AssistantMessage,
+    SessionCorrupt,
+    SessionExists,
+    SessionLog,
+    SessionNotFound,
+    SessionStarted,
+    UserMessage,
+)
+
+from .service import PipelineService, ServiceModel
+
+DEFAULT_SESSIONS_ROOT = Path("data/sessions")
+TITLE_CHARS = 80
+
+
+class SessionInfo(ServiceModel):
+    """Safe projection of a journal header for list screens."""
+
+    session_id: str
+    title: str
+    namespace: str
+    pipeline_hash: str
+    model: str
+    started_at: str
+
+
+class ChatService:
+    """One pipeline and one journal root; a session is the unit of continuity."""
+
+    def __init__(
+        self,
+        pipeline: PipelineService,
+        log: SessionLog,
+        *,
+        history_limit: int = 10,
+    ) -> None:
+        self._pipeline = pipeline
+        self._log = log
+        self._history_limit = history_limit
+
+    @classmethod
+    async def open(
+        cls,
+        spec_path: str | Path,
+        *,
+        sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
+        registry: Registry | None = None,
+        history_limit: int = 10,
+    ) -> Self:
+        pipeline = await PipelineService.open(spec_path, registry=registry)
+        return cls(pipeline, SessionLog(sessions_root), history_limit=history_limit)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+    @property
+    def namespace(self) -> str:
+        return self._pipeline.namespace
+
+    async def ask(
+        self,
+        session_id: str,
+        query: str,
+        *,
+        flt: StoreFilter | None = None,
+        title: str = "",
+    ) -> Answer:
+        """Read history, journal the question, ask, journal the answer.
+
+        The question is journaled even if the answerer fails: a turn happened. Retrying
+        is a new turn, and `seq` stays monotonic without guesswork.
+        """
+        if not query.strip():
+            raise ConfigError("query is empty")
+        started = await self._ensure_session(session_id, title or query.strip()[:TITLE_CHARS])
+        self._check_identity(session_id, started)
+        history = await self._log.history(session_id, limit=self._history_limit)
+        await self._log.append(session_id, UserMessage(text=query))
+        answer = await self._pipeline.ask(query, flt=flt, history=history)
+        await self._log.append(
+            session_id,
+            AssistantMessage(text=answer.text, citations=answer.citations, attrs=answer.attrs),
+        )
+        return answer
+
+    async def aclose(self) -> None:
+        await self._pipeline.aclose()
+
+    async def _ensure_session(self, session_id: str, title: str) -> SessionStarted:
+        try:
+            return await self._read_started(session_id)
+        except SessionNotFound:
+            try:
+                return await self._log.start(
+                    session_id,
+                    namespace=self._pipeline.namespace,
+                    pipeline_hash=self._pipeline.pipeline_hash,
+                    title=title,
+                )
+            except SessionExists:
+                # Another writer won the start race; read what it wrote.
+                return await self._read_started(session_id)
+
+    async def _read_started(self, session_id: str) -> SessionStarted:
+        events = await self._log.read(session_id)
+        if not events or not isinstance(events[0], SessionStarted):
+            raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+        return events[0]
+
+    def _check_identity(self, session_id: str, started: SessionStarted) -> None:
+        if (
+            started.namespace == self._pipeline.namespace
+            and started.pipeline_hash == self._pipeline.pipeline_hash
+        ):
+            return
+        raise ConfigError(
+            f"session {session_id!r} belongs to {started.namespace} "
+            f"({started.pipeline_hash[:8]}), pipeline is {self._pipeline.namespace} "
+            f"({self._pipeline.pipeline_hash[:8]})"
+        )
+
+
+async def list_sessions(root: str | Path = DEFAULT_SESSIONS_ROOT) -> tuple[SessionInfo, ...]:
+    """Newest first, header only; corrupt journals are skipped by the log itself."""
+    entries = await SessionLog(root).list_sessions()
+    return tuple(_to_info(entry) for entry in entries)
+
+
+def _to_info(entry: SessionStarted) -> SessionInfo:
+    return SessionInfo(
+        session_id=entry.session_id,
+        title=entry.title,
+        namespace=entry.namespace,
+        pipeline_hash=entry.pipeline_hash,
+        model=entry.model,
+        started_at=entry.ts,
+    )
+
+
+__all__ = [
+    "DEFAULT_SESSIONS_ROOT",
+    "ChatService",
+    "SessionInfo",
+    "list_sessions",
+]

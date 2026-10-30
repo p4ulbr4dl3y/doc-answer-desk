@@ -74,6 +74,44 @@ def test_file_to_answer_with_citation(tmp_path: Path, capsys: pytest.CaptureFixt
 
 
 @pytest.mark.e2e
+def test_session_survives_separate_cli_invocations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    corpus = tmp_path / "act.txt"
+    corpus.write_text("Акт подписан директором.\fОплата произведена.", encoding="utf-8")
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    sessions = tmp_path / "sessions"
+    registry = _registry()
+
+    assert main(["index", str(corpus), "--spec", str(spec)], registry=registry) == 0
+    capsys.readouterr()
+
+    for question in ("кто подписал", "а оплата?"):
+        code = main(
+            [
+                "ask",
+                question,
+                "--spec",
+                str(spec),
+                "--session",
+                "s1",
+                "--sessions",
+                str(sessions),
+                "--json",
+            ],
+            registry=registry,
+        )
+        assert code == 0
+        assert json.loads(capsys.readouterr().out)["answer"]["citations"]
+
+    assert main(["sessions", "--sessions", str(sessions), "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)["sessions"]
+    assert [item["session_id"] for item in listed] == ["s1"]
+    assert listed[0]["title"] == "кто подписал"
+
+
+@pytest.mark.e2e
 def test_reindexing_the_same_file_is_idempotent(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

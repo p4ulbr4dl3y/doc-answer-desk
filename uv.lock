@@ -537,6 +537,7 @@ version = "0.0.1"
 source = { editable = "services" }
 dependencies = [
     { name = "ocrrag-core" },
+    { name = "ocrrag-session-jsonl" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -544,6 +545,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-session-jsonl", editable = "packages/session-jsonl" },
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pyyaml", specifier = ">=6,<7" },
 ]

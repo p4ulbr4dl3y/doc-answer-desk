@@ -90,7 +90,7 @@ type = "layers"
 layers = ["ocrrag_cli", "ocrrag_services", "ocrrag_core"]
 
 [[tool.importlinter.contracts]]
-name = "apps and services never import plugins, eval or sessions"
+name = "apps and services never import plugins or eval"
 type = "forbidden"
 source_modules = ["ocrrag_cli", "ocrrag_services"]
 forbidden_modules = [
@@ -102,5 +102,4 @@ forbidden_modules = [
     "ocrrag_plugin_rerank_llamacpp",
     "ocrrag_plugin_answerer_agent",
     "ocrrag_eval",
-    "ocrrag_session_jsonl",
 ]

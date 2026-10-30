@@ -5,12 +5,14 @@ description = "Use cases over a built pipeline: composition root, ingest and ask
 requires-python = ">=3.12"
 dependencies = [
   "ocrrag-core",
+  "ocrrag-session-jsonl",
   "pydantic>=2.9,<3",
   "pyyaml>=6,<7",
 ]
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-session-jsonl = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

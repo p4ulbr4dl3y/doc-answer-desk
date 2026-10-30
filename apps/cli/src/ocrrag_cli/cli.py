@@ -2,6 +2,8 @@
 
     ocrrag index data/corpus --spec configs/pipeline/default.yaml
     ocrrag ask "кто подписал акт" --spec configs/pipeline/agent.yaml --json
+    ocrrag ask "а штраф?" --spec configs/pipeline/agent.yaml --session s-1
+    ocrrag sessions --json
     ocrrag doctor --spec configs/pipeline/default.yaml
 
 Only this layer writes to stdout. Exit codes: 0 ok, 1 runtime failure, 2 bad spec/usage.
@@ -16,8 +18,15 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import anyio
-from ocrrag_core import ConfigError, OcrRagError, Registry, StoreFilter
-from ocrrag_services import PipelineInfo, PipelineService
+from ocrrag_core import Answer, ConfigError, OcrRagError, Registry, StoreFilter
+from ocrrag_services import (
+    DEFAULT_SESSIONS_ROOT,
+    ChatService,
+    PipelineInfo,
+    PipelineService,
+    SessionInfo,
+    list_sessions,
+)
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -64,7 +73,31 @@ def _parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="restrict retrieval to this document id (repeatable)",
     )
+    ask.add_argument(
+        "--session",
+        metavar="ID",
+        help="continue this journal instead of a stateless answer",
+    )
+    ask.add_argument(
+        "--sessions",
+        type=Path,
+        default=DEFAULT_SESSIONS_ROOT,
+        metavar="DIR",
+        help="session journal root (default: data/sessions)",
+    )
     _common(ask)
+
+    sessions = commands.add_parser("sessions", help="list recorded sessions")
+    sessions.add_argument(
+        "--sessions",
+        type=Path,
+        default=DEFAULT_SESSIONS_ROOT,
+        metavar="DIR",
+        help="session journal root (default: data/sessions)",
+    )
+    sessions.add_argument(
+        "--json", dest="as_json", action="store_true", help="machine-readable output"
+    )
 
     doctor = commands.add_parser("doctor", help="build the pipeline and print its identity")
     _common(doctor)
@@ -79,6 +112,16 @@ def _common(parser: argparse.ArgumentParser) -> None:
 
 
 async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
+    if args.command == "sessions":
+        return await _list_sessions(args)
+    if args.command == "ask" and args.session:
+        async with await ChatService.open(
+            args.spec,
+            sessions_root=args.sessions,
+            registry=registry,
+        ) as chat:
+            answer = await chat.ask(args.session, args.query, flt=_filter(args))
+            return _emit_answer(chat.namespace, answer, args.as_json, session=args.session)
     service = await PipelineService.open(args.spec, registry=registry)
     try:
         if args.command == "index":
@@ -111,17 +154,33 @@ async def _index(service: PipelineService, args: argparse.Namespace) -> int:
 
 
 async def _ask(service: PipelineService, args: argparse.Namespace) -> int:
-    flt = StoreFilter(document_ids=tuple(args.document)) if args.document else None
-    answer = await service.ask(args.query, flt=flt)
-    if args.as_json:
-        _write_json(
-            {
-                "command": "ask",
-                "namespace": service.namespace,
-                "answer": answer.model_dump(mode="json"),
-            }
-        )
+    answer = await service.ask(args.query, flt=_filter(args))
+    return _emit_answer(service.namespace, answer, args.as_json)
+
+
+def _filter(args: argparse.Namespace) -> StoreFilter | None:
+    return StoreFilter(document_ids=tuple(args.document)) if args.document else None
+
+
+def _emit_answer(
+    namespace: str,
+    answer: Answer,
+    as_json: bool,
+    *,
+    session: str | None = None,
+) -> int:
+    if as_json:
+        payload: dict[str, object] = {
+            "command": "ask",
+            "namespace": namespace,
+            "answer": answer.model_dump(mode="json"),
+        }
+        if session is not None:
+            payload["session"] = session
+        _write_json(payload)
         return EXIT_OK
+    if session is not None:
+        sys.stdout.write(f"session: {session}\n")
     sys.stdout.write(f"{answer.text}\n")
     if answer.citations:
         sys.stdout.write("\ncitations:\n")
@@ -134,6 +193,29 @@ async def _ask(service: PipelineService, args: argparse.Namespace) -> int:
                 f"    {citation.snippet}\n"
             )
     return EXIT_OK
+
+
+async def _list_sessions(args: argparse.Namespace) -> int:
+    entries = await list_sessions(args.sessions)
+    if args.as_json:
+        _write_json(
+            {
+                "command": "sessions",
+                "sessions": [entry.model_dump(mode="json") for entry in entries],
+            }
+        )
+        return EXIT_OK
+    _write_sessions(entries)
+    return EXIT_OK
+
+
+def _write_sessions(entries: tuple[SessionInfo, ...]) -> None:
+    if not entries:
+        sys.stdout.write("no sessions\n")
+        return
+    for entry in entries:
+        title = entry.title or "-"
+        sys.stdout.write(f"{entry.started_at}  {entry.session_id}  {title}  ({entry.namespace})\n")
 
 
 def _doctor(service: PipelineService, args: argparse.Namespace) -> int:

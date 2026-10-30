@@ -15,6 +15,8 @@ core/        types, ports, pipeline  pydantic + pyyaml + anyio, nothing else
 
 Direction is one-way: `apps -> services -> core`, `plugins -> core`, `eval -> core`.
 Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
+`session-jsonl` is application data on top of core: `services` owns the chat use case,
+`apps` never touch the journal directly.
 
 ## Fitness functions
 
@@ -46,7 +48,7 @@ Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
 | ARCH014 | core uses anyio, not asyncio/threading | one async backend, cancellable budgets |
 | ARCH016 | no bare `except:` / `except: pass` | silent failure is a bug factory |
 | ARCH017 | imports point down: `apps -> services -> core`; plugins sit below services | a use case must not depend on an adapter, a plugin only on the core |
-| ARCH018 | apps/services import no plugin, eval or session module | apps talk to ports, not to one engine or one harness |
+| ARCH018 | apps/services import no plugin or eval; apps import no session journal | apps talk to ports; the chat use case owns sessions |
 
 `RUF100` (unused noqa) and `ERA001` (commented-out code) cover the rest.
 
