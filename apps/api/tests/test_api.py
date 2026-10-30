@@ -5,8 +5,10 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
+from ocrrag_api.app import readyz
 from ocrrag_core import DeadlineExceeded, Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -304,3 +306,65 @@ def test_a_blown_stage_budget_is_a_503(tmp_path: Path) -> None:
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "DeadlineExceeded"
+
+
+def test_validation_failures_use_the_domain_envelope(tmp_path: Path) -> None:
+    """A client parses one error shape, not one per layer."""
+    with _client(tmp_path) as client:
+        response = client.post("/search", json={"query": "акт", "k": 0})
+
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["error"]["code"] == "ValidationError"
+    assert payload["error"]["message"] == "invalid request"
+    assert payload["error"]["fields"][0]["key"] == "k"
+    assert "status_code" not in payload
+
+
+def test_document_filter_is_bounded(tmp_path: Path) -> None:
+    ids = [f"doc-{number}" for number in range(201)]
+    with _client(tmp_path) as client:
+        search = client.post("/search", json={"query": "акт", "document_ids": ids})
+        asked = client.post("/ask", json={"query": "акт", "document_ids": ids})
+        at_limit = client.post("/search", json={"query": "акт", "document_ids": ids[:-1]})
+
+    assert search.status_code == 400
+    assert asked.status_code == 400
+    assert at_limit.status_code == 200
+
+
+def test_a_transient_failure_asks_the_client_to_retry(tmp_path: Path) -> None:
+    with _client(tmp_path, embedder=_ExpiredEmbedder()) as client:
+        response = client.post("/search", json={"query": "акт"})
+
+    assert response.headers["retry-after"] == "5"
+
+
+def test_a_request_id_is_echoed_or_minted(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        echoed = client.get("/healthz", headers={"X-Request-ID": "abc-123"})
+        minted = client.get("/healthz", headers={"X-Request-ID": "bad/id"})
+        rejected = client.post("/search", json={"query": "акт", "k": 0})
+
+    assert echoed.headers["x-request-id"] == "abc-123"
+    assert minted.headers["x-request-id"] != "bad/id"
+    assert len(minted.headers["x-request-id"]) == 16
+    # Error responses are tagged too: an exception handler bypasses `after_request`.
+    assert rejected.headers["x-request-id"]
+
+
+async def test_readyz_is_503_until_the_pipeline_is_open() -> None:
+    response = await readyz.fn(State())
+
+    assert response.status_code == 503
+    assert response.content == {"status": "not_ready"}
+
+
+def test_job_state_is_an_enum_on_the_wire(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest")
+        job = client.get(f"/jobs/{accepted.json()['job_id']}")
+
+    assert accepted.status_code == 202
+    assert accepted.json()["state"] in {"queued", "running", "done"}
+    assert job.json()["state"] in {"queued", "running", "done", "failed"}

@@ -7,6 +7,7 @@ never appear here (ARCH030).
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,8 +16,9 @@ import anyio
 from litestar import Litestar, Request, Response, get, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency, Provide
-from litestar.exceptions import NotFoundException
+from litestar.exceptions import NotFoundException, ValidationException
 from litestar.params import FromPath, JSONBody
+from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import (
     ConfigError,
     DeadlineExceeded,
@@ -98,16 +100,47 @@ def create_app(
             list_recorded_sessions,
         ],
         before_request=_guard(authenticator),
+        middleware=[request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
         exception_handlers={
             OcrRagError: _ocrrag_error,
             NotFoundException: _not_found,
+            ValidationException: _validation_error,
             SessionNotFound: _session_not_found,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
         },
     )
+
+
+def request_id_middleware(app: ASGIApp) -> ASGIApp:
+    """Tag every response, including ones produced by exception handlers.
+
+    A hook on the response object cannot see the request; an ASGI middleware can, and it
+    also covers 400/500 envelopes that never reach an `after_request` hook.
+    """
+
+    async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        request_id = _request_id(scope)
+        scope.setdefault("state", {})["request_id"] = request_id
+
+        async def send_with_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = [
+                    (name, value)
+                    for name, value in message.get("headers", [])
+                    if name.lower() != b"x-request-id"
+                ]
+                message["headers"] = [(b"x-request-id", request_id.encode()), *headers]
+            await send(message)
+
+        await app(scope, receive, send_with_id)
+
+    return middleware
 
 
 def _guard(authenticator: Authenticator) -> Callable[[Request], Awaitable[None]]:
@@ -125,6 +158,22 @@ def _guard(authenticator: Authenticator) -> Callable[[Request], Awaitable[None]]
     return authenticate
 
 
+def _request_id(scope: Scope) -> str:
+    """Echo a well-formed caller id, otherwise mint one: logs and client reports meet."""
+    supplied = ""
+    for name, value in scope["headers"]:
+        if name.lower() == b"x-request-id":
+            supplied = value.decode("ascii", "ignore")
+            break
+    if (
+        supplied
+        and len(supplied) <= 64
+        and all(char.isalnum() or char in "._-" for char in supplied)
+    ):
+        return supplied
+    return secrets.token_hex(8)
+
+
 # --- routes -----------------------------------------------------------------
 
 
@@ -135,11 +184,12 @@ async def healthz() -> dict[str, str]:
 
 
 @get("/readyz")
-async def readyz(state: State) -> dict[str, str]:
-    """Readiness: the pipeline was built and its plugins are open."""
-    if getattr(state, "service", None) is None:
-        raise ConfigError("pipeline is not ready")
-    return {"status": "ready", "namespace": state.service.namespace}
+async def readyz(state: State) -> Response[dict[str, str]]:
+    """Readiness: probe-friendly 503 until the pipeline is built, then the namespace."""
+    service = getattr(state, "service", None)
+    if service is None:
+        return Response({"status": "not_ready"}, status_code=503)
+    return Response({"status": "ready", "namespace": service.namespace})
 
 
 @get("/info")
@@ -224,10 +274,36 @@ def _status_for(exc: OcrRagError) -> int:
     return 500
 
 
+RETRY_AFTER_S = "5"
+
+
 def _ocrrag_error(request: Request, exc: OcrRagError) -> Response[dict[str, object]]:
+    status = _status_for(exc)
+    headers = {"Retry-After": RETRY_AFTER_S} if status == 503 else None
     return Response(
         {"error": {"code": type(exc).__name__, "message": str(exc)}},
-        status_code=_status_for(exc),
+        status_code=status,
+        headers=headers,
+    )
+
+
+def _validation_error(request: Request, exc: ValidationException) -> Response[dict[str, object]]:
+    """One envelope for every failure: a client should not parse two error schemas."""
+    extra = exc.extra or []
+    fields = [
+        {"key": str(item.get("key", "")), "message": str(item.get("message", ""))}
+        for item in extra
+        if isinstance(item, dict)
+    ]
+    return Response(
+        {
+            "error": {
+                "code": "ValidationError",
+                "message": "invalid request",
+                "fields": fields,
+            }
+        },
+        status_code=400,
     )
 
 
