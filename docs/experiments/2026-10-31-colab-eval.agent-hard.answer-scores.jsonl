@@ -1,0 +1,10 @@
+{"id": "gs1-004", "type": "fact", "split": "dev", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.33333333333333337, "exact_match": 0.0}}
+{"id": "gs1-013", "type": "fact", "split": "dev", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "gs1-039", "type": "fact", "split": "dev", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.10526315789473684, "exact_match": 0.0}}
+{"id": "gs1-042", "type": "fact", "split": "dev", "values": {"citation_precision": 0.0, "citation_recall": 0.0, "refusal_correct": 1.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "gs1-045", "type": "fact", "split": "dev", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.10526315789473684, "exact_match": 0.0}}
+{"id": "gs1-072", "type": "fact", "split": "dev", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.2857142857142857, "exact_match": 0.0}}
+{"id": "gs1-076", "type": "fact", "split": "dev", "values": {"citation_recall": 0.0, "refusal_correct": 0.0, "token_f1": 0.0, "exact_match": 0.0}}
+{"id": "gs1-217", "type": "short", "split": "dev", "values": {"citation_precision": 0.5, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.02985074626865672, "exact_match": 0.0}}
+{"id": "gs1-222", "type": "short", "split": "dev", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.2857142857142857, "exact_match": 0.0}}
+{"id": "gs1-227", "type": "table", "split": "dev", "values": {"citation_precision": 1.0, "citation_recall": 1.0, "refusal_correct": 1.0, "token_f1": 0.16666666666666669, "exact_match": 0.0}}

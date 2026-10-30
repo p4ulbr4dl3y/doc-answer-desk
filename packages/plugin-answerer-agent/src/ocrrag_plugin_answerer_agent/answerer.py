@@ -147,6 +147,7 @@ class AgentAnswerer(Answerer):
             model=self._settings.model,
             api_key=self._settings.api_key,
             headers=self._settings.headers,
+            extra_body=self._settings.extra_body,
             timeout_s=self._settings.timeout_s,
             retry_attempts=self._settings.retry_attempts,
             retry_backoff_s=self._settings.retry_backoff_s,

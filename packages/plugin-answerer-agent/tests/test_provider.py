@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -49,6 +50,23 @@ async def test_settings_headers_reach_the_request():
 
     assert text == "ok"
     assert seen == {"header": "s1", "path": "/v1/chat/completions"}
+
+
+async def test_extra_body_reaches_the_request():
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json=final_reply())
+
+    text = await run(
+        handler,
+        AgentSettings(base_url="http://test", extra_body={"thinking": {"type": "disabled"}}),
+    )
+
+    assert text == "ok"
+    assert seen["thinking"] == {"type": "disabled"}
+    assert seen["model"] == "Qwen2.5-7B-Instruct"
 
 
 async def test_explicit_authorization_overrides_api_key():
