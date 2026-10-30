@@ -109,6 +109,11 @@ def _parser() -> argparse.ArgumentParser:
         default="",
         help="JSONL of per-question answer metric values, for a paired bootstrap",
     )
+    run.add_argument(
+        "--trace-out",
+        default="",
+        help="JSONL of answerer transcripts and loop counters (needs --answers)",
+    )
 
     score = commands.add_parser("score", help="score recorded predictions, no pipeline")
     score.add_argument("--dataset", required=True, help="JSONL dataset, already resolved")
@@ -152,6 +157,7 @@ def _with_paths(args: argparse.Namespace) -> argparse.Namespace:
     args.answer_scores_out = (
         Path(args.answer_scores_out).expanduser() if args.answer_scores_out else None
     )
+    args.trace_out = Path(args.trace_out).expanduser() if args.trace_out else None
     return args
 
 
@@ -171,6 +177,7 @@ async def _run(args: argparse.Namespace) -> int:
         embed_cache=args.embed_cache or None,
         split=args.split,
         answers=args.answers,
+        trace_out=args.trace_out,
     )
     if args.dataset_out:
         write_dataset(args.dataset_out, result.dataset)

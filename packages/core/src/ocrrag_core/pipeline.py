@@ -415,6 +415,11 @@ def hash_spec(spec: PipelineSpec) -> str:
     # namespace on every chat turn and force a full reindex. Drop the key instead of
     # emptying it, so hashes computed before `history` existed stay valid.
     payload["options"]["answer"].pop("history", None)
+    # A trace sink is diagnostics, not pipeline identity: a run with `trace_path` set must
+    # share the namespace of an untraced one, or turning tracing on would re-index the
+    # corpus and make the two runs incomparable.
+    for stage in payload.get("stages", ()):
+        stage.get("config", {}).pop("trace_path", None)
     return _digest(payload)
 
 

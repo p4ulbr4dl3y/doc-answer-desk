@@ -3,6 +3,8 @@ id: s1-eval-answer-metrics
 owner: session-1
 scope:
   - packages/eval/**
+  - packages/core/**
+  - packages/plugin-answerer-agent/**
   - configs/experiments/replay-giga-agent.yaml
   - docs/experiments/**
   - docs/tasks/s1-eval-answer-metrics.md
@@ -13,6 +15,7 @@ dod:
   - answer-metrics
   - refusal-and-citation-semantics
   - retrieval-baseline-untouched
+  - turn-log-trace
   - live-run-recorded
   - make-check-green
 ---
@@ -80,6 +83,15 @@ dod:
 - Конфиг живого прогона - `configs/experiments/replay-giga-agent.yaml`: тот же ingest и
   dense+rerank, что у retrieval-baseline, плюс answerer. Answerer входит в `hash_spec`,
   поэтому у прогона свой namespace и он не пишет в индекс baseline.
+- `--trace-out` пишет JSONL ходов агента: транскрипт, который видела модель (`system`,
+  история, вопрос с начальными хитами, `assistant.tool_calls`, `tool`-результаты),
+  финальный ответ и счётчики `Answer.attrs` (`steps`, `llm_calls`, `tool_calls`,
+  `duplicate_searches`, `chunks_seen`, `deadline`, `truncated`). Строки идут в порядке
+  вопросов, поэтому сшиваются с `predictions.jsonl` по `query`.
+  - `trace_path` - настройка answerer, но `hash_spec` её выкидывает: трассировка не меняет
+    namespace, иначе диагностический прогон переиндексировал бы корпус и перестал быть
+    сравнимым с нетрассированным. Это тот же приём, что с `answer.history`.
+  - Сбой записи - warning, а не ошибка хода; путь создаётся вместе с родителем.
 
 ## Не входит
 - подключение живого предиктора к `make eval` (нужен поднятый giga/agent-конфиг);
@@ -90,5 +102,6 @@ dod:
 - `AnswerRecord` в `Prediction`, retrieval-only прогон и его baseline не меняются.
 - Метрики проверены на известных значениях, включая отказ с ложной цитатой (`0`, не `1`).
 - `refused=None` и пустые знаменатели дают `ConfigError`, а не скрытый ноль.
+- `--trace-out` сохраняет транскрипт и счётчики хода, не меняя namespace и метрики.
 - Живой прогон агента записан и заскорен; снапшот в `docs/experiments`.
 - `make eval` и `make check` зелёные.

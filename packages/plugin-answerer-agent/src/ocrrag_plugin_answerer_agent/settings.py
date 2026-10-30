@@ -61,6 +61,10 @@ class AgentSettings(Spec):
     retry_backoff_s: float = Field(default=0.5, ge=0)
     repair_truncated: bool = True
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    # Diagnostic sink: when set, every turn appends one JSONL record (the transcript the
+    # model saw plus the loop counters). Empty means no tracing; the path is not part of
+    # the pipeline hash, so a traced run shares the namespace of an untraced one.
+    trace_path: str = ""
 
     @model_validator(mode="after")
     def _window_has_room(self) -> AgentSettings:

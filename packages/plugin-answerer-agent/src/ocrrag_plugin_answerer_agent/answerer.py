@@ -25,9 +25,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -59,6 +61,10 @@ from .tools import (
 )
 
 log = logging.getLogger(__name__)
+
+# Trace appends come from many turns; one lock keeps JSONL lines whole even when two
+# pipelines share a file. Evaluation asks questions sequentially, so contention is nil.
+_TRACE_LOCK = threading.Lock()
 
 CHAT_PATH = "/v1/chat/completions"
 CITATION_RE = re.compile(r"\[([^\[\]\s]+)\]")
@@ -270,7 +276,9 @@ class AgentAnswerer(Answerer):
                 tool_hits=tool_hits,
                 deadline=deadline,
             )
-        return self._finish(final, seen, history_citations, opts, stats, steps=steps)
+        answer = self._finish(final, seen, history_citations, opts, stats, steps=steps)
+        self._trace(query, messages, final, answer, seen)
+        return answer
 
     # --- internals ---------------------------------------------------------
 
@@ -521,6 +529,47 @@ class AgentAnswerer(Answerer):
             },
         )
 
+    def _trace(
+        self,
+        query: str,
+        messages: Sequence[dict[str, Any]],
+        final: Reply,
+        answer: Answer,
+        seen: Mapping[str, Hit],
+    ) -> None:
+        """Append one JSONL record: the transcript plus the answer and loop counters.
+
+        The messages are the ones the last request carried; `_fit_messages` may have
+        shrunk older tool results in place, so this is what the model actually saw, not a
+        pristine history. Tracing never fails a turn: a broken sink is a warning.
+        """
+        path = self._settings.trace_path
+        if not path:
+            return
+        record = {
+            "query": query,
+            "model": self._settings.model,
+            "limits": {
+                "max_steps": self._settings.max_steps,
+                "max_tool_calls": self._settings.max_tool_calls,
+                "max_tool_calls_per_step": self._settings.max_tool_calls_per_step,
+                "max_stalled_steps": self._settings.max_stalled_steps,
+                "search_k": self._settings.search_k,
+            },
+            "messages": list(messages),
+            "final": {"content": final.content, "finish_reason": final.finish_reason},
+            "answer": {
+                "text": answer.text,
+                "citations": [citation.chunk_id for citation in answer.citations],
+                "attrs": dict(answer.attrs),
+            },
+            "seen_chunk_ids": list(seen),
+        }
+        try:
+            _append_trace(Path(path).expanduser(), record)
+        except OSError as exc:
+            log.warning("%s: cannot write trace to %s: %s", self.name, path, exc)
+
     def _fit_messages(
         self,
         messages: list[dict[str, Any]],
@@ -609,6 +658,14 @@ class AgentAnswerer(Answerer):
     def _render_tool(self, hits: Sequence[Hit], *, limit: int) -> str:
         per_hit = max(200, limit // max(1, len(hits)) - 80)
         return format_hits(hits, max_chars=per_hit)
+
+
+def _append_trace(path: Path, record: Mapping[str, Any]) -> None:
+    """One line per turn, written whole; `OSError` is the caller's to report."""
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _TRACE_LOCK, path.open("a", encoding="utf-8") as file:
+        file.write(line)
 
 
 def _assistant_message(reply: Reply) -> dict[str, Any]:

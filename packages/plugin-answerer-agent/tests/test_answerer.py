@@ -118,6 +118,61 @@ async def test_tool_search_returns_cited_chunks():
     assert "[d:2]" in bodies[1]["messages"][-1]["content"]
 
 
+async def test_trace_records_the_transcript_and_loop_counters(tmp_path):
+    initial = hit("d:1", "аренда 100")
+    found = hit("d:2", "штраф 500", page=3)
+    trace = tmp_path / "nested" / "trace.jsonl"
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
+
+    settings = AgentSettings(base_url="http://test", trace_path=str(trace))
+    plugin = await make_plugin(handler, fake_search([found]), settings)
+    try:
+        answer = await plugin.answer("какой штраф", [initial], AnswerOptions(max_citations=5))
+    finally:
+        await plugin.aclose()
+
+    rows = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1, "one answer, one trace line"
+    record = rows[0]
+    assert record["query"] == "какой штраф"
+    assert record["answer"]["text"] == answer.text
+    assert record["answer"]["citations"] == ["d:2"]
+    assert record["answer"]["attrs"]["steps"] == "2"
+    assert record["final"] == {"content": "Штраф 500 [d:2]", "finish_reason": "stop"}
+    assert [message["role"] for message in record["messages"]] == [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+    ]
+    assert record["messages"][-1]["tool_call_id"] == "c1"
+    assert "[d:2]" in record["messages"][-1]["content"]
+    assert record["seen_chunk_ids"] == ["d:1", "d:2"]
+    assert record["limits"]["max_steps"] == settings.max_steps
+
+
+async def test_trace_failure_does_not_fail_the_answer(tmp_path):
+    """A directory is not a file: the warning is the only effect."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:1]"))
+
+    settings = AgentSettings(base_url="http://test", trace_path=str(tmp_path))
+    plugin = await make_plugin(handler, fake_search([]), settings)
+    try:
+        answer = await plugin.answer("штраф", [hit("d:1", "штраф 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:1]"
+
+
 async def test_history_is_sent_before_the_current_question():
     bodies: list[dict[str, Any]] = []
 

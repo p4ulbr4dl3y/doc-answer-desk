@@ -164,8 +164,14 @@ async def run_eval(
     embed_cache: str | Path | None = None,
     split: str = "",
     answers: bool = False,
+    trace_out: str | Path | None = None,
 ) -> EvalRun:
-    """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot."""
+    """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot.
+
+    `trace_out` turns on the answerer's turn log: one JSONL line per question, in dataset
+    order. It is a diagnostic sink, not pipeline identity - `hash_spec` ignores it, so the
+    traced run shares the namespace and the numbers of an untraced one.
+    """
     corpus_dir = _as_path(corpus_path)
     registry: Registry = build_registry(smoke=smoke)
     caching: CachingRegistry | None = None
@@ -179,6 +185,12 @@ async def run_eval(
         overlap=overlap,
         strict_parse=strict_parse,
     )
+    if trace_out is not None:
+        if not answers:
+            raise ConfigError("trace_out needs answers=true: there is no answerer turn to trace")
+        spec = _with_answer_trace(spec, _as_path(trace_out))
+        # A trace is per run: leftovers from the previous run would merge two experiments.
+        _as_path(trace_out).unlink(missing_ok=True)
     pipeline = await Pipeline.build(spec, registry)
     cache: EmbeddingCache | None = caching.cache if caching is not None else None
     try:
@@ -311,4 +323,19 @@ def load_spec_with_overrides(
         raise ConfigError(f"{path}: --tokenizer given, but the spec has no chunker stage")
     if strict_parse and not strict_done:
         raise ConfigError(f"{path}: --strict-parse given, but the spec has no ocr stage")
+    return spec.model_copy(update={"stages": tuple(stages)})
+
+
+def _with_answer_trace(spec: PipelineSpec, path: str | Path) -> PipelineSpec:
+    """Point the answerer at a trace file; absolute, so the plugin's cwd does not matter."""
+    stages: list[StageRef] = []
+    traced = False
+    for stage in spec.stages:
+        if stage.port == "answerer":
+            config = {**stage.config, "trace_path": str(Path(path).resolve())}
+            stage = stage.model_copy(update={"config": config})
+            traced = True
+        stages.append(stage)
+    if not traced:
+        raise ConfigError("trace_out needs an answerer stage in the spec")
     return spec.model_copy(update={"stages": tuple(stages)})

@@ -94,6 +94,18 @@ async def test_history_is_not_part_of_pipeline_hash():
     assert hash_spec(spec) == hash_spec(with_history), "chat turns must not change the index"
 
 
+def test_trace_path_is_not_part_of_pipeline_hash():
+    spec = make_spec()
+    stages = tuple(
+        stage.model_copy(update={"config": {"trace_path": "/tmp/turn-log.jsonl"}})
+        if stage.port == "answerer"
+        else stage
+        for stage in spec.stages
+    )
+    traced = spec.model_copy(update={"stages": stages})
+    assert hash_spec(spec) == hash_spec(traced), "a diagnostic sink must not re-index"
+
+
 def test_turn_keeps_earlier_evidence():
     citation = Citation(
         document_id="d", chunk_id="d:2", page_from=3, page_to=3, snippet="штраф 500"
