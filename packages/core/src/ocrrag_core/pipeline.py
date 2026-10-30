@@ -51,6 +51,7 @@ from .types import (
     ChunkVec,
     Citation,
     Document,
+    DocumentStat,
     Hit,
     IngestResult,
     RawDoc,
@@ -209,6 +210,18 @@ class Pipeline:
                 lambda: store.replace_document(self.namespace, doc.id, items),
             )
             return IngestResult(document=doc, chunks=tuple(chunks), namespace=self.namespace)
+
+    async def document_stats(self) -> tuple[DocumentStat, ...]:
+        """What this pipeline's namespace currently holds, one entry per document.
+
+        The store owns the answer (ADR-0024); the pipeline only supplies the namespace it
+        derived, so a caller cannot list another corpus by guessing an id.
+        """
+        store = self._need("store")
+        with self._tracer.span("pipeline.document_stats", {"namespace": self.namespace}):
+            return await self._stage(
+                "store", "document_stats", lambda: store.document_stats(self.namespace)
+            )
 
     async def retrieve(
         self,
