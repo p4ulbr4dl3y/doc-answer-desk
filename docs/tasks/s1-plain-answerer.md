@@ -42,6 +42,12 @@ dod: [plain-answerer-plugin, answerer-conformance, plain-pipeline-config, plain-
 `replay-giga-agent-window.yaml` во всём, кроме стадии ответчика, чтобы сравнение шло на
 одних и тех же чанках.
 
+Локальный `llama-server` для LFM3 запущен с `--reasoning on`. На промпте в 20k символов
+модель тратит весь `max_tokens` на `reasoning_content` и возвращает пустой `content` с
+`finish_reason: length` - то есть одним проходом не отвечает вообще. Поэтому во всех трёх
+спеках ответчика стоит `extra_body: {chat_template_kwargs: {enable_thinking: false}}`:
+llama.cpp b11969 читает этот флаг из шаблона, а не из `reasoning_effort`.
+
 ## Не входит
 - второй порт или `strategy`-стадия: ADR-0004 прямо запрещает;
 - мульти-запросный retrieval без тулов (query rewriting) - отдельный порт;
