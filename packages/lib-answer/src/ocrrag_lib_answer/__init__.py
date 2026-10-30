@@ -1,0 +1,46 @@
+"""Answer plumbing shared by answerer plugins.
+
+No port, no transport, no loop. A plugin that retrieves chunks and asks a model to answer
+from them needs the same three things: a compact block per hit, markers resolved against
+what the model actually saw, and a structural refusal signal. Duplicating them in every
+answerer makes the two copies drift, and a plugin may not import another plugin (ARCH003).
+"""
+
+from .citations import (
+    CITATION_RE,
+    SNIPPET_CHARS,
+    citation,
+    citation_markers,
+    history_citations,
+    resolve_citations,
+)
+from .hits import (
+    EMPTY_RESULT,
+    TRUNCATION_MARKER,
+    cut_at_boundary,
+    format_hits,
+    select_hits,
+)
+from .messages import append_history, estimate_messages, user_message
+from .text import REFUSAL_RE, refusal, strip_tool_markup, truncate_chars
+
+__all__ = [
+    "CITATION_RE",
+    "EMPTY_RESULT",
+    "REFUSAL_RE",
+    "SNIPPET_CHARS",
+    "TRUNCATION_MARKER",
+    "append_history",
+    "citation",
+    "citation_markers",
+    "cut_at_boundary",
+    "estimate_messages",
+    "format_hits",
+    "history_citations",
+    "refusal",
+    "resolve_citations",
+    "select_hits",
+    "strip_tool_markup",
+    "truncate_chars",
+    "user_message",
+]

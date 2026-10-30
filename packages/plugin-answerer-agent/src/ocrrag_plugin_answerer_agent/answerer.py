@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -44,10 +43,21 @@ from ocrrag_core import (
     OcrRagError,
     PermanentError,
     SearchFn,
-    Turn,
-    estimate_tokens,
 )
 from ocrrag_core.ports import Answerer
+from ocrrag_lib_answer import (
+    append_history,
+    citation_markers,
+    estimate_messages,
+    format_hits,
+    history_citations,
+    refusal,
+    resolve_citations,
+    select_hits,
+    strip_tool_markup,
+    truncate_chars,
+    user_message,
+)
 from ocrrag_lib_llm import ChatClient, Reply, ToolCall
 from pydantic import BaseModel, ValidationError
 
@@ -55,7 +65,6 @@ from .settings import AgentSettings
 from .tools import (
     SEARCH_TOOL_NAME,
     SearchArgs,
-    format_hits,
     normalize_query,
     run_search,
     search_tool,
@@ -68,15 +77,7 @@ log = logging.getLogger(__name__)
 _TRACE_LOCK = threading.Lock()
 
 CHAT_PATH = "/v1/chat/completions"
-CITATION_RE = re.compile(r"\[([^\[\]\s]+)\]")
-FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
-MD_LINK_RE = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
-# The refusal signal is a structural marker, not a guess from the wording: the prompt
-# requires the model to open a refusal with `ОТКАЗ:`. A plain "no data" sentence stays a
-# normal answer (`refused=false`), so the metric never measures a keyword list.
-REFUSAL_RE = re.compile(r"^[\s*_`#>]*ОТКАЗ\s*[:：]", re.IGNORECASE)
 REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
-SNIPPET_CHARS = 280
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
 TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
 REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
@@ -86,13 +87,6 @@ BUDGET_PROMPT = "error: tool call budget exhausted; answer from what you have"
 FORCED_FINAL_PROMPT = (
     "Инструменты больше недоступны. Ответь по уже найденным фрагментам; "
     "если фактов нет, скажи, что ответа нет."
-)
-# Models that lost the tool schema sometimes write the call as text; these open the markup.
-TOOL_MARKUP_MARKERS: tuple[str, ...] = (
-    "<tool_call",
-    "<|tool_call",
-    "<｜tool▁calls▁begin｜>",
-    "<function=",
 )
 
 SearchKey = tuple[str, int, tuple[str, ...]]
@@ -171,16 +165,21 @@ class AgentAnswerer(Answerer):
             )
 
         seen: dict[str, Hit] = {}
-        history_citations = _history_citations(opts.history)
-        initial_text, initial_hits = self._initial_context(hits)
+        earlier = history_citations(opts.history)
+        initial_text, initial_hits = select_hits(
+            hits,
+            max_hits=self._settings.max_initial_hits,
+            max_hit_chars=self._settings.max_hit_chars,
+            max_chars=self._settings.max_initial_chars,
+        )
         for hit in initial_hits:
             seen[hit.chunk.id] = hit
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self._settings.system_prompt}
         ]
-        self._append_history(messages, opts.history)
+        append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
-        messages.append({"role": "user", "content": self._user_message(query, initial_text)})
+        messages.append({"role": "user", "content": user_message(query, initial_text)})
 
         cache: dict[SearchKey, list[Hit]] = {}
         tool_hits: dict[str, list[Hit]] = {}
@@ -284,65 +283,11 @@ class AgentAnswerer(Answerer):
                 tool_hits=tool_hits,
                 deadline=deadline,
             )
-        answer = self._finish(final, seen, history_citations, opts, stats, steps=steps)
+        answer = self._finish(final, seen, earlier, opts, stats, steps=steps)
         self._trace(query, messages, final, answer, seen)
         return answer
 
     # --- internals ---------------------------------------------------------
-
-    def _initial_context(self, hits: Sequence[Hit]) -> tuple[str, list[Hit]]:
-        """Format only the initial hits that actually fit; `seen` must match them.
-
-        A chunk counts as seen only if its block reached the prompt, otherwise the model
-        could cite an id it never saw and the citation would look grounded.
-
-        Hits arrive already packed for a reader: the core keeps `max_per_document` and
-        puts odd ranks at the end ("lost in the middle"). That order is only safe when the
-        whole list is shown. Here a six-block window clips the tail, and the second-best
-        chunk - the one the packing moved to the end - would silently disappear. So rank
-        by score again before clipping; ties keep the incoming order.
-        """
-        budget = self._settings.max_initial_chars
-        blocks: list[str] = []
-        shown: list[Hit] = []
-        used = 0
-        ranked = sorted(hits, key=lambda hit: hit.score, reverse=True)
-        for hit in ranked[: self._settings.max_initial_hits]:
-            block = format_hits([hit], max_chars=self._settings.max_hit_chars)
-            cost = len(block) + (2 if blocks else 0)
-            if blocks and used + cost > budget:
-                break
-            blocks.append(block)
-            shown.append(hit)
-            used += cost
-        text = "\n\n".join(blocks)
-        if len(text) > budget:
-            text = _truncate_chars(text, budget)
-        return text, shown
-
-    def _user_message(self, query: str, shown: str) -> str:
-        return f"Вопрос: {query}\n\nУже найденные фрагменты:\n{shown or '(пусто)'}"
-
-    def _append_history(self, messages: list[dict[str, Any]], history: Sequence[Turn]) -> None:
-        limit = self._settings.max_history_tokens
-        if limit <= 0 or not history:
-            return
-
-        kept: list[Turn] = []
-        total = 0
-        for turn in reversed(history):
-            cost = estimate_tokens(turn.text) + 4
-            if not kept and cost > limit:
-                text = _truncate_chars(turn.text, max(200, limit * 4))
-                turn = turn.model_copy(update={"text": text})
-                cost = estimate_tokens(text) + 4
-            if kept and total + cost > limit:
-                break
-            kept.append(turn)
-            total += cost
-
-        for turn in reversed(kept):
-            messages.append({"role": turn.role, "content": turn.text})
 
     async def _run_tool(
         self,
@@ -517,7 +462,7 @@ class AgentAnswerer(Answerer):
             stats.completion_tokens += reply.usage.completion_tokens
             # The provider just measured the prompt: use the fact to correct the estimate
             # for the rest of the turn. Chat templates add overhead, so the ratio is >= 1.
-            estimated = _estimate_messages(messages)
+            estimated = estimate_messages(messages)
             if estimated > 0 and reply.usage.prompt_tokens > 0:
                 ratio = reply.usage.prompt_tokens / estimated
                 stats.token_scale = max(stats.token_scale, min(4.0, ratio))
@@ -527,24 +472,24 @@ class AgentAnswerer(Answerer):
         self,
         reply: Reply,
         seen: Mapping[str, Hit],
-        history_citations: Mapping[str, Citation],
+        earlier: Mapping[str, Citation],
         opts: AnswerOptions,
         stats: _Stats,
         *,
         steps: int,
     ) -> Answer:
-        text, stripped_markup = _strip_tool_markup(reply.content.strip())
+        text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the final answer", self.name)
         truncated = reply.finish_reason == "length"
-        refusal = _refusal(text)
+        denied = refusal(text)
         # A body with resolving citations is an answer, not a refusal: models sometimes
         # open with `ОТКАЗ:` and then cite the very chunk that answers the question.
-        markers = _citation_markers(refusal if refusal is not None else text)
-        citations = _resolve_citations(markers, seen, history_citations)[: opts.max_citations]
-        refused = refusal is not None and not citations
-        if refusal is not None:
-            text = refusal or REFUSAL_FALLBACK
+        markers = citation_markers(denied if denied is not None else text)
+        citations = resolve_citations(markers, seen, earlier)[: opts.max_citations]
+        refused = denied is not None and not citations
+        if denied is not None:
+            text = denied or REFUSAL_FALLBACK
 
         if not text:
             text = EMPTY_ANSWER
@@ -563,7 +508,7 @@ class AgentAnswerer(Answerer):
                 "searches": str(stats.searches),
                 "duplicate_searches": str(stats.duplicate_searches),
                 "chunks_seen": str(len(seen)),
-                "history_citations": str(len(history_citations)),
+                "history_citations": str(len(earlier)),
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "truncated": "true" if truncated else "false",
@@ -636,7 +581,7 @@ class AgentAnswerer(Answerer):
         Returns how many history messages are still in the list.
         """
         budget = self._settings.context_window - self._settings.reserve_tokens
-        while _estimate_messages(messages) * scale > budget:
+        while estimate_messages(messages) * scale > budget:
             if self._shrink_tool(messages, tool_hits):
                 continue
 
@@ -649,7 +594,7 @@ class AgentAnswerer(Answerer):
             user = messages[current] if current is not None else None
             content = user.get("content") if user is not None else None
             if user is not None and isinstance(content, str) and len(content) > 500:
-                user["content"] = _truncate_chars(content, max(400, len(content) // 2))
+                user["content"] = truncate_chars(content, max(400, len(content) // 2))
                 continue
 
             raise PermanentError(
@@ -671,10 +616,10 @@ class AgentAnswerer(Answerer):
             return False
         limit = max(200, len(content) // 2)
         hits = (tool_hits or {}).get(str(tool.get("tool_call_id")))
-        rendered = self._render_tool(hits, limit=limit) if hits else _truncate_chars(content, limit)
+        rendered = self._render_tool(hits, limit=limit) if hits else truncate_chars(content, limit)
         if len(rendered) >= len(content):
             # The per-hit floor (200 chars) can make a re-render no smaller than the old text.
-            rendered = _truncate_chars(content, limit)
+            rendered = truncate_chars(content, limit)
         tool["content"] = rendered
         return True
 
@@ -693,7 +638,7 @@ class AgentAnswerer(Answerer):
                 continue
             hits = tool_hits.get(str(message.get("tool_call_id")))
             rendered = self._render_tool(hits, limit=300) if hits else content
-            message["content"] = _truncate_chars(rendered, 300)
+            message["content"] = truncate_chars(rendered, 300)
 
         keep = 2
         if history_count > keep:
@@ -733,66 +678,6 @@ def _tool_message(call_id: str, content: str) -> dict[str, Any]:
     return {"role": "tool", "tool_call_id": call_id, "content": content}
 
 
-def _history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
-    citations: dict[str, Citation] = {}
-    for turn in history:
-        for citation in turn.citations:
-            citations.setdefault(citation.chunk_id, citation)
-    return citations
-
-
-def _citation_markers(text: str) -> list[str]:
-    """Chunk markers from prose only: code samples and markdown links are not citations."""
-    prose = FENCE_RE.sub(" ", text)
-    prose = MD_LINK_RE.sub(r"\1", prose)
-    return CITATION_RE.findall(prose)
-
-
-def _resolve_citations(
-    markers: Sequence[str],
-    seen: Mapping[str, Hit],
-    history: Mapping[str, Citation],
-) -> list[Citation]:
-    result: list[Citation] = []
-    used: set[str] = set()
-    for chunk_id in markers:
-        if chunk_id in used:
-            continue
-        hit = seen.get(chunk_id)
-        if hit is not None:
-            result.append(_citation(hit))
-            used.add(chunk_id)
-        elif chunk_id in history:
-            result.append(history[chunk_id])
-            used.add(chunk_id)
-    return result
-
-
-def _citation(hit: Hit) -> Citation:
-    chunk = hit.chunk
-    return Citation(
-        document_id=chunk.document_id,
-        chunk_id=chunk.id,
-        page_from=chunk.page_from,
-        page_to=chunk.page_to,
-        snippet=chunk.text[:SNIPPET_CHARS],
-        source=hit.source,
-    )
-
-
-def _estimate_messages(messages: Sequence[dict[str, Any]]) -> int:
-    total = 0
-    for message in messages:
-        content = message.get("content")
-        if isinstance(content, str):
-            total += estimate_tokens(content)
-        calls = message.get("tool_calls")
-        if calls:
-            total += estimate_tokens(json.dumps(calls, ensure_ascii=False))
-        total += 8
-    return total
-
-
 def _largest_message(
     messages: Sequence[dict[str, Any]],
     *,
@@ -816,41 +701,8 @@ def _current_user_index(messages: Sequence[dict[str, Any]]) -> int | None:
     return None
 
 
-def _truncate_chars(text: str, limit: int) -> str:
-    if len(text) <= limit:
-        return text
-    marker = "\n... (обрезано)"
-    if limit <= len(marker):
-        return text[:limit]
-    return text[: limit - len(marker)].rstrip() + marker
-
-
 def _short(exc: BaseException) -> str:
     return str(exc).replace("\n", " ")[:200]
-
-
-def _strip_tool_markup(text: str) -> tuple[str, bool]:
-    """Cut a textual tool call: models put calls at the end, so prose before it survives."""
-    cut = len(text)
-    for marker in TOOL_MARKUP_MARKERS:
-        index = text.find(marker)
-        if index != -1:
-            cut = min(cut, index)
-    if cut == len(text):
-        return text, False
-    return text[:cut].strip(), True
-
-
-def _refusal(text: str) -> str | None:
-    """The explicit refusal body after `ОТКАЗ:`, or None when the model answered.
-
-    Only the marker counts: a sentence like "в документах нет ответа" without it is a
-    regular answer, so `refused` never becomes a keyword guess.
-    """
-    match = REFUSAL_RE.match(text)
-    if match is None:
-        return None
-    return text[match.end() :].lstrip("*_` \t")
 
 
 __all__ = ["CHAT_PATH", "AgentAnswerer", "Reply"]

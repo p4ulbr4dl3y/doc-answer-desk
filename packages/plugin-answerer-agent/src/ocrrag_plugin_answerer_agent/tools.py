@@ -8,22 +8,17 @@ after fusion they are RRF constants - the order already carries the ranking.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from copy import deepcopy
 from typing import Annotated, Any, Final
 
 from ocrrag_core import Hit, SearchFn, Spec, StoreFilter
+from ocrrag_lib_answer import cut_at_boundary, format_hits
 from pydantic import Field
 
 SEARCH_TOOL_NAME = "search_documents"
-EMPTY_RESULT = (
-    "Результатов нет. Попробуй более широкий запрос или ответь по уже показанным фрагментам."
-)
 MAX_QUERY_CHARS = 512
 MAX_DOCUMENT_IDS = 20
 MAX_DOCUMENT_ID_CHARS = 128
-# No brackets: `[...]` is the citation marker and `[...обрезано]` would look like one.
-TRUNCATION_MARKER = "\n... (обрезано)"
 
 SEARCH_TOOL: Final[dict[str, Any]] = {
     "type": "function",
@@ -94,41 +89,6 @@ def search_tool(*, max_k: int) -> dict[str, Any]:
     return tool
 
 
-def _cut_at_boundary(text: str, limit: int) -> str:
-    """Truncate at a line or block boundary, so a table row and a heading stay whole."""
-    if len(text) <= limit:
-        return text
-    budget = limit - len(TRUNCATION_MARKER)
-    if budget <= 0:
-        return text[:limit]
-    head = text[:budget]
-    floor = max(0, budget // 2)
-    cut = max(head.rfind("\n"), head.rfind("</tr>"), head.rfind("</table>"))
-    if cut < floor:
-        cut = head.rfind(" ", floor)
-    if cut < floor:
-        cut = budget
-    return head[:cut].rstrip() + TRUNCATION_MARKER
-
-
-def format_hits(hits: Sequence[Hit], *, max_chars: int) -> str:
-    """One block per hit. Stable order: the facade already ranked them.
-
-    A long chunk is cut at a block boundary and marked `(обрезано)`: the model must know
-    that it sees a prefix, not the whole fragment.
-    """
-    if not hits:
-        return EMPTY_RESULT
-    blocks = []
-    for hit in hits:
-        text = _cut_at_boundary(hit.chunk.text, max_chars)
-        blocks.append(
-            f"[{hit.chunk.id}] document={hit.chunk.document_id} "
-            f"pages={hit.chunk.page_from}-{hit.chunk.page_to}\n{text}"
-        )
-    return "\n\n".join(blocks)
-
-
 async def run_search(
     search: SearchFn,
     args: SearchArgs,
@@ -150,17 +110,14 @@ async def run_search(
     if hits:
         per_hit = min(max_hit_chars, max(200, max_total_chars // len(hits) - header_chars))
     text = format_hits(hits, max_chars=per_hit)
-    text = _cut_at_boundary(text, max_total_chars) if len(text) > max_total_chars else text
+    text = cut_at_boundary(text, max_total_chars) if len(text) > max_total_chars else text
     return text, hits
 
 
 __all__ = [
-    "EMPTY_RESULT",
     "SEARCH_TOOL",
     "SEARCH_TOOL_NAME",
-    "TRUNCATION_MARKER",
     "SearchArgs",
-    "format_hits",
     "normalize_query",
     "run_search",
     "search_tool",

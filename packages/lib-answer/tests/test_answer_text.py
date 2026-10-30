@@ -1,0 +1,167 @@
+"""Pure helpers shared by the answerers: blocks, citations, refusals, message fitting."""
+
+from __future__ import annotations
+
+from ocrrag_core import Citation, Hit, Turn
+from ocrrag_core.types import Chunk
+from ocrrag_lib_answer import (
+    EMPTY_RESULT,
+    TRUNCATION_MARKER,
+    append_history,
+    citation_markers,
+    cut_at_boundary,
+    format_hits,
+    history_citations,
+    refusal,
+    resolve_citations,
+    select_hits,
+    strip_tool_markup,
+    truncate_chars,
+)
+
+
+def hit(chunk_id: str, text: str, *, score: float = 0.5, page: int = 0) -> Hit:
+    return Hit(
+        chunk=Chunk(
+            id=chunk_id,
+            document_id="d",
+            text=text,
+            order=0,
+            page_from=page,
+            page_to=page,
+        ),
+        score=score,
+        score_kind="cosine",
+    )
+
+
+# --- fragments -------------------------------------------------------------
+
+
+def test_format_hits_carries_id_document_and_pages():
+    block = format_hits([hit("a", "текст", page=3)], max_chars=1000)
+    assert block == "[a] document=d pages=3-3\nтекст"
+
+
+def test_format_hits_marks_a_cut_chunk():
+    block = format_hits([hit("a", "слово " * 100)], max_chars=100)
+    assert TRUNCATION_MARKER in block
+    assert len(block.split("\n", 1)[1]) <= 100
+
+
+def test_format_hits_empty_is_explained_to_the_model():
+    assert format_hits([], max_chars=100) == EMPTY_RESULT
+
+
+def test_cut_at_boundary_prefers_a_line_break():
+    text = "первая строка\n" + "вторая строка " * 30
+    cut = cut_at_boundary(text, 120)
+    assert cut.startswith("первая строка\n")
+    assert cut.rstrip().endswith(TRUNCATION_MARKER.strip())
+    assert len(cut) <= 120
+
+
+def test_short_text_is_not_marked():
+    assert truncate_chars("коротко", 100) == "коротко"
+    assert cut_at_boundary("коротко", 100) == "коротко"
+
+
+def test_truncate_chars_keeps_the_marker_and_the_limit():
+    cut = truncate_chars("а" * 200, 60)
+    assert cut.endswith(TRUNCATION_MARKER)
+    assert len(cut) <= 60
+
+
+def test_select_hits_reports_exactly_what_reached_the_prompt():
+    hits = [hit("a", "а" * 100, score=0.1), hit("b", "б" * 100, score=0.9)]
+    text, shown = select_hits(hits, max_hits=1, max_hit_chars=1000, max_chars=10000)
+    assert [item.chunk.id for item in shown] == ["b"]
+    assert "[a]" not in text
+
+
+def test_select_hits_stops_at_the_char_budget():
+    hits = [hit("a", "а" * 400, score=0.9), hit("b", "б" * 400, score=0.8)]
+    text, shown = select_hits(hits, max_hits=2, max_hit_chars=1000, max_chars=500)
+    assert [item.chunk.id for item in shown] == ["a"]
+    assert len(text) <= 500
+
+
+def test_select_hits_ranks_by_score_not_by_incoming_order():
+    hits = [hit("late", "х", score=0.2), hit("early", "у", score=0.8)]
+    _, shown = select_hits(hits, max_hits=1, max_hit_chars=100, max_chars=1000)
+    assert [item.chunk.id for item in shown] == ["early"]
+
+
+# --- citations -------------------------------------------------------------
+
+
+def test_markers_come_from_prose_only():
+    text = "Факт [a1].\n```\n[b2] в коде\n```\n[текст](https://example.org) [c3]"
+    assert citation_markers(text) == ["a1", "c3"]
+
+
+def test_citations_resolve_only_against_seen_chunks():
+    seen = {"a1": hit("a1", "текст")}
+    resolved = resolve_citations(["a1", "выдуманный", "a1"], seen)
+    assert [item.chunk_id for item in resolved] == ["a1"]
+
+
+def test_citations_fall_back_to_earlier_turns():
+    earlier = Citation(document_id="d", chunk_id="old", page_from=0, page_to=0, snippet="s")
+    turns = (Turn(role="assistant", text="[old]", citations=(earlier,)),)
+    assert resolve_citations(["old"], {}) == []
+    assert resolve_citations(["old"], {}, history_citations(turns)) == [earlier]
+
+
+def test_history_citations_keeps_the_first_occurrence():
+    first = Citation(document_id="d", chunk_id="x", page_from=0, page_to=0, snippet="first")
+    second = Citation(document_id="d", chunk_id="x", page_from=0, page_to=0, snippet="second")
+    turns = (
+        Turn(role="assistant", text="a", citations=(first,)),
+        Turn(role="assistant", text="b", citations=(second,)),
+    )
+    assert history_citations(turns)["x"].snippet == "first"
+
+
+# --- refusal and stray markup ---------------------------------------------
+
+
+def test_refusal_needs_the_marker_not_a_phrase():
+    assert refusal("ОТКАЗ: нет данных о сроках.") == "нет данных о сроках."
+    assert refusal("**ОТКАЗ:** в тексте нет ответа.") == "в тексте нет ответа."
+    assert refusal("В документах нет ответа на вопрос.") is None
+    assert refusal("Ответ: 500") is None
+
+
+def test_tool_markup_is_cut_and_reported():
+    text, stripped = strip_tool_markup('Ответ [a1].\n<tool_call>{"name": "search"}</tool_call>')
+    assert stripped
+    assert text == "Ответ [a1]."
+
+
+def test_clean_answer_is_not_touched():
+    assert strip_tool_markup("Ответ [a1].") == ("Ответ [a1].", False)
+
+
+# --- history ---------------------------------------------------------------
+
+
+def test_history_is_newest_first_and_bounded():
+    turns = tuple(Turn(role="user", text="вопрос " * 50) for _ in range(5))
+    messages: list[dict[str, str]] = []
+    append_history(messages, turns, max_tokens=120)
+    assert 1 <= len(messages) < 5
+    assert messages[-1]["role"] == "user"
+
+
+def test_a_single_oversized_turn_is_truncated_not_dropped():
+    messages: list[dict[str, str]] = []
+    append_history(messages, (Turn(role="assistant", text="слово " * 5000),), max_tokens=100)
+    assert len(messages) == 1
+    assert messages[0]["content"].endswith(TRUNCATION_MARKER)
+
+
+def test_no_history_limit_means_no_history():
+    messages: list[dict[str, str]] = []
+    append_history(messages, (Turn(role="user", text="hi"),), max_tokens=0)
+    assert messages == []

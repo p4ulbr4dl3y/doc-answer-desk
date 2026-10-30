@@ -18,6 +18,13 @@ from ocrrag_core import (
 )
 from ocrrag_core.conformance import check_answerer
 from ocrrag_core.types import Chunk
+from ocrrag_lib_answer import (
+    EMPTY_RESULT,
+    TRUNCATION_MARKER,
+    estimate_messages,
+    format_hits,
+    strip_tool_markup,
+)
 from ocrrag_plugin_answerer_agent import AgentAnswerer, AgentSettings
 from ocrrag_plugin_answerer_agent.answerer import (
     BUDGET_PROMPT,
@@ -25,14 +32,9 @@ from ocrrag_plugin_answerer_agent.answerer import (
     EMPTY_ANSWER,
     FORCED_FINAL_PROMPT,
     TOO_MANY_PROMPT,
-    _estimate_messages,
-    _strip_tool_markup,
 )
 from ocrrag_plugin_answerer_agent.tools import (
-    EMPTY_RESULT,
-    TRUNCATION_MARKER,
     SearchArgs,
-    format_hits,
     run_search,
     search_tool,
 )
@@ -665,7 +667,7 @@ async def test_long_history_is_trimmed_under_the_context_window():
 
     messages = bodies[0]["messages"]
     assert len(messages) < 11, "oldest history turns are dropped"
-    assert _estimate_messages(messages) <= 2048
+    assert estimate_messages(messages) <= 2048
     assert messages[-1]["content"].startswith("Вопрос:")
     kept = [message["content"].split(":", 1)[0] for message in messages[1:-1]]
     assert kept, "the newest history survives"
@@ -697,7 +699,7 @@ def test_fit_messages_keeps_tool_call_pairing():
     assert plugin._fit_messages(messages, history_count=0) == 0
     assert [message["role"] for message in messages] == ["system", "assistant", "tool", "user"]
     assert len(messages[2]["content"]) < 40_000
-    assert _estimate_messages(messages) <= 2048
+    assert estimate_messages(messages) <= 2048
 
 
 def test_estimate_tokens_is_shared_with_the_core():
@@ -839,8 +841,8 @@ async def test_plain_answer_is_not_marked_as_stripped():
     ["<tool_call>", "<|tool_call|>", "<｜tool▁calls▁begin｜>", "<function=search_documents>"],
 )
 def test_strip_tool_markup_cuts_at_every_known_marker(marker: str):
-    assert _strip_tool_markup(f"до {marker} после") == ("до", True)
-    assert _strip_tool_markup("обычный ответ") == ("обычный ответ", False)
+    assert strip_tool_markup(f"до {marker} после") == ("до", True)
+    assert strip_tool_markup("обычный ответ") == ("обычный ответ", False)
 
 
 # --- provider usage, turn budget, overflow recovery ------------------------
@@ -907,7 +909,7 @@ async def test_reported_usage_shrinks_the_next_request():
     assert len(bodies) == 2
     assert _history_turns(bodies[0]["messages"]) == 4, "the first request keeps all history"
     assert _history_turns(bodies[1]["messages"]) < 4, "usage must shrink the next request"
-    assert _estimate_messages(bodies[1]["messages"]) < _estimate_messages(bodies[0]["messages"])
+    assert estimate_messages(bodies[1]["messages"]) < estimate_messages(bodies[0]["messages"])
 
 
 async def test_turn_budget_forces_a_final_answer_without_another_tool_round():

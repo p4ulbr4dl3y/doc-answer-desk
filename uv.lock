@@ -9,6 +9,7 @@ members = [
     "ocrrag-cli",
     "ocrrag-core",
     "ocrrag-eval",
+    "ocrrag-lib-answer",
     "ocrrag-lib-llm",
     "ocrrag-lib-uocr-format",
     "ocrrag-plugin-answerer-agent",
@@ -612,6 +613,21 @@ requires-dist = [
 ]
 
 [[package]]
+name = "ocrrag-lib-answer"
+version = "0.0.1"
+source = { editable = "packages/lib-answer" }
+dependencies = [
+    { name = "ocrrag-core" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[[package]]
 name = "ocrrag-lib-llm"
 version = "0.0.1"
 source = { editable = "packages/lib-llm" }
@@ -646,6 +662,7 @@ source = { editable = "packages/plugin-answerer-agent" }
 dependencies = [
     { name = "httpx" },
     { name = "ocrrag-core" },
+    { name = "ocrrag-lib-answer" },
     { name = "ocrrag-lib-llm" },
     { name = "pydantic" },
 ]
@@ -654,6 +671,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-answer", editable = "packages/lib-answer" },
     { name = "ocrrag-lib-llm", editable = "packages/lib-llm" },
     { name = "pydantic", specifier = ">=2.9,<3" },
 ]
