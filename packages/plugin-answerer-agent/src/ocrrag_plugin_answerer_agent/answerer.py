@@ -292,12 +292,19 @@ class AgentAnswerer(Answerer):
 
         A chunk counts as seen only if its block reached the prompt, otherwise the model
         could cite an id it never saw and the citation would look grounded.
+
+        Hits arrive already packed for a reader: the core keeps `max_per_document` and
+        puts odd ranks at the end ("lost in the middle"). That order is only safe when the
+        whole list is shown. Here a six-block window clips the tail, and the second-best
+        chunk - the one the packing moved to the end - would silently disappear. So rank
+        by score again before clipping; ties keep the incoming order.
         """
         budget = self._settings.max_initial_chars
         blocks: list[str] = []
         shown: list[Hit] = []
         used = 0
-        for hit in list(hits)[: self._settings.max_initial_hits]:
+        ranked = sorted(hits, key=lambda hit: hit.score, reverse=True)
+        for hit in ranked[: self._settings.max_initial_hits]:
             block = format_hits([hit], max_chars=self._settings.max_hit_chars)
             cost = len(block) + (2 if blocks else 0)
             if blocks and used + cost > budget:

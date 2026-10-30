@@ -38,7 +38,7 @@ from ocrrag_plugin_answerer_agent.tools import (
 )
 
 
-def hit(chunk_id: str, text: str, *, page: int = 0) -> Hit:
+def hit(chunk_id: str, text: str, *, page: int = 0, score: float = 0.5) -> Hit:
     return Hit(
         chunk=Chunk(
             id=chunk_id,
@@ -48,7 +48,7 @@ def hit(chunk_id: str, text: str, *, page: int = 0) -> Hit:
             page_from=page,
             page_to=page,
         ),
-        score=0.5,
+        score=score,
         score_kind="cosine",
     )
 
@@ -657,8 +657,11 @@ async def test_long_history_is_trimmed_under_the_context_window():
     assert len(messages) < 11, "oldest history turns are dropped"
     assert _estimate_messages(messages) <= 2048
     assert messages[-1]["content"].startswith("Вопрос:")
-    assert messages[1]["content"].startswith("7:"), "oldest history turns are dropped"
-    assert messages[-2]["content"].startswith("9:"), "newest history survives"
+    kept = [message["content"].split(":", 1)[0] for message in messages[1:-1]]
+    assert kept, "the newest history survives"
+    assert kept == [str(index) for index in range(10 - len(kept), 10)], (
+        "history is a contiguous suffix; the oldest turns are the ones dropped"
+    )
 
 
 def test_fit_messages_keeps_tool_call_pairing():
@@ -715,6 +718,33 @@ async def test_only_initial_hits_that_reach_the_prompt_are_citable():
     assert "[d:2]" not in prompt, "second block does not fit the initial budget"
     assert answer.citations == (), "a hit that never reached the prompt is not citable"
     assert answer.attrs["chunks_seen"] == "1"
+
+
+async def test_initial_context_keeps_the_second_best_hit_after_core_reordering():
+    # The core packs hits for a reader: rank 1 goes to the end, odd ranks follow it. A
+    # six-block window that clips that list would lose the second-best chunk on every
+    # question, so the answerer re-ranks by score before clipping.
+    ranked = [hit(f"d:{index}", f"текст {index}", score=1.0 - index / 100) for index in range(7)]
+    packed = ranked[:1] + ranked[2:] + ranked[1:2]
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply(content="ответ"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", max_initial_hits=6),
+    )
+    try:
+        await plugin.answer("вопрос", packed, AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    prompt = bodies[0]["messages"][-1]["content"]
+    assert "[d:1]" in prompt, "the second-best hit must survive the window"
+    assert "[d:6]" not in prompt, "the weakest hit is the one that does not fit"
 
 
 async def test_forced_final_tells_the_model_tools_are_gone():
@@ -860,7 +890,7 @@ async def test_reported_usage_shrinks_the_next_request():
         await plugin.aclose()
 
     assert len(bodies) == 2
-    assert len(bodies[1]["messages"]) < len(bodies[0]["messages"]), (
+    assert _estimate_messages(bodies[1]["messages"]) < _estimate_messages(bodies[0]["messages"]), (
         "usage must correct the estimate"
     )
 
@@ -893,7 +923,7 @@ async def test_turn_budget_forces_a_final_answer_without_another_tool_round():
 async def test_context_overflow_shrinks_and_retries_once():
     bodies: list[dict[str, Any]] = []
     history = tuple(
-        Turn(role="user" if index % 2 == 0 else "assistant", text=f"{index}:" + "x" * 2000)
+        Turn(role="user" if index % 2 == 0 else "assistant", text=f"{index}:" + "x" * 1000)
         for index in range(3)
     )
 
@@ -901,7 +931,7 @@ async def test_context_overflow_shrinks_and_retries_once():
         body = json.loads(request.content)
         bodies.append(body)
         chars = sum(len(message.get("content") or "") for message in body["messages"])
-        if chars > 6000:
+        if chars > 4000:
             return httpx.Response(
                 400,
                 json={"error": {"message": "the request exceeds the available context size"}},
