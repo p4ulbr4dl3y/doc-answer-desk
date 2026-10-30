@@ -9,7 +9,7 @@ scope:
   - docs/tasks/s1-core-corpus-discovery.md
   - docs/ARCHITECTURE.md
 depends_on: [s1-cli-services-e2e]
-status: doing
+status: done
 dod:
   - core-sources-use-case
   - services-ingest-corpus
