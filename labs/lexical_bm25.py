@@ -168,7 +168,15 @@ async def run(args: argparse.Namespace) -> int:
             avgdl = statistics.fmean(doc_lengths.values()) if doc_lengths else 0.0
             by_id = {chunk.id: Hit(chunk=chunk, score=0.0, score_kind="cosine") for chunk in chunks}
 
-            names = ["dense", "lexical", "bm25", "fused", "fused_bm25", "fused_bm25_w0.5"]
+            names = [
+                "dense",
+                "ts_rank_cd",
+                "lexical",
+                "bm25",
+                "fused",
+                "fused_bm25",
+                "fused_bm25_w0.5",
+            ]
             rerank_variants = args.rerank_variant or ["dense", "bm25", "fused_bm25"]
             if args.rerank:
                 names += [f"{variant}+rerank" for variant in rerank_variants]
@@ -189,6 +197,7 @@ async def run(args: argparse.Namespace) -> int:
 
                 rankings = {
                     "dense": dense,
+                    "ts_rank_cd": _ts_rank_cd_hits(conn, table, ns, question.query, args.k, by_id),
                     "lexical": lexical,
                     "bm25": bm25,
                     "fused": _fusion(dense, lexical, k=rrf_k),
@@ -278,10 +287,10 @@ async def run(args: argparse.Namespace) -> int:
                 f"| {scores['doc_recall@10']:.4f} |"
             )
 
-        old = summary["variants"]["lexical"]
+        old = summary["variants"]["ts_rank_cd"]
         new = summary["variants"]["bm25"]
         print(
-            f"\nlexical -> bm25: nDCG@10 {old['ndcg@10']:.4f} -> {new['ndcg@10']:.4f} "
+            f"\nts_rank_cd -> bm25: nDCG@10 {old['ndcg@10']:.4f} -> {new['ndcg@10']:.4f} "
             f"({(new['ndcg@10'] - old['ndcg@10']) * 100:+.1f} п.п.), "
             f"mrr {old['mrr@10']:.4f} -> {new['mrr@10']:.4f}"
         )
@@ -314,6 +323,40 @@ async def run(args: argparse.Namespace) -> int:
     finally:
         await pipeline.aclose()
     return 0
+
+
+def _ts_rank_cd_hits(
+    conn: psycopg.Connection,
+    table: str,
+    ns: str,
+    query: str,
+    k: int,
+    hits_by_id: dict[str, Hit],
+) -> list[Hit]:
+    """The previous first stage, kept as the baseline for a paired delta on the same ingest.
+
+    Cover density over the same `tsv`, same OR query: only the scoring formula differs from
+    BM25, so the pair isolates the formula on questions the old report never measured.
+    """
+    sql = f"""
+        WITH q AS MATERIALIZED (
+            SELECT (
+                SELECT string_agg(quote_literal(lexeme), ' | ')
+                FROM unnest(tsvector_to_array(to_tsvector('russian', %s))) AS lexeme
+            )::tsquery AS query
+        )
+        SELECT c.chunk_id
+        FROM {table} AS c, q
+        WHERE c.ns = %s AND c.tsv @@ q.query
+        ORDER BY ts_rank_cd(c.tsv, q.query) DESC, c.chunk_id
+        LIMIT %s
+    """
+    rows = conn.execute(sql, (query, ns, k)).fetchall()
+    return [
+        hits_by_id[chunk_id].model_copy(update={"score_kind": "lexical"})
+        for (chunk_id,) in rows
+        if chunk_id in hits_by_id
+    ]
 
 
 def main() -> int:
