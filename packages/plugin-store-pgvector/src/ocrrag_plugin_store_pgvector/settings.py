@@ -24,6 +24,10 @@ class PgVectorSettings(Spec):
     dim: int = Field(ge=1, le=16000)
     pool_size: int = Field(default=5, ge=1, le=100)
     hnsw_ef_search: int = Field(default=40, ge=1, le=1000)
+    # BM25 defaults from the paper/Elasticsearch; `k1` saturates term frequency, `b` how much
+    # document length normalizes it. Not tuned on the golden set: dev has 50 questions.
+    bm25_k1: float = Field(default=1.2, gt=0.0, le=10.0)
+    bm25_b: float = Field(default=0.75, ge=0.0, le=1.0)
     table: str = "chunks"
 
     @field_validator("table")

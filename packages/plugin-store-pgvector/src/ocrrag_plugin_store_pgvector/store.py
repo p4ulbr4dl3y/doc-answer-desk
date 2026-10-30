@@ -40,9 +40,15 @@ _INSERT_SQL = sql.SQL(
     """
     INSERT INTO {table} (
         ns, chunk_id, document_id, text, page_from, page_to, order_idx,
-        block_ids, attrs, embedding, tsv
+        block_ids, attrs, embedding, tsv, doc_len
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::vector, to_tsvector('russian', %s))
+    VALUES (
+        %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::vector, to_tsvector('russian', %s),
+        (
+            SELECT coalesce(sum(nentry), 0)
+            FROM ts_stat(format('SELECT to_tsvector(%%L, %%L)', 'russian', %s::text))
+        )
+    )
     ON CONFLICT (ns, chunk_id) DO UPDATE SET
         document_id = EXCLUDED.document_id,
         text = EXCLUDED.text,
@@ -52,18 +58,20 @@ _INSERT_SQL = sql.SQL(
         block_ids = EXCLUDED.block_ids,
         attrs = EXCLUDED.attrs,
         embedding = EXCLUDED.embedding,
-        tsv = EXCLUDED.tsv
+        tsv = EXCLUDED.tsv,
+        doc_len = EXCLUDED.doc_len
     """
 )
 
-# `ts_rank_cd` is not BM25: PostgreSQL has no IDF over the corpus and no term-frequency
-# saturation. It is a cover-density rank over the same tsvector index, so hits are marked
-# `score_kind="lexical"`: "lexical, not comparable with cosine" (see README).
+# BM25 over the tsvector the store already keeps: real IDF and term-frequency saturation,
+# unlike `ts_rank_cd`, which ranks by cover density (ADR-0012 keeps `bm25` for exactly this).
+# The analyzer is the table's `russian` config, so there is no second tokenizer to drift from
+# the index; frequencies come from `ts_stat` on the same row, document lengths from `doc_len`.
 #
 # Query semantics: the terms of a question are alternatives, not requirements. `plainto_tsquery`
 # joins them with `&`, so a natural-language question demanded one chunk with every term and
-# matched almost nothing (docs/experiments/2026-10-30-golden-retrieval.md). Here the query is
-# built from the lexemes the analyzer already produced and joined with `|`.
+# matched almost nothing (docs/experiments/2026-10-30-lexical-or-semantics.md). Here the query
+# is built from the lexemes the analyzer already produced and joined with `|`.
 #
 # `quote_literal` is not cosmetic: re-parsing unquoted lexemes through `to_tsquery` applies the
 # analyzer again and turns `369,9520` into the phrase `'369' <-> '9520'`, tightening the query.
@@ -71,18 +79,90 @@ _INSERT_SQL = sql.SQL(
 # is NULL, and the statement returns no rows instead of failing with a syntax error.
 _LEXICAL_SQL = sql.SQL(
     """
-    WITH q AS MATERIALIZED (
+    WITH scope AS MATERIALIZED (
+        SELECT %s::text AS ns,
+               tsvector_to_array(to_tsvector('russian', %s::text)) AS terms
+    ),
+    tsq AS MATERIALIZED (
         SELECT (
             SELECT string_agg(quote_literal(lexeme), ' | ')
-            FROM unnest(tsvector_to_array(to_tsvector('russian', %s))) AS lexeme
+            FROM scope, unnest(scope.terms) AS lexeme
         )::tsquery AS query
+    ),
+    stats AS MATERIALIZED (
+        SELECT count(*)::float AS docs,
+               coalesce(avg(c.doc_len), 0)::float AS avgdl
+        FROM {table} AS c, scope
+        WHERE c.ns = scope.ns
+    ),
+    df AS (
+        SELECT term,
+               (
+                   SELECT count(*)::float
+                   FROM {table} AS c, scope
+                   WHERE c.ns = scope.ns AND c.tsv @@ quote_literal(term)::tsquery
+               ) AS docs
+        FROM scope, unnest(scope.terms) AS term
+    ),
+    matched AS MATERIALIZED (
+        SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
+               c.block_ids, c.attrs, c.doc_len
+        FROM {table} AS c, tsq
+        WHERE c.tsv @@ tsq.query AND {where}
+    ),
+    tf AS (
+        SELECT m.chunk_id, s.word, s.nentry::float AS tf
+        FROM matched AS m
+        CROSS JOIN scope
+        CROSS JOIN LATERAL ts_stat(
+            format(
+                'SELECT tsv FROM {table} WHERE ns = %%L AND chunk_id = %%L',
+                scope.ns, m.chunk_id
+            )
+        ) AS s
+        WHERE s.word = ANY(scope.terms)
+    ),
+    scored AS (
+        SELECT m.chunk_id, m.document_id, m.text, m.page_from, m.page_to, m.order_idx,
+               m.block_ids, m.attrs,
+               sum(
+                   ln(1 + (st.docs - df.docs + 0.5) / (df.docs + 0.5))
+                   * tf.tf * (%s + 1)
+                   / (tf.tf + %s * (1 - %s + %s * m.doc_len / NULLIF(st.avgdl, 0)))
+               ) AS score
+        FROM matched AS m
+        JOIN tf ON tf.chunk_id = m.chunk_id
+        JOIN df ON df.term = tf.word
+        CROSS JOIN stats AS st
+        GROUP BY m.chunk_id, m.document_id, m.text, m.page_from, m.page_to, m.order_idx,
+                 m.block_ids, m.attrs
     )
-    SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
-           c.block_ids, c.attrs, ts_rank_cd(c.tsv, q.query) AS score
-    FROM {table} AS c, q
-    WHERE c.tsv @@ q.query AND {where}
-    ORDER BY score DESC, c.chunk_id
+    SELECT chunk_id, document_id, text, page_from, page_to, order_idx, block_ids, attrs, score
+    FROM scored
+    ORDER BY score DESC, chunk_id
     LIMIT %s
+    """
+)
+
+
+# Rows written before BM25 carry `doc_len = -1`; one statement fixes a whole namespace with the
+# same `tsv` the index keeps, so the numbers stay consistent with `ts_stat` at query time.
+_BACKFILL_SQL = sql.SQL(
+    """
+    UPDATE {table} AS c
+    SET doc_len = coalesce(
+        (
+            SELECT sum(s.nentry)
+            FROM ts_stat(
+                format(
+                    'SELECT tsv FROM {table} WHERE ns = %%L AND chunk_id = %%L',
+                    %s::text, c.chunk_id
+                )
+            ) AS s
+        ),
+        0
+    )
+    WHERE c.ns = %s AND c.doc_len < 0
     """
 )
 
@@ -100,7 +180,7 @@ class PgVectorStore:
             "index": "hnsw",
             "metric": "cosine",
             "analyzer": "russian",
-            "score_kinds": "cosine,lexical",
+            "score_kinds": "cosine,bm25",
         },
     )
 
@@ -231,12 +311,46 @@ class PgVectorStore:
     ) -> list[Hit]:
         if k <= 0 or not query.strip():
             return []
+        settings = self._need_settings()
         where, params = self._where(ns, flt)
         stmt = _LEXICAL_SQL.format(table=sql.Identifier(self._table()), where=where)
         async with self._connection() as conn, conn.cursor() as cur:
-            await cur.execute(stmt, [query, *params, k])
+            await self._backfill_doc_len(conn, ns)
+            # Order follows the statement: scope, the `where` clause, BM25 weights, limit.
+            await cur.execute(
+                stmt,
+                [
+                    ns,
+                    query,
+                    *params,
+                    settings.bm25_k1,
+                    settings.bm25_k1,
+                    settings.bm25_b,
+                    settings.bm25_b,
+                    k,
+                ],
+            )
             rows = await cur.fetchall()
-        return [self._hit(row, "lexical") for row in rows]
+        return [self._hit(row, "bm25") for row in rows]
+
+    async def _backfill_doc_len(self, conn: AsyncConnection[Any], ns: str) -> None:
+        """Rows written before BM25 carry `doc_len = -1`; score them, do not guess.
+
+        The backfill runs at most once per namespace: after it, every row has a length and
+        the guard query is a cheap indexed miss. Same analyzer and same `tsv` as the index,
+        so the number cannot drift from what `ts_stat` reports at query time.
+        """
+        insert = _BACKFILL_SQL.format(table=sql.Identifier(self._table()))
+        async with conn.cursor() as cur:
+            await cur.execute(
+                sql.SQL("SELECT 1 FROM {table} WHERE ns = %s AND doc_len < 0 LIMIT 1").format(
+                    table=sql.Identifier(self._table())
+                ),
+                (ns,),
+            )
+            if await cur.fetchone() is None:
+                return
+            await cur.execute(insert, (ns, ns))
 
     async def count_lexical(self, ns: str) -> int:
         """Every row carries a tsvector, so the lexical index cannot drift from the store."""
@@ -264,6 +378,8 @@ class PgVectorStore:
                     attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb,
                     embedding vector({dim}) NOT NULL,
                     tsv tsvector NOT NULL,
+                    -- -1 marks rows written before BM25: search_lexical backfills them.
+                    doc_len integer NOT NULL DEFAULT -1,
                     PRIMARY KEY (ns, chunk_id)
                 )
                 """
@@ -279,6 +395,15 @@ class PgVectorStore:
                 "USING hnsw (embedding vector_cosine_ops)"
             ).format(idx=sql.Identifier(f"{settings.table}_embedding_hnsw_idx"), table=table),
         )
+        # `ALTER TABLE` takes ACCESS EXCLUSIVE even when the column is already there, so ask
+        # `pg_attribute` first: a restart must not queue every reader behind a no-op lock.
+        if not await self._has_column("doc_len"):
+            ddl += (
+                sql.SQL(
+                    "ALTER TABLE {table} ADD COLUMN IF NOT EXISTS doc_len integer NOT NULL "
+                    "DEFAULT -1"
+                ).format(table=table),
+            )
         async with self._connection() as conn:
             for statement in ddl:
                 async with conn.cursor() as cur:
@@ -289,6 +414,24 @@ class PgVectorStore:
                 f"pgvector: table {settings.table!r} stores vector({actual}) but store.dim="
                 f"{settings.dim}: use a namespace-specific table (embedding space per table)"
             )
+
+    async def _has_column(self, name: str) -> bool:
+        stmt = sql.SQL(
+            """
+            SELECT 1
+            FROM pg_attribute AS a
+            JOIN pg_class AS c ON c.oid = a.attrelid
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE c.relname = %s
+              AND n.nspname = current_schema()
+              AND a.attname = %s
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+            """
+        )
+        async with self._connection() as conn, conn.cursor() as cur:
+            await cur.execute(stmt, (self._table(), name))
+            return await cur.fetchone() is not None
 
     async def _column_dim(self) -> int | None:
         stmt = sql.SQL(
@@ -372,6 +515,7 @@ class PgVectorStore:
             list(chunk.block_ids),
             json.dumps(dict(chunk.attrs), ensure_ascii=False),
             vector,
+            chunk.text,
             chunk.text,
         )
 

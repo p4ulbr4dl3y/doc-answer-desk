@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from types import MappingProxyType
+from typing import Any
 
 import psycopg
 import pytest
@@ -36,9 +37,10 @@ def ns() -> str:
     return f"it_{uuid.uuid4().hex[:12]}"
 
 
-async def make_store(dim: int = DIM) -> PgVectorStore:
+async def make_store(dim: int = DIM, **overrides: Any) -> PgVectorStore:
+    """`overrides` go to the settings model: tests that probe BM25 weights need it."""
     plugin = PgVectorStore()
-    settings = PgVectorSettings(dsn=LOCAL_DSN, dim=dim)
+    settings = PgVectorSettings(dsn=LOCAL_DSN, dim=dim, **overrides)
     try:
         await plugin.setup(settings, MappingProxyType({}))
     except StoreUnavailable as exc:
