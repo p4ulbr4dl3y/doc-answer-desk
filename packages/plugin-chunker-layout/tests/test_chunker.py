@@ -133,6 +133,19 @@ def _synthetic(
     )
 
 
+def _paged(texts: list[str], *, kind: BlockType = "table") -> Document:
+    """One block per page, in the given order: the shape of a table continued across pages."""
+    return Document(
+        id="doc-paged",
+        source="synthetic",
+        content_hash="0",
+        pages=tuple(
+            Page(index=index, blocks=(Block(id=f"p{index}-b0", type=kind, text=text),))
+            for index, text in enumerate(texts)
+        ),
+    )
+
+
 def _ten_tokens() -> str:
     """40 chars -> exactly 10 tokens with the default `chars_per_token=4`."""
     return "x" * 40
@@ -544,6 +557,120 @@ async def test_chunk_spans_pages() -> None:
     chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=2000, overlap=0))
     assert chunks[0].page_from == 0
     assert chunks[0].page_to > chunks[0].page_from
+
+
+# --- table continued across pages -----------------------------------------
+
+
+async def test_repeated_header_from_the_next_page_is_dropped_once() -> None:
+    header = "<tr><th>Код</th><th>Наименование</th></tr>"
+    first = f"<table>{header}<tr><td>1</td><td>один</td></tr></table>"
+    second = f"<table>{header}<tr><td>2</td><td>два</td></tr></table>"
+    doc = _paged([first, second])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1, "fixture must keep both fragments in one chunk"
+    assert chunks[0].text.count("<th>Код</th>") == 1, "the second header is duplicate markup"
+    assert "один" in chunks[0].text, "a data row was lost"
+    assert "два" in chunks[0].text, "a data row was lost"
+    assert chunks[0].attrs["deduped_header_rows"] == "1"
+
+
+async def test_a_chain_of_continuations_keeps_one_header() -> None:
+    # Three fragments in one chunk: the second loses its header, and the third must still
+    # be compared with the header that is visible above, not with the stripped second table.
+    header = "<tr><th>Код</th><th>Наименование</th></tr>"
+    fragments = [
+        f"<table>{header}<tr><td>{index}</td><td>строка {index}</td></tr></table>"
+        for index in range(3)
+    ]
+    doc = _paged(fragments)
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].text.count("<th>Код</th>") == 1
+    assert chunks[0].attrs["deduped_header_rows"] == "2"
+    for index in range(3):
+        assert f"строка {index}" in chunks[0].text
+
+
+async def test_a_different_header_on_the_next_page_is_kept() -> None:
+    first = (
+        "<table><tr><th>Код</th><th>Наименование</th></tr><tr><td>1</td><td>один</td></tr></table>"
+    )
+    second = "<table><tr><th>Дата</th><th>Сумма</th></tr><tr><td>2</td><td>два</td></tr></table>"
+    doc = _paged([first, second])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].text.count("<th>") == 4
+    assert "deduped_header_rows" not in chunks[0].attrs
+
+
+async def test_a_repeated_header_on_the_same_page_is_kept() -> None:
+    # Two independent tables on one page are not a continuation: the second header stays.
+    header = "<tr><th>Код</th><th>Наименование</th></tr>"
+    first = f"<table>{header}<tr><td>1</td><td>один</td></tr></table>"
+    second = f"<table>{header}<tr><td>2</td><td>два</td></tr></table>"
+    doc = _synthetic([first, second], kind="table")
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].text.count("<th>Код</th>") == 2
+    assert "deduped_header_rows" not in chunks[0].attrs
+
+
+async def test_a_repeated_header_in_a_separate_chunk_is_kept() -> None:
+    header = "<tr><th>Код</th><th>Наименование</th></tr>"
+    body = "".join(f"<tr><td>{index}</td><td>строка {index}</td></tr>" for index in range(40))
+    first = f"<table>{header}{body}</table>"
+    second = f"<table>{header}<tr><td>99</td><td>хвост</td></tr></table>"
+    doc = _paged([first, second])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=120, overlap=0, min_tokens=0))
+
+    assert len(chunks) > 1
+    last = chunks[-1]
+    assert last.text.startswith("<table><tr><th>Код</th>"), "a separate chunk needs its header"
+
+
+async def test_a_table_with_only_a_repeated_header_is_not_emptied() -> None:
+    header = "<tr><th>Код</th><th>Наименование</th></tr>"
+    first = f"<table>{header}<tr><td>1</td><td>один</td></tr></table>"
+    second = f"<table>{header}</table>"
+    doc = _paged([first, second])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].text.count("<th>Код</th>") == 2, "the only row of a table was removed"
+    assert "deduped_header_rows" not in chunks[0].attrs
+
+
+async def test_a_one_cell_repeated_row_is_not_a_header() -> None:
+    first = "<table><tr><td>1</td></tr><tr><td>один</td></tr></table>"
+    second = "<table><tr><td>1</td></tr><tr><td>два</td></tr></table>"
+    doc = _paged([first, second])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].text.count("<td>1</td>") == 2, "a data cell was mistaken for a header"
+
+
+async def test_full_width_header_is_still_recognised() -> None:
+    first = "<table><tr><th>Ａ</th><th>B</th></tr><tr><td>1</td><td>один</td></tr></table>"
+    second = "<table><tr><th>A</th><th>B</th></tr><tr><td>2</td><td>два</td></tr></table>"
+    doc = _paged([first, second])
+    chunker = await _chunker()
+    chunks = await chunker.chunk(doc, ChunkOptions(max_tokens=800, overlap=0, min_tokens=0))
+
+    assert len(chunks) == 1
+    assert chunks[0].attrs["deduped_header_rows"] == "1"
 
 
 # --- tokens ----------------------------------------------------------------

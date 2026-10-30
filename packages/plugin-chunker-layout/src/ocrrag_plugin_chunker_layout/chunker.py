@@ -40,6 +40,9 @@ OPEN_TABLE_RE = re.compile(r"<table\b[^>]*>", re.IGNORECASE)
 WORD_RE = re.compile(r"\S+\s*")
 TR_CLOSE = "</tr>"
 TABLE_CLOSE = "</table>"
+# A repeated header is a short prefix, not a longest-common-suffix problem: a continuation
+# page repeats the top of the table, and OCR never re-emits more than a handful of rows.
+MAX_REPEATED_HEADER_ROWS = 5
 # A repeated header must leave room for the body: it is context, not the payload. Half the
 # budget is the point where a two-row `<td rowspan>` header (the nalog tables: 275 tokens)
 # still fits next to the row that carries the answer.
@@ -80,6 +83,7 @@ class _Unit:
     kind: str
     part: int = 0
     parts: int = 1
+    deduped_rows: int = 0
 
     @property
     def is_table(self) -> bool:
@@ -158,6 +162,44 @@ def _span(attrs: str, attribute: str = r"(?:rowspan|colspan)") -> int:
     """Declared span of a cell (`rowspan`, `colspan`, or either), `1` when absent."""
     match = re.search(rf"\b{attribute}\s*=\s*[\"']?\s*(\d+)", attrs, re.IGNORECASE)
     return int(match.group(1)) if match is not None else 1
+
+
+def _row_key(row: str) -> str:
+    """Comparable row identity: tags and spacing gone, full-width forms folded to ASCII."""
+    text = re.sub(r"<[^>]+>", " ", row)
+    text = "".join(
+        chr(ord(char) - 0xFEE0) if 0xFF01 <= ord(char) <= 0xFF5E else char for char in text
+    )
+    return "".join(text.split()).casefold()
+
+
+def _repeated_header(text: str, previous: str) -> tuple[str, int] | None:
+    """`text` without the leading rows that repeat `previous`'s header, plus their count.
+
+    Only a prefix of both tables is compared, at most `MAX_REPEATED_HEADER_ROWS`: a table
+    split across pages repeats its header, and keeping both copies inside one chunk spends
+    the embedder budget on markup the reader already has. The first row must carry two cells
+    or a `<th>`; a single repeated cell is not evidence of a header. At least one row always
+    stays, so a table fragment can never become an empty table.
+    """
+    rows = list(ROW_RE.finditer(text))
+    previous_rows = list(ROW_RE.finditer(previous))
+    if not rows or not previous_rows:
+        return None
+    first = rows[0].group(0)
+    if "<th" not in first.lower() and len(CELL_RE.findall(first)) < 2:
+        return None
+    limit = min(len(rows) - 1, len(previous_rows), MAX_REPEATED_HEADER_ROWS)
+    matched = 0
+    for index in range(limit):
+        if _row_key(rows[index].group(0)) != _row_key(previous_rows[index].group(0)):
+            break
+        matched = index + 1
+    if matched == 0:
+        return None
+    # Keep the opening markup before the first row and everything from the first row that
+    # survives: `<table>`, a caption and `</table>` stay, only duplicate rows go.
+    return text[: rows[0].start()] + text[rows[matched].start() :], matched
 
 
 def _header_split(rows: Sequence[str], budget: int, counter: _Counter) -> tuple[str, list[str]]:
@@ -590,6 +632,7 @@ class LayoutChunker(Chunker):
         groups = _merge_short_tail(
             self._pack(units, opts), opts.min_tokens, max(1, opts.max_tokens), self._counter
         )
+        self._dedup_repeated_headers(groups)
         return self._chunks(doc.id, groups)
 
     # --- internals ---------------------------------------------------------
@@ -641,12 +684,53 @@ class LayoutChunker(Chunker):
             groups.append(current)
         return groups
 
+    def _dedup_repeated_headers(self, groups: list[list[_Unit]]) -> None:
+        """Drop the header a table repeats when it continues the table from the last page.
+
+        In separate chunks the repeated header is context the reader needs; in the same
+        chunk a header identical to the one immediately above is duplicate markup. Only
+        adjacent tables from different pages qualify (text between them breaks the chain),
+        and a split fragment is skipped: its header was placed there on purpose.
+        """
+        for group in groups:
+            # The visible header above the next table. After a duplicate is dropped the
+            # previous unit no longer starts with a header, but the header above it still
+            # applies, so the baseline must survive the whole chain.
+            baseline: str | None = None
+            for index in range(1, len(group)):
+                previous, current = group[index - 1], group[index]
+                if not (previous.is_table and current.is_table):
+                    baseline = None
+                    continue
+                if previous.parts > 1 or current.parts > 1 or previous.page == current.page:
+                    baseline = None
+                    continue
+                header = baseline if baseline is not None else previous.text
+                deduped = _repeated_header(current.text, header)
+                if deduped is None:
+                    baseline = None
+                    continue
+                text, rows = deduped
+                group[index] = replace(
+                    current,
+                    text=text,
+                    tokens=self._counter.count(text),
+                    deduped_rows=current.deduped_rows + rows,
+                )
+                baseline = header
+
     def _chunks(self, document_id: str, groups: Sequence[Sequence[_Unit]]) -> list[Chunk]:
         chunks: list[Chunk] = []
         for order, group in enumerate(groups):
             labels = [
                 f"{unit.block_id}:{unit.part}/{unit.parts}" for unit in group if unit.parts > 1
             ]
+            attrs: dict[str, str] = {}
+            if labels:
+                attrs["split"] = ",".join(labels)
+            deduped = sum(unit.deduped_rows for unit in group)
+            if deduped:
+                attrs["deduped_header_rows"] = str(deduped)
             chunks.append(
                 Chunk(
                     id=_chunk_id(document_id, order),
@@ -656,7 +740,7 @@ class LayoutChunker(Chunker):
                     page_from=min(unit.page for unit in group),
                     page_to=max(unit.page for unit in group),
                     block_ids=tuple(unit.block_id for unit in group),
-                    attrs={"split": ",".join(labels)} if labels else {},
+                    attrs=attrs,
                 )
             )
         return chunks
