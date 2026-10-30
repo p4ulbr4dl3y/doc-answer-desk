@@ -31,6 +31,7 @@ the VM command line only, and the downloaded spec has it replaced with `<redacte
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import shlex
@@ -233,7 +234,10 @@ def _launch(session: str, remote_args: list[str]) -> None:
     command = ["python3", f"{REMOTE_DIR}/colab_eval_remote.py", *remote_args]
     inner = shlex.join(command) + f" > {REMOTE_DIR}/run.log 2>&1; echo $? > {REMOTE_DIR}/run.exit"
     code = (
-        "import subprocess\n"
+        "import pathlib, subprocess\n"
+        # A reused VM still holds the previous attempt's verdict; the poll must not read it.
+        "for name in ('status.json', 'run.exit'):\n"
+        f"    pathlib.Path({REMOTE_DIR!r}, name).unlink(missing_ok=True)\n"
         f"cmd = ['/usr/bin/env', 'setsid', 'nohup', 'bash', '-lc', {inner!r}]\n"
         "subprocess.Popen(cmd, cwd='/content/eval', start_new_session=True,\n"
         "                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
@@ -242,6 +246,21 @@ def _launch(session: str, remote_args: list[str]) -> None:
     output = _exec(session, code)
     if "__LAUNCHED__" not in output:
         raise SystemExit(f"launch failed:\n{output}")
+
+
+def _status_cell(session: str) -> dict[str, Any] | None:
+    """Second opinion through the kernel: `colab download` fails transiently on a busy VM."""
+    output = _exec(
+        session,
+        "import base64, pathlib\n"
+        f"path = pathlib.Path({REMOTE_DIR!r}) / 'status.json'\n"
+        "data = path.read_bytes() if path.is_file() else b''\n"
+        "print('__STATUS__' + base64.b64encode(data).decode())\n",
+    )
+    for line in output.splitlines():
+        if line.startswith("__STATUS__"):
+            return json.loads(base64.b64decode(line[len("__STATUS__") :]))
+    return None
 
 
 def _wait(session: str, out: Path, timeout_min: float) -> dict[str, Any]:
@@ -257,9 +276,16 @@ def _wait(session: str, out: Path, timeout_min: float) -> dict[str, Any]:
             seen = len(lines)
         status_path = out / "status.json"
         if _download(session, f"{REMOTE_DIR}/status.json", status_path):
-            status: dict[str, Any] = json.loads(status_path.read_text(encoding="utf-8"))
-            return status
+            return json.loads(status_path.read_text(encoding="utf-8"))
         if _download(session, f"{REMOTE_DIR}/run.exit", out / "run.exit"):
+            # The runner writes `status.json` before it exits, so a failed download here is a
+            # transport hiccup, not a missing verdict: retry, then read it through a cell.
+            time.sleep(3)
+            if _download(session, f"{REMOTE_DIR}/status.json", status_path):
+                return json.loads(status_path.read_text(encoding="utf-8"))
+            status = _status_cell(session)
+            if status is not None:
+                return status
             code = (out / "run.exit").read_text(encoding="utf-8").strip()
             raise SystemExit(f"remote runner exited with {code} without a status; see run.log")
         if time.monotonic() > deadline:
@@ -560,7 +586,8 @@ def main(argv: list[str]) -> int:
     wanted = ["scores", "predictions"]
     wanted += (["answer_scores"] + (["trace"] if args.trace else [])) if args.answers else []
     for name in wanted:
-        _download(args.session, f"{REMOTE_DIR}/{ARTIFACTS[name]}", out / ARTIFACTS[name])
+        if not _download(args.session, f"{REMOTE_DIR}/{ARTIFACTS[name]}", out / ARTIFACTS[name]):
+            _say(f"warning: {ARTIFACTS[name]} was not produced by the run")
     if args.embed_cache:
         _download(
             args.session, f"{REMOTE_DIR}/{Path(args.embed_cache).name}", Path(args.embed_cache)

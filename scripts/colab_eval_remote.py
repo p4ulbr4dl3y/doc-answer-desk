@@ -394,11 +394,21 @@ def _eval_command(args: argparse.Namespace, spec: Path, status: dict[str, Any]) 
 
 
 def _report_fields(stdout: str) -> dict[str, Any]:
-    """The CLI prints one JSON report; the snapshot itself holds only per-question scores."""
-    try:
-        payload = json.loads(stdout[stdout.index("{") :])
-    except ValueError:
-        return {}
+    """The CLI prints one JSON report; the snapshot itself holds only per-question scores.
+
+    Lines before it are warnings (`XDG_RUNTIME_DIR`), so the object is located by scanning
+    for the first line that opens one, not by taking the first brace in the stream.
+    """
+    lines = stdout.splitlines()
+    payload: dict[str, Any] = {}
+    for start, line in enumerate(lines):
+        if not line.startswith("{"):
+            continue
+        try:
+            payload = json.loads("\n".join(lines[start:]))
+        except ValueError:
+            continue
+        break
     return {
         key: payload[key]
         for key in ("namespace", "questions", "metrics", "answer_metrics", "cache")
