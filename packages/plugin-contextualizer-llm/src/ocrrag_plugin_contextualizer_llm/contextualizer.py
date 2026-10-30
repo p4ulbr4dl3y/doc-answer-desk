@@ -7,8 +7,9 @@ string - no store-side support is needed.
 
 The document goes into the system message and the chunk into the user message, so a server
 with prefix caching pays for the document once per chunk group instead of once per chunk.
-The document is shown as a window around the chunk (`excerpt.py`), never as the head of a
-long document: the model must not explain text it cannot see.
+The document is shown as its head plus a window around the chunk (`excerpt.py`), never as the
+head alone: the model must not explain text it cannot see, and the window alone does not say
+which document it came from.
 
 The contract is narrow (see `ports@1`): ids, order and page spans survive, `text` only grows
 by a prefix. Generated context is cached by content hash - in memory, and in a sqlite file
@@ -84,7 +85,9 @@ class LlmContextualizer(Contextualizer):
         if client is None:
             raise PermanentError(f"{self.name}: contextualize() called before setup()")
 
-        windows = excerpts(doc.text, chunks, self._settings.max_doc_chars)
+        windows = excerpts(
+            doc.text, chunks, self._settings.max_doc_chars, self._settings.head_chars
+        )
         enriched: dict[int, Chunk] = {}
         limiter = anyio.CapacityLimiter(self._settings.concurrency)
         try:

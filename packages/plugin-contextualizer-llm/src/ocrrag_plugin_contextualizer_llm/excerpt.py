@@ -4,6 +4,11 @@ A chunk from page 50 must not be explained by the first 20k characters of the do
 the model would be asked to situate text it cannot see and would invent a context. So the
 excerpt is a window centred on the chunk, with `…` marking that the document continues.
 
+The window alone is not enough either: a chunk from the middle of an act does not say which
+act it is, and the title, number and date live at the head. So the excerpt is the document
+head followed by the window around the chunk, `…` in between. `head_chars` is the price of
+that identity; the head is skipped when the window already starts inside it.
+
 The chunk text is matched against a whitespace-collapsed copy of the document, because the
 chunker re-joins words and OCR line breaks do not survive into `chunk.text`. The collapse
 keeps an index map, so the window is cut in the original coordinates.
@@ -19,12 +24,21 @@ ELLIPSIS = "…"
 PROBE_CHARS = 200
 
 
-def excerpts(document: str, chunks: Sequence[Chunk], limit: int) -> list[str]:
-    """One excerpt per chunk: the whole document when it fits, a window around it otherwise."""
+def excerpts(
+    document: str,
+    chunks: Sequence[Chunk],
+    limit: int,
+    head_chars: int = 0,
+) -> list[str]:
+    """One excerpt per chunk: the whole document when it fits, head + window around it otherwise.
+
+    `limit` bounds the window only; the head is extra, so the excerpt may be up to
+    `head_chars + limit` characters long.
+    """
     if len(document) <= limit:
         return [document] * len(chunks)
     squashed, origin = _squash(document)
-    return [_excerpt(document, squashed, origin, chunk.text, limit) for chunk in chunks]
+    return [_excerpt(document, squashed, origin, chunk.text, limit, head_chars) for chunk in chunks]
 
 
 def _excerpt(
@@ -33,6 +47,7 @@ def _excerpt(
     origin: Sequence[int],
     chunk_text: str,
     limit: int,
+    head_chars: int,
 ) -> str:
     probe = " ".join(chunk_text.split())[:PROBE_CHARS]
     position = squashed.find(probe) if probe else -1
@@ -46,11 +61,16 @@ def _excerpt(
     start = max(0, anchor - margin)
     end = min(len(document), start + limit)
     start = max(0, end - limit)
-    window = document[start:end].strip()
 
-    head = f"{ELLIPSIS}\n" if start > 0 else ""
-    tail = f"\n{ELLIPSIS}" if end < len(document) else ""
-    return f"{head}{window}{tail}"
+    parts: list[str] = []
+    if start > 0:
+        if head_chars > 0 and start > head_chars:
+            parts.append(_clip(document[:head_chars], head_chars).strip())
+        parts.append(ELLIPSIS)
+    parts.append(document[start:end].strip())
+    if end < len(document):
+        parts.append(ELLIPSIS)
+    return "\n".join(parts)
 
 
 def _squash(text: str) -> tuple[str, list[int]]:

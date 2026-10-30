@@ -32,6 +32,8 @@ class ContextualizerSettings(Spec):
     max_tokens: int = Field(default=256, ge=16)
     # Window of the document shown to the model when the document is longer than this.
     max_doc_chars: int = Field(default=20000, ge=1000)
+    # Head of the document, so a chunk from the middle knows which document it is in.
+    head_chars: int = Field(default=800, ge=0)
     max_chunk_chars: int = Field(default=4000, ge=100)
     max_context_chars: int = Field(default=400, ge=50)
     concurrency: int = Field(default=4, ge=1, le=32)

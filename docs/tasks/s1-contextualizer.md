@@ -16,6 +16,7 @@ dod:
   - pipeline-enforces-the-chunk-contract
   - llm-plugin-prefixes-text-and-caches-by-hash
   - document-window-contains-the-chunk
+  - document-head-precedes-the-window
   - cache-survives-the-process
   - tests-green
 ---
@@ -45,9 +46,10 @@ dod:
   system-сообщении, фрагмент в user, ответ нормализуется и обрезается по
   `max_context_chars`; конкурентность ограничена `concurrency`; транспорт - общий
   `ocrrag_lib_llm.ChatClient`.
-- `excerpt.py`: документ показывается окном вокруг чанка (поиск по копии со схлопнутыми
-  пробелами, резка в исходных координатах, `…` как признак продолжения). Голова документа
-  - только fallback, когда чанк не найден дословно.
+- `excerpt.py`: документ показывается головой (`head_chars`) плюс окном вокруг чанка (поиск
+  по копии со схлопнутыми пробелами, резка в исходных координатах, `…` как признак
+  продолжения). Голова не повторяется, если окно начинается внутри неё; она же - fallback,
+  когда чанк не найден дословно.
 - `cache.py`: кэш по хэшу `(model, prompt, окно, видимый чанк)`, память + необязательный
   sqlite-файл `cache_path`; sqlite вызывается через `anyio.to_thread` под замком.
 - пустой ответ модели -> `LlmFailed` (ядро ретраит стадию, кэш сохраняет готовые чанки);

@@ -173,7 +173,7 @@ async def test_window_is_centred_on_the_chunk():
     head = "а" * 3000
     target = "штраф за просрочку платежа"
     tail = "я" * 3000
-    plugin = await make(handler, max_doc_chars=1000)
+    plugin = await make(handler, max_doc_chars=1000, head_chars=0)
     try:
         await plugin.contextualize(make_doc(head + target + tail), [chunk(0, target)])
     finally:
@@ -185,6 +185,41 @@ async def test_window_is_centred_on_the_chunk():
     assert system.rstrip().endswith(ELLIPSIS), "the document continues after the window"
     assert "а" * 1000 not in system, "the head is not the window"
     assert "я" * 1000 not in system, "the tail is not the window"
+
+
+async def test_document_head_precedes_the_window():
+    handler, calls = recording()
+    title = "Приказ Минспорта России от 12.03.2026 номер 42 об утверждении правил"
+    body = "а" * 3000
+    target = "штраф за просрочку платежа"
+    tail = "я" * 3000
+    plugin = await make(handler, max_doc_chars=1000, head_chars=len(title))
+    try:
+        await plugin.contextualize(make_doc(title + body + target + tail), [chunk(0, target)])
+    finally:
+        await plugin.aclose()
+
+    system = document_window(calls[0])
+    lines = system.split("\n")
+    assert lines[0] == title, "the head identifies the document"
+    assert lines[1] == ELLIPSIS, "the head is not contiguous with the window"
+    assert target in system, "the window still contains the chunk"
+    assert system.rstrip().endswith(ELLIPSIS), "the document continues after the window"
+
+
+async def test_head_is_not_repeated_when_the_window_covers_it():
+    handler, calls = recording()
+    title = "Приказ Минспорта России от 12.03.2026 номер 42"
+    target = "штраф за просрочку платежа"
+    plugin = await make(handler, max_doc_chars=1000, head_chars=len(title))
+    try:
+        await plugin.contextualize(make_doc(title + target + "я" * 3000), [chunk(0, target)])
+    finally:
+        await plugin.aclose()
+
+    system = document_window(calls[0])
+    assert system.count(title) == 1, "the head is part of the window already"
+    assert not system.startswith(ELLIPSIS), "the excerpt starts at the document head"
 
 
 async def test_short_document_is_sent_whole():
