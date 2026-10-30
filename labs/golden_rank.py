@@ -1,4 +1,4 @@
-"""Label drafted rows with the rank their own chunk gets from dense and from BM25.
+"""Label drafted rows with the rank their own chunk gets from dense and from lexical.
 
 The rank is measured after ingest with the current default spec, so the labels describe this
 chopper, not a theoretical one. `hard` means gold is outside dense top-40: exactly the slice
@@ -32,7 +32,7 @@ from ocrrag_eval import (
 from ocrrag_eval.runner import load_spec_with_overrides
 
 DENSE_K = 100
-BM25_K = 40
+LEXICAL_K = 40
 
 
 def bucket(rank: int | None) -> str:
@@ -81,11 +81,11 @@ async def main(args: argparse.Namespace) -> int:
                 record.update(
                     {
                         "dense_rank": None,
-                        "bm25_rank": None,
+                        "lexical_rank": None,
                         "dense_top1_score": dense[0].score if dense else None,
                         "dense_top1_chunk": dense[0].chunk.id if dense else None,
-                        "bm25_hits": len(
-                            await store.search_lexical(namespace, question.query, BM25_K, None)
+                        "lexical_hits": len(
+                            await store.search_lexical(namespace, question.query, LEXICAL_K, None)
                         ),
                     }
                 )
@@ -93,24 +93,24 @@ async def main(args: argparse.Namespace) -> int:
                 continue
             vector = (await embedder.embed([question.query], spec.options.embed, kind="query"))[0]
             dense = await store.query(namespace, vector, DENSE_K, None)
-            lexical = await store.search_lexical(namespace, question.query, BM25_K, None)
+            lexical = await store.search_lexical(namespace, question.query, LEXICAL_K, None)
             dense_rank = next(
                 (index for index, hit in enumerate(dense, start=1) if hit.chunk.id in gold), None
             )
-            bm25_rank = next(
+            lexical_rank = next(
                 (index for index, hit in enumerate(lexical, start=1) if hit.chunk.id in gold), None
             )
             record.update(
                 {
                     "dense_rank": dense_rank,
-                    "bm25_rank": bm25_rank,
+                    "lexical_rank": lexical_rank,
                     "dense_bucket": bucket(dense_rank),
-                    "bm25_bucket": bucket(bm25_rank),
+                    "lexical_bucket": bucket(lexical_rank),
                     "hard": dense_rank is None or dense_rank > 40,
-                    "lexical_only": bool(bm25_rank) and (dense_rank is None or dense_rank > 40),
+                    "lexical_only": bool(lexical_rank) and (dense_rank is None or dense_rank > 40),
                     "gold_count": len(gold),
                     "dense_top1_score": dense[0].score if dense else None,
-                    "bm25_hits": len(lexical),
+                    "lexical_hits": len(lexical),
                 }
             )
             labelled.append(record)
@@ -141,7 +141,7 @@ async def main(args: argparse.Namespace) -> int:
             "dense_buckets": dict(
                 Counter(row.get("dense_bucket", "no-gold") for row in answerable)
             ),
-            "bm25_buckets": dict(Counter(row.get("bm25_bucket", "no-gold") for row in answerable)),
+            "lexical_buckets": dict(Counter(row.get("lexical_bucket", "no-gold") for row in answerable)),
             "hard": len(hard),
             "hard_share": round(len(hard) / max(1, len(answerable)), 4),
             "lexical_only": len(lexical_only),

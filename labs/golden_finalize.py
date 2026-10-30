@@ -269,7 +269,7 @@ def main() -> int:
             "documents": sorted({item["document_id"] for item in row.get("evidence") or []}),
             "hard": bool(ranks.get(source, {}).get("hard")),
             "dense_rank": ranks.get(source, {}).get("dense_rank"),
-            "bm25_rank": ranks.get(source, {}).get("bm25_rank"),
+            "lexical_rank": ranks.get(source, {}).get("lexical_rank"),
             "lexical_only": bool(ranks.get(source, {}).get("lexical_only")),
             "draft_id": source,
         }

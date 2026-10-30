@@ -8,7 +8,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-01-3"
  },
@@ -21,7 +21,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-01-5"
  },
@@ -34,7 +34,7 @@
   ],
   "hard": false,
   "dense_rank": 7,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-01-6"
  },
@@ -47,7 +47,7 @@
   ],
   "hard": false,
   "dense_rank": 16,
-  "bm25_rank": 31,
+  "lexical_rank": 31,
   "lexical_only": false,
   "draft_id": "tmp-01-8"
  },
@@ -60,7 +60,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 6,
+  "lexical_rank": 6,
   "lexical_only": false,
   "draft_id": "tmp-g-1"
  },
@@ -73,7 +73,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-03-1"
  },
@@ -86,7 +86,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-g-4"
  },
@@ -99,7 +99,7 @@
   ],
   "hard": false,
   "dense_rank": 27,
-  "bm25_rank": 40,
+  "lexical_rank": 40,
   "lexical_only": false,
   "draft_id": "tmp-04-4"
  },
@@ -112,7 +112,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 8,
+  "lexical_rank": 8,
   "lexical_only": false,
   "draft_id": "tmp-g-19"
  },
@@ -125,7 +125,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-05-3"
  },
@@ -138,7 +138,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-05-4"
  },
@@ -151,7 +151,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-05-5"
  },
@@ -164,7 +164,7 @@
   ],
   "hard": true,
   "dense_rank": 69,
-  "bm25_rank": 7,
+  "lexical_rank": 7,
   "lexical_only": true,
   "draft_id": "tmp-05-8"
  },
@@ -177,7 +177,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-05-9"
  },
@@ -190,7 +190,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-g-6"
  },
@@ -203,7 +203,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-7"
  },
@@ -216,7 +216,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-06-2"
  },
@@ -229,7 +229,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-06-3"
  },
@@ -242,7 +242,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-07-2"
  },
@@ -255,7 +255,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-07-7"
  },
@@ -268,7 +268,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-07-8"
  },
@@ -281,7 +281,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 4,
+  "lexical_rank": 4,
   "lexical_only": false,
   "draft_id": "tmp-g-12"
  },
@@ -294,7 +294,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-08-10"
  },
@@ -307,7 +307,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-08-2"
  },
@@ -320,7 +320,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-08-5"
  },
@@ -333,7 +333,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-08-6"
  },
@@ -346,7 +346,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-08-7"
  },
@@ -359,7 +359,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-08-8"
  },
@@ -372,7 +372,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-08-9"
  },
@@ -385,7 +385,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-14"
  },
@@ -398,7 +398,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-09-2"
  },
@@ -411,7 +411,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 13,
+  "lexical_rank": 13,
   "lexical_only": false,
   "draft_id": "tmp-09-5"
  },
@@ -424,7 +424,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 14,
+  "lexical_rank": 14,
   "lexical_only": false,
   "draft_id": "tmp-09-6"
  },
@@ -437,7 +437,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-09-7"
  },
@@ -450,7 +450,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-09-8"
  },
@@ -463,7 +463,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-09-9"
  },
@@ -476,7 +476,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-g-17"
  },
@@ -489,7 +489,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 14,
+  "lexical_rank": 14,
   "lexical_only": false,
   "draft_id": "tmp-10-4"
  },
@@ -502,7 +502,7 @@
   ],
   "hard": false,
   "dense_rank": 11,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-18"
  },
@@ -515,7 +515,7 @@
   ],
   "hard": false,
   "dense_rank": 4,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-11-10"
  },
@@ -528,7 +528,7 @@
   ],
   "hard": false,
   "dense_rank": 33,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-11-2"
  },
@@ -541,7 +541,7 @@
   ],
   "hard": false,
   "dense_rank": 12,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-11-4"
  },
@@ -554,7 +554,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-11-5"
  },
@@ -567,7 +567,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 30,
+  "lexical_rank": 30,
   "lexical_only": false,
   "draft_id": "tmp-11-7"
  },
@@ -580,7 +580,7 @@
   ],
   "hard": false,
   "dense_rank": 20,
-  "bm25_rank": 33,
+  "lexical_rank": 33,
   "lexical_only": false,
   "draft_id": "tmp-11-8"
  },
@@ -593,7 +593,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 34,
+  "lexical_rank": 34,
   "lexical_only": false,
   "draft_id": "tmp-h-1"
  },
@@ -606,7 +606,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-12-2"
  },
@@ -619,7 +619,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-12-3"
  },
@@ -632,7 +632,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-13-1"
  },
@@ -645,7 +645,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-13-5"
  },
@@ -658,7 +658,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-13-7"
  },
@@ -671,7 +671,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-13-9"
  },
@@ -684,7 +684,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-14-10"
  },
@@ -697,7 +697,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 10,
+  "lexical_rank": 10,
   "lexical_only": false,
   "draft_id": "tmp-14-2"
  },
@@ -710,7 +710,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-14-4"
  },
@@ -723,7 +723,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-14-5"
  },
@@ -736,7 +736,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 9,
+  "lexical_rank": 9,
   "lexical_only": false,
   "draft_id": "tmp-14-6"
  },
@@ -749,7 +749,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-14-7"
  },
@@ -762,7 +762,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-14-8"
  },
@@ -775,7 +775,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-14-9"
  },
@@ -788,7 +788,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-6"
  },
@@ -801,7 +801,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-7"
  },
@@ -814,7 +814,7 @@
   ],
   "hard": false,
   "dense_rank": 7,
-  "bm25_rank": 7,
+  "lexical_rank": 7,
   "lexical_only": false,
   "draft_id": "tmp-15-1"
  },
@@ -827,7 +827,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-15-3"
  },
@@ -840,7 +840,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 8,
+  "lexical_rank": 8,
   "lexical_only": false,
   "draft_id": "tmp-15-5"
  },
@@ -853,7 +853,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 4,
+  "lexical_rank": 4,
   "lexical_only": false,
   "draft_id": "tmp-16-1"
  },
@@ -866,7 +866,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-16-3"
  },
@@ -879,7 +879,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-9"
  },
@@ -892,7 +892,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-h-13"
  },
@@ -905,7 +905,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 11,
+  "lexical_rank": 11,
   "lexical_only": false,
   "draft_id": "tmp-h-15"
  },
@@ -918,7 +918,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-h-16"
  },
@@ -931,7 +931,7 @@
   ],
   "hard": true,
   "dense_rank": 43,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": true,
   "draft_id": "tmp-19-8"
  },
@@ -944,7 +944,7 @@
   ],
   "hard": false,
   "dense_rank": 4,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-18"
  },
@@ -957,7 +957,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-20"
  },
@@ -970,7 +970,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-19"
  },
@@ -983,7 +983,7 @@
   ],
   "hard": true,
   "dense_rank": 44,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-21-10"
  },
@@ -996,7 +996,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-i-1"
  },
@@ -1009,7 +1009,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-2"
  },
@@ -1022,7 +1022,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-3"
  },
@@ -1035,7 +1035,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-i-6"
  },
@@ -1048,7 +1048,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-i-7"
  },
@@ -1061,7 +1061,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-i-10"
  },
@@ -1074,7 +1074,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-9"
  },
@@ -1087,7 +1087,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-i-13"
  },
@@ -1100,7 +1100,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-14"
  },
@@ -1113,7 +1113,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 5,
+  "lexical_rank": 5,
   "lexical_only": false,
   "draft_id": "tmp-i-16"
  },
@@ -1126,7 +1126,7 @@
   ],
   "hard": true,
   "dense_rank": 57,
-  "bm25_rank": 24,
+  "lexical_rank": 24,
   "lexical_only": true,
   "draft_id": "tmp-28-4"
  },
@@ -1139,7 +1139,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 4,
+  "lexical_rank": 4,
   "lexical_only": false,
   "draft_id": "tmp-29-1"
  },
@@ -1152,7 +1152,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 22,
+  "lexical_rank": 22,
   "lexical_only": false,
   "draft_id": "tmp-i-19"
  },
@@ -1165,7 +1165,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 27,
+  "lexical_rank": 27,
   "lexical_only": false,
   "draft_id": "tmp-01-1"
  },
@@ -1178,7 +1178,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 36,
+  "lexical_rank": 36,
   "lexical_only": false,
   "draft_id": "tmp-02-5"
  },
@@ -1191,7 +1191,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 4,
+  "lexical_rank": 4,
   "lexical_only": false,
   "draft_id": "tmp-03-2"
  },
@@ -1204,7 +1204,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 4,
+  "lexical_rank": 4,
   "lexical_only": false,
   "draft_id": "tmp-05-1"
  },
@@ -1217,7 +1217,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-07-3"
  },
@@ -1230,7 +1230,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-07-5"
  },
@@ -1243,7 +1243,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-07-6"
  },
@@ -1256,7 +1256,7 @@
   ],
   "hard": false,
   "dense_rank": 4,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-07-9"
  },
@@ -1269,7 +1269,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 14,
+  "lexical_rank": 14,
   "lexical_only": false,
   "draft_id": "tmp-08-4"
  },
@@ -1282,7 +1282,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-10-1"
  },
@@ -1295,7 +1295,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 9,
+  "lexical_rank": 9,
   "lexical_only": false,
   "draft_id": "tmp-11-1"
  },
@@ -1308,7 +1308,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-12-4"
  },
@@ -1321,7 +1321,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-13-4"
  },
@@ -1334,7 +1334,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 4,
+  "lexical_rank": 4,
   "lexical_only": false,
   "draft_id": "tmp-14-1"
  },
@@ -1347,7 +1347,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-14-3"
  },
@@ -1360,7 +1360,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-15-7"
  },
@@ -1373,7 +1373,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-16-10"
  },
@@ -1386,7 +1386,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-16-9"
  },
@@ -1399,7 +1399,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 8,
+  "lexical_rank": 8,
   "lexical_only": false,
   "draft_id": "tmp-17-1"
  },
@@ -1412,7 +1412,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 7,
+  "lexical_rank": 7,
   "lexical_only": false,
   "draft_id": "tmp-18-8"
  },
@@ -1425,7 +1425,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-19-3"
  },
@@ -1438,7 +1438,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-19-7"
  },
@@ -1451,7 +1451,7 @@
   ],
   "hard": false,
   "dense_rank": 4,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-21-8"
  },
@@ -1464,7 +1464,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-22-1"
  },
@@ -1477,7 +1477,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-22-3"
  },
@@ -1490,7 +1490,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-24-6"
  },
@@ -1503,7 +1503,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 5,
+  "lexical_rank": 5,
   "lexical_only": false,
   "draft_id": "tmp-25-4"
  },
@@ -1516,7 +1516,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 5,
+  "lexical_rank": 5,
   "lexical_only": false,
   "draft_id": "tmp-26-3"
  },
@@ -1529,7 +1529,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-27-2"
  },
@@ -1542,7 +1542,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-27-6"
  },
@@ -1555,7 +1555,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-27-9"
  },
@@ -1568,7 +1568,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 7,
+  "lexical_rank": 7,
   "lexical_only": false,
   "draft_id": "tmp-28-10"
  },
@@ -1581,7 +1581,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-28-5"
  },
@@ -1594,7 +1594,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-30-2"
  },
@@ -1607,7 +1607,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-01-2"
  },
@@ -1620,7 +1620,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-01-7"
  },
@@ -1633,7 +1633,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 13,
+  "lexical_rank": 13,
   "lexical_only": false,
   "draft_id": "tmp-g-2"
  },
@@ -1646,7 +1646,7 @@
   ],
   "hard": false,
   "dense_rank": 10,
-  "bm25_rank": 29,
+  "lexical_rank": 29,
   "lexical_only": false,
   "draft_id": "tmp-02-4"
  },
@@ -1659,7 +1659,7 @@
   ],
   "hard": true,
   "dense_rank": 62,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-03-4"
  },
@@ -1672,7 +1672,7 @@
   ],
   "hard": false,
   "dense_rank": 38,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-03-5"
  },
@@ -1685,7 +1685,7 @@
   ],
   "hard": false,
   "dense_rank": 37,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-03-6"
  },
@@ -1698,7 +1698,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-5"
  },
@@ -1711,7 +1711,7 @@
   ],
   "hard": false,
   "dense_rank": 22,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-04-5"
  },
@@ -1724,7 +1724,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-05-7"
  },
@@ -1737,7 +1737,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-06-4"
  },
@@ -1750,7 +1750,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-06-5"
  },
@@ -1763,7 +1763,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-07-4"
  },
@@ -1776,7 +1776,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-10"
  },
@@ -1789,7 +1789,7 @@
   ],
   "hard": true,
   "dense_rank": null,
-  "bm25_rank": 17,
+  "lexical_rank": 17,
   "lexical_only": true,
   "draft_id": "tmp-g-9"
  },
@@ -1802,7 +1802,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 11,
+  "lexical_rank": 11,
   "lexical_only": false,
   "draft_id": "tmp-g-15"
  },
@@ -1815,7 +1815,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 18,
+  "lexical_rank": 18,
   "lexical_only": false,
   "draft_id": "tmp-09-3"
  },
@@ -1828,7 +1828,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-09-4"
  },
@@ -1841,7 +1841,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-10-2"
  },
@@ -1854,7 +1854,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 8,
+  "lexical_rank": 8,
   "lexical_only": false,
   "draft_id": "tmp-10-3"
  },
@@ -1867,7 +1867,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 8,
+  "lexical_rank": 8,
   "lexical_only": false,
   "draft_id": "tmp-10-5"
  },
@@ -1880,7 +1880,7 @@
   ],
   "hard": false,
   "dense_rank": 9,
-  "bm25_rank": 14,
+  "lexical_rank": 14,
   "lexical_only": false,
   "draft_id": "tmp-10-6"
  },
@@ -1893,7 +1893,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-10-8"
  },
@@ -1906,7 +1906,7 @@
   ],
   "hard": false,
   "dense_rank": 12,
-  "bm25_rank": 11,
+  "lexical_rank": 11,
   "lexical_only": false,
   "draft_id": "tmp-11-3"
  },
@@ -1919,7 +1919,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-11-6"
  },
@@ -1932,7 +1932,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-12-1"
  },
@@ -1945,7 +1945,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-h-3"
  },
@@ -1958,7 +1958,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-13-6"
  },
@@ -1971,7 +1971,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-13-8"
  },
@@ -1984,7 +1984,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-15-2"
  },
@@ -1997,7 +1997,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-15-4"
  },
@@ -2010,7 +2010,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-15-6"
  },
@@ -2023,7 +2023,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-8"
  },
@@ -2036,7 +2036,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-16-2"
  },
@@ -2049,7 +2049,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-10"
  },
@@ -2062,7 +2062,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 16,
+  "lexical_rank": 16,
   "lexical_only": false,
   "draft_id": "tmp-h-12"
  },
@@ -2075,7 +2075,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-h-14"
  },
@@ -2088,7 +2088,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-i-4"
  },
@@ -2101,7 +2101,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-i-11"
  },
@@ -2114,7 +2114,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-12"
  },
@@ -2127,7 +2127,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-i-17"
  },
@@ -2140,7 +2140,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-20"
  },
@@ -2151,7 +2151,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-01"
  },
@@ -2162,7 +2162,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-02"
  },
@@ -2173,7 +2173,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-03"
  },
@@ -2184,7 +2184,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-04"
  },
@@ -2195,7 +2195,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-05"
  },
@@ -2206,7 +2206,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-06"
  },
@@ -2217,7 +2217,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-07"
  },
@@ -2228,7 +2228,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-08"
  },
@@ -2239,7 +2239,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-09"
  },
@@ -2250,7 +2250,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-10"
  },
@@ -2261,7 +2261,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-11"
  },
@@ -2272,7 +2272,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-12"
  },
@@ -2283,7 +2283,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-13"
  },
@@ -2294,7 +2294,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-14"
  },
@@ -2305,7 +2305,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-15"
  },
@@ -2316,7 +2316,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-16"
  },
@@ -2327,7 +2327,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-17"
  },
@@ -2338,7 +2338,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-18"
  },
@@ -2349,7 +2349,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-19"
  },
@@ -2360,7 +2360,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-20"
  },
@@ -2371,7 +2371,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-21"
  },
@@ -2382,7 +2382,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-22"
  },
@@ -2393,7 +2393,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-23"
  },
@@ -2404,7 +2404,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-24"
  },
@@ -2415,7 +2415,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-25"
  },
@@ -2426,7 +2426,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-26"
  },
@@ -2437,7 +2437,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-27"
  },
@@ -2448,7 +2448,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-28"
  },
@@ -2459,7 +2459,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-29"
  },
@@ -2470,7 +2470,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-30"
  },
@@ -2481,7 +2481,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-31"
  },
@@ -2492,7 +2492,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-32"
  },
@@ -2503,7 +2503,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-33"
  },
@@ -2514,7 +2514,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-34"
  },
@@ -2525,7 +2525,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-35"
  },
@@ -2536,7 +2536,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-36"
  },
@@ -2547,7 +2547,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-37"
  },
@@ -2558,7 +2558,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-38"
  },
@@ -2569,7 +2569,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-39"
  },
@@ -2580,7 +2580,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-40"
  },
@@ -2591,7 +2591,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-41"
  },
@@ -2602,7 +2602,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-42"
  },
@@ -2613,7 +2613,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-43"
  },
@@ -2624,7 +2624,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-44"
  },
@@ -2635,7 +2635,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-45"
  },
@@ -2646,7 +2646,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-46"
  },
@@ -2657,7 +2657,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-47"
  },
@@ -2668,7 +2668,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-48"
  },
@@ -2679,7 +2679,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-49"
  },
@@ -2690,7 +2690,7 @@
   "documents": [],
   "hard": false,
   "dense_rank": null,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-r-50"
  },
@@ -2703,7 +2703,7 @@
   ],
   "hard": false,
   "dense_rank": 6,
-  "bm25_rank": 16,
+  "lexical_rank": 16,
   "lexical_only": false,
   "draft_id": "tmp-01-9"
  },
@@ -2716,7 +2716,7 @@
   ],
   "hard": false,
   "dense_rank": 16,
-  "bm25_rank": 20,
+  "lexical_rank": 20,
   "lexical_only": false,
   "draft_id": "tmp-05-2"
  },
@@ -2729,7 +2729,7 @@
   ],
   "hard": false,
   "dense_rank": 3,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-05-6"
  },
@@ -2742,7 +2742,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 6,
+  "lexical_rank": 6,
   "lexical_only": false,
   "draft_id": "tmp-g-8"
  },
@@ -2755,7 +2755,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-g-20"
  },
@@ -2768,7 +2768,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-11"
  },
@@ -2781,7 +2781,7 @@
   ],
   "hard": false,
   "dense_rank": 16,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-h-4"
  },
@@ -2794,7 +2794,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-11"
  },
@@ -2807,7 +2807,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 28,
+  "lexical_rank": 28,
   "lexical_only": false,
   "draft_id": "tmp-h-17"
  },
@@ -2820,7 +2820,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-15"
  },
@@ -2833,7 +2833,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 7,
+  "lexical_rank": 7,
   "lexical_only": false,
   "draft_id": "tmp-i-18"
  },
@@ -2846,7 +2846,7 @@
   ],
   "hard": false,
   "dense_rank": 14,
-  "bm25_rank": 25,
+  "lexical_rank": 25,
   "lexical_only": false,
   "draft_id": "tmp-01-4"
  },
@@ -2859,7 +2859,7 @@
   ],
   "hard": false,
   "dense_rank": 37,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-03-3"
  },
@@ -2872,7 +2872,7 @@
   ],
   "hard": false,
   "dense_rank": 28,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-04-2"
  },
@@ -2885,7 +2885,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 30,
+  "lexical_rank": 30,
   "lexical_only": false,
   "draft_id": "tmp-04-3"
  },
@@ -2898,7 +2898,7 @@
   ],
   "hard": false,
   "dense_rank": 8,
-  "bm25_rank": 2,
+  "lexical_rank": 2,
   "lexical_only": false,
   "draft_id": "tmp-06-1"
  },
@@ -2911,7 +2911,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 3,
+  "lexical_rank": 3,
   "lexical_only": false,
   "draft_id": "tmp-08-1"
  },
@@ -2924,7 +2924,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-08-3"
  },
@@ -2937,7 +2937,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-g-13"
  },
@@ -2950,7 +2950,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 9,
+  "lexical_rank": 9,
   "lexical_only": false,
   "draft_id": "tmp-09-1"
  },
@@ -2963,7 +2963,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 9,
+  "lexical_rank": 9,
   "lexical_only": false,
   "draft_id": "tmp-g-16"
  },
@@ -2976,7 +2976,7 @@
   ],
   "hard": false,
   "dense_rank": 6,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-10-7"
  },
@@ -2989,7 +2989,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-11-9"
  },
@@ -3002,7 +3002,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-h-2"
  },
@@ -3015,7 +3015,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-12-5"
  },
@@ -3028,7 +3028,7 @@
   ],
   "hard": true,
   "dense_rank": 47,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-13-2"
  },
@@ -3041,7 +3041,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-13-3"
  },
@@ -3054,7 +3054,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-h-5"
  },
@@ -3067,7 +3067,7 @@
   ],
   "hard": false,
   "dense_rank": 2,
-  "bm25_rank": null,
+  "lexical_rank": null,
   "lexical_only": false,
   "draft_id": "tmp-18-3"
  },
@@ -3080,7 +3080,7 @@
   ],
   "hard": false,
   "dense_rank": 5,
-  "bm25_rank": 5,
+  "lexical_rank": 5,
   "lexical_only": false,
   "draft_id": "tmp-18-4"
  },
@@ -3093,7 +3093,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 19,
+  "lexical_rank": 19,
   "lexical_only": false,
   "draft_id": "tmp-18-6"
  },
@@ -3106,7 +3106,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 10,
+  "lexical_rank": 10,
   "lexical_only": false,
   "draft_id": "tmp-18-7"
  },
@@ -3119,7 +3119,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-18-9"
  },
@@ -3132,7 +3132,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 1,
+  "lexical_rank": 1,
   "lexical_only": false,
   "draft_id": "tmp-i-5"
  },
@@ -3145,7 +3145,7 @@
   ],
   "hard": false,
   "dense_rank": 1,
-  "bm25_rank": 18,
+  "lexical_rank": 18,
   "lexical_only": false,
   "draft_id": "tmp-i-8"
  }
