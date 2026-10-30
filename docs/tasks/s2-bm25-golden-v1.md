@@ -11,7 +11,7 @@ scope:
   - docs/experiments/**
   - docs/tasks/**
 depends_on: [s2-lexical-bm25, s1-golden-set-v1, s1-lexical-score-kind]
-status: doing
+status: done
 dod:
   - bm25-lifted-onto-main
   - golden-v1-lifted-onto-main
@@ -54,6 +54,26 @@ BM25 и v1 жили на ветках, отставших от `main` на 48 к
 - `rerank-delta-measured-on-divergent-candidates` - замер на строках, где наборы разные,
   с явным ответом: меняет ли реранк вывод о первой ступени.
 - `make-check-green`, `docs-check-green` - прогон в этом worktree.
+
+## Что сделано
+
+- BM25 перенесён с `feat/s2-lexical-bm25` тремя коммитами (`store.py`, настройки `bm25_k1` /
+  `bm25_b`, тесты, лаборатория); конфликт README разрешён в пользу BM25-версии, где OR-текст
+  из `main` уже учтён. ADR перенумерован в **0019** (0018 в `main` - HTTP API).
+- v1 перенесён без правок содержимого (sha256 файла и sidecar совпадают с веткой), плюс
+  скрипты `labs/golden_*.py`, отчёт и задача.
+- Найден и исправлен дефект v1: sidecar `bm25_rank` снимался на `ts_rank_cd`, а не на BM25
+  (ветка v1 не содержала BM25). Ключ переименован в `lexical_rank`, в v1-отчёте и README
+  добавлено, что это снимок старой лексической ветки.
+- Замер на v1 (`2026-10-30-bm25-v1.md`):
+  - pre-rerank, dev: bm25 nDCG@10 0.8392 против 0.7525 у dense (+8.7 п.п., CI [+3.0, +14.5]);
+    fused `recall@40` 0.9940 против 0.9623 (+3.2 п.п., CI [+0.8, +6.4], 5/0/121);
+  - `ts_rank_cd` → bm25 на том же ingest: +26.8 п.п. nDCG@10 (dev), +28.0 (heldout);
+  - hard-срез: BM25 находит 6 из 7 строк против 4 у `ts_rank_cd`;
+  - реранк (dev): fused+rerank 0.9040 nDCG@10 против 0.8772 у dense+rerank (+2.7 п.п.,
+    CI [+0.3, +5.8], 4/1/121) - планка ADR-0014 формально взята;
+  - **дефолт не меняется**: v1 без человеческого ревью, а на heldout `recall@40` у dense и
+    fused не различается. Поправка записана в ADR-0014.
 
 ## Не входит
 
