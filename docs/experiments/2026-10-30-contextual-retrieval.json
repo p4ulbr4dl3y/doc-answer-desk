@@ -56,7 +56,8 @@
     "specs": {
       "baseline": "configs/experiments/replay-giga-dense-rerank.yaml",
       "contextualized": "configs/experiments/replay-giga-dense-rerank-context.yaml",
-      "difference": "one contextualizer stage between chunker and embedder"
+      "difference": "one contextualizer stage between chunker and embedder",
+      "dense_context": "configs/experiments/replay-giga-dense-context.yaml"
     },
     "bootstrap": {
       "resamples": 10000,
@@ -92,6 +93,37 @@
         "mrr@10": 0.9165,
         "ndcg@10": 0.922
       }
+    },
+    "dev_dense": {
+      "split": "dev",
+      "chunks": 518,
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_07ee9ad6",
+      "questions": 60,
+      "scores": {
+        "recall@10": 0.94,
+        "recall@40": 1.0,
+        "doc_recall@10": 0.98,
+        "mrr@10": 0.7465,
+        "ndcg@10": 0.7827
+      },
+      "source": "docs/experiments/2026-10-30-golden-retrieval.json (dev_dense_120)"
+    },
+    "dev_dense_context": {
+      "split": "dev",
+      "chunks": 518,
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_d4060170",
+      "questions": 60,
+      "queries_sha": "386e514b8b2f0a4d8f737cce27442a590c294f5c52313358a87c8ffb8b2bd454",
+      "scores": {
+        "recall@10": 0.92,
+        "recall@40": 0.98,
+        "doc_recall@10": 0.98,
+        "mrr@10": 0.734,
+        "ndcg@10": 0.7652
+      },
+      "wall_s": 660,
+      "llm_cost_usd": 0.0,
+      "note": "prefix cache hit: the shim served the same 518 prefixes as the A/B run"
     }
   },
   "prefixes": {
@@ -282,6 +314,150 @@
       "the prefix is shortened (currently ~12% of chunk length)",
       "the model sees the whole document instead of a 8000-char window"
     ],
-    "heldout": "not run: no dev signal to confirm"
-  }
+    "heldout": "not run: no dev signal to confirm",
+    "replacement_check": {
+      "question": "can the ingest-time prefix replace the cross-encoder reranker?",
+      "verdict": "no",
+      "gap_closed": {
+        "mrr@10": -0.072,
+        "ndcg@10": -0.114
+      },
+      "reason": "dense+context is worse than dense (nDCG -1.8 pp, CI [-6.1, +2.6]) and the rerank gap stays open: dense+context -> dense+rerank is +18.7 pp mrr, +17.1 pp nDCG",
+      "mechanism": "prefix deltas are exactly one rank step (+/-0.369) in either direction, 7 up and 12 down; it does not rescue the questions where the embedding is semantically wrong (gs-013, gs-011) but does fix table rows (gs-031), where the reranker is weakest"
+    }
+  },
+  "bootstrap_vs_dense": [
+    {
+      "metric": "recall@10",
+      "questions": 50,
+      "delta": -0.02,
+      "ci95": [
+        -0.05,
+        0.0
+      ],
+      "share_positive": 0.0,
+      "better": 0,
+      "worse": 2,
+      "equal": 48
+    },
+    {
+      "metric": "recall@40",
+      "questions": 50,
+      "delta": -0.02,
+      "ci95": [
+        -0.06,
+        0.0
+      ],
+      "share_positive": 0.0,
+      "better": 0,
+      "worse": 1,
+      "equal": 49
+    },
+    {
+      "metric": "doc_recall@10",
+      "questions": 50,
+      "delta": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "share_positive": 0.0,
+      "better": 0,
+      "worse": 0,
+      "equal": 50
+    },
+    {
+      "metric": "mrr@10",
+      "questions": 50,
+      "delta": -0.0125,
+      "ci95": [
+        -0.0692,
+        0.0453
+      ],
+      "share_positive": 0.3356,
+      "better": 7,
+      "worse": 7,
+      "equal": 36
+    },
+    {
+      "metric": "ndcg@10",
+      "questions": 50,
+      "delta": -0.0175,
+      "ci95": [
+        -0.0608,
+        0.0255
+      ],
+      "share_positive": 0.2062,
+      "better": 7,
+      "worse": 12,
+      "equal": 31
+    }
+  ],
+  "bootstrap_vs_rerank": [
+    {
+      "metric": "recall@10",
+      "questions": 50,
+      "delta": 0.08,
+      "ci95": [
+        0.02,
+        0.16
+      ],
+      "share_positive": 0.9948,
+      "better": 5,
+      "worse": 0,
+      "equal": 45
+    },
+    {
+      "metric": "recall@40",
+      "questions": 50,
+      "delta": 0.02,
+      "ci95": [
+        0.0,
+        0.06
+      ],
+      "share_positive": 0.6404,
+      "better": 1,
+      "worse": 0,
+      "equal": 49
+    },
+    {
+      "metric": "doc_recall@10",
+      "questions": 50,
+      "delta": 0.02,
+      "ci95": [
+        0.0,
+        0.06
+      ],
+      "share_positive": 0.6312,
+      "better": 1,
+      "worse": 0,
+      "equal": 49
+    },
+    {
+      "metric": "mrr@10",
+      "questions": 50,
+      "delta": 0.1872,
+      "ci95": [
+        0.089,
+        0.285
+      ],
+      "share_positive": 1.0,
+      "better": 19,
+      "worse": 3,
+      "equal": 28
+    },
+    {
+      "metric": "ndcg@10",
+      "questions": 50,
+      "delta": 0.1712,
+      "ci95": [
+        0.0935,
+        0.2549
+      ],
+      "share_positive": 1.0,
+      "better": 23,
+      "worse": 3,
+      "equal": 24
+    }
+  ]
 }
