@@ -25,7 +25,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +36,7 @@ from ocrrag_core import (
     AnswerOptions,
     Capabilities,
     Citation,
+    ContextOverflow,
     Hit,
     OcrRagError,
     PermanentError,
@@ -60,6 +62,8 @@ log = logging.getLogger(__name__)
 
 CHAT_PATH = "/v1/chat/completions"
 CITATION_RE = re.compile(r"\[([^\[\]\s]+)\]")
+FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+MD_LINK_RE = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
 SNIPPET_CHARS = 280
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
 TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
@@ -89,6 +93,10 @@ class _Stats:
     tool_calls_rejected: int = 0
     searches: int = 0
     duplicate_searches: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    token_scale: float = 1.0
+    deadline_hit: bool = False
 
 
 class AgentAnswerer(Answerer):
@@ -102,10 +110,17 @@ class AgentAnswerer(Answerer):
         extra={"context_window": "32768", "agentic": "true", "tools": "1"},
     )
 
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        # `transport` is the test seam: httpx.MockTransport in unit tests, None in production.
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        # `transport` and `clock` are the test seams: httpx.MockTransport and a fake clock
+        # in unit tests, None in production.
         self._settings = AgentSettings()
         self._transport = transport
+        self._clock = clock or time.monotonic
         self._client: ChatClient | None = None
         self._search: SearchFn | None = None
 
@@ -155,14 +170,33 @@ class AgentAnswerer(Answerer):
         messages.append({"role": "user", "content": self._user_message(query, initial_text)})
 
         cache: dict[SearchKey, list[Hit]] = {}
+        tool_hits: dict[str, list[Hit]] = {}
+        deadline = self._clock() + self._settings.turn_budget_s
         stats = _Stats()
         stalled = 0
         steps = 0
         final: Reply | None = None
 
         for steps in range(1, self._settings.max_steps + 1):
-            history_count = self._fit_messages(messages, history_count=history_count)
-            reply = await self._chat(messages, stats=stats, tools=[SEARCH_TOOL])
+            if self._time_left(deadline) <= self._settings.final_reserve_s:
+                stats.deadline_hit = True
+                log.debug("%s: turn budget spent, forcing final answer", self.name)
+                final, history_count = await self._final_answer(
+                    messages,
+                    stats=stats,
+                    history_count=history_count,
+                    tool_hits=tool_hits,
+                    deadline=deadline,
+                )
+                break
+            reply, history_count = await self._chat_fitted(
+                messages,
+                stats=stats,
+                history_count=history_count,
+                tool_hits=tool_hits,
+                tools=[SEARCH_TOOL],
+                deadline=deadline,
+            )
             log.debug(
                 "%s: step %d finish=%s tool_calls=%d",
                 self.name,
@@ -172,7 +206,12 @@ class AgentAnswerer(Answerer):
             )
             if not reply.tool_calls:
                 final, history_count = await self._final_answer(
-                    messages, stats=stats, history_count=history_count, reply=reply
+                    messages,
+                    stats=stats,
+                    history_count=history_count,
+                    tool_hits=tool_hits,
+                    deadline=deadline,
+                    reply=reply,
                 )
                 break
 
@@ -196,6 +235,8 @@ class AgentAnswerer(Answerer):
                     stats.duplicate_searches += 1
                 else:
                     stats.searches += 1
+                if found:
+                    tool_hits[call.id] = found
                 for hit in found:
                     if hit.chunk.id not in seen:
                         seen[hit.chunk.id] = hit
@@ -211,7 +252,11 @@ class AgentAnswerer(Answerer):
                         stalled,
                     )
                     final, history_count = await self._final_answer(
-                        messages, stats=stats, history_count=history_count
+                        messages,
+                        stats=stats,
+                        history_count=history_count,
+                        tool_hits=tool_hits,
+                        deadline=deadline,
                     )
                     break
             else:
@@ -219,7 +264,11 @@ class AgentAnswerer(Answerer):
 
         if final is None:
             final, history_count = await self._final_answer(
-                messages, stats=stats, history_count=history_count
+                messages,
+                stats=stats,
+                history_count=history_count,
+                tool_hits=tool_hits,
+                deadline=deadline,
             )
         return self._finish(final, seen, history_citations, opts, stats, steps=steps)
 
@@ -318,31 +367,90 @@ class AgentAnswerer(Answerer):
         *,
         stats: _Stats,
         history_count: int,
+        tool_hits: Mapping[str, list[Hit]],
+        deadline: float,
         reply: Reply | None = None,
     ) -> tuple[Reply, int]:
-        history_count = self._fit_messages(messages, history_count=history_count)
-        if reply is None:
+        if reply is None and self._time_left(deadline) > 0.5:
             messages.append({"role": "user", "content": FORCED_FINAL_PROMPT})
-            reply = await self._chat(messages, stats=stats)
+            reply, history_count = await self._chat_fitted(
+                messages,
+                stats=stats,
+                history_count=history_count,
+                tool_hits=tool_hits,
+                deadline=deadline,
+            )
+        if reply is None:
+            # No time left for even one final call: say so instead of overshooting.
+            stats.deadline_hit = True
+            return Reply(content=EMPTY_ANSWER), history_count
         if reply.finish_reason != "length" or not self._settings.repair_truncated:
             return reply, history_count
         repair_tokens = min(max(self._settings.max_tokens, 1024) * 2, 8192)
-        repaired = await self._chat(
-            [
-                *messages,
-                {"role": "assistant", "content": reply.content},
-                {"role": "user", "content": REPAIR_PROMPT},
-            ],
+        repair_messages = [
+            *messages,
+            {"role": "assistant", "content": reply.content},
+            {"role": "user", "content": REPAIR_PROMPT},
+        ]
+        repaired, _ = await self._chat_fitted(
+            repair_messages,
             stats=stats,
+            history_count=history_count,
+            tool_hits=tool_hits,
             max_tokens=repair_tokens,
+            deadline=deadline,
         )
         return (repaired if repaired.content.strip() else reply), history_count
+
+    async def _chat_fitted(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        stats: _Stats,
+        history_count: int,
+        tool_hits: Mapping[str, Sequence[Hit]],
+        deadline: float,
+        tools: Sequence[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
+    ) -> tuple[Reply, int]:
+        """Fit, chat, and on a server-side overflow shrink once and try again."""
+        for attempt in (1, 2):
+            history_count = self._fit_messages(
+                messages,
+                history_count=history_count,
+                tool_hits=tool_hits,
+                scale=stats.token_scale,
+            )
+            try:
+                reply = await self._chat(
+                    messages,
+                    stats=stats,
+                    tools=tools,
+                    max_tokens=max_tokens,
+                    deadline=deadline,
+                )
+                return reply, history_count
+            except ContextOverflow as exc:
+                if attempt == 2:
+                    raise PermanentError(
+                        f"{self.name}: prompt does not fit the window after shrinking: {exc}"
+                    ) from exc
+                log.warning("%s: context overflow, shrinking harder: %s", self.name, exc)
+                history_count = self._shrink_hard(messages, history_count, tool_hits)
+        raise AssertionError("unreachable")
+
+    def _time_left(self, deadline: float) -> float:
+        return deadline - self._clock()
+
+    def _call_timeout(self, deadline: float) -> float:
+        return max(0.1, min(self._settings.timeout_s, self._time_left(deadline)))
 
     async def _chat(
         self,
         messages: Sequence[dict[str, Any]],
         *,
         stats: _Stats,
+        deadline: float,
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
     ) -> Reply:
@@ -350,12 +458,23 @@ class AgentAnswerer(Answerer):
         if client is None:
             raise PermanentError(f"{self.name}: chat() called before setup()")
         stats.llm_calls += 1
-        return await client.complete(
+        reply = await client.complete(
             messages,
             tools=tools,
             temperature=self._settings.temperature,
             max_tokens=max_tokens or self._settings.max_tokens,
+            timeout_s=self._call_timeout(deadline),
         )
+        if reply.usage is not None:
+            stats.prompt_tokens += reply.usage.prompt_tokens
+            stats.completion_tokens += reply.usage.completion_tokens
+            # The provider just measured the prompt: use the fact to correct the estimate
+            # for the rest of the turn. Chat templates add overhead, so the ratio is >= 1.
+            estimated = _estimate_messages(messages)
+            if estimated > 0 and reply.usage.prompt_tokens > 0:
+                ratio = reply.usage.prompt_tokens / estimated
+                stats.token_scale = max(stats.token_scale, min(4.0, ratio))
+        return reply
 
     def _finish(
         self,
@@ -371,7 +490,8 @@ class AgentAnswerer(Answerer):
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the final answer", self.name)
         truncated = reply.finish_reason == "length"
-        citations = _resolve_citations(text, seen, history_citations)[: opts.max_citations]
+        markers = _citation_markers(text)
+        citations = _resolve_citations(markers, seen, history_citations)[: opts.max_citations]
 
         if not text:
             text = EMPTY_ANSWER
@@ -394,27 +514,36 @@ class AgentAnswerer(Answerer):
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "truncated": "true" if truncated else "false",
+                "prompt_tokens": str(stats.prompt_tokens),
+                "completion_tokens": str(stats.completion_tokens),
+                "deadline": "hit" if stats.deadline_hit else "none",
                 "model": self._settings.model,
             },
         )
 
-    def _fit_messages(self, messages: list[dict[str, Any]], *, history_count: int = 0) -> int:
+    def _fit_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        history_count: int = 0,
+        tool_hits: Mapping[str, Sequence[Hit]] | None = None,
+        scale: float = 1.0,
+    ) -> int:
         """Shrink tool results, then history, then the current question, under the window.
 
         History messages are the ones `_append_history` inserted right after the system
         prompt. Only they may be dropped: deleting an arbitrary message would break the
         assistant `tool_calls` / `tool` pairing that the chat API requires.
 
+        `scale` is the correction learned from the provider's `usage`: when it reports
+        more prompt tokens than estimated, the budget shrinks by that ratio.
+
         Returns how many history messages are still in the list.
         """
         budget = self._settings.context_window - self._settings.reserve_tokens
-        while _estimate_messages(messages) > budget:
-            tool = _largest_message(messages, role="tool", min_chars=400)
-            if tool is not None:
-                content = tool.get("content")
-                if isinstance(content, str):
-                    tool["content"] = _truncate_chars(content, max(200, len(content) // 2))
-                    continue
+        while _estimate_messages(messages) * scale > budget:
+            if self._shrink_tool(messages, tool_hits):
+                continue
 
             if history_count > 0:
                 del messages[1]
@@ -432,6 +561,54 @@ class AgentAnswerer(Answerer):
                 f"{self.name}: prompt exceeds context window {self._settings.context_window} tokens"
             )
         return history_count
+
+    def _shrink_tool(
+        self,
+        messages: list[dict[str, Any]],
+        tool_hits: Mapping[str, Sequence[Hit]] | None,
+    ) -> bool:
+        """Re-render the largest tool result from its hits instead of halving a string."""
+        tool = _largest_message(messages, role="tool", min_chars=400)
+        if tool is None:
+            return False
+        content = tool.get("content")
+        if not isinstance(content, str):
+            return False
+        limit = max(200, len(content) // 2)
+        hits = (tool_hits or {}).get(str(tool.get("tool_call_id")))
+        rendered = self._render_tool(hits, limit=limit) if hits else _truncate_chars(content, limit)
+        if len(rendered) >= len(content):
+            # The per-hit floor (200 chars) can make a re-render no smaller than the old text.
+            rendered = _truncate_chars(content, limit)
+        tool["content"] = rendered
+        return True
+
+    def _shrink_hard(
+        self,
+        messages: list[dict[str, Any]],
+        history_count: int,
+        tool_hits: Mapping[str, Sequence[Hit]],
+    ) -> int:
+        """Last resort after a server-side overflow: the estimate was too optimistic."""
+        for message in messages:
+            if message.get("role") != "tool":
+                continue
+            content = message.get("content")
+            if not isinstance(content, str):
+                continue
+            hits = tool_hits.get(str(message.get("tool_call_id")))
+            rendered = self._render_tool(hits, limit=300) if hits else content
+            message["content"] = _truncate_chars(rendered, 300)
+
+        keep = 2
+        if history_count > keep:
+            del messages[1 : 1 + history_count - keep]
+            history_count = keep
+        return history_count
+
+    def _render_tool(self, hits: Sequence[Hit], *, limit: int) -> str:
+        per_hit = max(200, limit // max(1, len(hits)) - 80)
+        return format_hits(hits, max_chars=per_hit)
 
 
 def _assistant_message(reply: Reply) -> dict[str, Any]:
@@ -461,14 +638,21 @@ def _history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
     return citations
 
 
+def _citation_markers(text: str) -> list[str]:
+    """Chunk markers from prose only: code samples and markdown links are not citations."""
+    prose = FENCE_RE.sub(" ", text)
+    prose = MD_LINK_RE.sub(r"\1", prose)
+    return CITATION_RE.findall(prose)
+
+
 def _resolve_citations(
-    text: str,
+    markers: Sequence[str],
     seen: Mapping[str, Hit],
     history: Mapping[str, Citation],
 ) -> list[Citation]:
     result: list[Citation] = []
     used: set[str] = set()
-    for chunk_id in CITATION_RE.findall(text):
+    for chunk_id in markers:
         if chunk_id in used:
             continue
         hit = seen.get(chunk_id)

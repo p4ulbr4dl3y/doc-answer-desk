@@ -68,3 +68,7 @@ class ContextFailed(PermanentError):
 
 class LlmFailed(TransientError):
     pass
+
+
+class ContextOverflow(PermanentError):
+    """The prompt does not fit the model window. A plugin must shrink it, not retry blindly."""

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from ocrrag_core import LlmFailed, PermanentError
+from ocrrag_core import ContextOverflow, LlmFailed, PermanentError
 from ocrrag_lib_llm import ChatClient, chat_path_for
 
 
@@ -256,3 +256,90 @@ async def test_base_url_never_doubles_v1(base_url: str, path: str):
 def test_chat_path_ignores_query_and_trailing_slash():
     assert chat_path_for("http://test/v1/?x=1") == "/chat/completions"
     assert chat_path_for("http://test/openai") == "/v1/chat/completions"
+
+
+async def test_usage_is_reported_when_the_server_sends_it():
+    body = {
+        **reply("ok"),
+        "usage": {"prompt_tokens": 120, "completion_tokens": 8, "total_tokens": 128},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert result.usage is not None
+    assert (result.usage.prompt_tokens, result.usage.completion_tokens) == (120, 8)
+    assert result.usage.total_tokens == 128
+
+
+async def test_usage_is_absent_when_the_server_does_not_report_it():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=reply("ok"))
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert result.usage is None
+
+
+async def test_malformed_usage_does_not_break_the_reply():
+    body = {**reply("ok"), "usage": {"prompt_tokens": "many", "completion_tokens": True}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert result.content == "ok"
+    assert result.usage is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "the request exceeds the available context size",
+        "This model's maximum context length is 32768 tokens",
+        "n_prompt_tokens > n_ctx",
+    ],
+)
+async def test_context_overflow_is_typed_and_not_retried(message: str):
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(400, json={"error": {"message": message}})
+
+    async with client(handler) as chat:
+        with pytest.raises(ContextOverflow):
+            await chat.complete([{"role": "user", "content": "x"}])
+
+    assert len(calls) == 1
+
+
+async def test_generic_400_stays_permanent():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text="bad request")
+
+    async with client(handler) as chat:
+        with pytest.raises(PermanentError) as caught:
+            await chat.complete([{"role": "user", "content": "x"}])
+
+    assert not isinstance(caught.value, ContextOverflow)
+
+
+async def test_time_budget_stops_retries_instead_of_sleeping():
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.ReadTimeout("slow", request=request)
+
+    async with client(handler, retry_attempts=5, retry_backoff_s=10.0) as chat:
+        with pytest.raises(LlmFailed):
+            await chat.complete([{"role": "user", "content": "x"}], timeout_s=0.001)
+
+    assert len(calls) == 1, "a 10s backoff cannot fit a 1ms budget"

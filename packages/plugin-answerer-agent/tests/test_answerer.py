@@ -28,7 +28,7 @@ from ocrrag_plugin_answerer_agent.answerer import (
     _estimate_messages,
     _strip_tool_markup,
 )
-from ocrrag_plugin_answerer_agent.tools import EMPTY_RESULT
+from ocrrag_plugin_answerer_agent.tools import EMPTY_RESULT, format_hits
 
 
 def hit(chunk_id: str, text: str, *, page: int = 0) -> Hit:
@@ -81,8 +81,10 @@ async def make_plugin(
     handler,
     search,
     settings: AgentSettings | None = None,
+    *,
+    clock=None,
 ) -> AgentAnswerer:
-    plugin = AgentAnswerer(transport=httpx.MockTransport(handler))
+    plugin = AgentAnswerer(transport=httpx.MockTransport(handler), clock=clock)
     await plugin.setup(settings or AgentSettings(base_url="http://test"), {"search": search})
     return plugin
 
@@ -737,3 +739,186 @@ async def test_plain_answer_is_not_marked_as_stripped():
 def test_strip_tool_markup_cuts_at_every_known_marker(marker: str):
     assert _strip_tool_markup(f"до {marker} после") == ("до", True)
     assert _strip_tool_markup("обычный ответ") == ("обычный ответ", False)
+
+
+# --- provider usage, turn budget, overflow recovery ------------------------
+
+
+async def test_provider_usage_reaches_answer_attrs():
+    body = {
+        **chat_reply(content="ответ"),
+        "usage": {"prompt_tokens": 300, "completion_tokens": 12},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("вопрос", [hit("d:1", "x")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["prompt_tokens"] == "300"
+    assert answer.attrs["completion_tokens"] == "12"
+
+
+async def test_reported_usage_shrinks_the_next_request():
+    bodies: list[dict[str, Any]] = []
+    history = tuple(
+        Turn(role="user" if index % 2 == 0 else "assistant", text=f"{index}:" + "x" * 2000)
+        for index in range(3)
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    **chat_reply(tool_calls=[tool_call({"query": "q"})]),
+                    "usage": {"prompt_tokens": 5000, "completion_tokens": 20},
+                },
+            )
+        return httpx.Response(200, json=chat_reply(content="ok"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([hit("d:2", "текст")]),
+        AgentSettings(
+            base_url="http://test",
+            context_window=4096,
+            reserve_tokens=2048,
+            max_history_tokens=100_000,
+        ),
+    )
+    try:
+        await plugin.answer("вопрос", [], AnswerOptions(history=history))
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2
+    assert len(bodies[1]["messages"]) < len(bodies[0]["messages"]), (
+        "usage must correct the estimate"
+    )
+
+
+async def test_turn_budget_forces_a_final_answer_without_another_tool_round():
+    bodies: list[dict[str, Any]] = []
+    now = [0.0]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        now[0] += 60.0  # the first call burns the whole turn budget
+        return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "q"})]))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([hit("d:2", "текст")]),
+        AgentSettings(base_url="http://test", turn_budget_s=45.0, final_reserve_s=8.0),
+        clock=lambda: now[0],
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 1, "no time left for another model call"
+    assert answer.text == EMPTY_ANSWER
+    assert answer.attrs["deadline"] == "hit"
+
+
+async def test_context_overflow_shrinks_and_retries_once():
+    bodies: list[dict[str, Any]] = []
+    history = tuple(
+        Turn(role="user" if index % 2 == 0 else "assistant", text=f"{index}:" + "x" * 2000)
+        for index in range(3)
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        chars = sum(len(message.get("content") or "") for message in body["messages"])
+        if chars > 5000:
+            return httpx.Response(
+                400,
+                json={"error": {"message": "the request exceeds the available context size"}},
+            )
+        return httpx.Response(200, json=chat_reply(content="ok"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(
+            base_url="http://test",
+            context_window=4096,
+            reserve_tokens=2048,
+            max_history_tokens=100_000,
+        ),
+    )
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions(history=history))
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "ok"
+    assert len(bodies) == 2
+    assert len(bodies[1]["messages"]) < len(bodies[0]["messages"])
+
+
+async def test_context_overflow_after_shrinking_is_permanent():
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(
+            400,
+            json={"error": {"message": "This model's maximum context length is 4096 tokens"}},
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        with pytest.raises(PermanentError, match="does not fit"):
+            await plugin.answer("вопрос", [hit("d:1", "x")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert len(calls) == 2, "one retry after shrinking, then give up"
+
+
+async def test_citations_ignore_code_fences_and_markdown_links():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="Пример:\n```\n[d:1]\n```\nСм. [d:2](http://x) и [d:3]"),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer(
+            "q",
+            [hit("d:1", "a"), hit("d:2", "b"), hit("d:3", "c")],
+            AnswerOptions(),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert [citation.chunk_id for citation in answer.citations] == ["d:3"]
+
+
+def test_shrinking_rerenders_tool_results_with_their_headers():
+    plugin = AgentAnswerer()
+    plugin._settings = AgentSettings(context_window=4096, reserve_tokens=2048)
+    hits = [hit(f"d:{index}", "я" * 2000) for index in range(5)]
+    content = format_hits(hits, max_chars=5000)
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "system"},
+        {"role": "tool", "tool_call_id": "c1", "content": content},
+    ]
+
+    plugin._fit_messages(messages, tool_hits={"c1": hits})
+
+    shrunk = messages[-1]["content"]
+    assert len(shrunk) < len(content)
+    for index in range(5):
+        assert f"[d:{index}]" in shrunk, "a re-render keeps every chunk header"

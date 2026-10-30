@@ -6,16 +6,30 @@ across eval runs. Tuning knobs live in `ContextOptions`.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from .types import Hit
 
 CHARS_PER_TOKEN = 4
+# Cyrillic is denser under BPE tokenizers used by chat models: roughly 2-2.6 chars per
+# token against 4 for English. A single constant silently under-counts every Russian
+# prompt, which is exactly the corpus this project indexes.
+CYRILLIC_CHARS_PER_TOKEN = 2.5
 
 
 def estimate_tokens(text: str) -> int:
-    """Cheap, provider-agnostic estimate. Replace only with a versioned tokenizer."""
-    return max(1, (len(text) + CHARS_PER_TOKEN - 1) // CHARS_PER_TOKEN)
+    """Conservative, provider-agnostic estimate. Replace only with a versioned tokenizer.
+
+    Mixed text is weighted per script, so a Russian prompt is not treated as if it were
+    English of the same length. The floor stays `len(text) / 4`: the estimate never gets
+    smaller than the old Latin-only value, so callers tuned for English keep working.
+    """
+    if not text:
+        return 1
+    cyrillic = sum(1 for char in text if "\u0400" <= char <= "\u04ff")
+    approximate = (len(text) - cyrillic) / CHARS_PER_TOKEN + cyrillic / CYRILLIC_CHARS_PER_TOKEN
+    return max(1, math.ceil(approximate))
 
 
 def dedupe_by_document(hits: Sequence[Hit], max_per_document: int) -> list[Hit]:

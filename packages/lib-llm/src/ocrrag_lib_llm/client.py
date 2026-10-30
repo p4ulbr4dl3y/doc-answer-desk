@@ -13,6 +13,7 @@ cannot fix it.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
@@ -20,10 +21,30 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx
-from ocrrag_core.errors import LlmFailed, PermanentError
+from ocrrag_core.errors import ContextOverflow, LlmFailed, PermanentError
 
 CHAT_PATH = "/v1/chat/completions"
 RETRYABLE_STATUS: frozenset[int] = frozenset({408, 425, 429})
+# Servers spell the same condition differently: OpenAI, llama.cpp, vLLM, gateways.
+CONTEXT_OVERFLOW_MARKERS: tuple[str, ...] = (
+    "context_length_exceeded",
+    "context length",
+    "available context size",
+    "maximum context",
+    "too many tokens",
+    "prompt is too long",
+    "tokens to keep",
+    "n_prompt_tokens",
+)
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Billed tokens for one request. Absent when the server does not report them."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -42,6 +63,7 @@ class Reply:
     content: str
     tool_calls: tuple[ToolCall, ...] = ()
     finish_reason: str = ""
+    usage: Usage | None = None
 
 
 def chat_path_for(base_url: str) -> str:
@@ -88,8 +110,13 @@ class ChatClient:
         tools: Sequence[Mapping[str, Any]] | None = None,
         temperature: float = 0.0,
         max_tokens: int | None = None,
+        timeout_s: float | None = None,
     ) -> Reply:
-        """One chat round. `tools` is offered only when non-empty."""
+        """One chat round. `tools` is offered only when non-empty.
+
+        `timeout_s` bounds the whole call, retries and backoff included: a caller with a
+        turn budget must not have its retries outlive the budget.
+        """
         body: dict[str, Any] = {
             "model": self._model,
             "messages": [dict(message) for message in messages],
@@ -99,7 +126,7 @@ class ChatClient:
             body["max_tokens"] = max_tokens
         if tools:
             body["tools"] = [dict(tool) for tool in tools]
-        return self._reply(await self._post(body))
+        return self._reply(await self._post(body, timeout_s=timeout_s))
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -112,16 +139,27 @@ class ChatClient:
 
     # --- internals ---------------------------------------------------------
 
-    async def _post(self, body: Mapping[str, Any]) -> dict[str, Any]:
+    async def _post(
+        self, body: Mapping[str, Any], *, timeout_s: float | None = None
+    ) -> dict[str, Any]:
+        deadline = None if timeout_s is None else time.monotonic() + timeout_s
         attempt = 0
         while True:
             attempt += 1
+            remaining = _remaining(deadline)
+            if remaining is not None and remaining <= 0:
+                raise LlmFailed("chat deadline exhausted before the request")
             try:
-                response = await self._client.post(self._chat_path, json=body)
+                if remaining is None:
+                    response = await self._client.post(self._chat_path, json=body)
+                else:
+                    response = await self._client.post(
+                        self._chat_path, json=body, timeout=max(remaining, 0.001)
+                    )
             except httpx.TransportError as exc:
                 if attempt > self._retry_attempts:
                     raise LlmFailed(f"chat transport error: {exc}") from exc
-                await self._backoff(attempt)
+                await self._backoff(attempt, deadline)
                 continue
             except httpx.HTTPError as exc:
                 raise PermanentError(f"chat request failed: {exc}") from exc
@@ -132,16 +170,22 @@ class ChatClient:
                     raise LlmFailed(
                         f"chat HTTP {status} at {_where(response)}: {_snippet(response)}"
                     )
-                await self._backoff(attempt)
+                await self._backoff(attempt, deadline)
                 continue
             if status >= 400:
-                raise PermanentError(
-                    f"chat HTTP {status} at {_where(response)}: {_snippet(response)}"
-                )
+                reason = f"chat HTTP {status} at {_where(response)}: {_snippet(response)}"
+                if _is_context_overflow(response):
+                    raise ContextOverflow(reason)
+                raise PermanentError(reason)
             return _payload(response)
 
-    async def _backoff(self, attempt: int) -> None:
+    async def _backoff(self, attempt: int, deadline: float | None = None) -> None:
         delay = self._retry_backoff_s * 2 ** (attempt - 1)
+        remaining = _remaining(deadline)
+        if remaining is not None:
+            if remaining <= 0:
+                raise LlmFailed("chat deadline exhausted while backing off")
+            delay = min(delay, remaining)
         if delay > 0:
             await anyio.sleep(delay)
 
@@ -165,7 +209,37 @@ class ChatClient:
             content=content,
             tool_calls=_tool_calls(message),
             finish_reason=finish if isinstance(finish, str) else "",
+            usage=_usage(payload.get("usage")),
         )
+
+
+def _remaining(deadline: float | None) -> float | None:
+    return None if deadline is None else deadline - time.monotonic()
+
+
+def _count(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def _usage(raw: object) -> Usage | None:
+    """Servers report usage differently; a malformed value must not break the answer."""
+    if not isinstance(raw, dict):
+        return None
+    prompt = _count(raw.get("prompt_tokens"))
+    completion = _count(raw.get("completion_tokens"))
+    total = _count(raw.get("total_tokens")) or prompt + completion
+    if prompt == 0 and completion == 0:
+        return None
+    return Usage(prompt_tokens=prompt, completion_tokens=completion, total_tokens=total)
+
+
+def _is_context_overflow(response: httpx.Response) -> bool:
+    if response.status_code not in (400, 413, 422):
+        return False
+    body = response.text.lower()
+    return any(marker in body for marker in CONTEXT_OVERFLOW_MARKERS)
 
 
 def _payload(response: httpx.Response) -> dict[str, Any]:

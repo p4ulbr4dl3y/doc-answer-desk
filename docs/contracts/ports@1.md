@@ -112,6 +112,9 @@ async def answer(query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer
 Plain and agentic answerers share this contract. Agentic ones get `deps["search"]`
 (`SearchFn` facade) at `setup()` and loop inside `answer()`; the core enforces the
 wall-clock deadline from `StageOptions.budget` around `answer()` (see ADR-0004).
+A plugin may keep a smaller turn budget of its own: the core deadline is the hard stop,
+the plugin budget is what turns a slow provider into a partial answer instead of
+`DeadlineExceeded` (ADR-0017).
 An answerer that searched through the facade may cite chunks found there: citations must
 stay within everything it saw - the initial `hits` plus tool results. The conformance
 suite takes those tool results as `seen_hits`, because it cannot observe the facade.
