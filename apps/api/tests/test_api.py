@@ -316,6 +316,29 @@ def test_ask_can_be_filtered_by_document(tmp_path: Path) -> None:
     assert answer["answer"]["citations"] == []
 
 
+def test_ask_accepts_the_search_window(tmp_path: Path) -> None:
+    """The answerer sees the same window `/search` would return for the same knobs."""
+    with _client(tmp_path) as client:
+        job_id = client.post("/ingest").json()["job_id"]
+        _wait_for_job(client, job_id)
+        narrow = client.post("/ask", json={"query": "акт", "k": 1}).json()
+        wider = client.post("/ask", json={"query": "акт", "k": 5, "candidates": 20}).json()
+
+    assert len(narrow["answer"]["citations"]) == 1
+    assert 1 < len(wider["answer"]["citations"]) <= 5
+
+
+def test_ask_window_is_bounded(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        too_small = client.post("/ask", json={"query": "акт", "k": 0})
+        too_large = client.post("/ask", json={"query": "акт", "k": 51})
+        huge_pool = client.post("/ask", json={"query": "акт", "candidates": 201})
+
+    for response in (too_small, too_large, huge_pool):
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "ValidationError"
+
+
 def test_unknown_job_is_a_structured_404(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         response = client.get("/jobs/nope")

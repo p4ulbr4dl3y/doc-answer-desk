@@ -35,6 +35,10 @@ class AskRequest(ApiModel):
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     session: str | None = None
     document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
+    # Same knobs as `SearchRequest`; `None` keeps the pipeline's configured window, so an
+    # existing caller sees no change (ADR-0027).
+    k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
+    candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
 
 
 class AskResponse(ApiModel):

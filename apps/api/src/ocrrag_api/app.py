@@ -224,9 +224,18 @@ async def ask(
 ) -> AskResponse:
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
     if data.session:
-        answer = await state.chat.ask(principal, data.session, data.query, flt=flt)
+        answer = await state.chat.ask(
+            principal,
+            data.session,
+            data.query,
+            k=data.k,
+            candidates=data.candidates,
+            flt=flt,
+        )
     else:
-        answer = await state.service.ask(principal, data.query, flt=flt)
+        answer = await state.service.ask(
+            principal, data.query, k=data.k, candidates=data.candidates, flt=flt
+        )
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
 
 
