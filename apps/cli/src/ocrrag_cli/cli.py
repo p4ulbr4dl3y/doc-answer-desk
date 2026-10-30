@@ -98,6 +98,23 @@ def _parser() -> argparse.ArgumentParser:
         help="restrict retrieval to this document id (repeatable)",
     )
     ask.add_argument(
+        "--limit",
+        "-k",
+        dest="k",
+        type=_int_between("limit", MIN_SEARCH_K, MAX_SEARCH_K),
+        default=None,
+        metavar="N",
+        help="how many hits the answerer sees "
+        f"({MIN_SEARCH_K}..{MAX_SEARCH_K}; default: pipeline config)",
+    )
+    ask.add_argument(
+        "--candidates",
+        type=_int_between("candidates", MIN_SEARCH_K, MAX_SEARCH_CANDIDATES),
+        default=None,
+        metavar="N",
+        help="widen the pool a reranker sees before cutting to --limit",
+    )
+    ask.add_argument(
         "--session",
         metavar="ID",
         help="continue this journal instead of a stateless answer",
@@ -238,7 +255,13 @@ async def _index(service: PipelineService, args: argparse.Namespace) -> int:
 
 
 async def _ask(service: PipelineService, args: argparse.Namespace) -> int:
-    answer = await service.ask(LOCAL_PRINCIPAL, args.query, flt=_filter(args))
+    answer = await service.ask(
+        LOCAL_PRINCIPAL,
+        args.query,
+        k=args.k,
+        candidates=args.candidates,
+        flt=_filter(args),
+    )
     return _emit_answer(service.namespace, answer, args.as_json)
 
 

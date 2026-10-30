@@ -321,6 +321,32 @@ def test_search_rejects_an_oversized_candidate_pool(tmp_path: Path) -> None:
     assert raised.value.code == 2
 
 
+def test_ask_limit_narrows_the_window(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    spec, registry = _indexed(tmp_path, capsys)
+
+    code = main(
+        ["ask", "кто подписал", "--spec", str(spec), "--limit", "1", "--json"], registry=registry
+    )
+
+    assert code == 0
+    answer = json.loads(capsys.readouterr().out)["answer"]
+    assert len(answer["citations"]) == 1, "the answerer must see the requested window"
+
+
+def test_ask_accepts_the_short_k_alias(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    spec, registry = _indexed(tmp_path, capsys)
+
+    assert main(["ask", "акт", "--spec", str(spec), "-k", "1", "--json"], registry=registry) == 0
+    assert len(json.loads(capsys.readouterr().out)["answer"]["citations"]) == 1
+
+
+def test_ask_limit_is_bounded(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as raised:
+        main(["ask", "акт", "--spec", str(_spec(tmp_path)), "--limit", "0"])
+
+    assert raised.value.code == 2
+
+
 def test_an_oversized_session_query_does_not_start_a_journal(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
