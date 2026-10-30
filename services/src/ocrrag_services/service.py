@@ -50,6 +50,7 @@ class PipelineInfo(ServiceModel):
     corpus: str
     corpus_version: str
     namespace: str
+    index_hash: str
     pipeline_hash: str
     stages: tuple[StageInfo, ...]
 
@@ -106,6 +107,10 @@ class PipelineService:
     def pipeline_hash(self) -> str:
         return self._pipeline.pipeline_hash
 
+    @property
+    def index_hash(self) -> str:
+        return self._pipeline.index_hash
+
     def describe(self) -> PipelineInfo:
         """Public identity of the pipeline: no plugin internals, no config secrets."""
         spec = self._pipeline.spec
@@ -113,6 +118,7 @@ class PipelineService:
             corpus=spec.corpus,
             corpus_version=spec.corpus_version,
             namespace=self._pipeline.namespace,
+            index_hash=self._pipeline.index_hash,
             pipeline_hash=self._pipeline.pipeline_hash,
             stages=tuple(
                 StageInfo(port=stage.port, plugin=stage.plugin) for stage in spec.enabled_stages()

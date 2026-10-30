@@ -17,6 +17,7 @@ from ocrrag_core import (
     EmbedFailed,
     Pipeline,
     Registry,
+    RetrieveOptions,
     RetryOptions,
     SourceRef,
     StageOptions,
@@ -26,6 +27,7 @@ from ocrrag_core import (
 from ocrrag_core.errors import PermanentError, TransientError
 from ocrrag_core.stage_kinds import validate_structure
 from ocrrag_core.testing import (
+    FakeAnswerer,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
@@ -108,13 +110,49 @@ async def test_rule_failure_closes_created_plugins():
 # --- namespace -------------------------------------------------------------
 
 
-async def test_namespace_is_derived_from_embedding_space_and_pipeline():
+async def test_namespace_is_derived_from_embedding_space_and_index():
     pipeline = await Pipeline.build(make_spec(), make_registry())
     try:
         assert pipeline.namespace.startswith("test_v1_fake_8_"), pipeline.namespace
-        assert pipeline.namespace.endswith(pipeline.pipeline_hash[:8])
+        assert pipeline.namespace.endswith(pipeline.index_hash[:8])
     finally:
         await pipeline.aclose()
+
+
+async def test_query_only_changes_keep_the_index_but_change_runtime_identity():
+    """A new answerer is a new pipeline, not a reason to reindex."""
+    spec = make_spec()
+    swapped_spec = spec.model_copy(
+        update={
+            "stages": tuple(
+                StageRef(port=stage.port, plugin="other", config=stage.config)
+                if stage.port == "answerer"
+                else stage
+                for stage in spec.stages
+            )
+        }
+    )
+    plain = await Pipeline.build(spec, make_registry())
+    swapped = await Pipeline.build(swapped_spec, make_registry(answerer={"other": FakeAnswerer}))
+    try:
+        assert plain.namespace == swapped.namespace
+        assert plain.index_hash == swapped.index_hash
+        assert plain.pipeline_hash != swapped.pipeline_hash
+    finally:
+        await plain.aclose()
+        await swapped.aclose()
+
+
+async def test_retrieval_options_do_not_move_the_namespace():
+    dense = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=3))
+    broad = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=40))
+    a = await Pipeline.build(make_spec(options=dense), make_registry())
+    b = await Pipeline.build(make_spec(options=broad), make_registry())
+    try:
+        assert a.namespace == b.namespace
+    finally:
+        await a.aclose()
+        await b.aclose()
 
 
 async def test_different_options_give_a_different_namespace():

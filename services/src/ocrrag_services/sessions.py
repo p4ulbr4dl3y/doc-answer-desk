@@ -136,15 +136,17 @@ class ChatService:
         return events[0]
 
     def _check_identity(self, session_id: str, started: SessionStarted) -> None:
-        if (
-            started.namespace == self._pipeline.namespace
-            and started.pipeline_hash == self._pipeline.pipeline_hash
-        ):
+        """A session belongs to an index, not to a pipeline revision.
+
+        Swapping the answerer or the reranker keeps the same corpus and the same stored
+        chunks, so the conversation can continue. A different namespace means different
+        evidence, and continuing would silently answer from another index.
+        """
+        if started.namespace == self._pipeline.namespace:
             return
         raise ConfigError(
-            f"session {session_id!r} belongs to {started.namespace} "
-            f"({started.pipeline_hash[:8]}), pipeline is {self._pipeline.namespace} "
-            f"({self._pipeline.pipeline_hash[:8]})"
+            f"session {session_id!r} belongs to {started.namespace}, "
+            f"pipeline is {self._pipeline.namespace}"
         )
 
 

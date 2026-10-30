@@ -43,7 +43,7 @@ from .ports import (
 from .registry import Registry
 from .rules import check_rules
 from .spec import PipelineSpec, load_spec
-from .stage_kinds import STAGE_KINDS, validate_structure
+from .stage_kinds import INDEX_PORTS, STAGE_KINDS, validate_structure
 from .tracing import NULL_TRACER, Tracer
 from .types import (
     Answer,
@@ -75,8 +75,12 @@ class Pipeline:
         self.spec = spec
         self._parts: dict[str, Plugin] = dict(parts or {})
         self._tracer = tracer
+        # Runtime identity: every stage and option, for diagnostics and provenance.
         self.pipeline_hash = hash_spec(spec)
-        self.namespace = derive_namespace(spec, self._parts, self.pipeline_hash)
+        # Index identity: only what changes the stored bytes. Changing an answerer must
+        # not orphan an index, so it stays out of the namespace.
+        self.index_hash = index_hash(spec)
+        self.namespace = derive_namespace(spec, self._parts, self.index_hash)
 
     # --- construction ------------------------------------------------------
 
@@ -108,7 +112,7 @@ class Pipeline:
                 pipeline._parts[stage.port] = plugin
             # Rules that need values produced by setup(), e.g. a store's dim.
             check_rules(spec, pipeline._parts, phase="after_setup")
-            pipeline.namespace = derive_namespace(spec, pipeline._parts, pipeline.pipeline_hash)
+            pipeline.namespace = derive_namespace(spec, pipeline._parts, pipeline.index_hash)
             return pipeline
         except BaseException:
             # `created` owns every plugin, including the one whose setup raised and the
@@ -399,22 +403,53 @@ def make_search(pipeline: Pipeline) -> SearchFn:
     return search
 
 
+# Options that change the stored bytes. Retrieval, reranking, answer and budgets are
+# per-request knobs: turning a reranker on must not demand a reindex.
+INDEX_OPTION_FIELDS: tuple[str, ...] = ("ocr", "chunk", "embed")
+
+
 def hash_spec(spec: PipelineSpec) -> str:
+    """Full runtime fingerprint: every stage, every option, minus per-turn dialogue."""
     payload: dict[str, Any] = spec.model_dump(mode="json")
     # Per-request dialogue is not part of pipeline identity: hashing it would change the
     # namespace on every chat turn and force a full reindex. Drop the key instead of
     # emptying it, so hashes computed before `history` existed stay valid.
     payload["options"]["answer"].pop("history", None)
+    return _digest(payload)
+
+
+def index_hash(spec: PipelineSpec) -> str:
+    """Index fingerprint: the corpus, the stages that shape it, and their options.
+
+    A namespace is derived from this, so two pipelines that store the same bytes share
+    an index, and two that do not, never do. Answerer, retriever, reranker and their
+    options are deliberately absent.
+    """
+    options = spec.options.model_dump(mode="json")
+    payload: dict[str, Any] = {
+        "corpus": spec.corpus,
+        "corpus_version": spec.corpus_version,
+        "stages": [
+            stage.model_dump(mode="json")
+            for stage in spec.enabled_stages()
+            if stage.port in INDEX_PORTS
+        ],
+        "options": {field: options[field] for field in INDEX_OPTION_FIELDS},
+    }
+    return _digest(payload)
+
+
+def _digest(payload: Any) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Any], spec_hash: str) -> str:
-    """Namespace = embedding space + pipeline fingerprint. Derived, never configured."""
+def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Plugin], index_digest: str) -> str:
+    """Namespace = corpus + embedding space + index fingerprint. Derived, never configured."""
     embedder = parts.get("embedder")
-    if embedder is None:
-        return f"{spec.corpus}_{spec.corpus_version}_{spec_hash[:8]}"
-    return f"{spec.corpus}_{spec.corpus_version}_{embedder.name}_{embedder.dim}_{spec_hash[:8]}"
+    if not isinstance(embedder, Embedder):
+        return f"{spec.corpus}_{spec.corpus_version}_{index_digest[:8]}"
+    return f"{spec.corpus}_{spec.corpus_version}_{embedder.name}_{embedder.dim}_{index_digest[:8]}"
 
 
 def _sha256(data: bytes) -> str:
@@ -469,5 +504,6 @@ __all__ = [
     "Pipeline",
     "derive_namespace",
     "hash_spec",
+    "index_hash",
     "make_search",
 ]

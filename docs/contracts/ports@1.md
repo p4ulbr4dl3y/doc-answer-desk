@@ -81,7 +81,9 @@ async def delete_document(ns: str, document_id: str) -> int
 async def count(ns: str) -> int
 ```
 Upsert idempotent per chunk id; hits sorted by score desc; filter = `document_ids` + flat `attrs` equality only.
-Namespace encodes the embedding space: `docs_v1_<model>_<dim>` (see ADR-0002).
+Namespace encodes the corpus, the embedding space and the index fingerprint:
+`<corpus>_<corpus_version>_<model>_<dim>_<index_hash[:8]>`. It is derived from the ingest
+stages only, so changing an answerer or a reranker does not orphan the index (ADR-0020).
 
 port: lexical
 ```python

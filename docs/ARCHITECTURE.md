@@ -23,6 +23,11 @@ stage kinds), only the contract. `import ocrrag_core` must not pull a heavy depe
 (`Pipeline.sources()`): the connector enumerates, the core budgets/deduplicates/sorts,
 `services` ingests, `apps` render.
 
+Identity has two levels. `index_hash` covers only what the store holds (corpus, ingest
+stages, ingest options); `namespace` derives from it. `hash_spec` covers the whole spec
+and is diagnostics-only. Sessions bind to the namespace, so a new answerer continues an
+old dialogue instead of orphaning the index (ADR-0020).
+
 `apps/cli` and `apps/api` are peers: both build one `PipelineService` per process, ask
 through `services` and know nothing about plugins. The HTTP adapter (`apps/api`,
 ADR-0018) is Litestar; ingest there is a `202` plus an in-process job, because OCR costs

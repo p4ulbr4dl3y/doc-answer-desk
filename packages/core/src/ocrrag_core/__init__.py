@@ -23,7 +23,7 @@ from .errors import (
 )
 from .fusion import reciprocal_rank_fusion
 from .packing import estimate_tokens, pack
-from .pipeline import Pipeline, derive_namespace, hash_spec, make_search
+from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search
 from .ports import PORTS, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
@@ -125,6 +125,7 @@ __all__ = [
     "derive_namespace",
     "estimate_tokens",
     "hash_spec",
+    "index_hash",
     "load_spec",
     "make_search",
     "pack",

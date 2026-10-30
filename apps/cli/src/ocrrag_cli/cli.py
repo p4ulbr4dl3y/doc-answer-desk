@@ -246,6 +246,7 @@ def _doctor(service: PipelineService, args: argparse.Namespace) -> int:
 def _write_info(info: PipelineInfo) -> None:
     sys.stdout.write(f"corpus: {info.corpus} v{info.corpus_version}\n")
     sys.stdout.write(f"namespace: {info.namespace}\n")
+    sys.stdout.write(f"index: {info.index_hash}\n")
     sys.stdout.write(f"pipeline: {info.pipeline_hash}\n")
     for stage in info.stages:
         sys.stdout.write(f"stage {stage.port}: {stage.plugin}\n")

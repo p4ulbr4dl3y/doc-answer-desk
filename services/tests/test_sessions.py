@@ -117,6 +117,28 @@ async def test_attach_reuses_an_already_open_pipeline(tmp_path: Path) -> None:
     assert [item.session_id for item in await list_sessions(sessions)] == ["s1"]
 
 
+async def test_session_survives_a_pipeline_revision_with_the_same_index(tmp_path: Path) -> None:
+    """Swapping the answerer keeps the evidence, so the conversation continues."""
+    sessions = tmp_path / "sessions"
+    answerer = RecordingAnswerer()
+    spec = _spec(tmp_path)
+    async with await PipelineService.open(spec, registry=_registry(answerer)) as pipeline:
+        namespace = pipeline.namespace
+    # A journal written by another revision: same index, different runtime identity.
+    await SessionLog(sessions).start(
+        "s1", namespace=namespace, pipeline_hash="previous-revision", title="старый вопрос"
+    )
+
+    async with await ChatService.open(
+        spec, sessions_root=sessions, registry=_registry(answerer)
+    ) as chat:
+        answer = await chat.ask("s1", "второй вопрос")
+
+    assert answer.text
+    events = await SessionLog(sessions).read("s1")
+    assert [event.type for event in events] == ["session", "user", "assistant"]
+
+
 async def test_session_of_another_pipeline_is_rejected_before_writing(tmp_path: Path) -> None:
     sessions = tmp_path / "sessions"
     await SessionLog(sessions).start("s1", namespace="other", pipeline_hash="deadbeef")
