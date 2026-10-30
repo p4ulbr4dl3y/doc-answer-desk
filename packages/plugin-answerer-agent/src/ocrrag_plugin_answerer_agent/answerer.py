@@ -378,6 +378,7 @@ class AgentAnswerer(Answerer):
                 args,
                 max_hit_chars=self._settings.max_hit_chars,
                 max_total_chars=self._settings.max_tool_result_chars,
+                candidates=self._settings.search_candidates,
             )
         except OcrRagError as exc:
             log.warning("%s: search failed: %s", self.name, exc)

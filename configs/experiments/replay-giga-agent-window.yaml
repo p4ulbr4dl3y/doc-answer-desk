@@ -48,6 +48,9 @@ stages:
       max_stalled_steps: 2
       turn_budget_s: 60
       search_k: 8
+      # The reranker only sees the dense candidate list, so ask dense for 40 and show 8:
+      # with 8 candidates the gold chunk of 11 questions never reaches the rerank.
+      search_candidates: 40
       # A whole chunk (chunker max ~3200 chars) reaches the model; the initial context
       # holds six of them, and one search result holds all eight hits.
       max_initial_hits: 6

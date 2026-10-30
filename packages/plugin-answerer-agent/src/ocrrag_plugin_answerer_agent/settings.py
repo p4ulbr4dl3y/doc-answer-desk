@@ -10,6 +10,9 @@ DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по поиску в док
 Правила:
 - Сначала используй уже показанные фрагменты. Если фактов не хватает, вызови
   search_documents с новым запросом.
+- Если вопрос требует конкретного факта (номера, даты, должности, суммы, названия
+  организации) и его нет в показанных фрагментах, сначала вызови search_documents с
+  переформулировкой и только потом отвечай.
 - Не повторяй запрос с теми же аргументами. Если поиск не дал новых фрагментов,
   отвечай по тому, что уже есть.
 - Каждый факт подкрепляй идентификатором чанка в квадратных скобках: [chunk_id].
@@ -60,6 +63,11 @@ class AgentSettings(Spec):
     timeout_s: float = Field(default=120.0, gt=0)
     api_key: str = ""
     search_k: int = Field(default=8, ge=1, le=40)
+    # The reranker only sees what dense retrieval returned, so the candidate pool must be
+    # wider than the hits shown to the model: with 8 candidates a chunk that dense ranks
+    # 9-40 can never win the rerank. On 126 answerable questions the gold chunk is in the
+    # dense top-8 for 113, but in the top-40 for 124 - the search must ask for 40.
+    search_candidates: int = Field(default=40, ge=1, le=200)
     max_initial_hits: int = Field(default=6, ge=0)
     # The chunker emits up to ~3200 chars per chunk, so 3200 shows a whole fragment.
     max_initial_chars: int = Field(default=20000, ge=500)

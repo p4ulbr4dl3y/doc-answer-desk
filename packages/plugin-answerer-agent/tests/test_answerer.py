@@ -96,6 +96,16 @@ async def make_plugin(
     return plugin
 
 
+def _history_turns(messages: list[dict[str, Any]]) -> int:
+    """History turns are the numbered `N:...` messages inserted after the system prompt."""
+    count = 0
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str) and content[:1].isdigit() and ":xx" in content:
+            count += 1
+    return count
+
+
 async def test_tool_search_returns_cited_chunks():
     initial = hit("d:1", "аренда 100")
     found = hit("d:2", "штраф 500", page=3)
@@ -859,7 +869,7 @@ async def test_reported_usage_shrinks_the_next_request():
     bodies: list[dict[str, Any]] = []
     history = tuple(
         Turn(role="user" if index % 2 == 0 else "assistant", text=f"{index}:" + "x" * 2000)
-        for index in range(3)
+        for index in range(4)
     )
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -869,7 +879,9 @@ async def test_reported_usage_shrinks_the_next_request():
                 200,
                 json={
                     **chat_reply(tool_calls=[tool_call({"query": "q"})]),
-                    "usage": {"prompt_tokens": 5000, "completion_tokens": 20},
+                    # Far above the estimate, as a chat template with a big tool schema
+                    # would report: the ratio must shrink what goes into the next request.
+                    "usage": {"prompt_tokens": 9000, "completion_tokens": 20},
                 },
             )
         return httpx.Response(200, json=chat_reply(content="ok"))
@@ -879,7 +891,10 @@ async def test_reported_usage_shrinks_the_next_request():
         fake_search([hit("d:2", "текст")]),
         AgentSettings(
             base_url="http://test",
-            context_window=4096,
+            # Room for the system prompt plus all four history turns, so the first
+            # request is not trimmed for lack of space: the only reason the second
+            # request shrinks is the reported usage.
+            context_window=8192,
             reserve_tokens=2048,
             max_history_tokens=100_000,
         ),
@@ -890,9 +905,9 @@ async def test_reported_usage_shrinks_the_next_request():
         await plugin.aclose()
 
     assert len(bodies) == 2
-    assert _estimate_messages(bodies[1]["messages"]) < _estimate_messages(bodies[0]["messages"]), (
-        "usage must correct the estimate"
-    )
+    assert _history_turns(bodies[0]["messages"]) == 4, "the first request keeps all history"
+    assert _history_turns(bodies[1]["messages"]) < 4, "usage must shrink the next request"
+    assert _estimate_messages(bodies[1]["messages"]) < _estimate_messages(bodies[0]["messages"])
 
 
 async def test_turn_budget_forces_a_final_answer_without_another_tool_round():
@@ -1062,6 +1077,7 @@ def test_search_tool_advertises_the_configured_k_cap():
 async def test_a_model_asking_for_more_than_search_k_is_capped():
     calls: list[tuple[str, int | None, Any]] = []
     bodies: list[dict[str, Any]] = []
+    pool = [hit(f"d:{index}", f"текст {index}") for index in range(20)]
 
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
@@ -1070,19 +1086,21 @@ async def test_a_model_asking_for_more_than_search_k_is_capped():
                 200,
                 json=chat_reply(tool_calls=[tool_call({"query": "штраф", "k": 20})]),
             )
-        return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
+        return httpx.Response(200, json=chat_reply(content="500 [d:0]"))
 
     plugin = await make_plugin(
         handler,
-        fake_search([hit("d:2", "штраф")], calls),
-        AgentSettings(base_url="http://test", search_k=8),
+        fake_search(pool, calls),
+        AgentSettings(base_url="http://test", search_k=8, search_candidates=20),
     )
     try:
         await plugin.answer("вопрос", [], AnswerOptions())
     finally:
         await plugin.aclose()
 
-    assert calls[0][1] == 8, "k is capped at search_k before the search facade"
+    assert calls[0][1] == 20, "the facade gets the whole candidate pool for the rerank"
+    tool = bodies[1]["messages"][-1]["content"]
+    assert tool.count("] document=") == 8, "the model sees at most search_k hits"
     schema = bodies[0]["tools"][0]["function"]["parameters"]["properties"]["k"]
     assert schema["maximum"] == 8
 

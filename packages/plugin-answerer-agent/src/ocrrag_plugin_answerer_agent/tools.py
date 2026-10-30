@@ -135,9 +135,14 @@ async def run_search(
     *,
     max_hit_chars: int,
     max_total_chars: int,
+    candidates: int | None = None,
 ) -> tuple[str, list[Hit]]:
+    # Reranking can only reorder what dense retrieval returned: ask for a wider pool and
+    # show the model only the top `k`, otherwise a chunk that dense ranks 9-40 is lost
+    # before the reranker sees it.
+    want = max(args.k, candidates or args.k)
     flt = StoreFilter(document_ids=args.document_ids) if args.document_ids else None
-    hits = list(await search(args.query, args.k, flt))
+    hits = list(await search(args.query, want, flt))[: args.k]
     # Share the result budget across hits instead of letting the first blocks eat it all:
     # with k=8 and a flat 6000 chars the model saw four chunks and three empty headers.
     header_chars = 110
