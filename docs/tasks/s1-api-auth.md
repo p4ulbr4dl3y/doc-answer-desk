@@ -11,7 +11,7 @@ scope:
   - docs/adr/0021-auth-boundary.md
   - docs/ARCHITECTURE.md
 depends_on: [s1-apps-api, s1-cli-services-e2e]
-status: doing
+status: review
 dod:
   - bearer-auth
   - fail-closed-bind
