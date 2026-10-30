@@ -82,7 +82,7 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _ingest(client: TestClient, token: str) -> None:
+def _ingest(client: TestClient, token: str) -> str:
     accepted = client.post("/ingest", headers=_bearer(token))
     assert accepted.status_code == 202
     job_id = accepted.json()["job_id"]
@@ -91,7 +91,7 @@ def _ingest(client: TestClient, token: str) -> None:
         status = client.get(f"/jobs/{job_id}", headers=_bearer(token)).json()
         if status["state"] in {"done", "failed"}:
             assert status["state"] == "done", status["error"]
-            return
+            return job_id
         time.sleep(0.01)
     raise AssertionError(f"job {job_id} did not finish")
 
@@ -139,6 +139,10 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "Forbidden"
+    # The body must not map the permission model or echo a token-derived subject.
+    assert "ingest" not in response.text
+    assert "sessions:read" not in response.text
+    assert "token:" not in response.text
     assert sessions.status_code == 403
 
 
@@ -202,3 +206,35 @@ def test_settings_read_the_environment(tmp_path: Path) -> None:
 def test_an_unknown_mode_is_a_config_error() -> None:
     with pytest.raises(ConfigError, match="OCRAG_AUTH must be one of"):
         AuthSettings.from_env({"OCRAG_AUTH": "oauth"})
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("post", "/ask"),
+        ("post", "/ingest"),
+        ("get", "/jobs/unknown"),
+        ("get", "/sessions"),
+    ],
+)
+def test_every_private_route_requires_a_token(tmp_path: Path, method: str, path: str) -> None:
+    """A new route is closed by default: the matrix guards the fail-closed hook."""
+    with _client(tmp_path) as client:
+        response = getattr(client, method)(path)
+
+    assert response.status_code == 401
+
+
+def test_a_job_is_private_to_its_owner(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        job_id = _ingest(client, ALICE)
+        foreign = client.get(f"/jobs/{job_id}", headers=_bearer(BOB))
+        own = client.get(f"/jobs/{job_id}", headers=_bearer(ALICE))
+
+    assert foreign.status_code == 404
+    assert own.status_code == 200
+
+
+def test_an_explicitly_empty_scope_list_does_not_fall_back_to_defaults() -> None:
+    with pytest.raises(ConfigError, match="names no scopes"):
+        AuthSettings.from_env({"OCRAG_AUTH": "token", "OCRAG_AUTH_SCOPES": ""})

@@ -237,3 +237,26 @@ async def test_a_missing_scope_fails_before_writing(tmp_path: Path) -> None:
             await chat.ask(reader, "s1", "вопрос")
 
     assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+
+
+async def test_a_foreign_session_in_another_namespace_is_404_not_400(tmp_path: Path) -> None:
+    """Ownership is checked first: a 400 would leak the namespace and confirm existence."""
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await SessionLog(sessions).start(
+            "foreign", namespace="other-index", pipeline_hash="h", attrs={"subject": BOB.subject}
+        )
+        with pytest.raises(SessionNotFound):
+            await chat.ask(ALICE, "foreign", "вопрос")
+
+
+async def test_a_legacy_session_in_another_namespace_is_404_for_a_token(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await SessionLog(sessions).start("legacy", namespace="other-index", pipeline_hash="h")
+        with pytest.raises(SessionNotFound):
+            await chat.ask(ALICE, "legacy", "вопрос")

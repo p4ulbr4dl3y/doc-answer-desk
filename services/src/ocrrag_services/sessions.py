@@ -107,8 +107,8 @@ class ChatService:
         started = await self._ensure_session(
             principal, session_id, title or query.strip()[:TITLE_CHARS]
         )
-        self._check_identity(session_id, started)
         self._check_owner(session_id, started, principal)
+        self._check_identity(session_id, started)
         history = await self._log.history(session_id, limit=self._history_limit)
         await self._log.append(session_id, UserMessage(text=query))
         answer = await self._pipeline.ask(principal, query, flt=flt, history=history)
@@ -162,9 +162,11 @@ class ChatService:
     def _check_owner(self, session_id: str, started: SessionStarted, principal: Principal) -> None:
         """A session belongs to the subject that started it.
 
-        A foreign session answers 404, not 403: confirming existence would leak which
-        dialogue ids are in use. A journal written before ADR-0021 has no owner and stays
-        local-only, so the CLI keeps working on old files while tokens never see them.
+        Runs before the namespace check: otherwise a foreign session would answer `400`
+        with its namespace instead of `404`, which both leaks the index identity and
+        distinguishes "exists but not yours" from "does not exist" (ADR-0021 §6).
+        A journal written before ADR-0021 has no owner and stays local-only, so the CLI
+        keeps working on old files while tokens never see them.
         """
         if principal.sees_every_session():
             return

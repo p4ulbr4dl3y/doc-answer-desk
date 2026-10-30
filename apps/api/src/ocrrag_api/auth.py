@@ -53,11 +53,13 @@ class AuthSettings(BaseModel):
             raise ConfigError(f"{MODE_ENV} must be one of {known}, got {raw_mode!r}") from exc
         raw_file = values.get(TOKENS_FILE_ENV)
         raw_scopes = values.get(SCOPES_ENV)
-        scopes = (
-            tuple(scope.strip() for scope in raw_scopes.split(",") if scope.strip())
-            if raw_scopes
-            else DEFAULT_SCOPES
-        )
+        if raw_scopes is None:
+            scopes = DEFAULT_SCOPES
+        else:
+            scopes = tuple(scope.strip() for scope in raw_scopes.split(",") if scope.strip())
+            if not scopes:
+                # An explicitly empty list must not fall back to the full default set.
+                raise ConfigError(f"{SCOPES_ENV} is set but names no scopes")
         return cls(
             mode=mode,
             tokens_file=Path(raw_file).expanduser() if raw_file else None,

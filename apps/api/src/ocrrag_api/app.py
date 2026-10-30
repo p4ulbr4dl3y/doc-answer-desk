@@ -56,6 +56,8 @@ def create_app(
 
     Auth defaults to `off` and is refused on a non-loopback bind (ADR-0021), so a
     deployment that forgets to configure tokens cannot silently expose the corpus.
+    `host` is the bind address the caller is about to serve on: this factory cannot see
+    the socket, so an embedder that serves the app elsewhere must pass the real address.
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
@@ -222,9 +224,13 @@ def _unauthorized(request: Request, exc: Unauthenticated) -> Response[dict[str, 
 
 
 def _forbidden(request: Request, exc: Forbidden) -> Response[dict[str, object]]:
-    """The message names the missing scope but never the resource: no existence leak."""
+    """A constant message: neither the missing scope nor the subject leaves the adapter.
+
+    The detailed reason stays on the exception for logs; a caller must not be able to map
+    the permission model or recover a token-derived subject from a 403 (ADR-0021 §7).
+    """
     return Response(
-        {"error": {"code": type(exc).__name__, "message": str(exc)}},
+        {"error": {"code": type(exc).__name__, "message": "not allowed"}},
         status_code=403,
     )
 
