@@ -16,7 +16,7 @@ Anthropic в «Contextual Retrieval» префиксует каждый чанк
 
 ## Setup
 
-- Код: `5b30baf` (голова документа в excerpt), ветка `feat/s1-context-eval`.
+- Код: `b95b1df` (голова документа в excerpt), ветка `feat/s1-context-eval`.
 - Корпус: `~/work/corpus/distill-ocr/subset30`, версия `uocr2-q4km-ru-20261028`; 30 документов,
   708 страниц, 518 чанков, 15 блоков выброшено, 8 восстановлено - те же числа, что в
   `2026-10-30-golden-retrieval.md`, поэтому стороны сравнимы поштучно.

@@ -1,7 +1,7 @@
 {
   "experiment": "contextual-retrieval",
   "date": "2026-10-30",
-  "commit": "5b30baf",
+  "commit": "b95b1df",
   "question": "does an LLM-written context prefix per chunk on ingest improve dense+rerank retrieval on the dev split of the golden set?",
   "corpus": {
     "dir": "~/work/corpus/distill-ocr/subset30",
