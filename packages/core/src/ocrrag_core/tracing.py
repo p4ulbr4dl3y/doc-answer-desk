@@ -6,28 +6,24 @@ An OpenTelemetry adapter lives in `apps/`, never here.
 from __future__ import annotations
 
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from contextlib import AbstractContextManager, contextmanager
+from typing import Protocol, runtime_checkable
+
+type TraceValue = str | int | float | bool
 
 
 @runtime_checkable
 class Tracer(Protocol):
-    def span(self, name: str, attrs: Mapping[str, Any]) -> Any:
+    def span(self, name: str, attrs: Mapping[str, TraceValue]) -> AbstractContextManager[None]:
         """Return a context manager. Implementations must never raise on attribute values."""
         ...
 
 
 class NullTracer:
     @contextmanager
-    def span(self, name: str, attrs: Mapping[str, Any]) -> Generator[None, None, None]:
+    def span(self, name: str, attrs: Mapping[str, TraceValue]) -> Generator[None, None, None]:
+        del name, attrs
         yield
 
 
 NULL_TRACER = NullTracer()
-
-
-@dataclass(frozen=True)
-class SpanRecord:
-    name: str
-    attrs: Mapping[str, Any] = field(default_factory=dict[str, Any])

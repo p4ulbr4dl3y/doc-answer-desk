@@ -5,15 +5,15 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from importlib.metadata import entry_points
-from typing import Any
+from typing import cast
 
 from pydantic import BaseModel
 
 from .errors import PluginLoadError, PluginNotFound, ProtocolMismatch
-from .ports import PORTS
+from .ports import PORTS, Plugin
 from .types import Capabilities
 
-Factory = Callable[[], Any]
+Factory = Callable[[], Plugin]
 
 _ENTRY_POINT_GROUPS: dict[str, str] = {port: f"ocrrag.{port}" for port in PORTS}
 _VERSION_RE = re.compile(r"^(?P<port>[a-z]+)@(?P<major>\d+)$")
@@ -36,7 +36,7 @@ class Registry:
     def register(self, port: str, name: str, factory: Factory) -> None:
         self._bucket(port)[name] = factory
 
-    def register_instance(self, port: str, plugin: Any) -> None:
+    def register_instance(self, port: str, plugin: Plugin) -> None:
         self.register(port, plugin.name, lambda: plugin)
 
     def load(self) -> int:
@@ -57,7 +57,7 @@ class Registry:
     def names(self, port: str) -> tuple[str, ...]:
         return tuple(sorted(self._bucket(port)))
 
-    def create(self, port: str, name: str) -> Any:
+    def create(self, port: str, name: str) -> Plugin:
         factory = self._bucket(port).get(name)
         if factory is None:
             raise PluginNotFound(f"{port}:{name} not registered (have: {self.names(port)})")
@@ -70,7 +70,7 @@ class Registry:
 
     # --- validation --------------------------------------------------------
 
-    def validate(self, port: str, plugin: Any) -> None:
+    def validate(self, port: str, plugin: Plugin) -> None:
         missing = [m for m in _REQUIRED_MEMBERS if not hasattr(plugin, m)]
         if missing:
             raise ProtocolMismatch(f"{port}:{plugin!r} misses {missing}")
@@ -92,11 +92,13 @@ class Registry:
             raise ProtocolMismatch(
                 f"{port}:{plugin.name}: unsupported major version {plugin.protocol_version}"
             )
-        if not (
-            isinstance(plugin.settings_model, type) and issubclass(plugin.settings_model, BaseModel)
-        ):
+        # Widen to `object` on purpose: entry points are third-party code, so the protocol
+        # declaration is a promise, not a guarantee. Validate what actually arrived.
+        settings_model = cast(object, plugin.settings_model)
+        if not (isinstance(settings_model, type) and issubclass(settings_model, BaseModel)):
             raise ProtocolMismatch(f"{port}:{plugin.name}: settings_model must be a BaseModel type")
-        if not isinstance(plugin.capabilities, Capabilities):
+        capabilities = cast(object, plugin.capabilities)
+        if not isinstance(capabilities, Capabilities):
             raise ProtocolMismatch(f"{port}:{plugin.name}: capabilities must be Capabilities")
         if not isinstance(plugin, PORTS[port]):
             raise ProtocolMismatch(f"{port}:{plugin.name}: does not implement {port} methods")

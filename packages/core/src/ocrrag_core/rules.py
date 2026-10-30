@@ -11,10 +11,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
 
 from .errors import CapabilityMismatch
-from .ports import PORTS
+from .ports import Answerer, Embedder, LexicalIndex, OcrEngine, Plugin, Store
 from .spec import PipelineSpec
 from .stage_kinds import INGEST_PORTS, QUERY_PORTS
 
@@ -28,7 +28,7 @@ class Rule(Protocol):
     @property
     def phase(self) -> RulePhase: ...
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None: ...
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class IngestCompleteness:
     name: str = "ingest-completeness"
     phase: RulePhase = "before_setup"
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
         # Ingest is opt-in: a query-only pipeline (store + embedder + answerer) is legal.
         ingest_only = {"connector", "ocr", "chunker"}
         if not ingest_only & set(parts):
@@ -51,7 +51,7 @@ class QueryCompleteness:
     name: str = "query-completeness"
     phase: RulePhase = "before_setup"
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
         if "answerer" not in parts:
             return
         missing = [port for port in QUERY_PORTS if port not in parts]
@@ -66,11 +66,13 @@ class DimMatch:
     name: str = "dim-match"
     phase: RulePhase = "after_setup"
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
         embedder = parts.get("embedder")
         store = parts.get("store")
         if embedder is None or store is None:
             return
+        if not isinstance(embedder, Embedder) or not isinstance(store, Store):
+            raise CapabilityMismatch("dim-match needs a real embedder and store")
         if embedder.dim != store.dim:
             raise CapabilityMismatch(
                 f"embedder:{embedder.name} dim={embedder.dim} != store:{store.name} dim={store.dim}"
@@ -82,13 +84,13 @@ class HybridNeedsLexical:
     name: str = "hybrid-needs-lexical"
     phase: RulePhase = "before_setup"
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
         store = parts.get("store")
         if spec.options.retrieve.mode != "hybrid" or store is None:
             return
         if parts.get("retriever") is not None:
             return
-        if not isinstance(store, PORTS["lexical"]):
+        if not isinstance(store, LexicalIndex):
             raise CapabilityMismatch(
                 f"store:{store.name}: retrieve.mode=hybrid needs a LexicalIndex implementation"
             )
@@ -99,10 +101,12 @@ class OcrOptionsSupported:
     name: str = "ocr-options-supported"
     phase: RulePhase = "before_setup"
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
         ocr = parts.get("ocr")
         if ocr is None:
             return
+        if not isinstance(ocr, OcrEngine):
+            raise CapabilityMismatch("ocr-options-supported needs a real OCR engine")
         caps = ocr.capabilities
         opts = spec.options
         if opts.ocr.bbox and not caps.bbox:
@@ -125,10 +129,12 @@ class ContextFits:
     name: str = "context-fits"
     phase: RulePhase = "before_setup"
 
-    def apply(self, spec: PipelineSpec, parts: Mapping[str, Any]) -> None:
+    def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
         answerer = parts.get("answerer")
         if answerer is None:
             return
+        if not isinstance(answerer, Answerer):
+            raise CapabilityMismatch("context-fits needs a real answerer")
         window = _int_or_none(answerer.capabilities.extra.get("context_window"))
         if window is None:
             return
@@ -151,7 +157,7 @@ RULES: tuple[Rule, ...] = (
 
 def check_rules(
     spec: PipelineSpec,
-    parts: Mapping[str, Any],
+    parts: Mapping[str, Plugin],
     *,
     phase: RulePhase = "before_setup",
 ) -> None:

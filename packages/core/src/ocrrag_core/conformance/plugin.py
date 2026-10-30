@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from pydantic import BaseModel
 
-from ..ports import PORTS
+from ..ports import PORTS, Plugin
 from ..types import Capabilities
 
 _VERSION_RE = re.compile(r"^(?P<port>[a-z]+)@(?P<major>\d+)$")
 
 
-def check_plugin_identity(port: str, plugin: Any) -> None:
+def check_plugin_identity(port: str, plugin: Plugin) -> None:
     assert port in PORTS, f"unknown port {port!r}"
     assert isinstance(plugin.name, str), "name must be a str"
     assert plugin.name, "name must be non-empty"

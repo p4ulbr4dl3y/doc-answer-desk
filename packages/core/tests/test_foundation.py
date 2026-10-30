@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import anyio
 import pytest
-from helpers import DOC_URI, make_registry, make_spec
+from helpers import DOC_URI, factories, make_registry, make_spec
 from ocrrag_core import (
     AnswerOptions,
     BudgetOptions,
@@ -14,10 +16,12 @@ from ocrrag_core import (
     DeadlineExceeded,
     EmbedFailed,
     Pipeline,
+    Registry,
     RetryOptions,
     SourceRef,
     StageOptions,
     StageRef,
+    registry_with,
 )
 from ocrrag_core.errors import PermanentError, TransientError
 from ocrrag_core.stage_kinds import validate_structure
@@ -55,6 +59,52 @@ def test_duplicate_stage_is_rejected():
         validate_structure(duplicated)
 
 
+# --- lifecycle -------------------------------------------------------------
+
+
+def _tracking_registry(fail_setup: bool = False) -> tuple[Registry, list[Any]]:
+    """Registry whose factories record every instance, so closing is observable."""
+
+    class FailingSetup(FakeEmbedder):
+        async def setup(self, config, deps) -> None:  # type: ignore[override]
+            raise RuntimeError("setup failed")
+
+    created: list[Any] = []
+
+    def track(factory: Any) -> Any:
+        def make() -> Any:
+            plugin = factory()
+            created.append(plugin)
+            return plugin
+
+        return make
+
+    embedder = {"fake": FailingSetup} if fail_setup else {"fake": FakeEmbedder}
+    table = {
+        port: {name: track(factory) for name, factory in items.items()}
+        for port, items in factories(embedder=embedder).items()
+    }
+    return registry_with(table), created
+
+
+async def test_setup_failure_closes_every_created_plugin():
+    """A build that dies halfway must not leak the plugins it already built."""
+    registry, created = _tracking_registry(fail_setup=True)
+    with pytest.raises(RuntimeError, match="setup failed"):
+        await Pipeline.build(make_spec(), registry)
+    assert len(created) == len(make_spec().stages)
+    assert [plugin.name for plugin in created if not plugin.closed] == []
+
+
+async def test_rule_failure_closes_created_plugins():
+    """`before_setup` runs after creation, so its failure owns the cleanup too."""
+    registry, created = _tracking_registry()
+    with pytest.raises(CapabilityMismatch):
+        await Pipeline.build(make_spec(without=("embedder", "store")), registry)
+    assert len(created) == len(make_spec(without=("embedder", "store")).stages)
+    assert [plugin.name for plugin in created if not plugin.closed] == []
+
+
 # --- namespace -------------------------------------------------------------
 
 
@@ -77,6 +127,21 @@ async def test_different_options_give_a_different_namespace():
     finally:
         await a.aclose()
         await b.aclose()
+
+
+async def test_retrieve_rejects_more_than_one_query_vector():
+    """One query, one vector: anything else is a broken embedder, not a ranking hint."""
+
+    class DoublingEmbedder(FakeEmbedder):
+        async def embed(self, texts, opts, *, kind="document"):  # type: ignore[override]
+            return await super().embed([*texts, *texts], opts, kind=kind)
+
+    pipeline = await Pipeline.build(make_spec(), make_registry(embedder={"fake": DoublingEmbedder}))
+    try:
+        with pytest.raises(EmbedFailed, match="one query"):
+            await pipeline.retrieve("аренда")
+    finally:
+        await pipeline.aclose()
 
 
 # --- atomicity -------------------------------------------------------------

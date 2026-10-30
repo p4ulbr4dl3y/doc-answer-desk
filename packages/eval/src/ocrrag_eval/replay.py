@@ -26,6 +26,7 @@ from ocrrag_core import (
     Spec,
 )
 from ocrrag_lib_uocr_format import parser
+from pydantic import BaseModel
 
 REPLAY_MEDIA_TYPE = "application/vnd.ocrrag.replay+jsonl"
 FRAME = 1000.0
@@ -52,7 +53,9 @@ class ReplayOcr:
 
     name = "replay"
     protocol_version = "ocr@1"
-    settings_model = ReplaySettings
+    # Declared against the port: protocol metadata is invariant, so a narrower
+    # `type[ReplaySettings]` would not satisfy `Plugin`.
+    settings_model: type[BaseModel] = ReplaySettings
     capabilities = Capabilities(
         languages=("ru", "en"),
         bbox=True,

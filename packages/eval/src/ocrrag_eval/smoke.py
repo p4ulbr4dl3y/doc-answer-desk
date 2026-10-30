@@ -33,7 +33,9 @@ class SmokeSettings(Spec):
 class SmokeEmbedder:
     name = "smoke"
     protocol_version = "embedder@1"
-    settings_model = SmokeSettings
+    # Declared against the port: protocol metadata is invariant, so a narrower
+    # `type[SmokeSettings]` would not satisfy `Plugin`.
+    settings_model: type[BaseModel] = SmokeSettings
     capabilities = Capabilities(extra={"dim": str(DIM), "context_window": "8192"})
     dim = DIM
 

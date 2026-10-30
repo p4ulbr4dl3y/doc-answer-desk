@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Self
+from typing import Any, Literal, Self, TypeVar, overload
 
 import anyio
 
@@ -25,7 +26,20 @@ from .errors import (
 )
 from .fusion import reciprocal_rank_fusion
 from .packing import pack
-from .ports import SearchFn
+from .ports import (
+    Answerer,
+    Chunker,
+    Connector,
+    Contextualizer,
+    Embedder,
+    LexicalIndex,
+    OcrEngine,
+    Plugin,
+    Reranker,
+    Retriever,
+    SearchFn,
+    Store,
+)
 from .registry import Registry
 from .rules import check_rules
 from .spec import PipelineSpec, load_spec
@@ -46,17 +60,20 @@ from .types import (
     Turn,
 )
 
+log = logging.getLogger(__name__)
+T = TypeVar("T")
+
 
 class Pipeline:
     def __init__(
         self,
         spec: PipelineSpec,
-        parts: Mapping[str, Any] | None = None,
+        parts: Mapping[str, Plugin] | None = None,
         *,
         tracer: Tracer = NULL_TRACER,
     ) -> None:
         self.spec = spec
-        self._parts: dict[str, Any] = dict(parts or {})
+        self._parts: dict[str, Plugin] = dict(parts or {})
         self._tracer = tracer
         self.pipeline_hash = hash_spec(spec)
         self.namespace = derive_namespace(spec, self._parts, self.pipeline_hash)
@@ -72,16 +89,14 @@ class Pipeline:
         tracer: Tracer = NULL_TRACER,
     ) -> Self:
         validate_structure(spec)
-        created: dict[str, Any] = {}
-        refs = {}
-        for stage in spec.enabled_stages():
-            created[stage.port] = registry.create(stage.port, stage.plugin)
-            refs[stage.port] = stage
-
-        check_rules(spec, created, phase="before_setup")
-
-        pipeline = cls(spec, tracer=tracer)
+        created: dict[str, Plugin] = {}
         try:
+            for stage in spec.enabled_stages():
+                created[stage.port] = registry.create(stage.port, stage.plugin)
+
+            check_rules(spec, created, phase="before_setup")
+
+            pipeline = cls(spec, tracer=tracer)
             for stage in spec.enabled_stages():
                 plugin = created[stage.port]
                 deps: dict[str, Any] = dict(pipeline._parts)
@@ -93,11 +108,17 @@ class Pipeline:
                 pipeline._parts[stage.port] = plugin
             # Rules that need values produced by setup(), e.g. a store's dim.
             check_rules(spec, pipeline._parts, phase="after_setup")
-        except Exception:
-            await pipeline.aclose()
+            pipeline.namespace = derive_namespace(spec, pipeline._parts, pipeline.pipeline_hash)
+            return pipeline
+        except BaseException:
+            # `created` owns every plugin, including the one whose setup raised and the
+            # ones never reached. Shield the cleanup so cancellation cannot leak them.
+            with anyio.CancelScope(shield=True):
+                try:
+                    await _aclose_all(created)
+                except Exception:
+                    log.exception("failed to close plugins after a build error")
             raise
-        pipeline.namespace = derive_namespace(spec, pipeline._parts, pipeline.pipeline_hash)
-        return pipeline
 
     @classmethod
     async def from_yaml(
@@ -152,6 +173,8 @@ class Pipeline:
 
             contextualizer = self._parts.get("contextualizer")
             if contextualizer is not None:
+                if not isinstance(contextualizer, Contextualizer):
+                    raise ConfigError("contextualizer stage does not implement Contextualizer")
                 enriched = await self._stage(
                     "contextualizer",
                     "contextualize",
@@ -196,11 +219,15 @@ class Pipeline:
         vectors = await self._stage(
             "embedder", "embed", lambda: embedder.embed([query], opts.embed, kind="query")
         )
+        if len(vectors) != 1:
+            raise EmbedFailed(f"embedder returned {len(vectors)} vectors for one query")
         vec = vectors[0]
         wanted = k or opts.retrieve.k
 
         retriever = self._parts.get("retriever")
         if retriever is not None:
+            if not isinstance(retriever, Retriever):
+                raise ConfigError("retriever stage does not implement Retriever")
             request = RetrievalRequest(
                 query=query,
                 embedding=vec,
@@ -214,6 +241,10 @@ class Pipeline:
             )
         elif opts.retrieve.mode == "hybrid":
             store = self._need("store")
+            if not isinstance(store, LexicalIndex):
+                raise CapabilityMismatch(
+                    f"store:{store.name}: retrieve.mode=hybrid needs a LexicalIndex implementation"
+                )
             dense = await self._stage(
                 "store", "query", lambda: store.query(self.namespace, vec, wanted, flt)
             )
@@ -233,6 +264,8 @@ class Pipeline:
 
         reranker = self._parts.get("reranker")
         if reranker is not None:
+            if not isinstance(reranker, Reranker):
+                raise ConfigError("reranker stage does not implement Reranker")
             hits = list(
                 await self._stage(
                     "reranker", "rerank", lambda: reranker.rerank(query, hits, opts.rerank)
@@ -283,17 +316,37 @@ class Pipeline:
 
     # --- helpers -----------------------------------------------------------
 
-    def part(self, port: str) -> Any:
+    def part(self, port: str) -> Plugin | None:
         """Escape hatch for tests and diagnostics. Production code must use use cases."""
         return self._parts.get(port)
 
-    def _need(self, port: str) -> Any:
+    @overload
+    def _need(self, port: Literal["connector"]) -> Connector: ...
+    @overload
+    def _need(self, port: Literal["ocr"]) -> OcrEngine: ...
+    @overload
+    def _need(self, port: Literal["chunker"]) -> Chunker: ...
+    @overload
+    def _need(self, port: Literal["contextualizer"]) -> Contextualizer: ...
+    @overload
+    def _need(self, port: Literal["embedder"]) -> Embedder: ...
+    @overload
+    def _need(self, port: Literal["store"]) -> Store: ...
+    @overload
+    def _need(self, port: Literal["retriever"]) -> Retriever: ...
+    @overload
+    def _need(self, port: Literal["reranker"]) -> Reranker: ...
+    @overload
+    def _need(self, port: Literal["answerer"]) -> Answerer: ...
+    @overload
+    def _need(self, port: str) -> Plugin: ...
+    def _need(self, port: str) -> Plugin:
         plugin = self._parts.get(port)
         if plugin is None:
             raise ConfigError(f"pipeline has no '{port}' stage, required for this operation")
         return plugin
 
-    async def _stage(self, port: str, op: str, fn: Any) -> Any:
+    async def _stage(self, port: str, op: str, fn: Callable[[], Awaitable[T]]) -> T:
         """Deadline + transient retries + span for one port call."""
         plugin = self._need(port)
         opts = self.spec.options
@@ -400,7 +453,7 @@ def _require_same_chunks(before: Sequence[Chunk], after: Sequence[Chunk]) -> Non
             raise ContextFailed(f"contextualizer returned the chunk unchanged: {old.id}")
 
 
-async def _aclose_all(parts: Mapping[str, Any]) -> None:
+async def _aclose_all(parts: Mapping[str, Plugin]) -> None:
     errors: list[Exception] = []
     for port in reversed(tuple(parts)):
         plugin = parts[port]
@@ -413,8 +466,6 @@ async def _aclose_all(parts: Mapping[str, Any]) -> None:
 
 
 __all__ = [
-    "CapabilityMismatch",
-    "Chunk",
     "Pipeline",
     "derive_namespace",
     "hash_spec",
