@@ -7,7 +7,7 @@ scope:
   - docs/experiments/**
   - docs/tasks/s1-answerer-context-budget.md
 depends_on: [s1-eval-answer-metrics]
-status: planned
+status: doing
 dod:
   - measured-context-variants
   - no-retrieval-regression
@@ -53,3 +53,27 @@ dod:
 - Retrieval-метрики не меняются (меняется только окно ответчика).
 - Отказ без цитат: `refusal_correct` считается, доля отказов с цитатами падает.
 - `make check` зелёный.
+
+## Что сделано
+
+Оффлайн-замер (`docs/experiments/2026-10-30-answer-window.visibility.json`,
+скрипт `2026-10-30-answer-window-visibility.py`) по сохранённым хитам baseline-прогона:
+доля эталонных цитат, видимых модели, `0.55` при окне 1200/6000 → `0.87` при 2400/12000 →
+`0.97` при 3200/20000 (медиана чанка 3046, максимум 3200). Выбран вариант 3200/20000.
+
+Код (плагин `plugin-answerer-agent`):
+
+- `max_hit_chars = 3200` (целый чанк), `max_initial_hits = 6`,
+  `max_initial_chars = 20000`, `max_tool_result_chars = 24000`.
+- `run_search` делит бюджет результата между хитами, а не отдаёт его первым блокам.
+- Обрезка идёт по границе строки/`</tr>` и помечается `... (обрезано)` без квадратных
+  скобок, чтобы маркер не выглядел цитатой.
+- `search_tool(max_k=search_k)` рекламирует потолок `k`, а `_run_tool` зажимает
+  запрошенное значение до `search_k` до вызова поиска (реранк 20 чанков на CPU и был
+  причиной двух упоров в `turn_budget_s`).
+- Отказ: промпт требует начинать финальный ответ с `ОТКАЗ:`; плагин снимает маркер,
+  очищает цитаты и выставляет `attrs["refused"] = "true"`, обычный ответ - `"false"`.
+
+Живой прогон на тех же 156 вопросах - спека `configs/experiments/replay-giga-agent-window.yaml`,
+артефакты `2026-10-30-answer-window.*`.
+

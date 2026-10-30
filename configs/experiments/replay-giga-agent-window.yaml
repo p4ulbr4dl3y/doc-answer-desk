@@ -1,0 +1,59 @@
+# Live answer run with the widened answerer window (`s1-answerer-context-budget`).
+#
+# Identical retrieval to `replay-giga-agent.yaml`; only the answerer stage differs, and
+# the window values are pinned here instead of inherited from plugin defaults. The run
+# named `2026-10-30-answer-metrics` is the baseline this one is compared against.
+#
+# Same chunks, embedder, store and reranker as `replay-giga-dense-rerank.yaml`; the only
+# addition is the answerer stage (ADR-0004). The answerer is part of the spec hash, so this
+# run gets its own namespace: measuring answers must never upsert into a retrieval baseline.
+#
+#   uv run python -m ocrrag_eval run --spec configs/experiments/replay-giga-agent.yaml \
+#     --corpus ~/work/corpus/distill-ocr/subset30 \
+#     --dataset data/golden/distill-subset30-v1.jsonl --split dev --answers \
+#     --predictions-out docs/experiments/...predictions.jsonl --out docs/experiments/....json
+#
+# `--answers` records `AnswerRecord`s, so `score` can rescore the run without the model.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  budget: {deadline_s: 3600, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 40}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    # The agent cites only what it saw; the core adds no fallback citations (ADR-0010).
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
+  - port: reranker
+    plugin: llamacpp
+    config: {base_url: "http://127.0.0.1:8090", model: ru-reranker-edge-150m, batch: 8}
+  - port: answerer
+    plugin: agent
+    config:
+      base_url: "http://127.0.0.1:8091"
+      model: deepseek-v4.1-flash
+      max_steps: 6
+      max_tool_calls: 12
+      max_tool_calls_per_step: 4
+      max_stalled_steps: 2
+      turn_budget_s: 60
+      search_k: 8
+      # A whole chunk (chunker max ~3200 chars) reaches the model; the initial context
+      # holds six of them, and one search result holds all eight hits.
+      max_initial_hits: 6
+      max_initial_chars: 20000
+      max_hit_chars: 3200
+      max_tool_result_chars: 24000
+      context_window: 32768
+      reserve_tokens: 2048
+      max_history_tokens: 1500

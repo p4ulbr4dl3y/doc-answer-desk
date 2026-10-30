@@ -28,7 +28,14 @@ from ocrrag_plugin_answerer_agent.answerer import (
     _estimate_messages,
     _strip_tool_markup,
 )
-from ocrrag_plugin_answerer_agent.tools import EMPTY_RESULT, format_hits
+from ocrrag_plugin_answerer_agent.tools import (
+    EMPTY_RESULT,
+    TRUNCATION_MARKER,
+    SearchArgs,
+    format_hits,
+    run_search,
+    search_tool,
+)
 
 
 def hit(chunk_id: str, text: str, *, page: int = 0) -> Hit:
@@ -894,7 +901,7 @@ async def test_context_overflow_shrinks_and_retries_once():
         body = json.loads(request.content)
         bodies.append(body)
         chars = sum(len(message.get("content") or "") for message in body["messages"])
-        if chars > 5000:
+        if chars > 6000:
             return httpx.Response(
                 400,
                 json={"error": {"message": "the request exceeds the available context size"}},
@@ -977,3 +984,120 @@ def test_shrinking_rerenders_tool_results_with_their_headers():
     assert len(shrunk) < len(content)
     for index in range(5):
         assert f"[d:{index}]" in shrunk, "a re-render keeps every chunk header"
+
+
+def test_format_hits_cuts_at_a_block_boundary_and_says_so():
+    text = "Заголовок\n" + "строка таблицы\n" * 200
+    content = format_hits([hit("d:1", text)], max_chars=300)
+    body = content.split("\n", 1)[1]
+
+    assert body.endswith(TRUNCATION_MARKER), "a cut is marked, not silent"
+    assert len(body) <= 300
+    assert body[: -len(TRUNCATION_MARKER)].rstrip().endswith("строка таблицы"), (
+        "the cut lands on a line boundary, not inside a table row"
+    )
+
+
+def test_default_hit_window_fits_a_whole_chunk():
+    text = "я" * 2600
+    settings = AgentSettings()
+
+    assert format_hits([hit("d:1", text)], max_chars=settings.max_hit_chars).endswith(text)
+
+
+async def test_search_result_budget_is_shared_by_every_hit():
+    hits = [hit(f"d:{index}", "я" * 3000) for index in range(8)]
+
+    text, found = await run_search(
+        fake_search(hits),
+        SearchArgs(query="q", k=8),
+        max_hit_chars=3200,
+        max_total_chars=24000,
+    )
+
+    assert len(found) == 8
+    assert len(text) <= 24000
+    for index in range(8):
+        assert f"[d:{index}]" in text, "no hit may become a bare header"
+    assert text.count("обрезано") == 8
+
+
+def test_search_tool_advertises_the_configured_k_cap():
+    schema = search_tool(max_k=8)["function"]["parameters"]["properties"]["k"]
+
+    assert schema["maximum"] == 8
+    assert "8" in schema["description"]
+
+
+async def test_a_model_asking_for_more_than_search_k_is_capped():
+    calls: list[tuple[str, int | None, Any]] = []
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(tool_calls=[tool_call({"query": "штраф", "k": 20})]),
+            )
+        return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([hit("d:2", "штраф")], calls),
+        AgentSettings(base_url="http://test", search_k=8),
+    )
+    try:
+        await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert calls[0][1] == 8, "k is capped at search_k before the search facade"
+    schema = bodies[0]["tools"][0]["function"]["parameters"]["properties"]["k"]
+    assert schema["maximum"] == 8
+
+
+async def test_explicit_refusal_drops_citations_and_sets_the_flag():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="**ОТКАЗ:** в документах нет штрафа за просрочку [d:1]"),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("какой штраф", [hit("d:1", "аренда")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["refused"] == "true"
+    assert answer.text == "в документах нет штрафа за просрочку [d:1]"
+    assert answer.citations == (), "a refusal never carries citations"
+
+
+async def test_a_plain_answer_is_reported_as_not_refused():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:1]"))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("какой штраф", [hit("d:1", "штраф 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["refused"] == "false"
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
+
+
+async def test_refusal_without_a_reason_gets_a_default_text():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="ОТКАЗ:"))
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["refused"] == "true"
+    assert answer.text

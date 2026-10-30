@@ -1,0 +1,93 @@
+{
+  "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_f69cb4ad",
+  "chunks": {
+    "count": 468,
+    "median": 3045.5,
+    "max": 3200,
+    "over_1200": 454,
+    "over_2400": 408,
+    "over_3200": 0
+  },
+  "totals": {
+    "quotes": 188,
+    "not_retrieved": 3,
+    "questions": 126,
+    "answerable": 124
+  },
+  "variants": {
+    "baseline": {
+      "config": {
+        "max_hit_chars": 1200,
+        "max_initial_hits": 8,
+        "max_initial_chars": 6000,
+        "max_tool_result_chars": 6000,
+        "algorithm": "flat"
+      },
+      "first_chars": 0.6223404255319149,
+      "initial": 0.5478723404255319,
+      "tool": 0.5531914893617021,
+      "any": 0.5531914893617021,
+      "questions_all": 0.47580645161290325
+    },
+    "2400": {
+      "config": {
+        "max_hit_chars": 2400,
+        "max_initial_hits": 8,
+        "max_initial_chars": 12000,
+        "max_tool_result_chars": 12000,
+        "algorithm": "shared"
+      },
+      "first_chars": 0.925531914893617,
+      "initial": 0.8723404255319149,
+      "tool": 0.5957446808510638,
+      "any": 0.8776595744680851,
+      "questions_all": 0.8306451612903226
+    },
+    "3200": {
+      "config": {
+        "max_hit_chars": 3200,
+        "max_initial_hits": 6,
+        "max_initial_chars": 20000,
+        "max_tool_result_chars": 24000,
+        "algorithm": "shared"
+      },
+      "first_chars": 1.0,
+      "initial": 0.9680851063829787,
+      "tool": 0.9521276595744681,
+      "any": 0.973404255319149,
+      "questions_all": 0.9596774193548387
+    }
+  },
+  "unreachable_3200": [
+    {
+      "id": "gs1-005",
+      "position": 114,
+      "rank": 14,
+      "length": 3182
+    },
+    {
+      "id": "gs1-040",
+      "position": 1063,
+      "rank": 30,
+      "length": 1740
+    },
+    {
+      "id": "gs1-042",
+      "position": 288,
+      "rank": 23,
+      "length": 1740
+    },
+    {
+      "id": "gs1-238",
+      "position": 413,
+      "rank": 32,
+      "length": 1740
+    },
+    {
+      "id": "gs1-239",
+      "position": 1543,
+      "rank": 38,
+      "length": 1740
+    }
+  ]
+}

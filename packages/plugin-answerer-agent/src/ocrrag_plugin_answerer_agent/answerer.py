@@ -52,12 +52,12 @@ from pydantic import BaseModel, ValidationError
 
 from .settings import AgentSettings
 from .tools import (
-    SEARCH_TOOL,
     SEARCH_TOOL_NAME,
     SearchArgs,
     format_hits,
     normalize_query,
     run_search,
+    search_tool,
 )
 
 log = logging.getLogger(__name__)
@@ -70,6 +70,11 @@ CHAT_PATH = "/v1/chat/completions"
 CITATION_RE = re.compile(r"\[([^\[\]\s]+)\]")
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 MD_LINK_RE = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
+# The refusal signal is a structural marker, not a guess from the wording: the prompt
+# requires the model to open a refusal with `ОТКАЗ:`. A plain "no data" sentence stays a
+# normal answer (`refused=false`), so the metric never measures a keyword list.
+REFUSAL_RE = re.compile(r"^[\s*_`#>]*ОТКАЗ\s*[:：]", re.IGNORECASE)
+REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
 SNIPPET_CHARS = 280
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
 TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
@@ -200,7 +205,7 @@ class AgentAnswerer(Answerer):
                 stats=stats,
                 history_count=history_count,
                 tool_hits=tool_hits,
-                tools=[SEARCH_TOOL],
+                tools=[search_tool(max_k=self._settings.search_k)],
                 deadline=deadline,
             )
             log.debug(
@@ -345,6 +350,10 @@ class AgentAnswerer(Answerer):
             return "error: tool arguments must be an object", [], False
 
         raw.setdefault("k", self._settings.search_k)
+        if isinstance(raw["k"], int) and not isinstance(raw["k"], bool):
+            # The schema advertises the cap, but a model can still ask for more; reranking
+            # 20 chunks when the turn budget is 60 s is how a search eats the answer.
+            raw["k"] = min(raw["k"], self._settings.search_k)
         try:
             args = SearchArgs.model_validate(raw)
         except ValidationError as exc:
@@ -498,8 +507,16 @@ class AgentAnswerer(Answerer):
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the final answer", self.name)
         truncated = reply.finish_reason == "length"
-        markers = _citation_markers(text)
-        citations = _resolve_citations(markers, seen, history_citations)[: opts.max_citations]
+        refusal = _refusal(text)
+        refused = refusal is not None
+        if refused:
+            text = refusal or REFUSAL_FALLBACK
+            # A refusal says the corpus has no answer: a citation attached to it either
+            # contradicts the text or, if it is the best hit, pretends to be evidence.
+            citations: list[Citation] = []
+        else:
+            markers = _citation_markers(text)
+            citations = _resolve_citations(markers, seen, history_citations)[: opts.max_citations]
 
         if not text:
             text = EMPTY_ANSWER
@@ -522,6 +539,7 @@ class AgentAnswerer(Answerer):
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "truncated": "true" if truncated else "false",
+                "refused": "true" if refused else "false",
                 "prompt_tokens": str(stats.prompt_tokens),
                 "completion_tokens": str(stats.completion_tokens),
                 "deadline": "hit" if stats.deadline_hit else "none",
@@ -793,6 +811,18 @@ def _strip_tool_markup(text: str) -> tuple[str, bool]:
     if cut == len(text):
         return text, False
     return text[:cut].strip(), True
+
+
+def _refusal(text: str) -> str | None:
+    """The explicit refusal body after `ОТКАЗ:`, or None when the model answered.
+
+    Only the marker counts: a sentence like "в документах нет ответа" without it is a
+    regular answer, so `refused` never becomes a keyword guess.
+    """
+    match = REFUSAL_RE.match(text)
+    if match is None:
+        return None
+    return text[match.end() :].lstrip("*_` \t")
 
 
 __all__ = ["CHAT_PATH", "AgentAnswerer", "Reply"]

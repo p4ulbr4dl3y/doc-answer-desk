@@ -9,6 +9,7 @@ after fusion they are RRF constants - the order already carries the ranking.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import deepcopy
 from typing import Annotated, Any, Final
 
 from ocrrag_core import Hit, SearchFn, Spec, StoreFilter
@@ -21,6 +22,8 @@ EMPTY_RESULT = (
 MAX_QUERY_CHARS = 512
 MAX_DOCUMENT_IDS = 20
 MAX_DOCUMENT_ID_CHARS = 128
+# No brackets: `[...]` is the citation marker and `[...обрезано]` would look like one.
+TRUNCATION_MARKER = "\n... (обрезано)"
 
 SEARCH_TOOL: Final[dict[str, Any]] = {
     "type": "function",
@@ -74,15 +77,51 @@ def normalize_query(query: str) -> str:
     return " ".join(query.casefold().split())
 
 
+def search_tool(*, max_k: int) -> dict[str, Any]:
+    """The tool schema with `k` capped at the configured fan-out.
+
+    The static schema advertises 40, but the answerer only pays for `search_k` chunks per
+    search; a model that asks for 20 turns one search into several seconds of reranking
+    and burns the turn budget without seeing more evidence.
+    """
+    tool = deepcopy(SEARCH_TOOL)
+    k = tool["function"]["parameters"]["properties"]["k"]
+    k["maximum"] = max_k
+    k["description"] = (
+        f"Сколько чанков запросить, от 1 до {max_k}. "
+        "Итоговое число может быть меньше после реранка."
+    )
+    return tool
+
+
+def _cut_at_boundary(text: str, limit: int) -> str:
+    """Truncate at a line or block boundary, so a table row and a heading stay whole."""
+    if len(text) <= limit:
+        return text
+    budget = limit - len(TRUNCATION_MARKER)
+    if budget <= 0:
+        return text[:limit]
+    head = text[:budget]
+    floor = max(0, budget // 2)
+    cut = max(head.rfind("\n"), head.rfind("</tr>"), head.rfind("</table>"))
+    if cut < floor:
+        cut = head.rfind(" ", floor)
+    if cut < floor:
+        cut = budget
+    return head[:cut].rstrip() + TRUNCATION_MARKER
+
+
 def format_hits(hits: Sequence[Hit], *, max_chars: int) -> str:
-    """One block per hit. Stable order: the facade already ranked them."""
+    """One block per hit. Stable order: the facade already ranked them.
+
+    A long chunk is cut at a block boundary and marked `(обрезано)`: the model must know
+    that it sees a prefix, not the whole fragment.
+    """
     if not hits:
         return EMPTY_RESULT
     blocks = []
     for hit in hits:
-        text = hit.chunk.text
-        if len(text) > max_chars:
-            text = text[:max_chars] + "..."
+        text = _cut_at_boundary(hit.chunk.text, max_chars)
         blocks.append(
             f"[{hit.chunk.id}] document={hit.chunk.document_id} "
             f"pages={hit.chunk.page_from}-{hit.chunk.page_to}\n{text}"
@@ -99,9 +138,14 @@ async def run_search(
 ) -> tuple[str, list[Hit]]:
     flt = StoreFilter(document_ids=args.document_ids) if args.document_ids else None
     hits = list(await search(args.query, args.k, flt))
-    text = format_hits(hits, max_chars=max_hit_chars)
-    if len(text) > max_total_chars:
-        text = text[: max(0, max_total_chars - 20)].rstrip() + "\n... (обрезано)"
+    # Share the result budget across hits instead of letting the first blocks eat it all:
+    # with k=8 and a flat 6000 chars the model saw four chunks and three empty headers.
+    header_chars = 110
+    per_hit = max_hit_chars
+    if hits:
+        per_hit = min(max_hit_chars, max(200, max_total_chars // len(hits) - header_chars))
+    text = format_hits(hits, max_chars=per_hit)
+    text = _cut_at_boundary(text, max_total_chars) if len(text) > max_total_chars else text
     return text, hits
 
 
@@ -109,8 +153,10 @@ __all__ = [
     "EMPTY_RESULT",
     "SEARCH_TOOL",
     "SEARCH_TOOL_NAME",
+    "TRUNCATION_MARKER",
     "SearchArgs",
     "format_hits",
     "normalize_query",
     "run_search",
+    "search_tool",
 ]
