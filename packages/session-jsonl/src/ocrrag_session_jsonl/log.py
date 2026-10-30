@@ -167,13 +167,20 @@ class SessionLog:
         pipeline_hash: str,
         model: str = "",
         title: str = "",
+        attrs: dict[str, str] | None = None,
     ) -> SessionStarted:
+        """Open a journal. `attrs` carries application metadata such as the owner subject.
+
+        The header is the only place a new field may land without a schema version bump:
+        `attrs` already exists in `SessionStarted`, so old readers and old files agree.
+        """
         event = SessionStarted(
             session_id=session_id,
             namespace=namespace,
             pipeline_hash=pipeline_hash,
             model=model,
             title=title,
+            attrs=dict(attrs or {}),
         )
         path = self.path(session_id)
         await anyio.to_thread.run_sync(self._start_sync, path, event.model_dump_json() + "\n")

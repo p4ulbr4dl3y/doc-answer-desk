@@ -167,3 +167,12 @@ async def test_corrupt_middle_line_is_an_error(tmp_path: Path):
 
     with pytest.raises(SessionCorrupt):
         await log.read("s")
+
+
+async def test_start_persists_application_attrs(tmp_path: Path):
+    """The header is the schema-stable place for app metadata such as the owner subject."""
+    log = SessionLog(tmp_path / "sessions")
+    await log.start("s1", namespace="ns", pipeline_hash="h", attrs={"subject": "token:alice"})
+
+    events = await log.read("s1")
+    assert events[0].attrs == {"subject": "token:alice"}
