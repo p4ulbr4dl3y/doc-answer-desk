@@ -153,3 +153,44 @@ def test_whitespace_query_is_a_structured_400(tmp_path: Path) -> None:
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "ConfigError"
+
+
+def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.post("/ingest").status_code == 202
+        response = client.post("/search", json={"query": "акт", "k": 1})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["namespace"]
+    assert len(payload["hits"]) == 1
+    hit = payload["hits"][0]
+    assert hit["chunk"]["document_id"]
+    assert hit["chunk"]["text"]
+    assert hit["score_kind"] == "cosine"
+
+
+def test_search_is_filtered_by_document(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.post("/ingest").status_code == 202
+        payload = client.post(
+            "/search",
+            json={"query": "акт", "document_ids": ["unknown-document"]},
+        ).json()
+
+    assert payload["hits"] == []
+
+
+def test_whitespace_search_query_is_a_structured_400(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/search", json={"query": "   "})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ConfigError"
+
+
+def test_search_limit_is_bounded(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/search", json={"query": "акт", "k": 51})
+
+    assert response.status_code == 400

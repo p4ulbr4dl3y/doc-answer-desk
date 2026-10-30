@@ -39,7 +39,15 @@ from ocrrag_services import (
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
 from .jobs import JobRegistry
-from .schemas import AskRequest, AskResponse, IngestAccepted, JobStatus, SessionsResponse
+from .schemas import (
+    AskRequest,
+    AskResponse,
+    IngestAccepted,
+    JobStatus,
+    SearchRequest,
+    SearchResponse,
+    SessionsResponse,
+)
 
 PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
 
@@ -83,6 +91,7 @@ def create_app(
             readyz,
             info,
             ask,
+            search,
             ingest,
             job_status,
             list_recorded_sessions,
@@ -148,6 +157,16 @@ async def ask(
     else:
         answer = await state.service.ask(principal, data.query, flt=flt)
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
+
+
+@post("/search", status_code=200)
+async def search(
+    data: JSONBody[SearchRequest], principal: NamedDependency[Principal], state: State
+) -> SearchResponse:
+    """Ranked chunks, no answerer: the retrieval behind `/ask`, exposed for inspection."""
+    flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
+    hits = await state.service.search(principal, data.query, k=data.k, flt=flt)
+    return SearchResponse(namespace=state.service.namespace, hits=hits)
 
 
 @post("/ingest", status_code=202)

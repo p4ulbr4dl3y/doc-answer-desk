@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from ocrrag_core import Answer
+from ocrrag_core import Answer, Hit
 from ocrrag_services import SessionInfo
 from pydantic import BaseModel, ConfigDict, Field
+
+MAX_HITS = 50
 
 
 class ApiModel(BaseModel):
@@ -21,6 +23,17 @@ class AskResponse(ApiModel):
     namespace: str
     answer: Answer
     session: str | None = None
+
+
+class SearchRequest(ApiModel):
+    query: str = Field(min_length=1)
+    document_ids: tuple[str, ...] = ()
+    k: int = Field(default=10, ge=1, le=MAX_HITS)
+
+
+class SearchResponse(ApiModel):
+    namespace: str
+    hits: tuple[Hit, ...]
 
 
 class IngestAccepted(ApiModel):
@@ -41,9 +54,12 @@ class SessionsResponse(ApiModel):
 
 
 __all__ = [
+    "MAX_HITS",
     "AskRequest",
     "AskResponse",
     "IngestAccepted",
     "JobStatus",
+    "SearchRequest",
+    "SearchResponse",
     "SessionsResponse",
 ]
