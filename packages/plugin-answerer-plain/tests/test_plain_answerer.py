@@ -140,6 +140,30 @@ async def test_a_citation_for_a_chunk_that_did_not_fit_is_dropped():
     assert answer.attrs["citations"] == "none"
 
 
+async def test_extra_body_reaches_the_request_without_overriding_required_fields():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply())
+
+    plugin = await make_plugin(
+        handler,
+        extra_body={
+            "chat_template_kwargs": {"enable_thinking": False},
+            "model": "hijacked",
+        },
+    )
+    try:
+        await plugin.answer("вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False))
+    finally:
+        await plugin.aclose()
+
+    body = bodies[0]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["model"] == "test-model"
+
+
 async def test_the_context_window_bounds_how_many_blocks_reach_the_prompt():
     bodies: list[dict[str, Any]] = []
 
