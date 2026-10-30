@@ -21,6 +21,7 @@ from ocrrag_core.types import (
     Capabilities,
     Chunk,
     ChunkVec,
+    DocumentStat,
     Embedding,
     Hit,
     ScoreKind,
@@ -174,7 +175,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@1"
+    protocol_version = "store@2"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -302,6 +303,30 @@ class PgVectorStore:
             await cur.execute(stmt, (ns,))
             row = await cur.fetchone()
         return int(row[0]) if row else 0
+
+    async def document_stats(self, ns: str) -> tuple[DocumentStat, ...]:
+        """One grouped query: the page range is the min/max over stored chunks."""
+        stmt = sql.SQL(
+            """
+            SELECT document_id, count(*), min(page_from), max(page_to)
+            FROM {table}
+            WHERE ns = %s
+            GROUP BY document_id
+            ORDER BY document_id
+            """
+        ).format(table=sql.Identifier(self._table()))
+        async with self._connection() as conn, conn.cursor() as cur:
+            await cur.execute(stmt, (ns,))
+            rows = await cur.fetchall()
+        return tuple(
+            DocumentStat(
+                document_id=row[0],
+                chunks=int(row[1]),
+                page_from=int(row[2]),
+                page_to=int(row[3]),
+            )
+            for row in rows
+        )
 
     # --- LexicalIndex ------------------------------------------------------
 
