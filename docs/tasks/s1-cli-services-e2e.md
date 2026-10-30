@@ -11,7 +11,7 @@ scope:
   - uv.lock
   - Makefile
 depends_on: [s1-core]
-status: doing
+status: done
 dod:
   - services-composition-root
   - cli-index-ask-doctor
