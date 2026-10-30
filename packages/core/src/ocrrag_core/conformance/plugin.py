@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel
 
-from ..ports import PORTS, Plugin
+from ..ports import PORTS, PROTOCOL_MAJOR, Plugin
 from ..types import Capabilities
 
 _VERSION_RE = re.compile(r"^(?P<port>[a-z]+)@(?P<major>\d+)$")
@@ -24,7 +24,11 @@ def check_plugin_identity(port: str, plugin: Plugin) -> None:
     declared = match["port"]
     assert declared in PORTS, f"protocol_version declares unknown port {declared!r}"
     assert isinstance(plugin, PORTS[declared]), f"declares {declared} but does not implement it"
-    assert int(match["major"]) == 1, f"unsupported protocol major: {plugin.protocol_version}"
+    expected = PROTOCOL_MAJOR.get(declared, 1)
+    assert int(match["major"]) == expected, (
+        f"unsupported protocol major: {plugin.protocol_version}, "
+        f"this core implements {declared}@{expected}"
+    )
 
     assert isinstance(plugin.settings_model, type), "settings_model must be a type"
     assert issubclass(plugin.settings_model, BaseModel), (

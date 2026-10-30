@@ -10,7 +10,7 @@ from typing import Final, cast
 from pydantic import BaseModel
 
 from .errors import PluginLoadError, PluginNotFound, ProtocolMismatch
-from .ports import PORTS, Plugin
+from .ports import PORTS, PROTOCOL_MAJOR, Plugin
 from .types import Capabilities
 
 Factory = Callable[[], Plugin]
@@ -88,9 +88,11 @@ class Registry:
             raise ProtocolMismatch(
                 f"{port}:{plugin.name}: declares {declared} but does not implement it"
             )
-        if int(match["major"]) != 1:
+        expected = PROTOCOL_MAJOR.get(declared, 1)
+        if int(match["major"]) != expected:
             raise ProtocolMismatch(
-                f"{port}:{plugin.name}: unsupported major version {plugin.protocol_version}"
+                f"{port}:{plugin.name}: unsupported major version {plugin.protocol_version}, "
+                f"this core implements {declared}@{expected}"
             )
         # Widen to `object` on purpose: entry points are third-party code, so the protocol
         # declaration is a promise, not a guarantee. Validate what actually arrived.

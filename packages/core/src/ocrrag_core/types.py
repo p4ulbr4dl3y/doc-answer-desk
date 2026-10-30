@@ -121,6 +121,20 @@ class ChunkVec(Spec):
     embedding: Embedding
 
 
+class DocumentStat(Spec):
+    """Per-document aggregate of what the store actually holds.
+
+    The store is the only component that knows which documents survived the last ingest,
+    so listing them is a store capability and not a manifest kept by an app (ADR-0024).
+    `page_from`/`page_to` are the covered range in the IR's zero-based page indexes.
+    """
+
+    document_id: str
+    chunks: int
+    page_from: int
+    page_to: int
+
+
 # `lexical` is any lexical (non-vector) score; `bm25` is reserved for an implementation with
 # corpus IDF and term-frequency saturation. None of these are comparable with `cosine`.
 ScoreKind = Literal["cosine", "lexical", "bm25", "rrf", "rerank", "other"]

@@ -19,6 +19,7 @@ from .types import (
     ChunkOptions,
     ChunkVec,
     Document,
+    DocumentStat,
     Embedding,
     EmbedKind,
     EmbedOptions,
@@ -138,6 +139,16 @@ class Store(Plugin, Protocol):
 
     async def count(self, ns: str) -> int: ...
 
+    async def document_stats(self, ns: str) -> tuple[DocumentStat, ...]:
+        """One row per document in `ns`, ordered by `document_id`.
+
+        This is the read side of ingest: a caller that may filter by `document_ids` needs
+        a way to learn them. Aggregates come from stored chunks, so the answer can never
+        disagree with what `query` can return. An empty namespace yields an empty tuple,
+        not an error.
+        """
+        ...
+
 
 @runtime_checkable
 class LexicalIndex(Plugin, Protocol):
@@ -213,3 +224,7 @@ PORTS: dict[str, type] = {
     "reranker": Reranker,
     "answerer": Answerer,
 }
+
+# The major version this core implements per port. A bump is a contract change: new
+# members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024).
+PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 2}

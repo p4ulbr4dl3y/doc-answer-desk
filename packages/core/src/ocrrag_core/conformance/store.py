@@ -34,10 +34,16 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert store.dim > 0, "dim must be positive"
 
     assert await store.count(ns) == 0, f"namespace {ns!r} must start empty"
+    assert await store.document_stats(ns) == (), "empty namespace must have no documents"
 
     items = seed_items("doc-a", 3, store.dim)
     await store.upsert(ns, items)
     assert await store.count(ns) == 3, "upsert lost items"
+    stats = await store.document_stats(ns)
+    assert len(stats) == 1, "document_stats must group chunks by document"
+    assert stats[0].document_id == "doc-a"
+    assert stats[0].chunks == 3, "document_stats must count stored chunks"
+    assert (stats[0].page_from, stats[0].page_to) == (0, 0), "document_stats lost the page range"
 
     await store.upsert(ns, items)
     assert await store.count(ns) == 3, "upsert must be idempotent per chunk id"
@@ -56,6 +62,11 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
 
     other = seed_items("doc-b", 2, store.dim)
     await store.upsert(ns, other)
+    listed = await store.document_stats(ns)
+    assert [stat.document_id for stat in listed] == ["doc-a", "doc-b"], (
+        "document_stats must list every document once, ordered by id"
+    )
+    assert [stat.chunks for stat in listed] == [3, 2], "document_stats counted wrong chunks"
     filtered = await store.query(ns, probe, 10, StoreFilter(document_ids=("doc-b",)))
     assert filtered, "document_ids filter returned nothing"
     assert {h.chunk.document_id for h in filtered} == {"doc-b"}, "filter leaked other documents"
@@ -63,6 +74,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     replaced = seed_items("doc-a", 2, store.dim)
     await store.replace_document(ns, "doc-a", replaced)
     assert await store.count(ns) == 4, "replace_document must swap chunks, not append"
+    assert (await store.document_stats(ns))[0].chunks == 2, "document_stats kept stale chunks"
     swapped = await store.query(ns, replaced[0].embedding, 10, StoreFilter(document_ids=("doc-a",)))
     assert len(swapped) == 2, "replace_document left stale chunks behind"
     await store.replace_document(ns, "doc-a", [])
@@ -72,4 +84,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     removed = await store.delete_document(ns, "doc-a")
     assert removed == 3, f"delete_document returned {removed}, expected 3"
     assert await store.count(ns) == 2, "delete_document removed wrong amount"
+    assert [stat.document_id for stat in await store.document_stats(ns)] == ["doc-b"], (
+        "document_stats still lists a deleted document"
+    )
     assert await store.delete_document(ns, "doc-a") == 0, "repeated delete must be a no-op"

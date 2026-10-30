@@ -17,6 +17,12 @@ class BadVersion(FakeOcr):
     protocol_version = "ocr@2"
 
 
+class OldStore(FakeStore):
+    """A store that predates `store@2`: the core must reject it, not limp along."""
+
+    protocol_version = "store@1"
+
+
 class WrongPort(FakeOcr):
     protocol_version = "chunker@1"
 
@@ -51,6 +57,12 @@ def test_major_version_bump_is_rejected():
     reg = registry_with({"ocr": {"bad": BadVersion}})
     with pytest.raises(ProtocolMismatch, match="major"):
         reg.create("ocr", "bad")
+
+
+def test_the_store_major_is_two():
+    reg = registry_with({"store": {"old": OldStore}})
+    with pytest.raises(ProtocolMismatch, match="store@2"):
+        reg.create("store", "old")
 
 
 def test_declared_port_must_be_implemented():

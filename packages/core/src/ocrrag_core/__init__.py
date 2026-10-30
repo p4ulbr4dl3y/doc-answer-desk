@@ -24,7 +24,7 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search
-from .ports import PORTS, SearchFn
+from .ports import PORTS, PROTOCOL_MAJOR, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .spec import PipelineSpec, StageRef, load_spec
@@ -43,6 +43,7 @@ from .types import (
     Citation,
     ContextOptions,
     Document,
+    DocumentStat,
     Embedding,
     EmbedKind,
     EmbedOptions,
@@ -66,6 +67,7 @@ from .types import (
 __all__ = [
     "NULL_TRACER",
     "PORTS",
+    "PROTOCOL_MAJOR",
     "RULES",
     "STAGE_KINDS",
     "Answer",
@@ -85,6 +87,7 @@ __all__ = [
     "ContextOverflow",
     "DeadlineExceeded",
     "Document",
+    "DocumentStat",
     "EmbedFailed",
     "EmbedKind",
     "EmbedOptions",

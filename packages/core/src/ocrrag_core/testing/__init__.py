@@ -36,6 +36,7 @@ from ..types import (
     ChunkOptions,
     ChunkVec,
     Document,
+    DocumentStat,
     Embedding,
     EmbedKind,
     EmbedOptions,
@@ -218,7 +219,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@1"
+    protocol_version = "store@2"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -291,6 +292,22 @@ class FakeStore(Store):
 
     async def count(self, ns: str) -> int:
         return sum(1 for item_ns, _ in self._items if item_ns == ns)
+
+    async def document_stats(self, ns: str) -> tuple[DocumentStat, ...]:
+        grouped: dict[str, list[Chunk]] = {}
+        for (item_ns, _), item in self._items.items():
+            if item_ns != ns:
+                continue
+            grouped.setdefault(item.chunk.document_id, []).append(item.chunk)
+        return tuple(
+            DocumentStat(
+                document_id=document_id,
+                chunks=len(chunks),
+                page_from=min(chunk.page_from for chunk in chunks),
+                page_to=max(chunk.page_to for chunk in chunks),
+            )
+            for document_id, chunks in sorted(grouped.items())
+        )
 
     async def search_lexical(
         self,
