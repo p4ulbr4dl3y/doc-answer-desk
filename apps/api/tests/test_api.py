@@ -229,6 +229,82 @@ def test_session_history_survives_requests(tmp_path: Path) -> None:
         assert sessions[0]["title"] == "кто подписал"
 
 
+def test_session_detail_returns_the_dialogue(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.post("/ingest").status_code == 202
+        first = client.post("/ask", json={"query": "кто подписал", "session": "s1"}).json()
+        client.post("/ask", json={"query": "а оплата?", "session": "s1"})
+        detail = client.get("/sessions/s1")
+
+    assert detail.status_code == 200
+    payload = detail.json()
+    assert payload["session"]["session_id"] == "s1"
+    assert [message["role"] for message in payload["messages"]] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert payload["messages"][0]["text"] == "кто подписал"
+    assert payload["messages"][1]["text"] == first["answer"]["text"]
+    assert payload["messages"][1]["citations"] == first["answer"]["citations"]
+    assert payload["next_before"] is None
+
+
+def test_session_messages_page_towards_the_start(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        for query in ("первый", "второй", "третий"):
+            client.post("/ask", json={"query": query, "session": "s1"})
+
+        newest = client.get("/sessions/s1", params={"limit": 2}).json()
+        older = client.get(
+            "/sessions/s1", params={"limit": 2, "before": newest["next_before"]}
+        ).json()
+        start = client.get(
+            "/sessions/s1", params={"limit": 2, "before": older["next_before"]}
+        ).json()
+
+    assert newest["messages"][0]["text"] == "третий"
+    assert newest["next_before"] is not None
+    assert older["messages"][0]["text"] == "второй"
+    assert start["messages"][0]["text"] == "первый"
+    assert start["next_before"] is None
+
+
+def test_session_list_paginates(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        for session_id in ("s1", "s2", "s3"):
+            client.post("/ask", json={"query": "вопрос", "session": session_id})
+
+        first = client.get("/sessions", params={"limit": 2}).json()
+        second = client.get("/sessions", params={"limit": 2, "before": first["next_before"]}).json()
+
+    assert [item["session_id"] for item in first["sessions"]] == ["s3", "s2"]
+    assert first["next_before"] == "s2"
+    assert [item["session_id"] for item in second["sessions"]] == ["s1"]
+    assert second["next_before"] is None
+
+
+def test_session_paging_inputs_are_validated(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        too_small = client.get("/sessions", params={"limit": 0})
+        too_large = client.get("/sessions/s1", params={"limit": 201})
+        bad_cursor = client.get("/sessions/s1", params={"before": "soon"})
+        unknown_cursor = client.get("/sessions", params={"before": "missing"})
+        missing = client.get("/sessions/nope")
+
+    assert too_small.status_code == 400
+    assert too_small.json()["error"]["code"] == "ValidationError"
+    assert too_large.status_code == 400
+    assert bad_cursor.status_code == 400
+    assert unknown_cursor.status_code == 400
+    assert unknown_cursor.json()["error"]["code"] == "ConfigError"
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NotFound"
+
+
 def test_ask_can_be_filtered_by_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         client.post("/ingest")

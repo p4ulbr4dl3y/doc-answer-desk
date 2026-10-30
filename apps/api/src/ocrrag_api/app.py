@@ -11,13 +11,14 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 import anyio
 from litestar import Litestar, Request, Response, get, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency, Provide
 from litestar.exceptions import NotFoundException, ValidationException
-from litestar.params import FromPath, JSONBody
+from litestar.params import FromPath, JSONBody, Parameter
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import (
     ConfigError,
@@ -29,15 +30,19 @@ from ocrrag_core import (
     TransientError,
 )
 from ocrrag_services import (
+    DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
+    MAX_PAGE_SIZE,
     ChatService,
     Forbidden,
     PipelineInfo,
     PipelineService,
     Principal,
+    SessionDetail,
     SessionNotFound,
     Unauthenticated,
-    list_sessions,
+    list_session_page,
+    read_session,
 )
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
@@ -103,6 +108,7 @@ def create_app(
             jobs,
             job_status,
             list_recorded_sessions,
+            recorded_session,
         ],
         before_request=_guard(authenticator),
         middleware=[request_id_middleware],
@@ -289,9 +295,28 @@ def _job_status(job: Job) -> JobStatus:
 
 @get("/sessions")
 async def list_recorded_sessions(
-    principal: NamedDependency[Principal], state: State
+    principal: NamedDependency[Principal],
+    state: State,
+    limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    before: Annotated[str | None, Parameter(max_length=128)] = None,
 ) -> SessionsResponse:
-    return SessionsResponse(sessions=await list_sessions(principal, state.sessions_root))
+    """Sessions this caller may see, newest first, one page at a time."""
+    page = await list_session_page(principal, state.sessions_root, limit=limit, before=before)
+    return SessionsResponse(sessions=page.sessions, next_before=page.next_before)
+
+
+@get("/sessions/{session_id:str}")
+async def recorded_session(
+    session_id: FromPath[str],
+    principal: NamedDependency[Principal],
+    state: State,
+    limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    before: Annotated[int | None, Parameter(ge=0)] = None,
+) -> SessionDetail:
+    """One dialogue, oldest message first; `before` walks towards the start."""
+    return await read_session(
+        principal, session_id, state.sessions_root, limit=limit, before=before
+    )
 
 
 # --- error mapping ----------------------------------------------------------

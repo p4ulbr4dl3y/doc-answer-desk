@@ -82,13 +82,20 @@ def test_http_corpus_to_answer_with_citation(tmp_path: Path) -> None:
 
         documents = client.get("/documents").json()
         jobs = client.get("/jobs").json()["jobs"]
-        answer = client.post("/ask", json={"query": "кто подписал акт"}).json()["answer"]
+        answer = client.post("/ask", json={"query": "кто подписал акт", "session": "walk"}).json()[
+            "answer"
+        ]
         hits = client.post("/search", json={"query": "кто подписал акт", "k": 3}).json()["hits"]
+        dialogue = client.get("/sessions/walk").json()
 
     assert answer["citations"], "the answer must be grounded in the ingested corpus"
     assert answer["citations"][0]["document_id"]
     assert hits, "search must return the same chunks the answerer saw"
     assert hits[0]["chunk_id"] == answer["citations"][0]["chunk_id"]
+    # The dialogue written by the request is readable back over HTTP, in order.
+    assert [message["role"] for message in dialogue["messages"]] == ["user", "assistant"]
+    assert dialogue["messages"][1]["text"] == answer["text"]
+    assert dialogue["next_before"] is None
     # The client can discover what to filter by, and the job that produced it, over HTTP.
     indexed = {item["document_id"] for item in documents["documents"]}
     assert indexed == {item["document_id"] for item in job["documents"]}

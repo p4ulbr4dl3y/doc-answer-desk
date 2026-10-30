@@ -137,6 +137,7 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
         search = client.post("/search", json={"query": "x"}, headers=_bearer(ALICE))
         response = client.post("/ingest", headers=_bearer(ALICE))
         sessions = client.get("/sessions", headers=_bearer(ALICE))
+        session = client.get("/sessions/s1", headers=_bearer(ALICE))
         documents = client.get("/documents", headers=_bearer(ALICE))
         jobs = client.get("/jobs", headers=_bearer(ALICE))
 
@@ -149,6 +150,7 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
     assert "sessions:read" not in response.text
     assert "token:" not in response.text
     assert sessions.status_code == 403
+    assert session.status_code == 403
     assert documents.status_code == 403
     assert jobs.status_code == 403
 
@@ -164,11 +166,15 @@ def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
         )
         alice_list = client.get("/sessions", headers=_bearer(ALICE)).json()["sessions"]
         bob_list = client.get("/sessions", headers=_bearer(BOB)).json()["sessions"]
+        bob_detail = client.get("/sessions/s1", headers=_bearer(BOB))
 
     assert first.status_code == 200
     assert foreign.status_code == 404
     assert [item["session_id"] for item in alice_list] == ["s1"]
     assert bob_list == []
+    assert bob_detail.status_code == 404
+    # A 404 body must not become an oracle for the dialogue's title or messages.
+    assert "кто подписал" not in bob_detail.text
 
 
 def test_off_mode_refuses_a_public_bind(tmp_path: Path) -> None:
@@ -225,6 +231,7 @@ def test_an_unknown_mode_is_a_config_error() -> None:
         ("get", "/jobs"),
         ("get", "/jobs/unknown"),
         ("get", "/sessions"),
+        ("get", "/sessions/s1"),
     ],
 )
 def test_every_private_route_requires_a_token(tmp_path: Path, method: str, path: str) -> None:

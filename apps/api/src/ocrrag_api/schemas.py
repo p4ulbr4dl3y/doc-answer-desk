@@ -104,6 +104,7 @@ class DocumentsResponse(ApiModel):
 
 class SessionsResponse(ApiModel):
     sessions: tuple[SessionInfo, ...]
+    next_before: str | None = None
 
 
 __all__ = [
