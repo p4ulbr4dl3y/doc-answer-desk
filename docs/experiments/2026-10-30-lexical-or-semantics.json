@@ -1,0 +1,982 @@
+{
+  "experiment": "lexical-or-semantics",
+  "date": "2026-10-30",
+  "commit": "30091b4",
+  "corpus": {
+    "dir": "~/work/corpus/distill-ocr/subset30",
+    "version": "uocr2-q4km-ru-20261028",
+    "documents": 30,
+    "chunks": 518
+  },
+  "dataset": {
+    "file": "data/golden/distill-subset30-v0.jsonl",
+    "status": "silver",
+    "split": "dev",
+    "questions": 60,
+    "answerable": 50
+  },
+  "method": {
+    "k": 40,
+    "rrf_k": 60,
+    "rerank_top_n": 40,
+    "metrics_version": 1,
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 20261029,
+      "unit": "question"
+    }
+  },
+  "query_sql": {
+    "before": "plainto_tsquery('russian', %s) -- terms joined with &",
+    "after": "string_agg(quote_literal(lexeme), ' | ') over tsvector_to_array(to_tsvector('russian', %s))::tsquery -- terms joined with |"
+  },
+  "runs": {
+    "dev_dense_rerank": {
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+      "questions": 60,
+      "k": 40,
+      "scores": {
+        "recall@10": 1.0,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.9212,
+        "ndcg@10": 0.9365
+      }
+    },
+    "dev_hybrid_rerank": {
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_76880660",
+      "questions": 60,
+      "k": 40,
+      "scores": {
+        "recall@10": 1.0,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.9212,
+        "ndcg@10": 0.9365
+      }
+    }
+  },
+  "retrieval_only": {
+    "variants": {
+      "dense": {
+        "recall@10": 0.94,
+        "recall@40": 1.0,
+        "doc_recall@10": 0.98,
+        "mrr@10": 0.7465238095238095,
+        "ndcg@10": 0.7826917133993461
+      },
+      "lexical": {
+        "recall@10": 0.78,
+        "recall@40": 0.98,
+        "doc_recall@10": 0.98,
+        "mrr@10": 0.5151666666666667,
+        "ndcg@10": 0.5713350717852215
+      },
+      "fused": {
+        "recall@10": 0.94,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.7210238095238095,
+        "ndcg@10": 0.7682277396184817
+      },
+      "fused_w0.5": {
+        "recall@10": 0.98,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.7495476190476191,
+        "ndcg@10": 0.7989485721335825
+      },
+      "fused_w0.25": {
+        "recall@10": 0.96,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.7746031746031745,
+        "ndcg@10": 0.8118653439096736
+      },
+      "fused_lex10": {
+        "recall@10": 0.93,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.6969365079365079,
+        "ndcg@10": 0.7439091678855583
+      }
+    },
+    "candidates": {
+      "lexical_hits_mean": 36.53333333333333,
+      "lexical_hits_median": 40.0,
+      "lexical_hits_zero": 4,
+      "new_candidates_mean": 24.916666666666668,
+      "new_candidates_max": 40,
+      "relevant_only_in_lexical": 0,
+      "relevant_only_in_dense": 1
+    },
+    "per_question": [
+      {
+        "id": "gs-001",
+        "lexical_hits": 40,
+        "new_candidates": 24,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 8,
+        "lexical_rank": 24
+      },
+      {
+        "id": "gs-008",
+        "lexical_hits": 40,
+        "new_candidates": 28,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-009",
+        "lexical_hits": 40,
+        "new_candidates": 29,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 19,
+        "lexical_rank": 15
+      },
+      {
+        "id": "gs-010",
+        "lexical_hits": 40,
+        "new_candidates": 14,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 5
+      },
+      {
+        "id": "gs-011",
+        "lexical_hits": 40,
+        "new_candidates": 16,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 10,
+        "lexical_rank": 6
+      },
+      {
+        "id": "gs-012",
+        "lexical_hits": 40,
+        "new_candidates": 33,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-013",
+        "lexical_hits": 40,
+        "new_candidates": 31,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 39,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-014",
+        "lexical_hits": 40,
+        "new_candidates": 21,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-015",
+        "lexical_hits": 40,
+        "new_candidates": 32,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-017",
+        "lexical_hits": 40,
+        "new_candidates": 31,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 24
+      },
+      {
+        "id": "gs-019",
+        "lexical_hits": 40,
+        "new_candidates": 17,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 2
+      },
+      {
+        "id": "gs-020",
+        "lexical_hits": 40,
+        "new_candidates": 17,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-021",
+        "lexical_hits": 40,
+        "new_candidates": 20,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-022",
+        "lexical_hits": 40,
+        "new_candidates": 36,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 20
+      },
+      {
+        "id": "gs-023",
+        "lexical_hits": 40,
+        "new_candidates": 27,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 3
+      },
+      {
+        "id": "gs-024",
+        "lexical_hits": 40,
+        "new_candidates": 27,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 3
+      },
+      {
+        "id": "gs-025",
+        "lexical_hits": 40,
+        "new_candidates": 27,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-026",
+        "lexical_hits": 0,
+        "new_candidates": 0,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-028",
+        "lexical_hits": 0,
+        "new_candidates": 0,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-029",
+        "lexical_hits": 0,
+        "new_candidates": 0,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-031",
+        "lexical_hits": 40,
+        "new_candidates": 24,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 29
+      },
+      {
+        "id": "gs-032",
+        "lexical_hits": 40,
+        "new_candidates": 17,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 36
+      },
+      {
+        "id": "gs-034",
+        "lexical_hits": 40,
+        "new_candidates": 32,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-036",
+        "lexical_hits": 40,
+        "new_candidates": 37,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 5
+      },
+      {
+        "id": "gs-037",
+        "lexical_hits": 40,
+        "new_candidates": 31,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 3
+      },
+      {
+        "id": "gs-038",
+        "lexical_hits": 40,
+        "new_candidates": 31,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 2
+      },
+      {
+        "id": "gs-041",
+        "lexical_hits": 40,
+        "new_candidates": 35,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 17
+      },
+      {
+        "id": "gs-042",
+        "lexical_hits": 40,
+        "new_candidates": 32,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-043",
+        "lexical_hits": 40,
+        "new_candidates": 18,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 3
+      },
+      {
+        "id": "gs-044",
+        "lexical_hits": 40,
+        "new_candidates": 36,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 2
+      },
+      {
+        "id": "gs-045",
+        "lexical_hits": 40,
+        "new_candidates": 35,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-046",
+        "lexical_hits": 40,
+        "new_candidates": 36,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-047",
+        "lexical_hits": 40,
+        "new_candidates": 30,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-048",
+        "lexical_hits": 40,
+        "new_candidates": 10,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-049",
+        "lexical_hits": 40,
+        "new_candidates": 21,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 4
+      },
+      {
+        "id": "gs-051",
+        "lexical_hits": 40,
+        "new_candidates": 33,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 10
+      },
+      {
+        "id": "gs-054",
+        "lexical_hits": 40,
+        "new_candidates": 32,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 5
+      },
+      {
+        "id": "gs-055",
+        "lexical_hits": 40,
+        "new_candidates": 29,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-056",
+        "lexical_hits": 15,
+        "new_candidates": 15,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-057",
+        "lexical_hits": 40,
+        "new_candidates": 26,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-058",
+        "lexical_hits": 40,
+        "new_candidates": 33,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-059",
+        "lexical_hits": 40,
+        "new_candidates": 40,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-061",
+        "lexical_hits": 40,
+        "new_candidates": 31,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-062",
+        "lexical_hits": 40,
+        "new_candidates": 29,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 3
+      },
+      {
+        "id": "gs-063",
+        "lexical_hits": 40,
+        "new_candidates": 34,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 3
+      },
+      {
+        "id": "gs-064",
+        "lexical_hits": 40,
+        "new_candidates": 29,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-069",
+        "lexical_hits": 40,
+        "new_candidates": 20,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-070",
+        "lexical_hits": 40,
+        "new_candidates": 26,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 11,
+        "lexical_rank": 31
+      },
+      {
+        "id": "gs-071",
+        "lexical_hits": 40,
+        "new_candidates": 25,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 7,
+        "lexical_rank": 8
+      },
+      {
+        "id": "gs-073",
+        "lexical_hits": 17,
+        "new_candidates": 12,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 8,
+        "lexical_rank": 6
+      },
+      {
+        "id": "gs-077",
+        "lexical_hits": 40,
+        "new_candidates": 22,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-080",
+        "lexical_hits": 40,
+        "new_candidates": 13,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 2,
+        "lexical_rank": 10
+      },
+      {
+        "id": "gs-081",
+        "lexical_hits": 40,
+        "new_candidates": 26,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 3,
+        "lexical_rank": 4
+      },
+      {
+        "id": "gs-082",
+        "lexical_hits": 40,
+        "new_candidates": 27,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 1
+      },
+      {
+        "id": "gs-083",
+        "lexical_hits": 40,
+        "new_candidates": 22,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 2
+      },
+      {
+        "id": "gs-084",
+        "lexical_hits": 40,
+        "new_candidates": 18,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": true,
+        "dense_rank": 1,
+        "lexical_rank": 18
+      },
+      {
+        "id": "gs-085",
+        "lexical_hits": 40,
+        "new_candidates": 32,
+        "relevant_in_dense": true,
+        "relevant_in_lexical": false,
+        "dense_rank": 2,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-086",
+        "lexical_hits": 40,
+        "new_candidates": 34,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-087",
+        "lexical_hits": 0,
+        "new_candidates": 0,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      },
+      {
+        "id": "gs-088",
+        "lexical_hits": 40,
+        "new_candidates": 32,
+        "relevant_in_dense": false,
+        "relevant_in_lexical": false,
+        "dense_rank": null,
+        "lexical_rank": null
+      }
+    ]
+  },
+  "bootstrap": {
+    "tool": "labs/paired_bootstrap.py",
+    "seed": 20261029,
+    "resamples": 10000,
+    "unit": "question",
+    "comparisons": [
+      {
+        "comparison": "dev: dense -> lexical",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": -0.16,
+        "low": -0.27,
+        "high": -0.05,
+        "share_positive": 0.0015,
+        "better": 1,
+        "worse": 10,
+        "equal": 39
+      },
+      {
+        "comparison": "dev: dense -> lexical",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": -0.06,
+        "high": 0.06,
+        "share_positive": 0.3564,
+        "better": 1,
+        "worse": 1,
+        "equal": 48
+      },
+      {
+        "comparison": "dev: dense -> lexical",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": -0.23135714285714287,
+        "low": -0.3520476190476191,
+        "high": -0.10683333333333334,
+        "share_positive": 0.0003,
+        "better": 8,
+        "worse": 26,
+        "equal": 16
+      },
+      {
+        "comparison": "dev: dense -> lexical",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": -0.21135664161412443,
+        "low": -0.3220798040691526,
+        "high": -0.09678124419085592,
+        "share_positive": 0.0001,
+        "better": 9,
+        "worse": 28,
+        "equal": 13
+      },
+      {
+        "comparison": "dev: dense -> fused (w=1.0)",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": -0.08,
+        "high": 0.08,
+        "share_positive": 0.3901,
+        "better": 2,
+        "worse": 2,
+        "equal": 46
+      },
+      {
+        "comparison": "dev: dense -> fused (w=1.0)",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6404,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> fused (w=1.0)",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": -0.02550000000000001,
+        "low": -0.09938095238095239,
+        "high": 0.04516666666666667,
+        "share_positive": 0.2487,
+        "better": 10,
+        "worse": 10,
+        "equal": 30
+      },
+      {
+        "comparison": "dev: dense -> fused (w=1.0)",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": -0.014463973780864168,
+        "low": -0.0798391962347123,
+        "high": 0.04757095057056862,
+        "share_positive": 0.3327,
+        "better": 12,
+        "worse": 12,
+        "equal": 26
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.5)",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.04,
+        "low": 0.0,
+        "high": 0.1,
+        "share_positive": 0.8714,
+        "better": 2,
+        "worse": 0,
+        "equal": 48
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.5)",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6404,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.5)",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.0030238095238095215,
+        "low": -0.05016666666666667,
+        "high": 0.05621428571428571,
+        "share_positive": 0.5433,
+        "better": 9,
+        "worse": 8,
+        "equal": 33
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.5)",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.01625685873423659,
+        "low": -0.027406249955700554,
+        "high": 0.060639000356628295,
+        "share_positive": 0.7667,
+        "better": 11,
+        "worse": 8,
+        "equal": 31
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.25)",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6414,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.25)",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6404,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.25)",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.02807936507936508,
+        "low": -0.020000000000000004,
+        "high": 0.0783015873015873,
+        "share_positive": 0.8646,
+        "better": 9,
+        "worse": 4,
+        "equal": 37
+      },
+      {
+        "comparison": "dev: dense -> fused (w=0.25)",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.02917363051032754,
+        "low": -0.00638378203593431,
+        "high": 0.06796222882548769,
+        "share_positive": 0.9442,
+        "better": 10,
+        "worse": 4,
+        "equal": 36
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense+rerank vs hybrid+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": 0.06,
+        "low": 0.0,
+        "high": 0.14,
+        "share_positive": 0.9548,
+        "better": 3,
+        "worse": 0,
+        "equal": 47
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.02,
+        "low": 0.0,
+        "high": 0.06,
+        "share_positive": 0.6312,
+        "better": 1,
+        "worse": 0,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": 0.1746666666666667,
+        "low": 0.083,
+        "high": 0.27354761904761904,
+        "share_positive": 1.0,
+        "better": 16,
+        "worse": 4,
+        "equal": 30
+      },
+      {
+        "comparison": "dev: dense -> dense+rerank",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": 0.15376439666137162,
+        "low": 0.07775104247151118,
+        "high": 0.23529166171649352,
+        "share_positive": 1.0,
+        "better": 20,
+        "worse": 4,
+        "equal": 26
+      }
+    ]
+  },
+  "decision": {
+    "and_to_or": "kept: an empty lexical index is a defect, not a tuning choice",
+    "rrf_weight": "not added: the 0.25 gain rests on one question and its CI includes zero",
+    "default": "unchanged: dense + rerank",
+    "next": "s2-lexical-bm25 (IDF, term-frequency saturation)"
+  }
+}
