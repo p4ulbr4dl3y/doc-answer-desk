@@ -105,8 +105,9 @@ _LEXICAL_SQL = sql.SQL(
         FROM scope, unnest(scope.terms) AS term
     ),
     matched AS MATERIALIZED (
-        SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
-               c.block_ids, c.attrs, c.doc_len
+        -- Only the id and the length: `text` of every match would be megabytes of heap for a
+        -- ten-term question. The final join fetches the columns of the k rows we return.
+        SELECT c.chunk_id, c.doc_len
         FROM {table} AS c, tsq
         WHERE c.tsv @@ tsq.query AND {where}
     ),
@@ -123,8 +124,7 @@ _LEXICAL_SQL = sql.SQL(
         WHERE s.word = ANY(scope.terms)
     ),
     scored AS (
-        SELECT m.chunk_id, m.document_id, m.text, m.page_from, m.page_to, m.order_idx,
-               m.block_ids, m.attrs,
+        SELECT m.chunk_id,
                sum(
                    ln(1 + (st.docs - df.docs + 0.5) / (df.docs + 0.5))
                    * tf.tf * (%s + 1)
@@ -134,13 +134,16 @@ _LEXICAL_SQL = sql.SQL(
         JOIN tf ON tf.chunk_id = m.chunk_id
         JOIN df ON df.term = tf.word
         CROSS JOIN stats AS st
-        GROUP BY m.chunk_id, m.document_id, m.text, m.page_from, m.page_to, m.order_idx,
-                 m.block_ids, m.attrs
+        GROUP BY m.chunk_id
+    ),
+    best AS (
+        SELECT chunk_id, score FROM scored ORDER BY score DESC, chunk_id LIMIT %s
     )
-    SELECT chunk_id, document_id, text, page_from, page_to, order_idx, block_ids, attrs, score
-    FROM scored
-    ORDER BY score DESC, chunk_id
-    LIMIT %s
+    SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
+           c.block_ids, c.attrs, best.score
+    FROM best
+    JOIN {table} AS c ON c.ns = %s AND c.chunk_id = best.chunk_id
+    ORDER BY best.score DESC, best.chunk_id
     """
 )
 
@@ -316,7 +319,8 @@ class PgVectorStore:
         stmt = _LEXICAL_SQL.format(table=sql.Identifier(self._table()), where=where)
         async with self._connection() as conn, conn.cursor() as cur:
             await self._backfill_doc_len(conn, ns)
-            # Order follows the statement: scope, the `where` clause, BM25 weights, limit.
+            # Order follows the statement: scope, the `where` clause, BM25 weights, the limit
+            # of the scored set, then the namespace for the final row fetch.
             await cur.execute(
                 stmt,
                 [
@@ -328,6 +332,7 @@ class PgVectorStore:
                     settings.bm25_b,
                     settings.bm25_b,
                     k,
+                    ns,
                 ],
             )
             rows = await cur.fetchall()
