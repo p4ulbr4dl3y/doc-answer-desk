@@ -141,7 +141,9 @@ async def main(args: argparse.Namespace) -> int:
             "dense_buckets": dict(
                 Counter(row.get("dense_bucket", "no-gold") for row in answerable)
             ),
-            "lexical_buckets": dict(Counter(row.get("lexical_bucket", "no-gold") for row in answerable)),
+            "lexical_buckets": dict(
+                Counter(row.get("lexical_bucket", "no-gold") for row in answerable)
+            ),
             "hard": len(hard),
             "hard_share": round(len(hard) / max(1, len(answerable)), 4),
             "lexical_only": len(lexical_only),
