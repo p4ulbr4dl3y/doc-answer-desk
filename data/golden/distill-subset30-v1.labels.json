@@ -1,0 +1,3152 @@
+{
+ "gs1-001": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-01-3"
+ },
+ "gs1-002": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-01-5"
+ },
+ "gs1-003": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 7,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-01-6"
+ },
+ "gs1-004": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 16,
+  "bm25_rank": 31,
+  "lexical_only": false,
+  "draft_id": "tmp-01-8"
+ },
+ "gs1-005": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 6,
+  "lexical_only": false,
+  "draft_id": "tmp-g-1"
+ },
+ "gs1-006": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-03-1"
+ },
+ "gs1-007": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-g-4"
+ },
+ "gs1-008": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__37-48-94369513"
+  ],
+  "hard": false,
+  "dense_rank": 27,
+  "bm25_rank": 40,
+  "lexical_only": false,
+  "draft_id": "tmp-04-4"
+ },
+ "gs1-009": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__37-48-94369513"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 8,
+  "lexical_only": false,
+  "draft_id": "tmp-g-19"
+ },
+ "gs1-010": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-05-3"
+ },
+ "gs1-011": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-05-4"
+ },
+ "gs1-012": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-05-5"
+ },
+ "gs1-013": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": true,
+  "dense_rank": 69,
+  "bm25_rank": 7,
+  "lexical_only": true,
+  "draft_id": "tmp-05-8"
+ },
+ "gs1-014": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-05-9"
+ },
+ "gs1-015": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-g-6"
+ },
+ "gs1-016": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-7"
+ },
+ "gs1-017": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__licenziya-391b6202"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-06-2"
+ },
+ "gs1-018": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__licenziya-391b6202"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-06-3"
+ },
+ "gs1-019": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-07-2"
+ },
+ "gs1-020": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-07-7"
+ },
+ "gs1-021": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-07-8"
+ },
+ "gs1-022": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 4,
+  "lexical_only": false,
+  "draft_id": "tmp-g-12"
+ },
+ "gs1-023": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-08-10"
+ },
+ "gs1-024": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-08-2"
+ },
+ "gs1-025": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-08-5"
+ },
+ "gs1-026": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-08-6"
+ },
+ "gs1-027": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-08-7"
+ },
+ "gs1-028": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-08-8"
+ },
+ "gs1-029": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-08-9"
+ },
+ "gs1-030": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-14"
+ },
+ "gs1-031": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-09-2"
+ },
+ "gs1-032": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 13,
+  "lexical_only": false,
+  "draft_id": "tmp-09-5"
+ },
+ "gs1-033": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 14,
+  "lexical_only": false,
+  "draft_id": "tmp-09-6"
+ },
+ "gs1-034": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-09-7"
+ },
+ "gs1-035": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-09-8"
+ },
+ "gs1-036": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-09-9"
+ },
+ "gs1-037": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-g-17"
+ },
+ "gs1-038": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 14,
+  "lexical_only": false,
+  "draft_id": "tmp-10-4"
+ },
+ "gs1-039": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 11,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-18"
+ },
+ "gs1-040": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 4,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-11-10"
+ },
+ "gs1-041": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 33,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-11-2"
+ },
+ "gs1-042": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 12,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-11-4"
+ },
+ "gs1-043": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-11-5"
+ },
+ "gs1-044": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 30,
+  "lexical_only": false,
+  "draft_id": "tmp-11-7"
+ },
+ "gs1-045": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 20,
+  "bm25_rank": 33,
+  "lexical_only": false,
+  "draft_id": "tmp-11-8"
+ },
+ "gs1-046": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 34,
+  "lexical_only": false,
+  "draft_id": "tmp-h-1"
+ },
+ "gs1-047": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-12-2"
+ },
+ "gs1-048": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-12-3"
+ },
+ "gs1-049": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-13-1"
+ },
+ "gs1-050": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-13-5"
+ },
+ "gs1-051": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-13-7"
+ },
+ "gs1-052": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-13-9"
+ },
+ "gs1-053": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-14-10"
+ },
+ "gs1-054": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 10,
+  "lexical_only": false,
+  "draft_id": "tmp-14-2"
+ },
+ "gs1-055": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-14-4"
+ },
+ "gs1-056": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-14-5"
+ },
+ "gs1-057": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 9,
+  "lexical_only": false,
+  "draft_id": "tmp-14-6"
+ },
+ "gs1-058": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-14-7"
+ },
+ "gs1-059": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-14-8"
+ },
+ "gs1-060": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-14-9"
+ },
+ "gs1-061": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-6"
+ },
+ "gs1-062": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-7"
+ },
+ "gs1-063": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 7,
+  "bm25_rank": 7,
+  "lexical_only": false,
+  "draft_id": "tmp-15-1"
+ },
+ "gs1-064": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-15-3"
+ },
+ "gs1-065": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 8,
+  "lexical_only": false,
+  "draft_id": "tmp-15-5"
+ },
+ "gs1-066": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 4,
+  "lexical_only": false,
+  "draft_id": "tmp-16-1"
+ },
+ "gs1-067": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-16-3"
+ },
+ "gs1-068": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-9"
+ },
+ "gs1-069": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__62037f285c490610783765-48379b63"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-h-13"
+ },
+ "gs1-070": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 11,
+  "lexical_only": false,
+  "draft_id": "tmp-h-15"
+ },
+ "gs1-071": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-h-16"
+ },
+ "gs1-072": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-20-20-20-20-20-20-20-20-201-20-202-e5400a94"
+  ],
+  "hard": true,
+  "dense_rank": 43,
+  "bm25_rank": 1,
+  "lexical_only": true,
+  "draft_id": "tmp-19-8"
+ },
+ "gs1-073": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-20-20-20-20-20-20-20-20-201-20-202-e5400a94"
+  ],
+  "hard": false,
+  "dense_rank": 4,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-18"
+ },
+ "gs1-074": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-20-20-20-20-20-20-20-20-201-20-202-e5400a94"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-20"
+ },
+ "gs1-075": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-2014001-2016-d776b976"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-19"
+ },
+ "gs1-076": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-209001-2015-c4ba0dbc"
+  ],
+  "hard": true,
+  "dense_rank": 44,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-21-10"
+ },
+ "gs1-077": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__3kv_2025-97f8ca8a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-i-1"
+ },
+ "gs1-078": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__3kv_2025-97f8ca8a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-2"
+ },
+ "gs1-079": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__3kv_2025-97f8ca8a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-3"
+ },
+ "gs1-080": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__obzor1kv26-041765d1"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-i-6"
+ },
+ "gs1-081": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__obzor1kv26-041765d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-i-7"
+ },
+ "gs1-082": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__antitrust_compliance_policy_201017_ru-66087b57"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-i-10"
+ },
+ "gs1-083": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__antitrust_compliance_policy_201017_ru-66087b57"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-9"
+ },
+ "gs1-084": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__dividend_policy_nn-80e2c361"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-i-13"
+ },
+ "gs1-085": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__dividend_policy_nn-80e2c361"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-14"
+ },
+ "gs1-086": {
+  "type": "fact",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__file1260-ebbfec35"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 5,
+  "lexical_only": false,
+  "draft_id": "tmp-i-16"
+ },
+ "gs1-087": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "sport__storage-minsport-gov-ru__Constitution_e408e9e9e2-7d71dc6d"
+  ],
+  "hard": true,
+  "dense_rank": 57,
+  "bm25_rank": 24,
+  "lexical_only": true,
+  "draft_id": "tmp-28-4"
+ },
+ "gs1-088": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "sport__storage-minsport-gov-ru__FZ_o_fizkulture_i_sporte_d743846b9e-909e4f10"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 4,
+  "lexical_only": false,
+  "draft_id": "tmp-29-1"
+ },
+ "gs1-089": {
+  "type": "fact",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "sport__storage-minsport-gov-ru__PP_RF_O_ministerstve_sporta_58d0de1df0-21b64fdf"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 22,
+  "lexical_only": false,
+  "draft_id": "tmp-i-19"
+ },
+ "gs1-090": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 27,
+  "lexical_only": false,
+  "draft_id": "tmp-01-1"
+ },
+ "gs1-091": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__12-20-a7c5f6a2"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 36,
+  "lexical_only": false,
+  "draft_id": "tmp-02-5"
+ },
+ "gs1-092": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 4,
+  "lexical_only": false,
+  "draft_id": "tmp-03-2"
+ },
+ "gs1-093": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 4,
+  "lexical_only": false,
+  "draft_id": "tmp-05-1"
+ },
+ "gs1-094": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-07-3"
+ },
+ "gs1-095": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-07-5"
+ },
+ "gs1-096": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-07-6"
+ },
+ "gs1-097": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 4,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-07-9"
+ },
+ "gs1-098": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 14,
+  "lexical_only": false,
+  "draft_id": "tmp-08-4"
+ },
+ "gs1-099": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-10-1"
+ },
+ "gs1-100": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 9,
+  "lexical_only": false,
+  "draft_id": "tmp-11-1"
+ },
+ "gs1-101": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-12-4"
+ },
+ "gs1-102": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-13-4"
+ },
+ "gs1-103": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 4,
+  "lexical_only": false,
+  "draft_id": "tmp-14-1"
+ },
+ "gs1-104": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-06505046"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-14-3"
+ },
+ "gs1-105": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-15-7"
+ },
+ "gs1-106": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-16-10"
+ },
+ "gs1-107": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-16-9"
+ },
+ "gs1-108": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__62037f285c490610783765-48379b63"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 8,
+  "lexical_only": false,
+  "draft_id": "tmp-17-1"
+ },
+ "gs1-109": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 7,
+  "lexical_only": false,
+  "draft_id": "tmp-18-8"
+ },
+ "gs1-110": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-20-20-20-20-20-20-20-20-201-20-202-e5400a94"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-19-3"
+ },
+ "gs1-111": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-20-20-20-20-20-20-20-20-201-20-202-e5400a94"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-19-7"
+ },
+ "gs1-112": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "procurement__www-mosvodokanal-ru__20-20-209001-2015-c4ba0dbc"
+  ],
+  "hard": false,
+  "dense_rank": 4,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-21-8"
+ },
+ "gs1-113": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__3kv_2025-97f8ca8a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-22-1"
+ },
+ "gs1-114": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__3kv_2025-97f8ca8a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-22-3"
+ },
+ "gs1-115": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__obzor1kv26-041765d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-24-6"
+ },
+ "gs1-116": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__antitrust_compliance_policy_201017_ru-66087b57"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 5,
+  "lexical_only": false,
+  "draft_id": "tmp-25-4"
+ },
+ "gs1-117": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__dividend_policy_nn-80e2c361"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 5,
+  "lexical_only": false,
+  "draft_id": "tmp-26-3"
+ },
+ "gs1-118": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__file1260-ebbfec35"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-27-2"
+ },
+ "gs1-119": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__file1260-ebbfec35"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-27-6"
+ },
+ "gs1-120": {
+  "type": "multi_hop",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__file1260-ebbfec35"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-27-9"
+ },
+ "gs1-121": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "sport__storage-minsport-gov-ru__Constitution_e408e9e9e2-7d71dc6d"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 7,
+  "lexical_only": false,
+  "draft_id": "tmp-28-10"
+ },
+ "gs1-122": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "sport__storage-minsport-gov-ru__Constitution_e408e9e9e2-7d71dc6d"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-28-5"
+ },
+ "gs1-123": {
+  "type": "multi_hop",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "sport__storage-minsport-gov-ru__PP_RF_O_ministerstve_sporta_58d0de1df0-21b64fdf"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-30-2"
+ },
+ "gs1-124": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-01-2"
+ },
+ "gs1-125": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-01-7"
+ },
+ "gs1-126": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 13,
+  "lexical_only": false,
+  "draft_id": "tmp-g-2"
+ },
+ "gs1-127": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__12-20-a7c5f6a2"
+  ],
+  "hard": false,
+  "dense_rank": 10,
+  "bm25_rank": 29,
+  "lexical_only": false,
+  "draft_id": "tmp-02-4"
+ },
+ "gs1-128": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": true,
+  "dense_rank": 62,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-03-4"
+ },
+ "gs1-129": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 38,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-03-5"
+ },
+ "gs1-130": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 37,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-03-6"
+ },
+ "gs1-131": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-5"
+ },
+ "gs1-132": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__37-48-94369513"
+  ],
+  "hard": false,
+  "dense_rank": 22,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-04-5"
+ },
+ "gs1-133": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-05-7"
+ },
+ "gs1-134": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__licenziya-391b6202"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-06-4"
+ },
+ "gs1-135": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__licenziya-391b6202"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-06-5"
+ },
+ "gs1-136": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-07-4"
+ },
+ "gs1-137": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-10"
+ },
+ "gs1-138": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": true,
+  "dense_rank": null,
+  "bm25_rank": 17,
+  "lexical_only": true,
+  "draft_id": "tmp-g-9"
+ },
+ "gs1-139": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 11,
+  "lexical_only": false,
+  "draft_id": "tmp-g-15"
+ },
+ "gs1-140": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 18,
+  "lexical_only": false,
+  "draft_id": "tmp-09-3"
+ },
+ "gs1-141": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-09-4"
+ },
+ "gs1-142": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-10-2"
+ },
+ "gs1-143": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 8,
+  "lexical_only": false,
+  "draft_id": "tmp-10-3"
+ },
+ "gs1-144": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 8,
+  "lexical_only": false,
+  "draft_id": "tmp-10-5"
+ },
+ "gs1-145": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 9,
+  "bm25_rank": 14,
+  "lexical_only": false,
+  "draft_id": "tmp-10-6"
+ },
+ "gs1-146": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-10-8"
+ },
+ "gs1-147": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 12,
+  "bm25_rank": 11,
+  "lexical_only": false,
+  "draft_id": "tmp-11-3"
+ },
+ "gs1-148": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-11-6"
+ },
+ "gs1-149": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-12-1"
+ },
+ "gs1-150": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-h-3"
+ },
+ "gs1-151": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-13-6"
+ },
+ "gs1-152": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-13-8"
+ },
+ "gs1-153": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-15-2"
+ },
+ "gs1-154": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-15-4"
+ },
+ "gs1-155": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-15-6"
+ },
+ "gs1-156": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9F-D0-BE-D1-81-D1-82-D0-B0-D0-BD-D0-B-4ed684d1"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-8"
+ },
+ "gs1-157": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-16-2"
+ },
+ "gs1-158": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-10"
+ },
+ "gs1-159": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__62037f285c490610783765-48379b63"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 16,
+  "lexical_only": false,
+  "draft_id": "tmp-h-12"
+ },
+ "gs1-160": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-h-14"
+ },
+ "gs1-161": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__dosudeb_dev-a723d5b3"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-i-4"
+ },
+ "gs1-162": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__dividend_policy_nn-80e2c361"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-i-11"
+ },
+ "gs1-163": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__dividend_policy_nn-80e2c361"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-12"
+ },
+ "gs1-164": {
+  "type": "numeric",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__file1260-ebbfec35"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-i-17"
+ },
+ "gs1-165": {
+  "type": "numeric",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "sport__storage-minsport-gov-ru__PP_RF_O_ministerstve_sporta_58d0de1df0-21b64fdf"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-20"
+ },
+ "gs1-166": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-01"
+ },
+ "gs1-167": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-02"
+ },
+ "gs1-168": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-03"
+ },
+ "gs1-169": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-04"
+ },
+ "gs1-170": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-05"
+ },
+ "gs1-171": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-06"
+ },
+ "gs1-172": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-07"
+ },
+ "gs1-173": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-08"
+ },
+ "gs1-174": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-09"
+ },
+ "gs1-175": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-10"
+ },
+ "gs1-176": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-11"
+ },
+ "gs1-177": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-12"
+ },
+ "gs1-178": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-13"
+ },
+ "gs1-179": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-14"
+ },
+ "gs1-180": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-15"
+ },
+ "gs1-181": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-16"
+ },
+ "gs1-182": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-17"
+ },
+ "gs1-183": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-18"
+ },
+ "gs1-184": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-19"
+ },
+ "gs1-185": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-20"
+ },
+ "gs1-186": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-21"
+ },
+ "gs1-187": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-22"
+ },
+ "gs1-188": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-23"
+ },
+ "gs1-189": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-24"
+ },
+ "gs1-190": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-25"
+ },
+ "gs1-191": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-26"
+ },
+ "gs1-192": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-27"
+ },
+ "gs1-193": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-28"
+ },
+ "gs1-194": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-29"
+ },
+ "gs1-195": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-30"
+ },
+ "gs1-196": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-31"
+ },
+ "gs1-197": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-32"
+ },
+ "gs1-198": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-33"
+ },
+ "gs1-199": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-34"
+ },
+ "gs1-200": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-35"
+ },
+ "gs1-201": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-36"
+ },
+ "gs1-202": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-37"
+ },
+ "gs1-203": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-38"
+ },
+ "gs1-204": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-39"
+ },
+ "gs1-205": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-40"
+ },
+ "gs1-206": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-41"
+ },
+ "gs1-207": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-42"
+ },
+ "gs1-208": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-43"
+ },
+ "gs1-209": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-44"
+ },
+ "gs1-210": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-45"
+ },
+ "gs1-211": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-46"
+ },
+ "gs1-212": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-47"
+ },
+ "gs1-213": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-48"
+ },
+ "gs1-214": {
+  "type": "refusal",
+  "split": "dev",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-49"
+ },
+ "gs1-215": {
+  "type": "refusal",
+  "split": "heldout",
+  "quotes": 0,
+  "documents": [],
+  "hard": false,
+  "dense_rank": null,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-r-50"
+ },
+ "gs1-216": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 6,
+  "bm25_rank": 16,
+  "lexical_only": false,
+  "draft_id": "tmp-01-9"
+ },
+ "gs1-217": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 16,
+  "bm25_rank": 20,
+  "lexical_only": false,
+  "draft_id": "tmp-05-2"
+ },
+ "gs1-218": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 3,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-05-6"
+ },
+ "gs1-219": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__algoritmy-deystviy-bf3273c7"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 6,
+  "lexical_only": false,
+  "draft_id": "tmp-g-8"
+ },
+ "gs1-220": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__licenziya-391b6202"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-g-20"
+ },
+ "gs1-221": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatka-dlya-inostrannykh-grazhdan-d440bb4e"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-11"
+ },
+ "gs1-222": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 16,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-h-4"
+ },
+ "gs1-223": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__ohranatruda-ru__new-53029f81"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-11"
+ },
+ "gs1-224": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 28,
+  "lexical_only": false,
+  "draft_id": "tmp-h-17"
+ },
+ "gs1-225": {
+  "type": "short",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__file1260-ebbfec35"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-15"
+ },
+ "gs1-226": {
+  "type": "short",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "sport__storage-minsport-gov-ru__PP_RF_O_ministerstve_sporta_58d0de1df0-21b64fdf"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 7,
+  "lexical_only": false,
+  "draft_id": "tmp-i-18"
+ },
+ "gs1-227": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__1-26-63c1f480"
+  ],
+  "hard": false,
+  "dense_rank": 14,
+  "bm25_rank": 25,
+  "lexical_only": false,
+  "draft_id": "tmp-01-4"
+ },
+ "gs1-228": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__2026-04-006189c2"
+  ],
+  "hard": false,
+  "dense_rank": 37,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-03-3"
+ },
+ "gs1-229": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__37-48-94369513"
+  ],
+  "hard": false,
+  "dense_rank": 28,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-04-2"
+ },
+ "gs1-230": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "ecology__mnr-gov-ru__37-48-94369513"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 30,
+  "lexical_only": false,
+  "draft_id": "tmp-04-3"
+ },
+ "gs1-231": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__licenziya-391b6202"
+  ],
+  "hard": false,
+  "dense_rank": 8,
+  "bm25_rank": 2,
+  "lexical_only": false,
+  "draft_id": "tmp-06-1"
+ },
+ "gs1-232": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 3,
+  "lexical_only": false,
+  "draft_id": "tmp-08-1"
+ },
+ "gs1-233": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-08-3"
+ },
+ "gs1-234": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "education__spbu-ru__pamyatki-po-moshennikam-e481d7ff"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-g-13"
+ },
+ "gs1-235": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 9,
+  "lexical_only": false,
+  "draft_id": "tmp-09-1"
+ },
+ "gs1-236": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__10m_23-ae505f92"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 9,
+  "lexical_only": false,
+  "draft_id": "tmp-g-16"
+ },
+ "gs1-237": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__infplan17_1819-d04ed63a"
+  ],
+  "hard": false,
+  "dense_rank": 6,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-10-7"
+ },
+ "gs1-238": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-11-9"
+ },
+ "gs1-239": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "finance__data-nalog-ru__planinform14_1516-6f156f0b"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-h-2"
+ },
+ "gs1-240": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "finance__rosstat-gov-ru__sved-1-70408cbc"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-12-5"
+ },
+ "gs1-241": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": true,
+  "dense_rank": 47,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-13-2"
+ },
+ "gs1-242": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-13-3"
+ },
+ "gs1-243": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-h-5"
+ },
+ "gs1-244": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 2,
+  "bm25_rank": null,
+  "lexical_only": false,
+  "draft_id": "tmp-18-3"
+ },
+ "gs1-245": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 1,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 5,
+  "bm25_rank": 5,
+  "lexical_only": false,
+  "draft_id": "tmp-18-4"
+ },
+ "gs1-246": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 19,
+  "lexical_only": false,
+  "draft_id": "tmp-18-6"
+ },
+ "gs1-247": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 10,
+  "lexical_only": false,
+  "draft_id": "tmp-18-7"
+ },
+ "gs1-248": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 1,
+  "documents": [
+   "hr__vcot-info__623ae38512cce555241164-43b9043d"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-18-9"
+ },
+ "gs1-249": {
+  "type": "table",
+  "split": "heldout",
+  "quotes": 2,
+  "documents": [
+   "regulations__data-nalog-ru__dosudeb_dev-a723d5b3"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 1,
+  "lexical_only": false,
+  "draft_id": "tmp-i-5"
+ },
+ "gs1-250": {
+  "type": "table",
+  "split": "dev",
+  "quotes": 2,
+  "documents": [
+   "reports__nornik-upload-storage-yandexcloud-net__antitrust_compliance_policy_201017_ru-66087b57"
+  ],
+  "hard": false,
+  "dense_rank": 1,
+  "bm25_rank": 18,
+  "lexical_only": false,
+  "draft_id": "tmp-i-8"
+ }
+}
