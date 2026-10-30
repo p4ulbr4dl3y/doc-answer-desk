@@ -16,6 +16,7 @@ import yaml
 from ocrrag_core import (
     Answer,
     ConfigError,
+    DocumentStat,
     Hit,
     IngestResult,
     Pipeline,
@@ -43,6 +44,8 @@ MAX_QUERY_CHARS = 2000
 # A filter is a list of ids, so it must be bounded like every other list on the wire:
 # an unbounded one becomes an unbounded SQL parameter list downstream.
 MAX_FILTER_DOCUMENTS = 200
+# An ingest request names paths or sources; both are lists, so both are bounded.
+MAX_INGEST_ITEMS = 100
 
 
 class StageInfo(ServiceModel):
@@ -113,6 +116,24 @@ class SearchHit(ServiceModel):
         )
 
 
+class DocumentInfo(ServiceModel):
+    """One indexed document as the store sees it: the values `document_ids` accepts."""
+
+    document_id: str
+    chunks: int
+    page_from: int
+    page_to: int
+
+    @classmethod
+    def from_stat(cls, stat: DocumentStat) -> Self:
+        return cls(
+            document_id=stat.document_id,
+            chunks=stat.chunks,
+            page_from=stat.page_from,
+            page_to=stat.page_to,
+        )
+
+
 class PipelineService:
     """One spec, one pipeline, one lifecycle. Close it or use it as a context manager."""
 
@@ -170,12 +191,26 @@ class PipelineService:
     ) -> tuple[IngestReport, ...]:
         """Ingest explicit files or directories; deterministic order, idempotent per document."""
         principal.require("ingest")
+        _check_ingest_items("paths", paths)
         files = await anyio.to_thread.run_sync(expand_paths, tuple(paths))
-        reports: list[IngestReport] = []
-        for path in files:
-            result = await self._pipeline.ingest_document(await read_raw(path))
-            reports.append(IngestReport.from_result(result))
-        return tuple(reports)
+        return tuple([await self._ingest_file(principal, path) for path in files])
+
+    async def ingest_file(self, principal: Principal, path: Path) -> IngestReport:
+        """Ingest one already-expanded file: what a job calls per item to report progress."""
+        principal.require("ingest")
+        return await self._ingest_file(principal, path)
+
+    async def _ingest_file(self, principal: Principal, path: Path) -> IngestReport:
+        result = await self._pipeline.ingest_document(await read_raw(path))
+        return IngestReport.from_result(result)
+
+    async def ingest_sources(
+        self, principal: Principal, uris: Sequence[str]
+    ) -> tuple[IngestReport, ...]:
+        """Ingest named connector sources; `uri` is the value `SourceInfo` advertises."""
+        principal.require("ingest")
+        _check_ingest_items("sources", uris)
+        return tuple([await self.ingest_source(principal, uri) for uri in uris])
 
     async def sources(self, principal: Principal) -> tuple[SourceInfo, ...]:
         """What the connector discovers, in a stable order; the connector owns the where."""
@@ -200,6 +235,16 @@ class PipelineService:
         if not sources:
             raise ConfigError("connector found no sources")
         return tuple([await self.ingest_source(principal, source.uri) for source in sources])
+
+    async def documents(self, principal: Principal) -> tuple[DocumentInfo, ...]:
+        """Indexed documents: the source of values for every `document_ids` filter.
+
+        `search` is the read-corpus scope: listing ids and chunk counts reveals the
+        corpus, just as ranked chunks do, so the two belong to one privilege.
+        """
+        principal.require("search")
+        stats = await self._pipeline.document_stats()
+        return tuple(DocumentInfo.from_stat(stat) for stat in stats)
 
     async def search(
         self,
@@ -261,6 +306,11 @@ def check_query(query: str) -> None:
 def check_filter(flt: StoreFilter | None) -> None:
     if flt is not None and len(flt.document_ids) > MAX_FILTER_DOCUMENTS:
         raise ConfigError(f"at most {MAX_FILTER_DOCUMENTS} document ids per filter")
+
+
+def _check_ingest_items(name: str, items: Sequence[object]) -> None:
+    if len(items) > MAX_INGEST_ITEMS:
+        raise ConfigError(f"at most {MAX_INGEST_ITEMS} {name} per ingest")
 
 
 def _check_range(name: str, value: int, low: int, high: int) -> None:

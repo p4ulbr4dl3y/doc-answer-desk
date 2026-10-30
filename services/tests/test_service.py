@@ -14,7 +14,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
-from ocrrag_services import LOCAL_PRINCIPAL, PipelineService
+from ocrrag_services import LOCAL_PRINCIPAL, Forbidden, PipelineService, Principal
 
 SPEC = """
 version: "2"
@@ -148,6 +148,49 @@ async def test_ask_can_be_restricted_to_a_document(tmp_path: Path) -> None:
         )
 
     assert answer.citations == ()
+
+
+async def test_documents_describes_what_the_store_holds(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        assert await service.documents(LOCAL_PRINCIPAL) == ()
+        report = (await service.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
+        documents = await service.documents(LOCAL_PRINCIPAL)
+
+    assert [item.document_id for item in documents] == [report.document_id]
+    assert documents[0].chunks == report.chunks
+    assert (documents[0].page_from, documents[0].page_to) == (0, 0)
+
+
+async def test_documents_need_the_search_scope(tmp_path: Path) -> None:
+    reader = Principal(subject="token:reader", scopes=frozenset({"search"}), kind="token")
+    asker = Principal(subject="token:asker", scopes=frozenset({"ask"}), kind="token")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        assert await service.documents(reader) == ()
+        with pytest.raises(Forbidden, match="search"):
+            await service.documents(asker)
+
+
+async def test_ingest_sources_ingests_named_connector_entries(tmp_path: Path) -> None:
+    docs = {"a.txt": "Первый документ.".encode(), "b.txt": "Второй документ.".encode()}
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry(docs)
+    ) as service:
+        reports = await service.ingest_sources(LOCAL_PRINCIPAL, ["b.txt"])
+
+    assert [report.source for report in reports] == ["b.txt"]
+
+
+async def test_ingest_paths_are_bounded(tmp_path: Path) -> None:
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        with pytest.raises(ConfigError, match="at most 100 paths"):
+            await service.ingest_paths(
+                LOCAL_PRINCIPAL, [tmp_path / f"{number}.txt" for number in range(101)]
+            )
 
 
 async def test_ask_rejects_an_empty_query(tmp_path: Path) -> None:
