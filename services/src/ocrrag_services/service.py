@@ -16,6 +16,7 @@ import yaml
 from ocrrag_core import (
     Answer,
     ConfigError,
+    Hit,
     IngestResult,
     Pipeline,
     Registry,
@@ -156,6 +157,24 @@ class PipelineService:
         if not sources:
             raise ConfigError("connector found no sources")
         return tuple([await self.ingest_source(principal, source.uri) for source in sources])
+
+    async def search(
+        self,
+        principal: Principal,
+        query: str,
+        *,
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+    ) -> tuple[Hit, ...]:
+        """Ranked chunks without an answerer: the same retrieval `ask` performs.
+
+        `k` widens or narrows the window for one call; `None` keeps the spec default.
+        Scores are only comparable inside one result set, which `score_kind` makes explicit.
+        """
+        principal.require("ask")
+        if not query.strip():
+            raise ConfigError("query is empty")
+        return tuple(await self._pipeline.retrieve(query, k=k, flt=flt))
 
     async def ask(
         self,
