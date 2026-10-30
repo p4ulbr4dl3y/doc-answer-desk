@@ -140,6 +140,26 @@ async def test_a_citation_for_a_chunk_that_did_not_fit_is_dropped():
     assert answer.attrs["citations"] == "none"
 
 
+async def test_the_context_window_bounds_how_many_blocks_reach_the_prompt():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply())
+
+    hits = [hit(f"d:{index}", "текст " * 60, score=1.0 - index / 10) for index in range(8)]
+    plugin = await make_plugin(handler, max_context_chars=1200)
+    try:
+        answer = await plugin.answer("вопрос", hits, AnswerOptions(auto_citations=False))
+    finally:
+        await plugin.aclose()
+
+    prompt = bodies[0]["messages"][-1]["content"]
+    shown = int(answer.attrs["chunks_seen"])
+    assert 0 < shown < len(hits)
+    assert prompt.count("] document=d") == shown
+
+
 async def test_refusal_sets_the_flag_and_drops_every_citation():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
