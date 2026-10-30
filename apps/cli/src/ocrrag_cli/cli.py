@@ -16,14 +16,18 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import anyio
 from ocrrag_core import Answer, ConfigError, OcrRagError, Registry, StoreFilter
 from ocrrag_services import (
+    DEFAULT_SEARCH_K,
     DEFAULT_SESSIONS_ROOT,
     LOCAL_PRINCIPAL,
+    MAX_SEARCH_CANDIDATES,
+    MAX_SEARCH_K,
+    MIN_SEARCH_K,
     ChatService,
     PipelineInfo,
     PipelineService,
@@ -35,8 +39,9 @@ EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
-MIN_HITS = 1
-MAX_HITS = 50
+# Same window as `Answer` citations in the core (`_finalize`): a reader should not see a
+# different snippet length depending on whether they asked or searched.
+SNIPPET_CHARS = 280
 
 
 def main(argv: Sequence[str] | None = None, *, registry: Registry | None = None) -> int:
@@ -121,10 +126,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     search.add_argument(
         "--limit",
-        type=_limit,
-        default=10,
+        "-k",
+        dest="k",
+        type=_int_between("limit", MIN_SEARCH_K, MAX_SEARCH_K),
+        default=DEFAULT_SEARCH_K,
         metavar="N",
-        help="how many hits to return, 1..50 (default: 10)",
+        help=f"how many hits to return, {MIN_SEARCH_K}..{MAX_SEARCH_K} "
+        f"(default: {DEFAULT_SEARCH_K})",
+    )
+    search.add_argument(
+        "--candidates",
+        type=_int_between("candidates", MIN_SEARCH_K, MAX_SEARCH_CANDIDATES),
+        default=None,
+        metavar="N",
+        help="widen the pool a reranker sees before cutting to --limit",
+    )
+    search.add_argument(
+        "--max-per-document",
+        type=_int_between("max_per_document", 1, MAX_SEARCH_K),
+        default=None,
+        metavar="N",
+        help="keep at most N chunks from one document (default: no limit)",
     )
     _common(search)
 
@@ -152,14 +174,19 @@ def _common(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _limit(value: str) -> int:
-    try:
-        number = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("limit must be an integer") from exc
-    if not MIN_HITS <= number <= MAX_HITS:
-        raise argparse.ArgumentTypeError(f"limit must be {MIN_HITS}..{MAX_HITS}")
-    return number
+def _int_between(name: str, low: int, high: int) -> Callable[[str], int]:
+    """argparse type with one message for both a bad number and a bad range."""
+
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(f"{name} must be an integer") from exc
+        if not low <= number <= high:
+            raise argparse.ArgumentTypeError(f"{name} must be {low}..{high}")
+        return number
+
+    return parse
 
 
 async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
@@ -216,7 +243,14 @@ async def _ask(service: PipelineService, args: argparse.Namespace) -> int:
 
 
 async def _search(service: PipelineService, args: argparse.Namespace) -> int:
-    hits = await service.search(LOCAL_PRINCIPAL, args.query, k=args.limit, flt=_filter(args))
+    hits = await service.search(
+        LOCAL_PRINCIPAL,
+        args.query,
+        k=args.k,
+        candidates=args.candidates,
+        max_per_document=args.max_per_document,
+        flt=_filter(args),
+    )
     if args.as_json:
         _write_json(
             {
@@ -230,19 +264,24 @@ async def _search(service: PipelineService, args: argparse.Namespace) -> int:
         sys.stdout.write("no hits\n")
         return EXIT_OK
     for number, hit in enumerate(hits, 1):
-        pages = f"p.{hit.chunk.page_from + 1}"
-        if hit.chunk.page_to != hit.chunk.page_from:
-            pages = f"p.{hit.chunk.page_from + 1}-{hit.chunk.page_to + 1}"
+        pages = _pages(hit.page_from, hit.page_to)
         sys.stdout.write(
-            f"[{number}] {hit.chunk.document_id} {pages} ({hit.chunk.id}) "
+            f"[{number}] {hit.document_id} {pages} ({hit.chunk_id}) "
             f"score={hit.score:.4f} kind={hit.score_kind}\n"
-            f"    {hit.chunk.text[:200]}\n"
+            f"    {hit.text[:SNIPPET_CHARS]}\n"
         )
     return EXIT_OK
 
 
 def _filter(args: argparse.Namespace) -> StoreFilter | None:
     return StoreFilter(document_ids=tuple(args.document)) if args.document else None
+
+
+def _pages(page_from: int, page_to: int) -> str:
+    """1-based human pagination; the IR keeps zero-based page indexes."""
+    if page_to == page_from:
+        return f"p.{page_from + 1}"
+    return f"p.{page_from + 1}-{page_to + 1}"
 
 
 def _emit_answer(
@@ -268,9 +307,7 @@ def _emit_answer(
     if answer.citations:
         sys.stdout.write("\ncitations:\n")
         for number, citation in enumerate(answer.citations, 1):
-            pages = f"p.{citation.page_from + 1}"
-            if citation.page_to != citation.page_from:
-                pages = f"p.{citation.page_from + 1}-{citation.page_to + 1}"
+            pages = _pages(citation.page_from, citation.page_to)
             sys.stdout.write(
                 f"[{number}] {citation.document_id} {pages} ({citation.chunk_id})\n"
                 f"    {citation.snippet}\n"

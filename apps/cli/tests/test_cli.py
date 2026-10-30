@@ -265,8 +265,9 @@ def test_search_returns_hits_without_an_answer(
     payload = json.loads(capsys.readouterr().out)
     assert payload["command"] == "search"
     assert payload["hits"]
-    assert payload["hits"][0]["chunk"]["text"]
+    assert payload["hits"][0]["text"]
     assert payload["hits"][0]["score_kind"] == "cosine"
+    assert "chunk" not in payload["hits"][0]
 
 
 def test_search_human_output_names_pages_and_score(
@@ -300,5 +301,21 @@ def test_search_with_a_foreign_document_prints_no_hits(
 def test_search_limit_is_bounded(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as raised:
         main(["search", "акт", "--spec", str(_spec(tmp_path)), "--limit", "0"])
+
+    assert raised.value.code == 2
+
+
+def test_search_accepts_the_short_k_alias(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec, registry = _indexed(tmp_path, capsys)
+
+    assert main(["search", "акт", "--spec", str(spec), "-k", "1", "--json"], registry=registry) == 0
+    assert len(json.loads(capsys.readouterr().out)["hits"]) == 1
+
+
+def test_search_rejects_an_oversized_candidate_pool(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as raised:
+        main(["search", "акт", "--spec", str(_spec(tmp_path)), "--candidates", "201"])
 
     assert raised.value.code == 2
