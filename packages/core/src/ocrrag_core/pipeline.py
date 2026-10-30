@@ -295,20 +295,33 @@ class Pipeline:
         query: str,
         flt: StoreFilter | None = None,
         *,
+        k: int | None = None,
+        candidates: int | None = None,
         history: Sequence[Turn] = (),
         hits: Sequence[Hit] | None = None,
     ) -> Answer:
         """One question. `history` is earlier dialogue, passed through to the answerer.
 
+        `k` is the retrieval window the answerer sees; the spec's `retrieve.k` is the
+        default. `candidates` widens the pre-rerank pool, the same split `/search` exposes:
+        a chunk dense retrieval ranks below `k` can still reach the reranker. Both are
+        per-request because they change cost, not stored bytes.
+
         `hits` reuses a retrieval the caller already did, so a harness that scores
-        retrieval ids does not pay for the same search twice. The caller owns the
-        namespace: hits from another pipeline would answer from another index.
+        retrieval ids does not pay for the same search twice; when it is given, `k` and
+        `candidates` describe nothing and are ignored. The caller owns the namespace: hits
+        from another pipeline would answer from another index.
         """
         with self._tracer.span("pipeline.ask", {"namespace": self.namespace}):
             opts = self.spec.options
             # History comes from the request only; anything in the spec is ignored.
             answer_opts = opts.answer.model_copy(update={"history": tuple(history)})
-            found = hits if hits is not None else await self.retrieve(query, flt=flt)
+            wanted = k if k is not None else opts.retrieve.k
+            if hits is not None:
+                found = list(hits)
+            else:
+                pool = wanted if candidates is None else max(wanted, candidates)
+                found = (await self.retrieve(query, k=pool, flt=flt))[:wanted]
             found = pack(
                 found,
                 max_per_document=opts.answer.context.max_per_document,

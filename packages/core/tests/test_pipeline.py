@@ -211,3 +211,28 @@ async def test_sources_without_a_connector_is_a_config_error():
             await pipeline.sources()
     finally:
         await pipeline.aclose()
+
+
+async def test_ask_retrieves_the_requested_window():
+    """`k` is the pool depth, `candidates` may widen it; neither changes stored bytes."""
+
+    class RecordingStore(FakeStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.depths: list[int] = []
+
+        async def query(self, ns, vec, k, flt=None):  # type: ignore[no-untyped-def]
+            self.depths.append(k)
+            return await super().query(ns, vec, k, flt)
+
+    store = RecordingStore()
+    pipeline = await Pipeline.build(make_spec(), make_registry(store={"fake": lambda: store}))
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        await pipeline.ask("аренда", k=2)
+        await pipeline.ask("аренда", k=2, candidates=5)
+        await pipeline.ask("аренда")
+    finally:
+        await pipeline.aclose()
+
+    assert store.depths == [2, 5, 3], "spec retrieve.k is the default, candidates widens"
