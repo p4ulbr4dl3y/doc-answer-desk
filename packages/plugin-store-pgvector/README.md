@@ -62,8 +62,14 @@ docker compose -f packages/plugin-store-pgvector/docker-compose.yml down -v
 
 ## Лексика: честно про BM25
 
-`search_lexical` использует `to_tsvector('russian', ...)` + `plainto_tsquery('russian', ...)`
-и `ts_rank_cd`. **Это не BM25**: у Postgres нет IDF по корпусу и нет насыщения term frequency,
+`search_lexical` использует `to_tsvector('russian', ...)` + `ts_rank_cd`. Запрос собирается из
+лексем вопроса, которые уже выдал анализатор, и склеивается через `|`: термины вопроса -
+альтернативы, а не требования (`plainto_tsquery` ставил `&` и находил почти ничего, см.
+`docs/experiments/2026-10-30-golden-retrieval.md`). Лексемы оборачиваются `quote_literal`,
+иначе `to_tsquery` разбирает строку заново и превращает `369,9520` во фразу. Запрос из одних
+стоп-слов даёт `NULL`-tsquery и ноль строк, а не ошибку.
+
+**Это не BM25**: у Postgres нет IDF по корпусу и нет насыщения term frequency,
 `ts_rank_cd` - cover-density ранг. Поэтому хиты помечаются `score_kind="lexical"`, а не
 `"bm25"`: «лексический score, несравнимый с cosine». Фузия всё равно идёт через RRF
 (`retrieval.mode=hybrid`), который score-шкалы не сравнивает, так что на ранжирование это
