@@ -23,7 +23,7 @@ from ocrrag_session_jsonl import (
 
 from .models import ServiceModel
 from .principal import Principal
-from .service import PipelineService
+from .service import PipelineService, check_query
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
@@ -102,8 +102,9 @@ class ChatService:
         is a new turn, and `seq` stays monotonic without guesswork.
         """
         principal.require("ask")
-        if not query.strip():
-            raise ConfigError("query is empty")
+        # Validate before the journal: a rejected query must not leave a session with a
+        # question that was never answered.
+        check_query(query)
         started = await self._ensure_session(
             principal, session_id, title or query.strip()[:TITLE_CHARS]
         )

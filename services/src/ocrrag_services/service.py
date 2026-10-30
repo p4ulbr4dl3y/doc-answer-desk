@@ -219,7 +219,7 @@ class PipelineService:
         which is why the limits are checked here and not in an adapter.
         """
         principal.require("search")
-        _check_query(query)
+        check_query(query)
         _check_range("k", k, MIN_SEARCH_K, MAX_SEARCH_K)
         pool = k if candidates is None else max(k, candidates)
         _check_range("candidates", pool, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
@@ -238,14 +238,14 @@ class PipelineService:
         history: Sequence[Turn] = (),
     ) -> Answer:
         principal.require("ask")
-        _check_query(query)
+        check_query(query)
         return await self._pipeline.ask(query, flt, history=history)
 
     async def aclose(self) -> None:
         await self._pipeline.aclose()
 
 
-def _check_query(query: str) -> None:
+def check_query(query: str) -> None:
     """One policy for every adapter: blank and oversized queries fail before any work."""
     if not query.strip():
         raise ConfigError("query is empty")

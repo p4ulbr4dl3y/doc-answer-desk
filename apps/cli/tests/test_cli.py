@@ -319,3 +319,28 @@ def test_search_rejects_an_oversized_candidate_pool(tmp_path: Path) -> None:
         main(["search", "акт", "--spec", str(_spec(tmp_path)), "--candidates", "201"])
 
     assert raised.value.code == 2
+
+
+def test_an_oversized_session_query_does_not_start_a_journal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Validation runs before the journal: a rejected turn must leave no trace."""
+    sessions = tmp_path / "sessions"
+
+    code = main(
+        [
+            "ask",
+            "x" * 2001,
+            "--spec",
+            str(_spec(tmp_path)),
+            "--session",
+            "s1",
+            "--sessions",
+            str(sessions),
+        ],
+        registry=_registry(),
+    )
+
+    assert code == 2
+    assert "query is longer" in capsys.readouterr().err
+    assert not (sessions / "s1.jsonl").exists()
