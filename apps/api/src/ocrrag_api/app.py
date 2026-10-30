@@ -41,11 +41,14 @@ from ocrrag_services import (
 )
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
-from .jobs import JobRegistry
+from .jobs import Job, JobRegistry
 from .schemas import (
     AskRequest,
     AskResponse,
+    DocumentsResponse,
     IngestAccepted,
+    IngestRequest,
+    JobsResponse,
     JobStatus,
     SearchRequest,
     SearchResponse,
@@ -93,9 +96,11 @@ def create_app(
             healthz,
             readyz,
             info,
+            documents,
             ask,
             search,
             ingest,
+            jobs,
             job_status,
             list_recorded_sessions,
         ],
@@ -198,6 +203,15 @@ async def info(state: State) -> PipelineInfo:
     return state.service.describe()
 
 
+@get("/documents")
+async def documents(principal: NamedDependency[Principal], state: State) -> DocumentsResponse:
+    """Indexed documents: the values a `document_ids` filter accepts."""
+    return DocumentsResponse(
+        namespace=state.service.namespace,
+        documents=await state.service.documents(principal),
+    )
+
+
 @post("/ask", status_code=200)
 async def ask(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
@@ -228,10 +242,25 @@ async def search(
 
 
 @post("/ingest", status_code=202)
-async def ingest(principal: NamedDependency[Principal], state: State) -> IngestAccepted:
-    """Queue a corpus ingest; poll `/jobs/{id}` for progress."""
-    job = state.jobs.submit(principal)
-    return IngestAccepted(job_id=job.id, state=job.state.value)
+async def ingest(
+    principal: NamedDependency[Principal],
+    state: State,
+    data: JSONBody[IngestRequest | None] = None,
+) -> IngestAccepted:
+    """Queue ingest; no body means the connector corpus, a body names paths or sources.
+
+    OCR is slow, so the request only observes authorization and enqueues; progress,
+    timestamps and per-document results live on `/jobs/{id}`.
+    """
+    request = data or IngestRequest()
+    job = state.jobs.submit(principal, paths=request.paths, sources=request.sources)
+    return IngestAccepted(job_id=job.id, state=job.state)
+
+
+@get("/jobs")
+async def jobs(principal: NamedDependency[Principal], state: State) -> JobsResponse:
+    """This caller's jobs, newest first: a client need not remember ids across restarts."""
+    return JobsResponse(jobs=tuple(_job_status(job) for job in state.jobs.list(principal)))
 
 
 @get("/jobs/{job_id:str}")
@@ -241,12 +270,20 @@ async def job_status(
     job = state.jobs.get(job_id)
     if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
         raise NotFoundException(detail=f"unknown job {job_id!r}")
+    return _job_status(job)
+
+
+def _job_status(job: Job) -> JobStatus:
     return JobStatus(
         job_id=job.id,
-        state=job.state.value,
+        state=job.state,
         total=job.total,
         processed=job.processed,
         error=job.error,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+        documents=tuple(job.documents),
     )
 
 

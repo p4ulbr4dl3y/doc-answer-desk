@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Annotated, Self
+
 from ocrrag_core import Answer
 from ocrrag_services import (
     DEFAULT_SEARCH_K,
     MAX_FILTER_DOCUMENTS,
+    MAX_INGEST_ITEMS,
     MAX_QUERY_CHARS,
     MAX_SEARCH_CANDIDATES,
     MAX_SEARCH_K,
     MIN_SEARCH_K,
+    DocumentInfo,
+    IngestReport,
     SearchHit,
     SessionInfo,
 )
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .jobs import JobState
+
+MAX_PATH_CHARS = 2000
+NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
 
 
 class ApiModel(BaseModel):
@@ -54,12 +63,43 @@ class IngestAccepted(ApiModel):
     state: JobState
 
 
+class IngestRequest(ApiModel):
+    """What to ingest. No body means the connector's corpus, like `ocrrag index`.
+
+    Paths and sources are mutually exclusive: one names files on this host, the other
+    names connector entries. Accepting both would make the order of two ingest streams
+    part of the contract for no benefit.
+    """
+
+    paths: tuple[NonEmptyStr, ...] = Field(default=(), max_length=MAX_INGEST_ITEMS)
+    sources: tuple[NonEmptyStr, ...] = Field(default=(), max_length=MAX_INGEST_ITEMS)
+
+    @model_validator(mode="after")
+    def _one_input(self) -> Self:
+        if self.paths and self.sources:
+            raise ValueError("paths and sources are mutually exclusive")
+        return self
+
+
 class JobStatus(ApiModel):
     job_id: str
     state: JobState
     total: int | None
     processed: int
     error: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    documents: tuple[IngestReport, ...] = ()
+
+
+class JobsResponse(ApiModel):
+    jobs: tuple[JobStatus, ...]
+
+
+class DocumentsResponse(ApiModel):
+    namespace: str
+    documents: tuple[DocumentInfo, ...]
 
 
 class SessionsResponse(ApiModel):
@@ -69,8 +109,11 @@ class SessionsResponse(ApiModel):
 __all__ = [
     "AskRequest",
     "AskResponse",
+    "DocumentsResponse",
     "IngestAccepted",
+    "IngestRequest",
     "JobStatus",
+    "JobsResponse",
     "SearchRequest",
     "SearchResponse",
     "SessionsResponse",

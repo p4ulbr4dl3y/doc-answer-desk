@@ -137,6 +137,8 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
         search = client.post("/search", json={"query": "x"}, headers=_bearer(ALICE))
         response = client.post("/ingest", headers=_bearer(ALICE))
         sessions = client.get("/sessions", headers=_bearer(ALICE))
+        documents = client.get("/documents", headers=_bearer(ALICE))
+        jobs = client.get("/jobs", headers=_bearer(ALICE))
 
     assert search.status_code == 403
     assert response.status_code == 403
@@ -147,6 +149,8 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
     assert "sessions:read" not in response.text
     assert "token:" not in response.text
     assert sessions.status_code == 403
+    assert documents.status_code == 403
+    assert jobs.status_code == 403
 
 
 def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
@@ -215,7 +219,10 @@ def test_an_unknown_mode_is_a_config_error() -> None:
     ("method", "path"),
     [
         ("post", "/ask"),
+        ("post", "/search"),
         ("post", "/ingest"),
+        ("get", "/documents"),
+        ("get", "/jobs"),
         ("get", "/jobs/unknown"),
         ("get", "/sessions"),
     ],
@@ -233,9 +240,13 @@ def test_a_job_is_private_to_its_owner(tmp_path: Path) -> None:
         job_id = _ingest(client, ALICE)
         foreign = client.get(f"/jobs/{job_id}", headers=_bearer(BOB))
         own = client.get(f"/jobs/{job_id}", headers=_bearer(ALICE))
+        foreign_list = client.get("/jobs", headers=_bearer(BOB)).json()["jobs"]
+        own_list = client.get("/jobs", headers=_bearer(ALICE)).json()["jobs"]
 
     assert foreign.status_code == 404
     assert own.status_code == 200
+    assert foreign_list == []
+    assert [job["job_id"] for job in own_list] == [job_id]
 
 
 def test_an_explicitly_empty_scope_list_does_not_fall_back_to_defaults() -> None:

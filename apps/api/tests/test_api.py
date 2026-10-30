@@ -145,6 +145,76 @@ def test_ingest_job_feeds_ask(tmp_path: Path) -> None:
         assert answer["session"] is None
 
 
+def test_documents_lists_what_ingest_indexed(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        job_id = client.post("/ingest").json()["job_id"]
+        status = _wait_for_job(client, job_id)
+        response = client.get("/documents")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["namespace"]
+    indexed = {document["document_id"] for document in status["documents"]}
+    listed = {document["document_id"] for document in payload["documents"]}
+    assert listed == indexed
+    assert all(document["chunks"] >= 1 for document in payload["documents"])
+
+
+def test_ingest_accepts_paths(tmp_path: Path) -> None:
+    document = tmp_path / "extra.txt"
+    document.write_text("Дополнительный акт подписан.", encoding="utf-8")
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest", json={"paths": [str(document)]})
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        listed = client.get("/documents").json()["documents"]
+
+    assert status["state"] == "done", status["error"]
+    assert (status["total"], status["processed"]) == (1, 1)
+    assert status["documents"][0]["source"] == str(document)
+    assert [item["document_id"] for item in listed] == [status["documents"][0]["document_id"]]
+
+
+def test_ingest_accepts_named_sources(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest", json={"sources": ["act.txt"]})
+        status = _wait_for_job(client, accepted.json()["job_id"])
+
+    assert status["state"] == "done", status["error"]
+    assert (status["total"], status["processed"]) == (1, 1)
+    assert status["documents"][0]["source"] == "act.txt"
+
+
+def test_ingest_inputs_are_mutually_exclusive(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/ingest", json={"paths": ["/tmp/a.txt"], "sources": ["act.txt"]})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ValidationError"
+    assert "mutually exclusive" in response.text
+
+
+def test_ingest_inputs_are_bounded(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/ingest", json={"paths": [f"/tmp/{number}.txt" for number in range(101)]}
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
+def test_a_job_reports_its_documents_and_timestamps(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        job_id = client.post("/ingest").json()["job_id"]
+        status = _wait_for_job(client, job_id)
+        listed = client.get("/jobs").json()["jobs"]
+
+    assert status["created_at"] <= status["started_at"] <= status["finished_at"]
+    assert len(status["documents"]) == status["processed"] == 2
+    assert [job["job_id"] for job in listed] == [job_id]
+    assert listed[0]["documents"] == status["documents"]
+
+
 def test_session_history_survives_requests(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         assert client.post("/ingest").status_code == 202
