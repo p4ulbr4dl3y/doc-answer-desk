@@ -84,6 +84,26 @@ async def test_a_malformed_page_is_recovered_and_the_repair_is_counted() -> None
     assert doc.attrs == {"ocr": "replay", "extra_forks": "1"}
 
 
+async def test_an_unknown_label_is_counted_but_the_text_is_kept() -> None:
+    row = {
+        "page": 1,
+        "raw": "<BLOCK>stamp[0, 0, 10, 10]<FORK>печать",
+        "finish_reason": "stop",
+        "px": [100, 100],
+    }
+    raw = RawDoc(
+        uri="labels.jsonl",
+        data=json.dumps(row, ensure_ascii=False).encode(),
+        media_type=REPLAY_MEDIA_TYPE,
+    )
+
+    doc = await (await _engine()).to_document(raw)
+
+    assert doc.pages[0].blocks[0].type == "other"
+    assert doc.pages[0].blocks[0].text == "печать"
+    assert doc.attrs == {"ocr": "replay", "unknown_labels": "1"}
+
+
 async def test_strict_parse_skips_the_same_page_and_counts_it() -> None:
     doc = await (await _engine(strict_parse=True, skip_broken=True)).to_document(_broken_page())
 

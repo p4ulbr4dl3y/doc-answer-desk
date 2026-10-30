@@ -197,6 +197,61 @@ def test_unknown_type_maps_to_other() -> None:
     pages = parser.parse_pages("<PAGE><BLOCK>stamp[0,0,10,10]<FORK>x")
 
     assert pages[0].blocks[0].type == "other"
+    assert pages[0].blocks[0].text == "x"
+    assert pages[0].unknown_labels == 1
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        pytest.param("text", "text", id="text"),
+        pytest.param("aside_text", "text", id="aside-text"),
+        pytest.param("ref_text", "text", id="ref-text"),
+        pytest.param("algorithm", "text", id="algorithm"),
+        pytest.param("title", "title", id="title"),
+        pytest.param("header", "header", id="header"),
+        pytest.param("footer", "footer", id="footer"),
+        pytest.param("page_number", "page_number", id="page-number"),
+        pytest.param("page_footnote", "footnote", id="page-footnote"),
+        pytest.param("page_foot", "footnote", id="page-foot"),
+        pytest.param("image_footnote", "footnote", id="image-footnote"),
+        pytest.param("table_footnote", "footnote", id="table-footnote"),
+        pytest.param("image", "figure", id="image"),
+        pytest.param("figure", "figure", id="figure"),
+        pytest.param("picture", "figure", id="picture"),
+        pytest.param("chart", "figure", id="chart"),
+        pytest.param("img", "figure", id="img"),
+        pytest.param("seal", "figure", id="seal"),
+        pytest.param("image_caption", "caption", id="image-caption"),
+        pytest.param("figure_caption", "caption", id="figure-caption"),
+        pytest.param("table_caption", "caption", id="table-caption"),
+        pytest.param("table", "table", id="table"),
+        pytest.param("equation", "formula", id="equation"),
+        pytest.param("formula", "formula", id="formula"),
+        pytest.param("list", "list", id="list"),
+        pytest.param("other", "other", id="other"),
+        pytest.param("cross_text", "text", id="cross-text"),
+        pytest.param("append_table", "table", id="append-table"),
+        pytest.param("cross_chart", "figure", id="cross-chart"),
+    ],
+)
+def test_every_checkpoint_label_has_an_ir_type(label: str, expected: str) -> None:
+    """A label the checkpoint emits must not disappear into `other` without a trace."""
+    pages = parser.parse_pages(f"<PAGE><BLOCK>{label}[0,0,10,10]<FORK>x")
+
+    assert pages[0].blocks[0].type == expected
+    assert pages[0].unknown_labels == 0
+
+
+def test_an_unknown_label_in_a_recovered_page_is_counted() -> None:
+    text = "<PAGE><BLOCK>stamp[0,0,10,10]<FORK>первая<FORK>вторая"
+
+    pages = parser.parse_pages(text)
+
+    assert pages[0].blocks[0].text == "первая\nвторая"
+    assert pages[0].blocks[0].type == "other"
+    assert pages[0].unknown_labels == 1
+    assert pages[0].extra_forks == 1
 
 
 def test_markerless_single_page_is_accepted_when_allowed() -> None:
@@ -305,3 +360,4 @@ def test_healthy_pages_are_untouched_by_the_tolerant_pass(name: str) -> None:
 
     assert tolerant == strict
     assert all(page.recovered == page.dropped == page.extra_forks == 0 for page in tolerant)
+    assert all(page.unknown_labels == 0 for page in tolerant)

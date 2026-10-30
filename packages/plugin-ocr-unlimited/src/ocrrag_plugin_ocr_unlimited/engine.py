@@ -211,23 +211,27 @@ class _Recovery:
     """Parser repairs for one document, kept in `Document.attrs` so the loss stays visible.
 
     `dropped` is the only real loss (a header cut before its box); an empty attrs dict means
-    every page was structurally clean, which keeps the IR of healthy documents unchanged.
+    every page was structurally clean and every label was classified, which keeps the IR of
+    healthy documents unchanged.
     """
 
     recovered: int = 0
     dropped: int = 0
     extra_forks: int = 0
+    unknown_labels: int = 0
 
     def add(self, page: parser.ParsedPage) -> None:
         self.recovered += page.recovered
         self.dropped += page.dropped
         self.extra_forks += page.extra_forks
+        self.unknown_labels += page.unknown_labels
 
     def attrs(self) -> dict[str, str]:
         counts = {
             "recovered_blocks": self.recovered,
             "dropped_blocks": self.dropped,
             "extra_forks": self.extra_forks,
+            "unknown_labels": self.unknown_labels,
         }
         return {name: str(value) for name, value in counts.items() if value}
 

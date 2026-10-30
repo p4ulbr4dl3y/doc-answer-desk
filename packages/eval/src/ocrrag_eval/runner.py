@@ -64,6 +64,7 @@ class EvalRun(Spec):
     skipped_pages: int
     recovered_blocks: int
     dropped_blocks: int
+    unknown_labels: int
     chunks: int
     dataset: Dataset
     predictions: tuple[Prediction, ...]
@@ -262,6 +263,7 @@ async def run_eval(
         skipped_pages=_total(documents, "skipped_pages"),
         recovered_blocks=_total(documents, "recovered_blocks"),
         dropped_blocks=_total(documents, "dropped_blocks"),
+        unknown_labels=_total(documents, "unknown_labels"),
         chunks=len(chunks),
         dataset=dataset,
         predictions=predictions,

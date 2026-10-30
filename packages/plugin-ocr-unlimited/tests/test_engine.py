@@ -137,6 +137,17 @@ async def test_a_recoverable_page_is_kept_and_the_repair_is_counted() -> None:
     assert "dropped_blocks" not in doc.attrs
 
 
+async def test_an_unknown_label_is_counted_but_the_block_is_kept() -> None:
+    client = FakeClient(reply="<BLOCK>stamp[10, 20, 900, 300]<FORK>печать")
+    engine = await _engine(client, pages_per_request=1)
+
+    doc = await engine.to_document(_pdf(1))
+
+    assert doc.pages[0].blocks[0].type == "other"
+    assert doc.pages[0].blocks[0].text == "печать"
+    assert doc.attrs["unknown_labels"] == "1"
+
+
 async def test_strict_parse_turns_the_same_page_into_a_failure() -> None:
     client = FakeClient(reply="<BLOCK>text[10, 20, 900, 300]<FORK>первая<FORK>вторая")
     engine = await _engine(client, pages_per_request=1, strict_parse=True)

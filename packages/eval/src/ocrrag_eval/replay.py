@@ -78,7 +78,7 @@ class ReplayOcr:
         rows = _rows(raw)
         pages: list[Page] = []
         skipped = 0
-        recovered = dropped = extra_forks = 0
+        recovered = dropped = extra_forks = unknown = 0
         for row in rows:
             raw_text = str(row["raw"])
             finish = str(row.get("finish_reason") or "stop")
@@ -101,6 +101,7 @@ class ReplayOcr:
                 recovered += single.recovered
                 dropped += single.dropped
                 extra_forks += single.extra_forks
+                unknown += single.unknown_labels
                 pages.append(_page(single, width=width, height=height, seed=_seed(raw)))
 
         pages.sort(key=lambda page: page.index)
@@ -109,20 +110,27 @@ class ReplayOcr:
             source=raw.uri,
             content_hash=raw.content_hash,
             pages=tuple(pages),
-            attrs={"ocr": self.name} | _counters(skipped, recovered, dropped, extra_forks),
+            attrs={"ocr": self.name} | _counters(skipped, recovered, dropped, extra_forks, unknown),
         )
 
     async def aclose(self) -> None:
         return None
 
 
-def _counters(skipped: int, recovered: int, dropped: int, extra_forks: int) -> dict[str, str]:
+def _counters(
+    skipped: int,
+    recovered: int,
+    dropped: int,
+    extra_forks: int,
+    unknown: int,
+) -> dict[str, str]:
     """Loss counters for the report; healthy documents carry none of them."""
     counts = {
         "skipped_pages": skipped,
         "recovered_blocks": recovered,
         "dropped_blocks": dropped,
         "extra_forks": extra_forks,
+        "unknown_labels": unknown,
     }
     return {name: str(value) for name, value in counts.items() if value}
 

@@ -137,6 +137,7 @@ class _Report(Spec):
     skipped_pages: int
     recovered_blocks: int
     dropped_blocks: int
+    unknown_labels: int
     chunks: int
     questions: int
     namespace: str
@@ -194,6 +195,7 @@ async def _run(args: argparse.Namespace) -> int:
         skipped_pages=result.skipped_pages,
         recovered_blocks=result.recovered_blocks,
         dropped_blocks=result.dropped_blocks,
+        unknown_labels=result.unknown_labels,
         chunks=result.chunks,
         questions=len(result.dataset.questions),
         namespace=result.snapshot.namespace,

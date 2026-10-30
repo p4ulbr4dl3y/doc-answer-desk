@@ -70,20 +70,59 @@ def parse_bbox(raw: str) -> tuple[int, int, int, int] | None:
     return (x0, y0, x1, y1)
 
 
+# Every label the checkpoints emit, mapped onto the closed IR `BlockType`. The same model
+# spells the same role differently across domains: a seal is a figure, a table footnote is
+# a footnote, and a continuation fragment carries an `append_`/`cross_` prefix. An alias
+# costs one line; leaving it out silently turns the block into `other`.
 TO_BLOCK_TYPE: Final[dict[str, BlockType]] = {
     "text": "text",
+    "aside_text": "text",
+    "ref_text": "text",
+    "algorithm": "text",
     "title": "title",
     "header": "header",
     "footer": "footer",
     "page_number": "page_number",
     "page_footnote": "footnote",
+    "page_foot": "footnote",
+    "image_footnote": "footnote",
+    "table_footnote": "footnote",
+    "footnote": "footnote",
     "image": "figure",
+    "figure": "figure",
+    "picture": "figure",
+    "chart": "figure",
+    "img": "figure",
+    "seal": "figure",
     "image_caption": "caption",
+    "figure_caption": "caption",
+    "table_caption": "caption",
     "table": "table",
     "equation": "formula",
+    "formula": "formula",
     "list": "list",
     "other": "other",
 }
+# `append_table` continues a table, `cross_text` starts a new reading block after a column
+# split. The prefix describes the layout, not the block type, so it is stripped before lookup.
+CHAIN_PREFIXES: Final[tuple[str, ...]] = ("append_", "cross_")
+
+
+def _classify(label: str) -> tuple[BlockType, bool]:
+    """IR type for one model label, plus whether the label itself is unknown.
+
+    An unknown label is not a parse failure: the text survives as `other`. The flag exists
+    so the loss can be counted and seen in `Document.attrs`, the way structural repairs are.
+    """
+    base = label
+    for prefix in CHAIN_PREFIXES:
+        if base.startswith(prefix):
+            base = base[len(prefix) :]
+            break
+    mapped = TO_BLOCK_TYPE.get(base)
+    if mapped is None:
+        return "other", bool(label)
+    return mapped, False
 
 
 class ParseError(ValueError):
@@ -105,6 +144,9 @@ class ParsedPage:
     recovered: int = 0
     dropped: int = 0
     extra_forks: int = 0
+    # Blocks whose label is outside `TO_BLOCK_TYPE`: the text is kept as `other`, but the
+    # classification loss is counted instead of disappearing into the IR.
+    unknown_labels: int = 0
 
 
 def parse_pages(
@@ -149,10 +191,17 @@ def parse_pages(
     else:
         segments = PAGE_RE.split(text)[1:]
 
-    pages = tuple(
-        ParsedPage(index=first_index + offset, blocks=_parse_blocks(segment))
-        for offset, segment in enumerate(segments)
-    )
+    strict: list[ParsedPage] = []
+    for offset, segment in enumerate(segments):
+        blocks, unknown = _parse_blocks(segment)
+        strict.append(
+            ParsedPage(
+                index=first_index + offset,
+                blocks=blocks,
+                unknown_labels=unknown,
+            )
+        )
+    pages = tuple(strict)
     if _well_formed(text, pages):
         return pages
     if not tolerant:
@@ -185,7 +234,7 @@ def _mismatch(text: str, pages: tuple[ParsedPage, ...]) -> str:
 def _recover_page(*, index: int, segment: str) -> ParsedPage:
     """One block per `<BLOCK>` payload: every piece of text finds a block or is counted."""
     blocks: list[ParsedBlock] = []
-    recovered = dropped = extra_forks = 0
+    recovered = dropped = extra_forks = unknown = 0
     for payload in segment.split(BLOCK_MARKER)[1:]:
         header = _header_of(payload)
         if header is not None:
@@ -206,7 +255,8 @@ def _recover_page(*, index: int, segment: str) -> ParsedPage:
                 recovered += 1
                 continue
 
-        block_type = TO_BLOCK_TYPE.get(header.group("type") or "", "other")
+        block_type, is_unknown = _classify(header.group("type") or "")
+        unknown += is_unknown
         bbox = parse_bbox(header.group("box"))
         extra_forks += text.count(FORK_MARKER)
         cleaned = _clean(text.replace(FORK_MARKER, "\n"))
@@ -221,6 +271,7 @@ def _recover_page(*, index: int, segment: str) -> ParsedPage:
         recovered=recovered,
         dropped=dropped,
         extra_forks=extra_forks,
+        unknown_labels=unknown,
     )
 
 
@@ -233,17 +284,20 @@ def _header_of(payload: str) -> re.Match[str] | None:
     return None
 
 
-def _parse_blocks(segment: str) -> tuple[ParsedBlock, ...]:
+def _parse_blocks(segment: str) -> tuple[tuple[ParsedBlock, ...], int]:
     blocks: list[ParsedBlock] = []
+    unknown = 0
     for match in BLOCK_RE.finditer(segment):
+        block_type, is_unknown = _classify(match.group("type"))
+        unknown += is_unknown
         blocks.append(
             ParsedBlock(
-                type=TO_BLOCK_TYPE.get(match.group("type"), "other"),
+                type=block_type,
                 bbox=parse_bbox(match.group("box")),
                 text=_clean(match.group("text")),
             )
         )
-    return tuple(blocks)
+    return tuple(blocks), unknown
 
 
 def _clean(text: str) -> str:
