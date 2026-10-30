@@ -52,7 +52,7 @@ seconds per page.
 | code | rule | why |
 |---|---|---|
 | ARCH001 | core must not import a plugin | would make the core depend on a choice |
-| ARCH002 | core must not import UI/heavy libs, `os.environ` | keeps core importable everywhere |
+| ARCH002 | core imports only its allowlist (pydantic, pyyaml, anyio), the stdlib, and never `os.environ` | keeps core importable everywhere; a new dependency is a decision |
 | ARCH003 | a plugin must not import another plugin | plugins compose via ports, not imports |
 | ARCH004 | no `print()` in library code | output belongs to the app layer |
 | ARCH005 | no `assert` outside tests/conformance | stripped by `-O` |
@@ -68,7 +68,7 @@ seconds per page.
 | ARCH017 | a plugin may import only the core contract: the package root, `.ports`, `.types`, `.errors` | plugins see the contract, never the machinery; a new core module is denied by default |
 | ARCH018 | eval may import only the core, libs and itself | eval reads recorded artifacts; shared code lives in a lib, never in a plugin |
 | ARCH019 | ports, stage kinds and capability ports agree | a port nobody composes and a stage with no port are both dead |
-| ARCH020 | every `*Options` field is read somewhere, as an attribute or a string key | a config knob nobody reads is a promise the core does not keep |
+| ARCH020 | every `*Options` field is read somewhere, as an attribute load, a subscript key or `get`/`pop` | a config knob nobody reads is a promise the core does not keep; a mention is not a read |
 | ARCH021 | plugin code must not import `ocrrag_core.testing`/`conformance` | doubles stay in tests, conformance runs from tests |
 | ARCH022 | a lib may import only the core, other libs and itself | libs are shared, never composed |
 | ARCH023 | `docs/contracts/ports@1.md` lists exactly the ports in `PORTS` | the contract page cannot drift from the code |

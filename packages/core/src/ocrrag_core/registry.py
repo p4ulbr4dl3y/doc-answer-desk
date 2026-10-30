@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from importlib.metadata import entry_points
-from typing import cast
+from typing import Final, cast
 
 from pydantic import BaseModel
 
@@ -15,7 +15,7 @@ from .types import Capabilities
 
 Factory = Callable[[], Plugin]
 
-_ENTRY_POINT_GROUPS: dict[str, str] = {port: f"ocrrag.{port}" for port in PORTS}
+_ENTRY_POINT_GROUPS: Final[dict[str, str]] = {port: f"ocrrag.{port}" for port in PORTS}
 _VERSION_RE = re.compile(r"^(?P<port>[a-z]+)@(?P<major>\d+)$")
 _REQUIRED_MEMBERS = (
     "name",

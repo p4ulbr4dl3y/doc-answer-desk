@@ -71,6 +71,10 @@ HEAVY_OR_UI = frozenset(
     }
 )
 
+# The whole third-party surface of the core. An allowlist, not a blocklist: a new
+# dependency is a decision that changes how importable `ocrrag_core` is.
+CORE_IMPORT_ALLOWLIST = frozenset({"pydantic", "yaml", "anyio"})
+
 OS_ENV_NAMES = frozenset({"environ", "getenv", "putenv"})
 
 MUTABLE_GLOBALS_OK = frozenset(
@@ -309,6 +313,21 @@ def _check_core_heavy(source: Source) -> list[Violation]:
                     f"core imports '{top}' - heavy/UI deps belong in a plugin",
                 )
             )
+        elif (
+            top != "__future__"
+            and not top.startswith("ocrrag_")
+            and top not in CORE_IMPORT_ALLOWLIST
+            and top not in sys.stdlib_module_names
+        ):
+            allowed = ", ".join(sorted(CORE_IMPORT_ALLOWLIST))
+            out.append(
+                Violation(
+                    source.path,
+                    line,
+                    "ARCH002",
+                    f"core imports '{top}' - core is limited to {allowed} and the stdlib",
+                )
+            )
     for node in ast.walk(source.tree):
         if (
             isinstance(node, ast.Attribute)
@@ -442,7 +461,16 @@ def _check_mutable_globals(source: Source) -> list[Violation]:
             continue  # `Final` is the declaration that this is a constant
         if (
             isinstance(value, ast.Call) and _call_name(value) in {"list", "dict", "set"}
-        ) or isinstance(value, ast.Dict | ast.List | ast.Set):
+        ) or isinstance(
+            value,
+            ast.Dict
+            | ast.List
+            | ast.Set
+            | ast.DictComp
+            | ast.ListComp
+            | ast.SetComp
+            | ast.GeneratorExp,
+        ):
             out.append(
                 Violation(
                     source.path,
@@ -686,13 +714,21 @@ RULES: tuple[Rule, ...] = (
         prefixes=("ocrrag_plugin",),
         reason="core imports a plugin - depend on the port, not the implementation",
     ),
-    Rule("ARCH002", "core must not import UI/heavy libs or os.environ", _check_core_heavy),
+    Rule(
+        "ARCH002",
+        "core imports only its allowlist and the stdlib, and never the environment",
+        _check_core_heavy,
+    ),
     Rule("ARCH003", "a plugin must not import another plugin", _check_plugin_sideways),
     Rule("ARCH004", "no print() in library code", _check_prints),
     Rule("ARCH005", "no assert outside tests/conformance", _check_asserts),
     Rule("ARCH006", "core must not dispatch on a plugin name", _check_name_dispatch),
     Rule("ARCH007", "no Pipeline.part() outside tests/labs", _check_part_usage),
-    Rule("ARCH009", "no module-level mutable globals", _check_mutable_globals),
+    Rule(
+        "ARCH009",
+        "no module-level mutable globals, including comprehensions",
+        _check_mutable_globals,
+    ),
     Rule("ARCH010", "port signatures must be typed, not Any", _check_port_signatures),
     Rule("ARCH014", "core uses anyio, not asyncio/threading", _check_asyncio),
     Rule("ARCH016", "no bare except / except: pass", _check_error_handling),
@@ -982,22 +1018,42 @@ def _check_port_stage_map(repo: Repo) -> list[Violation]:
     return out
 
 
+def _field_reads(tree: ast.Module) -> set[str]:
+    """Names the file actually reads: attribute loads, `x["key"]`, `mapping.get("key")`."""
+    reads: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.ctx, ast.Load):
+                reads.add(node.attr)
+        elif isinstance(node, ast.Subscript):
+            key = node.slice
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                reads.add(key.value)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"get", "pop", "setdefault"}
+            and node.args
+        ):
+            key = node.args[0]
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                reads.add(key.value)
+    return reads
+
+
 def _check_dead_options(repo: Repo) -> list[Violation]:
     """A config field nobody reads is a promise the core does not keep.
 
-    A field counts as read when any source mentions it as an attribute or as a string
-    key: a plugin may read `model_dump()` output by name, and that is still a read.
+    Only real reads count: an attribute load, a `x["key"]` lookup, or `get`/`pop`/
+    `setdefault` with a literal key. An assignment target, a docstring or a log message
+    that happens to contain the field name is not a read.
     """
     used: set[str] = set()
     for path in _source_files(repo.root):
         if path == _core_file(repo.root, "types.py"):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute):
-                used.add(node.attr)
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                used.add(node.value)
+        used.update(_field_reads(tree))
     where = _core_file(repo.root, "types.py")
     out: list[Violation] = []
     for model, fields in sorted(repo.options_fields.items()):

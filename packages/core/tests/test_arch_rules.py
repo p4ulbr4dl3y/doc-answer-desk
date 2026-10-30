@@ -70,6 +70,18 @@ def test_core_cannot_import_heavy_or_ui_libraries():
     assert codes("import torch\nimport typer\n") == ["ARCH002", "ARCH002"]
 
 
+def test_core_third_party_surface_is_an_allowlist():
+    assert codes("import pydantic\nimport yaml\nimport anyio\n") == []
+    # Not heavy, not UI, still not core: a new dependency is a decision.
+    assert codes("import redis\n") == ["ARCH002"]
+    assert (
+        "limited to anyio, pydantic, yaml"
+        in arch.analyze_source(arch.Source.parse(ROOT / CORE, "import redis\n", CORE_MODULES))[
+            0
+        ].message
+    )
+
+
 def test_core_cannot_read_os_environ_but_may_import_os():
     assert codes("import os\n\nprint(os.sep)\n") == ["ARCH004"]
     assert codes("import os\n\nvalue = os.environ['X']\n") == ["ARCH002"]
@@ -109,6 +121,12 @@ def test_module_level_mutable_globals_are_banned():
     # `Final` is the explicit declaration that the value is a constant.
     assert codes("REGISTRY: Final[dict[str, int]] = {}\n") == []
     assert codes("PORTS: dict[str, type] = {}\n") == []
+    # A comprehension builds the same shared container, just less visibly.
+    assert codes("NAMES = [name for name in ('a',)]\n") == ["ARCH009"]
+    assert codes("NAMES = {name: 1 for name in ('a',)}\n") == ["ARCH009"]
+    assert codes("NAMES = {name for name in ('a',)}\n") == ["ARCH009"]
+    # Derived immutable tuples are fine.
+    assert codes("NAMES = tuple(name for name in ('a',))\n") == []
 
 
 def test_port_signatures_must_not_be_any():
@@ -232,6 +250,45 @@ def test_dead_options_field_is_reported(tmp_path):
     assert [v.message for v in violations] == [
         "SampleOptions.dead is never read - wire it or delete it"
     ]
+
+
+def test_a_mention_is_not_a_read(tmp_path):
+    """Docstrings, log strings and assignments must not hide a dead config field."""
+    core = tmp_path / "packages/core/src/ocrrag_core"
+    core.mkdir(parents=True)
+    (core / "types.py").write_text("class SampleOptions:\n    live: int = 1\n", encoding="utf-8")
+    plugin = tmp_path / "packages/plugin-demo/src/ocrrag_plugin_demo"
+    plugin.mkdir(parents=True)
+    (plugin / "engine.py").write_text(
+        '"""SampleOptions.mentioned lives only in this docstring."""\n'
+        "\n"
+        "def run(opts):\n"
+        "    opts.mentioned = 1\n"
+        '    log("mentioned")\n'
+        "    return opts.live\n",
+        encoding="utf-8",
+    )
+    repo = arch.Repo(root=tmp_path, options_fields={"SampleOptions": ("live", "mentioned")})
+    assert [v.message for v in arch._check_dead_options(repo)] == [
+        "SampleOptions.mentioned is never read - wire it or delete it"
+    ]
+
+
+def test_dict_keys_count_as_reads(tmp_path):
+    """A plugin may read `model_dump()` output by key, and that is still a read."""
+    core = tmp_path / "packages/core/src/ocrrag_core"
+    core.mkdir(parents=True)
+    (core / "types.py").write_text("class SampleOptions:\n    live: int = 1\n", encoding="utf-8")
+    plugin = tmp_path / "packages/plugin-demo/src/ocrrag_plugin_demo"
+    plugin.mkdir(parents=True)
+    (plugin / "engine.py").write_text(
+        "def run(opts):\n"
+        "    payload = opts.model_dump()\n"
+        '    return payload["live"], payload.get("other")\n',
+        encoding="utf-8",
+    )
+    repo = arch.Repo(root=tmp_path, options_fields={"SampleOptions": ("live", "other")})
+    assert arch._check_dead_options(repo) == []
 
 
 def test_contract_docs_must_list_exactly_the_ports(tmp_path):

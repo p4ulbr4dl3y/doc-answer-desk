@@ -2,7 +2,7 @@
 
 The app owns HTTP concerns only: DTOs, status codes, error mapping and the in-process job
 queue. Pipeline construction, ingest and sessions stay use cases; `Pipeline` and plugins
-never appear here (ARCH018).
+never appear here (ARCH030).
 """
 
 from __future__ import annotations

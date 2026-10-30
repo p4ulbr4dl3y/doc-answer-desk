@@ -26,7 +26,7 @@ CLI уже работает поверх `services`, но у пайплайна 
 2. **Один `PipelineService` на процесс.** Приложение строит его в lifespan, там же
    создаёт `ChatService.attach(...)` и закрывает оба на shutdown. Хендлеры получают
    готовые use cases через `State`, а не собирают пайплайн и не видят `Pipeline`/плагины
-   (ARCH018).
+   (ARCH030).
 3. **Ingest асинхронный.** `POST /ingest` -> `202 {job_id, state}`; задача выполняется
    in-process воркером (anyio task group + лок), прогресс отдаёт `GET /jobs/{id}`:
    `state` (`queued|running|done|failed`), `total`, `processed`, `error`. Задачи
