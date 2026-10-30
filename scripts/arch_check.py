@@ -25,6 +25,11 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = ROOT / "packages"
 
 CORE = "ocrrag_core"
+APP_MODULES = {"ocrrag_cli", "ocrrag_api"}
+SERVICE_MODULES = {"ocrrag_services"}
+# Libraries that are deliberately outside the app path: the app talks to ports, not to
+# a particular engine, eval harness or session implementation.
+OUTSIDE_APPS = {"ocrrag_eval", "ocrrag_session_jsonl"}
 HEAVY_OR_UI = {
     "litestar",
     "fastapi",
@@ -79,11 +84,18 @@ def _python_files(base: Path) -> Iterator[Path]:
 def _source_files() -> Iterator[Path]:
     for package in sorted(PACKAGES.glob("*")):
         yield from _python_files(package / "src")
+    yield from _python_files(ROOT / "services" / "src")
+    for app in sorted((ROOT / "apps").glob("*")):
+        yield from _python_files(app / "src")
 
 
 def _layer(path: Path) -> str:
-    parts = path.relative_to(PACKAGES).parts
-    return parts[0]
+    try:
+        return path.relative_to(PACKAGES).parts[0]
+    except ValueError:
+        pass
+    parts = path.relative_to(ROOT).parts
+    return parts[0] if parts and parts[0] in {"apps", "services"} else ""
 
 
 def _imported_names(tree: ast.AST) -> Iterator[tuple[str, int]]:
@@ -140,6 +152,56 @@ def _check_imports(path: Path, tree: ast.AST) -> list[Violation]:
             )
         if own and top.startswith("ocrrag_plugin") and top != f"ocrrag_plugin_{own}":
             out.append(Violation(path, line, "ARCH003", f"plugin '{own}' imports plugin '{name}'"))
+    return out
+
+
+def _check_layers(path: Path, tree: ast.AST) -> list[Violation]:
+    """ARCH017/018: dependencies point down; apps never import an engine or eval."""
+    layer = _layer(path)
+    if not layer:
+        return []
+    out: list[Violation] = []
+    for name, line in _imported_names(tree):
+        top = name.split(".")[0]
+        if (
+            layer in {"core", "services", "apps"}
+            and top.startswith("ocrrag_plugin")
+            and layer != "core"  # core -> plugin already reported as ARCH001
+        ):
+            out.append(
+                Violation(
+                    path,
+                    line,
+                    "ARCH018",
+                    f"{layer} imports plugin '{name}' — apps reach ports, not engines",
+                )
+            )
+        if layer in {"core", "services", "apps"} and top in OUTSIDE_APPS:
+            out.append(
+                Violation(
+                    path,
+                    line,
+                    "ARCH018",
+                    f"{layer} imports '{name}' — eval and sessions build on core, not the reverse",
+                )
+            )
+        if layer == "core" and top in SERVICE_MODULES | APP_MODULES:
+            out.append(
+                Violation(path, line, "ARCH017", f"core imports '{name}' — upward dependency")
+            )
+        if layer == "services" and top in APP_MODULES:
+            out.append(
+                Violation(path, line, "ARCH017", f"services import '{name}' — upward dependency")
+            )
+        if layer.startswith("plugin-") and top in SERVICE_MODULES | APP_MODULES | OUTSIDE_APPS:
+            out.append(
+                Violation(
+                    path,
+                    line,
+                    "ARCH017",
+                    f"plugin imports '{name}' — only core and its own package are below it",
+                )
+            )
     return out
 
 
@@ -344,6 +406,7 @@ def check_repo() -> list[Violation]:
     for path in _source_files():
         tree = ast.parse(path.read_text(), filename=str(path))
         violations.extend(_check_imports(path, tree))
+        violations.extend(_check_layers(path, tree))
         violations.extend(_check_prints(path, tree))
         violations.extend(_check_asserts(path, tree))
         violations.extend(_check_name_dispatch(path, tree))

@@ -1,0 +1,142 @@
+"""Use cases: build a pipeline from a spec, ingest, ask, close."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from ocrrag_core import ConfigError, Registry, StoreFilter, registry_with
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeChunker,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
+from ocrrag_services import PipelineService
+
+SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+stages:
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
+
+def _spec(tmp_path: Path) -> Path:
+    path = tmp_path / "pipeline.yaml"
+    path.write_text(SPEC, encoding="utf-8")
+    return path
+
+
+def _registry() -> Registry:
+    return registry_with(
+        {
+            "ocr": {"fake": FakeOcr},
+            "chunker": {"fake": FakeChunker},
+            "embedder": {"fake": FakeEmbedder},
+            "store": {"fake": FakeStore},
+            "answerer": {"fake": FakeAnswerer},
+        }
+    )
+
+
+async def test_describe_exposes_identity_without_plugin_internals(tmp_path: Path) -> None:
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        info = service.describe()
+
+    assert info.corpus == "test"
+    assert info.namespace == service.namespace
+    assert info.pipeline_hash
+    assert [stage.port for stage in info.stages] == [
+        "ocr",
+        "chunker",
+        "embedder",
+        "store",
+        "answerer",
+    ]
+
+
+async def test_ingest_then_ask_returns_citations(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        reports = await service.ingest_paths([document])
+        answer = await service.ask("кто подписал акт")
+
+    assert len(reports) == 1
+    report = reports[0]
+    assert report.document_id
+    assert report.source == str(document)
+    assert report.pages == 1
+    assert report.chunks >= 1
+    assert answer.citations
+    assert answer.citations[0].document_id == report.document_id
+    assert answer.citations[0].page_from == 0
+
+
+async def test_ingest_is_idempotent_per_document(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Один и тот же документ.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        first = await service.ingest_paths([document])
+        second = await service.ingest_paths([document])
+
+    assert first[0].document_id == second[0].document_id
+    assert first[0].namespace == second[0].namespace
+    assert first[0].chunks == second[0].chunks
+
+
+async def test_ask_can_be_restricted_to_a_document(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Текст для поиска.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        await service.ingest_paths([document])
+        answer = await service.ask(
+            "поиск",
+            flt=StoreFilter(document_ids=("another-document",)),
+        )
+
+    assert answer.citations == ()
+
+
+async def test_ask_rejects_an_empty_query(tmp_path: Path) -> None:
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        with pytest.raises(ConfigError, match="query is empty"):
+            await service.ask("   ")
+
+
+async def test_open_reports_a_broken_spec_as_config_error(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.yaml"
+    with pytest.raises(ConfigError, match="cannot load pipeline spec"):
+        await PipelineService.open(missing, registry=_registry())
+
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("version: [", encoding="utf-8")
+    with pytest.raises(ConfigError, match="cannot load pipeline spec"):
+        await PipelineService.open(broken, registry=_registry())
+
+
+async def test_close_closes_every_plugin(tmp_path: Path) -> None:
+    ocr = FakeOcr()
+    store = FakeStore()
+    registry = Registry()
+    registry.register_instance("ocr", ocr)
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", store)
+    registry.register_instance("answerer", FakeAnswerer())
+
+    service = await PipelineService.open(_spec(tmp_path), registry=registry)
+    await service.aclose()
+
+    assert ocr.closed
+    assert store.closed

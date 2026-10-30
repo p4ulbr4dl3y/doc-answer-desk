@@ -14,15 +14,16 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["packages/*"]
+members = ["packages/*", "apps/*", "services"]
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-services = { workspace = true }
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["packages", "apps"]
+src = ["packages", "apps", "services"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "ASYNC", "PT", "SIM", "T20", "ERA"]
@@ -38,18 +39,19 @@ ignore = ["ANN401", "RUF001", "RUF002", "RUF003"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages", "apps"]
+testpaths = ["packages", "apps", "services", "tests"]
 addopts = "-q"
 markers = [
     "integration: requires external services (docker, real engines)",
     "bench: benchmark, excluded from PR gate",
+    "e2e: walking skeleton across apps, run by `make e2e`",
 ]
 
 # --- architecture contracts (import-linter) --------------------------------
 # Core may not depend on any upper layer. New layers add a contract, never loosen these.
 
 [tool.importlinter]
-root_packages = ["ocrrag_core"]
+root_packages = ["ocrrag_core", "ocrrag_services", "ocrrag_cli"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -57,10 +59,17 @@ name = "core does not import plugins, apps or UI/heavy libraries"
 type = "forbidden"
 source_modules = ["ocrrag_core"]
 forbidden_modules = [
-    "ocrrag_plugin_ocr_docling",
+    "ocrrag_plugin_ocr_unlimited",
     "ocrrag_plugin_store_pgvector",
+    "ocrrag_plugin_chunker_layout",
+    "ocrrag_plugin_connector_files",
+    "ocrrag_plugin_embed_llamacpp",
+    "ocrrag_plugin_rerank_llamacpp",
+    "ocrrag_plugin_answerer_agent",
     "ocrrag_session_jsonl",
     "ocrrag_eval",
+    "ocrrag_services",
+    "ocrrag_cli",
     "litestar",
     "fastapi",
     "typer",
@@ -74,3 +83,24 @@ forbidden_modules = [
 name = "core package is self-contained (no upward imports)"
 type = "independence"
 modules = ["ocrrag_core"]
+
+[[tool.importlinter.contracts]]
+name = "apps -> services -> core, one-way"
+type = "layers"
+layers = ["ocrrag_cli", "ocrrag_services", "ocrrag_core"]
+
+[[tool.importlinter.contracts]]
+name = "apps and services never import plugins, eval or sessions"
+type = "forbidden"
+source_modules = ["ocrrag_cli", "ocrrag_services"]
+forbidden_modules = [
+    "ocrrag_plugin_ocr_unlimited",
+    "ocrrag_plugin_store_pgvector",
+    "ocrrag_plugin_chunker_layout",
+    "ocrrag_plugin_connector_files",
+    "ocrrag_plugin_embed_llamacpp",
+    "ocrrag_plugin_rerank_llamacpp",
+    "ocrrag_plugin_answerer_agent",
+    "ocrrag_eval",
+    "ocrrag_session_jsonl",
+]

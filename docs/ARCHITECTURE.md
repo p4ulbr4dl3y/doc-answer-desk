@@ -20,7 +20,7 @@ Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
 
 | check | tool | catches |
 |---|---|---|
-| layer direction | `lint-imports` (import-linter) | core importing a plugin, app, torch, litestar |
+| layer direction | `lint-imports` (import-linter) | core importing a plugin, app, torch, litestar; services importing an app |
 | port isolation | `lint-imports` independence | core modules importing each other circularly |
 | AST rules | `scripts/arch_check.py` | see ARCH codes below |
 | import weight | `tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core |
@@ -45,6 +45,8 @@ Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
 | ARCH013 | staged files are inside an active task scope | one task = one branch = one worktree |
 | ARCH014 | core uses anyio, not asyncio/threading | one async backend, cancellable budgets |
 | ARCH016 | no bare `except:` / `except: pass` | silent failure is a bug factory |
+| ARCH017 | imports point down: `apps -> services -> core`; plugins sit below services | a use case must not depend on an adapter, a plugin only on the core |
+| ARCH018 | apps/services import no plugin, eval or session module | apps talk to ports, not to one engine or one harness |
 
 `RUF100` (unused noqa) and `ERA001` (commented-out code) cover the rest.
 
@@ -84,6 +86,8 @@ milliseconds either way; a failed `after_setup` rule closes the plugins it just 
 make arch          # lint-imports + arch_check.py (fast, part of `make check`)
 make lint          # ruff format --check + ruff check
 make check         # lint + arch + typecheck + tests + docs-check
+make test          # unit + conformance, no e2e/integration/bench
+make e2e           # walking skeleton: file -> answer with citation, on reference plugins
 ```
 
 ## What is deliberately *not* checked

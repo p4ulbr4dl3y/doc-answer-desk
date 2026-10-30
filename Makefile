@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch fmt test typecheck docs-check docs-index test-all bench eval eval-baseline clean
+.PHONY: check deps lint arch fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean
 
 # Every plugin is a workspace member: without --all-packages `uv run pytest` cannot
 # import a plugin that the root project does not list as its own dependency.
@@ -21,10 +21,13 @@ fmt:
 	uv run ruff check --fix .
 
 typecheck:
-	uv run --with pyright pyright packages/core/src packages/*/src
+	uv run --with pyright pyright packages/core/src packages/*/src services/src apps/*/src
 
 test:
-	uv run pytest -q -m "not integration and not bench"
+	uv run pytest -q -m "not integration and not bench and not e2e"
+
+e2e: deps
+	uv run pytest -q -m e2e
 
 test-all:
 	uv run pytest -q

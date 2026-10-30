@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 [manifest]
 members = [
     "ocrrag",
+    "ocrrag-cli",
     "ocrrag-core",
     "ocrrag-eval",
     "ocrrag-plugin-answerer-agent",
@@ -14,6 +15,7 @@ members = [
     "ocrrag-plugin-ocr-unlimited",
     "ocrrag-plugin-rerank-llamacpp",
     "ocrrag-plugin-store-pgvector",
+    "ocrrag-services",
     "ocrrag-session-jsonl",
 ]
 
@@ -370,6 +372,21 @@ dev = [
 ]
 
 [[package]]
+name = "ocrrag-cli"
+version = "0.0.1"
+source = { editable = "apps/cli" }
+dependencies = [
+    { name = "ocrrag-core" },
+    { name = "ocrrag-services" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-services", editable = "services" },
+]
+
+[[package]]
 name = "ocrrag-core"
 version = "0.0.1"
 source = { editable = "packages/core" }
@@ -512,6 +529,23 @@ dependencies = [
 requires-dist = [
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2,<4" },
+]
+
+[[package]]
+name = "ocrrag-services"
+version = "0.0.1"
+source = { editable = "services" }
+dependencies = [
+    { name = "ocrrag-core" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+    { name = "pyyaml", specifier = ">=6,<7" },
 ]
 
 [[package]]
