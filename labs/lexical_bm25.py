@@ -118,6 +118,8 @@ def _bm25_hits(
     total: int,
     avgdl: float,
     k: int,
+    k1: float = K1,
+    b: float = B,
 ) -> list[Hit]:
     """Score every chunk that matched at least one term; ties break by chunk_id."""
     df = {term: sum(1 for tf in freqs.values() if term in tf) for term in terms}
@@ -125,12 +127,12 @@ def _bm25_hits(
     scored: list[tuple[float, str]] = []
     for chunk_id, tf in freqs.items():
         dl = doc_lengths.get(chunk_id, 0) or 1
-        norm = K1 * (1 - B + B * dl / avgdl) if avgdl else K1
+        norm = k1 * (1 - b + b * dl / avgdl) if avgdl else k1
         score = 0.0
         for term in terms:
             count = tf.get(term, 0)
             if count:
-                score += idf[term] * count * (K1 + 1) / (count + norm)
+                score += idf[term] * count * (k1 + 1) / (count + norm)
         scored.append((score, chunk_id))
     scored.sort(key=lambda item: (-item[0], item[1]))
     result = []
@@ -181,7 +183,9 @@ async def run(args: argparse.Namespace) -> int:
                 lexical = await store.search_lexical(ns, question.query, args.k, None)
                 terms = _query_terms(conn, question.query)
                 freqs = _term_frequencies(conn, table, ns, terms)
-                bm25 = _bm25_hits(by_id, freqs, doc_lengths, terms, total, avgdl, args.k)
+                bm25 = _bm25_hits(
+                    by_id, freqs, doc_lengths, terms, total, avgdl, args.k, args.k1, args.b
+                )
 
                 rankings = {
                     "dense": dense,
@@ -262,7 +266,7 @@ async def run(args: argparse.Namespace) -> int:
         print(
             f"{summary['dataset']}: {summary['answerable']} answerable, k={args.k}, rrf_k={rrf_k}"
         )
-        print(f"chunks {total}, avgdl {avgdl:.1f}, k1={K1}, b={B}")
+        print(f"chunks {total}, avgdl {avgdl:.1f}, k1={args.k1}, b={args.b}")
         print("| ranking | recall@10 | mrr@10 | nDCG@10 | recall@40 | doc_recall@10 |")
         print("| --- | ---: | ---: | ---: | ---: | ---: |")
         for name, items in predictions.items():
@@ -323,6 +327,10 @@ def main() -> int:
     parser.add_argument("--embed-cache", default="/tmp/opencode/embed-cache.sqlite")
     parser.add_argument("--json", default="")
     parser.add_argument("--scores-dir", default="")
+    parser.add_argument(
+        "--k1", type=float, default=K1, help="BM25 term-frequency saturation (lab only)"
+    )
+    parser.add_argument("--b", type=float, default=B, help="BM25 length normalisation (lab only)")
     parser.add_argument(
         "--rerank",
         action="store_true",
