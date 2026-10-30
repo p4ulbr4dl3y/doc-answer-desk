@@ -89,5 +89,17 @@
       "rank": 38,
       "length": 1740
     }
-  ]
+  ],
+  "shipped_before_fix": {
+    "config": {
+      "max_hit_chars": 3200,
+      "max_initial_hits": 6,
+      "max_initial_chars": 20000,
+      "max_tool_result_chars": 24000,
+      "algorithm": "shared",
+      "order": "packed (dedupe + reorder), then clip"
+    },
+    "initial": 0.8404255319148937,
+    "questions_all": 0.7983870967741935
+  }
 }
