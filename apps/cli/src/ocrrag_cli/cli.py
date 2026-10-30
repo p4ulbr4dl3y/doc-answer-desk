@@ -1,5 +1,6 @@
 """`ocrrag` entry point: parse args, call a use case, render.
 
+    ocrrag index --spec configs/pipeline/default.yaml          # connector corpus
     ocrrag index data/corpus --spec configs/pipeline/default.yaml
     ocrrag ask "кто подписал акт" --spec configs/pipeline/agent.yaml --json
     ocrrag ask "а штраф?" --spec configs/pipeline/agent.yaml --session s-1
@@ -52,6 +53,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Ingest documents, ask questions and inspect a pipeline.",
         epilog=(
             "examples:\n"
+            "  ocrrag index --spec configs/pipeline/default.yaml  # connector corpus\n"
             "  ocrrag index data/corpus --spec configs/pipeline/default.yaml\n"
             '  ocrrag ask "кто подписал акт" --spec configs/pipeline/agent.yaml --json\n'
             "  ocrrag doctor --spec configs/pipeline/default.yaml"
@@ -60,8 +62,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    index = commands.add_parser("index", help="ingest files or directories")
-    index.add_argument("paths", nargs="+", type=Path, help="files or directories to ingest")
+    index = commands.add_parser(
+        "index",
+        help="ingest files and directories, or the connector's whole corpus",
+        description=(
+            "With paths: ingest exactly those files and directories. "
+            "Without paths: ingest everything the pipeline's connector discovers."
+        ),
+    )
+    index.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        help="files or directories to ingest; omit to use the connector's corpus",
+    )
     _common(index)
 
     ask = commands.add_parser("ask", help="answer a question and show citations")
@@ -134,7 +148,9 @@ async def _run(args: argparse.Namespace, registry: Registry | None) -> int:
 
 
 async def _index(service: PipelineService, args: argparse.Namespace) -> int:
-    reports = await service.ingest_paths(args.paths)
+    reports = (
+        await service.ingest_paths(args.paths) if args.paths else await service.ingest_corpus()
+    )
     if args.as_json:
         _write_json(
             {

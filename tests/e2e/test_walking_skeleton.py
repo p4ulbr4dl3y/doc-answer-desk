@@ -16,6 +16,7 @@ from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
+    FakeConnector,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
@@ -35,9 +36,26 @@ stages:
   - {port: answerer, plugin: fake}
 """
 
+CORPUS_SPEC = """
+version: "2"
+corpus: e2e
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
 
-def _registry() -> Registry:
+
+def _registry(docs: dict[str, bytes] | None = None) -> Registry:
     registry = Registry()
+    if docs is not None:
+        registry.register_instance("connector", FakeConnector(docs))
     registry.register_instance("ocr", FakeOcr())
     registry.register_instance("chunker", FakeChunker())
     registry.register_instance("embedder", FakeEmbedder())
@@ -109,6 +127,29 @@ def test_session_survives_separate_cli_invocations(
     listed = json.loads(capsys.readouterr().out)["sessions"]
     assert [item["session_id"] for item in listed] == ["s1"]
     assert listed[0]["title"] == "кто подписал"
+
+
+@pytest.mark.e2e
+def test_connector_corpus_to_answer_with_citation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No paths on the command line: the connector's own discovery drives the ingest."""
+    docs = {
+        "act.txt": "Акт подписан директором Ивановым.\nОплата произведена.".encode(),
+        "policy.txt": "Инструкция по охране труда.".encode(),
+    }
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(CORPUS_SPEC, encoding="utf-8")
+    registry = _registry(docs)
+
+    assert main(["index", "--spec", str(spec), "--json"], registry=registry) == 0
+    indexed = json.loads(capsys.readouterr().out)
+    assert [document["source"] for document in indexed["documents"]] == ["act.txt", "policy.txt"]
+
+    assert main(["ask", "кто подписал акт", "--spec", str(spec), "--json"], registry=registry) == 0
+    answer = json.loads(capsys.readouterr().out)["answer"]
+    assert answer["citations"], "the answer must be grounded in the discovered corpus"
+    assert answer["citations"][0]["document_id"] == indexed["documents"][0]["document_id"]
 
 
 @pytest.mark.e2e

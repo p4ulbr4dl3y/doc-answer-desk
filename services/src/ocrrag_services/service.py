@@ -121,6 +121,21 @@ class PipelineService:
             reports.append(IngestReport.from_result(result))
         return tuple(reports)
 
+    async def ingest_corpus(self) -> tuple[IngestReport, ...]:
+        """Ingest everything the connector discovers; the connector owns discovery.
+
+        An empty corpus is a configuration mistake, not a no-op: the operator asked for an
+        index and the pipeline has nothing to index.
+        """
+        refs = await self._pipeline.sources()
+        if not refs:
+            raise ConfigError("connector found no sources")
+        reports: list[IngestReport] = []
+        for ref in refs:
+            result = await self._pipeline.ingest_document(ref)
+            reports.append(IngestReport.from_result(result))
+        return tuple(reports)
+
     async def ask(
         self,
         query: str,

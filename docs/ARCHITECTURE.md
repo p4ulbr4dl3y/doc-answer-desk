@@ -16,7 +16,9 @@ core/        types, ports, pipeline  pydantic + pyyaml + anyio, nothing else
 Direction is one-way: `apps -> services -> core`, `plugins -> core`, `eval -> core`.
 Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
 `session-jsonl` is application data on top of core: `services` owns the chat use case,
-`apps` never touch the journal directly.
+`apps` never touch the journal directly. Corpus discovery is a core use case
+(`Pipeline.sources()`): the connector enumerates, the core budgets/deduplicates/sorts,
+`services` ingests, `apps` render.
 
 ## Fitness functions
 

@@ -9,6 +9,7 @@ from ocrrag_core import ConfigError, Registry, StoreFilter, registry_with
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
+    FakeConnector,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
@@ -27,23 +28,39 @@ stages:
   - {port: answerer, plugin: fake}
 """
 
+CORPUS_SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
 
-def _spec(tmp_path: Path) -> Path:
+
+def _spec(tmp_path: Path, text: str = SPEC) -> Path:
     path = tmp_path / "pipeline.yaml"
-    path.write_text(SPEC, encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     return path
 
 
-def _registry() -> Registry:
-    return registry_with(
-        {
-            "ocr": {"fake": FakeOcr},
-            "chunker": {"fake": FakeChunker},
-            "embedder": {"fake": FakeEmbedder},
-            "store": {"fake": FakeStore},
-            "answerer": {"fake": FakeAnswerer},
-        }
-    )
+def _registry(docs: dict[str, bytes] | None = None) -> Registry:
+    items = {
+        "ocr": {"fake": FakeOcr},
+        "chunker": {"fake": FakeChunker},
+        "embedder": {"fake": FakeEmbedder},
+        "store": {"fake": FakeStore},
+        "answerer": {"fake": FakeAnswerer},
+    }
+    if docs is not None:
+        items["connector"] = {"fake": lambda: FakeConnector(docs)}
+    return registry_with(items)
 
 
 async def test_describe_exposes_identity_without_plugin_internals(tmp_path: Path) -> None:
@@ -92,6 +109,30 @@ async def test_ingest_is_idempotent_per_document(tmp_path: Path) -> None:
     assert first[0].document_id == second[0].document_id
     assert first[0].namespace == second[0].namespace
     assert first[0].chunks == second[0].chunks
+
+
+async def test_ingest_corpus_ingests_what_the_connector_discovers(tmp_path: Path) -> None:
+    docs = {
+        "b.txt": "Второй документ про оплату.".encode(),
+        "a.txt": "Первый документ про акт.".encode(),
+    }
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry(docs)
+    ) as service:
+        reports = await service.ingest_corpus()
+
+    assert [report.source for report in reports] == ["a.txt", "b.txt"]
+    assert all(report.chunks >= 1 for report in reports)
+    assert {report.namespace for report in reports} == {service.namespace}
+
+
+async def test_ingest_corpus_with_nothing_discovered_is_a_config_error(tmp_path: Path) -> None:
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry({})
+    ) as service:
+        with pytest.raises(ConfigError, match="no sources"):
+            await service.ingest_corpus()
 
 
 async def test_ask_can_be_restricted_to_a_document(tmp_path: Path) -> None:

@@ -6,13 +6,14 @@ import pytest
 from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
 from ocrrag_core import (
     CapabilityMismatch,
+    ConfigError,
     Pipeline,
     RawDoc,
     RetrieveOptions,
     SourceRef,
     StageOptions,
 )
-from ocrrag_core.testing import FakeAnswerer, FakeEmbedder, FakeStore
+from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeStore
 
 
 async def test_ingest_then_ask():
@@ -171,5 +172,42 @@ async def test_embedder_dim_is_what_store_sees():
     try:
         assert pipeline.part("embedder").dim == pipeline.part("store").dim
         assert isinstance(pipeline.part("embedder"), FakeEmbedder)
+    finally:
+        await pipeline.aclose()
+
+
+async def test_sources_enumerates_the_connector_corpus():
+    registry = make_registry(
+        connector={"fake": lambda: FakeConnector({"b.txt": b"b", "a.txt": b"a"})}
+    )
+    pipeline = await Pipeline.build(make_spec(), registry)
+    try:
+        refs = await pipeline.sources()
+    finally:
+        await pipeline.aclose()
+
+    assert [ref.uri for ref in refs] == ["a.txt", "b.txt"]
+
+
+async def test_sources_sorts_and_deduplicates_what_the_connector_yields():
+    class NoisyConnector(FakeConnector):
+        async def discover(self):
+            for uri in ("z.txt", "a.txt", "z.txt"):
+                yield SourceRef(uri=uri)
+
+    pipeline = await Pipeline.build(make_spec(), make_registry(connector={"fake": NoisyConnector}))
+    try:
+        refs = await pipeline.sources()
+    finally:
+        await pipeline.aclose()
+
+    assert [ref.uri for ref in refs] == ["a.txt", "z.txt"]
+
+
+async def test_sources_without_a_connector_is_a_config_error():
+    pipeline = await Pipeline.build(make_spec(without=("connector",)), make_registry())
+    try:
+        with pytest.raises(ConfigError, match="no 'connector' stage"):
+            await pipeline.sources()
     finally:
         await pipeline.aclose()

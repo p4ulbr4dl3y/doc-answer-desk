@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Self
@@ -105,6 +105,25 @@ class Pipeline:
         return await cls.build(load_spec(path), registry, tracer=tracer)
 
     # --- use cases ---------------------------------------------------------
+
+    async def sources(self) -> tuple[SourceRef, ...]:
+        """Enumerate the corpus the connector was configured with.
+
+        Discovery belongs to the connector: only it knows where the corpus lives and
+        which files it accepts. The core owns the budget, deduplicates by uri and sorts,
+        so a caller never depends on a plugin's iteration order.
+        """
+        connector = self._need("connector")
+        with self._tracer.span("pipeline.sources", {"namespace": self.namespace}):
+            refs = await self._stage(
+                "connector", "discover", lambda: _collect(connector.discover())
+            )
+        unique: dict[str, SourceRef] = {}
+        for ref in refs:
+            if not ref.uri:
+                raise ConfigError("connector returned a source without a uri")
+            unique.setdefault(ref.uri, ref)
+        return tuple(unique[uri] for uri in sorted(unique))
 
     async def ingest(self, source: SourceRef | RawDoc) -> Document:
         return (await self.ingest_document(source)).document
@@ -336,6 +355,11 @@ def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Any], spec_hash: st
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+async def _collect(refs: AsyncIterator[SourceRef]) -> tuple[SourceRef, ...]:
+    """Drain a connector's discovery stream, so it fits the budgeted `_stage` contract."""
+    return tuple([ref async for ref in refs])
 
 
 async def _aclose_all(parts: Mapping[str, Any]) -> None:

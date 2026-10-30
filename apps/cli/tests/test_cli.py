@@ -11,6 +11,7 @@ from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
+    FakeConnector,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
@@ -28,15 +29,32 @@ stages:
   - {port: answerer, plugin: fake}
 """
 
+CORPUS_SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
 
-def _spec(tmp_path: Path) -> Path:
+
+def _spec(tmp_path: Path, text: str = SPEC) -> Path:
     path = tmp_path / "pipeline.yaml"
-    path.write_text(SPEC, encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     return path
 
 
-def _registry() -> Registry:
+def _registry(docs: dict[str, bytes] | None = None) -> Registry:
     registry = Registry()
+    if docs is not None:
+        registry.register_instance("connector", FakeConnector(docs))
     registry.register_instance("ocr", FakeOcr())
     registry.register_instance("chunker", FakeChunker())
     registry.register_instance("embedder", FakeEmbedder())
@@ -77,6 +95,33 @@ def test_human_output_names_the_document(
     out = capsys.readouterr().out
     assert "indexed" in out
     assert "namespace:" in out
+
+
+def test_index_without_paths_ingests_the_connector_corpus(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    docs = {"a.txt": "Первый документ.".encode(), "b.txt": "Второй документ.".encode()}
+
+    code = main(
+        ["index", "--spec", str(_spec(tmp_path, CORPUS_SPEC)), "--json"],
+        registry=_registry(docs),
+    )
+
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [doc["source"] for doc in payload["documents"]] == ["a.txt", "b.txt"]
+
+
+def test_index_on_an_empty_corpus_is_a_usage_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(
+        ["index", "--spec", str(_spec(tmp_path, CORPUS_SPEC))],
+        registry=_registry({}),
+    )
+
+    assert code == 2
+    assert "no sources" in capsys.readouterr().err
 
 
 def test_doctor_prints_the_stage_map(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
