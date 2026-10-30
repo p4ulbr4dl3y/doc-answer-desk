@@ -7,6 +7,7 @@ dependencies = [
   "ocrrag-core",
   "ocrrag-lib-uocr-format",
   "pydantic>=2.7",
+  "anyio>=4.4,<5",
 ]
 
 [tool.uv.sources]

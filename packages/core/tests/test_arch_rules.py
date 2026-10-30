@@ -370,6 +370,31 @@ def test_workspace_imports_must_be_declared_dependencies(tmp_path):
     )
 
 
+def test_third_party_imports_must_be_declared_dependencies(tmp_path, monkeypatch):
+    """Transitive availability is not a dependency: a wheel install must stand alone."""
+    monkeypatch.setattr(arch, "_MODULE_DISTRIBUTIONS", {"httpx": frozenset({"httpx"})})
+    plugin = package(tmp_path, "plugin-demo")
+    engine = plugin.path / "src/ocrrag_plugin_demo/engine.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("import json\nimport httpx\n", encoding="utf-8")
+    repo = arch.Repo(root=tmp_path, packages=(plugin,))
+
+    violations = arch._check_declared_dependencies(repo)
+    assert [v.code for v in violations] == ["ARCH028"]
+    assert "httpx" in violations[0].message
+    assert violations[0].line == 2, "the stdlib import must not be reported"
+
+    declared = arch.Package(
+        path=plugin.path,
+        dir_name="plugin-demo",
+        project_name="ocrrag-plugin-demo",
+        modules=("ocrrag_plugin_demo",),
+        entry_points=plugin.entry_points,
+        dependencies=("httpx>=0.27,<1",),
+    )
+    assert arch._check_declared_dependencies(arch.Repo(root=tmp_path, packages=(declared,))) == []
+
+
 def test_plugin_without_ocrrag_entry_points_is_reported(tmp_path):
     plugin = package(tmp_path, "plugin-demo", entry_points={"console_scripts": {"demo": "x:y"}})
     repo = arch.Repo(root=tmp_path, packages=(plugin,), ports=frozenset({"ocr"}))

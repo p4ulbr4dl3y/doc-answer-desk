@@ -76,7 +76,7 @@ seconds per page.
 | ARCH025 | package directory, project name and wheel module agree | a package that does not import under its own name is a trap |
 | ARCH026 | every plugin calls `check_<port>()` in its tests | a plugin that skips conformance is only type-compatible |
 | ARCH027 | entry point `module:attr` resolves inside the plugin | packaging typos fail before a pipeline is built |
-| ARCH028 | every workspace import is a declared `dependencies` entry | one shared `uv` environment hides missing deps until a wheel install |
+| ARCH028 | every import, workspace or third-party, is a declared `dependencies` entry | one shared `uv` environment hides missing deps until a wheel install |
 | ARCH029 | every `packages/*` directory is a known kind | a new layer or package type is a decision, not an accident |
 | ARCH030 | an app may import only the core, services, libs and itself | apps are adapters; one app never builds on another |
 | ARCH031 | services may import only the core, libs, sessions and itself | the use-case layer must not know an adapter or an engine |

@@ -36,6 +36,7 @@ import sys
 import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from importlib.metadata import packages_distributions
 from pathlib import Path
 from typing import Literal
 
@@ -1124,35 +1125,73 @@ def _requirement_name(requirement: str) -> str:
     return requirement.split("[")[0].split(">")[0].split("<")[0].split("=")[0].strip()
 
 
+def _normalize_dist(name: str) -> str:
+    return name.lower().replace("_", "-")
+
+
+_MODULE_DISTRIBUTIONS: dict[str, frozenset[str]] | None = None
+
+
+def _module_distributions() -> dict[str, frozenset[str]]:
+    """Top-level module -> distribution names that ship it, from installed metadata."""
+    global _MODULE_DISTRIBUTIONS
+    if _MODULE_DISTRIBUTIONS is None:
+        _MODULE_DISTRIBUTIONS = {
+            module: frozenset(_normalize_dist(dist) for dist in dists)
+            for module, dists in packages_distributions().items()
+        }
+    return _MODULE_DISTRIBUTIONS
+
+
 def _check_declared_dependencies(repo: Repo) -> list[Violation]:
-    """A workspace import that is not a declared dependency only works by accident.
+    """Every import - workspace member or PyPI distribution - must be declared.
 
     `uv` resolves every workspace member into one environment, so a missing
-    `dependencies` entry passes locally and breaks a wheel install.
+    `dependencies` entry passes locally and breaks a wheel install. The same is true for
+    a third-party package that is only present as somebody else's transitive dependency:
+    it works until that parent changes or the wheel is installed alone.
     """
     module_to_project = {
         module: package.project_name for package in repo.packages for module in package.modules
     }
+    installed = _module_distributions()
     out: list[Violation] = []
     for package in repo.packages:
-        declared = {_requirement_name(dep) for dep in package.dependencies}
+        declared = {_normalize_dist(_requirement_name(dep)) for dep in package.dependencies}
         own = set(package.modules)
         for path in sorted((package.path / "src").rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for module, line in _imports(tree):
                 top = module.split(".")[0]
-                if top in own or not top.startswith(NON_CORE_PREFIX):
+                if top in own:
                     continue
                 project = module_to_project.get(top)
-                if project is None or project in declared:
+                if project is not None:
+                    if project in declared:
+                        continue
+                    out.append(
+                        Violation(
+                            path,
+                            line,
+                            "ARCH028",
+                            f"imports '{top}' but {package.project_name} does not depend on "
+                            f"'{project}'",
+                        )
+                    )
                     continue
+                if top == "__future__" or top in sys.stdlib_module_names:
+                    continue
+                dists = installed.get(top)
+                if not dists or dists & declared:
+                    continue
+                names = ", ".join(f"'{dist}'" for dist in sorted(dists))
                 out.append(
                     Violation(
                         path,
                         line,
                         "ARCH028",
-                        f"imports '{top}' but {package.project_name} does not depend on "
-                        f"'{project}'",
+                        f"imports '{top}' from {names} but {package.project_name} does not "
+                        f"depend on it",
                     )
                 )
     return out
@@ -1254,7 +1293,7 @@ REPO_RULES: tuple[RepoRule, ...] = (
     ),
     RepoRule(
         "ARCH028",
-        "every workspace import is a declared dependency",
+        "every import, workspace or third-party, is a declared dependency",
         _check_declared_dependencies,
     ),
     RepoRule("ARCH029", "every package directory is a known kind", _check_package_kind),

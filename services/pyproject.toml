@@ -8,6 +8,7 @@ dependencies = [
   "ocrrag-session-jsonl",
   "pydantic>=2.9,<3",
   "pyyaml>=6,<7",
+  "anyio>=4.4,<5",
 ]
 
 [tool.uv.sources]

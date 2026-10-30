@@ -9,6 +9,7 @@ dependencies = [
   "litestar>=2.25,<3",
   "uvicorn>=0.54,<1",
   "pydantic>=2.9,<3",
+  "anyio>=4.4,<5",
 ]
 
 [project.scripts]
