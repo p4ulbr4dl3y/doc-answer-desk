@@ -1,0 +1,368 @@
+"""Single-shot answerer: one request, strict citations, no tools. No network."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+from ocrrag_core import AnswerOptions, Citation, Hit, PermanentError, Turn
+from ocrrag_core.types import Chunk
+from ocrrag_plugin_answerer_plain import PlainAnswerer, PlainSettings
+from ocrrag_plugin_answerer_plain.answerer import (
+    EMPTY_ANSWER,
+    REPAIR_PROMPT,
+    TRUNCATED_MARKER,
+)
+
+
+def hit(chunk_id: str, text: str, *, page: int = 0, score: float = 0.5) -> Hit:
+    return Hit(
+        chunk=Chunk(
+            id=chunk_id,
+            document_id="d",
+            text=text,
+            order=0,
+            page_from=page,
+            page_to=page,
+        ),
+        score=score,
+        score_kind="cosine",
+    )
+
+
+def chat_reply(
+    content: str = "ok",
+    *,
+    finish_reason: str = "stop",
+    prompt_tokens: int = 10,
+    completion_tokens: int = 3,
+) -> dict[str, Any]:
+    return {
+        "choices": [
+            {"message": {"role": "assistant", "content": content}, "finish_reason": finish_reason}
+        ],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
+    }
+
+
+async def make_plugin(handler, **overrides: Any) -> PlainAnswerer:
+    settings = PlainSettings(base_url="http://test", model="test-model", **overrides)
+    plugin = PlainAnswerer(transport=httpx.MockTransport(handler))
+    # No "search" in deps on purpose: the plain mode never searches again.
+    await plugin.setup(settings, {})
+    return plugin
+
+
+async def test_one_request_answers_from_the_given_hits():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply("Штраф 500 [d:2]"))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какой штраф",
+            [hit("d:1", "аренда 100"), hit("d:2", "штраф 500", page=3)],
+            AnswerOptions(auto_citations=False),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]"
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+    assert answer.citations[0].page_from == 3
+    assert answer.attrs["llm_calls"] == "1"
+    assert answer.attrs["chunks_seen"] == "2"
+    assert answer.grounding == "answerer"
+    assert len(bodies) == 1
+
+
+async def test_the_request_offers_no_tools_at_all():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply())
+
+    plugin = await make_plugin(handler)
+    try:
+        await plugin.answer("вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False))
+    finally:
+        await plugin.aclose()
+
+    body = bodies[0]
+    assert "tools" not in body
+    assert body["max_tokens"] == 400
+    assert body["temperature"] == 0.0
+    assert body["model"] == "test-model"
+
+
+async def test_fragments_reach_the_prompt_with_id_document_and_pages():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply())
+
+    plugin = await make_plugin(handler)
+    try:
+        await plugin.answer(
+            "вопрос", [hit("d:1", "аренда 100", page=2)], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    prompt = bodies[0]["messages"][-1]["content"]
+    assert "[d:1] document=d pages=2-2" in prompt
+    assert "аренда 100" in prompt
+
+
+async def test_a_citation_for_a_chunk_that_did_not_fit_is_dropped():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("Штраф 500 [d:2]"))
+
+    plugin = await make_plugin(handler, max_hits=1)
+    try:
+        answer = await plugin.answer(
+            "вопрос",
+            [hit("d:1", "аренда", score=0.9), hit("d:2", "штраф", score=0.1)],
+            AnswerOptions(auto_citations=False),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["chunks_seen"] == "1"
+    assert answer.citations == ()
+    assert answer.attrs["citations"] == "none"
+
+
+async def test_refusal_sets_the_flag_and_drops_every_citation():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какие сроки", [hit("d:1", "аренда")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "нет данных о сроках."
+    assert answer.citations == ()
+    assert answer.attrs["refused"] == "true"
+
+
+async def test_refusal_with_a_resolving_citation_is_an_answer():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: но штраф 500 [d:1]"))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["refused"] == "false"
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
+
+
+async def test_empty_hits_are_shown_as_empty_and_still_answered():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: фрагментов нет."))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions(auto_citations=False))
+    finally:
+        await plugin.aclose()
+
+    assert "(пусто)" in bodies[0]["messages"][-1]["content"]
+    assert answer.text.startswith("фрагментов нет.")
+    assert answer.attrs["refused"] == "true"
+
+
+async def test_truncated_answer_gets_one_repair_call():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(200, json=chat_reply("Штраф", finish_reason="length"))
+        return httpx.Response(200, json=chat_reply("Штраф 500 [d:1]"))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2
+    assert bodies[1]["messages"][-1]["content"] == REPAIR_PROMPT
+    assert bodies[1]["max_tokens"] > bodies[0]["max_tokens"]
+    assert answer.text == "Штраф 500 [d:1]"
+    assert answer.attrs["llm_calls"] == "2"
+    assert answer.attrs["truncated"] == "false"
+
+
+async def test_truncated_answer_without_repair_is_marked():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("Штраф", finish_reason="length"))
+
+    plugin = await make_plugin(handler, repair_truncated=False)
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text.endswith(TRUNCATED_MARKER)
+    assert answer.attrs["truncated"] == "true"
+    assert answer.attrs["llm_calls"] == "1"
+
+
+async def test_context_overflow_drops_history_and_retries_once():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                400, json={"error": "the request exceeds the available context size"}
+            )
+        return httpx.Response(200, json=chat_reply("Ответ [d:1]"))
+
+    plugin = await make_plugin(handler)
+    history = (
+        Turn(role="user", text="прошлый вопрос"),
+        Turn(role="assistant", text="прошлый ответ"),
+    )
+    try:
+        answer = await plugin.answer(
+            "вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False, history=history)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2
+    assert len(bodies[0]["messages"]) == 4
+    assert [message["role"] for message in bodies[1]["messages"]] == ["system", "user"]
+    assert answer.attrs["context_overflow"] == "true"
+    assert answer.attrs["llm_calls"] == "2"
+    assert answer.text == "Ответ [d:1]"
+
+
+async def test_overflow_without_history_is_permanent():
+    calls: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": "the request exceeds the available context size"})
+
+    plugin = await make_plugin(handler)
+    try:
+        with pytest.raises(PermanentError):
+            await plugin.answer(
+                "вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False)
+            )
+    finally:
+        await plugin.aclose()
+
+    assert len(calls) == 1
+
+
+async def test_history_is_sent_and_its_citations_resolve():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply("Как раньше [old]"))
+
+    earlier = Citation(document_id="d", chunk_id="old", page_from=1, page_to=1, snippet="s")
+    history = (Turn(role="assistant", text="ответ [old]", citations=(earlier,)),)
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "повтори", [hit("d:1", "текст")], AnswerOptions(auto_citations=False, history=history)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert [message["role"] for message in bodies[0]["messages"]] == [
+        "system",
+        "assistant",
+        "user",
+    ]
+    assert answer.citations == (earlier,)
+    assert answer.attrs["history_citations"] == "1"
+
+
+async def test_a_textual_tool_call_is_stripped_from_the_answer():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=chat_reply('Ответ [d:1]\n<tool_call>{"name": "search"}</tool_call>')
+        )
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Ответ [d:1]"
+    assert answer.attrs["tool_markup"] == "stripped"
+
+
+async def test_an_empty_completion_still_returns_text():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(""))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == EMPTY_ANSWER
+
+
+async def test_trace_records_what_the_model_saw(tmp_path):
+    path = tmp_path / "trace.jsonl"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("Ответ [d:1]"))
+
+    plugin = await make_plugin(handler, trace_path=str(path))
+    try:
+        await plugin.answer("вопрос", [hit("d:1", "текст")], AnswerOptions(auto_citations=False))
+    finally:
+        await plugin.aclose()
+
+    record = json.loads(path.read_text(encoding="utf-8").strip())
+    assert record["query"] == "вопрос"
+    assert record["model"] == "test-model"
+    assert record["seen_chunk_ids"] == ["d:1"]
+    assert record["answer"]["text"] == "Ответ [d:1]"
+    assert record["answer"]["citations"] == ["d:1"]
+    assert record["final"]["finish_reason"] == "stop"
+
+
+async def test_settings_reject_multiline_headers():
+    with pytest.raises(ValueError, match="line breaks"):
+        PlainSettings(headers={"X-Test": "a\nb"})

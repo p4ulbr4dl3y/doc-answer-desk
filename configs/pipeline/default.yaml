@@ -7,9 +7,8 @@
 # (docs/experiments/2026-10-30-golden-retrieval.md, ADR-0014). Hybrid остаётся
 # доступным режимом и вернётся в дефолт только после настоящего BM25 (s2-lexical-bm25).
 #
-# Ответчика в stages нет: плагина пока не существует, строка ADR-0005 про Qwen2.5-7B
-# остаётся открытым вопросом. Когда появится, добавить последним:
-#   - {port: answerer, plugin: <имя>, config: {prompt: cite_v1}}
+# Ответчика в stages нет: это эталонный retrieval-конфиг. Готовые режимы с ответчиком -
+# `plain.yaml` (один проход) и `agent.yaml` (цикл с тулами), ADR-0004.
 version: "2"
 corpus: docs
 corpus_version: v1
