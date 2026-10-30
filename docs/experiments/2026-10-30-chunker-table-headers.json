@@ -1,0 +1,226 @@
+{
+  "experiment": "chunker-table-headers",
+  "date": "2026-10-30",
+  "base_commit": "a92d254",
+  "branch": "feat/s1-chunker-table-headers",
+  "hypothesis": "Repeating a <td rowspan> header in every part and keeping rows atomic removes invalid chunk starts without degrading retrieval beyond noise.",
+  "corpus": {
+    "dir": "~/work/corpus/distill-ocr/subset30",
+    "version": "uocr2-q4km-ru-20261028",
+    "documents": 30,
+    "pages": 708
+  },
+  "dataset": {
+    "file": "data/golden/distill-subset30-v0.jsonl",
+    "status": "silver",
+    "split": "dev",
+    "questions": 60,
+    "answerable": 50
+  },
+  "method": {
+    "k": 40,
+    "rrf_k": null,
+    "rerank_top_n": 40,
+    "metrics_version": 1,
+    "bootstrap": {
+      "resamples": 10000,
+      "seed": 20261029,
+      "unit": "question"
+    },
+    "comparison": "chunker before -> after table-header and row-atomic fixes"
+  },
+  "specs": {
+    "before": "configs/experiments/replay-giga-dense-rerank.yaml",
+    "after": "configs/experiments/replay-giga-dense-rerank-table-headers.yaml"
+  },
+  "ingest": {
+    "before": {
+      "max_tokens": 800,
+      "overlap": 120,
+      "chunks": 518,
+      "documents": 30,
+      "pages": 708,
+      "skipped_pages": 0,
+      "dropped_blocks": 15,
+      "cache": {
+        "texts": 578,
+        "hits": 0,
+        "misses": 578,
+        "hit_rate": 0.0
+      },
+      "wall_clock": "39m05s"
+    },
+    "after": {
+      "max_tokens": 800,
+      "overlap": 120,
+      "chunks": 541,
+      "documents": 30,
+      "pages": 708,
+      "skipped_pages": 0,
+      "recovered_blocks": 8,
+      "dropped_blocks": 15,
+      "cache": {
+        "texts": 601,
+        "hits": 0,
+        "misses": 601,
+        "hit_rate": 0.0
+      },
+      "wall_clock": "~49m50s",
+      "wall_clock_note": "shared reranker queue; not comparable"
+    }
+  },
+  "runs": {
+    "dev_before": {
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+      "questions": 60,
+      "k": 40,
+      "scores": {
+        "recall@10": 1.0,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.9212,
+        "ndcg@10": 0.9365
+      }
+    },
+    "dev_after": {
+      "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_4d94fcac",
+      "questions": 60,
+      "k": 40,
+      "scores": {
+        "recall@10": 0.9733,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.9162,
+        "ndcg@10": 0.9256
+      }
+    }
+  },
+  "bootstrap": {
+    "tool": "labs/paired_bootstrap.py",
+    "seed": 20261029,
+    "resamples": 10000,
+    "unit": "question",
+    "comparisons": [
+      {
+        "comparison": "dev: chunker before -> after table headers",
+        "metric": "recall@10",
+        "questions": 50,
+        "delta": -0.02666666666666667,
+        "low": -0.07333333333333333,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 2,
+        "equal": 48
+      },
+      {
+        "comparison": "dev: chunker before -> after table headers",
+        "metric": "recall@40",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: chunker before -> after table headers",
+        "metric": "doc_recall@10",
+        "questions": 50,
+        "delta": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 0,
+        "equal": 50
+      },
+      {
+        "comparison": "dev: chunker before -> after table headers",
+        "metric": "mrr@10",
+        "questions": 50,
+        "delta": -0.005,
+        "low": -0.015,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 1,
+        "equal": 49
+      },
+      {
+        "comparison": "dev: chunker before -> after table headers",
+        "metric": "ndcg@10",
+        "questions": 50,
+        "delta": -0.010850624728456415,
+        "low": -0.030314780618380686,
+        "high": 0.0,
+        "share_positive": 0.0,
+        "better": 0,
+        "worse": 2,
+        "equal": 48
+      }
+    ]
+  },
+  "per_question_changed": [
+    {
+      "id": "gs-010",
+      "before": {
+        "recall@10": 1.0,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 1.0,
+        "ndcg@10": 0.8772153153380493
+      },
+      "after": {
+        "recall@10": 0.6666666666666666,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 1.0,
+        "ndcg@10": 0.7653606369886217
+      }
+    },
+    {
+      "id": "gs-031",
+      "before": {
+        "recall@10": 1.0,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.25,
+        "ndcg@10": 0.43067655807339306
+      },
+      "after": {
+        "recall@10": 0.0,
+        "recall@40": 1.0,
+        "doc_recall@10": 1.0,
+        "mrr@10": 0.0,
+        "ndcg@10": 0.0
+      }
+    }
+  ],
+  "structure_audit": {
+    "namespace_before": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_5280a270",
+    "namespace_after": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_4d94fcac",
+    "chunks_starting_with_cell_tag": {
+      "before": 9,
+      "after": 0
+    },
+    "chunks_starting_with_tr": {
+      "before": 0,
+      "after": 13
+    },
+    "p2_parts_with_rowspan_header": {
+      "before": 1,
+      "after": 12
+    },
+    "finance_document": "e0c4b1a13981ccf5"
+  },
+  "decision": {
+    "verdict": "accepted structurally; zero retrieval gain",
+    "default": "unchanged: max_tokens 800, overlap 120, HEADER_BUDGET_DIVISOR 2",
+    "reason": "D1/D2 are gone measurably (9 -> 0 cell-tag starts; p2 header repeated in 12/12 parts); recall@40 and doc_recall@10 unchanged, nDCG@10 -1.1 pp with CI covering zero, recall@10 -2.7 pp confined to two explained questions.",
+    "regressions": "gs-010: extra quote owner from the new boundary/overlap (answer still rank 1/2), a metric-owner artifact. gs-031: gold chunk unchanged but fell from rank 4 to 11 because six header-repeating p2/p3 parts now compete for the query.",
+    "side_effects": "+4.4% chunks (518 -> 541) from repeated headers, no duplicated data rows."
+  }
+}
