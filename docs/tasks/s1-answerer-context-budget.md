@@ -7,7 +7,7 @@ scope:
   - docs/experiments/**
   - docs/tasks/s1-answerer-context-budget.md
 depends_on: [s1-eval-answer-metrics]
-status: doing
+status: done
 dod:
   - measured-context-variants
   - no-retrieval-regression
@@ -89,5 +89,9 @@ dod:
   156 вопросов (падение на 103-м).
 
 Живой прогон на тех же 156 вопросах - спека `configs/experiments/replay-giga-agent-window.yaml`,
-артефакты `2026-10-30-answer-window.*`.
+артефакты `2026-10-30-answer-window.*`. Итог на отвечаемых вопросах: `citation_precision`
+`0.617 → 0.806`, `citation_recall` `0.700 → 0.925`, `token_f1` `0.122 → 0.167`; retrieval
+не изменился (`recall@40 = 0.9815`); на отказах ответов с цитатами `27 → 6`,
+`refusal_correct = 0.800`. Разбор и ограничения - в
+`docs/experiments/2026-10-30-answer-window.md`.
 
