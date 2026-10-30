@@ -1061,7 +1061,7 @@ async def test_explicit_refusal_drops_citations_and_sets_the_flag():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json=chat_reply(content="**ОТКАЗ:** в документах нет штрафа за просрочку [d:1]"),
+            json=chat_reply(content="**ОТКАЗ:** в документах нет штрафа за просрочку"),
         )
 
     plugin = await make_plugin(handler, fake_search([]))
@@ -1071,8 +1071,26 @@ async def test_explicit_refusal_drops_citations_and_sets_the_flag():
         await plugin.aclose()
 
     assert answer.attrs["refused"] == "true"
-    assert answer.text == "в документах нет штрафа за просрочку [d:1]"
-    assert answer.citations == (), "a refusal never carries citations"
+    assert answer.text == "в документах нет штрафа за просрочку"
+    assert answer.citations == (), "a refusal carries no citations"
+
+
+async def test_refusal_marker_with_a_resolving_citation_is_an_answer():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="ОТКАЗ: правило есть, конкретного номера нет [d:1]"),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("какой номер", [hit("d:1", "номер на сайте")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.attrs["refused"] == "false", "a cited body is an answer, not a refusal"
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
+    assert answer.text == "правило есть, конкретного номера нет [d:1]"
 
 
 async def test_a_plain_answer_is_reported_as_not_refused():

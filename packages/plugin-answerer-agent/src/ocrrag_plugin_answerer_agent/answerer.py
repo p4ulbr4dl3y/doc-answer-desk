@@ -350,14 +350,15 @@ class AgentAnswerer(Answerer):
             return "error: tool arguments must be an object", [], False
 
         raw.setdefault("k", self._settings.search_k)
-        if isinstance(raw["k"], int) and not isinstance(raw["k"], bool):
-            # The schema advertises the cap, but a model can still ask for more; reranking
-            # 20 chunks when the turn budget is 60 s is how a search eats the answer.
-            raw["k"] = min(raw["k"], self._settings.search_k)
         try:
             args = SearchArgs.model_validate(raw)
         except ValidationError as exc:
             return f"error: invalid tool arguments: {_short(exc)}", [], False
+
+        # The schema advertises the cap, but a model can still ask for more; reranking
+        # 20 chunks when the turn budget is 60 s is how a search eats the answer.
+        if args.k > self._settings.search_k:
+            args = args.model_copy(update={"k": self._settings.search_k})
 
         key: SearchKey = (normalize_query(args.query), args.k, args.document_ids)
         if key in cache:
@@ -508,15 +509,13 @@ class AgentAnswerer(Answerer):
             log.warning("%s: dropped a textual tool call from the final answer", self.name)
         truncated = reply.finish_reason == "length"
         refusal = _refusal(text)
-        refused = refusal is not None
-        if refused:
+        # A body with resolving citations is an answer, not a refusal: models sometimes
+        # open with `ОТКАЗ:` and then cite the very chunk that answers the question.
+        markers = _citation_markers(refusal if refusal is not None else text)
+        citations = _resolve_citations(markers, seen, history_citations)[: opts.max_citations]
+        refused = refusal is not None and not citations
+        if refusal is not None:
             text = refusal or REFUSAL_FALLBACK
-            # A refusal says the corpus has no answer: a citation attached to it either
-            # contradicts the text or, if it is the best hit, pretends to be evidence.
-            citations: list[Citation] = []
-        else:
-            markers = _citation_markers(text)
-            citations = _resolve_citations(markers, seen, history_citations)[: opts.max_citations]
 
         if not text:
             text = EMPTY_ANSWER
