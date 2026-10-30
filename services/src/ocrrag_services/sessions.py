@@ -23,7 +23,7 @@ from ocrrag_session_jsonl import (
 
 from .models import ServiceModel
 from .principal import Principal
-from .service import PipelineService, check_filter, check_query
+from .service import PipelineService, check_filter, check_query, check_window
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
@@ -130,6 +130,8 @@ class ChatService:
         session_id: str,
         query: str,
         *,
+        k: int | None = None,
+        candidates: int | None = None,
         flt: StoreFilter | None = None,
         title: str = "",
     ) -> Answer:
@@ -143,6 +145,7 @@ class ChatService:
         # question that was never answered.
         check_query(query)
         check_filter(flt)
+        check_window(k, candidates)
         started = await self._ensure_session(
             principal, session_id, title or query.strip()[:TITLE_CHARS]
         )
@@ -150,7 +153,9 @@ class ChatService:
         self._check_identity(session_id, started)
         history = await self._log.history(session_id, limit=self._history_limit)
         await self._log.append(session_id, UserMessage(text=query))
-        answer = await self._pipeline.ask(principal, query, flt=flt, history=history)
+        answer = await self._pipeline.ask(
+            principal, query, k=k, candidates=candidates, flt=flt, history=history
+        )
         await self._log.append(
             session_id,
             AssistantMessage(text=answer.text, citations=answer.citations, attrs=answer.attrs),

@@ -378,3 +378,45 @@ async def test_reading_sessions_needs_the_scope(tmp_path: Path) -> None:
         await read_session(reader, "s1", tmp_path / "sessions")
     with pytest.raises(Forbidden, match="sessions:read"):
         await list_session_page(reader, tmp_path / "sessions")
+
+
+class WindowAnswerer(FakeAnswerer):
+    """Remembers how many hits reached the answerer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.windows: list[int] = []
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        self.windows.append(len(hits))
+        return await super().answer(query, hits, opts)
+
+
+async def test_ask_window_is_forwarded_within_a_session(tmp_path: Path) -> None:
+    answerer = WindowAnswerer()
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    sessions = tmp_path / "sessions"
+    registry = _registry(answerer)
+    spec = _spec(tmp_path)
+
+    async with await PipelineService.open(spec, registry=registry) as pipeline:
+        await pipeline.ingest_paths(LOCAL_PRINCIPAL, [document])
+
+    async with await ChatService.open(spec, sessions_root=sessions, registry=registry) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "кто подписал", k=1, candidates=4)
+
+    assert answerer.windows == [1]
+
+
+async def test_a_bad_window_does_not_create_a_session(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        with pytest.raises(ConfigError, match="k must be"):
+            await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос", k=51)
+        with pytest.raises(ConfigError, match="candidates must be"):
+            await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос", candidates=201)
+
+    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()

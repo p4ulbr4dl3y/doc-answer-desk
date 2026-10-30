@@ -283,13 +283,21 @@ class PipelineService:
         principal: Principal,
         query: str,
         *,
+        k: int | None = None,
+        candidates: int | None = None,
         flt: StoreFilter | None = None,
         history: Sequence[Turn] = (),
     ) -> Answer:
+        """Answer with the same retrieval knobs `/search` exposes.
+
+        `k=None` keeps the spec's `retrieve.k`, so the default does not move; a caller
+        that names a window gets exactly what `search` would have returned for it.
+        """
         principal.require("ask")
         check_query(query)
         check_filter(flt)
-        return await self._pipeline.ask(query, flt, history=history)
+        check_window(k, candidates)
+        return await self._pipeline.ask(query, flt, k=k, candidates=candidates, history=history)
 
     async def aclose(self) -> None:
         await self._pipeline.aclose()
@@ -306,6 +314,14 @@ def check_query(query: str) -> None:
 def check_filter(flt: StoreFilter | None) -> None:
     if flt is not None and len(flt.document_ids) > MAX_FILTER_DOCUMENTS:
         raise ConfigError(f"at most {MAX_FILTER_DOCUMENTS} document ids per filter")
+
+
+def check_window(k: int | None, candidates: int | None) -> None:
+    """Retrieval knobs are policy: adapters and use cases must reject the same numbers."""
+    if k is not None:
+        _check_range("k", k, MIN_SEARCH_K, MAX_SEARCH_K)
+    if candidates is not None:
+        _check_range("candidates", candidates, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
 
 
 def _check_ingest_items(name: str, items: Sequence[object]) -> None:

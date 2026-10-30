@@ -225,3 +225,41 @@ async def test_close_closes_every_plugin(tmp_path: Path) -> None:
 
     assert ocr.closed
     assert store.closed
+
+
+class _RecordingStore(FakeStore):
+    """Remembers the retrieval depth each call asked for."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.depths: list[int] = []
+
+    async def query(self, ns, vec, k, flt=None):  # type: ignore[no-untyped-def]
+        self.depths.append(k)
+        return await super().query(ns, vec, k, flt)
+
+
+async def test_ask_forwards_the_retrieval_window(tmp_path: Path) -> None:
+    store = _RecordingStore()
+    registry = _registry()
+    registry.register_instance("store", store)
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=registry) as service:
+        await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        narrow = await service.ask(LOCAL_PRINCIPAL, "акт", k=1)
+        await service.ask(LOCAL_PRINCIPAL, "акт", k=2, candidates=5)
+
+    assert store.depths == [1, 5], "candidates widens the pool before the k cut"
+    assert len(narrow.citations) == 1, "the answerer must see the requested window"
+
+
+async def test_ask_window_is_bounded(tmp_path: Path) -> None:
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        with pytest.raises(ConfigError, match="k must be"):
+            await service.ask(LOCAL_PRINCIPAL, "акт", k=0)
+        with pytest.raises(ConfigError, match="k must be"):
+            await service.ask(LOCAL_PRINCIPAL, "акт", k=51)
+        with pytest.raises(ConfigError, match="candidates must be"):
+            await service.ask(LOCAL_PRINCIPAL, "акт", candidates=201)
