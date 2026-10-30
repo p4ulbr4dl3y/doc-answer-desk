@@ -8,9 +8,9 @@ every app gets the same ordering, identity checks and history window.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
-from ocrrag_core import Answer, ConfigError, Registry, StoreFilter
+from ocrrag_core import Answer, Citation, ConfigError, Registry, StoreFilter
 from ocrrag_session_jsonl import (
     AssistantMessage,
     SessionCorrupt,
@@ -27,6 +27,10 @@ from .service import PipelineService, check_filter, check_query
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
+# A page is bounded for the same reason every other list is (ADR-0023): a response whose
+# size the caller did not choose becomes an outage waiting for a big journal.
+DEFAULT_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 200
 
 
 class SessionInfo(ServiceModel):
@@ -38,6 +42,39 @@ class SessionInfo(ServiceModel):
     pipeline_hash: str
     model: str
     started_at: str
+
+
+class SessionMessage(ServiceModel):
+    """One dialogue message as the API publishes it.
+
+    Tool events are journaled but not published: they are the answerer's working memory,
+    not part of the conversation a client can render or continue (ADR-0026).
+    """
+
+    seq: int
+    role: Literal["user", "assistant"]
+    text: str
+    ts: str
+    citations: tuple[Citation, ...] = ()
+
+
+class SessionPage(ServiceModel):
+    """One page of sessions, newest first. `next_before` is the cursor for the next page."""
+
+    sessions: tuple[SessionInfo, ...] = ()
+    next_before: str | None = None
+
+
+class SessionDetail(ServiceModel):
+    """A session header plus a page of messages, oldest first.
+
+    `next_before` is the `seq` to pass as `before` for older messages, or `None` when the
+    page reaches the start of the dialogue.
+    """
+
+    session: SessionInfo
+    messages: tuple[SessionMessage, ...] = ()
+    next_before: int | None = None
 
 
 class ChatService:
@@ -170,29 +207,104 @@ class ChatService:
         A journal written before ADR-0021 has no owner and stays local-only, so the CLI
         keeps working on old files while tokens never see them.
         """
-        if principal.sees_every_session():
-            return
-        owner = started.attrs.get("subject")
-        if owner is None or owner != principal.subject:
-            raise SessionNotFound(f"session {session_id!r} not found")
+        check_session_owner(principal, session_id, started)
 
 
 async def list_sessions(
     principal: Principal, root: str | Path = DEFAULT_SESSIONS_ROOT
 ) -> tuple[SessionInfo, ...]:
-    """Newest first, header only; corrupt journals are skipped by the log itself.
+    """Every visible session, newest first, header only.
 
+    Unbounded on purpose: this is the CLI view. HTTP pages through `list_session_page`.
     A token principal sees only its own sessions, so two clients sharing one node cannot
     enumerate each other's dialogues.
     """
     principal.require("sessions:read")
-    entries = await SessionLog(root).list_sessions()
-    visible = (
-        entries
-        if principal.sees_every_session()
-        else [entry for entry in entries if entry.attrs.get("subject") == principal.subject]
+    entries = _visible(principal, await SessionLog(root).list_sessions())
+    return tuple(_to_info(entry) for entry in entries)
+
+
+async def list_session_page(
+    principal: Principal,
+    root: str | Path = DEFAULT_SESSIONS_ROOT,
+    *,
+    limit: int = DEFAULT_PAGE_SIZE,
+    before: str | None = None,
+) -> SessionPage:
+    """One page of visible sessions, newest first.
+
+    `before` is the `session_id` of the last item of the previous page: keyset, not offset,
+    so a session started between two requests cannot shift an item across a page boundary.
+    """
+    principal.require("sessions:read")
+    _check_limit(limit)
+    entries = _visible(principal, await SessionLog(root).list_sessions())
+    if before is not None:
+        position = next(
+            (index for index, entry in enumerate(entries) if entry.session_id == before), None
+        )
+        if position is None:
+            # A deleted or foreign cursor is an unknown cursor: the next page is defined
+            # relative to an item this caller can see.
+            raise ConfigError(f"unknown session cursor {before!r}")
+        entries = entries[position + 1 :]
+    page = entries[:limit]
+    return SessionPage(
+        sessions=tuple(_to_info(entry) for entry in page),
+        next_before=page[-1].session_id if len(entries) > len(page) else None,
     )
-    return tuple(_to_info(entry) for entry in visible)
+
+
+async def read_session(
+    principal: Principal,
+    session_id: str,
+    root: str | Path = DEFAULT_SESSIONS_ROOT,
+    *,
+    limit: int = DEFAULT_PAGE_SIZE,
+    before: int | None = None,
+) -> SessionDetail:
+    """Read one dialogue, oldest message first, without requiring the current pipeline.
+
+    A journal belongs to an index, not to a pipeline revision (ADR-0020), so history stays
+    readable after the answerer or reranker changes. `before` is the `seq` of the oldest
+    message of the previous page; `next_before` says how to get older ones.
+    """
+    principal.require("sessions:read")
+    _check_limit(limit)
+    events = await SessionLog(root).read(session_id)
+    if not events or not isinstance(events[0], SessionStarted):
+        raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+    started = events[0]
+    check_session_owner(principal, session_id, started)
+    messages = [event for event in events if isinstance(event, UserMessage | AssistantMessage)]
+    if before is not None:
+        messages = [message for message in messages if message.seq < before]
+    page = messages[-limit:]
+    return SessionDetail(
+        session=_to_info(started),
+        messages=tuple(_to_message(message) for message in page),
+        next_before=page[0].seq if len(messages) > len(page) else None,
+    )
+
+
+def check_session_owner(principal: Principal, session_id: str, started: SessionStarted) -> None:
+    """A foreign journal is indistinguishable from a missing one (ADR-0021 §6)."""
+    if principal.sees_every_session():
+        return
+    owner = started.attrs.get("subject")
+    if owner is None or owner != principal.subject:
+        raise SessionNotFound(f"session {session_id!r} not found")
+
+
+def _visible(principal: Principal, entries: list[SessionStarted]) -> list[SessionStarted]:
+    if principal.sees_every_session():
+        return entries
+    return [entry for entry in entries if entry.attrs.get("subject") == principal.subject]
+
+
+def _check_limit(limit: int) -> None:
+    if not 1 <= limit <= MAX_PAGE_SIZE:
+        raise ConfigError(f"limit must be 1..{MAX_PAGE_SIZE}")
 
 
 def _to_info(entry: SessionStarted) -> SessionInfo:
@@ -206,10 +318,28 @@ def _to_info(entry: SessionStarted) -> SessionInfo:
     )
 
 
+def _to_message(event: UserMessage | AssistantMessage) -> SessionMessage:
+    return SessionMessage(
+        seq=event.seq,
+        role="user" if isinstance(event, UserMessage) else "assistant",
+        text=event.text,
+        ts=event.ts,
+        citations=event.citations if isinstance(event, AssistantMessage) else (),
+    )
+
+
 __all__ = [
+    "DEFAULT_PAGE_SIZE",
     "DEFAULT_SESSIONS_ROOT",
+    "MAX_PAGE_SIZE",
     "ChatService",
+    "SessionDetail",
     "SessionInfo",
+    "SessionMessage",
     "SessionNotFound",
+    "SessionPage",
+    "check_session_owner",
+    "list_session_page",
     "list_sessions",
+    "read_session",
 ]

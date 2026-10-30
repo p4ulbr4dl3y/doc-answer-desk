@@ -29,7 +29,9 @@ from ocrrag_services import (
     PipelineService,
     Principal,
     SessionNotFound,
+    list_session_page,
     list_sessions,
+    read_session,
 )
 from ocrrag_session_jsonl import SessionError, SessionLog
 
@@ -273,3 +275,106 @@ async def test_a_legacy_session_in_another_namespace_is_404_for_a_token(tmp_path
         await SessionLog(sessions).start("legacy", namespace="other-index", pipeline_hash="h")
         with pytest.raises(SessionNotFound):
             await chat.ask(ALICE, "legacy", "вопрос")
+
+
+async def test_read_session_returns_the_dialogue_in_order(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(RecordingAnswerer())
+    ) as chat:
+        first = await chat.ask(LOCAL_PRINCIPAL, "s1", "кто подписал акт")
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "а когда?")
+
+    detail = await read_session(LOCAL_PRINCIPAL, "s1", sessions)
+
+    assert detail.session.session_id == "s1"
+    assert [message.role for message in detail.messages] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert [message.text for message in detail.messages[:2]] == ["кто подписал акт", first.text]
+    assert detail.messages[1].citations == first.citations
+    assert detail.messages[0].citations == ()
+    assert detail.next_before is None
+
+
+async def test_read_session_pages_towards_the_start(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        for query in ("первый", "второй", "третий"):
+            await chat.ask(LOCAL_PRINCIPAL, "s1", query)
+
+    newest = await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=2)
+    older = await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=2, before=newest.next_before)
+    start = await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=2, before=older.next_before)
+
+    assert [message.role for message in newest.messages] == ["user", "assistant"]
+    assert newest.messages[0].text == "третий"
+    assert newest.next_before is not None
+    assert older.messages[0].text == "второй"
+    assert older.next_before is not None
+    assert start.messages[0].text == "первый"
+    assert start.next_before is None
+
+
+async def test_list_session_page_walks_backwards_by_cursor(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        for session_id in ("s1", "s2", "s3"):
+            await chat.ask(LOCAL_PRINCIPAL, session_id, "вопрос")
+
+    first = await list_session_page(LOCAL_PRINCIPAL, sessions, limit=2)
+    second = await list_session_page(LOCAL_PRINCIPAL, sessions, limit=2, before=first.next_before)
+
+    assert [item.session_id for item in first.sessions] == ["s3", "s2"]
+    assert first.next_before == "s2"
+    assert [item.session_id for item in second.sessions] == ["s1"]
+    assert second.next_before is None
+
+
+async def test_an_unknown_cursor_is_rejected(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос")
+
+    with pytest.raises(ConfigError, match="unknown session cursor"):
+        await list_session_page(LOCAL_PRINCIPAL, sessions, before="missing")
+
+
+async def test_a_page_limit_is_bounded(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    with pytest.raises(ConfigError, match="limit"):
+        await list_session_page(LOCAL_PRINCIPAL, sessions, limit=0)
+    with pytest.raises(ConfigError, match="limit"):
+        await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=201)
+
+
+async def test_a_foreign_session_cannot_be_read(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(ALICE, "s1", "вопрос")
+
+    with pytest.raises(SessionNotFound):
+        await read_session(BOB, "s1", sessions)
+    assert (await list_session_page(BOB, sessions)).sessions == ()
+    assert [item.session_id for item in (await list_session_page(ALICE, sessions)).sessions] == [
+        "s1"
+    ]
+
+
+async def test_reading_sessions_needs_the_scope(tmp_path: Path) -> None:
+    reader = Principal(subject="token:reader", scopes=frozenset(), kind="token")
+    with pytest.raises(Forbidden, match="sessions:read"):
+        await read_session(reader, "s1", tmp_path / "sessions")
+    with pytest.raises(Forbidden, match="sessions:read"):
+        await list_session_page(reader, tmp_path / "sessions")
