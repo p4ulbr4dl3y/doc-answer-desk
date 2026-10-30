@@ -1,0 +1,50 @@
+# Dev experiment: contextual retrieval on ingest, dense retrieval + rerank on top.
+#
+# Identical to `replay-giga-dense-rerank.yaml` except for the `contextualizer` stage, so the
+# pair isolates one variable: whether a model-written prefix per chunk changes what the same
+# embedder, store and reranker retrieve.
+#
+# The contextualizer talks to a local shim, not to a model server directly:
+#
+#   OPENCODE_GO_API_KEY=... python3 /tmp/opencode/llm_proxy.py 8091
+#
+# The shim forwards to the OpenCode Go gateway (`deepseek-v4.1-flash`, $0.15/M input,
+# $0.60/M output), holds the API key outside the repository, disables the model's reasoning
+# (the gateway otherwise spends the whole `max_tokens` on `reasoning_content` and returns an
+# empty `content`), and totals the billed cost on `GET /usage`.
+#
+# Window: the document head (`head_chars: 1000`) identifies the act, the window
+# (`max_doc_chars: 8000`) situates the chunk. On this corpus that is ~4k tokens per chunk and
+# ~$0.35 for 518 chunks - cheap enough to buy context quality rather than save tokens.
+#
+# `cache_path` makes the run resumable and reproducible: the same (window, chunk) pair is
+# asked once, so a rerun after a crash is free and both sides of a future A/B see the same
+# prefixes.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+options:
+  budget: {deadline_s: 3600, stage_deadline_s: 14400}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 40}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - port: contextualizer
+    plugin: llm
+    config:
+      base_url: "http://127.0.0.1:8091"
+      model: deepseek-v4.1-flash
+      timeout_s: 300
+      max_tokens: 80
+      max_doc_chars: 8000
+      head_chars: 1000
+      concurrency: 8
+      cache_path: /tmp/opencode/context-cache.sqlite
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
+  - port: reranker
+    plugin: llamacpp
+    config: {base_url: "http://127.0.0.1:8090", model: ru-reranker-edge-150m, batch: 8}
