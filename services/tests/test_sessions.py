@@ -102,6 +102,21 @@ async def test_ask_journals_turns_and_passes_history(tmp_path: Path) -> None:
     assert listed[0].namespace == chat.namespace
 
 
+async def test_attach_reuses_an_already_open_pipeline(tmp_path: Path) -> None:
+    """The HTTP adapter builds one service and hands it to the chat use case."""
+    sessions = tmp_path / "sessions"
+    registry = _registry(FakeAnswerer())
+
+    async with await PipelineService.open(_spec(tmp_path), registry=registry) as pipeline:
+        chat = ChatService.attach(pipeline, sessions)
+        answer = await chat.ask("s1", "вопрос")
+
+        assert answer.text
+        assert chat.namespace == pipeline.namespace
+
+    assert [item.session_id for item in await list_sessions(sessions)] == ["s1"]
+
+
 async def test_session_of_another_pipeline_is_rejected_before_writing(tmp_path: Path) -> None:
     sessions = tmp_path / "sessions"
     await SessionLog(sessions).start("s1", namespace="other", pipeline_hash="deadbeef")

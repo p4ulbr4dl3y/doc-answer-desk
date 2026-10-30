@@ -19,6 +19,7 @@ from ocrrag_core import (
     IngestResult,
     Pipeline,
     Registry,
+    SourceRef,
     StoreFilter,
     Turn,
     load_spec,
@@ -37,6 +38,12 @@ class ServiceModel(BaseModel):
 class StageInfo(ServiceModel):
     port: str
     plugin: str
+
+
+class SourceInfo(ServiceModel):
+    """One discovered corpus entry: the connector's uri, nothing engine-specific."""
+
+    uri: str
 
 
 class PipelineInfo(ServiceModel):
@@ -121,20 +128,26 @@ class PipelineService:
             reports.append(IngestReport.from_result(result))
         return tuple(reports)
 
+    async def sources(self) -> tuple[SourceInfo, ...]:
+        """What the connector discovers, in a stable order; the connector owns the where."""
+        refs = await self._pipeline.sources()
+        return tuple(SourceInfo(uri=ref.uri) for ref in refs)
+
+    async def ingest_source(self, uri: str) -> IngestReport:
+        """Ingest one discovered source; idempotent per document id."""
+        result = await self._pipeline.ingest_document(SourceRef(uri=uri))
+        return IngestReport.from_result(result)
+
     async def ingest_corpus(self) -> tuple[IngestReport, ...]:
-        """Ingest everything the connector discovers; the connector owns discovery.
+        """Ingest everything the connector discovers.
 
         An empty corpus is a configuration mistake, not a no-op: the operator asked for an
         index and the pipeline has nothing to index.
         """
-        refs = await self._pipeline.sources()
-        if not refs:
+        sources = await self.sources()
+        if not sources:
             raise ConfigError("connector found no sources")
-        reports: list[IngestReport] = []
-        for ref in refs:
-            result = await self._pipeline.ingest_document(ref)
-            reports.append(IngestReport.from_result(result))
-        return tuple(reports)
+        return tuple([await self.ingest_source(source.uri) for source in sources])
 
     async def ask(
         self,
@@ -166,5 +179,6 @@ __all__ = [
     "PipelineInfo",
     "PipelineService",
     "ServiceModel",
+    "SourceInfo",
     "StageInfo",
 ]

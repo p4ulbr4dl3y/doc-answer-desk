@@ -440,6 +440,7 @@ ALWAYS_ALLOWED = (
     "scripts/",
     "Makefile",
     "pyproject.toml",
+    "uv.lock",
     ".pre-commit-config.yaml",
     "README.md",
     "AGENTS.md",

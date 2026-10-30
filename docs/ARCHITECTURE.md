@@ -20,6 +20,11 @@ Nothing imports sideways. `import ocrrag_core` must not pull a heavy dependency.
 (`Pipeline.sources()`): the connector enumerates, the core budgets/deduplicates/sorts,
 `services` ingests, `apps` render.
 
+`apps/cli` and `apps/api` are peers: neither imports the other. Both build one
+`PipelineService` per process, ask through `services` and know nothing about plugins.
+The HTTP adapter (`apps/api`, ADR-0015) is Litestar; ingest there is a `202` plus an
+in-process job, because OCR costs seconds per page.
+
 ## Fitness functions
 
 | check | tool | catches |

@@ -51,7 +51,7 @@ markers = [
 # Core may not depend on any upper layer. New layers add a contract, never loosen these.
 
 [tool.importlinter]
-root_packages = ["ocrrag_core", "ocrrag_services", "ocrrag_cli"]
+root_packages = ["ocrrag_core", "ocrrag_services", "ocrrag_cli", "ocrrag_api"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -70,6 +70,7 @@ forbidden_modules = [
     "ocrrag_eval",
     "ocrrag_services",
     "ocrrag_cli",
+    "ocrrag_api",
     "litestar",
     "fastapi",
     "typer",
@@ -87,12 +88,17 @@ modules = ["ocrrag_core"]
 [[tool.importlinter.contracts]]
 name = "apps -> services -> core, one-way"
 type = "layers"
-layers = ["ocrrag_cli", "ocrrag_services", "ocrrag_core"]
+layers = ["ocrrag_cli", "ocrrag_api", "ocrrag_services", "ocrrag_core"]
+
+[[tool.importlinter.contracts]]
+name = "apps do not import each other"
+type = "independence"
+modules = ["ocrrag_cli", "ocrrag_api"]
 
 [[tool.importlinter.contracts]]
 name = "apps and services never import plugins or eval"
 type = "forbidden"
-source_modules = ["ocrrag_cli", "ocrrag_services"]
+source_modules = ["ocrrag_cli", "ocrrag_api", "ocrrag_services"]
 forbidden_modules = [
     "ocrrag_plugin_ocr_unlimited",
     "ocrrag_plugin_store_pgvector",

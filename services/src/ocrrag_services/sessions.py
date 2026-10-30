@@ -64,6 +64,17 @@ class ChatService:
         pipeline = await PipelineService.open(spec_path, registry=registry)
         return cls(pipeline, SessionLog(sessions_root), history_limit=history_limit)
 
+    @classmethod
+    def attach(
+        cls,
+        pipeline: PipelineService,
+        sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
+        *,
+        history_limit: int = 10,
+    ) -> Self:
+        """Build the chat use case on an already opened service, e.g. shared by HTTP routes."""
+        return cls(pipeline, SessionLog(sessions_root), history_limit=history_limit)
+
     async def __aenter__(self) -> Self:
         return self
 

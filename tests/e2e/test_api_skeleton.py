@@ -1,0 +1,86 @@
+"""Walking skeleton over HTTP: corpus -> ingest job -> ask -> citation.
+
+Same reference plugins as the CLI skeleton: no model, no database, no network. The
+service is exercised through the real Litestar app, so routing, job polling and error
+mapping are covered, not just the use cases underneath.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+from litestar.testing import TestClient
+from ocrrag_api import create_app
+from ocrrag_core import Registry
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeChunker,
+    FakeConnector,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
+
+SPEC = """
+version: "2"
+corpus: e2e
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
+
+def _registry(docs: dict[str, bytes]) -> Registry:
+    registry = Registry()
+    registry.register_instance("connector", FakeConnector(docs))
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+    return registry
+
+
+@pytest.mark.e2e
+def test_http_corpus_to_answer_with_citation(tmp_path: Path) -> None:
+    docs = {
+        "act.txt": (
+            "Акт приёма-передачи подписан директором Ивановым.\nОплата произведена."
+        ).encode(),
+        "policy.txt": "Инструкция по охране труда.".encode(),
+    }
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    app = create_app(
+        spec_path=spec,
+        sessions_root=tmp_path / "sessions",
+        registry=_registry(docs),
+    )
+
+    with TestClient(app) as client:
+        accepted = client.post("/ingest")
+        assert accepted.status_code == 202
+        job_id = accepted.json()["job_id"]
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            job = client.get(f"/jobs/{job_id}").json()
+            if job["state"] in {"done", "failed"}:
+                break
+            time.sleep(0.01)
+        assert job["state"] == "done", job["error"]
+        assert job["processed"] == 2
+
+        answer = client.post("/ask", json={"query": "кто подписал акт"}).json()["answer"]
+
+    assert answer["citations"], "the answer must be grounded in the ingested corpus"
+    assert answer["citations"][0]["document_id"]

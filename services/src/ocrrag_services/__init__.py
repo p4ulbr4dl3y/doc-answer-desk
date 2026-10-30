@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
-from .service import IngestReport, PipelineInfo, PipelineService, ServiceModel, StageInfo
+from .service import (
+    IngestReport,
+    PipelineInfo,
+    PipelineService,
+    ServiceModel,
+    SourceInfo,
+    StageInfo,
+)
 from .sessions import DEFAULT_SESSIONS_ROOT, ChatService, SessionInfo, list_sessions
 
 __all__ = [
@@ -15,6 +22,7 @@ __all__ = [
     "PipelineService",
     "ServiceModel",
     "SessionInfo",
+    "SourceInfo",
     "StageInfo",
     "expand_paths",
     "list_sessions",
