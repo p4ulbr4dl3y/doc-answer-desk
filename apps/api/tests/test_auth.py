@@ -59,7 +59,7 @@ def _client(
     tmp_path: Path,
     *,
     tokens: tuple[str, ...] = (ALICE, BOB),
-    scopes: tuple[str, ...] = ("ask", "ingest", "sessions:read"),
+    scopes: tuple[str, ...] = ("ask", "search", "ingest", "sessions:read"),
 ) -> TestClient:
     spec = tmp_path / "pipeline.yaml"
     spec.write_text(SPEC, encoding="utf-8")
@@ -126,20 +126,23 @@ def test_valid_token_reaches_the_use_case(tmp_path: Path) -> None:
         answer = client.post("/ask", json={"query": "кто подписал"}, headers=_bearer(ALICE))
         info = client.get("/info", headers=_bearer(ALICE))
 
-    assert answer.status_code == 201
+    assert answer.status_code == 200
     assert answer.json()["answer"]["citations"]
     assert ALICE not in info.text
 
 
 def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
     with _client(tmp_path, scopes=("ask",)) as client:
-        assert client.post("/ask", json={"query": "x"}, headers=_bearer(ALICE)).status_code == 201
+        assert client.post("/ask", json={"query": "x"}, headers=_bearer(ALICE)).status_code == 200
+        search = client.post("/search", json={"query": "x"}, headers=_bearer(ALICE))
         response = client.post("/ingest", headers=_bearer(ALICE))
         sessions = client.get("/sessions", headers=_bearer(ALICE))
 
+    assert search.status_code == 403
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "Forbidden"
     # The body must not map the permission model or echo a token-derived subject.
+    assert "search" not in search.text
     assert "ingest" not in response.text
     assert "sessions:read" not in response.text
     assert "token:" not in response.text
@@ -158,7 +161,7 @@ def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
         alice_list = client.get("/sessions", headers=_bearer(ALICE)).json()["sessions"]
         bob_list = client.get("/sessions", headers=_bearer(BOB)).json()["sessions"]
 
-    assert first.status_code == 201
+    assert first.status_code == 200
     assert foreign.status_code == 404
     assert [item["session_id"] for item in alice_list] == ["s1"]
     assert bob_list == []

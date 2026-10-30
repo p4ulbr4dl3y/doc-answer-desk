@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from ocrrag_core import Answer, Hit
-from ocrrag_services import SessionInfo
+from ocrrag_core import Answer
+from ocrrag_services import (
+    DEFAULT_SEARCH_K,
+    MAX_QUERY_CHARS,
+    MAX_SEARCH_CANDIDATES,
+    MAX_SEARCH_K,
+    MIN_SEARCH_K,
+    SearchHit,
+    SessionInfo,
+)
 from pydantic import BaseModel, ConfigDict, Field
-
-MAX_HITS = 50
 
 
 class ApiModel(BaseModel):
@@ -14,7 +20,7 @@ class ApiModel(BaseModel):
 
 
 class AskRequest(ApiModel):
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     session: str | None = None
     document_ids: tuple[str, ...] = ()
 
@@ -26,14 +32,18 @@ class AskResponse(ApiModel):
 
 
 class SearchRequest(ApiModel):
-    query: str = Field(min_length=1)
+    """Read-only retrieval: the body, not a query string, because queries get long."""
+
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     document_ids: tuple[str, ...] = ()
-    k: int = Field(default=10, ge=1, le=MAX_HITS)
+    k: int = Field(default=DEFAULT_SEARCH_K, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
+    candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
+    max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
 
 
 class SearchResponse(ApiModel):
     namespace: str
-    hits: tuple[Hit, ...]
+    hits: tuple[SearchHit, ...]
 
 
 class IngestAccepted(ApiModel):
@@ -54,7 +64,6 @@ class SessionsResponse(ApiModel):
 
 
 __all__ = [
-    "MAX_HITS",
     "AskRequest",
     "AskResponse",
     "IngestAccepted",

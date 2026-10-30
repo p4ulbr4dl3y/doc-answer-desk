@@ -19,6 +19,7 @@ from litestar.exceptions import NotFoundException
 from litestar.params import FromPath, JSONBody
 from ocrrag_core import (
     ConfigError,
+    DeadlineExceeded,
     OcrRagError,
     PermanentError,
     Registry,
@@ -147,7 +148,7 @@ async def info(state: State) -> PipelineInfo:
     return state.service.describe()
 
 
-@post("/ask")
+@post("/ask", status_code=200)
 async def ask(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
 ) -> AskResponse:
@@ -165,7 +166,14 @@ async def search(
 ) -> SearchResponse:
     """Ranked chunks, no answerer: the retrieval behind `/ask`, exposed for inspection."""
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
-    hits = await state.service.search(principal, data.query, k=data.k, flt=flt)
+    hits = await state.service.search(
+        principal,
+        data.query,
+        k=data.k,
+        candidates=data.candidates,
+        max_per_document=data.max_per_document,
+        flt=flt,
+    )
     return SearchResponse(namespace=state.service.namespace, hits=hits)
 
 
@@ -205,6 +213,10 @@ async def list_recorded_sessions(
 def _status_for(exc: OcrRagError) -> int:
     if isinstance(exc, ConfigError):
         return 400
+    if isinstance(exc, DeadlineExceeded):
+        # The core never retries a blown budget, but for a caller a retry may succeed on a
+        # quieter node; 500 would say "bug", which this is not.
+        return 503
     if isinstance(exc, TransientError):
         return 503
     if isinstance(exc, PermanentError):

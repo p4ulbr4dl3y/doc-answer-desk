@@ -7,13 +7,14 @@ from pathlib import Path
 
 from litestar.testing import TestClient
 from ocrrag_api import create_app
-from ocrrag_core import Registry
+from ocrrag_core import DeadlineExceeded, Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
     FakeConnector,
     FakeEmbedder,
     FakeOcr,
+    FakeReranker,
     FakeStore,
 )
 
@@ -32,31 +33,68 @@ stages:
   - {port: answerer, plugin: fake}
 """
 
+RERANK_SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+options:
+  chunk: {max_tokens: 2, overlap: 0, min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: reranker, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
 DOCS = {
     "act.txt": "Акт подписан директором Ивановым.\nОплата произведена.".encode(),
     "policy.txt": "Инструкция по охране труда.".encode(),
 }
 
 
-def _registry(docs: dict[str, bytes] | None = None) -> Registry:
+class _ExpiredEmbedder(FakeEmbedder):
+    """A stage that blew its budget: the adapter must answer 503, not 500."""
+
+    async def embed(self, texts, opts, *, kind="document"):
+        raise DeadlineExceeded("embedder blew its budget")
+
+
+def _registry(
+    docs: dict[str, bytes] | None = None,
+    *,
+    reranker: bool = False,
+    embedder: FakeEmbedder | None = None,
+) -> Registry:
     registry = Registry()
     registry.register_instance("connector", FakeConnector(DOCS if docs is None else docs))
     registry.register_instance("ocr", FakeOcr())
     registry.register_instance("chunker", FakeChunker())
-    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("embedder", embedder or FakeEmbedder())
     registry.register_instance("store", FakeStore())
+    if reranker:
+        registry.register_instance("reranker", FakeReranker())
     registry.register_instance("answerer", FakeAnswerer())
     return registry
 
 
-def _client(tmp_path: Path, docs: dict[str, bytes] | None = None) -> TestClient:
-    spec = tmp_path / "pipeline.yaml"
-    spec.write_text(SPEC, encoding="utf-8")
+def _client(
+    tmp_path: Path,
+    docs: dict[str, bytes] | None = None,
+    *,
+    spec: str = SPEC,
+    reranker: bool = False,
+    embedder: FakeEmbedder | None = None,
+) -> TestClient:
+    path = tmp_path / "pipeline.yaml"
+    path.write_text(spec, encoding="utf-8")
     return TestClient(
         create_app(
-            spec_path=spec,
+            spec_path=path,
             sessions_root=tmp_path / "sessions",
-            registry=_registry(docs),
+            registry=_registry(docs, reranker=reranker, embedder=embedder),
         )
     )
 
@@ -165,9 +203,49 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
     assert payload["namespace"]
     assert len(payload["hits"]) == 1
     hit = payload["hits"][0]
-    assert hit["chunk"]["document_id"]
-    assert hit["chunk"]["text"]
+    assert hit["document_id"]
+    assert hit["text"]
     assert hit["score_kind"] == "cosine"
+    assert set(hit) == {
+        "chunk_id",
+        "document_id",
+        "page_from",
+        "page_to",
+        "text",
+        "score",
+        "score_kind",
+        "source",
+    }
+
+
+def test_search_window_is_bounded_by_k(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.post("/ingest").status_code == 202
+        payload = client.post("/search", json={"query": "акт", "k": 2}).json()
+
+    assert len(payload["hits"]) == 2
+
+
+def test_search_dedupes_per_document(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.post("/ingest").status_code == 202
+        payload = client.post(
+            "/search",
+            json={"query": "акт", "k": 10, "max_per_document": 1},
+        ).json()
+
+    documents = [hit["document_id"] for hit in payload["hits"]]
+    assert len(documents) == len(set(documents))
+
+
+def test_search_and_ask_see_the_same_first_hit(tmp_path: Path) -> None:
+    """The endpoint exists to inspect what `ask` retrieves; divergence is a regression."""
+    with _client(tmp_path) as client:
+        assert client.post("/ingest").status_code == 202
+        search = client.post("/search", json={"query": "кто подписал", "k": 3}).json()
+        asked = client.post("/ask", json={"query": "кто подписал"}).json()
+
+    assert search["hits"][0]["chunk_id"] == asked["answer"]["citations"][0]["chunk_id"]
 
 
 def test_search_is_filtered_by_document(tmp_path: Path) -> None:
@@ -189,8 +267,40 @@ def test_whitespace_search_query_is_a_structured_400(tmp_path: Path) -> None:
     assert response.json()["error"]["code"] == "ConfigError"
 
 
-def test_search_limit_is_bounded(tmp_path: Path) -> None:
+def test_an_oversized_query_is_rejected_before_any_work(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        response = client.post("/search", json={"query": "акт", "k": 51})
+        response = client.post("/search", json={"query": "x" * 2001})
 
     assert response.status_code == 400
+
+
+def test_search_limit_is_bounded(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        over = client.post("/search", json={"query": "акт", "k": 51})
+        under = client.post("/search", json={"query": "акт", "k": 0})
+        candidates = client.post("/search", json={"query": "акт", "candidates": 201})
+
+    assert [over.status_code, under.status_code, candidates.status_code] == [400, 400, 400]
+
+
+def test_candidates_widen_the_pool_the_reranker_sees(tmp_path: Path) -> None:
+    """A chunk dense ranked below `k` must still reach the reranker when the pool is wide."""
+    docs = {"words.txt": b"a bb ccc dddd eeeee ffffff"}
+    with _client(tmp_path, docs, spec=RERANK_SPEC, reranker=True) as client:
+        assert client.post("/ingest").status_code == 202
+        payload = client.post(
+            "/search",
+            json={"query": "a", "k": 1, "candidates": 3},
+        ).json()
+
+    hit = payload["hits"][0]
+    assert hit["text"] == "eeeee ffffff"
+    assert hit["score_kind"] == "rerank"
+
+
+def test_a_blown_stage_budget_is_a_503(tmp_path: Path) -> None:
+    with _client(tmp_path, embedder=_ExpiredEmbedder()) as client:
+        response = client.post("/search", json={"query": "акт"})
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "DeadlineExceeded"
