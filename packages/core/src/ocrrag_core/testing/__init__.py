@@ -220,7 +220,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@3"
+    protocol_version = "store@4"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -229,6 +229,7 @@ class FakeStore(Store):
         self.closed = False
         self._items: dict[tuple[str, str], ChunkVec] = {}
         self._sources: dict[tuple[str, str], str] = {}
+        self._documents: dict[tuple[str, str], Document] = {}
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self.closed = False
@@ -269,6 +270,7 @@ class FakeStore(Store):
         items: Sequence[ChunkVec],
         *,
         source: str = "",
+        document: Document | None = None,
     ) -> None:
         """Atomic swap: build the new mapping, then rebind. Never leaves a gap."""
         staged = {
@@ -287,6 +289,15 @@ class FakeStore(Store):
             self._sources[(ns, document_id)] = source
         else:
             self._sources.pop((ns, document_id), None)
+        if items and document is not None:
+            if document.id != document_id:
+                raise ValueError("document belongs to another id")
+            self._documents[(ns, document_id)] = document
+        else:
+            self._documents.pop((ns, document_id), None)
+
+    async def document(self, ns: str, document_id: str) -> Document | None:
+        return self._documents.get((ns, document_id))
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         keys = [
@@ -297,6 +308,7 @@ class FakeStore(Store):
         for key in keys:
             del self._items[key]
         self._sources.pop((ns, document_id), None)
+        self._documents.pop((ns, document_id), None)
         return len(keys)
 
     async def count(self, ns: str) -> int:
@@ -312,9 +324,27 @@ class FakeStore(Store):
             DocumentStat(
                 document_id=document_id,
                 chunks=len(chunks),
-                page_from=min(chunk.page_from for chunk in chunks),
-                page_to=max(chunk.page_to for chunk in chunks),
+                page_from=(
+                    0
+                    if (ns, document_id) in self._documents
+                    else min(chunk.page_from for chunk in chunks)
+                ),
+                page_to=(
+                    len(self._documents[(ns, document_id)].pages) - 1
+                    if (ns, document_id) in self._documents
+                    else max(chunk.page_to for chunk in chunks)
+                ),
                 source=self._sources.get((ns, document_id), ""),
+                source_name=(
+                    self._documents[(ns, document_id)].source_name
+                    if (ns, document_id) in self._documents
+                    else ""
+                ),
+                content_hash=(
+                    self._documents[(ns, document_id)].content_hash
+                    if (ns, document_id) in self._documents
+                    else ""
+                ),
             )
             for document_id, chunks in sorted(grouped.items())
         )

@@ -5,7 +5,19 @@ from __future__ import annotations
 import math
 
 from ..ports import Store
-from ..types import Chunk, ChunkVec, DocumentChunks, StoreFilter
+from ..types import (
+    BBox,
+    Block,
+    Chunk,
+    ChunkVec,
+    Document,
+    DocumentChunks,
+    Page,
+    StoreFilter,
+    TableCell,
+    TableData,
+    TableRow,
+)
 from .plugin import check_plugin_identity
 
 
@@ -43,6 +55,75 @@ def _paged_items(doc_id: str, spans: tuple[tuple[int, int], ...], dim: int) -> l
         )
         items.append(ChunkVec(chunk=chunk, embedding=tuple(vec)))
     return items
+
+
+def seed_document(document_id: str) -> Document:
+    """A document with everything a canonical store must round-trip.
+
+    Two pages, a typed heading, a table with a header row and a `rowspan`, geometry and a
+    float confidence: the parts that a chunks-only store loses and a naive JSON column
+    silently mangles (ADR-0031).
+    """
+    table = TableData(
+        rows=(
+            TableRow(
+                cells=(
+                    TableCell(text="услуга", header=True),
+                    TableCell(text="цена", header=True),
+                )
+            ),
+            TableRow(
+                cells=(
+                    TableCell(text="поставка", rowspan=2),
+                    TableCell(text="100"),
+                )
+            ),
+            TableRow(cells=(TableCell(text="200"),)),
+        )
+    )
+    return Document(
+        id=document_id,
+        source="subset30/scan%20final.pdf",
+        content_hash="a" * 64,
+        source_name="scan final.pdf",
+        media_type="application/pdf",
+        pages=(
+            Page(
+                index=0,
+                width=2480,
+                height=3508,
+                blocks=(
+                    Block(
+                        id=f"{document_id}-p0-b0",
+                        type="title",
+                        text="Акт приёма-передачи",
+                        bbox=BBox(x0=10.0, y0=20.5, x1=300.0, y1=60.0),
+                        confidence=0.97,
+                    ),
+                    Block(
+                        id=f"{document_id}-p0-b1",
+                        type="table",
+                        text="<table><tr><td>supply</td></tr></table>",
+                        bbox=BBox(x0=10.0, y0=70.0, x1=300.0, y1=200.0),
+                        tables=(table,),
+                    ),
+                ),
+            ),
+            Page(
+                index=1,
+                width=2480,
+                height=3508,
+                blocks=(
+                    Block(
+                        id=f"{document_id}-p1-b0",
+                        type="text",
+                        text="Подписи сторон",
+                    ),
+                ),
+            ),
+        ),
+        attrs={"ocr": "conformance"},
+    )
 
 
 async def check_store(store: Store, ns: str = "conformance") -> None:
@@ -134,3 +215,39 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
         "document_stats still lists a deleted document"
     )
     assert await store.delete_document(ns, "doc-a") == 0, "repeated delete must be a no-op"
+
+    # --- canonical document (store@4) ------------------------------------
+    doc = seed_document("doc-canon")
+    await store.replace_document(
+        ns,
+        doc.id,
+        seed_items(doc.id, 2, store.dim),
+        source=doc.source,
+        document=doc,
+    )
+    stored = await store.document(ns, doc.id)
+    assert stored == doc, "document() must round-trip pages, typed blocks and tables exactly"
+    canon = next(item for item in await store.document_stats(ns) if item.document_id == doc.id)
+    assert canon.source == doc.source, "document_stats lost the source of a canonical document"
+    assert canon.source_name == doc.source_name, "document_stats lost source_name"
+    assert canon.content_hash == doc.content_hash, "document_stats lost content_hash"
+    assert canon.page_from == 0, "document_stats lost the first page"
+    assert canon.page_to == 1, "document_stats lost the last page"
+
+    # Replacing chunks without a document must drop the stale canonical text: a page that
+    # survives a re-chunk with different content is worse than no page at all.
+    await store.replace_document(ns, doc.id, seed_items(doc.id, 1, store.dim))
+    assert await store.document(ns, doc.id) is None, (
+        "a chunk-only replace must not keep a stale canonical document"
+    )
+
+    await store.replace_document(
+        ns, doc.id, seed_items(doc.id, 1, store.dim), source=doc.source, document=doc
+    )
+    await store.delete_document(ns, doc.id)
+    assert await store.document(ns, doc.id) is None, (
+        "delete_document must remove the canonical document with the chunks"
+    )
+    assert await store.document(ns, "missing") is None, (
+        "an unknown document must be None, not an error"
+    )

@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeVar, overload
+from urllib.parse import unquote
 
 import anyio
 
@@ -44,6 +45,7 @@ from .registry import Registry
 from .rules import check_rules
 from .spec import PipelineSpec, load_spec
 from .stage_kinds import INDEX_PORTS, STAGE_KINDS, validate_structure
+from .tables import attach_tables
 from .tracing import NULL_TRACER, Tracer
 from .types import (
     Answer,
@@ -172,6 +174,19 @@ class Pipeline:
             doc = await self._stage("ocr", "to_document", lambda: ocr.to_document(raw))
             if not doc.id:
                 doc = doc.model_copy(update={"id": raw.content_hash[:16]})
+            # Canonical metadata belongs to the document, not to the chunk rows: the hash
+            # proves which bytes produced this text, the name is what a human reads, and
+            # the media type is how a client knows it is looking at a scan (ADR-0031).
+            updates: dict[str, str] = {}
+            if not doc.content_hash:
+                updates["content_hash"] = raw.content_hash
+            if not doc.source_name:
+                updates["source_name"] = source_name(doc.source or raw.uri)
+            if not doc.media_type:
+                updates["media_type"] = raw.media_type
+            if updates:
+                doc = doc.model_copy(update=updates)
+            doc = attach_tables(doc)
 
             opts = self.spec.options
             chunker = self._need("chunker")
@@ -208,7 +223,9 @@ class Pipeline:
             await self._stage(
                 "store",
                 "replace_document",
-                lambda: store.replace_document(self.namespace, doc.id, items, source=doc.source),
+                lambda: store.replace_document(
+                    self.namespace, doc.id, items, source=doc.source, document=doc
+                ),
             )
             return IngestResult(document=doc, chunks=tuple(chunks), namespace=self.namespace)
 
@@ -244,6 +261,19 @@ class Pipeline:
                 lambda: store.chunks(
                     self.namespace, document_id, page_from=page_from, page_to=page_to
                 ),
+            )
+
+    async def document(self, document_id: str) -> Document | None:
+        """The canonical document, or None when the store has no pages for it.
+
+        The store owns what it holds (ADR-0024); this is the read side of ingest that a
+        reader needs, and it is deliberately not derived from chunks: overlap and table
+        cuts are chunking artefacts, not document content (ADR-0031).
+        """
+        store = self._need("store")
+        with self._tracer.span("pipeline.document", {"namespace": self.namespace}):
+            return await self._stage(
+                "store", "document", lambda: store.document(self.namespace, document_id)
             )
 
     async def retrieve(
@@ -514,6 +544,17 @@ def derive_namespace(spec: PipelineSpec, parts: Mapping[str, Plugin], index_dige
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def source_name(uri: str) -> str:
+    """Human-facing name of a source: the decoded basename, never a path.
+
+    Connectors name sources with uris (`subset30/act.pdf`, `scan%20final.pdf`); a list
+    that shows a uri shows an address. Percent-decoding happens once, here, so no client
+    has to guess whether the name is encoded.
+    """
+    name = unquote(uri.replace("\\", "/").rsplit("/", 1)[-1])
+    return name or uri
 
 
 async def _collect(refs: AsyncIterator[SourceRef]) -> tuple[SourceRef, ...]:

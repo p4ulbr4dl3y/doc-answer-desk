@@ -18,17 +18,24 @@ from typing import Any
 import psycopg
 from ocrrag_core.errors import PermanentError, StoreUnavailable
 from ocrrag_core.types import (
+    BBox,
+    Block,
     Capabilities,
     Chunk,
     ChunkVec,
+    Document,
     DocumentChunks,
     DocumentStat,
     Embedding,
     Hit,
+    Page,
     ScoreKind,
     StoreFilter,
+    TableCell,
+    TableData,
+    TableRow,
 )
-from psycopg import AsyncConnection, sql
+from psycopg import AsyncConnection, AsyncCursor, sql
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from pydantic import BaseModel
 
@@ -176,7 +183,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@3"
+    protocol_version = "store@4"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -273,12 +280,17 @@ class PgVectorStore:
         items: Sequence[ChunkVec],
         *,
         source: str = "",
+        document: Document | None = None,
     ) -> None:
         """Delete-then-insert in one transaction: no window with a half-swapped document.
 
         The source lives in a side table keyed by `(ns, document_id)`: chunks are the
         searchable rows, the uri is document metadata, and repeating it on every chunk
         would rewrite the whole document just to rename it.
+
+        The canonical OCR result is written in the same transaction as the chunks, so
+        `document()` can never return blocks that the current index does not cover, and a
+        failed ingest leaves neither a new page nor new vectors (ADR-0031).
         """
         for item in items:
             if item.chunk.document_id != document_id:
@@ -286,6 +298,8 @@ class PgVectorStore:
                     f"chunk {item.chunk.id!r} belongs to {item.chunk.document_id!r}, "
                     f"not to {document_id!r}"
                 )
+        if document is not None and document.id != document_id:
+            raise ValueError(f"document {document.id!r} does not match {document_id!r}")
         rows = self._rows(ns, items)
         delete = sql.SQL("DELETE FROM {table} WHERE ns = %s AND document_id = %s").format(
             table=sql.Identifier(self._table())
@@ -297,29 +311,271 @@ class PgVectorStore:
             ON CONFLICT (ns, document_id) DO UPDATE SET source = EXCLUDED.source
             """
         ).format(documents=sql.Identifier(self._documents_table()))
-        drop_source = sql.SQL("DELETE FROM {documents} WHERE ns = %s AND document_id = %s").format(
-            documents=sql.Identifier(self._documents_table())
-        )
         async with self._connection() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(delete, (ns, document_id))
+                await self._delete_canonical(cur, ns, document_id)
                 if rows:
                     await cur.execute(replace_source, (ns, document_id, source))
-                else:
-                    await cur.execute(drop_source, (ns, document_id))
+                    if document is not None:
+                        await self._write_document(cur, ns, document)
             await self._insert_rows(conn, rows)
+
+    async def document(self, ns: str, document_id: str) -> Document | None:
+        """Reassemble pages, typed blocks and structured tables from the canonical rows."""
+        sql_document = sql.SQL(
+            """
+            SELECT source, source_name, content_hash, media_type, attrs, page_count
+            FROM {documents}
+            WHERE ns = %s AND document_id = %s
+            """
+        ).format(documents=sql.Identifier(self._documents_table()))
+        sql_pages = sql.SQL(
+            "SELECT page_no, width, height FROM {pages} WHERE ns = %s AND document_id = %s "
+            "ORDER BY page_no"
+        ).format(pages=sql.Identifier(self._pages_table()))
+        sql_blocks = sql.SQL(
+            """
+            SELECT block_id, page_no, kind, text, bbox, confidence
+            FROM {blocks}
+            WHERE ns = %s AND document_id = %s
+            ORDER BY page_no, order_idx, block_id
+            """
+        ).format(blocks=sql.Identifier(self._blocks_table()))
+        sql_tables = sql.SQL(
+            "SELECT table_id, table_no, page_no, block_id FROM {tables} "
+            "WHERE ns = %s AND document_id = %s ORDER BY page_no, table_no"
+        ).format(tables=sql.Identifier(self._tables_table()))
+        sql_cells = sql.SQL(
+            """
+            SELECT table_id, row_no, col_no, rowspan, colspan, header, text
+            FROM {cells}
+            WHERE ns = %s AND document_id = %s
+            ORDER BY table_id, row_no, col_no
+            """
+        ).format(cells=sql.Identifier(self._cells_table()))
+        async with self._connection() as conn, conn.cursor() as cur:
+            await cur.execute(sql_document, (ns, document_id))
+            meta = await cur.fetchone()
+            if meta is None or int(meta[5]) == 0:
+                # A metadata row without pages is a chunk-only document: there is no
+                # canonical text to return, and inventing an empty one would hide that.
+                return None
+            await cur.execute(sql_pages, (ns, document_id))
+            page_rows = await cur.fetchall()
+            await cur.execute(sql_blocks, (ns, document_id))
+            block_rows = await cur.fetchall()
+            await cur.execute(sql_tables, (ns, document_id))
+            table_rows = await cur.fetchall()
+            await cur.execute(sql_cells, (ns, document_id))
+            cell_rows = await cur.fetchall()
+        return Document(
+            id=document_id,
+            source=str(meta[0]),
+            source_name=str(meta[1]),
+            content_hash=str(meta[2]),
+            media_type=str(meta[3]),
+            attrs={str(key): str(value) for key, value in dict(meta[4] or {}).items()},
+            pages=self._pages(page_rows, block_rows, table_rows, cell_rows),
+        )
+
+    def _pages(
+        self,
+        page_rows: Sequence[tuple[Any, ...]],
+        block_rows: Sequence[tuple[Any, ...]],
+        table_rows: Sequence[tuple[Any, ...]],
+        cell_rows: Sequence[tuple[Any, ...]],
+    ) -> tuple[Page, ...]:
+        """Join the four canonical reads into the IR, preserving stored order.
+
+        Reading is one query per level, not a join: a join over blocks x cells would
+        multiply a two-cell row by its page's block count and lose the order it implies.
+        """
+        cells_by_table: dict[str, dict[int, list[TableCell]]] = {}
+        for table_id, row_no, _col_no, rowspan, colspan, header, text in cell_rows:
+            cells_by_table.setdefault(str(table_id), {}).setdefault(int(row_no), []).append(
+                TableCell(
+                    text=str(text),
+                    rowspan=int(rowspan),
+                    colspan=int(colspan),
+                    header=bool(header),
+                )
+            )
+        tables_by_block: dict[tuple[int, str], list[TableData]] = {}
+        for table_id, _table_no, page_no, block_id in table_rows:
+            rows = cells_by_table.get(str(table_id), {})
+            tables_by_block.setdefault((int(page_no), str(block_id)), []).append(
+                TableData(
+                    rows=tuple(TableRow(cells=tuple(cells)) for _row, cells in sorted(rows.items()))
+                )
+            )
+        blocks_by_page: dict[int, list[Block]] = {}
+        for block_id, page_no, kind, text, bbox, confidence in block_rows:
+            blocks_by_page.setdefault(int(page_no), []).append(
+                Block(
+                    id=str(block_id),
+                    type=str(kind),  # type: ignore[arg-type]
+                    text=str(text),
+                    bbox=BBox(**dict(bbox)) if bbox else None,
+                    confidence=float(confidence),
+                    tables=tuple(tables_by_block.get((int(page_no), str(block_id)), ())),
+                )
+            )
+        return tuple(
+            Page(
+                index=int(page_no),
+                width=int(width),
+                height=int(height),
+                blocks=tuple(blocks_by_page.get(int(page_no), ())),
+            )
+            for page_no, width, height in page_rows
+        )
+
+    async def _delete_canonical(self, cur: AsyncCursor[Any], ns: str, document_id: str) -> None:
+        """The canonical graph is deleted with the chunks: no orphan page survives."""
+        for table in self._canonical_tables():
+            await cur.execute(
+                sql.SQL("DELETE FROM {table} WHERE ns = %s AND document_id = %s").format(
+                    table=sql.Identifier(table)
+                ),
+                (ns, document_id),
+            )
+
+    async def _write_document(self, cur: AsyncCursor[Any], ns: str, document: Document) -> None:
+        """Metadata, pages, blocks, tables and cells, all inside the caller's transaction."""
+        await cur.execute(
+            sql.SQL(
+                """
+                INSERT INTO {documents} (
+                    ns, document_id, source, source_name, content_hash, media_type,
+                    page_count, attrs
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT (ns, document_id) DO UPDATE SET
+                    source = EXCLUDED.source,
+                    source_name = EXCLUDED.source_name,
+                    content_hash = EXCLUDED.content_hash,
+                    media_type = EXCLUDED.media_type,
+                    page_count = EXCLUDED.page_count,
+                    attrs = EXCLUDED.attrs
+                """
+            ).format(documents=sql.Identifier(self._documents_table())),
+            (
+                ns,
+                document.id,
+                document.source,
+                document.source_name,
+                document.content_hash,
+                document.media_type,
+                len(document.pages),
+                json.dumps(dict(document.attrs), ensure_ascii=False),
+            ),
+        )
+        pages: list[tuple[Any, ...]] = []
+        blocks: list[tuple[Any, ...]] = []
+        tables: list[tuple[Any, ...]] = []
+        cells: list[tuple[Any, ...]] = []
+        for page in document.pages:
+            pages.append((ns, document.id, page.index, page.width, page.height, page.text))
+            for order, block in enumerate(page.blocks):
+                blocks.append(
+                    (
+                        ns,
+                        document.id,
+                        block.id,
+                        page.index,
+                        order,
+                        block.type,
+                        block.text,
+                        json.dumps(block.bbox.model_dump()) if block.bbox else None,
+                        block.confidence,
+                    )
+                )
+                for table_no, table in enumerate(block.tables):
+                    table_id = f"{block.id}#{table_no}"
+                    tables.append(
+                        (
+                            ns,
+                            document.id,
+                            table_id,
+                            table_no,
+                            page.index,
+                            block.id,
+                            table.n_rows,
+                            table.n_cols,
+                        )
+                    )
+                    for row_no, row in enumerate(table.rows):
+                        for col_no, cell in enumerate(row.cells):
+                            cells.append(
+                                (
+                                    ns,
+                                    document.id,
+                                    table_id,
+                                    row_no,
+                                    col_no,
+                                    cell.rowspan,
+                                    cell.colspan,
+                                    cell.header,
+                                    cell.text,
+                                )
+                            )
+        if pages:
+            await cur.executemany(
+                sql.SQL(
+                    "INSERT INTO {pages} (ns, document_id, page_no, width, height, text) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)"
+                ).format(pages=sql.Identifier(self._pages_table())),
+                pages,
+            )
+        if blocks:
+            await cur.executemany(
+                sql.SQL(
+                    """
+                    INSERT INTO {blocks} (
+                        ns, document_id, block_id, page_no, order_idx, kind, text, bbox,
+                        confidence
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                    """
+                ).format(blocks=sql.Identifier(self._blocks_table())),
+                blocks,
+            )
+        if tables:
+            await cur.executemany(
+                sql.SQL(
+                    """
+                    INSERT INTO {tables} (
+                        ns, document_id, table_id, table_no, page_no, block_id, n_rows,
+                        n_cols
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """
+                ).format(tables=sql.Identifier(self._tables_table())),
+                tables,
+            )
+        if cells:
+            await cur.executemany(
+                sql.SQL(
+                    """
+                    INSERT INTO {cells} (
+                        ns, document_id, table_id, row_no, col_no, rowspan, colspan,
+                        header, text
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """
+                ).format(cells=sql.Identifier(self._cells_table())),
+                cells,
+            )
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         stmt = sql.SQL("DELETE FROM {table} WHERE ns = %s AND document_id = %s").format(
             table=sql.Identifier(self._table())
         )
-        drop_source = sql.SQL("DELETE FROM {documents} WHERE ns = %s AND document_id = %s").format(
-            documents=sql.Identifier(self._documents_table())
-        )
         async with self._connection() as conn, conn.cursor() as cur:
             await cur.execute(stmt, (ns, document_id))
             removed = cur.rowcount
-            await cur.execute(drop_source, (ns, document_id))
+            await self._delete_canonical(cur, ns, document_id)
         return removed
 
     async def count(self, ns: str) -> int:
@@ -339,8 +595,12 @@ class PgVectorStore:
         """
         stmt = sql.SQL(
             """
-            SELECT c.document_id, count(*), min(c.page_from), max(c.page_to),
-                   coalesce(max(d.source), '')
+            SELECT c.document_id, count(*),
+                   CASE WHEN max(d.page_count) > 0 THEN 0 ELSE min(c.page_from) END,
+                   CASE WHEN max(d.page_count) > 0 THEN max(d.page_count) - 1
+                        ELSE max(c.page_to) END,
+                   coalesce(max(d.source), ''), coalesce(max(d.source_name), ''),
+                   coalesce(max(d.content_hash), '')
             FROM {table} AS c
             LEFT JOIN {documents} AS d
                 ON d.ns = c.ns AND d.document_id = c.document_id
@@ -362,6 +622,8 @@ class PgVectorStore:
                 page_from=int(row[2]),
                 page_to=int(row[3]),
                 source=str(row[4]),
+                source_name=str(row[5]),
+                content_hash=str(row[6]),
             )
             for row in rows
         )
@@ -506,10 +768,82 @@ class PgVectorStore:
                     ns text NOT NULL,
                     document_id text NOT NULL,
                     source text NOT NULL DEFAULT '',
+                    source_name text NOT NULL DEFAULT '',
+                    content_hash text NOT NULL DEFAULT '',
+                    media_type text NOT NULL DEFAULT '',
+                    page_count integer NOT NULL DEFAULT 0,
+                    attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+                    created_at timestamptz NOT NULL DEFAULT now(),
                     PRIMARY KEY (ns, document_id)
                 )
                 """
             ).format(documents=sql.Identifier(f"{settings.table}_documents")),
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {pages} (
+                    ns text NOT NULL,
+                    document_id text NOT NULL,
+                    page_no integer NOT NULL,
+                    width integer NOT NULL DEFAULT 0,
+                    height integer NOT NULL DEFAULT 0,
+                    text text NOT NULL DEFAULT '',
+                    PRIMARY KEY (ns, document_id, page_no)
+                )
+                """
+            ).format(pages=sql.Identifier(f"{settings.table}_pages")),
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {blocks} (
+                    ns text NOT NULL,
+                    document_id text NOT NULL,
+                    block_id text NOT NULL,
+                    page_no integer NOT NULL,
+                    order_idx integer NOT NULL,
+                    kind text NOT NULL,
+                    text text NOT NULL,
+                    bbox jsonb,
+                    confidence real NOT NULL DEFAULT 1.0,
+                    PRIMARY KEY (ns, document_id, page_no, block_id)
+                )
+                """
+            ).format(blocks=sql.Identifier(f"{settings.table}_blocks")),
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {tables} (
+                    ns text NOT NULL,
+                    document_id text NOT NULL,
+                    table_id text NOT NULL,
+                    table_no integer NOT NULL DEFAULT 0,
+                    page_no integer NOT NULL,
+                    block_id text NOT NULL,
+                    n_rows integer NOT NULL DEFAULT 0,
+                    n_cols integer NOT NULL DEFAULT 0,
+                    PRIMARY KEY (ns, document_id, table_id)
+                )
+                """
+            ).format(tables=sql.Identifier(f"{settings.table}_tables")),
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {cells} (
+                    ns text NOT NULL,
+                    document_id text NOT NULL,
+                    table_id text NOT NULL,
+                    row_no integer NOT NULL,
+                    col_no integer NOT NULL,
+                    rowspan integer NOT NULL DEFAULT 1,
+                    colspan integer NOT NULL DEFAULT 1,
+                    header boolean NOT NULL DEFAULT false,
+                    text text NOT NULL DEFAULT '',
+                    PRIMARY KEY (ns, document_id, table_id, row_no, col_no)
+                )
+                """
+            ).format(cells=sql.Identifier(f"{settings.table}_cells")),
+            sql.SQL(
+                "CREATE INDEX IF NOT EXISTS {idx} ON {blocks} (ns, document_id, page_no, order_idx)"
+            ).format(
+                idx=sql.Identifier(f"{settings.table}_blocks_doc_idx"),
+                blocks=sql.Identifier(f"{settings.table}_blocks"),
+            ),
             sql.SQL("CREATE INDEX IF NOT EXISTS {idx} ON {table} USING gin (tsv)").format(
                 idx=sql.Identifier(f"{settings.table}_tsv_gin_idx"), table=table
             ),
@@ -527,6 +861,19 @@ class PgVectorStore:
                     "DEFAULT -1"
                 ).format(table=table),
             )
+        documents = f"{settings.table}_documents"
+        if not await self._has_column("source_name", table=documents):
+            ddl += (
+                sql.SQL(
+                    "ALTER TABLE {documents} "
+                    "ADD COLUMN IF NOT EXISTS source_name text NOT NULL DEFAULT '', "
+                    "ADD COLUMN IF NOT EXISTS content_hash text NOT NULL DEFAULT '', "
+                    "ADD COLUMN IF NOT EXISTS media_type text NOT NULL DEFAULT '', "
+                    "ADD COLUMN IF NOT EXISTS page_count integer NOT NULL DEFAULT 0, "
+                    "ADD COLUMN IF NOT EXISTS attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, "
+                    "ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()"
+                ).format(documents=sql.Identifier(documents)),
+            )
         async with self._connection() as conn:
             for statement in ddl:
                 async with conn.cursor() as cur:
@@ -538,7 +885,7 @@ class PgVectorStore:
                 f"{settings.dim}: use a namespace-specific table (embedding space per table)"
             )
 
-    async def _has_column(self, name: str) -> bool:
+    async def _has_column(self, name: str, *, table: str | None = None) -> bool:
         stmt = sql.SQL(
             """
             SELECT 1
@@ -553,7 +900,7 @@ class PgVectorStore:
             """
         )
         async with self._connection() as conn, conn.cursor() as cur:
-            await cur.execute(stmt, (self._table(), name))
+            await cur.execute(stmt, (table or self._table(), name))
             return await cur.fetchone() is not None
 
     async def _column_dim(self) -> int | None:
@@ -692,6 +1039,28 @@ class PgVectorStore:
     def _documents_table(self) -> str:
         """Document metadata lives beside the chunks: one namespace, one pair of tables."""
         return f"{self._table()}_documents"
+
+    def _pages_table(self) -> str:
+        return f"{self._table()}_pages"
+
+    def _blocks_table(self) -> str:
+        return f"{self._table()}_blocks"
+
+    def _tables_table(self) -> str:
+        return f"{self._table()}_tables"
+
+    def _cells_table(self) -> str:
+        return f"{self._table()}_cells"
+
+    def _canonical_tables(self) -> tuple[str, ...]:
+        """Every table that stores a canonical document, in dependency order."""
+        return (
+            self._documents_table(),
+            self._pages_table(),
+            self._blocks_table(),
+            self._tables_table(),
+            self._cells_table(),
+        )
 
     def _need_settings(self) -> PgVectorSettings:
         settings = self._settings

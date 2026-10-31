@@ -188,11 +188,11 @@ async def test_retrieve_rejects_more_than_one_query_vector():
 async def test_failed_replace_keeps_the_old_document():
     class ExplodingStore(FakeStore):
         async def replace_document(  # type: ignore[override]
-            self, ns, document_id, items, *, source: str = ""
+            self, ns, document_id, items, *, source: str = "", document=None
         ) -> None:
             if document_id:
                 raise TransientError("disk on fire")
-            await super().replace_document(ns, document_id, items, source=source)
+            await super().replace_document(ns, document_id, items, source=source, document=document)
 
     options = StageOptions(
         retry=RetryOptions(transient=0),

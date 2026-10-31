@@ -50,14 +50,55 @@ class BBox(Spec):
         return self.y1 - self.y0
 
 
+class TableCell(Spec):
+    """One cell of a table: text, its span, and whether it is a header.
+
+    `rowspan`/`colspan` are kept as declared, not expanded into a matrix: the renderer
+    decides how to draw a merged cell, and the stored data stays what OCR saw (ADR-0031).
+    """
+
+    text: str = ""
+    rowspan: int = Field(default=1, ge=1)
+    colspan: int = Field(default=1, ge=1)
+    header: bool = False
+
+
+class TableRow(Spec):
+    cells: tuple[TableCell, ...] = ()
+
+
+class TableData(Spec):
+    """A table as data: rows of cells, no markup.
+
+    `TableData` is immutable and complete, so a consumer never has to look at the raw
+    `<table>` string to know the geometry, and a cell can be read, filtered or quoted on
+    its own.
+    """
+
+    rows: tuple[TableRow, ...] = ()
+
+    @property
+    def n_rows(self) -> int:
+        return len(self.rows)
+
+    @property
+    def n_cols(self) -> int:
+        return max((sum(cell.colspan for cell in row.cells) for row in self.rows), default=0)
+
+    def text(self) -> str:
+        """Plain-text rendering: one row per line, cells separated by tabs."""
+        return "\n".join("\t".join(cell.text for cell in row.cells) for row in self.rows)
+
+
 class Block(Spec):
-    """Atomic unit produced by OCR: text plus optional geometry."""
+    """Atomic unit produced by OCR: text plus optional geometry and table structure."""
 
     id: str
     type: BlockType = "text"
     text: str
     bbox: BBox | None = None
     confidence: float = 1.0
+    tables: tuple[TableData, ...] = ()
 
 
 class Page(Spec):
@@ -75,6 +116,11 @@ class Document(Spec):
     id: str
     source: str
     content_hash: str
+    # The human-facing name of the source (basename), kept apart from `source` (the
+    # connector uri): a uri is an address, not a title, and a client that shows the uri
+    # shows a path. `media_type` makes "this is a scan" a document property (ADR-0031).
+    source_name: str = ""
+    media_type: str = ""
     pages: tuple[Page, ...] = ()
     attrs: dict[str, str] = Field(default_factory=dict)
 
@@ -129,6 +175,9 @@ class DocumentStat(Spec):
     `page_from`/`page_to` are the covered range in the IR's zero-based page indexes.
     `source` is the uri the connector gave the document; rows written before store@3 have
     none, which is why the default is empty rather than required (ADR-0029).
+    `source_name` and `content_hash` are canonical document metadata (store@4): the first
+    is what a human reads in a list, the second is what proves two ingests saw the same
+    bytes (ADR-0031).
     """
 
     document_id: str
@@ -136,6 +185,8 @@ class DocumentStat(Spec):
     page_from: int
     page_to: int
     source: str = ""
+    source_name: str = ""
+    content_hash: str = ""
 
 
 class DocumentChunks(Spec):

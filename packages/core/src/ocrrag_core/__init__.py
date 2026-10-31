@@ -23,12 +23,13 @@ from .errors import (
 )
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
-from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search
+from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
 from .ports import PORTS, PROTOCOL_MAJOR, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
+from .tables import attach_tables, parse_tables
 from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
     Answer,
@@ -62,6 +63,9 @@ from .types import (
     Spec,
     StageOptions,
     StoreFilter,
+    TableCell,
+    TableData,
+    TableRow,
     Turn,
 )
 
@@ -124,10 +128,14 @@ __all__ = [
     "StageRef",
     "StoreFilter",
     "StoreUnavailable",
+    "TableCell",
+    "TableData",
+    "TableRow",
     "Tracer",
     "TransientError",
     "Turn",
     "UnsupportedFormat",
+    "attach_tables",
     "check_rules",
     "dedupe_by_document",
     "derive_namespace",
@@ -137,7 +145,9 @@ __all__ = [
     "load_spec",
     "make_search",
     "pack",
+    "parse_tables",
     "reciprocal_rank_fusion",
     "registry_with",
+    "source_name",
     "validate_structure",
 ]
