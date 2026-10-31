@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef } from 'react'
 
-import { useChunks } from '@/api/queries'
+import { usePages } from '@/api/queries'
 import type { Citation } from '@/api/types'
 import { cleanSnippet } from '@/lib/answer'
-import { parseDocument, trimOverlap } from '@/lib/document'
+import { pageBlocks } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
 
 import { DocumentView } from './DocumentView'
@@ -24,17 +24,14 @@ export function CitationDialog({
   title: string
   onClose: () => void
 }) {
-  const chunks = useChunks(citation.document_id, citation.page_from, citation.page_to)
+  const pages = usePages(citation.document_id, citation.page_from, citation.page_to)
   const card = useRef<HTMLDivElement>(null)
   const restoreTo = useRef<HTMLElement | null>(null)
 
-  const rendered = useMemo(() => {
-    const list = chunks.data?.chunks ?? []
-    return list.map((chunk, index) => ({
-      chunk,
-      blocks: parseDocument(trimOverlap(list[index - 1]?.text, chunk.text)),
-    }))
-  }, [chunks.data])
+  const rendered = useMemo(
+    () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
+    [pages.data],
+  )
 
   useEffect(() => {
     restoreTo.current =
@@ -116,40 +113,41 @@ export function CitationDialog({
               Текст документа
             </h3>
 
-            {chunks.isPending ? (
+            {pages.isPending ? (
               <div className="mt-2">
                 <Spinner label="Загружаю страницы…" />
               </div>
             ) : null}
 
-            {chunks.isError ? (
+            {pages.isError ? (
               <div className="mt-2">
                 <ErrorNotice
-                  error={chunks.error}
+                  error={pages.error}
                   title="Страницы не загрузились"
-                  onRetry={() => void chunks.refetch()}
+                  onRetry={() => void pages.refetch()}
                 />
               </div>
             ) : null}
 
-            {chunks.data ? (
+            {pages.data ? (
               rendered.length === 0 ? (
                 <EmptyState title="Здесь уже нет текста">
                   Документ могли переиндексировать: ссылка устарела, но это не ошибка.
                 </EmptyState>
               ) : (
                 <ol className="mt-2 space-y-2">
-                  {rendered.map(({ chunk, blocks }) => {
-                    const active = chunk.chunk_id === citation.chunk_id
+                  {rendered.map(({ page, blocks }) => {
+                    // The citation starts on `page_from`; later pages are the rest of it.
+                    const active = page.index === citation.page_from
                     return (
                       <li
-                        key={chunk.chunk_id}
+                        key={page.index}
                         className={`rounded-lg border px-3 py-2 ${
                           active ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
                         }`}
                       >
                         <p className="mb-1 text-xs text-neutral-500">
-                          {pageLabel(chunk.page_from, chunk.page_to)}
+                          {pageLabel(page.index, page.index)}
                         </p>
                         <DocumentView blocks={blocks} query="" />
                       </li>

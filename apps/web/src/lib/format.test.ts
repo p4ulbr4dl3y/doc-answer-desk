@@ -2,16 +2,17 @@ import { describe, expect, it } from 'vitest'
 
 import {
   chunksLabel,
+  documentName,
+  documentNames,
   documentsLabel,
+  fileName,
   formatDate,
   formatTime,
-  headingFromText,
   jobStateLabel,
   pageLabel,
   pagesLabel,
   plural,
   shortId,
-  sourceInfo,
 } from './format'
 
 describe('shortId', () => {
@@ -69,64 +70,52 @@ describe('documentsLabel', () => {
   })
 })
 
-describe('sourceInfo', () => {
-  it('turns a connector name into a category and an act number', () => {
-    const info = sourceInfo('ecology__mnr-gov-ru__1-26-63c1f480.jsonl', '719d97e3ff26deeb')
-    expect(info.title).toBe('Экология · № 1-26')
-    expect(info.category).toBe('ecology')
+describe('fileName', () => {
+  it('takes the last path component', () => {
+    expect(fileName('/data/acts/акт 1.pdf')).toBe('акт 1.pdf')
+    expect(fileName('C:\\acts\\act.pdf')).toBe('act.pdf')
   })
 
-  it('reads a transliterated slug as words', () => {
-    const info = sourceInfo('education__spbu-ru__algoritmy-deystviy-bf3273c7.jsonl', 'x')
-    expect(info.title).toBe('Образование · Algoritmy deystviy')
-  })
-
-  it('decodes a byte-encoded Russian name', () => {
-    const source =
-      'health__static-0-minzdrav-gov-ru__D0-9A-D0-B0-D0-B4-D1-80-D0-BE-D0-B2-D0-B-2bbc1a2a.jsonl'
-    expect(sourceInfo(source, 'x').title).toBe('Здравоохранение · Кадров…')
-  })
-
-  it('does not read an act number as byte-encoded text', () => {
-    expect(sourceInfo('ecology__mnr-gov-ru__12-20-a7c5f6a2.jsonl', 'x').title).toBe(
-      'Экология · № 12-20',
-    )
-  })
-
-  it('keeps a human file name when the connector gives no structure', () => {
-    expect(sourceInfo('акт проверки.pdf', 'abc').title).toBe('Акт проверки')
-  })
-
-  it('falls back to the host when the slug is only encoded spaces', () => {
-    const source =
-      'procurement__www-mosvodokanal-ru__20-20-20-20-20-20-20-20-20-20-201-20-202-e5400a94.jsonl'
-    expect(sourceInfo(source, 'x').title).toBe('Закупки · mosvodokanal.ru')
-  })
-
-  it('falls back to the id when there is no name at all', () => {
-    expect(sourceInfo('', '0123456789abcdef').title).toContain('01234567')
+  it('is empty when there is no name', () => {
+    expect(fileName('')).toBe('')
   })
 })
 
-describe('headingFromText', () => {
-  it('takes the first readable line of an act', () => {
-    expect(headingFromText('УТВЕРЖДАЮ:\nДиректор\n\nАкт обследования № 1/26\nещё')).toBe(
-      'Акт обследования № 1/26',
-    )
+describe('documentName', () => {
+  it('prefers the title the OCR found', () => {
+    expect(
+      documentName({
+        document_id: 'x',
+        title: 'Акт приёма-передачи',
+        source_name: 'act.pdf',
+        source: '/tmp/act.pdf',
+      }),
+    ).toBe('Акт приёма-передачи')
   })
 
-  it('ignores a line made of digits and markup', () => {
-    expect(headingFromText('<table><tr><td>1</td></tr></table>\nПриказ № 912')).toBe('Приказ № 912')
+  it('falls back to the recorded source name, never to a slug', () => {
+    expect(
+      documentName({ document_id: 'x', source_name: 'акт 1.pdf', source: '/data/акт 1.pdf' }),
+    ).toBe('акт 1.pdf')
   })
 
-  it('does not mistake the approval block for a title', () => {
-    const text =
-      'УТВЕРЖДАЮ:\nДиректор Департамента\nгосударственной политики и регулирования\n\nАкт обследования № 1/26'
-    expect(headingFromText(text)).toBe('Акт обследования № 1/26')
+  it('shows the file name when the source is all it has', () => {
+    expect(documentName({ document_id: 'x', source: '/data/act.pdf' })).toBe('act.pdf')
   })
 
-  it('returns nothing for empty text', () => {
-    expect(headingFromText('')).toBeNull()
+  it('is honest when nothing names the document', () => {
+    expect(documentName({ document_id: '0123456789abcdef' })).toBe('Документ 01234567…')
+  })
+})
+
+describe('documentNames', () => {
+  it('indexes names by document id', () => {
+    const names = documentNames([
+      { document_id: 'a', title: 'Акт' },
+      { document_id: 'b', source_name: 'policy.pdf' },
+    ])
+    expect(names.get('a')).toBe('Акт')
+    expect(names.get('b')).toBe('policy.pdf')
   })
 })
 

@@ -5,7 +5,7 @@ import { can, documentsOf, useAsk, useCorpusIndex, useMe, useSessions } from '@/
 import { Composer } from '@/components/Composer'
 import { Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { documentsLabel, formatDate, sourceInfo } from '@/lib/format'
+import { documentsLabel, formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
@@ -20,17 +20,6 @@ export function NewChatScreen() {
   const allowed = can(me.data, 'ask')
 
   const documents = useMemo(() => documentsOf(corpus.data), [corpus.data])
-  const categories = useMemo(() => {
-    const counts = new Map<string, { label: string; count: number }>()
-    for (const document of documents) {
-      const info = sourceInfo(document.source, document.document_id)
-      if (!info.category) continue
-      const entry = counts.get(info.category) ?? { label: info.categoryLabel, count: 0 }
-      entry.count += 1
-      counts.set(info.category, entry)
-    }
-    return [...counts.entries()].sort((a, b) => b[1].count - a[1].count)
-  }, [documents])
 
   async function submit() {
     const text = query.trim()
@@ -86,30 +75,13 @@ export function NewChatScreen() {
               ? 'Загружаю корпус…'
               : `В корпусе ${documentsLabel(documents.length)}`}
           </h2>
-          {categories.length > 0 ? (
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {categories.map(([key, entry]) => (
-                <li key={key}>
-                  <Link
-                    to="/corpus"
-                    search={{ limit: CORPUS_PAGE_SIZE, cat: key }}
-                    className="inline-flex min-h-11 items-center rounded-full border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 transition-colors hover:border-neutral-500"
-                  >
-                    {entry.label} <span className="ml-1 text-neutral-400">{entry.count}</span>
-                  </Link>
-                </li>
-              ))}
-              <li>
-                <Link
-                  to="/corpus"
-                  search={{ limit: CORPUS_PAGE_SIZE }}
-                  className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-sky-800 underline-offset-2 hover:underline"
-                >
-                  Все документы
-                </Link>
-              </li>
-            </ul>
-          ) : null}
+          <Link
+            to="/corpus"
+            search={{ limit: CORPUS_PAGE_SIZE }}
+            className="mt-2 inline-flex min-h-11 items-center px-2 text-xs font-medium text-sky-800 underline-offset-2 hover:underline"
+          >
+            Открыть корпус
+          </Link>
         </section>
       </div>
 

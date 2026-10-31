@@ -14,8 +14,6 @@ type Raw = Record<string, unknown>
 export type CorpusSearch = {
   after?: string
   limit: number
-  /** Category key from the connector name, for a filtered view. */
-  cat?: string
 }
 
 export type DocumentSearch = {
@@ -61,8 +59,6 @@ export function corpusSearch(raw: Raw): CorpusSearch {
   const search: CorpusSearch = { limit: limitValue(raw.limit) }
   const after = cursorValue(raw.after)
   if (after) search.after = after
-  const cat = cursorValue(raw.cat)
-  if (cat) search.cat = cat
   return search
 }
 

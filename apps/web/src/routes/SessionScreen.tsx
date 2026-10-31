@@ -1,22 +1,14 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import {
-  can,
-  documentTitles,
-  documentsOf,
-  useAsk,
-  useCorpusIndex,
-  useMe,
-  useSession,
-} from '@/api/queries'
+import { can, documentsOf, useAsk, useCorpusIndex, useMe, useSession } from '@/api/queries'
 import type { Citation } from '@/api/types'
 import { ChatMessages } from '@/components/Chat'
 import { CitationDialog } from '@/components/CitationDialog'
 import { Composer } from '@/components/Composer'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { formatDate } from '@/lib/format'
+import { documentNames, formatDate } from '@/lib/format'
 
 export function SessionScreen() {
   const { sessionId } = useParams({ from: '/chat/$sessionId' })
@@ -36,7 +28,7 @@ export function SessionScreen() {
   const session = pages?.[0]?.session
   const lastSeq = messages.at(-1)?.seq
 
-  const titles = useMemo(() => documentTitles(documentsOf(corpus.data)), [corpus.data])
+  const titles = useMemo(() => documentNames(documentsOf(corpus.data)), [corpus.data])
 
   const active = selected?.sessionId === sessionId ? selected.citation : null
   const allowed = can(me.data, 'ask')

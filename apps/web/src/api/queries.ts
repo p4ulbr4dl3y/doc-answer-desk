@@ -1,8 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 
-import { documentTitle } from '@/lib/format'
-
 import * as api from './client'
 import type { DocumentsResponse, DocumentInfo, MeResponse } from './types'
 
@@ -15,8 +13,6 @@ export const queryKeys = {
   documents: (after?: string, limit?: number) =>
     ['documents', after ?? null, limit ?? null] as const,
   corpus: ['documents', 'index'] as const,
-  chunks: (documentId: string, from?: number, to?: number) =>
-    ['documents', documentId, 'chunks', from ?? null, to ?? null] as const,
   pages: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
   sessions: ['sessions'] as const,
@@ -78,21 +74,7 @@ export function documentsOf(data: { pages: DocumentsResponse[] } | undefined): D
   return data?.pages.flatMap((page) => page.documents) ?? []
 }
 
-export function documentTitles(documents: readonly DocumentInfo[]): Map<string, string> {
-  return new Map(
-    documents.map((doc) => [doc.document_id, documentTitle(doc.source, doc.document_id)]),
-  )
-}
-
-export function useChunks(documentId: string, from?: number, to?: number, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.chunks(documentId, from, to),
-    queryFn: () => api.documentChunks(documentId, { from, to }),
-    enabled: enabled && documentId.length > 0,
-  })
-}
-
-/** The canonical pages. A legacy document answers with none, and the screen falls back. */
+/** The canonical pages: the document the OCR produced (ADR-0031). */
 export function usePages(documentId: string, from?: number, to?: number) {
   return useQuery({
     queryKey: queryKeys.pages(documentId, from, to),

@@ -20,21 +20,12 @@ function Text({ value, query }: { value: string; query: string }) {
   )
 }
 
-function isHeaderRow(row: TableRow): boolean {
-  if (row.header) return true
-  // OCR writes a header as `<td>` too, so the tag alone cannot say. Captions carry words;
-  // a data row starts with a number (an id, a coordinate, a year). A store that parses
-  // tables keeps the declared `header` flag, which wins over either heuristic.
-  if (row.cells.length > 0 && row.cells.every((cell) => cell.header)) return true
-  if (row.cells.length < 2) return false
-  return row.cells.every((cell) => !/^[\d±]/.test(cell.text))
-}
-
 function Table({ rows, query }: { rows: TableRow[]; query: string }) {
   const head = rows[0]
   if (!head) return null
   const body = rows.slice(1)
-  const header = rows.length > 1 && isHeaderRow(head)
+  // The core parsed the table and kept the declared header flags; nothing to infer.
+  const header = rows.length > 1 && head.header
   return (
     <div className="my-3 overflow-x-auto rounded-lg border border-neutral-200">
       <table className="w-full border-collapse text-left text-sm">

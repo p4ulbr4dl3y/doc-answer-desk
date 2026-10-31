@@ -2,19 +2,12 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { useChunks, usePages } from '@/api/queries'
+import { usePages } from '@/api/queries'
 import { DocumentView } from '@/components/DocumentView'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
-import { countHits, firstHeading, pageBlocks, parseDocument, trimOverlap } from '@/lib/document'
-import {
-  chunksLabel,
-  documentTitle,
-  headingFromText,
-  pageLabel,
-  pagesLabel,
-  sourceInfo,
-} from '@/lib/format'
+import { countHits, pageBlocks } from '@/lib/document'
+import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import type { DocumentSearch } from '@/lib/search'
 import { intValue } from '@/lib/search'
 
@@ -83,11 +76,6 @@ export function DocumentScreen() {
   const navigate = useNavigate()
 
   const pages = usePages(documentId, search.page_from, search.page_to)
-  // `page_count` says whether the document itself predates the canonical store, not just
-  // whether this window happened to be empty: only then is a chunk fallback meaningful.
-  const pageCount = pages.data?.page_count ?? 0
-  const legacy = pages.data !== undefined && pageCount === 0
-  const chunks = useChunks(documentId, search.page_from, search.page_to, legacy)
 
   const firstPageRef = useRef<HTMLLIElement | null>(null)
 
@@ -98,11 +86,7 @@ export function DocumentScreen() {
   const windowed = search.page_from !== undefined && search.page_to !== undefined
   const span = windowed ? (search.page_to ?? 0) - (search.page_from ?? 0) : 0
 
-  /**
-   * The canonical pages are the document; chunks are the fallback for a corpus ingested
-   * before the store kept pages. Both become the same `Block[]`, so the reader and the
-   * search counter do not care which one they are looking at.
-   */
+  /** The canonical pages are the document; the reader renders them as they were OCR'd. */
   const canonical = useMemo(
     () =>
       (pages.data?.pages ?? []).map((page) => ({
@@ -112,45 +96,25 @@ export function DocumentScreen() {
     [pages.data],
   )
 
-  const legacyChunks = useMemo(() => {
-    const list = chunks.data?.chunks ?? []
-    return list.map((chunk, index) => ({
-      chunk,
-      blocks: parseDocument(trimOverlap(list[index - 1]?.text, chunk.text)),
-    }))
-  }, [chunks.data])
-
-  const blocks = useMemo<Block[]>(
-    () =>
-      legacy
-        ? legacyChunks.flatMap((item) => item.blocks)
-        : canonical.flatMap((item) => item.blocks),
-    [legacy, legacyChunks, canonical],
-  )
+  const blocks = useMemo<Block[]>(() => canonical.flatMap((item) => item.blocks), [canonical])
 
   const hits = useMemo(() => countHits(blocks, query), [blocks, query])
 
-  const source = pages.data?.source || chunks.data?.source || ''
-  const info = sourceInfo(source, documentId)
-  const title =
-    firstHeading(canonical.flatMap((item) => item.blocks)) ||
-    headingFromText(chunks.data?.chunks[0]?.text ?? '') ||
-    documentTitle(source, documentId) ||
-    info.title
+  const title = documentName(
+    pages.data ?? {
+      document_id: documentId,
+      title: '',
+      source_name: '',
+      source: '',
+    },
+  )
 
-  const spanPages = legacy
-    ? legacyChunks.length
-      ? {
-          from: Math.min(...legacyChunks.map((item) => item.chunk.page_from)),
-          to: Math.max(...legacyChunks.map((item) => item.chunk.page_to)),
-        }
-      : null
-    : canonical.length
-      ? {
-          from: canonical[0]?.page.index ?? 0,
-          to: canonical[canonical.length - 1]?.page.index ?? 0,
-        }
-      : null
+  const spanPages = canonical.length
+    ? {
+        from: canonical[0]?.page.index ?? 0,
+        to: canonical[canonical.length - 1]?.page.index ?? 0,
+      }
+    : null
 
   function open(next: DocumentSearch) {
     void navigate({ to: '/corpus/$documentId', params: { documentId }, search: next })
@@ -188,13 +152,7 @@ export function DocumentScreen() {
     return () => cancelAnimationFrame(frame)
   }, [query])
 
-  const meta = [
-    info.categoryLabel && !title.startsWith(info.categoryLabel) ? info.categoryLabel : null,
-    spanPages ? pagesLabel(spanPages.from, spanPages.to) : null,
-    legacy && legacyChunks.length ? chunksLabel(legacyChunks.length) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const meta = spanPages ? pagesLabel(spanPages.from, spanPages.to) : ''
 
   return (
     <div className="space-y-4">
@@ -282,7 +240,6 @@ export function DocumentScreen() {
       </div>
 
       {pages.isPending ? <Spinner label="Загружаю документ…" /> : null}
-      {legacy && chunks.isPending ? <Spinner label="Загружаю текст…" /> : null}
 
       {pages.isError ? (
         <div className="space-y-2">
@@ -297,19 +254,11 @@ export function DocumentScreen() {
         </div>
       ) : null}
 
-      {legacy && chunks.isError ? (
-        <ErrorNotice
-          error={chunks.error}
-          title="Документ не загрузился"
-          onRetry={() => void chunks.refetch()}
-        />
-      ) : null}
-
-      {!legacy && pages.data ? (
+      {pages.data ? (
         canonical.length === 0 ? (
           <Card>
             <EmptyState
-              title={windowed ? 'В этом диапазоне нет страниц' : 'Документ пуст или не найден'}
+              title={windowed ? 'В этом диапазоне нет страниц' : 'Документ не найден'}
               action={
                 windowed ? (
                   <Button variant="secondary" size="sm" onClick={() => open({})}>
@@ -340,42 +289,6 @@ export function DocumentScreen() {
                     На странице только изображения и колонтитулы.
                   </p>
                 )}
-              </li>
-            ))}
-          </ol>
-        )
-      ) : null}
-
-      {legacy && chunks.data ? (
-        legacyChunks.length === 0 ? (
-          <Card>
-            <EmptyState
-              title={windowed ? 'В этом диапазоне нет текста' : 'Документ пуст или не найден'}
-              action={
-                windowed ? (
-                  <Button variant="secondary" size="sm" onClick={() => open({})}>
-                    Показать весь документ
-                  </Button>
-                ) : undefined
-              }
-            >
-              {windowed
-                ? 'Возможно, страницы за пределами документа, или он был переиндексирован.'
-                : 'Ссылка могла устареть: такого документа в индексе нет.'}
-            </EmptyState>
-          </Card>
-        ) : (
-          <ol className="space-y-3">
-            {legacyChunks.map(({ chunk, blocks: chunkBlocks }) => (
-              <li
-                key={chunk.chunk_id}
-                id={chunk.chunk_id}
-                className="scroll-mt-28 rounded-2xl border border-neutral-200 bg-white px-4 py-4 shadow-sm"
-              >
-                <p className="mb-2 text-xs text-neutral-400">
-                  {pageLabel(chunk.page_from, chunk.page_to)}
-                </p>
-                <DocumentView blocks={chunkBlocks} query={query} />
               </li>
             ))}
           </ol>

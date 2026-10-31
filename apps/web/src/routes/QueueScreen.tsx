@@ -6,13 +6,13 @@ import type { JobState, JobStatus } from '@/api/types'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Progress, Spinner } from '@/components/ui'
 import {
   chunksLabel,
+  documentName,
+  fileName,
   formatDate,
   formatTime,
   jobStateLabel,
   plural,
-  sourceInfo,
 } from '@/lib/format'
-import type { SourceInfo as SourceName } from '@/lib/format'
 
 function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
   switch (state) {
@@ -75,7 +75,10 @@ function JobCard({ job }: { job: JobStatus }) {
         {job.documents.length > 0 ? (
           <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
             {job.documents.map((report) => {
-              const info = sourceInfo(report.source, report.document_id)
+              const name = documentName({
+                document_id: report.document_id,
+                source: report.source,
+              })
               return (
                 <li
                   key={report.document_id}
@@ -85,9 +88,9 @@ function JobCard({ job }: { job: JobStatus }) {
                     to="/corpus/$documentId"
                     params={{ documentId: report.document_id }}
                     className="min-w-0 truncate font-medium text-sky-900 underline-offset-2 hover:underline"
-                    title={info.file}
+                    title={fileName(report.source)}
                   >
-                    {info.title}
+                    {name}
                   </Link>
                   <span className="text-xs text-neutral-500">
                     {report.pages} {plural(report.pages, 'страница', 'страницы', 'страниц')} ·{' '}
@@ -103,8 +106,7 @@ function JobCard({ job }: { job: JobStatus }) {
   )
 }
 
-type Item = { uri: string; info: SourceName }
-type Group = { key: string; label: string; items: Item[] }
+type Item = { uri: string; name: string }
 
 export function QueueScreen() {
   const me = useMe()
@@ -121,21 +123,12 @@ export function QueueScreen() {
 
   const available = useMemo(() => sources.data?.sources ?? [], [sources.data])
 
-  const groups = useMemo<Group[]>(() => {
-    const map = new Map<string, Group>()
-    for (const source of available) {
-      const info = sourceInfo(source.uri, source.uri)
-      const key = info.category || 'other'
-      const group = map.get(key) ?? {
-        key,
-        label: info.categoryLabel || 'Другие документы',
-        items: [],
-      }
-      group.items.push({ uri: source.uri, info })
-      map.set(key, group)
-    }
-    return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru'))
-  }, [available])
+  // A connector source is a path: the list shows its file name and keeps the full path.
+  const items = useMemo<Item[]>(
+    () =>
+      available.map((source) => ({ uri: source.uri, name: fileName(source.uri) || source.uri })),
+    [available],
+  )
 
   function toggle(uri: string) {
     setPicked((current) =>
@@ -222,38 +215,27 @@ export function QueueScreen() {
               Коннектор не нашёл ни одного файла для индексации.
             </EmptyState>
           ) : (
-            <div className="divide-y divide-neutral-100">
-              {groups.map((group) => (
-                <section key={group.key} className="py-1">
-                  <h3 className="px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500">
-                    {group.label} <span className="text-neutral-400">{group.items.length}</span>
-                  </h3>
-                  <ul>
-                    {group.items.map(({ uri, info }) => (
-                      <li key={uri}>
-                        <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-sm hover:bg-neutral-50">
-                          <input
-                            type="checkbox"
-                            checked={picked.includes(uri)}
-                            onChange={() => toggle(uri)}
-                            aria-label={`${info.title}, ${info.file}`}
-                            className="size-5 shrink-0 rounded border-neutral-300"
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-neutral-900">
-                              {info.title}
-                            </span>
-                            <span className="block truncate font-mono text-[11px] text-neutral-400">
-                              {info.file}
-                            </span>
-                          </span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+            <ul className="divide-y divide-neutral-100">
+              {items.map(({ uri, name }) => (
+                <li key={uri}>
+                  <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-sm hover:bg-neutral-50">
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(uri)}
+                      onChange={() => toggle(uri)}
+                      aria-label={`${name}, ${uri}`}
+                      className="size-5 shrink-0 rounded border-neutral-300"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-neutral-900">{name}</span>
+                      <span className="block truncate font-mono text-[11px] text-neutral-400">
+                        {uri}
+                      </span>
+                    </span>
+                  </label>
+                </li>
               ))}
-            </div>
+            </ul>
           )
         ) : null}
 

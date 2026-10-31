@@ -352,6 +352,8 @@ export interface components {
             source: string;
             /** @default  */
             source_name: string;
+            /** @default  */
+            title: string;
         };
         /** DocumentsResponse */
         DocumentsResponse: {
@@ -435,6 +437,8 @@ export interface components {
             source: string;
             /** @default  */
             source_name: string;
+            /** @default  */
+            title: string;
         };
         /** PipelineInfo */
         PipelineInfo: {
