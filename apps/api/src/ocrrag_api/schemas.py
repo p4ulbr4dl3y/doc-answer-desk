@@ -180,8 +180,8 @@ class PageResponse(ApiModel):
 class PagesResponse(ApiModel):
     """The canonical document: what OCR saw, before chunking touched it.
 
-    `pages` is empty for an unknown id or a document ingested before store@4 kept
-    canonical pages; the client then falls back to `chunks` (ADR-0031).
+    `title` is the heading the OCR typed (empty when it found none); `pages` is empty for
+    an unknown id, which a reader shows as "not found" rather than falling back to chunks.
     """
 
     namespace: str

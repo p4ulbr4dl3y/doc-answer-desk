@@ -276,10 +276,10 @@ class PageView(ServiceModel):
 
 
 class DocumentPages(ServiceModel):
-    """The canonical document: pages and blocks, untouched by chunking.
+    """The canonical document: pages, blocks and its own title, untouched by chunking.
 
-    `pages` is empty for a document ingested before the store kept canonical pages, or for
-    an unknown id: the caller falls back to `chunks` instead of showing invented text.
+    `pages` is empty for an unknown id (or a chunk-only document): an empty reader, not
+    invented text. `title` is what the OCR named the document and may itself be empty.
     """
 
     namespace: str
