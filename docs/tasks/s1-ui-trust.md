@@ -28,7 +28,7 @@ scope:
   - docs/tasks/README.md
   - docs/tasks/s1-ui-trust.md
 depends_on: [s1-ui-noise]
-status: doing
+status: done
 dod:
   - stale-citations-marked
   - snippet-cleaned
