@@ -41,6 +41,20 @@ class JobState(StrEnum):
     running = "running"
     done = "done"
     failed = "failed"
+    cancelled = "cancelled"
+
+
+class JobKind(StrEnum):
+    """What a job was asked to ingest; the client supplies the words for each kind."""
+
+    upload = "upload"
+    sources = "sources"
+    paths = "paths"
+    corpus = "corpus"
+
+
+class JobNotCancellable(Exception):
+    """The job reached a terminal state before the cancel arrived."""
 
 
 def _now() -> datetime:
@@ -61,6 +75,12 @@ class Job:
     state: JobState = JobState.queued
     total: int | None = None
     processed: int = 0
+    # The entry being read right now: an upload name or a source uri. A page counter cannot
+    # be known before the OCR runs, but the file it is working on can.
+    current: str = ""
+    # Durable intent, not a flag on the CancelScope: a cancelled job must stay cancelled
+    # after a restart instead of being resumed as an interrupted one.
+    cancel_requested: bool = False
     error: str | None = None
     created_at: datetime = field(default_factory=_now)
     started_at: datetime | None = None
@@ -71,6 +91,27 @@ class Job:
     @property
     def subject(self) -> str:
         return self.principal.subject
+
+    @property
+    def kind(self) -> JobKind:
+        if self.upload_id:
+            return JobKind.upload
+        if self.sources:
+            return JobKind.sources
+        if self.paths:
+            return JobKind.paths
+        return JobKind.corpus
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        """The entries the job names, in the vocabulary of its kind."""
+        if self.upload_id:
+            return (self.upload_name,) if self.upload_name else ()
+        if self.sources:
+            return self.sources
+        if self.paths:
+            return self.paths
+        return ()
 
 
 class JobRegistry:
@@ -87,6 +128,7 @@ class JobRegistry:
         self._tasks = tasks
         self._jobs: dict[str, Job] = {}
         self._lock = anyio.Lock()
+        self._scopes: dict[str, anyio.CancelScope] = {}
         self._root = None if root is None else Path(root).expanduser()
 
     @classmethod
@@ -134,6 +176,32 @@ class JobRegistry:
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
 
+    async def cancel(self, principal: Principal, job_id: str) -> Job | None:
+        """Ask a job to stop; `None` means the caller may not see it.
+
+        A queued job is terminal immediately: its worker has not started. A running one is
+        interrupted through its own cancel scope, so the OCR request in flight is aborted
+        rather than left to finish. Cancelling an already cancelled job is a no-op, while a
+        finished job refuses: the state it reached is the truth.
+        """
+        principal.require("ingest")
+        job = self._jobs.get(job_id)
+        if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
+            return None
+        if job.state is JobState.cancelled:
+            return job
+        if job.state in (JobState.done, JobState.failed):
+            raise JobNotCancellable(f"job {job_id!r} already finished as {job.state.value}")
+        job.cancel_requested = True
+        scope = self._scopes.get(job.id)
+        if scope is not None:
+            scope.cancel()
+        else:
+            job.state = JobState.cancelled
+            job.finished_at = _now()
+            await self._journal(job)
+        return job
+
     def list(self, principal: Principal) -> tuple[Job, ...]:
         """Only this caller's jobs, newest first: an id is not the only secret."""
         principal.require("ingest")
@@ -147,28 +215,46 @@ class JobRegistry:
 
     async def _run(self, job: Job) -> None:
         async with self._lock:
-            job.state = JobState.running
-            job.started_at = _now()
-            job.attempts += 1
-            await self._journal(job)
-            try:
-                await self._ingest(job)
-            except OcrRagError as exc:
-                job.state = JobState.failed
-                job.error = f"{type(exc).__name__}: {exc}"
-            except Exception as exc:  # boundary: a job must fail, not take the server down
-                log.exception("ingest job %s crashed", job.id)
-                job.state = JobState.failed
-                job.error = f"internal error: {type(exc).__name__}"
-            else:
-                job.state = JobState.done
-            finally:
-                job.finished_at = _now()
-                await self._journal(job)
+            # A job cancelled while it waited for the lock never starts.
+            if job.state is not JobState.queued:
+                return
+            with anyio.CancelScope() as scope:
+                self._scopes[job.id] = scope
+                try:
+                    job.state = JobState.running
+                    job.started_at = _now()
+                    job.attempts += 1
+                    await self._journal(job)
+                    try:
+                        await self._ingest(job)
+                    except OcrRagError as exc:
+                        job.state = JobState.failed
+                        job.error = f"{type(exc).__name__}: {exc}"
+                    except Exception as exc:  # boundary: fail the job, not the server
+                        log.exception("ingest job %s crashed", job.id)
+                        job.state = JobState.failed
+                        job.error = f"internal error: {type(exc).__name__}"
+                    else:
+                        job.state = JobState.done
+                    finally:
+                        # Reaching here through Cancelled means the scope was cancelled:
+                        # a shutdown is not an intent to cancel, so only an explicit
+                        # request makes the state terminal.
+                        if job.cancel_requested and job.state is JobState.running:
+                            job.state = JobState.cancelled
+                finally:
+                    self._scopes.pop(job.id, None)
+                    if job.state in (JobState.done, JobState.failed, JobState.cancelled):
+                        job.current = ""
+                        job.finished_at = _now()
+                        with anyio.CancelScope(shield=True):
+                            await self._journal(job)
 
     async def _ingest(self, job: Job) -> None:
         if job.upload_id:
             job.total = 1
+            job.current = job.upload_name
+            await self._journal(job)
             job.documents.append(
                 await self._service.ingest_upload(
                     job.principal,
@@ -185,20 +271,26 @@ class JobRegistry:
             )
             job.total = len(files)
             for file in files:
+                job.current = file.name
+                await self._journal(job)
                 job.documents.append(await self._service.ingest_file(job.principal, file))
                 job.processed += 1
             return
         if job.sources:
             job.total = len(job.sources)
             for uri in job.sources:
+                job.current = uri
+                await self._journal(job)
                 job.documents.append(await self._service.ingest_source(job.principal, uri))
                 job.processed += 1
             return
-        sources = await self._service.sources(job.principal)
-        if not sources:
+        view = await self._service.sources(job.principal)
+        if not view.sources:
             raise ConfigError("connector found no sources")
-        job.total = len(sources)
-        for source in sources:
+        job.total = len(view.sources)
+        for source in view.sources:
+            job.current = source.uri
+            await self._journal(job)
             job.documents.append(await self._service.ingest_source(job.principal, source.uri))
             job.processed += 1
 
@@ -222,6 +314,12 @@ class JobRegistry:
 
     async def _resume(self, job: Job) -> None:
         """A queued job was never started; a running one died with its process."""
+        if job.cancel_requested:
+            job.state = JobState.cancelled
+            job.current = ""
+            job.finished_at = _now()
+            await self._journal(job)
+            return
         job.state = JobState.queued
         job.started_at = None
         job.finished_at = None
@@ -283,7 +381,11 @@ class JobRegistry:
     async def _prune(self) -> None:
         """Cap the finished history; an unfinished job is never dropped."""
         finished = sorted(
-            (job for job in self._jobs.values() if job.state in (JobState.done, JobState.failed)),
+            (
+                job
+                for job in self._jobs.values()
+                if job.state in (JobState.done, JobState.failed, JobState.cancelled)
+            ),
             key=lambda job: (job.created_at, job.id),
             reverse=True,
         )
@@ -313,6 +415,8 @@ def _dump(job: Job) -> dict[str, Any]:
         "state": job.state.value,
         "total": job.total,
         "processed": job.processed,
+        "current": job.current,
+        "cancel_requested": job.cancel_requested,
         "error": job.error,
         "created_at": job.created_at.isoformat(),
         "started_at": job.started_at.isoformat() if job.started_at else None,
@@ -336,6 +440,8 @@ def _load(payload: dict[str, Any]) -> Job:
         state=JobState(payload["state"]),
         total=None if payload.get("total") is None else int(payload["total"]),
         processed=int(payload.get("processed") or 0),
+        current=str(payload.get("current") or ""),
+        cancel_requested=bool(payload.get("cancel_requested")),
         error=None if payload.get("error") is None else str(payload["error"]),
         created_at=_time(payload["created_at"]),
         started_at=_time(payload["started_at"]) if payload.get("started_at") else None,
@@ -357,6 +463,8 @@ __all__ = [
     "MAX_ATTEMPTS",
     "MAX_JOBS",
     "Job",
+    "JobKind",
+    "JobNotCancellable",
     "JobRegistry",
     "JobState",
 ]

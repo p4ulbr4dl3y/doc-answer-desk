@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ocrrag_core import Block, ConfigError, Registry, StoreFilter, registry_with
+from ocrrag_core import Block, ConfigError, Registry, SourceRef, StoreFilter, registry_with
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -66,6 +66,14 @@ class TitledOcr(FakeOcr):
         heading = Block(id="title-1", type="title", text="  Договор аренды  ")
         page = page.model_copy(update={"blocks": (heading, *page.blocks)})
         return doc.model_copy(update={"pages": (page, *doc.pages[1:])})
+
+
+class SizedConnector(FakeConnector):
+    """A connector that reports the file size, as the files connector does."""
+
+    async def discover(self):  # type: ignore[no-untyped-def]
+        async for ref in super().discover():
+            yield SourceRef(uri=ref.uri, attrs={"size": str(len(self._docs[ref.uri]))})
 
 
 def _registry(docs: dict[str, bytes] | None = None, *, ocr: type[FakeOcr] = FakeOcr) -> Registry:
@@ -510,10 +518,19 @@ async def test_scan_names_added_changed_and_missing(tmp_path: Path) -> None:
         del connector._docs["a.txt"]
         third = await service.scan_sources(LOCAL_PRINCIPAL)
 
-    assert [(item.uri, item.document_id) for item in before] == [("a.txt", ""), ("b.txt", "")]
-    assert after[0].uri == "a.txt"
-    assert after[0].document_id
-    assert after[1].document_id == "", "a list knows the address, not the bytes"
+    assert [(item.uri, item.document_id) for item in before.sources] == [
+        ("a.txt", ""),
+        ("b.txt", ""),
+    ]
+    assert before.connector == "fake"
+    assert before.location == ""
+    assert after.sources[0].uri == "a.txt"
+    assert after.sources[0].document_id
+    assert after.sources[0].pages == 1
+    assert after.sources[0].size == 0, "a connector without a size reports unknown, not zero bytes"
+    assert after.sources[1].document_id == "", "a list knows the address, not the bytes"
+
+    assert first.scanned_at <= second.scanned_at
 
     assert [change.uri for change in first.unchanged] == ["a.txt"]
     assert [change.uri for change in first.added] == ["b.txt"]
@@ -522,6 +539,22 @@ async def test_scan_names_added_changed_and_missing(tmp_path: Path) -> None:
     assert second.changed[0].document_id
     assert [change.uri for change in third.missing] == ["a.txt"]
     assert third.missing[0].document_id == second.changed[0].document_id
+
+
+async def test_source_size_is_the_discovery_attribute(tmp_path: Path) -> None:
+    connector = SizedConnector({"a.txt": b"12345"})
+    registry = _registry({})
+    registry.register_instance("connector", connector)
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC),
+        registry=registry,
+        uploads_root=tmp_path / "uploads",
+    ) as service:
+        view = await service.sources(LOCAL_PRINCIPAL)
+
+    assert view.sources[0].size == 5
+    assert view.connector == "fake"
 
 
 async def test_a_changed_source_replaces_the_previous_document(tmp_path: Path) -> None:

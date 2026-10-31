@@ -37,6 +37,9 @@ function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
       return 'green'
     case 'failed':
       return 'red'
+    case 'cancelled':
+      // Cancelled is a decision, not a failure: it gets no alarm colour.
+      return 'neutral'
   }
 }
 

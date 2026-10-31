@@ -7,6 +7,7 @@ import json
 import time
 from pathlib import Path
 
+import anyio
 from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
@@ -78,6 +79,14 @@ class _ExpiredEmbedder(FakeEmbedder):
         raise DeadlineExceeded("embedder blew its budget")
 
 
+class _SlowOcr(FakeOcr):
+    """A stage that takes long enough for a cancel to arrive mid-document."""
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        await anyio.sleep(30)
+        return await super().to_document(raw)
+
+
 def _registry(
     docs: dict[str, bytes] | None = None,
     *,
@@ -125,10 +134,27 @@ def _wait_for_job(client: TestClient, job_id: str, timeout: float = 10.0) -> dic
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         status = client.get(f"/jobs/{job_id}").json()
-        if status["state"] in {"done", "failed"}:
+        if status["state"] in {"done", "failed", "cancelled"}:
             return status
         time.sleep(0.01)
     raise AssertionError(f"job {job_id} did not finish: {status}")
+
+
+def _wait_for_state(
+    client: TestClient,
+    job_id: str,
+    wanted: str,
+    timeout: float = 10.0,
+    *,
+    current: str | None = None,
+) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = client.get(f"/jobs/{job_id}").json()
+        if status["state"] == wanted and (current is None or status["current"] == current):
+            return status
+        time.sleep(0.01)
+    raise AssertionError(f"job {job_id} never reached {wanted}: {status}")
 
 
 def _ingest_all(client: TestClient) -> dict:
@@ -198,11 +224,16 @@ def test_sources_lists_what_the_connector_can_ingest(tmp_path: Path) -> None:
         after = client.get("/sources").json()
 
     assert before["namespace"]
+    assert before["connector"] == "fake"
+    assert before["location"] == ""
     assert [source["uri"] for source in before["sources"]] == ["act.txt", "policy.txt"]
     assert {source["document_id"] for source in before["sources"]} == {""}
+    assert {source["size"] for source in before["sources"]} == {0}
     assert all(source["document_id"] for source in after["sources"]), (
         "a list joins on the address: an indexed uri names its document without a scan"
     )
+    assert all(source["pages"] == 1 for source in after["sources"])
+    assert all(source["chunks"] > 0 for source in after["sources"])
 
 
 def test_me_reports_the_actions_the_caller_may_take(tmp_path: Path) -> None:
@@ -380,8 +411,51 @@ def test_a_job_reports_its_documents_and_timestamps(tmp_path: Path) -> None:
 
     assert status["created_at"] <= status["started_at"] <= status["finished_at"]
     assert len(status["documents"]) == status["processed"] == 2
+    assert status["kind"] == "corpus"
+    assert status["targets"] == []
+    assert status["current"] == ""
     assert [job["job_id"] for job in listed] == [job_id]
     assert listed[0]["documents"] == status["documents"]
+
+
+def test_a_job_names_its_goal_and_the_file_it_is_reading(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_SlowOcr()) as client:
+        accepted = client.post("/ingest", json={"sources": ["act.txt"]})
+        job_id = accepted.json()["job_id"]
+        running = _wait_for_state(client, job_id, "running", current="act.txt")
+        client.post(f"/jobs/{job_id}/cancel")
+        final = _wait_for_job(client, job_id)
+
+    assert running["kind"] == "sources"
+    assert running["targets"] == ["act.txt"]
+    assert running["current"] == "act.txt"
+    assert final["state"] == "cancelled"
+    assert final["current"] == ""
+
+
+def test_cancelling_a_running_job_stops_it(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_SlowOcr()) as client:
+        job_id = client.post("/ingest", json={"sources": ["act.txt"]}).json()["job_id"]
+        _wait_for_state(client, job_id, "running")
+        first = client.post(f"/jobs/{job_id}/cancel")
+        second = client.post(f"/jobs/{job_id}/cancel")
+        final = _wait_for_job(client, job_id)
+
+    assert first.status_code == 202
+    assert first.json()["state"] in {"running", "cancelled"}
+    assert second.status_code == 202
+    assert final["state"] == "cancelled"
+    assert final["documents"] == []
+
+
+def test_a_finished_job_cannot_be_cancelled(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        job_id = client.post("/ingest").json()["job_id"]
+        _wait_for_job(client, job_id)
+        response = client.post(f"/jobs/{job_id}/cancel")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "JobConflict"
 
 
 def test_session_history_survives_requests(tmp_path: Path) -> None:
@@ -716,7 +790,7 @@ def test_job_state_is_an_enum_on_the_wire(tmp_path: Path) -> None:
 
     assert accepted.status_code == 202
     assert accepted.json()["state"] in {"queued", "running", "done"}
-    assert job.json()["state"] in {"queued", "running", "done", "failed"}
+    assert job.json()["state"] in {"queued", "running", "done", "failed", "cancelled"}
 
 
 PDF = "%PDF-1.7\nАкт подписан директором.\n".encode()
@@ -790,6 +864,7 @@ def test_scan_reports_the_connector_diff_without_ingesting(tmp_path: Path) -> No
     assert [change["uri"] for change in scan["added"]] == ["policy.txt"]
     assert scan["changed"] == []
     assert scan["missing"] == []
+    assert scan["scanned_at"]
 
 
 def test_finished_jobs_survive_a_restart(tmp_path: Path) -> None:

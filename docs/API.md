@@ -60,16 +60,22 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 
 | метод | путь | тело | ответ |
 |---|---|---|---|
-| `GET` | `/sources` | - | `{namespace, sources[]}`: `{uri, document_id}` |
-| `POST` | `/sources/scan` | - | `{namespace, added[], changed[], unchanged[], missing[]}` |
+| `GET` | `/sources` | - | `{namespace, connector, location, sources[]}`: `{uri, document_id, title, pages, chunks, size}` |
+| `POST` | `/sources/scan` | - | `{namespace, scanned_at, added[], changed[], unchanged[], missing[]}` |
 | `POST` | `/ingest` | `{paths[], sources[]}` (ровно одно из двух) | `202 {job_id, state}` |
 | `GET` | `/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
-| `GET` | `/jobs/{id}` | - | `{job_id, state, total, processed, error, created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/jobs/{id}` | - | `{job_id, state, kind, targets[], current, total, processed, error, created_at, started_at, finished_at, documents[]}` |
+| `POST` | `/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 
 `GET /sources` связывает адрес с документом, который за ним стоит: `document_id` пуст,
-пока индекса нет, и называет документ, как только он появился. Связь идёт по адресу,
-поэтому список ничего не скачивает и открывается мгновенно даже с удалённым коннектором.
-Байты сравнивает только `POST /sources/scan`, и это явное действие.
+пока индекса нет, и называет документ, как только он появился. `title`, `pages` и
+`chunks` скопированы из сохранённого документа и пусты для неиндексированного источника;
+`size` - атрибут discovery, `0` значит «коннектор не сообщил размер». `connector` и
+`location` называют плагин и его корень, если он задан: список приходит со своим адресом,
+а не догадкой клиента. Связь идёт по адресу, поэтому список ничего не скачивает и
+открывается мгновенно даже с удалённым коннектором. Байты сравнивает только
+`POST /sources/scan`, и это явное действие. `scanned_at` ставит сервер: время сверки -
+факт, а не состояние клиента.
 
 `POST /sources/scan` ничего не меняет: он фетчит источники, хеширует их и классифицирует.
 `unchanged` - байты уже в индексе; `changed` - uri индексирован с другим хешем; `added` -
@@ -80,6 +86,14 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 Задание - файл `<jobs_root>/<id>.json` (version 1), записываемый атомарно при каждом
 изменении состояния. После рестарта `queued`/`running` возвращаются в очередь; попыток
 не больше трёх. `MAX_JOBS = 100` ограничивает только завершённую историю.
+
+`kind` (`upload`, `sources`, `paths`, `corpus`) и `targets` описывают цель задания
+данными; формулировки остаются клиенту. `current` - файл или uri, который читается
+сейчас, пустой между документами и после завершения. `POST /jobs/{id}/cancel` прерывает
+текущий OCR через cancel scope: `queued` становится `cancelled` сразу, `running` - на
+следующем await. Повторная отмена идемпотентна, завершённое задание даёт `409 JobConflict`.
+Отмена записывается в журнал (`cancel_requested`), поэтому после рестарта отменённое
+задание не возобновляется.
 
 ## Поиск и ответы
 
@@ -115,6 +129,7 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 | `401` | нет или неверный токен, `WWW-Authenticate: Bearer` |
 | `403` | у токена нет scope |
 | `404` | неизвестный документ, задание или сессия |
+| `409` | задание уже завершено, отменять нечего |
 | `413` | тело больше `request_max_body_size` |
 | `422` | `PermanentError`, например неподдерживаемый формат загрузки |
 | `503` | `TransientError`, `DeadlineExceeded`; с `Retry-After` |

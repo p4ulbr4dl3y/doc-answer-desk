@@ -62,7 +62,7 @@ from ocrrag_services import (
 )
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
-from .jobs import DEFAULT_JOBS_ROOT, Job, JobRegistry
+from .jobs import DEFAULT_JOBS_ROOT, Job, JobNotCancellable, JobRegistry
 from .schemas import (
     AskRequest,
     AskResponse,
@@ -146,6 +146,7 @@ def create_app(
             ingest,
             jobs,
             job_status,
+            cancel_job,
             list_recorded_sessions,
             recorded_session,
         ],
@@ -164,6 +165,7 @@ def create_app(
             ValidationException: _validation_error,
             SessionNotFound: _session_not_found,
             DocumentNotFound: _document_not_found,
+            JobNotCancellable: _job_conflict,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
         },
@@ -380,9 +382,12 @@ async def sources(principal: NamedDependency[Principal], state: State) -> Source
     Without this a client can only say "ingest everything": paths are a server-side
     detail and connector uris are the connector's own namespace (ADR-0025).
     """
+    view = await state.service.sources(principal)
     return SourcesResponse(
         namespace=state.service.namespace,
-        sources=await state.service.sources(principal),
+        sources=view.sources,
+        connector=view.connector,
+        location=view.location,
     )
 
 
@@ -470,6 +475,9 @@ def _job_status(job: Job) -> JobStatus:
     return JobStatus(
         job_id=job.id,
         state=job.state,
+        kind=job.kind,
+        targets=job.targets,
+        current=job.current,
         total=job.total,
         processed=job.processed,
         error=job.error,
@@ -478,6 +486,22 @@ def _job_status(job: Job) -> JobStatus:
         finished_at=job.finished_at,
         documents=tuple(job.documents),
     )
+
+
+@post("/jobs/{job_id:str}/cancel", status_code=202)
+async def cancel_job(
+    job_id: FromPath[str], principal: NamedDependency[Principal], state: State
+) -> JobStatus:
+    """Stop a queued or running job; the current OCR request is interrupted.
+
+    A running job is marked as cancelling here and becomes `cancelled` on its next await;
+    the client sees that through the same polling it already does. Cancelling twice is not
+    an error, but cancelling a finished job is a state conflict.
+    """
+    job = await state.jobs.cancel(principal, job_id)
+    if job is None:
+        raise NotFoundException(detail=f"unknown job {job_id!r}")
+    return _job_status(job)
 
 
 @get("/sessions")
@@ -596,6 +620,14 @@ def _session_not_found(request: Request, exc: SessionNotFound) -> Response[dict[
     return Response(
         {"error": {"code": "NotFound", "message": str(exc)}},
         status_code=404,
+    )
+
+
+def _job_conflict(request: Request, exc: JobNotCancellable) -> Response[dict[str, object]]:
+    """The job already reached a terminal state; its result is not an error to hide."""
+    return Response(
+        {"error": {"code": "JobConflict", "message": str(exc)}},
+        status_code=409,
     )
 
 

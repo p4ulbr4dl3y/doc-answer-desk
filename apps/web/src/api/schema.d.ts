@@ -175,6 +175,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CancelJob */
+        post: operations["JobsJobIdCancelCancelJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -452,22 +469,33 @@ export interface components {
             sources: (string | unknown)[];
         };
         /**
+         * JobKind
+         * @description What a job was asked to ingest; the client supplies the words for each kind.
+         * @enum {string}
+         */
+        JobKind: "upload" | "sources" | "paths" | "corpus";
+        /**
          * JobState
          * @enum {string}
          */
-        JobState: "queued" | "running" | "done" | "failed";
+        JobState: "queued" | "running" | "done" | "failed" | "cancelled";
         /** JobStatus */
         JobStatus: {
             /** Format: date-time */
             created_at: string;
+            /** @default  */
+            current: string;
             /** @default [] */
             documents: components["schemas"]["IngestReport"][];
             error?: string | null;
             finished_at?: string | null;
             job_id: string;
+            kind: components["schemas"]["JobKind"];
             processed: number;
             started_at?: string | null;
             state: components["schemas"]["JobState"];
+            /** @default [] */
+            targets: string[];
             total: number | null;
         };
         /** JobsResponse */
@@ -544,6 +572,8 @@ export interface components {
             /** @default [] */
             missing: components["schemas"]["SourceChange"][];
             namespace: string;
+            /** Format: date-time */
+            scanned_at: string;
             /** @default [] */
             unchanged: components["schemas"]["SourceChange"][];
         };
@@ -616,12 +646,24 @@ export interface components {
         };
         /** SourceInfo */
         SourceInfo: {
+            /** @default 0 */
+            chunks: number;
             /** @default  */
             document_id: string;
+            /** @default 0 */
+            pages: number;
+            /** @default 0 */
+            size: number;
+            /** @default  */
+            title: string;
             uri: string;
         };
         /** SourcesResponse */
         SourcesResponse: {
+            /** @default  */
+            connector: string;
+            /** @default  */
+            location: string;
             namespace: string;
             sources: components["schemas"]["SourceInfo"][];
         };
@@ -998,6 +1040,43 @@ export interface operations {
         responses: {
             /** @description Request fulfilled, document follows */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    JobsJobIdCancelCancelJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

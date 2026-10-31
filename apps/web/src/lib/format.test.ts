@@ -150,6 +150,7 @@ describe('jobStateLabel', () => {
     expect(jobStateLabel('running')).toBe('идёт')
     expect(jobStateLabel('done')).toBe('готово')
     expect(jobStateLabel('failed')).toBe('ошибка')
+    expect(jobStateLabel('cancelled')).toBe('отменено')
   })
 
   it('passes an unknown state through', () => {

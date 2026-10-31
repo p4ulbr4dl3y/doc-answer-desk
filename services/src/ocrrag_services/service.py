@@ -8,6 +8,7 @@ sessions belong to the apps layer.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
 
@@ -81,10 +82,32 @@ class SourceInfo(ServiceModel):
     `document_id` is empty when the index holds nothing for this uri. The pairing is by
     address, not by content: a source list has to stay cheap, so it never fetches or hashes
     anything. Bytes are compared only by `POST /sources/scan`, which reads every file.
+
+    `title`, `pages` and `chunks` are copied from the stored document, so a list can show
+    the name the corpus already uses instead of a file name. They stay empty/zero for a
+    source the index does not hold. `size` is the connector's discovery attribute; `0` means
+    the connector did not report one, not a zero-byte file.
     """
 
     uri: str
     document_id: str = ""
+    title: str = ""
+    pages: int = 0
+    chunks: int = 0
+    size: int = 0
+
+
+class SourcesView(ServiceModel):
+    """What the connector offers plus the address it was configured with.
+
+    `connector` is the plugin name; `location` is the connector's configured root when the
+    stage has one. A list without its address is a list from nowhere, so both travel with
+    the entries rather than being guessed by a client.
+    """
+
+    sources: tuple[SourceInfo, ...] = ()
+    connector: str = ""
+    location: str = ""
 
 
 class PipelineInfo(ServiceModel):
@@ -197,6 +220,7 @@ class ScanReport(ServiceModel):
     changed: tuple[SourceChange, ...] = ()
     unchanged: tuple[SourceChange, ...] = ()
     missing: tuple[SourceChange, ...] = ()
+    scanned_at: datetime
 
 
 class SearchHit(ServiceModel):
@@ -569,7 +593,7 @@ class PipelineService:
         _check_ingest_items("sources", uris)
         return tuple([await self.ingest_source(principal, uri) for uri in uris])
 
-    async def sources(self, principal: Principal) -> tuple[SourceInfo, ...]:
+    async def sources(self, principal: Principal) -> SourcesView:
         """What the connector discovers, and which of it the index already holds.
 
         The join is by uri: "this address is indexed" is a fact a list can answer without
@@ -580,12 +604,12 @@ class PipelineService:
         principal.require("ingest")
         refs = await self._pipeline.sources()
         indexed = _indexed_by_source(await self._pipeline.document_stats())
-        return tuple(
-            SourceInfo(
-                uri=ref.uri,
-                document_id=indexed[ref.uri].document_id if ref.uri in indexed else "",
-            )
-            for ref in refs
+        stage = self._pipeline.spec.stage("connector")
+        root = "" if stage is None else stage.config.get("root")
+        return SourcesView(
+            sources=tuple(_source_info(ref, indexed.get(ref.uri)) for ref in refs),
+            connector="" if stage is None else stage.plugin,
+            location=root if isinstance(root, str) else "",
         )
 
     async def ingest_source(self, principal: Principal, uri: str) -> IngestReport:
@@ -608,10 +632,10 @@ class PipelineService:
         index and the pipeline has nothing to index.
         """
         principal.require("ingest")
-        sources = await self.sources(principal)
-        if not sources:
+        view = await self.sources(principal)
+        if not view.sources:
             raise ConfigError("connector found no sources")
-        return tuple([await self.ingest_source(principal, source.uri) for source in sources])
+        return tuple([await self.ingest_source(principal, source.uri) for source in view.sources])
 
     async def delete_document(self, principal: Principal, document_id: str) -> DeleteReport:
         """Remove a document from search and from the canonical store.
@@ -677,6 +701,7 @@ class PipelineService:
             changed=tuple(changed),
             unchanged=tuple(unchanged),
             missing=missing,
+            scanned_at=datetime.now(UTC),
         )
 
     async def _retire_superseded(self, uri: str, keep_document_id: str) -> int:
@@ -908,6 +933,32 @@ def _check_page(name: str, value: int | None) -> None:
     is a caller bug, not an empty window."""
     if value is not None and value < 0:
         raise ConfigError(f"{name} must be >= 0")
+
+
+def _source_info(ref: SourceRef, stat: DocumentStat | None) -> SourceInfo:
+    """One list row: the address, its stored document, and the discovery size.
+
+    A connector that reports no size yields `0`, never a guess from the uri or a file name.
+    """
+    if stat is None:
+        return SourceInfo(uri=ref.uri, size=_size_of(ref))
+    return SourceInfo(
+        uri=ref.uri,
+        document_id=stat.document_id,
+        title=stat.title,
+        pages=stat.page_to - stat.page_from + 1,
+        chunks=stat.chunks,
+        size=_size_of(ref),
+    )
+
+
+def _size_of(ref: SourceRef) -> int:
+    """Discovery size in bytes; a value that is not a non-negative integer is unknown."""
+    try:
+        size = int(ref.attrs.get("size", ""))
+    except (TypeError, ValueError):
+        return 0
+    return size if size >= 0 else 0
 
 
 def _indexed_by_source(stats: Sequence[DocumentStat]) -> dict[str, DocumentStat]:

@@ -26,7 +26,7 @@ from ocrrag_services import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .jobs import JobState
+from .jobs import JobKind, JobState
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
@@ -117,6 +117,10 @@ class IngestRequest(ApiModel):
 class JobStatus(ApiModel):
     job_id: str
     state: JobState
+    # The goal as data: a client words `upload`/`sources`/`paths`/`corpus` itself.
+    kind: JobKind
+    targets: tuple[str, ...] = ()
+    current: str = ""
     total: int | None
     processed: int
     error: str | None = None
@@ -144,6 +148,9 @@ class SourcesResponse(ApiModel):
 
     namespace: str
     sources: tuple[SourceInfo, ...]
+    # The list's own address: a plugin name and its configured root when the stage has one.
+    connector: str = ""
+    location: str = ""
 
 
 class ChunksResponse(ApiModel):
