@@ -53,7 +53,7 @@ def load_corpus(root: str | Path, *, limit: int | None = None) -> list[CorpusDoc
                 data=data,
                 pages=_as_int(header.get("pages")),
                 category=_as_str(header.get("category")),
-                content_hash=_as_str(header.get("doc_sha256")) or hashlib.sha256(data).hexdigest(),
+                content_hash=hashlib.sha256(data).hexdigest(),
             )
         )
     if not docs:

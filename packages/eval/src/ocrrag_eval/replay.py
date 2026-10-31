@@ -12,6 +12,7 @@ the drift would only show up as wrong chunks.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -79,6 +80,10 @@ class ReplayOcr:
         pages: list[Page] = []
         skipped = 0
         recovered = dropped = extra_forks = unknown = 0
+        # Identity is the bytes the connector fetched, never a field of the record. The
+        # recorded PDF hash is provenance from the dataset; a replay document is the JSONL
+        # container, and scan has to compare it with the same hash a real connector reports.
+        digest = _digest(raw)
         for row in rows:
             raw_text = str(row["raw"])
             finish = str(row.get("finish_reason") or "stop")
@@ -102,18 +107,16 @@ class ReplayOcr:
                 dropped += single.dropped
                 extra_forks += single.extra_forks
                 unknown += single.unknown_labels
-                pages.append(_page(single, width=width, height=height, seed=_seed(raw)))
+                pages.append(_page(single, width=width, height=height, seed=digest))
 
         pages.sort(key=lambda page: page.index)
         first = rows[0] if rows else {}
-        document_id = raw.content_hash[:16] or _seed(raw)[:16]
         return Document(
-            id=document_id,
+            id=digest[:16],
             source=raw.uri,
-            # The recorded hash is of the container file, the dataset header carries the
-            # real PDF hash: keep the provenance the source actually provides instead of
-            # degrading it to "some file" (ADR-0031).
-            content_hash=_text(first.get("doc_sha256")) or raw.content_hash,
+            # The bytes the connector delivered are the identity; `doc_sha256` is a
+            # dataset header and must not become a document's content hash.
+            content_hash=digest,
             source_name=_text(first.get("doc")),
             media_type="application/pdf" if _is_pdf(first.get("doc")) else "",
             pages=tuple(pages),
@@ -158,8 +161,9 @@ def _size(px: object) -> tuple[int, int]:
     return 0, 0
 
 
-def _seed(raw: RawDoc) -> str:
-    return raw.content_hash or "0" * 64
+def _digest(raw: RawDoc) -> str:
+    """The hash of the bytes the connector fetched; pipeline fills it before OCR."""
+    return raw.content_hash or hashlib.sha256(raw.data).hexdigest()
 
 
 def _text(value: object) -> str:
