@@ -139,6 +139,61 @@ class ChunksResponse(ApiModel):
     chunks: tuple[DocumentChunk, ...] = ()
 
 
+class CellResponse(ApiModel):
+    """A table cell with declared spans; the client draws the merge, the server keeps it."""
+
+    text: str = ""
+    rowspan: int = 1
+    colspan: int = 1
+    header: bool = False
+
+
+class RowResponse(ApiModel):
+    cells: tuple[CellResponse, ...] = ()
+
+
+class TableResponse(ApiModel):
+    rows: tuple[RowResponse, ...] = ()
+
+
+class BlockResponse(ApiModel):
+    """A typed OCR block. `tables` is data: a client renders cells, never markup.
+
+    `bbox` is a list, not a tuple: a generated client flattens a tuple to `number[]`
+    anyway, so promising an exact length here would only make the promise unreachable.
+    """
+
+    block_id: str
+    type: str
+    text: str
+    bbox: list[float] | None = None
+    tables: tuple[TableResponse, ...] = ()
+
+
+class PageResponse(ApiModel):
+    index: int
+    width: int = 0
+    height: int = 0
+    blocks: tuple[BlockResponse, ...] = ()
+
+
+class PagesResponse(ApiModel):
+    """The canonical document: what OCR saw, before chunking touched it.
+
+    `pages` is empty for an unknown id or a document ingested before store@4 kept
+    canonical pages; the client then falls back to `chunks` (ADR-0031).
+    """
+
+    namespace: str
+    document_id: str
+    source: str = ""
+    source_name: str = ""
+    content_hash: str = ""
+    media_type: str = ""
+    page_count: int = 0
+    pages: tuple[PageResponse, ...] = ()
+
+
 class MeResponse(ApiModel):
     """What this caller may do, so a client hides actions its token cannot exercise.
 

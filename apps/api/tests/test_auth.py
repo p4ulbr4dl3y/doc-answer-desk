@@ -235,6 +235,7 @@ def test_an_unknown_mode_is_a_config_error() -> None:
         ("post", "/ingest"),
         ("get", "/documents"),
         ("get", "/documents/x/chunks"),
+        ("get", "/documents/x/pages"),
         ("get", "/sources"),
         ("get", "/me"),
         ("get", "/jobs"),

@@ -233,6 +233,35 @@ async def test_document_chunks_are_bounded_validated_and_scoped(tmp_path: Path) 
     assert (empty.namespace, empty.source, empty.chunks) == (namespace, "", ())
 
 
+async def test_document_pages_are_the_canonical_document(tmp_path: Path) -> None:
+    document = tmp_path / "two-pages.txt"
+    document.write_text("Первая страница.\fВторая страница.", encoding="utf-8")
+    asker = Principal(subject="token:asker", scopes=frozenset({"ask"}), kind="token")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        report = (await service.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
+        whole = await service.document_pages(LOCAL_PRINCIPAL, report.document_id)
+        first = await service.document_pages(
+            LOCAL_PRINCIPAL, report.document_id, page_from=0, page_to=0
+        )
+        missing = await service.document_pages(LOCAL_PRINCIPAL, "missing")
+        with pytest.raises(ConfigError, match="page_to must be >= page_from"):
+            await service.document_pages(LOCAL_PRINCIPAL, "doc", page_from=2, page_to=1)
+        with pytest.raises(ConfigError, match=r"page_from must be >= 0"):
+            await service.document_pages(LOCAL_PRINCIPAL, "doc", page_from=-1)
+        with pytest.raises(Forbidden, match="search"):
+            await service.document_pages(asker, "doc")
+
+    assert whole.document_id == report.document_id
+    assert whole.page_count == 2, "the count is the document, not the requested window"
+    assert [page.index for page in whole.pages] == [0, 1]
+    assert whole.pages[0].blocks[0].text == "Первая страница."
+    assert whole.source_name == "two-pages.txt"
+    assert [page.index for page in first.pages] == [0]
+    assert first.page_count == 2
+    assert (missing.page_count, missing.pages) == (0, ())
+
+
 async def test_a_read_wider_than_the_limit_is_refused_not_truncated(tmp_path: Path) -> None:
     dense = CORPUS_SPEC.replace("{min_tokens: 1}", "{max_tokens: 2, overlap: 0, min_tokens: 1}")
     # Two pages of 70 chunks each: the whole document is over the cap, one page is not.

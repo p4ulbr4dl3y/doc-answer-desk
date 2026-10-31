@@ -236,6 +236,37 @@ def test_chunks_expose_the_text_behind_a_citation(tmp_path: Path) -> None:
     assert all(chunk["text"] for chunk in window["chunks"])
 
 
+def test_pages_expose_the_canonical_document(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        document = client.get("/documents").json()["documents"][0]
+        whole = client.get(f"/documents/{document['document_id']}/pages").json()
+        window = client.get(
+            f"/documents/{document['document_id']}/pages",
+            params={"page_from": 0, "page_to": 0},
+        ).json()
+        unknown = client.get("/documents/missing/pages")
+        negative = client.get("/documents/x/pages", params={"page_from": -1})
+        inverted = client.get("/documents/x/pages", params={"page_from": 2, "page_to": 1})
+
+    assert whole["document_id"] == document["document_id"]
+    assert whole["source_name"] == document["source_name"]
+    assert whole["page_count"] >= 1
+    assert whole["pages"], "a canonical document must expose its pages"
+    assert whole["pages"][0]["index"] == 0
+    assert whole["pages"][0]["blocks"], "a page must expose its typed blocks"
+    assert all(isinstance(block["tables"], list) for block in whole["pages"][0]["blocks"])
+    assert [page["index"] for page in window["pages"]] == [0]
+
+    # A stale citation is an empty document, not a server error; a bad window is a 400.
+    assert unknown.status_code == 200
+    assert (unknown.json()["page_count"], unknown.json()["pages"]) == (0, [])
+    assert negative.status_code == 400
+    assert negative.json()["error"]["code"] == "ValidationError"
+    assert inverted.status_code == 400
+    assert inverted.json()["error"]["code"] == "ConfigError"
+
+
 def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         client.post("/ingest")

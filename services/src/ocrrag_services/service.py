@@ -15,11 +15,14 @@ import anyio
 import yaml
 from ocrrag_core import (
     Answer,
+    Block,
     Chunk,
     ConfigError,
+    Document,
     DocumentStat,
     Hit,
     IngestResult,
+    Page,
     Pipeline,
     Registry,
     ScoreKind,
@@ -133,6 +136,8 @@ class DocumentInfo(ServiceModel):
     page_from: int
     page_to: int
     source: str = ""
+    source_name: str = ""
+    content_hash: str = ""
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -142,6 +147,8 @@ class DocumentInfo(ServiceModel):
             page_from=stat.page_from,
             page_to=stat.page_to,
             source=stat.source,
+            source_name=stat.source_name,
+            content_hash=stat.content_hash,
         )
 
 
@@ -190,6 +197,110 @@ class DocumentChunks(ServiceModel):
     document_id: str
     source: str = ""
     chunks: tuple[DocumentChunk, ...] = ()
+
+
+class CellView(ServiceModel):
+    """One table cell: text and declared spans, exactly as the store kept them."""
+
+    text: str = ""
+    rowspan: int = 1
+    colspan: int = 1
+    header: bool = False
+
+
+class RowView(ServiceModel):
+    cells: tuple[CellView, ...] = ()
+
+
+class TableView(ServiceModel):
+    rows: tuple[RowView, ...] = ()
+
+
+class BlockView(ServiceModel):
+    """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031)."""
+
+    block_id: str
+    type: str
+    text: str
+    bbox: tuple[float, float, float, float] | None = None
+    tables: tuple[TableView, ...] = ()
+
+    @classmethod
+    def from_block(cls, block: Block) -> Self:
+        bbox = block.bbox
+        return cls(
+            block_id=block.id,
+            type=block.type,
+            text=block.text,
+            bbox=((bbox.x0, bbox.y0, bbox.x1, bbox.y1) if bbox is not None else None),
+            tables=tuple(
+                TableView(
+                    rows=tuple(
+                        RowView(
+                            cells=tuple(
+                                CellView(
+                                    text=cell.text,
+                                    rowspan=cell.rowspan,
+                                    colspan=cell.colspan,
+                                    header=cell.header,
+                                )
+                                for cell in row.cells
+                            )
+                        )
+                        for row in table.rows
+                    )
+                )
+                for table in block.tables
+            ),
+        )
+
+
+class PageView(ServiceModel):
+    """One canonical page: its geometry and every block the OCR produced."""
+
+    index: int
+    width: int = 0
+    height: int = 0
+    blocks: tuple[BlockView, ...] = ()
+
+    @classmethod
+    def from_page(cls, page: Page) -> Self:
+        return cls(
+            index=page.index,
+            width=page.width,
+            height=page.height,
+            blocks=tuple(BlockView.from_block(block) for block in page.blocks),
+        )
+
+
+class DocumentPages(ServiceModel):
+    """The canonical document: pages and blocks, untouched by chunking.
+
+    `pages` is empty for a document ingested before the store kept canonical pages, or for
+    an unknown id: the caller falls back to `chunks` instead of showing invented text.
+    """
+
+    namespace: str
+    document_id: str
+    source: str = ""
+    source_name: str = ""
+    content_hash: str = ""
+    media_type: str = ""
+    page_count: int = 0
+    pages: tuple[PageView, ...] = ()
+
+    @classmethod
+    def from_document(cls, namespace: str, document: Document) -> Self:
+        return cls(
+            namespace=namespace,
+            document_id=document.id,
+            source=document.source,
+            source_name=document.source_name,
+            content_hash=document.content_hash,
+            media_type=document.media_type,
+            page_count=len(document.pages),
+            pages=tuple(PageView.from_page(page) for page in document.pages),
+        )
 
 
 class PipelineService:
@@ -362,6 +473,48 @@ class PipelineService:
             document_id=window.document_id,
             source=window.source,
             chunks=tuple(DocumentChunk.from_chunk(chunk) for chunk in window.chunks),
+        )
+
+    async def document_pages(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> DocumentPages:
+        """The canonical document: pages and typed blocks, not chunk windows.
+
+        Chunks overlap and cut tables; a reader wants the document as OCR saw it. The
+        window is the same zero-based, inclusive range `document_chunks` accepts, so a
+        citation link keeps working after the switch (ADR-0031). An unknown document is an
+        empty `pages`, exactly like an empty chunk window.
+        """
+        principal.require("search")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        _check_page("page_from", page_from)
+        _check_page("page_to", page_to)
+        if page_from is not None and page_to is not None and page_to < page_from:
+            raise ConfigError("page_to must be >= page_from")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            return DocumentPages(namespace=self.namespace, document_id=document_id)
+        pages = tuple(
+            PageView.from_page(page)
+            for page in document.pages
+            if (page_from is None or page.index >= page_from)
+            and (page_to is None or page.index <= page_to)
+        )
+        return DocumentPages(
+            namespace=self.namespace,
+            document_id=document.id,
+            source=document.source,
+            source_name=document.source_name,
+            content_hash=document.content_hash,
+            media_type=document.media_type,
+            page_count=len(document.pages),
+            pages=pages,
         )
 
     async def search(

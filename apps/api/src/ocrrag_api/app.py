@@ -34,13 +34,17 @@ from ocrrag_services import (
     DEFAULT_SESSIONS_ROOT,
     MAX_PAGE_SIZE,
     SESSION_ID_PATTERN,
+    BlockView,
     ChatService,
+    DocumentPages,
     Forbidden,
+    PageView,
     PipelineInfo,
     PipelineService,
     Principal,
     SessionDetail,
     SessionNotFound,
+    TableView,
     Unauthenticated,
     list_session_page,
     read_session,
@@ -51,6 +55,8 @@ from .jobs import Job, JobRegistry
 from .schemas import (
     AskRequest,
     AskResponse,
+    BlockResponse,
+    CellResponse,
     ChunksResponse,
     DocumentsResponse,
     IngestAccepted,
@@ -58,10 +64,14 @@ from .schemas import (
     JobsResponse,
     JobStatus,
     MeResponse,
+    PageResponse,
+    PagesResponse,
+    RowResponse,
     SearchRequest,
     SearchResponse,
     SessionsResponse,
     SourcesResponse,
+    TableResponse,
 )
 
 PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
@@ -108,6 +118,7 @@ def create_app(
             me,
             documents,
             document_chunks,
+            document_pages,
             sources,
             ask,
             search,
@@ -266,6 +277,27 @@ async def document_chunks(
         source=window.source,
         chunks=window.chunks,
     )
+
+
+@get("/documents/{document_id:str}/pages")
+async def document_pages(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+    page_from: Annotated[int | None, Parameter(ge=0)] = None,
+    page_to: Annotated[int | None, Parameter(ge=0)] = None,
+) -> PagesResponse:
+    """The canonical document: pages, typed blocks and tables, not chunks.
+
+    A reader wants the text OCR saw, not a retrieval window: chunks overlap and cut
+    tables at their boundaries. The window is the same zero-based, inclusive range
+    `chunks` accepts, so a citation link keeps pointing at the right pages. An unknown
+    document is an empty page list, never a 404 (ADR-0031).
+    """
+    view = await state.service.document_pages(
+        principal, document_id, page_from=page_from, page_to=page_to
+    )
+    return _pages_response(view)
 
 
 @get("/sources")
@@ -473,6 +505,58 @@ def _forbidden(request: Request, exc: Forbidden) -> Response[dict[str, object]]:
     return Response(
         {"error": {"code": type(exc).__name__, "message": "not allowed"}},
         status_code=403,
+    )
+
+
+def _pages_response(view: DocumentPages) -> PagesResponse:
+    """Service view -> wire shape: one conversion, so the two cannot drift field by field."""
+    return PagesResponse(
+        namespace=view.namespace,
+        document_id=view.document_id,
+        source=view.source,
+        source_name=view.source_name,
+        content_hash=view.content_hash,
+        media_type=view.media_type,
+        page_count=view.page_count,
+        pages=tuple(_page_response(page) for page in view.pages),
+    )
+
+
+def _page_response(page: PageView) -> PageResponse:
+    return PageResponse(
+        index=page.index,
+        width=page.width,
+        height=page.height,
+        blocks=tuple(_block_response(block) for block in page.blocks),
+    )
+
+
+def _block_response(block: BlockView) -> BlockResponse:
+    return BlockResponse(
+        block_id=block.block_id,
+        type=block.type,
+        text=block.text,
+        bbox=list(block.bbox) if block.bbox is not None else None,
+        tables=tuple(_table_response(table) for table in block.tables),
+    )
+
+
+def _table_response(table: TableView) -> TableResponse:
+    return TableResponse(
+        rows=tuple(
+            RowResponse(
+                cells=tuple(
+                    CellResponse(
+                        text=cell.text,
+                        rowspan=cell.rowspan,
+                        colspan=cell.colspan,
+                        header=cell.header,
+                    )
+                    for cell in row.cells
+                )
+            )
+            for row in table.rows
+        )
     )
 
 
