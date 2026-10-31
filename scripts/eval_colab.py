@@ -293,23 +293,54 @@ def _wait(session: str, out: Path, timeout_min: float) -> dict[str, Any]:
         time.sleep(POLL_INTERVAL_S)
 
 
+def _with_retries(action: Any, description: str, attempts: int = 4, backoff: float = 10.0) -> Any:
+    """Colab's contents API drops connections under load; one failure is noise, not a verdict.
+
+    Every action wrapped here is idempotent (same target path), so re-running it after an
+    `SSLEOFError` cannot corrupt the VM's copy of a file.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return action()
+        except SystemExit:
+            if attempt == attempts:
+                raise
+            _say(f"{description} failed (attempt {attempt}/{attempts}), retrying")
+            time.sleep(backoff * attempt)
+    return None
+
+
 def _upload(session: str, local: Path, remote: str) -> None:
     """One file, split into parts the contents API accepts and rejoined in the VM.
 
     `colab upload` answers 400 for a 154 MiB body: the GGUF travels in 32 MiB parts and is
     concatenated by a short cell. The sha256 of the rejoined file is compared here, so a
     truncated part fails loudly instead of loading a corrupt model.
+
+    Each part is retried on its own and skipped when the VM already holds it: a flaky link
+    then costs one part, not the whole 155 MiB, and a rerun resumes where it stopped.
     """
     if local.stat().st_size <= UPLOAD_CHUNK_BYTES:
-        _colab("upload", str(local), remote, "-s", session, timeout=None)
+        _with_retries(
+            lambda: _colab("upload", str(local), remote, "-s", session, timeout=None),
+            f"upload {local.name}",
+        )
         return
     parts = _split_file(local)
-    for part in parts:
-        _colab("upload", str(part), f"{remote}.{part.name}", "-s", session, timeout=None)
     target = Path(remote).name
+    for part in parts:
+        name = f"{target}.{part.name}"
+        if _remote_has(session, name):
+            _say(f"{name}: already in the VM, skipping")
+            continue
+        _with_retries(
+            lambda part=part, name=name: _colab(
+                "upload", str(part), f"{remote}.{part.name}", "-s", session, timeout=None
+            ),
+            f"upload {name}",
+        )
     _say(f"rejoining {len(parts)} parts into {target}")
-    output = _exec(
-        session,
+    cell = (
         "import hashlib, pathlib\n"
         f"root = pathlib.Path({REMOTE_DIR!r})\n"
         f"parts = sorted(root.glob({target + '.part-*'!r}))\n"
@@ -318,8 +349,9 @@ def _upload(session: str, local: Path, remote: str) -> None:
         "    for part in parts:\n"
         "        out.write(part.read_bytes())\n"
         "        part.unlink()\n"
-        "print('__SHA256__', hashlib.sha256(target.read_bytes()).hexdigest())\n",
+        "print('__SHA256__', hashlib.sha256(target.read_bytes()).hexdigest())\n"
     )
+    output = _with_retries(lambda: _exec(session, cell), f"rejoin {target}")
     if hashlib.sha256(local.read_bytes()).hexdigest() not in output:
         raise SystemExit(f"uploaded {target} does not match its local sha256:\n{output}")
 

@@ -404,9 +404,14 @@ def _eval_command(
     if args.embed_cache:
         command += ["--embed-cache", args.embed_cache]
     if dataset:
+        # The command runs with cwd=repo, so a bare name from `jobs.json` must be anchored to
+        # the workdir; a single-job run already passes an absolute path.
+        dataset_path = Path(dataset)
+        if not dataset_path.is_absolute():
+            dataset_path = workdir / dataset_path
         command += [
             "--dataset",
-            dataset,
+            str(dataset_path),
             "--scores-out",
             str(target / "scores.jsonl"),
             "--predictions-out",
@@ -530,9 +535,13 @@ def _evaluate_suite(args: argparse.Namespace, status: dict[str, Any]) -> int:
             _write_status(root, status)
             _say(f"job {job['name']}: ok={entry['ok']} seconds={entry['seconds']}")
             if not entry["ok"]:
-                status["error"] = f"job {job['name']} failed"
-                return 1
+                # One broken job must not throw away the warm VM and the finished jobs: the
+                # rest still measures something, and `--only` can rerun just the failure.
+                status.setdefault("failed", []).append(job["name"])
         status["current"] = ""
+        if status.get("failed"):
+            status["error"] = f"jobs failed: {', '.join(status['failed'])}"
+            return 1
         return 0
     finally:
         server.cleanup()

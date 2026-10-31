@@ -74,6 +74,30 @@ def _select(payload: dict[str, Any], only: str, skip_optional: bool) -> list[dic
     return jobs
 
 
+def _retry(action: Any, description: str, attempts: int = 4) -> Any:
+    """Colab's contents API drops connections mid-upload often enough that one failure is noise.
+
+    The uploads are idempotent (same target path), so a whole-file retry is safe even for the
+    chunked reranker upload: the parts are re-sent and rejoined from scratch.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return action()
+        except SystemExit:
+            if attempt == attempts:
+                raise
+            _say(f"{description} failed (attempt {attempt}/{attempts}), retrying")
+            time.sleep(15 * attempt)
+    return None
+
+
+def _upload(session: str, local: Path, remote: str, *, timeout: float | None = None) -> None:
+    _retry(
+        lambda: base._colab("upload", str(local), remote, "-s", session, timeout=timeout),
+        f"upload {local.name}",
+    )
+
+
 def _upload_datasets(session: str, jobs: list[dict[str, Any]]) -> dict[str, str]:
     """One upload per distinct dataset; the jobs file names them, so paths stay portable."""
     names: dict[str, str] = {}
@@ -83,9 +107,7 @@ def _upload_datasets(session: str, jobs: list[dict[str, Any]]) -> dict[str, str]
             continue
         remote = f"dataset-{len(names)}.jsonl"
         names[str(source)] = remote
-        base._colab(
-            "upload", str(source), f"{base.REMOTE_DIR}/{remote}", "-s", session, timeout=None
-        )
+        _upload(session, source, f"{base.REMOTE_DIR}/{remote}", timeout=None)
     return names
 
 
@@ -302,20 +324,11 @@ def main(argv: list[str]) -> int:
         "print('__CLEANED__')\n",
     )
     for name in ("repo.tar.gz", "corpus.tar.gz"):
-        base._colab(
-            "upload",
-            str(staging / name),
-            f"{base.REMOTE_DIR}/{name}",
-            "-s",
-            args.session,
-            timeout=None,
-        )
-    base._colab(
-        "upload",
-        str(SCRIPTS / "colab_eval_remote.py"),
-        f"{base.REMOTE_DIR}/colab_eval_remote.py",
-        "-s",
+        _upload(args.session, staging / name, f"{base.REMOTE_DIR}/{name}", timeout=None)
+    _upload(
         args.session,
+        SCRIPTS / "colab_eval_remote.py",
+        f"{base.REMOTE_DIR}/colab_eval_remote.py",
     )
     remote_datasets = _upload_datasets(args.session, jobs)
     payload = {
@@ -334,27 +347,17 @@ def main(argv: list[str]) -> int:
     }
     jobs_path = staging / "jobs.json"
     jobs_path.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    base._colab("upload", str(jobs_path), f"{base.REMOTE_DIR}/jobs.json", "-s", args.session)
-    base._colab(
-        "upload",
-        str(tokenizer),
-        f"{base.REMOTE_DIR}/{tokenizer.name}",
-        "-s",
-        args.session,
-        timeout=None,
-    )
+    _upload(args.session, jobs_path, f"{base.REMOTE_DIR}/jobs.json")
+    _upload(args.session, tokenizer, f"{base.REMOTE_DIR}/{tokenizer.name}", timeout=None)
     if embed_cache.is_file():
-        base._colab(
-            "upload",
-            str(embed_cache),
-            f"{base.REMOTE_DIR}/{embed_cache.name}",
-            "-s",
-            args.session,
-            timeout=None,
-        )
+        _upload(args.session, embed_cache, f"{base.REMOTE_DIR}/{embed_cache.name}", timeout=None)
     if not base._remote_has(args.session, rerank.name):
         _say(f"uploading reranker GGUF {rerank.name} ({rerank.stat().st_size // 1048576} MiB)")
-        base._upload(args.session, rerank, f"{base.REMOTE_DIR}/{rerank.name}")
+        _retry(
+            lambda: base._upload(args.session, rerank, f"{base.REMOTE_DIR}/{rerank.name}"),
+            f"upload {rerank.name}",
+            attempts=3,
+        )
 
     remote_args = [
         "--workdir",
