@@ -50,16 +50,9 @@ export function CorpusScreen() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Корпус</h1>
-          <p className="mt-1 text-sm text-neutral-600">
-            Документы, по которым отвечает ассистент. Откройте любой, чтобы прочитать.
-          </p>
-        </div>
-        <p className="text-sm text-neutral-600">
-          {index.isPending ? 'загружаю…' : documentsLabel(total)}
-        </p>
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight">Корпус</h1>
+        <p className="mt-1 text-sm text-neutral-600">Документы, по которым отвечает ассистент.</p>
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -89,7 +82,9 @@ export function CorpusScreen() {
         </label>
       </div>
 
-      <Card title={query ? `Найдено: ${filtered.length} из ${documents.length}` : 'Все документы'}>
+      <Card
+        title={query ? `Найдено: ${filtered.length} из ${documents.length}` : documentsLabel(total)}
+      >
         {index.isPending ? (
           <div className="px-4 py-8">
             <Spinner label="Загружаю документы…" />

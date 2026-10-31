@@ -106,7 +106,7 @@ function JobCard({
         ) : null}
         {eta ? <p className="text-xs text-neutral-500">{eta}</p> : null}
 
-        <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-3">
+        <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-2">
           <div>
             <dt className="text-neutral-500">начато</dt>
             <dd>{formatDate(job.started_at) || '—'}</dd>
@@ -114,10 +114,6 @@ function JobCard({
           <div>
             <dt className="text-neutral-500">закончено</dt>
             <dd>{formatDate(job.finished_at) || '—'}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">документов</dt>
-            <dd>{job.documents.length}</dd>
           </div>
         </dl>
 
@@ -176,13 +172,6 @@ const STATE_LABEL: Record<RowState, string> = {
   changed: 'изменился',
   indexed: 'в индексе',
   same: 'без изменений',
-}
-
-const STATE_TONE: Record<RowState, 'neutral' | 'amber' | 'green' | 'blue'> = {
-  new: 'blue',
-  changed: 'amber',
-  indexed: 'green',
-  same: 'neutral',
 }
 
 /**
@@ -288,7 +277,7 @@ function SourceRowItem({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {label}
-          <Badge tone={STATE_TONE[row.state]}>{STATE_LABEL[row.state]}</Badge>
+          {row.state === 'changed' ? <Badge tone="amber">изменился</Badge> : null}
         </div>
         {row.uri === row.label ? null : (
           <p className="truncate font-mono text-[11px] text-neutral-400" title={row.uri}>
@@ -349,7 +338,6 @@ function SourceCard({
   const price = [
     `${chosen.length} ${plural(chosen.length, 'файл', 'файла', 'файлов')}`,
     formatBytes(knownBytes),
-    'OCR идёт постранично',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -412,6 +400,7 @@ function SourceCard({
           size="sm"
           onClick={() => void runScan()}
           disabled={scan.isPending || !sources.data}
+          title="Скачивает файлы и сравнивает их с индексом. Индекс не меняется."
         >
           {scan.isPending ? 'Сверяю…' : 'Сверить с источником'}
         </Button>
@@ -441,26 +430,21 @@ function SourceCard({
 
       {sources.data ? (
         sources.data.sources.length === 0 ? (
-          <EmptyState title="Коннектор не нашёл файлов">
-            Индексировать нечего: источник пуст.
-          </EmptyState>
+          <EmptyState title="Файлов нет">Источник пуст - индексировать нечего.</EmptyState>
         ) : (
           <div className="space-y-3 px-4 py-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              {count('new') > 0 ? <Badge tone="blue">новых: {count('new')}</Badge> : null}
-              {count('changed') > 0 ? (
-                <Badge tone="amber">изменилось: {count('changed')}</Badge>
-              ) : null}
-              {count('indexed') + count('same') > 0 ? (
-                <Badge tone="green">в индексе: {count('indexed') + count('same')}</Badge>
-              ) : null}
-              {missing.length > 0 ? <Badge tone="red">пропало: {missing.length}</Badge> : null}
-              {scan.data ? (
-                <span className="text-xs text-neutral-500">
-                  сверено {formatDate(scan.data.scanned_at)}
-                </span>
-              ) : null}
-            </div>
+            {count('changed') > 0 || scan.data ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {count('changed') > 0 ? (
+                  <Badge tone="amber">изменилось: {count('changed')}</Badge>
+                ) : null}
+                {scan.data ? (
+                  <span className="text-xs text-neutral-500">
+                    сверено {formatDate(scan.data.scanned_at)}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
             {working.length > 0 ? (
               <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
@@ -495,11 +479,6 @@ function SourceCard({
                 ) : null}
               </div>
             ) : null}
-
-            <p className="text-xs text-neutral-500">
-              Список строится по адресам и файлы не читает. «Сверить с источником» скачивает и
-              хеширует их, чтобы найти изменённые и пропавшие; на индексе это не отражается.
-            </p>
           </div>
         )
       ) : null}
@@ -507,7 +486,7 @@ function SourceCard({
       {missing.length > 0 ? (
         <div className="space-y-2 border-t border-red-200 bg-red-50 px-4 py-3">
           <p className="text-xs text-red-800">
-            Эти документы ещё в индексе, но коннектор их больше не находит.
+            Эти документы ещё в индексе, но в источнике их больше нет.
           </p>
           <ul className="divide-y divide-red-100">
             {missing.map((change) => (
@@ -608,10 +587,7 @@ function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void }) {
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:bg-neutral-900 file:px-3 file:text-sm file:font-medium file:text-white hover:file:bg-neutral-700"
           />
-          <span className="mt-1 block text-xs text-neutral-500">
-            PDF, PNG или JPEG, до 64 МБ. Тип проверяется по содержимому файла, поэтому
-            переименованный архив не будет принят.
-          </span>
+          <span className="mt-1 block text-xs text-neutral-500">PDF, PNG или JPEG, до 64 МБ.</span>
         </label>
 
         <label className="block text-sm">
@@ -627,7 +603,7 @@ function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void }) {
             className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
           />
           <span className="mt-1 block text-xs text-neutral-500">
-            Если оставить пустым, документ назовёт заголовок, который найдёт OCR.
+            Если оставить пустым, название возьмём из документа.
           </span>
         </label>
 
@@ -703,7 +679,7 @@ export function QueueScreen() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Индексация</h1>
         <p className="mt-1 text-sm text-neutral-600">
-          Добавьте документы в корпус: ассистент начнёт отвечать по ним, когда задание завершится.
+          Добавьте документы - после распознавания ассистент ответит по ним.
         </p>
       </header>
 
@@ -742,10 +718,7 @@ export function QueueScreen() {
       />
 
       {showJobs ? (
-        <Card
-          title="Задания"
-          actions={jobs.isFetching && !jobs.isPending ? <Spinner label="Обновляю…" /> : null}
-        >
+        <Card title="Задания">
           {jobs.isPending ? (
             <div className="px-4 py-6">
               <Spinner label="Загружаю задания…" />
@@ -760,6 +733,7 @@ export function QueueScreen() {
             <ul className="divide-y divide-neutral-100">
               {jobs.data.jobs.map((job) => {
                 const active = job.job_id === search.job
+                const running = job.state === 'queued' || job.state === 'running'
                 return (
                   <li key={job.job_id}>
                     <Link
@@ -775,14 +749,18 @@ export function QueueScreen() {
                           {formatTime(job.created_at) || formatDate(job.created_at)}
                         </span>
                       </span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        <span className="text-xs text-neutral-500">
-                          {job.total === null
-                            ? `${job.processed}`
-                            : `${job.processed}/${job.total}`}
+                      {job.state === 'done' ? null : (
+                        <span className="flex shrink-0 items-center gap-2">
+                          {running ? (
+                            <span className="text-xs text-neutral-500">
+                              {job.total === null
+                                ? `${job.processed}`
+                                : `${job.processed}/${job.total}`}
+                            </span>
+                          ) : null}
+                          <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
                         </span>
-                        <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
-                      </span>
+                      )}
                     </Link>
                   </li>
                 )

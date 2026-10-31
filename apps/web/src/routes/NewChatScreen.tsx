@@ -1,25 +1,25 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
-import { can, documentsOf, useAsk, useCorpusIndex, useMe, useSessions } from '@/api/queries'
+import { can, useAsk, useDocuments, useMe, useSessions } from '@/api/queries'
 import { Composer } from '@/components/Composer'
 import { Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { documentsLabel, formatDate } from '@/lib/format'
+import { formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
-import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 export function NewChatScreen() {
   const me = useMe()
   const ask = useAsk()
   const navigate = useNavigate()
   const sessions = useSessions(10)
-  const corpus = useCorpusIndex()
+  // The chat does not list the corpus: one row is enough to learn whether there is
+  // anything to ask about at all.
+  const corpus = useDocuments(undefined, 1)
   const [query, setQuery] = useState('')
 
   const allowed = can(me.data, 'ask')
-
-  const documents = useMemo(() => documentsOf(corpus.data), [corpus.data])
+  const corpusEmpty = corpus.data?.total === 0
 
   async function submit() {
     const text = query.trim()
@@ -42,10 +42,22 @@ export function NewChatScreen() {
             Что найти в документах?
           </h1>
           <p className="mt-2 max-w-xl text-sm text-neutral-600">
-            Ассистент ищет по проиндексированному корпусу, отвечает своими словами и показывает
-            страницу, откуда взял ответ.
+            Ассистент ответит по документам и покажет страницу-источник.
           </p>
         </header>
+
+        {corpusEmpty ? (
+          <p className="text-sm text-neutral-500">
+            Корпус пуст.{' '}
+            <Link
+              to="/queue"
+              className="font-medium text-sky-800 underline-offset-2 hover:underline"
+            >
+              Добавьте документы
+            </Link>
+            , и ассистент сможет по ним отвечать.
+          </p>
+        ) : null}
 
         {allowed ? (
           <Composer
@@ -60,7 +72,7 @@ export function NewChatScreen() {
         ) : (
           <Card>
             <EmptyState title="Нельзя задавать вопросы">
-              У ключа доступа нет права на вопросы. Права описаны в настройках.
+              У ключа доступа нет права на вопросы. Обратитесь к тому, кто выдал ключ.
             </EmptyState>
           </Card>
         )}
@@ -68,21 +80,6 @@ export function NewChatScreen() {
         {ask.isError && !isCancelled(ask.error) ? (
           <ErrorNotice error={ask.error} title="Вопрос не выполнен" />
         ) : null}
-
-        <section aria-labelledby="corpus-heading">
-          <h2 id="corpus-heading" className="text-sm font-medium text-neutral-900">
-            {corpus.isPending
-              ? 'Загружаю корпус…'
-              : `В корпусе ${documentsLabel(documents.length)}`}
-          </h2>
-          <Link
-            to="/corpus"
-            search={{ limit: CORPUS_PAGE_SIZE }}
-            className="mt-2 inline-flex min-h-11 items-center px-2 text-xs font-medium text-sky-800 underline-offset-2 hover:underline"
-          >
-            Открыть корпус
-          </Link>
-        </section>
       </div>
 
       <Card title="Недавние диалоги" className="self-start">

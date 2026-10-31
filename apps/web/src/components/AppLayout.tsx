@@ -29,7 +29,6 @@ export function AppLayout() {
   const chat = Boolean(matchRoute({ to: '/' }))
   const corpus = Boolean(matchRoute({ to: '/corpus' }))
   const queue = Boolean(matchRoute({ to: '/queue' }))
-  const settings = Boolean(matchRoute({ to: '/settings' }))
 
   if (me.isPending) {
     return (
@@ -78,9 +77,6 @@ export function AppLayout() {
             <Link to="/queue" className={navClass(queue)}>
               Индексация
             </Link>
-            <Link to="/settings" className={navClass(settings)}>
-              Настройки
-            </Link>
           </nav>
         </div>
       </header>
@@ -107,13 +103,6 @@ export function AppLayout() {
           </Link>
           <Link to="/queue" className={tabClass(queue)} aria-current={queue ? 'page' : undefined}>
             Индексация
-          </Link>
-          <Link
-            to="/settings"
-            className={tabClass(settings)}
-            aria-current={settings ? 'page' : undefined}
-          >
-            Настройки
           </Link>
         </div>
       </nav>

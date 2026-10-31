@@ -6,7 +6,6 @@ import type { DocumentsResponse, DocumentInfo, MeResponse } from './types'
 
 export const queryKeys = {
   me: ['me'] as const,
-  info: ['info'] as const,
   sources: ['sources'] as const,
   jobs: ['jobs'] as const,
   job: (jobId: string) => ['jobs', jobId] as const,
@@ -28,14 +27,6 @@ export function useMe() {
   return useQuery({
     queryKey: queryKeys.me,
     queryFn: api.me,
-    staleTime: 60_000,
-  })
-}
-
-export function useInfo() {
-  return useQuery({
-    queryKey: queryKeys.info,
-    queryFn: api.info,
     staleTime: 60_000,
   })
 }

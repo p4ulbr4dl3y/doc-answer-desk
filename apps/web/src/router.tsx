@@ -8,7 +8,6 @@ import { DocumentScreen } from '@/routes/DocumentScreen'
 import { NewChatScreen } from '@/routes/NewChatScreen'
 import { QueueScreen } from '@/routes/QueueScreen'
 import { SessionScreen } from '@/routes/SessionScreen'
-import { SettingsScreen } from '@/routes/SettingsScreen'
 
 function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
   return (
@@ -71,19 +70,12 @@ const queueRoute = createRoute({
   component: QueueScreen,
 })
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: SettingsScreen,
-})
-
 const routeTree = rootRoute.addChildren([
   newChatRoute,
   sessionRoute,
   corpusRoute,
   documentRoute,
   queueRoute,
-  settingsRoute,
 ])
 
 export const router = createRouter({
