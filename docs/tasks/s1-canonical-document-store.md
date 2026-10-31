@@ -44,7 +44,8 @@ dod:
   контракт `store@4`, conformance и `FakeStore`.
 - `packages/plugin-store-pgvector/`: `store@4`, таблицы `_pages`/`_blocks`/`_tables`/
   `_cells`, запись и чтение в одной транзакции.
-- `packages/eval/`: провенанс replay-OCR (`doc_sha256`, `doc`, `category`, `source_url`).
+- `packages/eval/`: `ReplayOcr` отдаёт IR (`source_name`, `content_hash`), поля датасета
+  в контракт не протекают.
 - `services`/`apps/api`: `document_pages`, `GET /documents/{id}/pages`,
   `source_name`/`content_hash` в `/documents`.
 - `apps/web`: экран документа на страницах и структурированных таблицах, fallback на
@@ -74,7 +75,7 @@ dod:
 | `conformance` | `conformance/store.py`: `seed_document`, round-trip, page range, chunk-only replace |
 | `fake-store` | `testing.FakeStore` хранит `_documents`, `document()` |
 | `pgvector-store` | `PgVectorStore` + `_pages`/`_blocks`/`_tables`/`_cells`, integration зелёный |
-| `replay-provenance` | `ReplayOcr`: `source_name`, `content_hash`, `attrs` с `doc_sha256`/`category`/`source_url` |
+| `replay-provenance` | `ReplayOcr`: `source_name` из имени PDF, `content_hash` из хеша байтов, `attrs` - только метрики парсера |
 | `pages-api` | `PipelineService.document_pages`, `GET /documents/{id}/pages`, `page_count` |
 | `web-reader` | `DocumentScreen`, `pageBlocks`, таблицы из `tables`, fallback на чанки |
 | `docs` | `docs/contracts/ports@4.md`, ADR-0031, этот таск |
