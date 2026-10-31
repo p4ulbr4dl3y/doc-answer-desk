@@ -19,6 +19,7 @@ from .types import (
     ChunkOptions,
     ChunkVec,
     Document,
+    DocumentChunks,
     DocumentStat,
     Embedding,
     EmbedKind,
@@ -127,11 +128,15 @@ class Store(Plugin, Protocol):
         ns: str,
         document_id: str,
         items: Sequence[ChunkVec],
+        *,
+        source: str = "",
     ) -> None:
         """Atomically swap all chunks of a document. Empty `items` means delete.
 
         Either the new chunks are visible or the old ones stay: no window where the
-        document has disappeared. This is what `ingest` relies on.
+        document has disappeared. This is what `ingest` relies on. `source` is the
+        connector uri of the document, stored beside its chunks so `document_stats` and
+        `chunks` can name it; an empty `items` deletes the document and its source.
         """
         ...
 
@@ -146,6 +151,23 @@ class Store(Plugin, Protocol):
         a way to learn them. Aggregates come from stored chunks, so the answer can never
         disagree with what `query` can return. An empty namespace yields an empty tuple,
         not an error.
+        """
+        ...
+
+    async def chunks(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> DocumentChunks:
+        """Chunks of one document, ordered by `Chunk.order`, optionally a page window.
+
+        `page_from`/`page_to` are inclusive, zero-based and match `Chunk.page_from`/
+        `page_to`. A chunk is selected when its span overlaps the window, so reading a
+        citation shows everything on that page rather than only chunks starting there.
+        An unknown document or namespace yields an empty `DocumentChunks`, not an error.
         """
         ...
 
@@ -226,5 +248,6 @@ PORTS: dict[str, type] = {
 }
 
 # The major version this core implements per port. A bump is a contract change: new
-# members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024).
-PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 2}
+# members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
+# store@3 = ADR-0029).
+PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 3}

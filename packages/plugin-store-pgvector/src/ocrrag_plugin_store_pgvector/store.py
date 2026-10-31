@@ -21,6 +21,7 @@ from ocrrag_core.types import (
     Capabilities,
     Chunk,
     ChunkVec,
+    DocumentChunks,
     DocumentStat,
     Embedding,
     Hit,
@@ -175,7 +176,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@2"
+    protocol_version = "store@3"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -270,8 +271,15 @@ class PgVectorStore:
         ns: str,
         document_id: str,
         items: Sequence[ChunkVec],
+        *,
+        source: str = "",
     ) -> None:
-        """Delete-then-insert in one transaction: no window with a half-swapped document."""
+        """Delete-then-insert in one transaction: no window with a half-swapped document.
+
+        The source lives in a side table keyed by `(ns, document_id)`: chunks are the
+        searchable rows, the uri is document metadata, and repeating it on every chunk
+        would rewrite the whole document just to rename it.
+        """
         for item in items:
             if item.chunk.document_id != document_id:
                 raise ValueError(
@@ -282,18 +290,37 @@ class PgVectorStore:
         delete = sql.SQL("DELETE FROM {table} WHERE ns = %s AND document_id = %s").format(
             table=sql.Identifier(self._table())
         )
+        replace_source = sql.SQL(
+            """
+            INSERT INTO {documents} (ns, document_id, source)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (ns, document_id) DO UPDATE SET source = EXCLUDED.source
+            """
+        ).format(documents=sql.Identifier(self._documents_table()))
+        drop_source = sql.SQL("DELETE FROM {documents} WHERE ns = %s AND document_id = %s").format(
+            documents=sql.Identifier(self._documents_table())
+        )
         async with self._connection() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(delete, (ns, document_id))
+                if rows:
+                    await cur.execute(replace_source, (ns, document_id, source))
+                else:
+                    await cur.execute(drop_source, (ns, document_id))
             await self._insert_rows(conn, rows)
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         stmt = sql.SQL("DELETE FROM {table} WHERE ns = %s AND document_id = %s").format(
             table=sql.Identifier(self._table())
         )
+        drop_source = sql.SQL("DELETE FROM {documents} WHERE ns = %s AND document_id = %s").format(
+            documents=sql.Identifier(self._documents_table())
+        )
         async with self._connection() as conn, conn.cursor() as cur:
             await cur.execute(stmt, (ns, document_id))
-            return cur.rowcount
+            removed = cur.rowcount
+            await cur.execute(drop_source, (ns, document_id))
+        return removed
 
     async def count(self, ns: str) -> int:
         stmt = sql.SQL("SELECT count(*) FROM {table} WHERE ns = %s").format(
@@ -305,16 +332,26 @@ class PgVectorStore:
         return int(row[0]) if row else 0
 
     async def document_stats(self, ns: str) -> tuple[DocumentStat, ...]:
-        """One grouped query: the page range is the min/max over stored chunks."""
+        """One grouped query: the page range is the min/max over stored chunks.
+
+        The source comes from the side table, so a row written before store@3 still lists
+        with an empty source instead of disappearing.
+        """
         stmt = sql.SQL(
             """
-            SELECT document_id, count(*), min(page_from), max(page_to)
-            FROM {table}
-            WHERE ns = %s
-            GROUP BY document_id
-            ORDER BY document_id
+            SELECT c.document_id, count(*), min(c.page_from), max(c.page_to),
+                   coalesce(max(d.source), '')
+            FROM {table} AS c
+            LEFT JOIN {documents} AS d
+                ON d.ns = c.ns AND d.document_id = c.document_id
+            WHERE c.ns = %s
+            GROUP BY c.document_id
+            ORDER BY c.document_id
             """
-        ).format(table=sql.Identifier(self._table()))
+        ).format(
+            table=sql.Identifier(self._table()),
+            documents=sql.Identifier(self._documents_table()),
+        )
         async with self._connection() as conn, conn.cursor() as cur:
             await cur.execute(stmt, (ns,))
             rows = await cur.fetchall()
@@ -324,8 +361,54 @@ class PgVectorStore:
                 chunks=int(row[1]),
                 page_from=int(row[2]),
                 page_to=int(row[3]),
+                source=str(row[4]),
             )
             for row in rows
+        )
+
+    async def chunks(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> DocumentChunks:
+        """The document's stored chunks in `order_idx`, optionally a page window.
+
+        Two queries, not one: a window can be empty while the document still exists, and
+        the client needs the source even then.
+        """
+        clauses = [sql.SQL("c.ns = %s"), sql.SQL("c.document_id = %s")]
+        params: list[Any] = [ns, document_id]
+        if page_from is not None:
+            clauses.append(sql.SQL("c.page_to >= %s"))
+            params.append(page_from)
+        if page_to is not None:
+            clauses.append(sql.SQL("c.page_from <= %s"))
+            params.append(page_to)
+        where = sql.SQL(" AND ").join(clauses)
+        read_chunks = sql.SQL(
+            """
+            SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
+                   c.block_ids, c.attrs
+            FROM {table} AS c
+            WHERE {where}
+            ORDER BY c.order_idx, c.chunk_id
+            """
+        ).format(table=sql.Identifier(self._table()), where=where)
+        read_source = sql.SQL(
+            "SELECT source FROM {documents} WHERE ns = %s AND document_id = %s"
+        ).format(documents=sql.Identifier(self._documents_table()))
+        async with self._connection() as conn, conn.cursor() as cur:
+            await cur.execute(read_source, (ns, document_id))
+            source_row = await cur.fetchone()
+            await cur.execute(read_chunks, params)
+            rows = await cur.fetchall()
+        return DocumentChunks(
+            document_id=document_id,
+            source=str(source_row[0]) if source_row else "",
+            chunks=tuple(self._chunk(row) for row in rows),
         )
 
     # --- LexicalIndex ------------------------------------------------------
@@ -417,6 +500,16 @@ class PgVectorStore:
             sql.SQL("CREATE INDEX IF NOT EXISTS {idx} ON {table} (ns, document_id)").format(
                 idx=sql.Identifier(f"{settings.table}_ns_document_idx"), table=table
             ),
+            sql.SQL(
+                """
+                CREATE TABLE IF NOT EXISTS {documents} (
+                    ns text NOT NULL,
+                    document_id text NOT NULL,
+                    source text NOT NULL DEFAULT '',
+                    PRIMARY KEY (ns, document_id)
+                )
+                """
+            ).format(documents=sql.Identifier(f"{settings.table}_documents")),
             sql.SQL("CREATE INDEX IF NOT EXISTS {idx} ON {table} USING gin (tsv)").format(
                 idx=sql.Identifier(f"{settings.table}_tsv_gin_idx"), table=table
             ),
@@ -573,8 +666,16 @@ class PgVectorStore:
         return "[" + ",".join(parts) + "]"
 
     def _hit(self, row: tuple[Any, ...], score_kind: ScoreKind) -> Hit:
-        chunk_id, document_id, text, page_from, page_to, order_idx, block_ids, attrs, score = row
-        chunk = Chunk(
+        return Hit(
+            chunk=self._chunk(row[:8]),
+            score=float(row[8]),
+            score_kind=score_kind,
+            source="pgvector",
+        )
+
+    def _chunk(self, row: tuple[Any, ...]) -> Chunk:
+        chunk_id, document_id, text, page_from, page_to, order_idx, block_ids, attrs = row
+        return Chunk(
             id=str(chunk_id),
             document_id=str(document_id),
             text=str(text),
@@ -584,10 +685,13 @@ class PgVectorStore:
             block_ids=tuple(str(item) for item in block_ids or ()),
             attrs={str(key): str(value) for key, value in dict(attrs or {}).items()},
         )
-        return Hit(chunk=chunk, score=float(score), score_kind=score_kind, source="pgvector")
 
     def _table(self) -> str:
         return self._need_settings().table
+
+    def _documents_table(self) -> str:
+        """Document metadata lives beside the chunks: one namespace, one pair of tables."""
+        return f"{self._table()}_documents"
 
     def _need_settings(self) -> PgVectorSettings:
         settings = self._settings

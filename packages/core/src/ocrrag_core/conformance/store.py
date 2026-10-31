@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from ..ports import Store
-from ..types import Chunk, ChunkVec, StoreFilter
+from ..types import Chunk, ChunkVec, DocumentChunks, StoreFilter
 from .plugin import check_plugin_identity
 
 
@@ -26,6 +26,23 @@ def seed_items(doc_id: str, n: int, dim: int, offset: float = 0.0) -> list[Chunk
         )
         result.append(ChunkVec(chunk=chunk, embedding=tuple(v / norm + offset for v in vec)))
     return result
+
+
+def _paged_items(doc_id: str, spans: tuple[tuple[int, int], ...], dim: int) -> list[ChunkVec]:
+    """Chunks with explicit page spans: a window read must honour overlap, not equality."""
+    items: list[ChunkVec] = []
+    for order, (page_from, page_to) in enumerate(spans):
+        vec = [1.0] + [0.0] * (dim - 1)
+        chunk = Chunk(
+            id=f"{doc_id}:{order}",
+            document_id=doc_id,
+            text=f"page {page_from}-{page_to} of {doc_id}",
+            order=order,
+            page_from=page_from,
+            page_to=page_to,
+        )
+        items.append(ChunkVec(chunk=chunk, embedding=tuple(vec)))
+    return items
 
 
 async def check_store(store: Store, ns: str = "conformance") -> None:
@@ -67,6 +84,35 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
         "document_stats must list every document once, ordered by id"
     )
     assert [stat.chunks for stat in listed] == [3, 2], "document_stats counted wrong chunks"
+
+    await store.replace_document(
+        ns, "doc-src", seed_items("doc-src", 2, store.dim), source="act.txt"
+    )
+    sourced = next(item for item in await store.document_stats(ns) if item.document_id == "doc-src")
+    assert sourced.source == "act.txt", "document_stats lost the source given to replace_document"
+    read = await store.chunks(ns, "doc-src")
+    assert read == DocumentChunks(
+        document_id="doc-src",
+        source="act.txt",
+        chunks=tuple(item.chunk for item in seed_items("doc-src", 2, store.dim)),
+    ), "chunks must return the stored chunks in order, with the source"
+    assert await store.chunks(ns, "missing") == DocumentChunks(document_id="missing"), (
+        "an unknown document must yield an empty window, not an error"
+    )
+    await store.delete_document(ns, "doc-src")
+
+    await store.replace_document(
+        ns, "doc-p", _paged_items("doc-p", ((0, 1), (2, 4), (5, 5)), store.dim), source="scan.pdf"
+    )
+    window = await store.chunks(ns, "doc-p", page_from=3, page_to=3)
+    assert [chunk.id for chunk in window.chunks] == ["doc-p:1"], (
+        "a page window must select chunks whose span overlaps it"
+    )
+    assert window.source == "scan.pdf", "a window lost the document source"
+    await store.delete_document(ns, "doc-p")
+    assert await store.chunks(ns, "doc-p") == DocumentChunks(document_id="doc-p"), (
+        "delete_document must remove the stored source together with the chunks"
+    )
     filtered = await store.query(ns, probe, 10, StoreFilter(document_ids=("doc-b",)))
     assert filtered, "document_ids filter returned nothing"
     assert {h.chunk.document_id for h in filtered} == {"doc-b"}, "filter leaked other documents"

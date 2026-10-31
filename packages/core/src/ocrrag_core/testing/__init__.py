@@ -36,6 +36,7 @@ from ..types import (
     ChunkOptions,
     ChunkVec,
     Document,
+    DocumentChunks,
     DocumentStat,
     Embedding,
     EmbedKind,
@@ -219,7 +220,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@2"
+    protocol_version = "store@3"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -227,6 +228,7 @@ class FakeStore(Store):
         self.dim = dim
         self.closed = False
         self._items: dict[tuple[str, str], ChunkVec] = {}
+        self._sources: dict[tuple[str, str], str] = {}
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self.closed = False
@@ -265,6 +267,8 @@ class FakeStore(Store):
         ns: str,
         document_id: str,
         items: Sequence[ChunkVec],
+        *,
+        source: str = "",
     ) -> None:
         """Atomic swap: build the new mapping, then rebind. Never leaves a gap."""
         staged = {
@@ -279,6 +283,10 @@ class FakeStore(Store):
                 raise ValueError("chunk belongs to another document")
             staged[(ns, item.chunk.id)] = item
         self._items = staged
+        if items:
+            self._sources[(ns, document_id)] = source
+        else:
+            self._sources.pop((ns, document_id), None)
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         keys = [
@@ -288,6 +296,7 @@ class FakeStore(Store):
         ]
         for key in keys:
             del self._items[key]
+        self._sources.pop((ns, document_id), None)
         return len(keys)
 
     async def count(self, ns: str) -> int:
@@ -305,8 +314,33 @@ class FakeStore(Store):
                 chunks=len(chunks),
                 page_from=min(chunk.page_from for chunk in chunks),
                 page_to=max(chunk.page_to for chunk in chunks),
+                source=self._sources.get((ns, document_id), ""),
             )
             for document_id, chunks in sorted(grouped.items())
+        )
+
+    async def chunks(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> DocumentChunks:
+        selected = [
+            item.chunk
+            for (item_ns, _), item in self._items.items()
+            if item_ns == ns and item.chunk.document_id == document_id
+        ]
+        if page_from is not None:
+            selected = [chunk for chunk in selected if chunk.page_to >= page_from]
+        if page_to is not None:
+            selected = [chunk for chunk in selected if chunk.page_from <= page_to]
+        selected.sort(key=lambda chunk: (chunk.order, chunk.id))
+        return DocumentChunks(
+            document_id=document_id,
+            source=self._sources.get((ns, document_id), ""),
+            chunks=tuple(selected),
         )
 
     async def search_lexical(

@@ -51,6 +51,7 @@ from .types import (
     ChunkVec,
     Citation,
     Document,
+    DocumentChunks,
     DocumentStat,
     Hit,
     IngestResult,
@@ -207,7 +208,7 @@ class Pipeline:
             await self._stage(
                 "store",
                 "replace_document",
-                lambda: store.replace_document(self.namespace, doc.id, items),
+                lambda: store.replace_document(self.namespace, doc.id, items, source=doc.source),
             )
             return IngestResult(document=doc, chunks=tuple(chunks), namespace=self.namespace)
 
@@ -221,6 +222,28 @@ class Pipeline:
         with self._tracer.span("pipeline.document_stats", {"namespace": self.namespace}):
             return await self._stage(
                 "store", "document_stats", lambda: store.document_stats(self.namespace)
+            )
+
+    async def document_chunks(
+        self,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> DocumentChunks:
+        """One document's chunks, optionally a page window: the evidence behind a citation.
+
+        The store owns what it holds (ADR-0024), so a read is a store capability and not a
+        cache of ingest output. Scope and window bounds are the caller's policy.
+        """
+        store = self._need("store")
+        with self._tracer.span("pipeline.document_chunks", {"namespace": self.namespace}):
+            return await self._stage(
+                "store",
+                "chunks",
+                lambda: store.chunks(
+                    self.namespace, document_id, page_from=page_from, page_to=page_to
+                ),
             )
 
     async def retrieve(

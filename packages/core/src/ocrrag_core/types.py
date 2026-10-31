@@ -127,12 +127,28 @@ class DocumentStat(Spec):
     The store is the only component that knows which documents survived the last ingest,
     so listing them is a store capability and not a manifest kept by an app (ADR-0024).
     `page_from`/`page_to` are the covered range in the IR's zero-based page indexes.
+    `source` is the uri the connector gave the document; rows written before store@3 have
+    none, which is why the default is empty rather than required (ADR-0029).
     """
 
     document_id: str
     chunks: int
     page_from: int
     page_to: int
+    source: str = ""
+
+
+class DocumentChunks(Spec):
+    """A window of one document's chunks: exactly what a citation points at.
+
+    `source` travels with the window because a client opening a citation needs the name
+    and the text in one round trip (ADR-0029). An unknown document yields an empty window
+    and an empty source, not an error: a stale citation is not a server fault.
+    """
+
+    document_id: str
+    source: str = ""
+    chunks: tuple[Chunk, ...] = ()
 
 
 # `lexical` is any lexical (non-vector) score; `bm25` is reserved for an implementation with
