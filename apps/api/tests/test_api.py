@@ -193,10 +193,16 @@ def test_documents_lists_what_ingest_indexed(tmp_path: Path) -> None:
 
 def test_sources_lists_what_the_connector_can_ingest(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        body = client.get("/sources").json()
+        before = client.get("/sources").json()
+        _ingest_all(client)
+        after = client.get("/sources").json()
 
-    assert body["namespace"]
-    assert [source["uri"] for source in body["sources"]] == ["act.txt", "policy.txt"]
+    assert before["namespace"]
+    assert [source["uri"] for source in before["sources"]] == ["act.txt", "policy.txt"]
+    assert {source["document_id"] for source in before["sources"]} == {""}
+    assert all(source["document_id"] for source in after["sources"]), (
+        "a list joins on the address: an indexed uri names its document without a scan"
+    )
 
 
 def test_me_reports_the_actions_the_caller_may_take(tmp_path: Path) -> None:

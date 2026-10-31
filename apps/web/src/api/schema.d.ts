@@ -616,6 +616,8 @@ export interface components {
         };
         /** SourceInfo */
         SourceInfo: {
+            /** @default  */
+            document_id: string;
             uri: string;
         };
         /** SourcesResponse */

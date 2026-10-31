@@ -60,11 +60,16 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 
 | метод | путь | тело | ответ |
 |---|---|---|---|
-| `GET` | `/sources` | - | `{namespace, sources[]}` |
+| `GET` | `/sources` | - | `{namespace, sources[]}`: `{uri, document_id}` |
 | `POST` | `/sources/scan` | - | `{namespace, added[], changed[], unchanged[], missing[]}` |
 | `POST` | `/ingest` | `{paths[], sources[]}` (ровно одно из двух) | `202 {job_id, state}` |
 | `GET` | `/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
 | `GET` | `/jobs/{id}` | - | `{job_id, state, total, processed, error, created_at, started_at, finished_at, documents[]}` |
+
+`GET /sources` связывает адрес с документом, который за ним стоит: `document_id` пуст,
+пока индекса нет, и называет документ, как только он появился. Связь идёт по адресу,
+поэтому список ничего не скачивает и открывается мгновенно даже с удалённым коннектором.
+Байты сравнивает только `POST /sources/scan`, и это явное действие.
 
 `POST /sources/scan` ничего не меняет: он фетчит источники, хеширует их и классифицирует.
 `unchanged` - байты уже в индексе; `changed` - uri индексирован с другим хешем; `added` -

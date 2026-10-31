@@ -499,7 +499,9 @@ async def test_scan_names_added_changed_and_missing(tmp_path: Path) -> None:
         registry=registry,
         uploads_root=tmp_path / "uploads",
     ) as service:
+        before = await service.sources(LOCAL_PRINCIPAL)
         await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        after = await service.sources(LOCAL_PRINCIPAL)
         first = await service.scan_sources(LOCAL_PRINCIPAL)
 
         connector._docs["a.txt"] = "Первый, но изменённый.".encode()
@@ -507,6 +509,11 @@ async def test_scan_names_added_changed_and_missing(tmp_path: Path) -> None:
 
         del connector._docs["a.txt"]
         third = await service.scan_sources(LOCAL_PRINCIPAL)
+
+    assert [(item.uri, item.document_id) for item in before] == [("a.txt", ""), ("b.txt", "")]
+    assert after[0].uri == "a.txt"
+    assert after[0].document_id
+    assert after[1].document_id == "", "a list knows the address, not the bytes"
 
     assert [change.uri for change in first.unchanged] == ["a.txt"]
     assert [change.uri for change in first.added] == ["b.txt"]

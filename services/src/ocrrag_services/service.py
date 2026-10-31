@@ -76,9 +76,15 @@ class StageInfo(ServiceModel):
 
 
 class SourceInfo(ServiceModel):
-    """One discovered corpus entry: the connector's uri, nothing engine-specific."""
+    """One discovered corpus entry and the document it already is, if any.
+
+    `document_id` is empty when the index holds nothing for this uri. The pairing is by
+    address, not by content: a source list has to stay cheap, so it never fetches or hashes
+    anything. Bytes are compared only by `POST /sources/scan`, which reads every file.
+    """
 
     uri: str
+    document_id: str = ""
 
 
 class PipelineInfo(ServiceModel):
@@ -564,10 +570,23 @@ class PipelineService:
         return tuple([await self.ingest_source(principal, uri) for uri in uris])
 
     async def sources(self, principal: Principal) -> tuple[SourceInfo, ...]:
-        """What the connector discovers, in a stable order; the connector owns the where."""
+        """What the connector discovers, and which of it the index already holds.
+
+        The join is by uri: "this address is indexed" is a fact a list can answer without
+        reading a single file, which is why opening the ingest screen is cheap even when
+        the connector is remote. `POST /sources/scan` answers the byte-level question and
+        is the explicit, expensive action (ADR-0033).
+        """
         principal.require("ingest")
         refs = await self._pipeline.sources()
-        return tuple(SourceInfo(uri=ref.uri) for ref in refs)
+        indexed = _indexed_by_source(await self._pipeline.document_stats())
+        return tuple(
+            SourceInfo(
+                uri=ref.uri,
+                document_id=indexed[ref.uri].document_id if ref.uri in indexed else "",
+            )
+            for ref in refs
+        )
 
     async def ingest_source(self, principal: Principal, uri: str) -> IngestReport:
         """Ingest one discovered source; idempotent per document id.
@@ -617,26 +636,27 @@ class PipelineService:
         is indexed with other bytes, and `added` when neither holds. `missing` is a
         connector document whose uri discovery no longer offers, excluding an id that also
         appears above: a renamed file is one document, not a deletion (ADR-0033).
+
+        `changed` looks at every document with that uri, not only connector ones: the list
+        of a legacy index predates `origin`, and "this address is indexed" is a fact about
+        the address. Only `missing` is scoped to `origin = "connector"`, because that is
+        the group a client offers to delete.
         """
         principal.require("ingest")
         refs = await self._pipeline.sources()
-        stats = await self._pipeline.document_stats()
-        connector_docs = {
-            stat.source: stat for stat in stats if stat.origin == "connector" and stat.source
-        }
+        indexed = _indexed_by_source(await self._pipeline.document_stats())
+        discovered = {ref.uri for ref in refs}
         added: list[SourceChange] = []
         changed: list[SourceChange] = []
         unchanged: list[SourceChange] = []
-        seen: set[str] = set()
         for ref in refs:
-            seen.add(ref.uri)
-            indexed = await self._pipeline.document_by_hash(await self._pipeline.source_hash(ref))
-            if indexed is not None:
+            by_hash = await self._pipeline.document_by_hash(await self._pipeline.source_hash(ref))
+            if by_hash is not None:
                 unchanged.append(
-                    SourceChange(uri=ref.uri, state="unchanged", document_id=indexed.document_id)
+                    SourceChange(uri=ref.uri, state="unchanged", document_id=by_hash.document_id)
                 )
                 continue
-            stale = connector_docs.get(ref.uri)
+            stale = indexed.get(ref.uri)
             if stale is None:
                 added.append(SourceChange(uri=ref.uri, state="added"))
             else:
@@ -646,8 +666,10 @@ class PipelineService:
         live_ids = {change.document_id for change in (*changed, *unchanged) if change.document_id}
         missing = tuple(
             SourceChange(uri=stat.source, state="missing", document_id=stat.document_id)
-            for stat in sorted(connector_docs.values(), key=lambda item: item.source)
-            if stat.source not in seen and stat.document_id not in live_ids
+            for stat in sorted(indexed.values(), key=lambda item: item.source)
+            if stat.origin == "connector"
+            and stat.source not in discovered
+            and stat.document_id not in live_ids
         )
         return ScanReport(
             namespace=self.namespace,
@@ -886,6 +908,21 @@ def _check_page(name: str, value: int | None) -> None:
     is a caller bug, not an empty window."""
     if value is not None and value < 0:
         raise ConfigError(f"{name} must be >= 0")
+
+
+def _indexed_by_source(stats: Sequence[DocumentStat]) -> dict[str, DocumentStat]:
+    """One document per source uri: the address the index answers for.
+
+    A uri normally has one document; a supersede in flight may briefly have two, so the
+    first the store returns wins and both the source list and the scan agree on it.
+    Documents without a source (an upload is addressed by hash) are not connector entries
+    and have no place in this map.
+    """
+    by_source: dict[str, DocumentStat] = {}
+    for stat in stats:
+        if stat.source:
+            by_source.setdefault(stat.source, stat)
+    return by_source
 
 
 def _expand(path: Path) -> Path:
