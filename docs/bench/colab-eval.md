@@ -33,6 +33,29 @@ uv run python scripts/eval_colab.py \
 Полезные флаги: `--reuse` (не пересоздавать сессию, сохранить venv и модели), `--keep-session`
 (не гасить VM после успеха), `--timeout-min` (по умолчанию 120), `--dry-run` (только план).
 
+### Набор задач в одной сессии
+
+Одна задача - один спек. Если задач несколько (baseline, трудный срез, ответы), гонять
+`eval_colab.py` по разу дорого: bootstrap (llama.cpp, `uv sync`, прогрев, 162 MiB реранкера)
+платится каждый раз, а квота T4 - дефицит. Для набора есть `scripts/eval_colab_suite.py`:
+
+```bash
+uv run python scripts/eval_colab_suite.py --dry-run
+uv run python scripts/eval_colab_suite.py --reuse --keep-session
+uv run python scripts/eval_colab_suite.py --only c-hard-v2-dense,d-hard-v2-hybrid
+uv run python scripts/eval_colab_suite.py --write-baseline   # после намеренного изменения
+```
+
+Задачи описаны в `configs/experiments/quality-suite.yaml`; имя задачи - ключ артефактов и
+baseline (`data/golden/baselines/<name>.json`), поэтому переименование намеренно ломает
+сравнение. В VM один Postgres и одна пара серверов, но у каждой задачи своя таблица в store
+и свой `results/<name>/`; `status.json` переписывается после каждой задачи, и локальный
+опрос печатает вердикт сразу, а не в конце. Артефакты: `.eval/colab/suite/` (`results/`,
+`status.json`, `progress.json`, `run.log`, `bootstrap-hard-v2.json`).
+
+Если прогон умер по квоте, `progress.json` содержит завершённые задачи, а `--only` позволяет
+доиграть остаток в другой сессии, не повторяя сделанное.
+
 ### Реранкер и агент
 
 Спек сам решает, что поднимать: если в нём есть стадия `reranker`, оркестратор грузит GGUF
@@ -205,3 +228,5 @@ llama-server -m edge150m-Q8_0.gguf \
   индекса на T4 дешевле, а `--embed-cache` убирает эмбеддинг и из повторных прогонов.
 - **Харнесс пишет артефакты только в конце.** Убитая сессия теряет и предсказания, и
   потраченный бюджет провайдера: срез из `--questions` для агентных замеров - не роскошь.
+  В режиме набора (`--jobs`) это смягчено: `status.json` и `results/<name>/` обновляются
+  после каждой задачи, но незавершённая задача всё равно теряет свой ход.

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -216,8 +217,6 @@ def _eval_argv(args: argparse.Namespace, repo: Path, workdir: Path) -> list[str]
         "eval",
         "--workdir",
         str(workdir),
-        "--spec",
-        str(spec if spec.is_absolute() else (repo / spec).resolve()),
         "--corpus",
         str(workdir / "corpus"),
         "--port",
@@ -237,8 +236,12 @@ def _eval_argv(args: argparse.Namespace, repo: Path, workdir: Path) -> list[str]
         "--split",
         args.split,
     ]
+    if args.spec:
+        argv += ["--spec", str(spec if spec.is_absolute() else (repo / spec).resolve())]
     if args.rerank_model:
         argv += ["--rerank-model", str(workdir / Path(args.rerank_model).name)]
+    if args.jobs:
+        argv += ["--jobs", str(workdir / Path(args.jobs).name)]
     if args.dataset:
         argv += ["--dataset", str(workdir / Path(args.dataset).name)]
     for flag, value in (
@@ -299,7 +302,13 @@ def _start_postgres(pgdata: Path) -> Any:
 
 
 def _patched_spec(
-    source: Path, run_target: Path, public_target: Path, dsn: str, args: argparse.Namespace
+    source: Path,
+    run_target: Path,
+    public_target: Path,
+    dsn: str,
+    args: argparse.Namespace,
+    *,
+    table: str | None = None,
 ) -> Path:
     """The spec keeps plugin choice; only the live endpoints, DSN and secret are injected.
 
@@ -321,6 +330,9 @@ def _patched_spec(
             config["base_url"] = f"http://127.0.0.1:{args.rerank_port}"
         if port == "store" and stage.get("plugin") == "pgvector":
             config["dsn"] = dsn
+            if table:
+                # One table per job: a suite must not let job N read job N-1's chunks.
+                config["table"] = table
         if port == "answerer" and args.answerer_url:
             config["base_url"] = args.answerer_url
             config["model"] = args.answerer_model
@@ -350,9 +362,25 @@ def _patched_spec(
     return run_target
 
 
-def _eval_command(args: argparse.Namespace, spec: Path, status: dict[str, Any]) -> list[str]:
-    """`ocrrag_eval run` argv; snapshot paths stay inside the VM except the snapshot itself."""
+def _eval_command(
+    args: argparse.Namespace,
+    spec: Path,
+    status: dict[str, Any],
+    job: dict[str, Any] | None = None,
+) -> list[str]:
+    """`ocrrag_eval run` argv; snapshot paths stay inside the VM except the snapshot itself.
+
+    With `job` the per-run switches come from the job row instead of the flags, and the
+    artifacts land in `results/<name>/` so the suite's jobs cannot overwrite each other.
+    """
     workdir = Path(args.workdir)
+    dataset = (job or {}).get("dataset") or args.dataset
+    split = (job or {}).get("split", args.split)
+    answers = bool((job or {}).get("answers", args.answers))
+    trace = bool((job or {}).get("trace", args.trace))
+    k = int((job or {}).get("k") or args.k or 0)
+    limit = int((job or {}).get("limit") or args.limit or 0)
+    target = workdir / "results" / job["name"] if job else workdir
     command = [
         str(Path(args.workdir) / "repo/.venv/bin/python"),
         "-m",
@@ -369,27 +397,27 @@ def _eval_command(args: argparse.Namespace, spec: Path, status: dict[str, Any]) 
     ]
     if args.tokenizer:
         command += ["--tokenizer", args.tokenizer]
-    if args.limit:
-        command += ["--limit", str(args.limit)]
-    if args.k:
-        command += ["--k", str(args.k)]
+    if limit:
+        command += ["--limit", str(limit)]
+    if k:
+        command += ["--k", str(k)]
     if args.embed_cache:
         command += ["--embed-cache", args.embed_cache]
-    if args.dataset:
+    if dataset:
         command += [
             "--dataset",
-            args.dataset,
+            dataset,
             "--scores-out",
-            str(workdir / "scores.jsonl"),
+            str(target / "scores.jsonl"),
             "--predictions-out",
-            str(workdir / "predictions.jsonl"),
+            str(target / "predictions.jsonl"),
         ]
-    if args.split:
-        command += ["--split", args.split]
-    if args.answers:
-        command += ["--answers", "--answer-scores-out", str(workdir / "answer-scores.jsonl")]
-        if args.trace:
-            command += ["--trace-out", str(workdir / "trace.jsonl")]
+    if split:
+        command += ["--split", split]
+    if answers:
+        command += ["--answers", "--answer-scores-out", str(target / "answer-scores.jsonl")]
+        if trace:
+            command += ["--trace-out", str(target / "trace.jsonl")]
     return command
 
 
@@ -448,12 +476,78 @@ def _write_status(workdir: Path, status: dict[str, Any]) -> None:
     )
 
 
+def _evaluate_suite(args: argparse.Namespace, status: dict[str, Any]) -> int:
+    """Runs every job in `--jobs` against one Postgres and one pair of llama-servers.
+
+    Each job gets its own store table and its own `results/<name>/` directory, so a suite is
+    N independent measurements that happen to share a warm VM. `status.json` is rewritten
+    after every job: a run that dies on a GPU quota still leaves the finished jobs readable.
+    """
+    root = Path(args.workdir)
+    repo = root / "repo"
+    payload = json.loads((root / args.jobs).read_text(encoding="utf-8"))
+    jobs = payload["jobs"]
+    results = root / "results"
+    results.mkdir(exist_ok=True)
+    server = _start_postgres(root / "pgdata")
+    status["jobs"] = []
+    try:
+        for job in jobs:
+            entry: dict[str, Any] = {"name": job["name"], "ok": False}
+            status["jobs"].append(entry)
+            status["current"] = job["name"]
+            _write_status(root, status)
+            target = results / job["name"]
+            target.mkdir(parents=True, exist_ok=True)
+            started = time.monotonic()
+            try:
+                table = "eval_" + re.sub(r"[^a-z0-9]+", "_", job["name"].lower()).strip("_")
+                spec = _patched_spec(
+                    repo / job["spec"],
+                    root / "spec.run.yaml",
+                    root / "spec.eval.yaml",
+                    server.get_uri(),
+                    args,
+                    table=table,
+                )
+                command = _eval_command(
+                    args, spec, {"snapshot": str(target / "snapshot.json")}, job
+                )
+                _say("$ " + " ".join(command))
+                completed = subprocess.run(command, cwd=repo, text=True, capture_output=True)
+                print(completed.stdout.rstrip(), flush=True)
+                if completed.returncode != 0:
+                    print(completed.stderr.rstrip(), flush=True)
+                    entry["error"] = completed.stderr.strip()[-4000:]
+                else:
+                    entry.update(_report_fields(completed.stdout))
+                    entry["ok"] = True
+                    shutil.copy2(root / "spec.eval.yaml", target / "spec.eval.yaml")
+            except Exception as exc:
+                entry["error"] = f"{type(exc).__name__}: {exc}"
+                entry["traceback"] = traceback.format_exc()[-4000:]
+            entry["seconds"] = round(time.monotonic() - started, 1)
+            _write_status(root, status)
+            _say(f"job {job['name']}: ok={entry['ok']} seconds={entry['seconds']}")
+            if not entry["ok"]:
+                status["error"] = f"job {job['name']} failed"
+                return 1
+        status["current"] = ""
+        return 0
+    finally:
+        server.cleanup()
+        # One archive, whatever finished: the laptop gets partial progress after a crash.
+        _sh(f"tar czf {root / 'results.tar.gz'} -C {root} results", timeout=900)
+
+
 def _eval(args: argparse.Namespace) -> int:
     workdir = Path(args.workdir)
     status: dict[str, Any] = {"ok": False, "snapshot": str(workdir / "snapshot.json")}
     started = time.monotonic()
     try:
-        status["exit_code"] = _evaluate(args, status)
+        status["exit_code"] = (
+            _evaluate_suite(args, status) if args.jobs else _evaluate(args, status)
+        )
         status["ok"] = status["exit_code"] == 0
     except Exception as exc:  # the orchestrator needs a reason, not a traceback in ssh logs
         status["exit_code"] = 1
@@ -472,7 +566,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--corpus", default="", help="filled by the bootstrap stage from the uploaded bundle"
     )
-    parser.add_argument("--spec", required=True)
+    parser.add_argument("--spec", default="")
+    parser.add_argument(
+        "--jobs",
+        default="",
+        help="suite JSON in the VM workdir: a list of {name, spec, dataset, split, answers}",
+    )
     parser.add_argument("--tokenizer", default="")
     parser.add_argument("--embed-cache", default="")
     parser.add_argument("--spans-per-document", type=int, default=5)
@@ -515,6 +614,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = _parser().parse_args()
+    if not args.spec and not args.jobs:
+        raise SystemExit("pass --spec or --jobs")
     if args.stage == "bootstrap":
         try:
             return _bootstrap(args)
