@@ -33,6 +33,7 @@ from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
     MAX_PAGE_SIZE,
+    SESSION_ID_PATTERN,
     ChatService,
     Forbidden,
     PipelineInfo,
@@ -55,9 +56,11 @@ from .schemas import (
     IngestRequest,
     JobsResponse,
     JobStatus,
+    MeResponse,
     SearchRequest,
     SearchResponse,
     SessionsResponse,
+    SourcesResponse,
 )
 
 PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
@@ -101,7 +104,9 @@ def create_app(
             healthz,
             readyz,
             info,
+            me,
             documents,
+            sources,
             ask,
             search,
             ingest,
@@ -209,12 +214,43 @@ async def info(state: State) -> PipelineInfo:
     return state.service.describe()
 
 
+@get("/me")
+async def me(principal: NamedDependency[Principal]) -> MeResponse:
+    """Who may do what, so a client hides actions its token cannot exercise.
+
+    A UI that draws the Search button and then eats a 403 is showing a permission model
+    it was never told about; one call fixes that without a second round trip per screen.
+    """
+    return MeResponse(kind=principal.kind, scopes=tuple(sorted(principal.scopes)))
+
+
 @get("/documents")
-async def documents(principal: NamedDependency[Principal], state: State) -> DocumentsResponse:
-    """Indexed documents: the values a `document_ids` filter accepts."""
+async def documents(
+    principal: NamedDependency[Principal],
+    state: State,
+    limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    after: Annotated[str | None, Parameter(max_length=128)] = None,
+) -> DocumentsResponse:
+    """Indexed documents, one page at a time: the values a `document_ids` filter accepts."""
+    page = await state.service.document_page(principal, limit=limit, after=after)
     return DocumentsResponse(
+        namespace=page.namespace,
+        documents=page.documents,
+        total=page.total,
+        next_after=page.next_after,
+    )
+
+
+@get("/sources")
+async def sources(principal: NamedDependency[Principal], state: State) -> SourcesResponse:
+    """What the connector can ingest right now.
+
+    Without this a client can only say "ingest everything": paths are a server-side
+    detail and connector uris are the connector's own namespace (ADR-0025).
+    """
+    return SourcesResponse(
         namespace=state.service.namespace,
-        documents=await state.service.documents(principal),
+        sources=await state.service.sources(principal),
     )
 
 
@@ -316,7 +352,7 @@ async def list_recorded_sessions(
 
 @get("/sessions/{session_id:str}")
 async def recorded_session(
-    session_id: FromPath[str],
+    session_id: Annotated[str, FromPath[str], Parameter(pattern=SESSION_ID_PATTERN)],
     principal: NamedDependency[Principal],
     state: State,
     limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,

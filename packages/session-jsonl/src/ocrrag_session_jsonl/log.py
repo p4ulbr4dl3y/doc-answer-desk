@@ -18,13 +18,16 @@ import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 import anyio
 from ocrrag_core import Citation, OcrRagError, Spec, Turn
 from pydantic import Field, TypeAdapter, ValidationError
 
-_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+# A session id is minted by whoever starts the dialogue, so the rule is a wire contract,
+# not a filesystem detail: a browser must be able to generate one that the server accepts.
+SESSION_ID_PATTERN: Final[str] = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
+_SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
 
 
 class SessionError(OcrRagError):

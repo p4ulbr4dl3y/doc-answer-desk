@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from ocrrag_core import Answer
 from ocrrag_services import (
@@ -14,10 +14,12 @@ from ocrrag_services import (
     MAX_SEARCH_CANDIDATES,
     MAX_SEARCH_K,
     MIN_SEARCH_K,
+    SESSION_ID_PATTERN,
     DocumentInfo,
     IngestReport,
     SearchHit,
     SessionInfo,
+    SourceInfo,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -33,7 +35,9 @@ class ApiModel(BaseModel):
 
 class AskRequest(ApiModel):
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
-    session: str | None = None
+    # The caller mints the id, so the rule is published here rather than discovered from a
+    # 500 when a bad id reaches the journal.
+    session: str | None = Field(default=None, pattern=SESSION_ID_PATTERN)
     document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
     # Same knobs as `SearchRequest`; `None` keeps the pipeline's configured window, so an
     # existing caller sees no change (ADR-0027).
@@ -102,8 +106,30 @@ class JobsResponse(ApiModel):
 
 
 class DocumentsResponse(ApiModel):
+    """One page of the corpus; `next_after` is the cursor for the next one."""
+
     namespace: str
     documents: tuple[DocumentInfo, ...]
+    total: int
+    next_after: str | None = None
+
+
+class SourcesResponse(ApiModel):
+    """What the connector can ingest: a browser cannot enumerate a server's filesystem."""
+
+    namespace: str
+    sources: tuple[SourceInfo, ...]
+
+
+class MeResponse(ApiModel):
+    """What this caller may do, so a client hides actions its token cannot exercise.
+
+    No subject: a token's identity is a digest prefix, and the caller does not need it to
+    render a screen. Scopes are their own permission model, not a leak of anyone else's.
+    """
+
+    kind: Literal["local", "token"]
+    scopes: tuple[str, ...]
 
 
 class SessionsResponse(ApiModel):
@@ -119,7 +145,9 @@ __all__ = [
     "IngestRequest",
     "JobStatus",
     "JobsResponse",
+    "MeResponse",
     "SearchRequest",
     "SearchResponse",
     "SessionsResponse",
+    "SourcesResponse",
 ]

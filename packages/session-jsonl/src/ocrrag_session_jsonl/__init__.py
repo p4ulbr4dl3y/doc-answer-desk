@@ -1,6 +1,7 @@
 """Append-only JSONL session log. App-level data, not a core port or plugin."""
 
 from .log import (
+    SESSION_ID_PATTERN,
     AssistantMessage,
     Event,
     HitRef,
@@ -16,6 +17,7 @@ from .log import (
 )
 
 __all__ = [
+    "SESSION_ID_PATTERN",
     "AssistantMessage",
     "Event",
     "HitRef",

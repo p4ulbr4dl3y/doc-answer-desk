@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ocrrag_session_jsonl import SESSION_ID_PATTERN
+
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
 from .models import ServiceModel
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
@@ -14,6 +16,7 @@ from .service import (
     MAX_SEARCH_K,
     MIN_SEARCH_K,
     DocumentInfo,
+    DocumentPage,
     IngestReport,
     PipelineInfo,
     PipelineService,
@@ -49,8 +52,10 @@ __all__ = [
     "MAX_SEARCH_K",
     "MEDIA_TYPES",
     "MIN_SEARCH_K",
+    "SESSION_ID_PATTERN",
     "ChatService",
     "DocumentInfo",
+    "DocumentPage",
     "Forbidden",
     "IngestReport",
     "PipelineInfo",

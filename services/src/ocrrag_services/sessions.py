@@ -23,14 +23,17 @@ from ocrrag_session_jsonl import (
 
 from .models import ServiceModel
 from .principal import Principal
-from .service import PipelineService, check_filter, check_query, check_window
+from .service import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PipelineService,
+    check_filter,
+    check_query,
+    check_window,
+)
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
-# A page is bounded for the same reason every other list is (ADR-0023): a response whose
-# size the caller did not choose becomes an outage waiting for a big journal.
-DEFAULT_PAGE_SIZE = 50
-MAX_PAGE_SIZE = 200
 
 
 class SessionInfo(ServiceModel):

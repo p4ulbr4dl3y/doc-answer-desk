@@ -46,6 +46,10 @@ MAX_QUERY_CHARS = 2000
 MAX_FILTER_DOCUMENTS = 200
 # An ingest request names paths or sources; both are lists, so both are bounded.
 MAX_INGEST_ITEMS = 100
+# A page is bounded for the same reason every other list is (ADR-0023): a response whose
+# size the caller did not choose becomes an outage waiting for a big corpus or journal.
+DEFAULT_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 200
 
 
 class StageInfo(ServiceModel):
@@ -132,6 +136,19 @@ class DocumentInfo(ServiceModel):
             page_from=stat.page_from,
             page_to=stat.page_to,
         )
+
+
+class DocumentPage(ServiceModel):
+    """One page of the corpus, ordered by `document_id`.
+
+    `next_after` is the `document_id` to pass as `after` for the next page; `total` is the
+    whole corpus, so a client can say "1-50 of 320" without a second request or a guess.
+    """
+
+    namespace: str
+    documents: tuple[DocumentInfo, ...] = ()
+    total: int = 0
+    next_after: str | None = None
 
 
 class PipelineService:
@@ -236,15 +253,38 @@ class PipelineService:
             raise ConfigError("connector found no sources")
         return tuple([await self.ingest_source(principal, source.uri) for source in sources])
 
-    async def documents(self, principal: Principal) -> tuple[DocumentInfo, ...]:
-        """Indexed documents: the source of values for every `document_ids` filter.
+    async def document_page(
+        self,
+        principal: Principal,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        after: str | None = None,
+    ) -> DocumentPage:
+        """Indexed documents, keyset-paginated: the source of values for `document_ids`.
 
         `search` is the read-corpus scope: listing ids and chunk counts reveals the
-        corpus, just as ranked chunks do, so the two belong to one privilege.
+        corpus, just as ranked chunks do, so the two belong to one privilege. The cursor
+        is a `document_id`, like the sessions page uses a `session_id`: a document
+        ingested between two requests cannot shift an item across a page boundary.
         """
         principal.require("search")
+        _check_range("limit", limit, 1, MAX_PAGE_SIZE)
         stats = await self._pipeline.document_stats()
-        return tuple(DocumentInfo.from_stat(stat) for stat in stats)
+        total = len(stats)
+        if after is not None:
+            position = next(
+                (index for index, stat in enumerate(stats) if stat.document_id == after), None
+            )
+            if position is None:
+                raise ConfigError(f"unknown document cursor {after!r}")
+            stats = stats[position + 1 :]
+        page = stats[:limit]
+        return DocumentPage(
+            namespace=self.namespace,
+            documents=tuple(DocumentInfo.from_stat(stat) for stat in page),
+            total=total,
+            next_after=page[-1].document_id if len(stats) > len(page) else None,
+        )
 
     async def search(
         self,
@@ -345,6 +385,17 @@ def _load_registry() -> Registry:
 
 
 __all__ = [
+    "DEFAULT_PAGE_SIZE",
+    "DEFAULT_SEARCH_K",
+    "MAX_FILTER_DOCUMENTS",
+    "MAX_INGEST_ITEMS",
+    "MAX_PAGE_SIZE",
+    "MAX_QUERY_CHARS",
+    "MAX_SEARCH_CANDIDATES",
+    "MAX_SEARCH_K",
+    "MIN_SEARCH_K",
+    "DocumentInfo",
+    "DocumentPage",
     "IngestReport",
     "PipelineInfo",
     "PipelineService",

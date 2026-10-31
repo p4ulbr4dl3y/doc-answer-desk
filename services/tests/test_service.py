@@ -155,13 +155,41 @@ async def test_documents_describes_what_the_store_holds(tmp_path: Path) -> None:
     document.write_text("Акт подписан.", encoding="utf-8")
 
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
-        assert await service.documents(LOCAL_PRINCIPAL) == ()
+        empty = await service.document_page(LOCAL_PRINCIPAL)
         report = (await service.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
-        documents = await service.documents(LOCAL_PRINCIPAL)
+        page = await service.document_page(LOCAL_PRINCIPAL)
 
-    assert [item.document_id for item in documents] == [report.document_id]
-    assert documents[0].chunks == report.chunks
-    assert (documents[0].page_from, documents[0].page_to) == (0, 0)
+    assert empty.documents == ()
+    assert (empty.total, empty.next_after) == (0, None)
+    assert [item.document_id for item in page.documents] == [report.document_id]
+    assert page.total == 1
+    assert page.next_after is None
+    assert page.documents[0].chunks == report.chunks
+    assert (page.documents[0].page_from, page.documents[0].page_to) == (0, 0)
+
+
+async def test_document_page_walks_by_cursor(tmp_path: Path) -> None:
+    docs = {f"{name}.txt": name.encode() for name in ("a", "b", "c")}
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry(docs)
+    ) as service:
+        await service.ingest_corpus(LOCAL_PRINCIPAL)
+        everything = await service.document_page(LOCAL_PRINCIPAL)
+        first = await service.document_page(LOCAL_PRINCIPAL, limit=2)
+        second = await service.document_page(LOCAL_PRINCIPAL, limit=2, after=first.next_after)
+        with pytest.raises(ConfigError, match="unknown document cursor"):
+            await service.document_page(LOCAL_PRINCIPAL, after="missing")
+        with pytest.raises(ConfigError, match=r"limit must be 1\.\.200"):
+            await service.document_page(LOCAL_PRINCIPAL, limit=0)
+
+    ordered = [item.document_id for item in everything.documents]
+    assert len(ordered) == 3
+    assert [item.document_id for item in first.documents] == ordered[:2]
+    assert first.total == 3
+    assert first.next_after == ordered[1]
+    assert [item.document_id for item in second.documents] == ordered[2:]
+    assert second.next_after is None
 
 
 async def test_documents_need_the_search_scope(tmp_path: Path) -> None:
@@ -169,9 +197,9 @@ async def test_documents_need_the_search_scope(tmp_path: Path) -> None:
     asker = Principal(subject="token:asker", scopes=frozenset({"ask"}), kind="token")
 
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
-        assert await service.documents(reader) == ()
+        assert (await service.document_page(reader)).documents == ()
         with pytest.raises(Forbidden, match="search"):
-            await service.documents(asker)
+            await service.document_page(asker)
 
 
 async def test_ingest_sources_ingests_named_connector_entries(tmp_path: Path) -> None:

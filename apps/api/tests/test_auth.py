@@ -139,7 +139,9 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
         sessions = client.get("/sessions", headers=_bearer(ALICE))
         session = client.get("/sessions/s1", headers=_bearer(ALICE))
         documents = client.get("/documents", headers=_bearer(ALICE))
+        sources = client.get("/sources", headers=_bearer(ALICE))
         jobs = client.get("/jobs", headers=_bearer(ALICE))
+        me = client.get("/me", headers=_bearer(ALICE))
 
     assert search.status_code == 403
     assert response.status_code == 403
@@ -152,7 +154,11 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
     assert sessions.status_code == 403
     assert session.status_code == 403
     assert documents.status_code == 403
+    assert sources.status_code == 403
     assert jobs.status_code == 403
+    # The one screen every token needs: what it is allowed to show.
+    assert me.status_code == 200
+    assert me.json()["scopes"] == ["ask"]
 
 
 def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
@@ -228,6 +234,8 @@ def test_an_unknown_mode_is_a_config_error() -> None:
         ("post", "/search"),
         ("post", "/ingest"),
         ("get", "/documents"),
+        ("get", "/sources"),
+        ("get", "/me"),
         ("get", "/jobs"),
         ("get", "/jobs/unknown"),
         ("get", "/sessions"),

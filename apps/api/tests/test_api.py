@@ -158,6 +158,61 @@ def test_documents_lists_what_ingest_indexed(tmp_path: Path) -> None:
     listed = {document["document_id"] for document in payload["documents"]}
     assert listed == indexed
     assert all(document["chunks"] >= 1 for document in payload["documents"])
+    assert payload["total"] == len(indexed)
+    assert payload["next_after"] is None
+
+
+def test_sources_lists_what_the_connector_can_ingest(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        body = client.get("/sources").json()
+
+    assert body["namespace"]
+    assert [source["uri"] for source in body["sources"]] == ["act.txt", "policy.txt"]
+
+
+def test_me_reports_the_actions_the_caller_may_take(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        me = client.get("/me").json()
+
+    assert me == {"kind": "local", "scopes": ["*"]}
+
+
+def test_documents_paginate_with_a_keyset_cursor(tmp_path: Path) -> None:
+    docs = {"a.txt": b"alpha", "b.txt": b"beta", "c.txt": b"gamma"}
+
+    def _ids(payload: dict) -> list[str]:
+        return [document["document_id"] for document in payload["documents"]]
+
+    with _client(tmp_path, docs) as client:
+        job_id = client.post("/ingest").json()["job_id"]
+        _wait_for_job(client, job_id)
+        everything = client.get("/documents").json()
+        first = client.get("/documents", params={"limit": 2}).json()
+        second = client.get("/documents", params={"limit": 2, "after": first["next_after"]}).json()
+
+    ordered = _ids(everything)
+    assert len(ordered) == 3
+    assert _ids(first) == ordered[:2]
+    assert first["total"] == 3
+    assert first["next_after"] == ordered[1]
+    assert _ids(second) == ordered[2:]
+    assert second["total"] == 3
+    assert second["next_after"] is None
+
+
+def test_document_paging_inputs_are_validated(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        too_small = client.get("/documents", params={"limit": 0})
+        too_large = client.get("/documents", params={"limit": 201})
+        unknown_cursor = client.get("/documents", params={"after": "missing"})
+
+    assert too_small.status_code == 400
+    assert too_small.json()["error"]["code"] == "ValidationError"
+    assert too_large.status_code == 400
+    assert too_large.json()["error"]["code"] == "ValidationError"
+    assert unknown_cursor.status_code == 400
+    assert unknown_cursor.json()["error"]["code"] == "ConfigError"
 
 
 def test_ingest_accepts_paths(tmp_path: Path) -> None:
@@ -303,6 +358,17 @@ def test_session_paging_inputs_are_validated(tmp_path: Path) -> None:
     assert unknown_cursor.json()["error"]["code"] == "ConfigError"
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "NotFound"
+
+
+def test_a_malformed_session_id_is_a_validation_error(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        body = client.post("/ask", json={"query": "вопрос", "session": "bad id"})
+        path = client.get("/sessions/bad%20id")
+
+    assert body.status_code == 400
+    assert body.json()["error"]["code"] == "ValidationError"
+    assert path.status_code == 400
+    assert path.json()["error"]["code"] == "ValidationError"
 
 
 def test_ask_can_be_filtered_by_document(tmp_path: Path) -> None:
