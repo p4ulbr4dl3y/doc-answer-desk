@@ -11,10 +11,14 @@
 
 ## Setup
 
-- Код: ветка `feat/s1-plain-answerer`, коммит `aa7abf8` (плагин `plain`, общий
-  `packages/lib-answer`, спеки `replay-giga-plain.yaml` и `replay-giga-agent-lfm3.yaml`).
+- Код: ветка `feat/s1-plain-answerer`, коммит `aa7abf8` (после ребейза на `main` - тот же
+  набор изменений с хешем `8123023`); плагин `plain`, общий `packages/lib-answer`, спеки
+  `replay-giga-plain.yaml` и `replay-giga-agent-lfm3.yaml`.
 - Корпус: `~/work/corpus/distill-ocr/subset30`, версия `uocr2-q4km-ru-20261028`; 30
-  документов, 468 чанков. Оба спека дают **один и тот же** namespace
+  документов, 468 чанков. Прогон шёл до мержа `dba7520` (`feat(chunker): dedupe repeated
+  table headers across pages`), поэтому на текущем `main` чанков будет меньше и индекс
+  другой; на сравнение режимов это не влияет - оба ответчика видели одни и те же чанки.
+  Оба спека дают **один и тот же** namespace
   `distill-ocr_uocr2-q4km-ru-20261028_giga_1024_024_668a8759`: чанкер, эмбеддер, store и
   реранкер совпадают, различается только стадия `answerer`.
 - Набор: 12 строк dev из `data/golden/distill-subset30-v1.jsonl` (8 отвечаемых ровным
