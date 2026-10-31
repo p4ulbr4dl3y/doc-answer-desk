@@ -27,6 +27,9 @@ from .jobs import JobState
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
+# A session id is minted by the client, so its rule belongs to the published schema, not
+# only to the journal: a generated client should reject a bad id without a round trip.
+SessionId = Annotated[str, Field(pattern=SESSION_ID_PATTERN)]
 
 
 class ApiModel(BaseModel):
@@ -36,8 +39,13 @@ class ApiModel(BaseModel):
 class AskRequest(ApiModel):
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     # The caller mints the id, so the rule is published here rather than discovered from a
-    # 500 when a bad id reaches the journal.
-    session: str | None = Field(default=None, pattern=SESSION_ID_PATTERN)
+    # 500 when a bad id reaches the journal. Litestar drops `pattern` from an optional
+    # union in OpenAPI, so the rule travels in the description as well: a generated client
+    # must know it without reading the journal.
+    session: SessionId | None = Field(
+        default=None,
+        description=(f"dialogue to continue; mint it yourself, it must match {SESSION_ID_PATTERN}"),
+    )
     document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
     # Same knobs as `SearchRequest`; `None` keeps the pipeline's configured window, so an
     # existing caller sees no change (ADR-0027).
