@@ -1,0 +1,117 @@
+# HTTP API
+
+Один процесс, один `PipelineService`, один namespace. Спецификация - OpenAPI по адресу
+`/schema/openapi.json` (генератор веб-клиента читает его через `scripts/export_openapi.py`).
+Решения: ADR-0018 (Litestar, 202 + jobs), ADR-0021 (auth), ADR-0033 (загрузка, удаление,
+scan, журнал заданий).
+
+## Аутентификация
+
+`/healthz`, `/readyz`, `/info` открыты. Остальное требует `Authorization: Bearer <token>`
+в режиме `token`; в режиме `off` (только loopback) действует локальный principal со
+всеми правами. Scope проверяется в use case до дорогой работы, а не в роутере.
+
+| scope | что открывает |
+|---|---|
+| `ask` | `POST /ask`, чтение сессий, которые создал этот вызов |
+| `search` | `GET /documents`, `/documents/{id}/chunks`, `POST /search` |
+| `ingest` | `POST /documents`, `DELETE /documents/{id}`, `GET /sources`, `POST /sources/scan`, `POST /ingest`, `/jobs` |
+| `sessions:read` | `GET /sessions`, `GET /sessions/{id}` |
+
+`GET /me` возвращает `{kind, scopes}`: клиент скрывает действия, которые ему недоступны,
+вместо того, чтобы ловить 403.
+
+## Документы
+
+| метод | путь | тело / параметры | ответ |
+|---|---|---|---|
+| `GET` | `/documents` | `limit` (1…200), `after` (курсор `document_id`) | `{namespace, documents[], total, next_after}` |
+| `POST` | `/documents` | `multipart/form-data`: `file` (PDF/PNG/JPEG), `title` (необязательно) | `202 {job_id, state}` |
+| `DELETE` | `/documents/{id}` | - | `{namespace, document_id, chunks}` |
+| `GET` | `/documents/{id}/chunks` | `page_from`, `page_to` | `{document_id, source, chunks[]}` |
+| `GET` | `/documents/{id}/pages` | `page_from`, `page_to` | `{document_id, title, title_source, heading, origin, page_count, pages[]}` |
+
+`document` в списке и читателе - это данные стора: `title` (что показывать),
+`title_source` (`uploader` или `ocr`), `heading` (всегда OCR-заголовок), `origin`
+(`connector`, `upload`, `path`). Клиент не выводит имя из `source`, хеша или текста.
+
+`POST /documents`:
+
+- тип определяется по сигнатуре байтов; переименованный архив отклоняется с
+  `422 UnsupportedFormat` до создания задания;
+- лимит - 64 МиБ (`MAX_UPLOAD_BYTES`); `request_max_body_size` даёт запас на multipart;
+- байты сохраняются content-addressed (`data/uploads/<aa>/<sha256>`) до ответа `202`,
+  поэтому рестарт не теряет уже отправленный файл;
+- повторная загрузка тех же байтов возвращает существующий документ через задание, без
+  повторного OCR; имя и заголовок первого ingest побеждают.
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/documents \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@scan.pdf;type=application/pdf" \
+  -F "title=Договор аренды № 14"
+```
+
+`DELETE` - жёсткое удаление из индекса и канонического стора. Неизвестный id и повторное
+удаление дают `404 NotFound`. Старые цитаты в сессиях сохраняют свой сниппет; читатель
+удалённого документа отдаёт `page_count: 0` и пустые `pages`.
+
+## Источники и индексация
+
+| метод | путь | тело | ответ |
+|---|---|---|---|
+| `GET` | `/sources` | - | `{namespace, sources[]}` |
+| `POST` | `/sources/scan` | - | `{namespace, added[], changed[], unchanged[], missing[]}` |
+| `POST` | `/ingest` | `{paths[], sources[]}` (ровно одно из двух) | `202 {job_id, state}` |
+| `GET` | `/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
+| `GET` | `/jobs/{id}` | - | `{job_id, state, total, processed, error, created_at, started_at, finished_at, documents[]}` |
+
+`POST /sources/scan` ничего не меняет: он фетчит источники, хеширует их и классифицирует.
+`unchanged` - байты уже в индексе; `changed` - uri индексирован с другим хешем; `added` -
+ни то, ни другое; `missing` - коннекторный документ, которого больше нет в discovery
+(кроме id из `changed`/`unchanged`: переименование не считается удалением). Клиент сам
+решает, что индексировать и что удалять.
+
+Задание - файл `<jobs_root>/<id>.json` (version 1), записываемый атомарно при каждом
+изменении состояния. После рестарта `queued`/`running` возвращаются в очередь; попыток
+не больше трёх. `MAX_JOBS = 100` ограничивает только завершённую историю.
+
+## Поиск и ответы
+
+| метод | путь | тело | ответ |
+|---|---|---|---|
+| `POST` | `/search` | `{query, k?, candidates?, document_ids?, max_per_document?}` | `{namespace, hits[]}` |
+| `POST` | `/ask` | `{query, session?, document_ids?, k?, candidates?}` | `{answer, citations[], session}` |
+
+`/search` возвращает те же хиты, что видит answerer, без генерации ответа: это инструмент
+проверки retrieval. `session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в
+`data/sessions`, а не в процессе.
+
+## Сессии
+
+| метод | путь | параметры | ответ |
+|---|---|---|---|
+| `GET` | `/sessions` | `limit`, `before` | `{sessions[], next_before}` |
+| `GET` | `/sessions/{id}` | `limit`, `before` | `{session, messages[], next_before}` |
+
+В режиме `token` вызывающий видит только свои сессии (по subject); чужой id - `404`.
+
+## Ошибки
+
+Один конверт для всех отказов:
+
+```json
+{"error": {"code": "PermanentError", "message": "..."}}
+```
+
+| статус | причина |
+|---|---|
+| `400` | `ConfigError`, `ValidationError` (включая отсутствующую multipart-часть) |
+| `401` | нет или неверный токен, `WWW-Authenticate: Bearer` |
+| `403` | у токена нет scope |
+| `404` | неизвестный документ, задание или сессия |
+| `413` | тело больше `request_max_body_size` |
+| `422` | `PermanentError`, например неподдерживаемый формат загрузки |
+| `503` | `TransientError`, `DeadlineExceeded`; с `Retry-After` |
+
+`X-Request-ID` возвращается в каждом ответе и повторяется в логах.
