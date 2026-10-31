@@ -220,13 +220,19 @@ def _exec(session: str, code: str) -> str:
         cell.write(code)
         path = Path(cell.name)
     try:
-        return _colab("exec", "-s", session, "-f", str(path), "--timeout", "120")
-    except subprocess.TimeoutExpired:
-        # The CLI occasionally hangs on connect while the runtime is busy; one retry is enough.
-        _say("colab exec timed out, retrying once")
-        return _colab("exec", "-s", session, "-f", str(path), "--timeout", "120")
+        for attempt in (1, 2, 3):
+            try:
+                return _colab("exec", "-s", session, "-f", str(path), "--timeout", "120")
+            except (subprocess.TimeoutExpired, SystemExit) as exc:
+                # The CLI hangs or drops the socket while the runtime is busy; the cells sent
+                # through here are idempotent, so a retry costs seconds.
+                if attempt == 3:
+                    raise
+                _say(f"colab exec failed ({type(exc).__name__}), retrying")
+                time.sleep(5 * attempt)
     finally:
         path.unlink(missing_ok=True)
+    raise SystemExit("colab exec failed three times")
 
 
 def _launch(session: str, remote_args: list[str]) -> None:
@@ -237,12 +243,17 @@ def _launch(session: str, remote_args: list[str]) -> None:
     inner = shlex.join(command) + f" > {REMOTE_DIR}/run.log 2>&1; echo $? > {REMOTE_DIR}/run.exit"
     code = (
         "import pathlib, subprocess\n"
-        # A reused VM still holds the previous attempt's verdict; the poll must not read it.
-        "for name in ('status.json', 'run.exit'):\n"
-        f"    pathlib.Path({REMOTE_DIR!r}, name).unlink(missing_ok=True)\n"
-        f"cmd = ['/usr/bin/env', 'setsid', 'nohup', 'bash', '-lc', {inner!r}]\n"
-        "subprocess.Popen(cmd, cwd='/content/eval', start_new_session=True,\n"
-        "                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        # A retried cell must not start a second runner: the bootstrap stage downloads and
+        # `uv sync`s, and two of those race over the same venv.
+        "running = subprocess.run(['pgrep', '-f', '[c]olab_eval_remote.py'],\n"
+        "                         capture_output=True, text=True).stdout.strip()\n"
+        "if not running:\n"
+        "    # A reused VM still holds the previous attempt's verdict; the poll must not read it.\n"
+        "    for name in ('status.json', 'run.exit'):\n"
+        f"        pathlib.Path({REMOTE_DIR!r}, name).unlink(missing_ok=True)\n"
+        f"    cmd = ['/usr/bin/env', 'setsid', 'nohup', 'bash', '-lc', {inner!r}]\n"
+        "    subprocess.Popen(cmd, cwd='/content/eval', start_new_session=True,\n"
+        "                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
         "print('__LAUNCHED__')\n"
     )
     output = _exec(session, code)
