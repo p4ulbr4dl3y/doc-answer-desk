@@ -111,19 +111,36 @@ def _upload_datasets(session: str, jobs: list[dict[str, Any]]) -> dict[str, str]
     return names
 
 
-def _wait_suite(session: str, out: Path, timeout_min: float, total: int) -> dict[str, Any] | None:
+def _sync_artifacts(session: str, out: Path, cache: Path) -> None:
+    """Pull what the VM has published so far; a corrupt archive is retried on the next poll."""
+    archive = out / "results.tar.gz"
+    if base._download(session, f"{base.REMOTE_DIR}/results.tar.gz", archive):
+        try:
+            with tarfile.open(archive, "r:gz") as bundle:
+                bundle.extractall(out, filter="data")
+        except (tarfile.TarError, EOFError):
+            pass
+    base._download(session, f"{base.REMOTE_DIR}/{cache.name}", cache)
+
+
+def _wait_suite(
+    session: str, out: Path, timeout_min: float, total: int, cache: Path
+) -> dict[str, Any]:
     """Polls the VM filesystem; prints each job the moment its entry gets a verdict."""
     deadline = time.monotonic() + timeout_min * 60
     log_seen = 0
     printed = 0
     status: dict[str, Any] = {}
+    unreachable = 0
     while True:
         if base._download(session, f"{base.REMOTE_DIR}/run.log", out / "run.log"):
             lines = (out / "run.log").read_text(errors="replace").splitlines()
             for line in lines[log_seen:]:
                 print(f"    | {line}", flush=True)
             log_seen = len(lines)
-        if base._download(session, f"{base.REMOTE_DIR}/status.json", out / "status.json"):
+        reachable = base._download(session, f"{base.REMOTE_DIR}/status.json", out / "status.json")
+        if reachable:
+            unreachable = 0
             status = json.loads((out / "status.json").read_text(encoding="utf-8"))
             entries = status.get("jobs") or []
             for entry in entries[printed:]:
@@ -142,6 +159,7 @@ def _wait_suite(session: str, out: Path, timeout_min: float, total: int) -> dict
                     f"job {entry['name']}: {mark} in {entry['seconds']:.0f}s "
                     f"({printed}/{total}) {detail}".rstrip()
                 )
+                _sync_artifacts(session, out, cache)
             (out / "progress.json").write_text(
                 json.dumps(status, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
             )
@@ -150,6 +168,14 @@ def _wait_suite(session: str, out: Path, timeout_min: float, total: int) -> dict
             if base._download(session, f"{base.REMOTE_DIR}/status.json", out / "status.json"):
                 status = json.loads((out / "status.json").read_text(encoding="utf-8"))
             return status
+        if not reachable:
+            # A lost session answers 404 forever; six empty polls is a dead VM, not a slow job.
+            unreachable += 1
+            if unreachable >= 6:
+                raise SystemExit(
+                    f"session {session!r} stopped answering: the VM is gone. "
+                    f"Finished jobs are in {out}/results; rerun the rest with --only"
+                )
         if time.monotonic() > deadline:
             raise SystemExit(
                 f"timed out after {timeout_min} min; the session is left running for inspection"
@@ -391,7 +417,7 @@ def main(argv: list[str]) -> int:
         (out / stale).unlink(missing_ok=True)
     base._launch(args.session, remote_args)
     _say(f"suite started, polling every {POLL_S:.0f}s")
-    status = _wait_suite(args.session, out, args.timeout_min, len(jobs)) or {}
+    status = _wait_suite(args.session, out, args.timeout_min, len(jobs), embed_cache) or {}
 
     for remote, local in (("results.tar.gz", out / "results.tar.gz"), ("run.log", out / "run.log")):
         base._download(args.session, f"{base.REMOTE_DIR}/{remote}", local)

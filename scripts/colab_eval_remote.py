@@ -534,6 +534,9 @@ def _evaluate_suite(args: argparse.Namespace, status: dict[str, Any]) -> int:
             entry["seconds"] = round(time.monotonic() - started, 1)
             _write_status(root, status)
             _say(f"job {job['name']}: ok={entry['ok']} seconds={entry['seconds']}")
+            # Publish after every job: a VM that dies mid-suite must not take the finished
+            # measurements with it, and the poller downloads this archive per verdict.
+            _sh(f"tar czf {root / 'results.tar.gz'} -C {root} results", timeout=900)
             if not entry["ok"]:
                 # One broken job must not throw away the warm VM and the finished jobs: the
                 # rest still measures something, and `--only` can rerun just the failure.
