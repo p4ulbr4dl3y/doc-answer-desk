@@ -446,21 +446,6 @@ function SourceCard({
           </EmptyState>
         ) : (
           <div className="space-y-3 px-4 py-3 text-sm">
-            <p className="text-xs text-neutral-500">
-              Коннектор:{' '}
-              <span className="font-mono text-neutral-700">
-                {sources.data.connector || 'не назван'}
-              </span>
-              {sources.data.location ? (
-                <>
-                  {' · '}
-                  <span className="break-all font-mono text-neutral-700">
-                    {sources.data.location}
-                  </span>
-                </>
-              ) : null}
-            </p>
-
             <div className="flex flex-wrap items-center gap-2">
               {count('new') > 0 ? <Badge tone="blue">новых: {count('new')}</Badge> : null}
               {count('changed') > 0 ? (
