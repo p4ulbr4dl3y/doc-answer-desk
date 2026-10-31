@@ -15,7 +15,7 @@ scope:
   - docs/adr/0031-canonical-document-store.md
   - docs/tasks/s1-canonical-document-store.md
 depends_on: [s1-store-documents]
-status: review
+status: done
 dod:
   - canonical-ir
   - tables-parser
