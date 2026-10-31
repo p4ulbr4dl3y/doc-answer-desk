@@ -31,7 +31,11 @@ async def test_replay_passes_ocr_conformance() -> None:
 async def test_pages_and_blocks_come_from_the_record() -> None:
     doc = await (await _engine()).to_document(_raw())
 
-    assert doc.attrs == {"ocr": "replay"}
+    assert doc.attrs["ocr"] == "replay"
+    assert doc.attrs["category"] == "ecology", "replay must keep the recorded category"
+    assert doc.attrs["doc_sha256"].startswith("63c1f480"), "replay must keep the PDF hash"
+    assert doc.source_name.endswith(".pdf"), "the PDF name is the document's name, not the jsonl"
+    assert doc.content_hash == doc.attrs["doc_sha256"]
     assert doc.pages
     assert doc.pages[0].index == 0
     assert doc.pages[0].width == 1654

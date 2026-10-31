@@ -105,12 +105,21 @@ class ReplayOcr:
                 pages.append(_page(single, width=width, height=height, seed=_seed(raw)))
 
         pages.sort(key=lambda page: page.index)
+        first = rows[0] if rows else {}
+        document_id = raw.content_hash[:16] or _seed(raw)[:16]
         return Document(
-            id=raw.content_hash[:16] or _seed(raw)[:16],
+            id=document_id,
             source=raw.uri,
-            content_hash=raw.content_hash,
+            # The recorded hash is of the container file, the dataset header carries the
+            # real PDF hash: keep the provenance the source actually provides instead of
+            # degrading it to "some file" (ADR-0031).
+            content_hash=_text(first.get("doc_sha256")) or raw.content_hash,
+            source_name=_text(first.get("doc")),
+            media_type="application/pdf" if _is_pdf(first.get("doc")) else "",
             pages=tuple(pages),
-            attrs={"ocr": self.name} | _counters(skipped, recovered, dropped, extra_forks, unknown),
+            attrs={"ocr": self.name}
+            | _provenance(first)
+            | _counters(skipped, recovered, dropped, extra_forks, unknown),
         )
 
     async def aclose(self) -> None:
@@ -153,6 +162,26 @@ def _size(px: object) -> tuple[int, int]:
 
 def _seed(raw: RawDoc) -> str:
     return raw.content_hash or "0" * 64
+
+
+PROVENANCE_KEYS: tuple[str, ...] = ("category", "source_url", "pages", "doc_sha256")
+
+
+def _provenance(row: dict[str, Any]) -> dict[str, str]:
+    """Fields the recorder kept about the original PDF, preserved verbatim.
+
+    The dataset knows the category, the public url and the page count; losing them at the
+    replay boundary is exactly how a corpus becomes a pile of anonymous text (ADR-0031).
+    """
+    return {key: str(row[key]) for key in PROVENANCE_KEYS if row.get(key) not in (None, "")}
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _is_pdf(value: object) -> bool:
+    return isinstance(value, str) and value.lower().endswith(".pdf")
 
 
 def _page(parsed: parser.ParsedPage, *, width: int, height: int, seed: str) -> Page:
