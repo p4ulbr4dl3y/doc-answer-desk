@@ -46,7 +46,7 @@ from .rules import check_rules
 from .spec import PipelineSpec, load_spec
 from .stage_kinds import INDEX_PORTS, STAGE_KINDS, validate_structure
 from .tables import attach_tables
-from .titles import document_title
+from .titles import resolve_title
 from .tracing import NULL_TRACER, Tracer
 from .types import (
     Answer,
@@ -60,6 +60,7 @@ from .types import (
     IngestResult,
     RawDoc,
     RetrievalRequest,
+    SourceKind,
     SourceRef,
     StoreFilter,
     Turn,
@@ -159,8 +160,23 @@ class Pipeline:
     async def ingest(self, source: SourceRef | RawDoc) -> Document:
         return (await self.ingest_document(source)).document
 
-    async def ingest_document(self, source: SourceRef | RawDoc) -> IngestResult:
-        """Fetch (if needed), OCR, chunk, embed, atomically index. Idempotent per doc id."""
+    async def ingest_document(
+        self,
+        source: SourceRef | RawDoc,
+        *,
+        title: str = "",
+        source_name: str = "",
+        origin: SourceKind = "",
+    ) -> IngestResult:
+        """Fetch (if needed), OCR, chunk, embed, atomically index. Idempotent per doc id.
+
+        `title` is a name supplied by the uploader. An explicit name wins over the OCR
+        heading, but the heading is still stored, and a value that is not a title is
+        ignored rather than repaired (ADR-0033). `source_name` is the original file name
+        an adapter already knows (an upload has no path to derive it from). `origin`
+        records how the document entered the index so a connector scan can tell an upload
+        from a deleted file.
+        """
         with self._tracer.span("pipeline.ingest", {"namespace": self.namespace}):
             if isinstance(source, RawDoc):
                 raw = source
@@ -182,14 +198,28 @@ class Pipeline:
             if not doc.content_hash:
                 updates["content_hash"] = raw.content_hash
             if not doc.source_name:
-                updates["source_name"] = source_name(doc.source or raw.uri)
+                updates["source_name"] = source_name or _name_from_uri(doc.source or raw.uri)
             if not doc.media_type:
                 updates["media_type"] = raw.media_type
+            if origin:
+                updates["origin"] = origin
             if updates:
                 doc = doc.model_copy(update=updates)
             doc = attach_tables(doc)
-            if not doc.title:
-                doc = doc.model_copy(update={"title": document_title(doc.pages)})
+            chosen, title_source, heading = resolve_title(doc.pages, title)
+            if not chosen and doc.title:
+                # An engine may name the document directly instead of emitting a `title`
+                # block: that name is still OCR provenance, and it is also its heading.
+                chosen, title_source = doc.title, "ocr"
+                heading = heading or doc.heading or doc.title
+            if chosen:
+                doc = doc.model_copy(
+                    update={
+                        "title": chosen,
+                        "title_source": title_source,
+                        "heading": heading or doc.heading,
+                    }
+                )
 
             opts = self.spec.options
             chunker = self._need("chunker")
@@ -243,6 +273,50 @@ class Pipeline:
             return await self._stage(
                 "store", "document_stats", lambda: store.document_stats(self.namespace)
             )
+
+    async def document_by_hash(self, content_hash: str) -> DocumentStat | None:
+        """The indexed document for these bytes, if this namespace already has them.
+
+        Upload uses it to skip OCR and embedding when the same file arrives twice; the
+        hash is the identity, so the comparison is exact (ADR-0033).
+        """
+        if not content_hash:
+            return None
+        store = self._need("store")
+        with self._tracer.span("pipeline.document_by_hash", {"namespace": self.namespace}):
+            return await self._stage(
+                "store",
+                "document_by_hash",
+                lambda: store.document_by_hash(self.namespace, content_hash),
+            )
+
+    async def delete_document(self, document_id: str) -> int:
+        """Remove a document from the index and from the canonical store.
+
+        Citations already recorded in a session keep their stored snippet; the reader for
+        a removed document has no pages and says so. Scoped by the pipeline's namespace,
+        like every other read and write here.
+        """
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        store = self._need("store")
+        with self._tracer.span("pipeline.delete_document", {"namespace": self.namespace}):
+            return await self._stage(
+                "store",
+                "delete_document",
+                lambda: store.delete_document(self.namespace, document_id),
+            )
+
+    async def source_hash(self, source: SourceRef) -> str:
+        """Hash the bytes a connector would fetch, without OCR or indexing them.
+
+        A scan needs identity only: fetching is the connector's job, and hashing here
+        keeps the comparison independent of a plugin's own ref attrs.
+        """
+        connector = self._need("connector")
+        with self._tracer.span("pipeline.source_hash", {"namespace": self.namespace}):
+            raw = await self._stage("connector", "fetch", lambda: connector.fetch(source))
+        return raw.content_hash or _sha256(raw.data)
 
     async def document_chunks(
         self,
@@ -558,6 +632,11 @@ def source_name(uri: str) -> str:
     """
     name = unquote(uri.replace("\\", "/").rsplit("/", 1)[-1])
     return name or uri
+
+
+# `ingest_document` takes a `source_name` argument; this alias keeps the helper reachable
+# inside that method, where the parameter shadows the module name.
+_name_from_uri = source_name
 
 
 async def _collect(refs: AsyncIterator[SourceRef]) -> tuple[SourceRef, ...]:

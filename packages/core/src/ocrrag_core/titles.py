@@ -11,7 +11,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 
-from .types import Page
+from .types import Page, TitleSource
 
 MAX_TITLE_LENGTH = 300
 
@@ -52,3 +52,20 @@ def document_title(pages: Sequence[Page]) -> str:
                 if title:
                     return title
     return ""
+
+
+def resolve_title(pages: Sequence[Page], supplied: str = "") -> tuple[str, TitleSource, str]:
+    """`(title, title_source, heading)` with the uploader first and OCR second.
+
+    A name typed by the uploader is data, not an inference: it wins even when the OCR
+    found a heading. `heading` is always the OCR block, so overriding the display name
+    never destroys what the document calls itself (ADR-0033). An unusable supplied value
+    (markup, no letters, too long) is ignored rather than repaired.
+    """
+    heading = document_title(pages)
+    value = normalize_title(supplied)
+    if value:
+        return value, "uploader", heading
+    if heading:
+        return heading, "ocr", heading
+    return "", "", ""

@@ -220,7 +220,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@5"
+    protocol_version = "store@6"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -311,6 +311,21 @@ class FakeStore(Store):
         self._documents.pop((ns, document_id), None)
         return len(keys)
 
+    async def document_by_hash(self, ns: str, content_hash: str) -> DocumentStat | None:
+        if not content_hash:
+            return None
+        for (item_ns, document_id), document in self._documents.items():
+            if item_ns == ns and document.content_hash == content_hash:
+                return next(
+                    (
+                        stat
+                        for stat in await self.document_stats(ns)
+                        if stat.document_id == document_id
+                    ),
+                    None,
+                )
+        return None
+
     async def count(self, ns: str) -> int:
         return sum(1 for item_ns, _ in self._items if item_ns == ns)
 
@@ -347,6 +362,21 @@ class FakeStore(Store):
                 ),
                 title=(
                     self._documents[(ns, document_id)].title
+                    if (ns, document_id) in self._documents
+                    else ""
+                ),
+                title_source=(
+                    self._documents[(ns, document_id)].title_source
+                    if (ns, document_id) in self._documents
+                    else ""
+                ),
+                heading=(
+                    self._documents[(ns, document_id)].heading
+                    if (ns, document_id) in self._documents
+                    else ""
+                ),
+                origin=(
+                    self._documents[(ns, document_id)].origin
                     if (ns, document_id) in self._documents
                     else ""
                 ),

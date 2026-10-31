@@ -27,6 +27,12 @@ Embedding = tuple[float, ...]
 # Asymmetric embedding: a passage and a question do not live in the same space.
 # `document` = indexed chunk text, `query` = user question (instruction-prefixed by the plugin).
 EmbedKind = Literal["document", "query"]
+# Whose name is on the document: the uploader typed it, or the OCR emitted a `title` block.
+# Empty means neither, and a client falls back to the file name or the id (ADR-0033).
+TitleSource = Literal["", "uploader", "ocr"]
+# How the document entered the index. Provenance, not a guess: a connector scan must not
+# treat an uploaded file as a source that disappeared (ADR-0033).
+SourceKind = Literal["", "connector", "upload", "path"]
 
 
 class Spec(BaseModel):
@@ -121,10 +127,15 @@ class Document(Spec):
     # shows a path. `media_type` makes "this is a scan" a document property (ADR-0031).
     source_name: str = ""
     media_type: str = ""
-    # What the document calls itself, normalized from the OCR `title` block once at ingest
-    # (ADR-0032). Empty means the engine found no usable heading: a client shows the file
-    # name or the id instead of inventing one from a slug.
+    # What the document calls itself. `title` is what a client shows; `heading` is always
+    # the OCR `type="title"` block, even when the uploader supplied a better name, so a
+    # future heading index does not depend on presentation (ADR-0033).
     title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    # Where the bytes came from: a connector scan, an upload, or an explicit path. Empty
+    # for rows written before store@6.
+    origin: SourceKind = ""
     pages: tuple[Page, ...] = ()
     attrs: dict[str, str] = Field(default_factory=dict)
 
@@ -183,6 +194,10 @@ class DocumentStat(Spec):
     is what a human reads in a list, the second is what proves two ingests saw the same
     bytes (ADR-0031). `title` is the document's own heading (store@5, ADR-0032); it stays
     empty when the OCR found none, and a client must not derive it from `source_name`.
+    `title_source` says whether the name came from an uploader or from OCR, and `heading`
+    keeps the OCR heading even when the uploader overrode the display name (store@6,
+    ADR-0033). `origin` separates uploaded documents from connector entries so a scan can
+    tell a deleted file from a file that never belonged to the connector.
     """
 
     document_id: str
@@ -193,6 +208,9 @@ class DocumentStat(Spec):
     source_name: str = ""
     content_hash: str = ""
     title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    origin: SourceKind = ""
 
 
 class DocumentChunks(Spec):

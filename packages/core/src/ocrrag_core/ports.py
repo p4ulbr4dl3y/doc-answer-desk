@@ -159,6 +159,16 @@ class Store(Plugin, Protocol):
         """
         ...
 
+    async def document_by_hash(self, ns: str, content_hash: str) -> DocumentStat | None:
+        """The document whose bytes hash to `content_hash`, or None.
+
+        This is what makes an upload idempotent without re-running OCR: the caller hashes
+        the bytes it already holds and asks whether this index has seen them. An empty
+        hash never matches. Rows written before store@6 carry no hash and are invisible
+        here, which is why the default is empty rather than a constraint failure.
+        """
+        ...
+
     async def delete_document(self, ns: str, document_id: str) -> int: ...
 
     async def count(self, ns: str) -> int: ...
@@ -268,5 +278,5 @@ PORTS: dict[str, type] = {
 
 # The major version this core implements per port. A bump is a contract change: new
 # members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
-# store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032).
-PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 5}
+# store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032, store@6 = ADR-0033).
+PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 6}

@@ -30,7 +30,7 @@ from .rules import RULES, check_rules
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
 from .tables import attach_tables, parse_tables
-from .titles import document_title, normalize_title
+from .titles import document_title, normalize_title, resolve_title
 from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
     Answer,
@@ -60,6 +60,7 @@ from .types import (
     RetrieveOptions,
     RetryOptions,
     ScoreKind,
+    SourceKind,
     SourceRef,
     Spec,
     StageOptions,
@@ -67,6 +68,7 @@ from .types import (
     TableCell,
     TableData,
     TableRow,
+    TitleSource,
     Turn,
 )
 
@@ -122,6 +124,7 @@ __all__ = [
     "RetryOptions",
     "ScoreKind",
     "SearchFn",
+    "SourceKind",
     "SourceRef",
     "Spec",
     "StageKind",
@@ -132,6 +135,7 @@ __all__ = [
     "TableCell",
     "TableData",
     "TableRow",
+    "TitleSource",
     "Tracer",
     "TransientError",
     "Turn",
@@ -151,6 +155,7 @@ __all__ = [
     "parse_tables",
     "reciprocal_rank_fusion",
     "registry_with",
+    "resolve_title",
     "source_name",
     "validate_structure",
 ]

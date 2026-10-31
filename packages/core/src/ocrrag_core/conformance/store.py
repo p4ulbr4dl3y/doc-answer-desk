@@ -88,6 +88,9 @@ def seed_document(document_id: str) -> Document:
         source_name="scan final.pdf",
         media_type="application/pdf",
         title="Акт приёма-передачи",
+        title_source="ocr",
+        heading="Акт приёма-передачи",
+        origin="connector",
         pages=(
             Page(
                 index=0,
@@ -233,8 +236,23 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert canon.source_name == doc.source_name, "document_stats lost source_name"
     assert canon.content_hash == doc.content_hash, "document_stats lost content_hash"
     assert canon.title == doc.title, "document_stats lost the document title"
+    assert canon.title_source == doc.title_source, "document_stats lost the title provenance"
+    assert canon.heading == doc.heading, "document_stats lost the OCR heading"
+    assert canon.origin == doc.origin, "document_stats lost the document origin"
     assert canon.page_from == 0, "document_stats lost the first page"
     assert canon.page_to == 1, "document_stats lost the last page"
+
+    # `document_by_hash` is what makes an upload idempotent: the bytes are the identity,
+    # so the same hash must find the same document, and an unknown or empty hash must not
+    # match anything (store@6, ADR-0033).
+    by_hash = await store.document_by_hash(ns, doc.content_hash)
+    assert by_hash is not None, "document_by_hash did not find the document with these bytes"
+    assert by_hash.document_id == doc.id, "document_by_hash returned another document"
+    assert by_hash.chunks == canon.chunks, "document_by_hash lost the chunk count"
+    assert await store.document_by_hash(ns, "b" * 64) is None, (
+        "document_by_hash matched an unknown hash"
+    )
+    assert await store.document_by_hash(ns, "") is None, "an empty hash must never match"
 
     # Replacing chunks without a document must drop the stale canonical text: a page that
     # survives a re-chunk with different content is worse than no page at all.
@@ -249,6 +267,9 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     await store.delete_document(ns, doc.id)
     assert await store.document(ns, doc.id) is None, (
         "delete_document must remove the canonical document with the chunks"
+    )
+    assert await store.document_by_hash(ns, doc.content_hash) is None, (
+        "delete_document must remove the hash binding"
     )
     assert await store.document(ns, "missing") is None, (
         "an unknown document must be None, not an error"

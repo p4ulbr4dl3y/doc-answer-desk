@@ -183,7 +183,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@5"
+    protocol_version = "store@6"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -325,7 +325,8 @@ class PgVectorStore:
         """Reassemble pages, typed blocks and structured tables from the canonical rows."""
         sql_document = sql.SQL(
             """
-            SELECT source, source_name, content_hash, media_type, attrs, page_count, title
+            SELECT source, source_name, content_hash, media_type, attrs, page_count, title,
+                   title_source, heading, origin
             FROM {documents}
             WHERE ns = %s AND document_id = %s
             """
@@ -377,6 +378,9 @@ class PgVectorStore:
             media_type=str(meta[3]),
             attrs={str(key): str(value) for key, value in dict(meta[4] or {}).items()},
             title=str(meta[6]),
+            title_source=str(meta[7]),  # type: ignore[arg-type]
+            heading=str(meta[8]),
+            origin=str(meta[9]),  # type: ignore[arg-type]
             pages=self._pages(page_rows, block_rows, table_rows, cell_rows),
         )
 
@@ -449,9 +453,9 @@ class PgVectorStore:
                 """
                 INSERT INTO {documents} (
                     ns, document_id, source, source_name, content_hash, media_type,
-                    page_count, title, attrs
+                    page_count, title, title_source, heading, origin, attrs
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
                 ON CONFLICT (ns, document_id) DO UPDATE SET
                     source = EXCLUDED.source,
                     source_name = EXCLUDED.source_name,
@@ -459,6 +463,9 @@ class PgVectorStore:
                     media_type = EXCLUDED.media_type,
                     page_count = EXCLUDED.page_count,
                     title = EXCLUDED.title,
+                    title_source = EXCLUDED.title_source,
+                    heading = EXCLUDED.heading,
+                    origin = EXCLUDED.origin,
                     attrs = EXCLUDED.attrs
                 """
             ).format(documents=sql.Identifier(self._documents_table())),
@@ -471,6 +478,9 @@ class PgVectorStore:
                 document.media_type,
                 len(document.pages),
                 document.title,
+                document.title_source,
+                document.heading,
+                document.origin,
                 json.dumps(dict(document.attrs), ensure_ascii=False),
             ),
         )
@@ -603,7 +613,9 @@ class PgVectorStore:
                    CASE WHEN max(d.page_count) > 0 THEN max(d.page_count) - 1
                         ELSE max(c.page_to) END,
                    coalesce(max(d.source), ''), coalesce(max(d.source_name), ''),
-                   coalesce(max(d.content_hash), ''), coalesce(max(d.title), '')
+                   coalesce(max(d.content_hash), ''), coalesce(max(d.title), ''),
+                   coalesce(max(d.title_source), ''), coalesce(max(d.heading), ''),
+                   coalesce(max(d.origin), '')
             FROM {table} AS c
             LEFT JOIN {documents} AS d
                 ON d.ns = c.ns AND d.document_id = c.document_id
@@ -628,8 +640,52 @@ class PgVectorStore:
                 source_name=str(row[5]),
                 content_hash=str(row[6]),
                 title=str(row[7]),
+                title_source=str(row[8]),  # type: ignore[arg-type]
+                heading=str(row[9]),
+                origin=str(row[10]),  # type: ignore[arg-type]
             )
             for row in rows
+        )
+
+    async def document_by_hash(self, ns: str, content_hash: str) -> DocumentStat | None:
+        """One indexed document for these exact bytes; the upload dedupe seam (ADR-0033)."""
+        if not content_hash:
+            return None
+        stmt = sql.SQL(
+            """
+            SELECT d.document_id, count(c.chunk_id),
+                   CASE WHEN d.page_count > 0 THEN 0 ELSE min(c.page_from) END,
+                   CASE WHEN d.page_count > 0 THEN d.page_count - 1 ELSE max(c.page_to) END,
+                   d.source, d.source_name, d.content_hash, d.title,
+                   d.title_source, d.heading, d.origin
+            FROM {documents} AS d
+            LEFT JOIN {table} AS c
+                ON c.ns = d.ns AND c.document_id = d.document_id
+            WHERE d.ns = %s AND d.content_hash = %s
+            GROUP BY d.ns, d.document_id
+            LIMIT 1
+            """
+        ).format(
+            documents=sql.Identifier(self._documents_table()),
+            table=sql.Identifier(self._table()),
+        )
+        async with self._connection() as conn, conn.cursor() as cur:
+            await cur.execute(stmt, (ns, content_hash))
+            row = await cur.fetchone()
+        if row is None or row[0] is None:
+            return None
+        return DocumentStat(
+            document_id=str(row[0]),
+            chunks=int(row[1]),
+            page_from=int(row[2] or 0),
+            page_to=int(row[3] or 0),
+            source=str(row[4] or ""),
+            source_name=str(row[5] or ""),
+            content_hash=str(row[6] or ""),
+            title=str(row[7] or ""),
+            title_source=str(row[8] or ""),  # type: ignore[arg-type]
+            heading=str(row[9] or ""),
+            origin=str(row[10] or ""),  # type: ignore[arg-type]
         )
 
     async def chunks(
@@ -777,6 +833,9 @@ class PgVectorStore:
                     media_type text NOT NULL DEFAULT '',
                     page_count integer NOT NULL DEFAULT 0,
                     title text NOT NULL DEFAULT '',
+                    title_source text NOT NULL DEFAULT '',
+                    heading text NOT NULL DEFAULT '',
+                    origin text NOT NULL DEFAULT '',
                     attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb,
                     created_at timestamptz NOT NULL DEFAULT now(),
                     PRIMARY KEY (ns, document_id)
@@ -849,6 +908,10 @@ class PgVectorStore:
                 idx=sql.Identifier(f"{settings.table}_blocks_doc_idx"),
                 blocks=sql.Identifier(f"{settings.table}_blocks"),
             ),
+            sql.SQL("CREATE INDEX IF NOT EXISTS {idx} ON {documents} (ns, content_hash)").format(
+                idx=sql.Identifier(f"{settings.table}_documents_hash_idx"),
+                documents=sql.Identifier(f"{settings.table}_documents"),
+            ),
             sql.SQL("CREATE INDEX IF NOT EXISTS {idx} ON {table} USING gin (tsv)").format(
                 idx=sql.Identifier(f"{settings.table}_tsv_gin_idx"), table=table
             ),
@@ -909,6 +972,25 @@ class PgVectorStore:
                     documents=sql.Identifier(documents),
                     blocks=sql.Identifier(f"{settings.table}_blocks"),
                 ),
+            )
+        if not await self._has_column("title_source", table=documents):
+            # store@6 adds the provenance of the name and the raw OCR heading. Existing
+            # titles were extracted from a `title` block, so their source is `ocr`; the
+            # block itself is the heading, and the backfill copies it once (ADR-0033).
+            ddl += (
+                sql.SQL(
+                    "ALTER TABLE {documents} "
+                    "ADD COLUMN IF NOT EXISTS title_source text NOT NULL DEFAULT '', "
+                    "ADD COLUMN IF NOT EXISTS heading text NOT NULL DEFAULT '', "
+                    "ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT ''"
+                ).format(documents=sql.Identifier(documents)),
+                sql.SQL(
+                    r"""
+                    UPDATE {documents} AS d
+                    SET title_source = 'ocr', heading = d.title
+                    WHERE d.title <> '' AND d.title_source = ''
+                    """
+                ).format(documents=sql.Identifier(documents)),
             )
         async with self._connection() as conn:
             for statement in ddl:
