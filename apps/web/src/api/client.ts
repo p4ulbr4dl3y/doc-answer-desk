@@ -14,7 +14,6 @@ import { getToken, setToken } from '@/lib/token'
 import type { paths } from './schema'
 import type {
   AskResponse,
-  ChunksResponse,
   DocumentsResponse,
   IngestAccepted,
   JobStatus,
@@ -102,24 +101,7 @@ export function listDocuments(params: {
   )
 }
 
-export function documentChunks(
-  documentId: string,
-  window: { from?: number; to?: number },
-): Promise<ChunksResponse> {
-  return send(
-    client.GET('/documents/{document_id}/chunks', {
-      params: {
-        path: { document_id: documentId },
-        query: { page_from: window.from ?? null, page_to: window.to ?? null },
-      },
-    }),
-  )
-}
-
-/**
- * The canonical document: pages, typed blocks and tables, not retrieval windows.
- * The empty-page answer for an old document is what lets a screen fall back to `chunks`.
- */
+/** The canonical document: pages, typed blocks, tables and its own title. */
 export function documentPages(
   documentId: string,
   window: { from?: number; to?: number },
