@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CORPUS_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  chatSearch,
   corpusSearch,
   cursorValue,
   documentSearch,
@@ -145,6 +146,34 @@ describe('searchSearch', () => {
 
   it('is empty when the URL carries nothing', () => {
     expect(searchSearch({})).toEqual({})
+  })
+})
+
+describe('chatSearch', () => {
+  it('carries the question, the documents and the window', () => {
+    expect(
+      chatSearch({
+        q: 'акт',
+        docs: 'doc-1,doc-2',
+        k: '20',
+        candidates: '100',
+        max_per_document: '2',
+      }),
+    ).toEqual({
+      q: 'акт',
+      docs: ['doc-1', 'doc-2'],
+      k: 20,
+      candidates: 100,
+      max_per_document: 2,
+    })
+  })
+
+  it('reads an explicit opt-out from the strict filter', () => {
+    expect(chatSearch({ docs: 'doc-1', strict: 'false' })).toEqual({
+      docs: ['doc-1'],
+      strict: false,
+    })
+    expect(chatSearch({ docs: 'doc-1', strict: '1' })).toEqual({ docs: ['doc-1'] })
   })
 })
 

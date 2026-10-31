@@ -927,6 +927,7 @@ class PipelineService:
         *,
         k: int | None = None,
         candidates: int | None = None,
+        max_per_document: int | None = None,
         flt: StoreFilter | None = None,
         history: Sequence[Turn] = (),
     ) -> Answer:
@@ -939,7 +940,16 @@ class PipelineService:
         check_query(query)
         check_filter(flt)
         check_window(k, candidates)
-        return await self._pipeline.ask(query, flt, k=k, candidates=candidates, history=history)
+        if max_per_document is not None:
+            _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
+        return await self._pipeline.ask(
+            query,
+            flt,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            history=history,
+        )
 
     async def aclose(self) -> None:
         await self._pipeline.aclose()

@@ -68,6 +68,7 @@ class AskRequest(ApiModel):
     # existing caller sees no change (ADR-0027).
     k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
     candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
+    max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
 
 
 class AskResponse(ApiModel):

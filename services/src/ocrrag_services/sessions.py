@@ -26,7 +26,9 @@ from .principal import Principal
 from .service import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
+    MAX_SEARCH_K,
     PipelineService,
+    _check_range,
     check_filter,
     check_query,
     check_window,
@@ -135,6 +137,7 @@ class ChatService:
         *,
         k: int | None = None,
         candidates: int | None = None,
+        max_per_document: int | None = None,
         flt: StoreFilter | None = None,
         title: str = "",
     ) -> Answer:
@@ -149,6 +152,8 @@ class ChatService:
         check_query(query)
         check_filter(flt)
         check_window(k, candidates)
+        if max_per_document is not None:
+            _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
         started = await self._ensure_session(
             principal, session_id, title or query.strip()[:TITLE_CHARS]
         )
@@ -157,7 +162,13 @@ class ChatService:
         history = await self._log.history(session_id, limit=self._history_limit)
         await self._log.append(session_id, UserMessage(text=query))
         answer = await self._pipeline.ask(
-            principal, query, k=k, candidates=candidates, flt=flt, history=history
+            principal,
+            query,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            flt=flt,
+            history=history,
         )
         await self._log.append(
             session_id,

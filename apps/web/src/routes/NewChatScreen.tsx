@@ -1,36 +1,73 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { can, useAsk, useDocuments, useMe, useSessions } from '@/api/queries'
 import { Composer } from '@/components/Composer'
+import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { documentsLabel, formatDate } from '@/lib/format'
+import { documentName, documentsLabel, formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
+import type { ChatSearch } from '@/lib/search'
 
 export function NewChatScreen() {
   const me = useMe()
   const ask = useAsk()
   const navigate = useNavigate()
   const sessions = useSessions(20)
-  // The chat does not list the corpus: one row is enough to learn whether there is
-  // anything to ask about at all.
-  const corpus = useDocuments(undefined, 1)
-  // A search can hand over its question and the documents it was narrowed to; the picker
-  // that edits this filter lives in the composer task.
+  // The picker needs names, and one page covers a normal corpus; a document that is
+  // missing from it still keeps its id in the link and is named honestly in the chip.
+  const corpus = useDocuments(undefined, 200)
+  // A search can hand over its question and the documents it was narrowed to.
   const params = useSearch({ from: '/' })
   const docs = params.docs ?? []
   const [query, setQuery] = useState(params.q ?? '')
 
   const allowed = can(me.data, 'ask')
   const corpusEmpty = corpus.data?.total === 0
+  const options = useMemo(
+    () =>
+      (corpus.data?.documents ?? []).map((doc) => ({
+        id: doc.document_id,
+        name: documentName(doc),
+      })),
+    [corpus.data?.documents],
+  )
+  const selected = docs.map(
+    (id) => options.find((option) => option.id === id) ?? { id, name: 'Документ' },
+  )
+  const strict = docs.length > 0 && params.strict !== false
+
+  function narrow(patch: ChatSearch) {
+    void navigate({
+      to: '/',
+      search: (prev) => ({ ...prev, q: query.trim() || undefined, ...patch }),
+      replace: true,
+    })
+  }
+
+  function addDocument(id: string) {
+    narrow({ docs: [...docs, id] })
+  }
+
+  function removeDocument(id: string) {
+    const rest = docs.filter((value) => value !== id)
+    narrow({ docs: rest.length > 0 ? rest : undefined })
+  }
 
   async function submit() {
     const text = query.trim()
     if (!text || ask.isPending || !allowed) return
     const sessionId = newSessionId()
     try {
-      await ask.mutateAsync({ query: text, session: sessionId, documentIds: docs, k: params.k })
+      await ask.mutateAsync({
+        query: text,
+        session: sessionId,
+        documentIds: strict ? docs : [],
+        k: params.k,
+        candidates: params.candidates,
+        maxPerDocument: params.max_per_document,
+      })
       setQuery('')
       await navigate({ to: '/chat/$sessionId', params: { sessionId } })
     } catch {
@@ -64,15 +101,10 @@ export function NewChatScreen() {
         ) : null}
 
         {docs.length > 0 ? (
-          <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-700">
-            <span>Вопрос только по {documentsLabel(docs.length)}.</span>
-            <Link
-              to="/"
-              search={query.trim() ? { q: query } : {}}
-              className="font-medium text-sky-800 underline-offset-2 hover:underline"
-            >
-              Снять фильтр
-            </Link>
+          <p className="text-sm text-neutral-700">
+            {strict
+              ? `Вопрос только по ${documentsLabel(docs.length)}.`
+              : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
           </p>
         ) : null}
 
@@ -85,6 +117,13 @@ export function NewChatScreen() {
             onCancel={() => ask.cancel()}
             autoFocus
             placeholder="Например: какие сроки оплаты указаны в договоре?"
+            documents={options}
+            selected={selected}
+            onAddDocument={addDocument}
+            onRemoveDocument={removeDocument}
+            settings={
+              <RequestSettings value={params} hasDocuments={docs.length > 0} onChange={narrow} />
+            }
           />
         ) : (
           <Card>

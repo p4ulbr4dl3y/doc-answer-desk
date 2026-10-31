@@ -335,6 +335,7 @@ export interface components {
             /** @default [] */
             document_ids: (string | unknown)[];
             k?: number | null;
+            max_per_document?: number | null;
             query: string;
             /** @description dialogue to continue; mint it yourself, it must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ */
             session?: string | null;

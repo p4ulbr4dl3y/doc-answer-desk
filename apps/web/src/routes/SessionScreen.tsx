@@ -1,4 +1,4 @@
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { can, useAsk, useDocumentLookup, useDocuments, useMe, useSession } from '@/api/queries'
@@ -7,12 +7,16 @@ import type { DocumentRef } from '@/components/Answer'
 import { ChatMessages } from '@/components/Chat'
 import { CitationDialog } from '@/components/CitationDialog'
 import { Composer } from '@/components/Composer'
+import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentNames, formatDate } from '@/lib/format'
+import { documentName, documentNames, documentsLabel, formatDate } from '@/lib/format'
+import type { ChatSearch } from '@/lib/search'
 
 export function SessionScreen() {
   const { sessionId } = useParams({ from: '/chat/$sessionId' })
+  const params = useSearch({ from: '/chat/$sessionId' })
+  const navigate = useNavigate()
   const me = useMe()
   const ask = useAsk()
   const detail = useSession(sessionId)
@@ -65,6 +69,38 @@ export function SessionScreen() {
   const active = selected?.sessionId === sessionId ? selected.citation : null
   const allowed = can(me.data, 'ask')
 
+  const docs = params.docs ?? []
+  const options = useMemo(
+    () =>
+      (corpus.data?.documents ?? []).map((doc) => ({
+        id: doc.document_id,
+        name: documentName(doc),
+      })),
+    [corpus.data?.documents],
+  )
+  const chosen = docs.map(
+    (id) => options.find((option) => option.id === id) ?? { id, name: 'Документ' },
+  )
+  const strict = docs.length > 0 && params.strict !== false
+
+  function narrow(patch: ChatSearch) {
+    void navigate({
+      to: '/chat/$sessionId',
+      params: { sessionId },
+      search: (prev) => ({ ...prev, q: text.trim() || undefined, ...patch }),
+      replace: true,
+    })
+  }
+
+  function addDocument(id: string) {
+    narrow({ docs: [...docs, id] })
+  }
+
+  function removeDocument(id: string) {
+    const rest = docs.filter((value) => value !== id)
+    narrow({ docs: rest.length > 0 ? rest : undefined })
+  }
+
   // Follow new answers. Loading older pages does not change the last seq, so the reader
   // stays where they were instead of being thrown to the bottom.
   useEffect(() => {
@@ -75,7 +111,14 @@ export function SessionScreen() {
     const query = text.trim()
     if (!query || ask.isPending || !allowed) return
     try {
-      await ask.mutateAsync({ query, session: sessionId })
+      await ask.mutateAsync({
+        query,
+        session: sessionId,
+        documentIds: strict ? docs : [],
+        k: params.k,
+        candidates: params.candidates,
+        maxPerDocument: params.max_per_document,
+      })
       setText('')
     } catch {
       // Rendered below; the draft stays so the question can be resent.
@@ -147,6 +190,13 @@ export function SessionScreen() {
         {allowed ? (
           <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-white/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:bg-transparent md:p-0 md:backdrop-blur-none">
             <div className="mx-auto w-full max-w-7xl">
+              {docs.length > 0 ? (
+                <p className="mb-1 px-1 text-xs text-neutral-600">
+                  {strict
+                    ? `Вопрос только по ${documentsLabel(docs.length)}.`
+                    : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
+                </p>
+              ) : null}
               <Composer
                 value={text}
                 onChange={setText}
@@ -154,6 +204,17 @@ export function SessionScreen() {
                 pending={ask.isPending}
                 onCancel={() => ask.cancel()}
                 placeholder="Продолжить диалог…"
+                documents={options}
+                selected={chosen}
+                onAddDocument={addDocument}
+                onRemoveDocument={removeDocument}
+                settings={
+                  <RequestSettings
+                    value={params}
+                    hasDocuments={docs.length > 0}
+                    onChange={narrow}
+                  />
+                }
               />
             </div>
           </div>

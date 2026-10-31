@@ -427,6 +427,7 @@ class Pipeline:
         *,
         k: int | None = None,
         candidates: int | None = None,
+        max_per_document: int | None = None,
         history: Sequence[Turn] = (),
         hits: Sequence[Hit] | None = None,
     ) -> Answer:
@@ -454,7 +455,11 @@ class Pipeline:
                 found = (await self.retrieve(query, k=pool, flt=flt))[:wanted]
             found = pack(
                 found,
-                max_per_document=opts.answer.context.max_per_document,
+                max_per_document=(
+                    opts.answer.context.max_per_document
+                    if max_per_document is None
+                    else max_per_document
+                ),
                 reorder=opts.answer.context.reorder,
             )
 

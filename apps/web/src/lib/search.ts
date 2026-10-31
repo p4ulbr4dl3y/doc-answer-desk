@@ -44,6 +44,10 @@ export type ChatSearch = {
   q?: string
   docs?: string[]
   k?: number
+  candidates?: number
+  max_per_document?: number
+  /** `false` asks over the whole corpus while keeping the documents visible as context. */
+  strict?: boolean
 }
 
 /** Search params may arrive as `?x=1&x=2`; the first value wins. */
@@ -175,6 +179,12 @@ export function chatSearch(raw: Raw): ChatSearch {
   if (docs.length > 0) search.docs = docs
   const k = intValue(raw.k, { min: 1, max: MAX_SEARCH_K })
   if (k !== undefined) search.k = k
+  const candidates = intValue(raw.candidates, { min: 1, max: MAX_SEARCH_CANDIDATES })
+  if (candidates !== undefined) search.candidates = candidates
+  const maxPerDocument = intValue(raw.max_per_document, { min: 1, max: MAX_SEARCH_K })
+  if (maxPerDocument !== undefined) search.max_per_document = maxPerDocument
+  const strict = first(raw.strict)
+  if (strict === '0' || strict === 'false') search.strict = false
   return search
 }
 

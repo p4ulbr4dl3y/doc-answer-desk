@@ -421,11 +421,17 @@ async def ask(
             data.query,
             k=data.k,
             candidates=data.candidates,
+            max_per_document=data.max_per_document,
             flt=flt,
         )
     else:
         answer = await state.service.ask(
-            principal, data.query, k=data.k, candidates=data.candidates, flt=flt
+            principal,
+            data.query,
+            k=data.k,
+            candidates=data.candidates,
+            max_per_document=data.max_per_document,
+            flt=flt,
         )
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
 

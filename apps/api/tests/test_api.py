@@ -612,8 +612,10 @@ def test_ask_window_is_bounded(tmp_path: Path) -> None:
         too_small = client.post("/ask", json={"query": "акт", "k": 0})
         too_large = client.post("/ask", json={"query": "акт", "k": 51})
         huge_pool = client.post("/ask", json={"query": "акт", "candidates": 201})
+        no_room = client.post("/ask", json={"query": "акт", "max_per_document": 0})
+        too_many = client.post("/ask", json={"query": "акт", "max_per_document": 51})
 
-    for response in (too_small, too_large, huge_pool):
+    for response in (too_small, too_large, huge_pool, no_room, too_many):
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "ValidationError"
 

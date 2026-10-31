@@ -137,6 +137,7 @@ export function ask(
     documentIds?: string[]
     k?: number
     candidates?: number
+    maxPerDocument?: number
   },
   signal?: AbortSignal,
 ): Promise<AskResponse> {
@@ -148,6 +149,7 @@ export function ask(
         document_ids: body.documentIds ?? [],
         k: body.k ?? null,
         candidates: body.candidates ?? null,
+        max_per_document: body.maxPerDocument ?? null,
       },
       signal,
     }),
