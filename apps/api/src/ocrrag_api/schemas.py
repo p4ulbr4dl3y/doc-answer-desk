@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from ocrrag_core import Answer
+from litestar.datastructures import UploadFile
+from ocrrag_core import Answer, SourceKind, TitleSource
 from ocrrag_services import (
     DEFAULT_SEARCH_K,
     MAX_FILTER_DOCUMENTS,
@@ -35,6 +37,20 @@ SessionId = Annotated[str, Field(pattern=SESSION_ID_PATTERN)]
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+@dataclass(frozen=True, slots=True)
+class UploadForm:
+    """The `POST /documents` multipart body, declared so it reaches the OpenAPI schema.
+
+    A body parsed from `request.form()` is invisible to a generated client; a dataclass
+    behind `Body(media_type=MULTI_PART)` publishes the two parts. `title` is the optional
+    name typed by the uploader; the core normalizes it and ignores an unusable value
+    rather than repairing it (ADR-0033).
+    """
+
+    file: UploadFile
+    title: str = ""
 
 
 class AskRequest(ApiModel):
@@ -180,8 +196,9 @@ class PageResponse(ApiModel):
 class PagesResponse(ApiModel):
     """The canonical document: what OCR saw, before chunking touched it.
 
-    `title` is the heading the OCR typed (empty when it found none); `pages` is empty for
-    an unknown id, which a reader shows as "not found" rather than falling back to chunks.
+    `title` is what a client shows; `title_source` says whether the uploader or the OCR
+    chose it; `heading` is always the OCR heading. `pages` is empty for an unknown id,
+    which a reader shows as "not found" rather than falling back to chunks.
     """
 
     namespace: str
@@ -191,6 +208,9 @@ class PagesResponse(ApiModel):
     content_hash: str = ""
     media_type: str = ""
     title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    origin: SourceKind = ""
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
 

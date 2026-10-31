@@ -72,6 +72,8 @@ def _client(
         create_app(
             spec_path=spec,
             sessions_root=tmp_path / "sessions",
+            uploads_root=tmp_path / "uploads",
+            jobs_root=tmp_path / "jobs",
             registry=_registry(),
             auth=auth,
         )

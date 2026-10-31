@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from pathlib import Path
 
@@ -9,6 +11,7 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import readyz
+from ocrrag_api.jobs import JOURNAL_VERSION
 from ocrrag_core import Block, DeadlineExceeded, Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -102,6 +105,8 @@ def _client(
     reranker: bool = False,
     embedder: FakeEmbedder | None = None,
     ocr: FakeOcr | None = None,
+    uploads_root: Path | None = None,
+    jobs_root: Path | None = None,
 ) -> TestClient:
     path = tmp_path / "pipeline.yaml"
     path.write_text(spec, encoding="utf-8")
@@ -109,6 +114,8 @@ def _client(
         create_app(
             spec_path=path,
             sessions_root=tmp_path / "sessions",
+            uploads_root=uploads_root or tmp_path / "uploads",
+            jobs_root=jobs_root or tmp_path / "jobs",
             registry=_registry(docs, reranker=reranker, embedder=embedder, ocr=ocr),
         )
     )
@@ -122,6 +129,15 @@ def _wait_for_job(client: TestClient, job_id: str, timeout: float = 10.0) -> dic
             return status
         time.sleep(0.01)
     raise AssertionError(f"job {job_id} did not finish: {status}")
+
+
+def _ingest_all(client: TestClient) -> dict:
+    """`POST /ingest` and wait: reading the corpus without waiting is a race, not a test."""
+    accepted = client.post("/ingest")
+    assert accepted.status_code == 202
+    status = _wait_for_job(client, accepted.json()["job_id"])
+    assert status["state"] == "done", status["error"]
+    return status
 
 
 def test_health_and_info(tmp_path: Path) -> None:
@@ -215,7 +231,7 @@ def test_documents_paginate_with_a_keyset_cursor(tmp_path: Path) -> None:
 
 def test_document_paging_inputs_are_validated(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         too_small = client.get("/documents", params={"limit": 0})
         too_large = client.get("/documents", params={"limit": 201})
         unknown_cursor = client.get("/documents", params={"after": "missing"})
@@ -230,7 +246,7 @@ def test_document_paging_inputs_are_validated(tmp_path: Path) -> None:
 
 def test_documents_report_where_they_came_from(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         documents = client.get("/documents").json()["documents"]
 
     assert sorted(document["source"] for document in documents) == ["act.txt", "policy.txt"]
@@ -238,7 +254,7 @@ def test_documents_report_where_they_came_from(tmp_path: Path) -> None:
 
 def test_chunks_expose_the_text_behind_a_citation(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         document = client.get("/documents").json()["documents"][0]
         window = client.get(f"/documents/{document['document_id']}/chunks").json()
 
@@ -251,7 +267,7 @@ def test_chunks_expose_the_text_behind_a_citation(tmp_path: Path) -> None:
 
 def test_pages_expose_the_canonical_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         document = client.get("/documents").json()["documents"][0]
         whole = client.get(f"/documents/{document['document_id']}/pages").json()
         window = client.get(
@@ -283,7 +299,7 @@ def test_pages_expose_the_canonical_document(tmp_path: Path) -> None:
 
 def test_the_title_is_on_the_wire_for_the_list_and_the_reader(tmp_path: Path) -> None:
     with _client(tmp_path, ocr=_TitledOcr()) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         document = client.get("/documents").json()["documents"][0]
         pages = client.get(f"/documents/{document['document_id']}/pages").json()
 
@@ -293,7 +309,7 @@ def test_the_title_is_on_the_wire_for_the_list_and_the_reader(tmp_path: Path) ->
 
 def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         unknown = client.get("/documents/missing/chunks")
         negative = client.get("/documents/x/chunks", params={"page_from": -1})
         inverted = client.get("/documents/x/chunks", params={"page_from": 2, "page_to": 1})
@@ -364,7 +380,7 @@ def test_a_job_reports_its_documents_and_timestamps(tmp_path: Path) -> None:
 
 def test_session_history_survives_requests(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
 
         first = client.post("/ask", json={"query": "кто подписал", "session": "s1"}).json()
         assert first["session"] == "s1"
@@ -378,7 +394,7 @@ def test_session_history_survives_requests(tmp_path: Path) -> None:
 
 def test_session_detail_returns_the_dialogue(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         first = client.post("/ask", json={"query": "кто подписал", "session": "s1"}).json()
         client.post("/ask", json={"query": "а оплата?", "session": "s1"})
         detail = client.get("/sessions/s1")
@@ -400,7 +416,7 @@ def test_session_detail_returns_the_dialogue(tmp_path: Path) -> None:
 
 def test_session_messages_page_towards_the_start(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         for query in ("первый", "второй", "третий"):
             client.post("/ask", json={"query": query, "session": "s1"})
 
@@ -421,7 +437,7 @@ def test_session_messages_page_towards_the_start(tmp_path: Path) -> None:
 
 def test_session_list_paginates(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         for session_id in ("s1", "s2", "s3"):
             client.post("/ask", json={"query": "вопрос", "session": session_id})
 
@@ -465,7 +481,7 @@ def test_a_malformed_session_id_is_a_validation_error(tmp_path: Path) -> None:
 
 def test_ask_can_be_filtered_by_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        client.post("/ingest")
+        _ingest_all(client)
         answer = client.post(
             "/ask",
             json={"query": "акт", "document_ids": ["unknown-document"]},
@@ -524,7 +540,7 @@ def test_whitespace_query_is_a_structured_400(tmp_path: Path) -> None:
 
 def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         response = client.post("/search", json={"query": "акт", "k": 1})
 
     assert response.status_code == 200
@@ -549,7 +565,7 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
 
 def test_search_window_is_bounded_by_k(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         payload = client.post("/search", json={"query": "акт", "k": 2}).json()
 
     assert len(payload["hits"]) == 2
@@ -557,7 +573,7 @@ def test_search_window_is_bounded_by_k(tmp_path: Path) -> None:
 
 def test_search_dedupes_per_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         payload = client.post(
             "/search",
             json={"query": "акт", "k": 10, "max_per_document": 1},
@@ -570,7 +586,7 @@ def test_search_dedupes_per_document(tmp_path: Path) -> None:
 def test_search_and_ask_see_the_same_first_hit(tmp_path: Path) -> None:
     """The endpoint exists to inspect what `ask` retrieves; divergence is a regression."""
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         search = client.post("/search", json={"query": "кто подписал", "k": 3}).json()
         asked = client.post("/ask", json={"query": "кто подписал"}).json()
 
@@ -579,7 +595,7 @@ def test_search_and_ask_see_the_same_first_hit(tmp_path: Path) -> None:
 
 def test_search_is_filtered_by_document(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         payload = client.post(
             "/search",
             json={"query": "акт", "document_ids": ["unknown-document"]},
@@ -616,7 +632,7 @@ def test_candidates_widen_the_pool_the_reranker_sees(tmp_path: Path) -> None:
     """A chunk dense ranked below `k` must still reach the reranker when the pool is wide."""
     docs = {"words.txt": b"a bb ccc dddd eeeee ffffff"}
     with _client(tmp_path, docs, spec=RERANK_SPEC, reranker=True) as client:
-        assert client.post("/ingest").status_code == 202
+        _ingest_all(client)
         payload = client.post(
             "/search",
             json={"query": "a", "k": 1, "candidates": 3},
@@ -695,3 +711,131 @@ def test_job_state_is_an_enum_on_the_wire(tmp_path: Path) -> None:
     assert accepted.status_code == 202
     assert accepted.json()["state"] in {"queued", "running", "done"}
     assert job.json()["state"] in {"queued", "running", "done", "failed"}
+
+
+PDF = "%PDF-1.7\nАкт подписан директором.\n".encode()
+
+
+def test_upload_stages_the_bytes_and_queues_a_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        accepted = client.post(
+            "/documents",
+            files={"file": ("act.pdf", PDF, "application/pdf")},
+            data={"title": "Мой акт"},
+        )
+        assert accepted.status_code == 202, accepted.text
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        documents = client.get("/documents").json()["documents"]
+        pages = client.get(f"/documents/{documents[0]['document_id']}/pages").json()
+
+    assert status["state"] == "done", status["error"]
+    assert status["documents"][0]["title"] == "Мой акт"
+    assert documents[0]["title_source"] == "uploader"
+    assert documents[0]["origin"] == "upload"
+    assert pages["source_name"] == "act.pdf"
+    assert pages["media_type"] == "application/pdf"
+
+
+def test_upload_refuses_bytes_that_are_not_a_document(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/documents",
+            files={"file": ("evil.pdf", b"PK\x03\x04not a pdf", "application/pdf")},
+        )
+        jobs = client.get("/jobs").json()["jobs"]
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "UnsupportedFormat"
+    assert jobs == [], "a rejected upload must not leave a job behind"
+
+
+def test_upload_requires_the_file_field(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/documents", data={"title": "no file"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
+def test_delete_removes_the_document_and_answers_404_afterwards(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest", json={"sources": ["act.txt"]})
+        _wait_for_job(client, accepted.json()["job_id"])
+        document = client.get("/documents").json()["documents"][0]
+
+        removed = client.delete(f"/documents/{document['document_id']}")
+        listed = client.get("/documents").json()["documents"]
+        again = client.delete(f"/documents/{document['document_id']}")
+
+    assert removed.status_code == 200
+    assert removed.json()["chunks"] == document["chunks"]
+    assert listed == []
+    assert again.status_code == 404
+    assert again.json()["error"]["code"] == "NotFound"
+
+
+def test_scan_reports_the_connector_diff_without_ingesting(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest", json={"sources": ["act.txt"]})
+        _wait_for_job(client, accepted.json()["job_id"])
+        scan = client.post("/sources/scan").json()
+
+    assert [change["uri"] for change in scan["unchanged"]] == ["act.txt"]
+    assert [change["uri"] for change in scan["added"]] == ["policy.txt"]
+    assert scan["changed"] == []
+    assert scan["missing"] == []
+
+
+def test_finished_jobs_survive_a_restart(tmp_path: Path) -> None:
+    jobs_root = tmp_path / "jobs"
+    with _client(tmp_path, jobs_root=jobs_root) as client:
+        accepted = client.post("/ingest", json={"sources": ["act.txt"]}).json()
+        _wait_for_job(client, accepted["job_id"])
+
+    with _client(tmp_path, jobs_root=jobs_root) as client:
+        jobs = client.get("/jobs").json()["jobs"]
+
+    assert [job["job_id"] for job in jobs] == [accepted["job_id"]]
+    assert jobs[0]["state"] == "done"
+
+
+def test_an_interrupted_upload_job_is_resumed(tmp_path: Path) -> None:
+    uploads_root = tmp_path / "uploads"
+    jobs_root = tmp_path / "jobs"
+    digest = hashlib.sha256(PDF).hexdigest()
+    blob = uploads_root / digest[:2] / digest
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(PDF)
+    jobs_root.mkdir()
+    (jobs_root / "cafe12.json").write_text(
+        json.dumps(
+            {
+                "version": JOURNAL_VERSION,
+                "id": "cafe12",
+                "principal": {"subject": "local", "scopes": ["*"], "kind": "local"},
+                "paths": [],
+                "sources": [],
+                "upload_id": digest,
+                "upload_name": "act.pdf",
+                "upload_title": "",
+                "state": "running",
+                "total": 1,
+                "processed": 0,
+                "error": None,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "started_at": "2026-01-01T00:00:01+00:00",
+                "finished_at": None,
+                "attempts": 1,
+                "documents": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with _client(tmp_path, uploads_root=uploads_root, jobs_root=jobs_root) as client:
+        status = _wait_for_job(client, "cafe12")
+
+    journal = json.loads((jobs_root / "cafe12.json").read_text(encoding="utf-8"))
+    assert status["state"] == "done", status["error"]
+    assert journal["attempts"] == 2, "the interrupted attempt is counted, not forgotten"
+    assert status["documents"][0]["origin"] == "upload"

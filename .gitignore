@@ -20,6 +20,8 @@ apps/web/openapi.json
 data/corpus/
 data/models/
 data/sessions/
+data/uploads/
+data/jobs/
 *.sqlite
 *.db
 

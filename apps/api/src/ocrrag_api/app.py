@@ -14,11 +14,17 @@ from pathlib import Path
 from typing import Annotated
 
 import anyio
-from litestar import Litestar, Request, Response, get, post
+from litestar import Litestar, Request, Response, delete, get, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency, Provide
-from litestar.exceptions import NotFoundException, ValidationException
-from litestar.params import FromPath, JSONBody, Parameter
+from litestar.enums import RequestEncodingType
+from litestar.exceptions import (
+    ClientException,
+    HTTPException,
+    NotFoundException,
+    ValidationException,
+)
+from litestar.params import Body, FromPath, JSONBody, Parameter
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import (
     ConfigError,
@@ -32,16 +38,21 @@ from ocrrag_core import (
 from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
+    DEFAULT_UPLOADS_ROOT,
     MAX_PAGE_SIZE,
+    MAX_UPLOAD_BYTES,
     SESSION_ID_PATTERN,
     BlockView,
     ChatService,
+    DeleteReport,
+    DocumentNotFound,
     DocumentPages,
     Forbidden,
     PageView,
     PipelineInfo,
     PipelineService,
     Principal,
+    ScanReport,
     SessionDetail,
     SessionNotFound,
     TableView,
@@ -51,7 +62,7 @@ from ocrrag_services import (
 )
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
-from .jobs import Job, JobRegistry
+from .jobs import DEFAULT_JOBS_ROOT, Job, JobRegistry
 from .schemas import (
     AskRequest,
     AskResponse,
@@ -72,6 +83,7 @@ from .schemas import (
     SessionsResponse,
     SourcesResponse,
     TableResponse,
+    UploadForm,
 )
 
 PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
@@ -81,6 +93,8 @@ def create_app(
     *,
     spec_path: str | Path,
     sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
+    uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+    jobs_root: str | Path | None = DEFAULT_JOBS_ROOT,
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
     host: str = "127.0.0.1",
@@ -91,6 +105,8 @@ def create_app(
     deployment that forgets to configure tokens cannot silently expose the corpus.
     `host` is the bind address the caller is about to serve on: this factory cannot see
     the socket, so an embedder that serves the app elsewhere must pass the real address.
+    `uploads_root` and `jobs_root` are durable state: they must survive a restart, so a
+    deployment points them at a real directory, not a temporary one.
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
@@ -98,13 +114,15 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: Litestar) -> AsyncIterator[None]:
-        service = await PipelineService.open(spec_path, registry=registry)
+        service = await PipelineService.open(
+            spec_path, registry=registry, uploads_root=uploads_root
+        )
         try:
             async with anyio.create_task_group() as tasks:
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
                 app.state.sessions_root = Path(sessions_root)
-                app.state.jobs = JobRegistry(service, tasks)
+                app.state.jobs = await JobRegistry.open(service, tasks, root=jobs_root)
                 yield
                 tasks.cancel_scope.cancel()
         finally:
@@ -117,9 +135,12 @@ def create_app(
             info,
             me,
             documents,
+            upload_document,
+            delete_document,
             document_chunks,
             document_pages,
             sources,
+            scan_sources,
             ask,
             search,
             ingest,
@@ -132,11 +153,17 @@ def create_app(
         middleware=[request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
+        # The default is 10 MB, which is smaller than one phone scan; the service still
+        # refuses more than MAX_UPLOAD_BYTES after reading, so this is only the backstop.
+        request_max_body_size=MAX_UPLOAD_BYTES + 2 * 1024 * 1024,
         exception_handlers={
             OcrRagError: _ocrrag_error,
+            HTTPException: _http_error,
+            ClientException: _client_error,
             NotFoundException: _not_found,
             ValidationException: _validation_error,
             SessionNotFound: _session_not_found,
+            DocumentNotFound: _document_not_found,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
         },
@@ -254,6 +281,52 @@ async def documents(
     )
 
 
+@post("/documents", status_code=202)
+async def upload_document(
+    data: Annotated[UploadForm, Body(media_type=RequestEncodingType.MULTI_PART)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> IngestAccepted:
+    """Upload one PDF, PNG or JPEG and queue its OCR.
+
+    The body is multipart: `file` is required; `title` is an optional name typed by the
+    uploader. The bytes are content-addressed and persisted before the 202, so a restart
+    or a retried request cannot lose a file the client already sent. Ingest itself runs as
+    a durable job, because OCR takes minutes on a phone scan (ADR-0033).
+    """
+    principal.require("ingest")
+    try:
+        # Read one byte past the limit: enough to refuse without buffering a huge body.
+        body = await data.file.read(MAX_UPLOAD_BYTES + 1)
+    finally:
+        await data.file.close()
+    if len(body) > MAX_UPLOAD_BYTES:
+        raise PermanentError(f"upload is larger than {MAX_UPLOAD_BYTES} bytes")
+    staged = await state.service.stage_upload(principal, name=data.file.filename, data=body)
+    job = await state.jobs.submit(
+        principal,
+        upload_id=staged.upload_id,
+        upload_name=staged.name,
+        upload_title=data.title,
+    )
+    return IngestAccepted(job_id=job.id, state=job.state)
+
+
+@delete("/documents/{document_id:str}", status_code=200)
+async def delete_document(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> DeleteReport:
+    """Remove a document from the index and from the reader.
+
+    A hard delete: the API answers 404 when the id is not indexed, so a stale link or a
+    typo is visible instead of silently succeeding. Citations in old sessions keep their
+    stored snippet (ADR-0033).
+    """
+    return await state.service.delete_document(principal, document_id)
+
+
 @get("/documents/{document_id:str}/chunks")
 async def document_chunks(
     document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
@@ -313,6 +386,16 @@ async def sources(principal: NamedDependency[Principal], state: State) -> Source
     )
 
 
+@post("/sources/scan", status_code=200)
+async def scan_sources(principal: NamedDependency[Principal], state: State) -> ScanReport:
+    """Compare the connector with the index: added, changed, unchanged, missing.
+
+    A read-only diff. Fetching and hashing happen here; nothing is indexed until the
+    client submits the uris it wants through `POST /ingest` (ADR-0033).
+    """
+    return await state.service.scan_sources(principal)
+
+
 @post("/ask", status_code=200)
 async def ask(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
@@ -363,7 +446,7 @@ async def ingest(
     timestamps and per-document results live on `/jobs/{id}`.
     """
     request = data or IngestRequest()
-    job = state.jobs.submit(principal, paths=request.paths, sources=request.sources)
+    job = await state.jobs.submit(principal, paths=request.paths, sources=request.sources)
     return IngestAccepted(job_id=job.id, state=job.state)
 
 
@@ -480,6 +563,34 @@ def _not_found(request: Request, exc: NotFoundException) -> Response[dict[str, o
     )
 
 
+def _http_error(request: Request, exc: HTTPException) -> Response[dict[str, object]]:
+    """Envelope for Litestar's own failures, e.g. a 413 from the body-size backstop."""
+    return Response(
+        {"error": {"code": type(exc).__name__, "message": exc.detail}},
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
+
+
+def _client_error(request: Request, exc: ClientException) -> Response[dict[str, object]]:
+    """Litestar's own client errors: a malformed multipart body is a validation failure.
+
+    A missing `file` part never reaches the handler, so this is the only place where it can
+    be reported in the same envelope as every other invalid request.
+    """
+    if exc.status_code == 400:
+        return _validation_error(request, ValidationException(detail=exc.detail))
+    return _http_error(request, exc)
+
+
+def _document_not_found(request: Request, exc: DocumentNotFound) -> Response[dict[str, object]]:
+    """A document that is not indexed cannot be deleted or opened: one 404 shape."""
+    return Response(
+        {"error": {"code": "NotFound", "message": str(exc)}},
+        status_code=404,
+    )
+
+
 def _session_not_found(request: Request, exc: SessionNotFound) -> Response[dict[str, object]]:
     """A foreign session and a missing one look the same: no dialogue id enumeration."""
     return Response(
@@ -518,6 +629,9 @@ def _pages_response(view: DocumentPages) -> PagesResponse:
         content_hash=view.content_hash,
         media_type=view.media_type,
         title=view.title,
+        title_source=view.title_source,
+        heading=view.heading,
+        origin=view.origin,
         page_count=view.page_count,
         pages=tuple(_page_response(page) for page in view.pages),
     )
