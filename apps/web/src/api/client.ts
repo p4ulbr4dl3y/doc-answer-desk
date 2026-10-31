@@ -171,6 +171,14 @@ export function job(jobId: string): Promise<JobStatus> {
   return send(client.GET('/jobs/{job_id}', { params: { path: { job_id: jobId } } }))
 }
 
+/**
+ * Stop a queued or running job. A finished job answers 409: the state it reached is the
+ * truth, and the client shows that instead of pretending it stopped anything.
+ */
+export function cancelJob(jobId: string): Promise<JobStatus> {
+  return send(client.POST('/jobs/{job_id}/cancel', { params: { path: { job_id: jobId } } }))
+}
+
 export function ingest(sourcesToIngest: string[]): Promise<IngestAccepted> {
   return send(
     client.POST('/ingest', {

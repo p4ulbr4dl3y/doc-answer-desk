@@ -6,13 +6,16 @@ import {
   documentNames,
   documentsLabel,
   fileName,
+  formatBytes,
   formatDate,
   formatTime,
+  jobGoalLabel,
   jobStateLabel,
   pageLabel,
   pagesLabel,
   plural,
   shortId,
+  sourceLabel,
 } from './format'
 
 describe('shortId', () => {
@@ -155,5 +158,48 @@ describe('jobStateLabel', () => {
 
   it('passes an unknown state through', () => {
     expect(jobStateLabel('paused')).toBe('paused')
+  })
+})
+
+describe('sourceLabel', () => {
+  it('prefers the stored title over the address', () => {
+    expect(sourceLabel({ uri: 'docs/act-2024.pdf', title: 'Акт приёмки' })).toBe('Акт приёмки')
+  })
+
+  it('falls back to the file name, then the uri', () => {
+    expect(sourceLabel({ uri: 'docs/act-2024.pdf' })).toBe('act-2024.pdf')
+    expect(sourceLabel({ uri: '', title: '  ' })).toBe('')
+  })
+})
+
+describe('formatBytes', () => {
+  it('keeps an unknown size empty instead of zero bytes', () => {
+    expect(formatBytes(0)).toBe('')
+    expect(formatBytes(-1)).toBe('')
+    expect(formatBytes(Number.NaN)).toBe('')
+  })
+
+  it('rounds into the largest unit that fits', () => {
+    expect(formatBytes(512)).toBe('512 Б')
+    expect(formatBytes(1536)).toBe('1,5 КБ')
+    expect(formatBytes(64 * 1024 * 1024)).toBe('64 МБ')
+  })
+})
+
+describe('jobGoalLabel', () => {
+  it('names an upload by its file', () => {
+    expect(jobGoalLabel({ kind: 'upload', targets: ['scan.pdf'] })).toBe('Загрузка: scan.pdf')
+  })
+
+  it('counts connector entries and files', () => {
+    expect(jobGoalLabel({ kind: 'sources', targets: ['docs/a.pdf'] })).toBe('Источник: a.pdf')
+    expect(jobGoalLabel({ kind: 'sources', targets: ['a.pdf', 'b.pdf', 'c.pdf'] })).toBe(
+      'Источник: 3 файла',
+    )
+    expect(jobGoalLabel({ kind: 'paths', targets: ['/tmp/a.pdf'] })).toBe('Файлы: a.pdf')
+  })
+
+  it('names the corpus when no entry was chosen', () => {
+    expect(jobGoalLabel({ kind: 'corpus', targets: [] })).toBe('Весь корпус')
   })
 })

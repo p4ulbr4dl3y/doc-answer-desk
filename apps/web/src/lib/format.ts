@@ -1,5 +1,7 @@
 /** Presentation of ids, pages and timestamps; no data fetching and no policy. */
 
+import type { JobKind } from '@/api/types'
+
 export function shortId(id: string, head = 8): string {
   return id.length <= head ? id : `${id.slice(0, head)}…`
 }
@@ -106,4 +108,55 @@ export function documentNames(
   }[],
 ): Map<string, string> {
   return new Map(documents.map((doc) => [doc.document_id, documentName(doc)]))
+}
+
+/**
+ * How one connector entry is named: the stored title when the index has one, else the
+ * file name. The uri is an address and stays visible as one, but it is not a name.
+ */
+export function sourceLabel(source: { uri: string; title?: string | undefined }): string {
+  return source.title?.trim() || fileName(source.uri) || source.uri
+}
+
+const BYTE_UNITS = ['Б', 'КБ', 'МБ', 'ГБ'] as const
+
+/**
+ * Human bytes, or "" when the size is unknown. A zero is the wire's "the connector did
+ * not say", not an empty file, so it must not render as "0 Б".
+ */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const rounded = unit === 0 ? Math.round(value) : Math.round(value * 10) / 10
+  const text = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(rounded)
+  return `${text} ${BYTE_UNITS[unit]}`
+}
+
+/**
+ * What a job was asked to do, in words. `kind` and `targets` are data; the sentence is the
+ * client's, so the same job can be named differently without a wire change.
+ */
+export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] }): string {
+  const names = job.targets.map(fileName).filter(Boolean)
+  switch (job.kind) {
+    case 'upload':
+      return names[0] ? `Загрузка: ${names[0]}` : 'Загрузка документа'
+    case 'paths':
+      if (names.length === 1) return `Файлы: ${names[0]}`
+      return names.length === 0
+        ? 'Файлы на сервере'
+        : `Файлы: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
+    case 'sources':
+      if (names.length === 1) return `Источник: ${names[0]}`
+      return names.length === 0
+        ? 'Источник: весь список'
+        : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
+    case 'corpus':
+      return 'Весь корпус'
+  }
 }

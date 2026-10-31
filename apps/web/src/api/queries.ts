@@ -192,3 +192,18 @@ export function useDeleteDocument() {
 export function useScanSources() {
   return useMutation({ mutationFn: api.scanSources })
 }
+
+/**
+ * Stop a job. The server answers with the job as it is now, so the detail view updates
+ * immediately; polling finishes the transition when the last OCR await returns.
+ */
+export function useCancelJob() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: api.cancelJob,
+    onSuccess: (job) => {
+      client.setQueryData(queryKeys.job(job.job_id), job)
+      void client.invalidateQueries({ queryKey: queryKeys.jobs })
+    },
+  })
+}

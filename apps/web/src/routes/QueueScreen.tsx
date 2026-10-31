@@ -6,6 +6,7 @@ import type { FormEvent } from 'react'
 import {
   can,
   queryKeys,
+  useCancelJob,
   useDeleteDocument,
   useIngest,
   useJob,
@@ -21,10 +22,13 @@ import {
   chunksLabel,
   documentName,
   fileName,
+  formatBytes,
   formatDate,
   formatTime,
+  jobGoalLabel,
   jobStateLabel,
   plural,
+  sourceLabel,
 } from '@/lib/format'
 
 function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
@@ -43,6 +47,11 @@ function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
   }
 }
 
+/** A terminal state: the corpus may have changed, and the job will not move again. */
+function isSettled(state: JobState | undefined): boolean {
+  return state === 'done' || state === 'failed' || state === 'cancelled'
+}
+
 /** "ещё около 2 минут" beats a spinner: the reader knows whether to wait. */
 function etaLabel(job: JobStatus): string | null {
   if (job.state !== 'running' || !job.started_at || !job.total || job.processed < 2) return null
@@ -56,15 +65,45 @@ function etaLabel(job: JobStatus): string | null {
   return `ещё около ${Math.ceil(remaining / 60)} мин`
 }
 
-function JobCard({ job }: { job: JobStatus }) {
+/**
+ * One job: what it is doing, how far it got, and the one way to stop it.
+ *
+ * The goal comes from `kind` and `targets`, so the title names the work rather than the
+ * moment it was created; the timestamp stays in the facts below. Cancelling is offered
+ * only while the job can still be cancelled - a finished job has nothing to stop.
+ */
+function JobCard({
+  job,
+  onCancel,
+  cancelling,
+}: {
+  job: JobStatus
+  onCancel: () => void
+  cancelling: boolean
+}) {
   const eta = etaLabel(job)
+  const running = job.state === 'queued' || job.state === 'running'
   return (
     <Card
-      title={`Задание от ${formatTime(job.created_at) || formatDate(job.created_at)}`}
-      actions={<Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>}
+      title={jobGoalLabel(job)}
+      actions={
+        <div className="flex items-center gap-2">
+          <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
+          {running ? (
+            <Button variant="secondary" size="sm" onClick={onCancel} disabled={cancelling}>
+              {cancelling ? 'Останавливаю…' : 'Остановить'}
+            </Button>
+          ) : null}
+        </div>
+      }
     >
       <div className="space-y-3 px-4 py-3">
         <Progress done={job.processed} total={job.total} />
+        {job.current ? (
+          <p className="truncate font-mono text-xs text-neutral-500" title={job.current}>
+            сейчас: {fileName(job.current)}
+          </p>
+        ) : null}
         {eta ? <p className="text-xs text-neutral-500">{eta}</p> : null}
 
         <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-3">
@@ -123,9 +162,13 @@ type RowState = 'new' | 'changed' | 'indexed' | 'same'
 
 type SourceRow = {
   uri: string
-  name: string
+  /** The document's own title when the index has one, else the file name. */
+  label: string
   documentId: string
   state: RowState
+  pages: number
+  chunks: number
+  size: number
 }
 
 const STATE_LABEL: Record<RowState, string> = {
@@ -179,11 +222,31 @@ function rowsOf(sources: readonly SourceInfo[], scan: ScanReport | undefined): S
     const change = changes.get(source.uri)
     return {
       uri: source.uri,
-      name: fileName(source.uri) || source.uri,
+      label: sourceLabel(source),
       documentId: source.document_id || change?.document_id || '',
       state: rowState(change, source.document_id !== ''),
+      pages: source.pages,
+      chunks: source.chunks,
+      size: source.size,
     }
   })
+}
+
+/**
+ * The facts under a row: bytes when the connector reported them, pages and chunks when
+ * the index holds the document. A waiting row shows only its size - the page count of an
+ * older version is not the page count of the file about to be recognized.
+ */
+function rowMeta(row: SourceRow): string {
+  const bytes = formatBytes(row.size)
+  if (row.state === 'new' || row.state === 'changed') return bytes
+  return [
+    row.pages > 0 ? `${row.pages} ${plural(row.pages, 'страница', 'страницы', 'страниц')}` : '',
+    row.chunks > 0 ? chunksLabel(row.chunks) : '',
+    bytes,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function SourceRowItem({
@@ -195,41 +258,45 @@ function SourceRowItem({
   checked?: boolean
   onToggle?: () => void
 }) {
-  const name = row.documentId ? (
+  const label = row.documentId ? (
     <Link
       to="/corpus/$documentId"
       params={{ documentId: row.documentId }}
-      className="min-w-0 truncate font-medium text-sky-900 underline-offset-2 hover:underline"
+      className="min-w-0 break-words font-medium text-sky-900 underline-offset-2 hover:underline"
       title={row.uri}
     >
-      {row.name}
+      {row.label}
     </Link>
   ) : (
-    <span className="min-w-0 truncate font-medium text-neutral-900" title={row.uri}>
-      {row.name}
+    <span className="min-w-0 break-words font-medium text-neutral-900" title={row.uri}>
+      {row.label}
     </span>
   )
+  const meta = rowMeta(row)
 
   return (
-    <li className="flex min-h-12 items-center gap-3 px-3 py-2 text-sm">
+    <li className="flex items-start gap-3 px-3 py-2.5 text-sm">
       {onToggle ? (
         <input
           type="checkbox"
           checked={checked}
           onChange={onToggle}
-          aria-label={`${row.name}, ${STATE_LABEL[row.state]}`}
-          className="size-5 shrink-0 rounded border-neutral-300"
+          aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
+          className="mt-0.5 size-5 shrink-0 rounded border-neutral-300"
         />
       ) : null}
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2">
-          {name}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {label}
           <Badge tone={STATE_TONE[row.state]}>{STATE_LABEL[row.state]}</Badge>
-        </span>
-        {row.uri === row.name ? null : (
-          <span className="block truncate font-mono text-[11px] text-neutral-400">{row.uri}</span>
+        </div>
+        {row.uri === row.label ? null : (
+          <p className="truncate font-mono text-[11px] text-neutral-400" title={row.uri}>
+            {row.uri}
+          </p>
         )}
-      </span>
+        {meta ? <p className="mt-0.5 text-xs text-neutral-500">{meta}</p> : null}
+      </div>
     </li>
   )
 }
@@ -238,17 +305,17 @@ function SourceRowItem({
  * What the connector offers, what the index already holds, and the one action that follows.
  *
  * The list is built from addresses, so opening the screen is cheap even for a remote
- * connector. "Проверить содержимое" is the expensive, explicit step: it fetches and hashes
+ * connector. "Сверить с источником" is the expensive, explicit step: it fetches and hashes
  * every file to find changed and vanished ones, and still changes nothing. Deletion is
  * offered only for documents the connector no longer discovers, because only those are
  * known to be gone rather than merely not looked at (ADR-0033).
  */
 function SourceCard({
   onAccepted,
-  completedJobId,
+  settledJobId,
 }: {
   onAccepted: (jobId: string) => void
-  completedJobId: string | null
+  settledJobId: string | null
 }) {
   const sources = useSources()
   const scan = useScanSources()
@@ -258,7 +325,6 @@ function SourceCard({
   const [skipped, setSkipped] = useState<string[]>([])
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [showIndexed, setShowIndexed] = useState(false)
-  const [scannedAt, setScannedAt] = useState(0)
 
   const rows = useMemo(
     () => rowsOf(sources.data?.sources ?? [], scan.data),
@@ -272,21 +338,34 @@ function SourceCard({
   // Everything that needs work is selected until the operator unticks it: the choice is
   // stored as an exception, so files a later scan finds are not silently left out.
   const selected = defaults.filter((uri) => !skipped.includes(uri))
+  const chosen = working.filter((row) => selected.includes(row.uri))
   const count = (state: RowState) => rows.filter((row) => row.state === state).length
+
+  // What the action costs, as far as the data can say it: the connector may not report a
+  // size at all, and only the OCR can count pages, so an unknown total is left out.
+  const knownBytes = chosen.every((row) => row.size > 0)
+    ? chosen.reduce((sum, row) => sum + row.size, 0)
+    : 0
+  const price = [
+    `${chosen.length} ${plural(chosen.length, 'файл', 'файла', 'файлов')}`,
+    formatBytes(knownBytes),
+    'OCR идёт постранично',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   // A finished job moved files from "new" to "indexed"; the old diff is about the old state.
   const resetScan = scan.reset
   const scanResetFor = useRef<string | null>(null)
   useEffect(() => {
-    if (!completedJobId || scanResetFor.current === completedJobId) return
-    scanResetFor.current = completedJobId
+    if (!settledJobId || scanResetFor.current === settledJobId) return
+    scanResetFor.current = settledJobId
     resetScan()
-  }, [completedJobId, resetScan])
+  }, [settledJobId, resetScan])
 
   async function runScan() {
     try {
       await scan.mutateAsync()
-      setScannedAt(Date.now())
       setSkipped([])
     } catch {
       // Rendered above; the previous report stays so nothing is silently cleared.
@@ -334,7 +413,7 @@ function SourceCard({
           onClick={() => void runScan()}
           disabled={scan.isPending || !sources.data}
         >
-          {scan.isPending ? 'Проверяю…' : 'Проверить содержимое'}
+          {scan.isPending ? 'Сверяю…' : 'Сверить с источником'}
         </Button>
       }
     >
@@ -367,14 +446,33 @@ function SourceCard({
           </EmptyState>
         ) : (
           <div className="space-y-3 px-4 py-3 text-sm">
+            <p className="text-xs text-neutral-500">
+              Коннектор:{' '}
+              <span className="font-mono text-neutral-700">
+                {sources.data.connector || 'не назван'}
+              </span>
+              {sources.data.location ? (
+                <>
+                  {' · '}
+                  <span className="break-all font-mono text-neutral-700">
+                    {sources.data.location}
+                  </span>
+                </>
+              ) : null}
+            </p>
+
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="blue">новых: {count('new')}</Badge>
-              <Badge tone="amber">изменилось: {count('changed')}</Badge>
-              <Badge tone="green">в индексе: {count('indexed') + count('same')}</Badge>
+              {count('new') > 0 ? <Badge tone="blue">новых: {count('new')}</Badge> : null}
+              {count('changed') > 0 ? (
+                <Badge tone="amber">изменилось: {count('changed')}</Badge>
+              ) : null}
+              {count('indexed') + count('same') > 0 ? (
+                <Badge tone="green">в индексе: {count('indexed') + count('same')}</Badge>
+              ) : null}
               {missing.length > 0 ? <Badge tone="red">пропало: {missing.length}</Badge> : null}
-              {scannedAt > 0 ? (
+              {scan.data ? (
                 <span className="text-xs text-neutral-500">
-                  проверено в {formatTime(new Date(scannedAt).toISOString())}
+                  сверено {formatDate(scan.data.scanned_at)}
                 </span>
               ) : null}
             </div>
@@ -390,11 +488,7 @@ function SourceCard({
                   />
                 ))}
               </ul>
-            ) : (
-              <p className="text-neutral-600">
-                Индексировать нечего: всё, что нашёл коннектор, уже в индексе.
-              </p>
-            )}
+            ) : null}
 
             {ingest.isError ? (
               <ErrorNotice error={ingest.error} title="Задание не создано" />
@@ -418,9 +512,8 @@ function SourceCard({
             ) : null}
 
             <p className="text-xs text-neutral-500">
-              Список строится по адресам источника и ничего не читает. «Проверить содержимое»
-              скачивает и хеширует файлы, чтобы найти изменённые и пропавшие; на индексе это не
-              отражается.
+              Список строится по адресам и файлы не читает. «Сверить с источником» скачивает и
+              хеширует их, чтобы найти изменённые и пропавшие; на индексе это не отражается.
             </p>
           </div>
         )
@@ -473,8 +566,9 @@ function SourceCard({
             onClick={() => void indexSelected()}
             disabled={selected.length === 0 || ingest.isPending}
           >
-            {ingest.isPending ? 'Ставлю в очередь…' : `Индексировать (${selected.length})`}
+            {ingest.isPending ? 'Ставлю в очередь…' : `Распознать (${selected.length})`}
           </Button>
+          <span className="text-xs text-neutral-500">{price}</span>
           {working.length > 1 ? (
             <Button
               variant="ghost"
@@ -571,18 +665,35 @@ export function QueueScreen() {
 
   const jobs = useJobs(allowed)
   const selectedJob = useJob(search.job, allowed)
+  const cancelJob = useCancelJob()
 
-  // A finished job changed what the index holds: the list and the corpus are stale, and a
-  // previous scan described the state before the job, so it is dropped rather than shown.
-  const finished = selectedJob.data?.state === 'done'
+  // A settled job changed what the index holds - even a cancelled one may have written
+  // the documents it finished - so the list and the corpus are stale, and a previous scan
+  // described the state before the job and is dropped rather than shown.
+  const settled = isSettled(selectedJob.data?.state)
   useEffect(() => {
-    if (!finished) return
+    if (!settled) return
     void client.invalidateQueries({ queryKey: queryKeys.sources })
     void client.invalidateQueries({ queryKey: ['documents'] })
-  }, [client, finished])
+  }, [client, settled])
+
+  // A conflict from the previous job must not follow the reader to the next one.
+  const resetCancel = cancelJob.reset
+  useEffect(() => {
+    resetCancel()
+  }, [search.job, resetCancel])
 
   function openJob(jobId: string) {
     void navigate({ to: '/queue', search: { job: jobId } })
+  }
+
+  async function stopJob() {
+    if (!selectedJob.data) return
+    try {
+      await cancelJob.mutateAsync(selectedJob.data.job_id)
+    } catch {
+      // Rendered under the card: the job may have finished a moment ago.
+    }
   }
 
   if (!allowed) {
@@ -598,6 +709,9 @@ export function QueueScreen() {
       </div>
     )
   }
+
+  // An empty history is not a section: it would take space to say that nothing happened.
+  const showJobs = jobs.isPending || jobs.isError || (jobs.data?.jobs.length ?? 0) > 0
 
   return (
     <div className="space-y-4">
@@ -618,7 +732,20 @@ export function QueueScreen() {
             onRetry={() => void selectedJob.refetch()}
           />
         ) : selectedJob.data ? (
-          <JobCard job={selectedJob.data} />
+          <>
+            <JobCard
+              job={selectedJob.data}
+              onCancel={() => void stopJob()}
+              cancelling={cancelJob.isPending}
+            />
+            {cancelJob.isError ? (
+              <ErrorNotice
+                error={cancelJob.error}
+                title="Задание не остановилось"
+                onRetry={() => void stopJob()}
+              />
+            ) : null}
+          </>
         ) : null
       ) : null}
 
@@ -626,31 +753,25 @@ export function QueueScreen() {
 
       <SourceCard
         onAccepted={openJob}
-        completedJobId={finished ? (selectedJob.data?.job_id ?? null) : null}
+        settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
       />
 
-      <Card
-        title="Задания"
-        actions={jobs.isFetching && !jobs.isPending ? <Spinner label="Обновляю…" /> : null}
-      >
-        {jobs.isPending ? (
-          <div className="px-4 py-6">
-            <Spinner label="Загружаю задания…" />
-          </div>
-        ) : null}
-        {jobs.isError ? (
-          <div className="px-4 py-4">
-            <ErrorNotice
-              error={jobs.error}
-              title="Задания не загрузились"
-              onRetry={() => void jobs.refetch()}
-            />
-          </div>
-        ) : null}
-        {jobs.data ? (
-          jobs.data.jobs.length === 0 ? (
-            <EmptyState title="Заданий пока нет">Запустите индексацию выше.</EmptyState>
-          ) : (
+      {showJobs ? (
+        <Card
+          title="Задания"
+          actions={jobs.isFetching && !jobs.isPending ? <Spinner label="Обновляю…" /> : null}
+        >
+          {jobs.isPending ? (
+            <div className="px-4 py-6">
+              <Spinner label="Загружаю задания…" />
+            </div>
+          ) : null}
+          {jobs.isError ? (
+            <div className="px-4 py-4">
+              <ErrorNotice error={jobs.error} title="Задания не загрузились" />
+            </div>
+          ) : null}
+          {jobs.data ? (
             <ul className="divide-y divide-neutral-100">
               {jobs.data.jobs.map((job) => {
                 const active = job.job_id === search.job
@@ -659,29 +780,32 @@ export function QueueScreen() {
                     <Link
                       to="/queue"
                       search={{ job: job.job_id }}
-                      className={`flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm ${
+                      className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-sm ${
                         active ? 'bg-amber-50' : 'hover:bg-neutral-50'
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <span className="font-medium">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{jobGoalLabel(job)}</span>
+                        <span className="block text-xs text-neutral-500">
                           {formatTime(job.created_at) || formatDate(job.created_at)}
                         </span>
-                        <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
                       </span>
-                      <span className="text-xs text-neutral-500">
-                        {job.total === null
-                          ? `${job.processed} обработано`
-                          : `${job.processed} из ${job.total}`}
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span className="text-xs text-neutral-500">
+                          {job.total === null
+                            ? `${job.processed}`
+                            : `${job.processed}/${job.total}`}
+                        </span>
+                        <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
                       </span>
                     </Link>
                   </li>
                 )
               })}
             </ul>
-          )
-        ) : null}
-      </Card>
+          ) : null}
+        </Card>
+      ) : null}
     </div>
   )
 }
