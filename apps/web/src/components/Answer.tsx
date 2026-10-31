@@ -7,6 +7,16 @@ import { formatTime, pageLabel } from '@/lib/format'
 
 import { Button } from './ui'
 
+/** What a citation can say about its document without fetching the document itself. */
+export type DocumentRef = { title: string | null; missing: boolean }
+
+const GONE = 'Документ больше не в корпусе'
+
+function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
+  const ref = documents.get(documentId)
+  return ref?.title ?? (ref?.missing ? GONE : 'Документ')
+}
+
 function AnswerText({
   pieces,
   onCite,
@@ -64,13 +74,13 @@ export function Answer({
   text,
   citations,
   ts,
-  titles,
+  documents,
   onSelect,
 }: {
   text: string
   citations: Citation[]
   ts?: string | null
-  titles: Map<string, string>
+  documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
 }) {
   const parsed = useMemo(() => parseAnswer(text, citations), [text, citations])
@@ -78,7 +88,7 @@ export function Answer({
 
   const sources = citations.map(
     (citation, index) =>
-      `${index + 1}. ${titles.get(citation.document_id) ?? 'Документ'}, ${pageLabel(
+      `${index + 1}. ${documentLabel(documents, citation.document_id)}, ${pageLabel(
         citation.page_from,
         citation.page_to,
       )}`,
@@ -140,30 +150,54 @@ export function Answer({
               Источники
             </h3>
             <ol className="mt-1 space-y-0.5">
-              {citations.map((citation, index) => (
-                <li key={`${citation.chunk_id}-${index}`}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(citation)}
-                    className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
-                  >
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-[11px] font-semibold text-white">
+              {citations.map((citation, index) => {
+                const ref = documents.get(citation.document_id)
+                const missing = ref?.missing === true
+                const label = ref?.title ?? (missing ? GONE : 'Документ')
+                const body = (
+                  <>
+                    <span
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+                        missing ? 'bg-neutral-200 text-neutral-600' : 'bg-neutral-900 text-white'
+                      }`}
+                    >
                       {index + 1}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-neutral-900">
-                        {titles.get(citation.document_id) ?? 'Документ'}
+                      <span
+                        className={`block truncate text-sm ${
+                          missing ? 'text-neutral-500' : 'text-neutral-900'
+                        }`}
+                      >
+                        {label}
                       </span>
                       <span className="block text-xs text-neutral-500">
                         {pageLabel(citation.page_from, citation.page_to)}
                       </span>
                     </span>
-                    <span aria-hidden="true" className="text-neutral-400">
-                      ›
-                    </span>
-                  </button>
-                </li>
-              ))}
+                  </>
+                )
+                return (
+                  <li key={`${citation.chunk_id}-${index}`}>
+                    {missing ? (
+                      <div className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5">
+                        {body}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSelect(citation)}
+                        className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+                      >
+                        {body}
+                        <span aria-hidden="true" className="text-neutral-400">
+                          ›
+                        </span>
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
             </ol>
           </div>
         ) : null}

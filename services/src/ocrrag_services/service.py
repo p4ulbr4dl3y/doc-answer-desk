@@ -69,6 +69,9 @@ MAX_READ_CHUNKS = 100
 # size the caller did not choose becomes an outage waiting for a big corpus or journal.
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+# A corpus filter is a substring typed by a person, not a query language.
+MAX_CORPUS_QUERY_CHARS = 200
+CorpusSort = Literal["id", "title", "pages", "chunks"]
 
 
 class StageInfo(ServiceModel):
@@ -301,6 +304,21 @@ class DocumentPage(ServiceModel):
     documents: tuple[DocumentInfo, ...] = ()
     total: int = 0
     next_after: str | None = None
+
+
+def _corpus_name(stat: DocumentStat) -> str:
+    """The name a reader sees, for filtering and title order.
+
+    The same precedence as the client: the document's own title, then the file name from
+    the source, then the bare id. No slug is prettified.
+    """
+    if stat.title.strip():
+        return stat.title.strip()
+    for value in (stat.source_name, stat.source):
+        name = value.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        if name:
+            return name
+    return stat.document_id
 
 
 class DocumentChunk(ServiceModel):
@@ -730,6 +748,8 @@ class PipelineService:
         *,
         limit: int = DEFAULT_PAGE_SIZE,
         after: str | None = None,
+        q: str | None = None,
+        sort: CorpusSort = "id",
     ) -> DocumentPage:
         """Indexed documents, keyset-paginated: the source of values for `document_ids`.
 
@@ -737,10 +757,38 @@ class PipelineService:
         corpus, just as ranked chunks do, so the two belong to one privilege. The cursor
         is a `document_id`, like the sessions page uses a `session_id`: a document
         ingested between two requests cannot shift an item across a page boundary.
+
+        `q` and `sort` are applied before the cursor, so `total`, the pages and the search
+        describe one set. Filtering on the client over the first page silently hid the
+        rest of a large corpus.
         """
         principal.require("search")
         _check_range("limit", limit, 1, MAX_PAGE_SIZE)
-        stats = await self._pipeline.document_stats()
+        if q is not None and len(q) > MAX_CORPUS_QUERY_CHARS:
+            raise ConfigError(f"q must be at most {MAX_CORPUS_QUERY_CHARS} characters")
+        stats = list(await self._pipeline.document_stats())
+        needle = (q or "").strip().casefold()
+        if needle:
+            stats = [
+                stat
+                for stat in stats
+                if needle
+                in " ".join((stat.title, stat.source_name, stat.source, stat.heading)).casefold()
+            ]
+        if sort == "title":
+            stats.sort(key=lambda stat: (_corpus_name(stat).casefold(), stat.document_id))
+        elif sort == "pages":
+            stats.sort(
+                key=lambda stat: (
+                    -(stat.page_to - stat.page_from),
+                    _corpus_name(stat).casefold(),
+                    stat.document_id,
+                )
+            )
+        elif sort == "chunks":
+            stats.sort(
+                key=lambda stat: (-stat.chunks, _corpus_name(stat).casefold(), stat.document_id)
+            )
         total = len(stats)
         if after is not None:
             position = next(

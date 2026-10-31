@@ -737,6 +737,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 after?: string | null;
+                q?: string | null;
+                sort?: "id" | "title" | "pages" | "chunks";
             };
             header?: never;
             path?: never;

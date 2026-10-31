@@ -1,8 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 
-import { ApiError, describeError } from '@/lib/errors'
+import { describeError } from '@/lib/errors'
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'quietDanger' | 'danger'
 type ButtonSize = 'sm' | 'md'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -16,6 +16,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
   secondary:
     'border border-neutral-300 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-400',
   ghost: 'text-neutral-700 hover:bg-neutral-200 disabled:text-neutral-400',
+  // A rare destructive action stays reachable without competing with reading actions.
+  quietDanger: 'text-red-700 hover:bg-red-50 disabled:text-red-300',
   danger: 'bg-red-700 text-white hover:bg-red-600 disabled:bg-red-300',
 }
 
@@ -129,25 +131,10 @@ export function ErrorNotice({
   title?: string
   onRetry?: () => void
 }) {
-  const apiError = error instanceof ApiError ? error : null
-  const fields = apiError ? Object.entries(apiError.fields) : []
   return (
     <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm">
       <p className="font-medium text-red-900">{title}</p>
       <p className="mt-1 break-words text-red-800">{describeError(error)}</p>
-      {fields.length > 0 ? (
-        <dl className="mt-2 space-y-1">
-          {fields.map(([name, message]) => (
-            <div key={name} className="flex gap-2 text-xs text-red-800">
-              <dt className="font-mono">{name}</dt>
-              <dd>{message}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {apiError?.requestId ? (
-        <p className="mt-2 font-mono text-xs text-red-700">request: {apiError.requestId}</p>
-      ) : null}
       {onRetry ? (
         <div className="mt-3">
           <Button variant="secondary" size="sm" onClick={onRetry}>

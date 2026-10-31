@@ -1,21 +1,23 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { can, documentsOf, useAsk, useCorpusIndex, useMe, useSession } from '@/api/queries'
+import { can, useAsk, useDocumentLookup, useDocuments, useMe, useSession } from '@/api/queries'
 import type { Citation } from '@/api/types'
+import type { DocumentRef } from '@/components/Answer'
 import { ChatMessages } from '@/components/Chat'
 import { CitationDialog } from '@/components/CitationDialog'
 import { Composer } from '@/components/Composer'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { documentNames, formatDate } from '@/lib/format'
+import { documentName, documentNames, formatDate } from '@/lib/format'
 
 export function SessionScreen() {
   const { sessionId } = useParams({ from: '/chat/$sessionId' })
   const me = useMe()
   const ask = useAsk()
   const detail = useSession(sessionId)
-  const corpus = useCorpusIndex()
+  // One corpus page is enough to name most citations; the rest are looked up by id below.
+  const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<{ sessionId: string; citation: Citation } | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
@@ -28,7 +30,37 @@ export function SessionScreen() {
   const session = pages?.[0]?.session
   const lastSeq = messages.at(-1)?.seq
 
-  const titles = useMemo(() => documentNames(documentsOf(corpus.data)), [corpus.data])
+  const known = useMemo(() => documentNames(corpus.data?.documents ?? []), [corpus.data?.documents])
+  // A citation stores an id, not a name. Documents outside the loaded corpus page are
+  // looked up once each: an empty window is the honest "removed or reindexed" answer.
+  const unknown = useMemo(() => {
+    // Wait for the corpus page: otherwise every citation is "unknown" for one render and
+    // a long dialogue fires a request per document before the names arrive.
+    if (corpus.isPending) return []
+    const ids = new Set<string>()
+    for (const message of messages) {
+      for (const citation of message.citations) {
+        if (!known.has(citation.document_id)) ids.add(citation.document_id)
+      }
+    }
+    return [...ids]
+  }, [messages, known, corpus.isPending])
+  const lookups = useDocumentLookup(unknown)
+  const documents = useMemo(() => {
+    const refs = new Map<string, DocumentRef>()
+    for (const [documentId, title] of known) refs.set(documentId, { title, missing: false })
+    unknown.forEach((documentId, index) => {
+      const data = lookups[index]?.data
+      if (!data) {
+        refs.set(documentId, { title: null, missing: false })
+      } else if (data.page_count === 0) {
+        refs.set(documentId, { title: null, missing: true })
+      } else {
+        refs.set(documentId, { title: documentName(data), missing: false })
+      }
+    })
+    return refs
+  }, [known, unknown, lookups])
 
   const active = selected?.sessionId === sessionId ? selected.citation : null
   const allowed = can(me.data, 'ask')
@@ -93,7 +125,7 @@ export function SessionScreen() {
             ) : null}
             <ChatMessages
               messages={messages}
-              titles={titles}
+              documents={documents}
               onSelect={(citation) => setSelected({ sessionId, citation })}
             />
           </>
@@ -128,7 +160,7 @@ export function SessionScreen() {
       {active ? (
         <CitationDialog
           citation={active}
-          title={titles.get(active.document_id) ?? 'Документ'}
+          document={documents.get(active.document_id)}
           onClose={() => setSelected(null)}
         />
       ) : (

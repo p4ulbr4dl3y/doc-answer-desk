@@ -104,6 +104,19 @@ export function pageBlocks(page: Page): Block[] {
   return blocks
 }
 
+/**
+ * The reader already prints the document's name as `h1`; a heading at the top of the first
+ * page is often the same line OCR read. Showing both makes the page start twice, so the
+ * duplicate is dropped while the page keeps its other headings.
+ */
+export function withoutLeadingTitle(blocks: Block[], title: string): Block[] {
+  const first = blocks[0]
+  if (first?.kind !== 'heading') return blocks
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru-RU')
+  if (normalize(first.text) !== normalize(title)) return blocks
+  return blocks.slice(1)
+}
+
 export type Segment = { text: string; hit: boolean }
 
 /** Case-insensitive split for the in-document search; no regex, so OCR symbols are safe. */

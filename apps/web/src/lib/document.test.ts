@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Page } from '@/api/types'
 import type { Block, TableCell, TableRow } from './document'
-import { countHits, highlight, pageBlocks } from './document'
+import { countHits, highlight, pageBlocks, withoutLeadingTitle } from './document'
 
 function tableOf(block: Block | undefined): { rows: TableRow[] } {
   if (!block || block.kind !== 'table') throw new Error('expected a table')
@@ -159,5 +159,22 @@ describe('countHits', () => {
       },
     ]
     expect(countHits(blocks, 'наклон')).toBe(2)
+  })
+})
+
+describe('withoutLeadingTitle', () => {
+  it('drops a heading that repeats the page title', () => {
+    const blocks: Block[] = [
+      { kind: 'heading', text: 'Памятка для граждан' },
+      { kind: 'paragraph', text: 'Приветствуем.' },
+    ]
+    expect(withoutLeadingTitle(blocks, 'ПАМЯТКА для граждан')).toEqual([
+      { kind: 'paragraph', text: 'Приветствуем.' },
+    ])
+  })
+
+  it('keeps a heading that adds information', () => {
+    const blocks: Block[] = [{ kind: 'heading', text: 'Раздел 1' }]
+    expect(withoutLeadingTitle(blocks, 'Памятка')).toEqual(blocks)
   })
 })

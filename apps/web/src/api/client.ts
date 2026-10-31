@@ -92,13 +92,24 @@ export function sources(): Promise<SourcesResponse> {
   return send(client.GET('/sources'))
 }
 
+export type CorpusSort = 'id' | 'title' | 'pages' | 'chunks'
+
 export function listDocuments(params: {
   after?: string
   limit?: number
+  q?: string
+  sort?: CorpusSort
 }): Promise<DocumentsResponse> {
   return send(
     client.GET('/documents', {
-      params: { query: { after: params.after ?? null, limit: params.limit } },
+      params: {
+        query: {
+          after: params.after ?? null,
+          limit: params.limit,
+          q: params.q?.trim() || null,
+          sort: params.sort,
+        },
+      },
     }),
   )
 }

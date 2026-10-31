@@ -25,7 +25,7 @@ scan, журнал заданий).
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
-| `GET` | `/documents` | `limit` (1…200), `after` (курсор `document_id`) | `{namespace, documents[], total, next_after}` |
+| `GET` | `/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`) | `{namespace, documents[], total, next_after}` |
 | `POST` | `/documents` | `multipart/form-data`: `file` (PDF/PNG/JPEG), `title` (необязательно) | `202 {job_id, state}` |
 | `DELETE` | `/documents/{id}` | - | `{namespace, document_id, chunks}` |
 | `GET` | `/documents/{id}/chunks` | `page_from`, `page_to` | `{document_id, source, chunks[]}` |
@@ -34,6 +34,12 @@ scan, журнал заданий).
 `document` в списке и читателе - это данные стора: `title` (что показывать),
 `title_source` (`uploader` или `ocr`), `heading` (всегда OCR-заголовок), `origin`
 (`connector`, `upload`, `path`). Клиент не выводит имя из `source`, хеша или текста.
+
+`q` ищет подстроку без учёта регистра в `title`, `source_name`, `source` и `heading`;
+`sort` упорядочивает уже отфильтрованное множество (`id` - порядок курсора по умолчанию,
+`title` - по имени, `pages` и `chunks` - по убыванию). Оба параметра применяются до
+курсора: `total`, `next_after` и страницы описывают одно и то же множество, поэтому
+поиск по большому корпусу не обрывается на первой загруженной странице.
 
 `POST /documents`:
 

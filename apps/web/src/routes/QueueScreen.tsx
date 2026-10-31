@@ -294,7 +294,7 @@ function SourceRowItem({
  * What the connector offers, what the index already holds, and the one action that follows.
  *
  * The list is built from addresses, so opening the screen is cheap even for a remote
- * connector. "Сверить с источником" is the expensive, explicit step: it fetches and hashes
+ * connector. "Проверить изменения" is the expensive, explicit step: it fetches and hashes
  * every file to find changed and vanished ones, and still changes nothing. Deletion is
  * offered only for documents the connector no longer discovers, because only those are
  * known to be gone rather than merely not looked at (ADR-0033).
@@ -402,7 +402,7 @@ function SourceCard({
           disabled={scan.isPending || !sources.data}
           title="Скачивает файлы и сравнивает их с индексом. Индекс не меняется."
         >
-          {scan.isPending ? 'Сверяю…' : 'Сверить с источником'}
+          {scan.isPending ? 'Проверяю…' : 'Проверить изменения'}
         </Button>
       }
     >
@@ -579,16 +579,24 @@ function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void }) {
   return (
     <Card title="Загрузить документ">
       <form ref={form} onSubmit={(event) => void submit(event)} className="space-y-3 px-4 py-3">
-        <label className="block text-sm">
+        <div className="block text-sm">
           <span className="mb-1 block font-medium text-neutral-800">Файл</span>
-          <input
-            type="file"
-            accept={ACCEPTED}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:bg-neutral-900 file:px-3 file:text-sm file:font-medium file:text-white hover:file:bg-neutral-700"
-          />
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-neutral-300 bg-white px-3 text-sm transition-colors hover:bg-neutral-50 focus-within:border-neutral-900">
+            <input
+              type="file"
+              accept={ACCEPTED}
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              className="sr-only"
+            />
+            <span className="shrink-0 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
+              Выбрать файл
+            </span>
+            <span className="min-w-0 flex-1 truncate text-neutral-600">
+              {file ? `${file.name} · ${formatBytes(file.size)}` : 'Файл не выбран'}
+            </span>
+          </label>
           <span className="mt-1 block text-xs text-neutral-500">PDF, PNG или JPEG, до 64 МБ.</span>
-        </label>
+        </div>
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium text-neutral-800">
@@ -627,6 +635,7 @@ export function QueueScreen() {
   const jobs = useJobs(allowed)
   const selectedJob = useJob(search.job, allowed)
   const cancelJob = useCancelJob()
+  const [visibleJobs, setVisibleJobs] = useState(8)
 
   // A settled job changed what the index holds - even a cancelled one may have written
   // the documents it finished - so the list and the corpus are stale, and a previous scan
@@ -672,7 +681,9 @@ export function QueueScreen() {
   }
 
   // An empty history is not a section: it would take space to say that nothing happened.
-  const showJobs = jobs.isPending || jobs.isError || (jobs.data?.jobs.length ?? 0) > 0
+  const jobRows = jobs.data?.jobs ?? []
+  const showJobs = jobs.isPending || jobs.isError || jobRows.length > 0
+  const shownJobs = jobRows.slice(0, visibleJobs)
 
   return (
     <div className="space-y-4">
@@ -710,65 +721,88 @@ export function QueueScreen() {
         ) : null
       ) : null}
 
-      <UploadCard onAccepted={openJob} />
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <div className="lg:col-start-1 lg:row-start-1">
+          <UploadCard onAccepted={openJob} />
+        </div>
 
-      <SourceCard
-        onAccepted={openJob}
-        settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
-      />
-
-      {showJobs ? (
-        <Card title="Задания">
-          {jobs.isPending ? (
-            <div className="px-4 py-6">
-              <Spinner label="Загружаю задания…" />
-            </div>
-          ) : null}
-          {jobs.isError ? (
-            <div className="px-4 py-4">
-              <ErrorNotice error={jobs.error} title="Задания не загрузились" />
-            </div>
-          ) : null}
-          {jobs.data ? (
-            <ul className="divide-y divide-neutral-100">
-              {jobs.data.jobs.map((job) => {
-                const active = job.job_id === search.job
-                const running = job.state === 'queued' || job.state === 'running'
-                return (
-                  <li key={job.job_id}>
-                    <Link
-                      to="/queue"
-                      search={{ job: job.job_id }}
-                      className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-sm ${
-                        active ? 'bg-amber-50' : 'hover:bg-neutral-50'
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{jobGoalLabel(job)}</span>
-                        <span className="block text-xs text-neutral-500">
-                          {formatTime(job.created_at) || formatDate(job.created_at)}
-                        </span>
-                      </span>
-                      {job.state === 'done' ? null : (
-                        <span className="flex shrink-0 items-center gap-2">
-                          {running ? (
-                            <span className="text-xs text-neutral-500">
-                              {job.total === null
-                                ? `${job.processed}`
-                                : `${job.processed}/${job.total}`}
+        {showJobs ? (
+          <div className="order-3 lg:order-none lg:col-start-1 lg:row-start-2">
+            <Card title="Задания">
+              {jobs.isPending ? (
+                <div className="px-4 py-6">
+                  <Spinner label="Загружаю задания…" />
+                </div>
+              ) : null}
+              {jobs.isError ? (
+                <div className="px-4 py-4">
+                  <ErrorNotice error={jobs.error} title="Задания не загрузились" />
+                </div>
+              ) : null}
+              {jobs.data ? (
+                <>
+                  <ul className="divide-y divide-neutral-100">
+                    {shownJobs.map((job) => {
+                      const active = job.job_id === search.job
+                      const running = job.state === 'queued' || job.state === 'running'
+                      return (
+                        <li key={job.job_id}>
+                          <Link
+                            to="/queue"
+                            search={{ job: job.job_id }}
+                            className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-sm ${
+                              active ? 'bg-amber-50' : 'hover:bg-neutral-50'
+                            }`}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium">
+                                {jobGoalLabel(job)}
+                              </span>
+                              <span className="block text-xs text-neutral-500">
+                                {formatTime(job.created_at) || formatDate(job.created_at)}
+                              </span>
                             </span>
-                          ) : null}
-                          <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : null}
-        </Card>
-      ) : null}
+                            {job.state === 'done' ? null : (
+                              <span className="flex shrink-0 items-center gap-2">
+                                {running ? (
+                                  <span className="text-xs text-neutral-500">
+                                    {job.total === null
+                                      ? `${job.processed}`
+                                      : `${job.processed}/${job.total}`}
+                                  </span>
+                                ) : null}
+                                <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
+                              </span>
+                            )}
+                          </Link>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  {shownJobs.length < jobRows.length ? (
+                    <footer className="border-t border-neutral-200 px-4 py-3">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setVisibleJobs((value) => value + 8)}
+                      >
+                        Показать ещё ({jobRows.length - shownJobs.length})
+                      </Button>
+                    </footer>
+                  ) : null}
+                </>
+              ) : null}
+            </Card>
+          </div>
+        ) : null}
+
+        <div className="order-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2">
+          <SourceCard
+            onAccepted={openJob}
+            settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
+          />
+        </div>
+      </div>
     </div>
   )
 }

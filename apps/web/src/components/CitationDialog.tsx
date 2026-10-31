@@ -8,6 +8,7 @@ import { pageBlocks } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
 
 import { DocumentView } from './DocumentView'
+import type { DocumentRef } from './Answer'
 import { Button, EmptyState, ErrorNotice, Spinner } from './ui'
 
 /**
@@ -17,16 +18,23 @@ import { Button, EmptyState, ErrorNotice, Spinner } from './ui'
  */
 export function CitationDialog({
   citation,
-  title,
+  document: documentRef,
   onClose,
 }: {
   citation: Citation
-  title: string
+  document: DocumentRef | undefined
   onClose: () => void
 }) {
   const pages = usePages(citation.document_id, citation.page_from, citation.page_to)
   const card = useRef<HTMLDivElement>(null)
   const restoreTo = useRef<HTMLElement | null>(null)
+
+  // A stale citation is a fact the server already told us; an empty window from an
+  // unknown id is the same fact when the citation was opened before the lookup finished.
+  const gone =
+    documentRef?.missing === true ||
+    (documentRef === undefined && pages.data !== undefined && pages.data.page_count === 0)
+  const title = documentRef?.title ?? (gone ? 'Документ больше не в корпусе' : 'Документ')
 
   const rendered = useMemo(
     () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
@@ -113,65 +121,75 @@ export function CitationDialog({
               Текст документа
             </h3>
 
-            {pages.isPending ? (
-              <div className="mt-2">
-                <Spinner label="Загружаю страницы…" />
-              </div>
-            ) : null}
+            {gone ? (
+              <EmptyState title="Документа больше нет в корпусе">
+                Его удалили или переиндексировали. Фрагмент выше сохранён вместе с ответом.
+              </EmptyState>
+            ) : (
+              <>
+                {pages.isPending ? (
+                  <div className="mt-2">
+                    <Spinner label="Загружаю страницы…" />
+                  </div>
+                ) : null}
 
-            {pages.isError ? (
-              <div className="mt-2">
-                <ErrorNotice
-                  error={pages.error}
-                  title="Страницы не загрузились"
-                  onRetry={() => void pages.refetch()}
-                />
-              </div>
-            ) : null}
+                {pages.isError ? (
+                  <div className="mt-2">
+                    <ErrorNotice
+                      error={pages.error}
+                      title="Страницы не загрузились"
+                      onRetry={() => void pages.refetch()}
+                    />
+                  </div>
+                ) : null}
 
-            {pages.data ? (
-              rendered.length === 0 ? (
-                <EmptyState title="Здесь уже нет текста">
-                  Документ могли переиндексировать: ссылка устарела, но это не ошибка.
-                </EmptyState>
-              ) : (
-                <ol className="mt-2 space-y-2">
-                  {rendered.map(({ page, blocks }) => {
-                    // The citation starts on `page_from`; later pages are the rest of it.
-                    const active = page.index === citation.page_from
-                    return (
-                      <li
-                        key={page.index}
-                        className={`rounded-lg border px-3 py-2 ${
-                          active ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
-                        }`}
-                      >
-                        <p className="mb-1 text-xs text-neutral-500">
-                          {pageLabel(page.index, page.index)}
-                        </p>
-                        <DocumentView blocks={blocks} query="" />
-                      </li>
-                    )
-                  })}
-                </ol>
-              )
-            ) : null}
+                {pages.data ? (
+                  rendered.length === 0 ? (
+                    <EmptyState title="Здесь уже нет текста">
+                      Документ могли переиндексировать: ссылка устарела, но это не ошибка.
+                    </EmptyState>
+                  ) : (
+                    <ol className="mt-2 space-y-2">
+                      {rendered.map(({ page, blocks }) => {
+                        // The citation starts on `page_from`; later pages are the rest of it.
+                        const active = page.index === citation.page_from
+                        return (
+                          <li
+                            key={page.index}
+                            className={`rounded-lg border px-3 py-2 ${
+                              active ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
+                            }`}
+                          >
+                            <p className="mb-1 text-xs text-neutral-500">
+                              {pageLabel(page.index, page.index)}
+                            </p>
+                            <DocumentView blocks={blocks} query="" />
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  )
+                ) : null}
+              </>
+            )}
           </section>
         </div>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-neutral-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <Link
-            to="/corpus/$documentId"
-            params={{ documentId: citation.document_id }}
-            search={{
-              page_from: citation.page_from,
-              page_to: citation.page_to,
-            }}
-            className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
-          >
-            Открыть в документе
-          </Link>
-        </footer>
+        {gone ? null : (
+          <footer className="flex items-center justify-end gap-2 border-t border-neutral-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <Link
+              to="/corpus/$documentId"
+              params={{ documentId: citation.document_id }}
+              search={{
+                page_from: citation.page_from,
+                page_to: citation.page_to,
+              }}
+              className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+            >
+              Открыть в документе
+            </Link>
+          </footer>
+        )}
       </div>
     </div>
   )

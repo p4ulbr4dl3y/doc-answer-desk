@@ -11,7 +11,7 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import anyio
 from litestar import Litestar, Request, Response, delete, get, post
@@ -39,6 +39,7 @@ from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
     DEFAULT_UPLOADS_ROOT,
+    MAX_CORPUS_QUERY_CHARS,
     MAX_PAGE_SIZE,
     MAX_UPLOAD_BYTES,
     SESSION_ID_PATTERN,
@@ -272,9 +273,16 @@ async def documents(
     state: State,
     limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     after: Annotated[str | None, Parameter(max_length=128)] = None,
+    q: Annotated[str | None, Parameter(max_length=MAX_CORPUS_QUERY_CHARS)] = None,
+    sort: Annotated[Literal["id", "title", "pages", "chunks"], Parameter()] = "id",
 ) -> DocumentsResponse:
-    """Indexed documents, one page at a time: the values a `document_ids` filter accepts."""
-    page = await state.service.document_page(principal, limit=limit, after=after)
+    """Indexed documents, one page at a time: the values a `document_ids` filter accepts.
+
+    `q` filters by title, file name, source or OCR heading, and `sort` orders the filtered
+    set before the cursor. Both are applied server-side so a search over a large corpus
+    does not silently stop at the first page the client happened to load.
+    """
+    page = await state.service.document_page(principal, limit=limit, after=after, q=q, sort=sort)
     return DocumentsResponse(
         namespace=page.namespace,
         documents=page.documents,

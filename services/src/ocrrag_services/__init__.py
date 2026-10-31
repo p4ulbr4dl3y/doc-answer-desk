@@ -9,6 +9,7 @@ from .models import ServiceModel
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .service import (
     DEFAULT_SEARCH_K,
+    MAX_CORPUS_QUERY_CHARS,
     MAX_FILTER_DOCUMENTS,
     MAX_INGEST_ITEMS,
     MAX_QUERY_CHARS,
@@ -69,6 +70,7 @@ __all__ = [
     "DEFAULT_SESSIONS_ROOT",
     "DEFAULT_UPLOADS_ROOT",
     "LOCAL_PRINCIPAL",
+    "MAX_CORPUS_QUERY_CHARS",
     "MAX_FILTER_DOCUMENTS",
     "MAX_INGEST_ITEMS",
     "MAX_NAME_CHARS",

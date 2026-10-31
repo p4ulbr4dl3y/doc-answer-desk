@@ -26,7 +26,7 @@ export type ParsedAnswer = {
   unresolved: number
 }
 
-const TRUNCATED = /\(\s*обрезано\s*\)/giu
+const TRUNCATED = /(?:\(|\[)\s*обрезано\s*(?:\)|\])/giu
 const LEADING_MARKER = /^\s*\[([^[\]\s]{3,80})\]\s*(?:[-–—:]\s*)?/u
 const ANY_MARKER = /\[([^[\]\s]{1,80})\]/gu
 const ID_LIKE = /\d/
@@ -94,7 +94,12 @@ function tidy(text: string): string {
       // asterisks are noise rather than formatting.
       .replace(/\*\*/g, '')
       .split('\n')
-      .map((line) => line.replace(/[ \t]+/g, ' ').trimEnd())
+      .map((line) =>
+        line
+          .replace(/[ \t]+/g, ' ')
+          .replace(/\s+([.,;:!?])/g, '$1')
+          .trimEnd(),
+      )
       .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
@@ -108,17 +113,31 @@ export function piecesText(pieces: AnswerPiece[]): string {
     .trim()
 }
 
+const HTML_BREAK = /<br\s*\/?>/giu
+const HTML_TAG = /<\/?[a-z][^>]*>/giu
+const ESCAPED_PAREN = /\\[()[\]]/gu
+const HAS_CONTENT = /[\p{L}\p{N}]/u
+
 /**
- * A quoted passage is OCR text too: a line holding just `*` is leftover markup, not a
- * footnote, and markdown emphasis reads better without its asterisks.
+ * A quoted passage is OCR text too: markup that leaked into a cell, escaped brackets and
+ * lines holding only punctuation are noise, not evidence. Repeated lines are collapsed
+ * because OCR often reads the same running fragment twice; a word is never dropped.
  */
 export function cleanSnippet(text: string): string {
-  return text
-    .replace(/\*\*/g, '')
-    .split('\n')
-    .filter((line) => line.trim() !== '*')
-    .join('\n')
-    .trim()
+  const lines: string[] = []
+  for (const raw of text.replace(TRUNCATED, ' ').replace(HTML_BREAK, '\n').split('\n')) {
+    const line = raw
+      .replace(HTML_TAG, ' ')
+      .replace(ESCAPED_PAREN, '')
+      .replace(/\*\*/g, '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/[ \t]+/g, ' ')
+      .trim()
+    if (!HAS_CONTENT.test(line)) continue
+    if (lines.at(-1) === line) continue
+    lines.push(line)
+  }
+  return lines.join('\n').trim()
 }
 
 export function parseAnswer(

@@ -3,7 +3,7 @@ import { useState } from 'react'
 
 import { can, useAsk, useDocuments, useMe, useSessions } from '@/api/queries'
 import { Composer } from '@/components/Composer'
-import { Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
@@ -12,7 +12,7 @@ export function NewChatScreen() {
   const me = useMe()
   const ask = useAsk()
   const navigate = useNavigate()
-  const sessions = useSessions(10)
+  const sessions = useSessions(20)
   // The chat does not list the corpus: one row is enough to learn whether there is
   // anything to ask about at all.
   const corpus = useDocuments(undefined, 1)
@@ -98,25 +98,41 @@ export function NewChatScreen() {
           </div>
         ) : null}
         {sessions.data ? (
-          sessions.data.sessions.length === 0 ? (
+          sessions.data.pages[0]?.sessions.length === 0 ? (
             <EmptyState title="Пока нет диалогов">Первый вопрос появится здесь.</EmptyState>
           ) : (
-            <ul className="divide-y divide-neutral-200">
-              {sessions.data.sessions.map((session) => (
-                <li key={session.session_id}>
-                  <Link
-                    to="/chat/$sessionId"
-                    params={{ sessionId: session.session_id }}
-                    className="block min-h-14 px-4 py-3 transition-colors hover:bg-neutral-50"
+            <>
+              <ul className="divide-y divide-neutral-200">
+                {sessions.data.pages.flatMap((page) =>
+                  page.sessions.map((session) => (
+                    <li key={session.session_id}>
+                      <Link
+                        to="/chat/$sessionId"
+                        params={{ sessionId: session.session_id }}
+                        className="block min-h-14 px-4 py-3 transition-colors hover:bg-neutral-50"
+                      >
+                        <p className="line-clamp-2 text-sm text-neutral-900">{session.title}</p>
+                        <p className="mt-1 text-xs text-neutral-500">
+                          {formatDate(session.started_at)}
+                        </p>
+                      </Link>
+                    </li>
+                  )),
+                )}
+              </ul>
+              {sessions.hasNextPage ? (
+                <footer className="border-t border-neutral-200 px-4 py-3">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void sessions.fetchNextPage()}
+                    disabled={sessions.isFetchingNextPage}
                   >
-                    <p className="line-clamp-2 text-sm text-neutral-900">{session.title}</p>
-                    <p className="mt-1 text-xs text-neutral-500">
-                      {formatDate(session.started_at)}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                    {sessions.isFetchingNextPage ? 'Загружаю…' : 'Показать ещё'}
+                  </Button>
+                </footer>
+              ) : null}
+            </>
           )
         ) : null}
       </Card>

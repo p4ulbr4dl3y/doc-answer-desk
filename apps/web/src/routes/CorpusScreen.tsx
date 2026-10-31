@@ -1,10 +1,9 @@
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { useDeferredValue, useMemo, useState } from 'react'
 
 import { documentsOf, useCorpusIndex } from '@/api/queries'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
-import { chunksLabel, documentName, documentsLabel, pagesLabel } from '@/lib/format'
-import { CORPUS_PAGE_SIZE } from '@/lib/search'
+import { chunksLabel, documentName, documentsLabel, fileName, pagesLabel } from '@/lib/format'
 
 type Sort = 'title' | 'pages' | 'chunks'
 
@@ -14,39 +13,18 @@ const SORTS: Record<Sort, string> = {
   chunks: 'по числу фрагментов',
 }
 
+const PAGE_SIZE = 50
+
 export function CorpusScreen() {
-  const search = useSearch({ from: '/corpus' })
-  const navigate = useNavigate()
-  const index = useCorpusIndex()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('title')
+  // The server does the search; a deferred value keeps typing responsive without
+  // inventing a debounce timer or searching only the pages already on screen.
+  const needle = useDeferredValue(query.trim())
+  const index = useCorpusIndex(needle, sort, PAGE_SIZE)
 
   const documents = useMemo(() => documentsOf(index.data), [index.data])
-
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase('ru-RU')
-    const rows = documents
-      .map((document) => ({ document, name: documentName(document) }))
-      .filter(({ document, name }) => {
-        if (!needle) return true
-        return [name, document.source_name, document.source].some((value) =>
-          value.toLocaleLowerCase('ru-RU').includes(needle),
-        )
-      })
-    rows.sort((a, b) => {
-      if (sort === 'pages') {
-        const left = b.document.page_to - b.document.page_from
-        const right = a.document.page_to - a.document.page_from
-        return left - right
-      }
-      if (sort === 'chunks') return b.document.chunks - a.document.chunks
-      return a.name.localeCompare(b.name, 'ru')
-    })
-    return rows
-  }, [documents, query, sort])
-
-  const visible = filtered.slice(0, search.limit)
-  const total = index.data?.pages[0]?.total ?? documents.length
+  const total = index.data?.pages[0]?.total ?? 0
 
   return (
     <div className="space-y-4">
@@ -82,9 +60,7 @@ export function CorpusScreen() {
         </label>
       </div>
 
-      <Card
-        title={query ? `Найдено: ${filtered.length} из ${documents.length}` : documentsLabel(total)}
-      >
+      <Card title={needle ? `Найдено: ${total}` : documentsLabel(total)}>
         {index.isPending ? (
           <div className="px-4 py-8">
             <Spinner label="Загружаю документы…" />
@@ -101,74 +77,82 @@ export function CorpusScreen() {
           </div>
         ) : null}
 
-        {!index.isPending && documents.length === 0 ? (
-          <EmptyState
-            title="Корпус пуст"
-            action={
-              <Link to="/queue" className="text-sm font-medium text-sky-800 hover:underline">
-                Перейти к индексации
-              </Link>
-            }
-          >
-            Ни одного документа: сначала проиндексируйте источники.
-          </EmptyState>
-        ) : null}
-
-        {documents.length > 0 && filtered.length === 0 ? (
-          <EmptyState
-            title="Ничего не нашлось"
-            action={
-              <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
-                Сбросить поиск
-              </Button>
-            }
-          >
-            Попробуйте другое слово.
-          </EmptyState>
+        {!index.isPending && !index.isError && documents.length === 0 ? (
+          needle ? (
+            <EmptyState
+              title="Ничего не нашлось"
+              action={
+                <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                  Сбросить поиск
+                </Button>
+              }
+            >
+              Попробуйте другое слово.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              title="Корпус пуст"
+              action={
+                <Link to="/queue" className="text-sm font-medium text-sky-800 hover:underline">
+                  Перейти к индексации
+                </Link>
+              }
+            >
+              Ни одного документа: сначала проиндексируйте источники.
+            </EmptyState>
+          )
         ) : null}
 
         <ul className="divide-y divide-neutral-100">
-          {visible.map(({ document, name }) => (
-            <li key={document.document_id}>
-              <Link
-                to="/corpus/$documentId"
-                params={{ documentId: document.document_id }}
-                className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
-              >
-                <span className="min-w-0 flex-1">
-                  <span
-                    className="block truncate text-sm font-medium text-sky-900"
-                    title={document.source_name || document.source}
-                  >
-                    {name}
+          {documents.map((document) => {
+            const name = documentName(document)
+            const file = fileName(document.source_name || document.source)
+            const meta = [
+              file && file !== name ? file : '',
+              pagesLabel(document.page_from, document.page_to),
+              chunksLabel(document.chunks),
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            return (
+              <li key={document.document_id}>
+                <Link
+                  to="/corpus/$documentId"
+                  params={{ documentId: document.document_id }}
+                  className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-sky-900" title={name}>
+                      {name}
+                    </span>
+                    <span className="mt-0.5 block break-words text-xs text-neutral-500">
+                      {meta}
+                    </span>
                   </span>
-                  <span className="mt-0.5 block text-xs text-neutral-500">
-                    {pagesLabel(document.page_from, document.page_to)} ·{' '}
-                    {chunksLabel(document.chunks)}
+                  <span aria-hidden="true" className="text-neutral-400">
+                    ›
                   </span>
-                </span>
-                <span aria-hidden="true" className="text-neutral-400">
-                  ›
-                </span>
-              </Link>
-            </li>
-          ))}
+                </Link>
+              </li>
+            )
+          })}
         </ul>
 
-        {filtered.length > visible.length ? (
-          <footer className="border-t border-neutral-200 px-4 py-3">
+        {documents.length < total ? (
+          <footer className="flex flex-wrap items-center gap-3 border-t border-neutral-200 px-4 py-3">
             <Button
               variant="secondary"
               size="sm"
-              onClick={() =>
-                void navigate({
-                  to: '/corpus',
-                  search: { limit: search.limit + CORPUS_PAGE_SIZE },
-                })
-              }
+              onClick={() => void index.fetchNextPage()}
+              disabled={index.isFetchingNextPage}
             >
-              Показать ещё ({filtered.length - visible.length})
+              {index.isFetchingNextPage
+                ? 'Загружаю…'
+                : `Показать ещё (${total - documents.length})`}
             </Button>
+            <span className="text-xs text-neutral-500">
+              Показано {documents.length} из {total}
+            </span>
           </footer>
         ) : null}
       </Card>

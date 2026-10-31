@@ -42,6 +42,12 @@ describe('parseAnswer', () => {
     expect(piecesText(parsed.body)).not.toContain('обрезано')
   })
 
+  it('reads square-bracket truncation like the parenthesized one', () => {
+    const parsed = parseAnswer('Срок — бессрочно [обрезано].', CITATIONS)
+    expect(parsed.truncated).toBe(true)
+    expect(piecesText(parsed.body)).toBe('Срок — бессрочно.')
+  })
+
   it('keeps plain prose as the answer', () => {
     const parsed = parseAnswer('Срок оплаты - 30 дней.', [])
     expect(piecesText(parsed.body)).toBe('Срок оплаты - 30 дней.')
@@ -82,6 +88,26 @@ describe('cleanSnippet', () => {
 
   it('removes markdown emphasis but keeps the words', () => {
     expect(cleanSnippet('**ЗАКЛЮЧЕНИЕ:** рубка')).toBe('ЗАКЛЮЧЕНИЕ: рубка')
+  })
+
+  it('turns table markup into the text it held', () => {
+    expect(cleanSnippet('ЛИЦЕНЗИЯ\n<table><tr><td>№</td><td>2063</td></tr></table>')).toBe(
+      'ЛИЦЕНЗИЯ\n№ 2063',
+    )
+  })
+
+  it('drops escaped brackets and punctuation-only OCR lines', () => {
+    expect(cleanSnippet('\\(<\\)\nЛИЦЕНЗИЯ\n\\(<\\)')).toBe('ЛИЦЕНЗИЯ')
+  })
+
+  it('collapses a line OCR read twice in a row', () => {
+    expect(cleanSnippet('antidepressiva\nantidepressiva\nФедеральная служба')).toBe(
+      'antidepressiva\nФедеральная служба',
+    )
+  })
+
+  it('removes a truncation marker from the quote', () => {
+    expect(cleanSnippet('Срок — бессрочно [обрезано]')).toBe('Срок — бессрочно')
   })
 })
 

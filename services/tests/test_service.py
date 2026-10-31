@@ -218,6 +218,32 @@ async def test_document_page_walks_by_cursor(tmp_path: Path) -> None:
     assert second.next_after is None
 
 
+async def test_document_page_filters_and_sorts_before_the_cursor(tmp_path: Path) -> None:
+    docs = {f"{name}.txt": name.encode() for name in ("alpha", "beta", "gamma")}
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry(docs)
+    ) as service:
+        await service.ingest_corpus(LOCAL_PRINCIPAL)
+        found = await service.document_page(LOCAL_PRINCIPAL, q="beta.txt", sort="title")
+        first = await service.document_page(LOCAL_PRINCIPAL, limit=1, sort="title")
+        second = await service.document_page(
+            LOCAL_PRINCIPAL, limit=2, after=first.next_after, sort="title"
+        )
+        empty = await service.document_page(LOCAL_PRINCIPAL, q="nothing")
+        with pytest.raises(ConfigError, match="q must be at most"):
+            await service.document_page(LOCAL_PRINCIPAL, q="x" * 201)
+
+    assert (found.total, len(found.documents), found.next_after) == (1, 1, None)
+    assert found.documents[0].source.endswith("beta.txt")
+    assert (first.total, second.total) == (3, 3)
+    assert [item.source.rsplit("/", 1)[-1] for item in second.documents] == [
+        "beta.txt",
+        "gamma.txt",
+    ]
+    assert empty.documents == ()
+
+
 async def test_document_chunks_carry_the_source_and_the_text(tmp_path: Path) -> None:
     document = tmp_path / "act.txt"
     document.write_text("Акт подписан директором.", encoding="utf-8")

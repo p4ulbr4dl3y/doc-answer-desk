@@ -266,18 +266,43 @@ def test_documents_paginate_with_a_keyset_cursor(tmp_path: Path) -> None:
     assert second["next_after"] is None
 
 
+def test_documents_search_the_whole_corpus_before_the_cursor(tmp_path: Path) -> None:
+    docs = {"a.txt": b"alpha", "b.txt": b"beta", "c.txt": b"gamma"}
+
+    with _client(tmp_path, docs) as client:
+        _ingest_all(client)
+        found = client.get("/documents", params={"q": "b.txt", "sort": "title"}).json()
+        first = client.get("/documents", params={"limit": 1, "sort": "title"}).json()
+        second = client.get(
+            "/documents",
+            params={"limit": 2, "after": first["next_after"], "sort": "title"},
+        ).json()
+
+    assert (found["total"], len(found["documents"]), found["next_after"]) == (1, 1, None)
+    assert found["documents"][0]["source"].endswith("b.txt")
+    assert [item["source"].rsplit("/", 1)[-1] for item in first["documents"]] == ["a.txt"]
+    assert [item["source"].rsplit("/", 1)[-1] for item in second["documents"]] == [
+        "b.txt",
+        "c.txt",
+    ]
+
+
 def test_document_paging_inputs_are_validated(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         _ingest_all(client)
         too_small = client.get("/documents", params={"limit": 0})
         too_large = client.get("/documents", params={"limit": 201})
         unknown_cursor = client.get("/documents", params={"after": "missing"})
+        unknown_sort = client.get("/documents", params={"sort": "size"})
+        too_long_q = client.get("/documents", params={"q": "x" * 201})
 
     assert too_small.status_code == 400
     assert too_small.json()["error"]["code"] == "ValidationError"
     assert too_large.status_code == 400
     assert too_large.json()["error"]["code"] == "ValidationError"
     assert unknown_cursor.status_code == 400
+    assert unknown_sort.status_code == 400
+    assert too_long_q.status_code == 400
     assert unknown_cursor.json()["error"]["code"] == "ConfigError"
 
 

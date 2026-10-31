@@ -1,15 +1,16 @@
 import type { Citation, SessionMessage } from '@/api/types'
 
 import { Answer } from './Answer'
+import type { DocumentRef } from './Answer'
 import { EmptyState } from './ui'
 
 export function ChatMessages({
   messages,
-  titles,
+  documents,
   onSelect,
 }: {
   messages: SessionMessage[]
-  titles: Map<string, string>
+  documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
 }) {
   if (messages.length === 0) {
@@ -29,7 +30,7 @@ export function ChatMessages({
               text={message.text}
               citations={message.citations}
               ts={message.ts}
-              titles={titles}
+              documents={documents}
               onSelect={onSelect}
             />
           )}

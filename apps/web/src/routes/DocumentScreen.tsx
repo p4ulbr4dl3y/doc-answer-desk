@@ -6,7 +6,7 @@ import { can, useDeleteDocument, useMe, usePages } from '@/api/queries'
 import { DocumentView } from '@/components/DocumentView'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
-import { countHits, pageBlocks } from '@/lib/document'
+import { countHits, pageBlocks, withoutLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
@@ -189,23 +189,6 @@ export function DocumentScreen() {
           <Button variant="ghost" size="sm" onClick={() => setPagesOpen((value) => !value)}>
             {pagesOpen ? 'Скрыть страницы' : 'Страницы'}
           </Button>
-          {allowed && (pages.data?.page_count ?? 0) > 0 ? (
-            confirmDelete ? (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => void deleteDocument()}
-                disabled={remove.isPending}
-                onBlur={() => setConfirmDelete(false)}
-              >
-                {remove.isPending ? 'Удаляю…' : 'Точно удалить? Нажмите ещё раз'}
-              </Button>
-            ) : (
-              <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(true)}>
-                Удалить
-              </Button>
-            )
-          ) : null}
         </div>
       </header>
 
@@ -285,7 +268,7 @@ export function DocumentScreen() {
             onRetry={() => void pages.refetch()}
           />
           <p className="text-sm text-neutral-600">
-            Слишком широкий запрос API не отдаёт: выберите диапазон страниц.
+            Если документ большой, откройте его частями: «Страницы» → диапазон.
           </p>
         </div>
       ) : null}
@@ -319,7 +302,10 @@ export function DocumentScreen() {
               >
                 <p className="mb-2 text-xs text-neutral-400">{pageLabel(page.index, page.index)}</p>
                 {pageContent.length > 0 ? (
-                  <DocumentView blocks={pageContent} query={query} />
+                  <DocumentView
+                    blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
+                    query={query}
+                  />
                 ) : (
                   <p className="text-sm text-neutral-400">
                     На странице только изображения и колонтитулы.
@@ -329,6 +315,26 @@ export function DocumentScreen() {
             ))}
           </ol>
         )
+      ) : null}
+
+      {allowed && (pages.data?.page_count ?? 0) > 0 ? (
+        <div className="flex justify-end border-t border-neutral-200 pt-3">
+          {confirmDelete ? (
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => void deleteDocument()}
+              disabled={remove.isPending}
+              onBlur={() => setConfirmDelete(false)}
+            >
+              {remove.isPending ? 'Удаляю…' : 'Точно удалить? Нажмите ещё раз'}
+            </Button>
+          ) : (
+            <Button variant="quietDanger" size="sm" onClick={() => setConfirmDelete(true)}>
+              Удалить документ
+            </Button>
+          )}
+        </div>
       ) : null}
     </div>
   )

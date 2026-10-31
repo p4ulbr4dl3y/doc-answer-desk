@@ -1,7 +1,14 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useRef } from 'react'
 
 import * as api from './client'
+import type { CorpusSort } from './client'
 import type { DocumentsResponse, DocumentInfo, MeResponse } from './types'
 
 export const queryKeys = {
@@ -11,7 +18,8 @@ export const queryKeys = {
   job: (jobId: string) => ['jobs', jobId] as const,
   documents: (after?: string, limit?: number) =>
     ['documents', after ?? null, limit ?? null] as const,
-  corpus: ['documents', 'index'] as const,
+  corpus: (q: string, sort: CorpusSort, limit: number) =>
+    ['documents', 'index', q, sort, limit] as const,
   pages: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
   sessions: ['sessions'] as const,
@@ -47,16 +55,16 @@ export function useDocuments(after?: string, limit?: number) {
 }
 
 /**
- * The whole corpus, page by page, for screens that need to search or name documents.
- * The store pages with a cursor, so "all" is a loop; it stops at a sane ceiling rather than
- * fetching a hundred thousand rows into a phone.
+ * One filtered corpus, page by page. Search and order run on the server, before the
+ * cursor, so `total` and `next_after` describe the same set the reader is looking at.
+ * There is no hidden ceiling: `fetchNextPage` is the only thing that loads more.
  */
-export function useCorpusIndex(enabled = true) {
+export function useCorpusIndex(q = '', sort: CorpusSort = 'id', limit = 50, enabled = true) {
   return useInfiniteQuery({
-    queryKey: queryKeys.corpus,
-    queryFn: ({ pageParam }) => api.listDocuments({ after: pageParam, limit: 200 }),
+    queryKey: queryKeys.corpus(q.trim(), sort, limit),
+    queryFn: ({ pageParam }) => api.listDocuments({ after: pageParam, limit, q: q.trim(), sort }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last, all) => (all.length >= 5 ? undefined : (last.next_after ?? undefined)),
+    getNextPageParam: (last) => last.next_after ?? undefined,
     enabled,
   })
 }
@@ -74,10 +82,28 @@ export function usePages(documentId: string, from?: number, to?: number) {
   })
 }
 
+/**
+ * Names and existence for documents a citation names but the loaded corpus page does not
+ * hold. `pages` returns `page_count: 0` for an unknown id, which is exactly the "removed
+ * or reindexed" answer a stale citation needs.
+ */
+export function useDocumentLookup(documentIds: readonly string[]) {
+  return useQueries({
+    queries: documentIds.map((documentId) => ({
+      queryKey: queryKeys.pages(documentId, 0, 0),
+      queryFn: () => api.documentPages(documentId, { from: 0, to: 0 }),
+      staleTime: 60_000,
+    })),
+  })
+}
+
+/** Newest dialogues first; `before` walks the whole journal, not a fixed tail. */
 export function useSessions(limit = 20) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: [...queryKeys.sessions, 'list', limit],
-    queryFn: () => api.listSessions({ limit }),
+    queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_before ?? undefined,
   })
 }
 
