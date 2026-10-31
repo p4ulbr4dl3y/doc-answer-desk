@@ -7,7 +7,7 @@ scope:
   - docs/tasks/s1-web-transport-adr.md
   - docs/tasks/README.md
 depends_on: []
-status: planned
+status: done
 dod:
   - adr-web-transport
   - adr-contract-versions
