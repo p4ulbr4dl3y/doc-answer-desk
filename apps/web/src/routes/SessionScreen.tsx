@@ -135,16 +135,27 @@ export function SessionScreen() {
           <ErrorNotice error={ask.error} title="Вопрос не выполнен" />
         ) : null}
 
+        {/* The composer is pinned above the tab bar on a phone; the spacer lets the last
+            answer scroll clear of it. On desktop it stays in the column flow. */}
         {allowed ? (
-          <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 mt-auto bg-white/95 pb-2 pt-2 backdrop-blur md:static md:bg-transparent md:p-0 md:backdrop-blur-none">
-            <Composer
-              value={text}
-              onChange={setText}
-              onSubmit={() => void submit()}
-              pending={ask.isPending}
-              onCancel={() => ask.cancel()}
-              placeholder="Продолжить диалог…"
-            />
+          <div
+            aria-hidden="true"
+            className="h-[calc(2.25rem+env(safe-area-inset-bottom))] md:hidden"
+          />
+        ) : null}
+
+        {allowed ? (
+          <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-white/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:bg-transparent md:p-0 md:backdrop-blur-none">
+            <div className="mx-auto w-full max-w-7xl">
+              <Composer
+                value={text}
+                onChange={setText}
+                onSubmit={() => void submit()}
+                pending={ask.isPending}
+                onCancel={() => ask.cancel()}
+                placeholder="Продолжить диалог…"
+              />
+            </div>
           </div>
         ) : (
           <Card>
