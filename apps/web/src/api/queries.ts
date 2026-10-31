@@ -1,7 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
+
+import { documentTitle } from '@/lib/format'
 
 import * as api from './client'
-import type { MeResponse } from './types'
+import type { DocumentsResponse, DocumentInfo, MeResponse } from './types'
 
 export const queryKeys = {
   me: ['me'] as const,
@@ -11,6 +14,7 @@ export const queryKeys = {
   job: (jobId: string) => ['jobs', jobId] as const,
   documents: (after?: string, limit?: number) =>
     ['documents', after ?? null, limit ?? null] as const,
+  corpus: ['documents', 'index'] as const,
   chunks: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'chunks', from ?? null, to ?? null] as const,
   sessions: ['sessions'] as const,
@@ -51,6 +55,31 @@ export function useDocuments(after?: string, limit?: number) {
     queryKey: queryKeys.documents(after, limit),
     queryFn: () => api.listDocuments({ after, limit }),
   })
+}
+
+/**
+ * The whole corpus, page by page, for screens that need to search or name documents.
+ * The store pages with a cursor, so "all" is a loop; it stops at a sane ceiling rather than
+ * fetching a hundred thousand rows into a phone.
+ */
+export function useCorpusIndex(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.corpus,
+    queryFn: ({ pageParam }) => api.listDocuments({ after: pageParam, limit: 200 }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last, all) => (all.length >= 5 ? undefined : (last.next_after ?? undefined)),
+    enabled,
+  })
+}
+
+export function documentsOf(data: { pages: DocumentsResponse[] } | undefined): DocumentInfo[] {
+  return data?.pages.flatMap((page) => page.documents) ?? []
+}
+
+export function documentTitles(documents: readonly DocumentInfo[]): Map<string, string> {
+  return new Map(
+    documents.map((doc) => [doc.document_id, documentTitle(doc.source, doc.document_id)]),
+  )
 }
 
 export function useChunks(documentId: string, from?: number, to?: number) {
@@ -111,8 +140,13 @@ export function useJob(jobId: string | undefined, enabled = true) {
 
 export function useAsk() {
   const client = useQueryClient()
-  return useMutation({
-    mutationFn: api.ask,
+  const inFlight = useRef<AbortController | null>(null)
+  const mutation = useMutation({
+    mutationFn: (body: Parameters<typeof api.ask>[0]) => {
+      inFlight.current?.abort()
+      inFlight.current = new AbortController()
+      return api.ask(body, inFlight.current.signal)
+    },
     onSuccess: (_answer, variables) => {
       // The prefix covers both the session list and the dialogue itself.
       void client.invalidateQueries({ queryKey: queryKeys.sessions })
@@ -121,6 +155,11 @@ export function useAsk() {
       }
     },
   })
+  return {
+    ...mutation,
+    /** Stop waiting. The server may still finish the answer; the reader is not blocked. */
+    cancel: () => inFlight.current?.abort(),
+  }
 }
 
 export function useIngest() {

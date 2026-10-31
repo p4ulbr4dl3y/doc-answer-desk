@@ -1,10 +1,19 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { useChunks } from '@/api/queries'
+import { DocumentView } from '@/components/DocumentView'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
-import { documentName, pageLabel, shortId } from '@/lib/format'
+import { countHits, parseDocument, trimOverlap } from '@/lib/document'
+import {
+  chunksLabel,
+  documentTitle,
+  headingFromText,
+  pageLabel,
+  pagesLabel,
+  sourceInfo,
+} from '@/lib/format'
 import type { DocumentSearch } from '@/lib/search'
 import { intValue } from '@/lib/search'
 
@@ -13,7 +22,7 @@ function humanPage(value: FormDataEntryValue | null): number | undefined {
   return page === undefined ? undefined : page - 1
 }
 
-function WindowForm({
+function PageWindowForm({
   from,
   to,
   onSubmit,
@@ -39,13 +48,14 @@ function WindowForm({
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
       <label className="text-xs text-neutral-600">
-        с страницы
+        со страницы
         <input
           name="from"
           type="number"
           min={1}
+          inputMode="numeric"
           defaultValue={from === undefined ? '' : from + 1}
-          className="mt-1 block w-24 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+          className="mt-1 block min-h-11 w-24 rounded-md border border-neutral-300 px-2 text-sm"
         />
       </label>
       <label className="text-xs text-neutral-600">
@@ -54,12 +64,13 @@ function WindowForm({
           name="to"
           type="number"
           min={1}
+          inputMode="numeric"
           defaultValue={to === undefined ? '' : to + 1}
-          className="mt-1 block w-24 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+          className="mt-1 block min-h-11 w-24 rounded-md border border-neutral-300 px-2 text-sm"
         />
       </label>
       <Button type="submit" size="sm">
-        Показать окно
+        Показать
       </Button>
     </form>
   )
@@ -72,9 +83,43 @@ export function DocumentScreen() {
   const chunks = useChunks(documentId, search.page_from, search.page_to)
   const activeRef = useRef<HTMLLIElement | null>(null)
 
+  const [query, setQuery] = useState('')
+  const [hit, setHit] = useState(0)
+  const [pagesOpen, setPagesOpen] = useState(false)
+
   const windowed = search.page_from !== undefined && search.page_to !== undefined
   const span = windowed ? (search.page_to ?? 0) - (search.page_from ?? 0) : 0
-  const title = documentName(chunks.data?.source ?? '', documentId)
+  const source = chunks.data?.source ?? ''
+  const info = sourceInfo(source, documentId)
+
+  /**
+   * Chunks overlap by design, and their text is OCR markup. Both are undone here, once,
+   * so the same blocks feed the reader and the search counter.
+   */
+  const rendered = useMemo(() => {
+    const list = chunks.data?.chunks ?? []
+    return list.map((chunk, index) => {
+      const text = trimOverlap(list[index - 1]?.text, chunk.text)
+      return { chunk, blocks: parseDocument(text) }
+    })
+  }, [chunks.data])
+
+  const hits = useMemo(
+    () => rendered.reduce((total, item) => total + countHits(item.blocks, query), 0),
+    [rendered, query],
+  )
+
+  const title =
+    headingFromText(chunks.data?.chunks[0]?.text ?? '') ||
+    documentTitle(source, documentId) ||
+    info.title
+
+  const pages = rendered.length
+    ? {
+        from: Math.min(...rendered.map((item) => item.chunk.page_from)),
+        to: Math.max(...rendered.map((item) => item.chunk.page_to)),
+      }
+    : null
 
   function open(next: DocumentSearch) {
     void navigate({ to: '/corpus/$documentId', params: { documentId }, search: next })
@@ -86,63 +131,121 @@ export function DocumentScreen() {
     open({ page_from: start, page_to: start + span, chunk: search.chunk })
   }
 
+  function jump(index: number) {
+    const marks = document.querySelectorAll<HTMLElement>('[data-hit]')
+    if (marks.length === 0) return
+    const next = ((index % marks.length) + marks.length) % marks.length
+    marks[next]?.scrollIntoView({ block: 'center', inline: 'center' })
+    setHit(next)
+  }
+
   // A citation link points at one chunk in a window that may hold dozens of pages (one
-  // chunk can span the whole document). Centring it on arrival is the difference between
-  // "the citation opened" and "the citation is somewhere above the fold".
+  // chunk can span the whole document). One frame after the commit, the router has stopped
+  // scrolling and the chunk can be put under the sticky toolbar.
   useEffect(() => {
     if (!search.chunk) return
-    // The router scrolls a new location to the top after the commit, so scrolling here
-    // synchronously would be undone by it. One frame later the page is settled.
     const frame = requestAnimationFrame(() => {
-      // `start`, not `center`: a chunk can span the whole document, and a citation is
-      // read from its first line, not from somewhere in the middle.
       activeRef.current?.scrollIntoView({ block: 'start' })
     })
     return () => cancelAnimationFrame(frame)
   }, [search.chunk, chunks.data])
 
+  // A new query starts from its first match, not from wherever the reader was.
+  useEffect(() => {
+    if (query.trim().length < 2) return
+    const frame = requestAnimationFrame(() => jump(0))
+    return () => cancelAnimationFrame(frame)
+  }, [query])
+
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold tracking-tight" title={title}>
+          <h1 className="text-xl font-semibold tracking-tight" title={title}>
             {title}
           </h1>
           <p className="mt-1 text-xs text-neutral-500">
-            <span className="font-mono">{shortId(documentId, 16)}</span>
-            {windowed
-              ? ` · ${pageLabel(search.page_from ?? 0, search.page_to ?? 0)}`
-              : ' · весь документ'}
+            {info.categoryLabel && !title.startsWith(info.categoryLabel)
+              ? `${info.categoryLabel} · `
+              : ''}
+            {pages ? `${pagesLabel(pages.from, pages.to)} · ` : ''}
+            {rendered.length ? chunksLabel(rendered.length) : ''}
           </p>
         </div>
-        <WindowForm
-          key={`${search.page_from ?? 'all'}-${search.page_to ?? 'all'}`}
-          from={search.page_from}
-          to={search.page_to}
-          onSubmit={open}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {windowed ? (
+            <Button variant="secondary" size="sm" onClick={() => open({ chunk: search.chunk })}>
+              Весь документ
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => setPagesOpen((value) => !value)}>
+            {pagesOpen ? 'Скрыть страницы' : 'Страницы'}
+          </Button>
+        </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => shift(-(span + 1))}
-          disabled={!windowed || (search.page_from ?? 0) === 0}
-        >
-          Предыдущее окно
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => shift(span + 1)} disabled={!windowed}>
-          Следующее окно
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => open({ chunk: search.chunk })}
-          disabled={!windowed}
-        >
-          Весь документ
-        </Button>
+      {pagesOpen ? (
+        <Card>
+          <div className="px-4 py-3">
+            <PageWindowForm
+              key={`${search.page_from ?? 'all'}-${search.page_to ?? 'all'}`}
+              from={search.page_from}
+              to={search.page_to}
+              onSubmit={open}
+            />
+            <p className="mt-2 text-xs text-neutral-500">
+              Пустые поля показывают документ целиком. Номера страниц - как в документе.
+            </p>
+          </div>
+        </Card>
+      ) : null}
+
+      {windowed ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+          <span>Диапазон: {pagesLabel(search.page_from ?? 0, search.page_to ?? 0)}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => shift(-(span + 1))}
+            disabled={(search.page_from ?? 0) === 0}
+          >
+            ← Раньше
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => shift(span + 1)}>
+            Позже →
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="sticky top-12 z-10 -mx-1 bg-neutral-100/95 px-1 py-2 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Найти в документе</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setHit(0)
+                setQuery(event.target.value)
+              }}
+              placeholder="Найти в документе"
+              className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
+            />
+          </label>
+          {query.trim().length >= 2 ? (
+            <div className="flex items-center gap-1 text-xs text-neutral-600">
+              <span className="px-1" aria-live="polite">
+                {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => jump(hit - 1)} disabled={hits === 0}>
+                ↑
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => jump(hit + 1)} disabled={hits === 0}>
+                ↓
+              </Button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {chunks.isPending ? <Spinner label="Загружаю текст…" /> : null}
@@ -151,21 +254,20 @@ export function DocumentScreen() {
         <div className="space-y-2">
           <ErrorNotice
             error={chunks.error}
-            title="Окно не загрузилось"
+            title="Документ не загрузился"
             onRetry={() => void chunks.refetch()}
           />
           <p className="text-sm text-neutral-600">
-            Слишком широкое окно API не отдаёт: сузьте <span className="font-mono">page_from</span>{' '}
-            и <span className="font-mono">page_to</span>.
+            Слишком широкий запрос API не отдаёт: выберите диапазон страниц.
           </p>
         </div>
       ) : null}
 
       {chunks.data ? (
-        chunks.data.chunks.length === 0 ? (
+        rendered.length === 0 ? (
           <Card>
             <EmptyState
-              title={windowed ? 'В этом окне нет фрагментов' : 'Документ пуст или не найден'}
+              title={windowed ? 'В этом диапазоне нет текста' : 'Документ пуст или не найден'}
               action={
                 windowed ? (
                   <Button variant="secondary" size="sm" onClick={() => open({})}>
@@ -181,22 +283,21 @@ export function DocumentScreen() {
           </Card>
         ) : (
           <ol className="space-y-3">
-            {chunks.data.chunks.map((chunk) => {
+            {rendered.map(({ chunk, blocks }) => {
               const active = chunk.chunk_id === search.chunk
               return (
                 <li
                   key={chunk.chunk_id}
                   id={chunk.chunk_id}
                   ref={active ? activeRef : undefined}
-                  className={`scroll-mt-4 rounded-xl border bg-white px-4 py-3 shadow-sm ${
+                  className={`scroll-mt-28 rounded-2xl border bg-white px-4 py-4 shadow-sm ${
                     active ? 'border-amber-400 ring-1 ring-amber-300' : 'border-neutral-200'
                   }`}
                 >
-                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
-                    <span>{pageLabel(chunk.page_from, chunk.page_to)}</span>
-                    <span className="font-mono">{shortId(chunk.chunk_id, 12)}</span>
-                  </div>
-                  <p className="prose-text">{chunk.text}</p>
+                  <p className="mb-2 text-xs text-neutral-400">
+                    {pageLabel(chunk.page_from, chunk.page_to)}
+                  </p>
+                  <DocumentView blocks={blocks} query={query} />
                 </li>
               )
             })}

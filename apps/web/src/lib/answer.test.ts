@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+
+import { answerAsText, cleanSnippet, parseAnswer, piecesText } from './answer'
+
+const CITATIONS = [
+  { chunk_id: '4766b8ab3a1fc81b' },
+  { chunk_id: 'abf02d3a5f0bc700' },
+  { chunk_id: '61a43cdd1f1307a2' },
+]
+
+// Verbatim output of the plain answerer on a real corpus question.
+const ANSWER = `(обрезано) [4766b8ab3a1fc81b] — опасный наклон ствола (более 45°), наличие сухих ветвей, усыхание, механические повреждения, гнили, наличие дупел.
+[abf02d3a5f0bc700] — Клен, Липа, Береза; структурные изъяны: опасный наклон ствола (более 45°), наличие сухих ветвей, усыхание, механические повреждения, гнили, дупло в стволе.
+[61a43cdd1f1307a2] — Структурные изъяны: усыхающее с наличием гнилей, опасный наклон, наличие гнили.
+[д92dc991cbbaaff7] — Структурные изъяны аварийных деревьев: опасный наклон, слом ствола.
+
+Выявлены следующие структурные изъяны: опасный наклон, слом ствола, усыхание с гнилями.`
+
+describe('parseAnswer', () => {
+  it('separates the answer from the evidence it was built on', () => {
+    const parsed = parseAnswer(ANSWER, CITATIONS)
+    expect(piecesText(parsed.body)).toBe(
+      'Выявлены следующие структурные изъяны: опасный наклон, слом ствола, усыхание с гнилями.',
+    )
+    // Four quoted fragments, three of them resolvable to a citation.
+    expect(parsed.evidence).toHaveLength(4)
+    expect(parsed.evidence[0]?.text.startsWith('опасный наклон ствола')).toBe(true)
+  })
+
+  it('numbers evidence by citation order and drops a mangled id', () => {
+    const parsed = parseAnswer(ANSWER, CITATIONS)
+    expect(parsed.evidence[0]?.pieces[0]).toEqual({ cite: 1 })
+    expect(parsed.evidence[2]?.pieces[0]).toEqual({ cite: 3 })
+    // The fourth marker is not in the citation list: it must not become a hash in the UI.
+    expect(parsed.unresolved).toBe(1)
+    expect(parsed.evidence.flatMap((item) => item.text).join(' ')).not.toContain('д92dc')
+  })
+
+  it('reports a cut fragment instead of printing the marker', () => {
+    const parsed = parseAnswer(ANSWER, CITATIONS)
+    expect(parsed.truncated).toBe(true)
+    expect(piecesText(parsed.body)).not.toContain('обрезано')
+  })
+
+  it('keeps plain prose as the answer', () => {
+    const parsed = parseAnswer('Срок оплаты - 30 дней.', [])
+    expect(piecesText(parsed.body)).toBe('Срок оплаты - 30 дней.')
+    expect(parsed.evidence).toEqual([])
+    expect(parsed.truncated).toBe(false)
+  })
+
+  it('turns an inline marker into a citation piece', () => {
+    const parsed = parseAnswer('Срок - 30 дней [4766b8ab3a1fc81b].', CITATIONS)
+    expect(parsed.body).toEqual([{ text: 'Срок - 30 дней ' }, { cite: 1 }, { text: '.' }])
+  })
+
+  it('does not eat a bracketed word that is not an id', () => {
+    const parsed = parseAnswer('Отметка [важно] в тексте.', CITATIONS)
+    expect(piecesText(parsed.body)).toContain('[важно]')
+    expect(parsed.unresolved).toBe(0)
+  })
+
+  it('drops a dash that belonged to a mangled marker', () => {
+    const parsed = parseAnswer('Дупло. [4766b8ab3c] — (примечание).', CITATIONS)
+    expect(piecesText(parsed.body)).toBe('Дупло. (примечание).')
+    expect(parsed.unresolved).toBe(1)
+  })
+
+  it('drops duplicate evidence lines', () => {
+    const parsed = parseAnswer(
+      '[4766b8ab3a1fc81b] — одно и то же\n[4766b8ab3a1fc81b] — одно и то же',
+      CITATIONS,
+    )
+    expect(parsed.evidence).toHaveLength(1)
+  })
+})
+
+describe('cleanSnippet', () => {
+  it('drops a line that is only an asterisk', () => {
+    expect(cleanSnippet('Телефон 8 (848) 622-40-51\n*')).toBe('Телефон 8 (848) 622-40-51')
+  })
+
+  it('removes markdown emphasis but keeps the words', () => {
+    expect(cleanSnippet('**ЗАКЛЮЧЕНИЕ:** рубка')).toBe('ЗАКЛЮЧЕНИЕ: рубка')
+  })
+})
+
+describe('answerAsText', () => {
+  it('appends numbered sources for the clipboard', () => {
+    const parsed = parseAnswer('Ответ.', [])
+    expect(answerAsText(parsed, ['Экология · № 1-26, стр. 2'])).toBe(
+      'Ответ.\n\nИсточники:\n1. Экология · № 1-26, стр. 2',
+    )
+  })
+})

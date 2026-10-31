@@ -82,6 +82,25 @@ export function toNetworkError(cause: unknown): ApiError {
   })
 }
 
+/** The reader stopped waiting on purpose; this is not a failure to report. */
+export class Cancelled extends Error {
+  constructor() {
+    super('Запрос отменён')
+    this.name = 'Cancelled'
+  }
+}
+
+export function isCancelled(error: unknown): boolean {
+  return error instanceof Cancelled
+}
+
+export function isAbort(cause: unknown): boolean {
+  return (
+    (cause instanceof DOMException && cause.name === 'AbortError') ||
+    (cause instanceof Error && cause.name === 'AbortError')
+  )
+}
+
 export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
 }

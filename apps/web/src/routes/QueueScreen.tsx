@@ -1,10 +1,18 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { can, useIngest, useJob, useJobs, useMe, useSources } from '@/api/queries'
 import type { JobState, JobStatus } from '@/api/types'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Progress, Spinner } from '@/components/ui'
-import { chunksLabel, documentName, formatDate, jobStateLabel, shortId } from '@/lib/format'
+import {
+  chunksLabel,
+  formatDate,
+  formatTime,
+  jobStateLabel,
+  plural,
+  sourceInfo,
+} from '@/lib/format'
+import type { SourceInfo as SourceName } from '@/lib/format'
 
 function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
   switch (state) {
@@ -19,30 +27,42 @@ function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
   }
 }
 
+/** "ещё около 2 минут" beats a spinner: the reader knows whether to wait. */
+function etaLabel(job: JobStatus): string | null {
+  if (job.state !== 'running' || !job.started_at || !job.total || job.processed < 2) return null
+  const start = new Date(job.started_at).getTime()
+  if (Number.isNaN(start)) return null
+  const elapsed = (Date.now() - start) / 1000
+  if (elapsed <= 0) return null
+  const remaining = Math.round((elapsed / job.processed) * (job.total - job.processed))
+  if (remaining <= 0) return null
+  if (remaining < 60) return `ещё около ${remaining} с`
+  return `ещё около ${Math.ceil(remaining / 60)} мин`
+}
+
 function JobCard({ job }: { job: JobStatus }) {
+  const eta = etaLabel(job)
   return (
     <Card
-      title={
-        <span>
-          Задание <span className="font-mono">{job.job_id}</span>
-        </span>
-      }
+      title={`Задание от ${formatTime(job.created_at) || formatDate(job.created_at)}`}
       actions={<Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>}
     >
       <div className="space-y-3 px-4 py-3">
         <Progress done={job.processed} total={job.total} />
+        {eta ? <p className="text-xs text-neutral-500">{eta}</p> : null}
+
         <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-3">
           <div>
-            <dt className="text-neutral-500">создано</dt>
-            <dd>{formatDate(job.created_at)}</dd>
-          </div>
-          <div>
             <dt className="text-neutral-500">начато</dt>
-            <dd>{formatDate(job.started_at)}</dd>
+            <dd>{formatDate(job.started_at) || '—'}</dd>
           </div>
           <div>
             <dt className="text-neutral-500">закончено</dt>
-            <dd>{formatDate(job.finished_at)}</dd>
+            <dd>{formatDate(job.finished_at) || '—'}</dd>
+          </div>
+          <div>
+            <dt className="text-neutral-500">документов</dt>
+            <dd>{job.documents.length}</dd>
           </div>
         </dl>
 
@@ -54,30 +74,37 @@ function JobCard({ job }: { job: JobStatus }) {
 
         {job.documents.length > 0 ? (
           <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
-            {job.documents.map((report) => (
-              <li
-                key={report.document_id}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
-              >
-                <Link
-                  to="/corpus/$documentId"
-                  params={{ documentId: report.document_id }}
-                  className="min-w-0 truncate font-medium text-sky-900 underline-offset-2 hover:underline"
-                  title={documentName(report.source, report.document_id)}
+            {job.documents.map((report) => {
+              const info = sourceInfo(report.source, report.document_id)
+              return (
+                <li
+                  key={report.document_id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
                 >
-                  {documentName(report.source, report.document_id)}
-                </Link>
-                <span className="text-xs text-neutral-500">
-                  {report.pages} стр. · {chunksLabel(report.chunks)}
-                </span>
-              </li>
-            ))}
+                  <Link
+                    to="/corpus/$documentId"
+                    params={{ documentId: report.document_id }}
+                    className="min-w-0 truncate font-medium text-sky-900 underline-offset-2 hover:underline"
+                    title={info.file}
+                  >
+                    {info.title}
+                  </Link>
+                  <span className="text-xs text-neutral-500">
+                    {report.pages} {plural(report.pages, 'страница', 'страницы', 'страниц')} ·{' '}
+                    {chunksLabel(report.chunks)}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         ) : null}
       </div>
     </Card>
   )
 }
+
+type Item = { uri: string; info: SourceName }
+type Group = { key: string; label: string; items: Item[] }
 
 export function QueueScreen() {
   const me = useMe()
@@ -90,8 +117,25 @@ export function QueueScreen() {
   const selectedJob = useJob(search.job, allowed)
   const ingest = useIngest()
   const [picked, setPicked] = useState<string[]>([])
+  const [confirmAll, setConfirmAll] = useState(false)
 
-  const available = sources.data?.sources ?? []
+  const available = useMemo(() => sources.data?.sources ?? [], [sources.data])
+
+  const groups = useMemo<Group[]>(() => {
+    const map = new Map<string, Group>()
+    for (const source of available) {
+      const info = sourceInfo(source.uri, source.uri)
+      const key = info.category || 'other'
+      const group = map.get(key) ?? {
+        key,
+        label: info.categoryLabel || 'Другие документы',
+        items: [],
+      }
+      group.items.push({ uri: source.uri, info })
+      map.set(key, group)
+    }
+    return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru'))
+  }, [available])
 
   function toggle(uri: string) {
     setPicked((current) =>
@@ -104,6 +148,7 @@ export function QueueScreen() {
     try {
       const accepted = await ingest.mutateAsync(uris)
       setPicked([])
+      setConfirmAll(false)
       await navigate({ to: '/queue', search: { job: accepted.job_id } })
     } catch {
       // Rendered below; the selection stays so it can be retried.
@@ -115,8 +160,9 @@ export function QueueScreen() {
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">Индексация</h1>
         <Card>
-          <EmptyState title="Нет права ingest">
-            Этот токен не может запускать индексацию. Права перечислены в настройках.
+          <EmptyState title="Индексация недоступна">
+            У вашего ключа доступа нет этого права. Задать вопросы по уже загруженным документам
+            можно в чате.
           </EmptyState>
         </Card>
       </div>
@@ -128,8 +174,7 @@ export function QueueScreen() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Индексация</h1>
         <p className="mt-1 text-sm text-neutral-600">
-          Запрос только ставит задание в очередь; страница опрашивает прогресс, пока задание не
-          завершится.
+          Добавьте документы в корпус: ассистент начнёт отвечать по ним, когда задание завершится.
         </p>
       </header>
 
@@ -147,10 +192,17 @@ export function QueueScreen() {
         ) : null
       ) : null}
 
-      <Card title="Источники коннектора" actions={<Badge>{available.length}</Badge>}>
+      <Card
+        title="Документы к индексации"
+        actions={
+          <span className="text-xs text-neutral-500">
+            выбрано {picked.length} из {available.length}
+          </span>
+        }
+      >
         {sources.isPending ? (
           <div className="px-4 py-6">
-            <Spinner label="Загружаю источники…" />
+            <Spinner label="Загружаю список…" />
           </div>
         ) : null}
 
@@ -158,7 +210,7 @@ export function QueueScreen() {
           <div className="px-4 py-4">
             <ErrorNotice
               error={sources.error}
-              title="Источники не загрузились"
+              title="Список не загрузился"
               onRetry={() => void sources.refetch()}
             />
           </div>
@@ -166,25 +218,42 @@ export function QueueScreen() {
 
         {sources.data ? (
           available.length === 0 ? (
-            <EmptyState title="Коннектор ничего не нашёл">
-              Индексировать нечего: коннектор не вернул ни одного источника.
+            <EmptyState title="Документов нет">
+              Коннектор не нашёл ни одного файла для индексации.
             </EmptyState>
           ) : (
-            <ul className="divide-y divide-neutral-100">
-              {available.map((source) => (
-                <li key={source.uri}>
-                  <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 text-sm hover:bg-neutral-50">
-                    <input
-                      type="checkbox"
-                      checked={picked.includes(source.uri)}
-                      onChange={() => toggle(source.uri)}
-                      className="size-4 rounded border-neutral-300"
-                    />
-                    <span className="min-w-0 break-all font-mono text-xs">{source.uri}</span>
-                  </label>
-                </li>
+            <div className="divide-y divide-neutral-100">
+              {groups.map((group) => (
+                <section key={group.key} className="py-1">
+                  <h3 className="px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500">
+                    {group.label} <span className="text-neutral-400">{group.items.length}</span>
+                  </h3>
+                  <ul>
+                    {group.items.map(({ uri, info }) => (
+                      <li key={uri}>
+                        <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-sm hover:bg-neutral-50">
+                          <input
+                            type="checkbox"
+                            checked={picked.includes(uri)}
+                            onChange={() => toggle(uri)}
+                            aria-label={`${info.title}, ${info.file}`}
+                            className="size-5 shrink-0 rounded border-neutral-300"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-neutral-900">
+                              {info.title}
+                            </span>
+                            <span className="block truncate font-mono text-[11px] text-neutral-400">
+                              {info.file}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           )
         ) : null}
 
@@ -195,9 +264,24 @@ export function QueueScreen() {
           >
             {ingest.isPending ? 'Ставлю в очередь…' : `Индексировать выбранные (${picked.length})`}
           </Button>
-          <Button variant="secondary" onClick={() => void run([])} disabled={ingest.isPending}>
-            Индексировать всё
-          </Button>
+          {confirmAll ? (
+            <Button
+              variant="danger"
+              onClick={() => void run([])}
+              disabled={ingest.isPending}
+              onBlur={() => setConfirmAll(false)}
+            >
+              Точно всё? Нажмите ещё раз
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmAll(true)}
+              disabled={ingest.isPending || available.length === 0}
+            >
+              Индексировать всё ({available.length})
+            </Button>
+          )}
           {available.length > 0 ? (
             <Button
               variant="ghost"
@@ -218,7 +302,7 @@ export function QueueScreen() {
 
       <Card
         title="Задания"
-        actions={jobs.isFetching && !jobs.isPending ? <Spinner label="Опрашиваю…" /> : null}
+        actions={jobs.isFetching && !jobs.isPending ? <Spinner label="Обновляю…" /> : null}
       >
         {jobs.isPending ? (
           <div className="px-4 py-6">
@@ -246,19 +330,20 @@ export function QueueScreen() {
                     <Link
                       to="/queue"
                       search={{ job: job.job_id }}
-                      className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm ${
+                      className={`flex min-h-12 flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm ${
                         active ? 'bg-amber-50' : 'hover:bg-neutral-50'
                       }`}
                     >
                       <span className="flex items-center gap-2">
-                        <span className="font-mono text-xs">{shortId(job.job_id, 12)}</span>
+                        <span className="font-medium">
+                          {formatTime(job.created_at) || formatDate(job.created_at)}
+                        </span>
                         <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>
                       </span>
                       <span className="text-xs text-neutral-500">
                         {job.total === null
                           ? `${job.processed} обработано`
-                          : `${job.processed} из ${job.total}`}{' '}
-                        · {formatDate(job.created_at)}
+                          : `${job.processed} из ${job.total}`}
                       </span>
                     </Link>
                   </li>

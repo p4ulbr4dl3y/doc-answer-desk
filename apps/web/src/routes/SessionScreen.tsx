@@ -1,18 +1,29 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { can, useAsk, useMe, useSession } from '@/api/queries'
+import {
+  can,
+  documentTitles,
+  documentsOf,
+  useAsk,
+  useCorpusIndex,
+  useMe,
+  useSession,
+} from '@/api/queries'
 import type { Citation } from '@/api/types'
-import { ChatMessages, CitationPanel } from '@/components/Chat'
+import { ChatMessages } from '@/components/Chat'
+import { CitationDialog } from '@/components/CitationDialog'
 import { Composer } from '@/components/Composer'
-import { Badge, Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
-import { formatDate, shortId } from '@/lib/format'
+import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { isCancelled } from '@/lib/errors'
+import { formatDate } from '@/lib/format'
 
 export function SessionScreen() {
   const { sessionId } = useParams({ from: '/chat/$sessionId' })
   const me = useMe()
   const ask = useAsk()
   const detail = useSession(sessionId)
+  const corpus = useCorpusIndex()
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<{ sessionId: string; citation: Citation } | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
@@ -24,6 +35,8 @@ export function SessionScreen() {
   )
   const session = pages?.[0]?.session
   const lastSeq = messages.at(-1)?.seq
+
+  const titles = useMemo(() => documentTitles(documentsOf(corpus.data)), [corpus.data])
 
   const active = selected?.sessionId === sessionId ? selected.citation : null
   const allowed = can(me.data, 'ask')
@@ -46,20 +59,20 @@ export function SessionScreen() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-h-[70dvh] min-w-0 flex-col gap-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold">{session?.title ?? 'Диалог'}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-              <Link to="/" className="font-medium text-sky-800 underline-offset-2 hover:underline">
-                Новый диалог
-              </Link>
-              <span className="font-mono">{shortId(sessionId, 12)}</span>
-              {session ? <span>{formatDate(session.started_at)}</span> : null}
-              {session?.model ? <Badge>{session.model}</Badge> : null}
-            </div>
+            <h1 className="text-lg font-semibold">{session?.title ?? 'Диалог'}</h1>
+            {session ? (
+              <p className="mt-1 text-xs text-neutral-500">{formatDate(session.started_at)}</p>
+            ) : null}
           </div>
+          <Link to="/" className="shrink-0">
+            <Button variant="secondary" size="sm">
+              Новый диалог
+            </Button>
+          </Link>
         </header>
 
         {detail.isPending ? <Spinner label="Загружаю диалог…" /> : null}
@@ -88,28 +101,31 @@ export function SessionScreen() {
             ) : null}
             <ChatMessages
               messages={messages}
-              activeChunkId={active?.chunk_id}
+              titles={titles}
               onSelect={(citation) => setSelected({ sessionId, citation })}
             />
           </>
         ) : null}
 
-        {ask.isError ? <ErrorNotice error={ask.error} title="Вопрос не выполнен" /> : null}
+        {ask.isError && !isCancelled(ask.error) ? (
+          <ErrorNotice error={ask.error} title="Вопрос не выполнен" />
+        ) : null}
 
         {allowed ? (
-          <div className="mt-auto">
+          <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 mt-auto bg-white/95 pb-2 pt-2 backdrop-blur md:static md:bg-transparent md:p-0 md:backdrop-blur-none">
             <Composer
               value={text}
               onChange={setText}
               onSubmit={() => void submit()}
               pending={ask.isPending}
+              onCancel={() => ask.cancel()}
               placeholder="Продолжить диалог…"
             />
           </div>
         ) : (
           <Card>
-            <EmptyState title="Нет права ask">
-              Этот токен может читать диалог, но не задавать вопросы.
+            <EmptyState title="Нельзя задавать вопросы">
+              У вас есть доступ к диалогу, но не к вопросам. Права описаны в настройках.
             </EmptyState>
           </Card>
         )}
@@ -118,11 +134,15 @@ export function SessionScreen() {
       </div>
 
       {active ? (
-        <CitationPanel citation={active} onClose={() => setSelected(null)} />
+        <CitationDialog
+          citation={active}
+          title={titles.get(active.document_id) ?? 'Документ'}
+          onClose={() => setSelected(null)}
+        />
       ) : (
         <aside className="hidden self-start rounded-xl border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 lg:block">
-          Нажмите на цитату под ответом, чтобы увидеть страницы документа. Окно страниц открывается
-          ссылкой и переживает перезагрузку.
+          Нажмите на номер источника под ответом, чтобы прочитать страницу документа и открыть её
+          целиком.
         </aside>
       )}
     </div>

@@ -8,7 +8,7 @@
 
 import createClient from 'openapi-fetch'
 
-import { toApiError, toNetworkError } from '@/lib/errors'
+import { Cancelled, isAbort, toApiError, toNetworkError } from '@/lib/errors'
 import { getToken, setToken } from '@/lib/token'
 
 import type { paths } from './schema'
@@ -61,6 +61,8 @@ async function send<T>(call: Promise<WireResult<T>>): Promise<T> {
   try {
     result = await call
   } catch (cause) {
+    // A cancelled request is a user decision, not a broken connection.
+    if (isAbort(cause)) throw new Cancelled()
     throw toNetworkError(cause)
   }
   const { data, error, response } = result
@@ -113,11 +115,14 @@ export function documentChunks(
   )
 }
 
-export function ask(body: {
-  query: string
-  session?: string
-  documentIds?: string[]
-}): Promise<AskResponse> {
+export function ask(
+  body: {
+    query: string
+    session?: string
+    documentIds?: string[]
+  },
+  signal?: AbortSignal,
+): Promise<AskResponse> {
   return send(
     client.POST('/ask', {
       body: {
@@ -125,6 +130,7 @@ export function ask(body: {
         session: body.session ?? null,
         document_ids: body.documentIds ?? [],
       },
+      signal,
     }),
   )
 }

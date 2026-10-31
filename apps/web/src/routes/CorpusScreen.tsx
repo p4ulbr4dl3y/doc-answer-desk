@@ -1,19 +1,69 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { useMemo, useState } from 'react'
 
-import { useDocuments } from '@/api/queries'
+import { documentsOf, useCorpusIndex } from '@/api/queries'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
-import { chunksLabel, documentName, pageLabel, shortId } from '@/lib/format'
-import { MAX_PAGE_SIZE } from '@/lib/search'
+import { chunksLabel, documentsLabel, pagesLabel, sourceInfo } from '@/lib/format'
+import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
-const PAGE_SIZES = [25, 50, 100, MAX_PAGE_SIZE]
+type Sort = 'title' | 'pages' | 'chunks'
+
+const SORTS: Record<Sort, string> = {
+  title: 'по названию',
+  pages: 'по числу страниц',
+  chunks: 'по числу фрагментов',
+}
 
 export function CorpusScreen() {
   const search = useSearch({ from: '/corpus' })
   const navigate = useNavigate()
-  const documents = useDocuments(search.after, search.limit)
+  const index = useCorpusIndex()
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<Sort>('title')
 
-  function go(after?: string) {
-    void navigate({ to: '/corpus', search: { limit: search.limit, after } })
+  const documents = useMemo(() => documentsOf(index.data), [index.data])
+
+  const categories = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>()
+    for (const document of documents) {
+      const info = sourceInfo(document.source, document.document_id)
+      if (!info.category) continue
+      const entry = counts.get(info.category) ?? { label: info.categoryLabel, count: 0 }
+      entry.count += 1
+      counts.set(info.category, entry)
+    }
+    return [...counts.entries()].sort((a, b) => a[1].label.localeCompare(b[1].label, 'ru'))
+  }, [documents])
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase('ru-RU')
+    const rows = documents
+      .map((document) => ({ document, info: sourceInfo(document.source, document.document_id) }))
+      .filter(({ info }) => {
+        if (search.cat && info.category !== search.cat) return false
+        if (!needle) return true
+        return (
+          info.title.toLocaleLowerCase('ru-RU').includes(needle) ||
+          info.file.toLocaleLowerCase('ru-RU').includes(needle)
+        )
+      })
+    rows.sort((a, b) => {
+      if (sort === 'pages') {
+        const left = b.document.page_to - b.document.page_from
+        const right = a.document.page_to - a.document.page_from
+        return left - right
+      }
+      if (sort === 'chunks') return b.document.chunks - a.document.chunks
+      return a.info.title.localeCompare(b.info.title, 'ru')
+    })
+    return rows
+  }, [documents, query, search.cat, sort])
+
+  const visible = filtered.slice(0, search.limit)
+  const total = index.data?.pages[0]?.total ?? documents.length
+
+  function setCategory(cat: string | undefined) {
+    void navigate({ to: '/corpus', search: { limit: search.limit, cat } })
   }
 
   return (
@@ -22,127 +72,176 @@ export function CorpusScreen() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Корпус</h1>
           <p className="mt-1 text-sm text-neutral-600">
-            Документы, доступные поиску. Имя - то, что вернул коннектор; серый код - идентификатор
-            для фильтра.
+            Документы, по которым отвечает ассистент. Откройте любой, чтобы прочитать.
           </p>
         </div>
-        {documents.data ? (
-          <p className="text-sm text-neutral-600">
-            показано {documents.data.documents.length} из {documents.data.total}
-          </p>
-        ) : null}
+        <p className="text-sm text-neutral-600">
+          {index.isPending ? 'загружаю…' : documentsLabel(total)}
+        </p>
       </header>
 
-      <Card
-        title={documents.data ? `namespace ${documents.data.namespace}` : 'Документы'}
-        actions={
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-neutral-500" htmlFor="page-size">
-              на странице
-            </label>
-            <select
-              id="page-size"
-              value={search.limit}
-              onChange={(event) =>
-                void navigate({ to: '/corpus', search: { limit: Number(event.target.value) } })
-              }
-              className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs"
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="min-w-0 flex-1 basis-64">
+          <span className="sr-only">Найти документ</span>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Название или файл"
+            className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
+          />
+        </label>
+        <label className="text-xs text-neutral-500">
+          <span className="sr-only">Сортировка</span>
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as Sort)}
+            className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 text-sm text-neutral-800"
+          >
+            {(Object.keys(SORTS) as Sort[]).map((key) => (
+              <option key={key} value={key}>
+                {SORTS[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {categories.length > 1 ? (
+        <ul className="flex flex-wrap gap-2">
+          <li>
+            <button
+              type="button"
+              onClick={() => setCategory(undefined)}
+              aria-pressed={!search.cat}
+              className={`min-h-11 rounded-full border px-3 text-xs font-medium transition-colors ${
+                search.cat
+                  ? 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500'
+                  : 'border-neutral-900 bg-neutral-900 text-white'
+              }`}
             >
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </div>
+              Все
+            </button>
+          </li>
+          {categories.map(([key, entry]) => (
+            <li key={key}>
+              <button
+                type="button"
+                onClick={() => setCategory(key)}
+                aria-pressed={search.cat === key}
+                className={`min-h-11 rounded-full border px-3 text-xs font-medium transition-colors ${
+                  search.cat === key
+                    ? 'border-neutral-900 bg-neutral-900 text-white'
+                    : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500'
+                }`}
+              >
+                {entry.label} <span className="text-neutral-400">{entry.count}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <Card
+        title={
+          query || search.cat
+            ? `Найдено: ${filtered.length} из ${documents.length}`
+            : 'Все документы'
         }
       >
-        {documents.isPending ? (
+        {index.isPending ? (
           <div className="px-4 py-8">
             <Spinner label="Загружаю документы…" />
           </div>
         ) : null}
 
-        {documents.isError ? (
+        {index.isError ? (
           <div className="px-4 py-4">
             <ErrorNotice
-              error={documents.error}
+              error={index.error}
               title="Корпус не загрузился"
-              onRetry={() => void documents.refetch()}
+              onRetry={() => void index.refetch()}
             />
           </div>
         ) : null}
 
-        {documents.data ? (
-          documents.data.documents.length === 0 ? (
-            <EmptyState
-              title="Корпус пуст"
-              action={
-                <Link to="/queue" className="text-sm font-medium text-sky-800 hover:underline">
-                  Перейти к индексации
-                </Link>
-              }
-            >
-              Ни одного документа: сначала проиндексируйте источники.
-            </EmptyState>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-neutral-200 text-xs uppercase tracking-wide text-neutral-500">
-                  <tr>
-                    <th className="px-4 py-2 font-medium">документ</th>
-                    <th className="px-4 py-2 font-medium">страницы</th>
-                    <th className="px-4 py-2 font-medium">фрагменты</th>
-                    <th className="px-4 py-2 font-medium">id</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-100">
-                  {documents.data.documents.map((document) => (
-                    <tr key={document.document_id} className="hover:bg-neutral-50">
-                      <td className="max-w-[28rem] px-4 py-3">
-                        <Link
-                          to="/corpus/$documentId"
-                          params={{ documentId: document.document_id }}
-                          search={{ page_from: document.page_from, page_to: document.page_from }}
-                          className="block truncate font-medium text-sky-900 underline-offset-2 hover:underline"
-                          title={documentName(document.source, document.document_id)}
-                        >
-                          {documentName(document.source, document.document_id)}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-neutral-600">
-                        {pageLabel(document.page_from, document.page_to)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-neutral-600">
-                        {chunksLabel(document.chunks)}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-neutral-500">
-                        {shortId(document.document_id, 12)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
+        {!index.isPending && documents.length === 0 ? (
+          <EmptyState
+            title="Корпус пуст"
+            action={
+              <Link to="/queue" className="text-sm font-medium text-sky-800 hover:underline">
+                Перейти к индексации
+              </Link>
+            }
+          >
+            Ни одного документа: сначала проиндексируйте источники.
+          </EmptyState>
         ) : null}
 
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 px-4 py-3">
-          <Button variant="ghost" size="sm" onClick={() => go()} disabled={!search.after}>
-            На начало
-          </Button>
-          <div className="flex items-center gap-2">
-            {documents.isFetching && !documents.isPending ? <Spinner label="Обновляю…" /> : null}
+        {documents.length > 0 && filtered.length === 0 ? (
+          <EmptyState
+            title="Ничего не нашлось"
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setQuery('')
+                  setCategory(undefined)
+                }}
+              >
+                Сбросить фильтры
+              </Button>
+            }
+          >
+            Попробуйте другое слово или другую категорию.
+          </EmptyState>
+        ) : null}
+
+        <ul className="divide-y divide-neutral-100">
+          {visible.map(({ document, info }) => (
+            <li key={document.document_id}>
+              <Link
+                to="/corpus/$documentId"
+                params={{ documentId: document.document_id }}
+                className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+              >
+                <span className="min-w-0 flex-1">
+                  <span
+                    className="block truncate text-sm font-medium text-sky-900"
+                    title={info.file}
+                  >
+                    {info.title}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-neutral-500">
+                    {pagesLabel(document.page_from, document.page_to)} ·{' '}
+                    {chunksLabel(document.chunks)}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="text-neutral-400">
+                  ›
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        {filtered.length > visible.length ? (
+          <footer className="border-t border-neutral-200 px-4 py-3">
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => go(documents.data?.next_after ?? undefined)}
-              disabled={!documents.data?.next_after || documents.isFetching}
+              onClick={() =>
+                void navigate({
+                  to: '/corpus',
+                  search: { limit: search.limit + CORPUS_PAGE_SIZE, cat: search.cat },
+                })
+              }
             >
-              Дальше
+              Показать ещё ({filtered.length - visible.length})
             </Button>
-          </div>
-        </footer>
+          </footer>
+        ) : null}
       </Card>
     </div>
   )

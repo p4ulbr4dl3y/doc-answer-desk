@@ -1,11 +1,11 @@
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
-import { useInfo, useMe } from '@/api/queries'
+import { useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { TokenScreen } from './TokenScreen'
-import { Badge, ErrorNotice, Spinner } from './ui'
+import { ErrorNotice, Spinner } from './ui'
 
 function navClass(isActive: boolean): string {
   const base = 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors'
@@ -14,15 +14,27 @@ function navClass(isActive: boolean): string {
     : `${base} text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900`
 }
 
+function tabClass(isActive: boolean): string {
+  const base =
+    'flex min-h-14 flex-1 items-center justify-center border-t-2 text-xs font-medium transition-colors'
+  return isActive
+    ? `${base} border-neutral-900 text-neutral-900`
+    : `${base} border-transparent text-neutral-500 hover:text-neutral-800`
+}
+
 export function AppLayout() {
   const me = useMe()
-  const info = useInfo()
   const matchRoute = useMatchRoute()
+
+  const chat = Boolean(matchRoute({ to: '/' }))
+  const corpus = Boolean(matchRoute({ to: '/corpus' }))
+  const queue = Boolean(matchRoute({ to: '/queue' }))
+  const settings = Boolean(matchRoute({ to: '/settings' }))
 
   if (me.isPending) {
     return (
       <main className="flex min-h-dvh items-center justify-center">
-        <Spinner label="Подключаюсь к API…" />
+        <Spinner label="Подключаюсь…" />
       </main>
     )
   }
@@ -31,10 +43,9 @@ export function AppLayout() {
     if (isUnauthorized(me.error)) return <TokenScreen />
     return (
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-10">
-        <ErrorNotice error={me.error} title="API недоступен" onRetry={() => void me.refetch()} />
+        <ErrorNotice error={me.error} title="Сервис недоступен" onRetry={() => void me.refetch()} />
         <p className="text-sm text-neutral-600">
-          Проверьте, что <span className="font-mono">ocrrag-api</span> запущен и что dev-сервер
-          проксирует его адрес (<span className="font-mono">OCRAG_API</span>).
+          Проверьте, что API запущен и доступен с этого устройства.
         </p>
       </main>
     )
@@ -42,44 +53,70 @@ export function AppLayout() {
 
   return (
     <div className="min-h-dvh">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-neutral-900 focus:px-3 focus:py-2 focus:text-sm focus:text-white"
+      >
+        Перейти к содержимому
+      </a>
+
       <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-          <Link to="/" className="order-1 mr-2 font-mono text-sm font-semibold tracking-tight">
+        <div className="mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-2.5">
+          <Link to="/" className="mr-1 text-sm font-semibold tracking-tight">
             ocrrag
           </Link>
-          <nav className="order-3 flex w-full flex-wrap items-center gap-1 md:order-2 md:w-auto md:flex-1">
-            <Link to="/" className={navClass(Boolean(matchRoute({ to: '/', fuzzy: false })))}>
+          <nav
+            aria-label="Основная навигация"
+            className="hidden flex-wrap items-center gap-1 md:flex"
+          >
+            <Link to="/" className={navClass(chat)}>
               Чат
             </Link>
-            <Link
-              to="/corpus"
-              search={{ limit: CORPUS_PAGE_SIZE }}
-              className={navClass(Boolean(matchRoute({ to: '/corpus' })))}
-            >
+            <Link to="/corpus" search={{ limit: CORPUS_PAGE_SIZE }} className={navClass(corpus)}>
               Корпус
             </Link>
-            <Link to="/queue" className={navClass(Boolean(matchRoute({ to: '/queue' })))}>
+            <Link to="/queue" className={navClass(queue)}>
               Индексация
             </Link>
-            <Link to="/settings" className={navClass(Boolean(matchRoute({ to: '/settings' })))}>
+            <Link to="/settings" className={navClass(settings)}>
               Настройки
             </Link>
           </nav>
-          <div className="order-2 ml-auto flex min-w-0 max-w-full items-center gap-2 text-xs text-neutral-500 md:order-3 md:ml-0">
-            {info.data ? (
-              <span className="min-w-0 truncate font-mono" title={info.data.namespace}>
-                {info.data.namespace}
-              </span>
-            ) : null}
-            <Badge tone={me.data.kind === 'local' ? 'green' : 'blue'}>
-              {me.data.kind === 'local' ? 'локальный' : 'токен'}
-            </Badge>
-          </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl px-4 py-6">
+
+      <main id="content" className="mx-auto w-full max-w-7xl px-4 pb-28 pt-5 md:pb-8">
         <Outlet />
       </main>
+
+      <nav
+        aria-label="Основная навигация"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      >
+        <div className="mx-auto flex max-w-md">
+          <Link to="/" className={tabClass(chat)} aria-current={chat ? 'page' : undefined}>
+            Чат
+          </Link>
+          <Link
+            to="/corpus"
+            search={{ limit: CORPUS_PAGE_SIZE }}
+            className={tabClass(corpus)}
+            aria-current={corpus ? 'page' : undefined}
+          >
+            Корпус
+          </Link>
+          <Link to="/queue" className={tabClass(queue)} aria-current={queue ? 'page' : undefined}>
+            Индексация
+          </Link>
+          <Link
+            to="/settings"
+            className={tabClass(settings)}
+            aria-current={settings ? 'page' : undefined}
+          >
+            Настройки
+          </Link>
+        </div>
+      </nav>
     </div>
   )
 }
