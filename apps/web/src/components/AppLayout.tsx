@@ -27,6 +27,7 @@ export function AppLayout() {
   const matchRoute = useMatchRoute()
 
   const chat = Boolean(matchRoute({ to: '/' }))
+  const search = Boolean(matchRoute({ to: '/search' }))
   const corpus = Boolean(matchRoute({ to: '/corpus' }))
   const queue = Boolean(matchRoute({ to: '/queue' }))
 
@@ -42,9 +43,13 @@ export function AppLayout() {
     if (isUnauthorized(me.error)) return <TokenScreen />
     return (
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-10">
-        <ErrorNotice error={me.error} title="Сервис недоступен" onRetry={() => void me.refetch()} />
+        <ErrorNotice
+          error={me.error}
+          title="Приложение недоступно"
+          onRetry={() => void me.refetch()}
+        />
         <p className="text-sm text-neutral-600">
-          Проверьте, что API запущен и доступен с этого устройства.
+          Проверьте, что оно запущено и доступно с этого устройства.
         </p>
       </main>
     )
@@ -71,11 +76,14 @@ export function AppLayout() {
             <Link to="/" className={navClass(chat)}>
               Чат
             </Link>
+            <Link to="/search" className={navClass(search)}>
+              Поиск
+            </Link>
             <Link to="/corpus" search={{ limit: CORPUS_PAGE_SIZE }} className={navClass(corpus)}>
-              Корпус
+              Документы
             </Link>
             <Link to="/queue" className={navClass(queue)}>
-              Индексация
+              Загрузка
             </Link>
           </nav>
         </div>
@@ -94,15 +102,22 @@ export function AppLayout() {
             Чат
           </Link>
           <Link
+            to="/search"
+            className={tabClass(search)}
+            aria-current={search ? 'page' : undefined}
+          >
+            Поиск
+          </Link>
+          <Link
             to="/corpus"
             search={{ limit: CORPUS_PAGE_SIZE }}
             className={tabClass(corpus)}
             aria-current={corpus ? 'page' : undefined}
           >
-            Корпус
+            Документы
           </Link>
           <Link to="/queue" className={tabClass(queue)} aria-current={queue ? 'page' : undefined}>
-            Индексация
+            Загрузка
           </Link>
         </div>
       </nav>

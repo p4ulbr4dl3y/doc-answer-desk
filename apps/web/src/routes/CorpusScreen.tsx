@@ -29,7 +29,7 @@ export function CorpusScreen() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Корпус</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Документы</h1>
         <p className="mt-1 text-sm text-neutral-600">Документы, по которым отвечает ассистент.</p>
       </header>
 
@@ -71,7 +71,7 @@ export function CorpusScreen() {
           <div className="px-4 py-4">
             <ErrorNotice
               error={index.error}
-              title="Корпус не загрузился"
+              title="Список не загрузился"
               onRetry={() => void index.refetch()}
             />
           </div>
@@ -91,14 +91,14 @@ export function CorpusScreen() {
             </EmptyState>
           ) : (
             <EmptyState
-              title="Корпус пуст"
+              title="Документов пока нет"
               action={
                 <Link to="/queue" className="text-sm font-medium text-sky-800 hover:underline">
-                  Перейти к индексации
+                  Перейти к загрузке
                 </Link>
               }
             >
-              Ни одного документа: сначала проиндексируйте источники.
+              Ни одного документа: сначала загрузите файлы.
             </EmptyState>
           )
         ) : null}

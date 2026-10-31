@@ -2,11 +2,19 @@ import { createRootRoute, createRoute, createRouter, Link } from '@tanstack/reac
 
 import { AppLayout } from '@/components/AppLayout'
 import { EmptyState, ErrorNotice } from '@/components/ui'
-import { corpusSearch, documentSearch, queueSearch } from '@/lib/search'
+import {
+  chatSearch,
+  corpusSearch,
+  documentSearch,
+  queueSearch,
+  searchSearch,
+  stringifySearch,
+} from '@/lib/search'
 import { CorpusScreen } from '@/routes/CorpusScreen'
 import { DocumentScreen } from '@/routes/DocumentScreen'
 import { NewChatScreen } from '@/routes/NewChatScreen'
 import { QueueScreen } from '@/routes/QueueScreen'
+import { SearchScreen } from '@/routes/SearchScreen'
 import { SessionScreen } from '@/routes/SessionScreen'
 
 function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
@@ -35,12 +43,20 @@ function NotFound() {
 const rootRoute = createRootRoute({
   component: AppLayout,
   notFoundComponent: NotFound,
+  validateSearch: chatSearch,
 })
 
 const newChatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   component: NewChatScreen,
+})
+
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/search',
+  validateSearch: searchSearch,
+  component: SearchScreen,
 })
 
 const sessionRoute = createRoute({
@@ -72,6 +88,7 @@ const queueRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   newChatRoute,
+  searchRoute,
   sessionRoute,
   corpusRoute,
   documentRoute,
@@ -83,6 +100,7 @@ export const router = createRouter({
   defaultPreload: 'intent',
   defaultErrorComponent: ScreenError,
   defaultNotFoundComponent: NotFound,
+  stringifySearch,
 })
 
 declare module '@tanstack/react-router' {

@@ -68,14 +68,14 @@ export function toApiError(status: number, body: unknown, requestId: string | nu
       requestId,
     })
   }
-  const message = typeof body === 'string' && body.trim() ? body.trim() : `HTTP ${status}`
+  const message =
+    typeof body === 'string' && body.trim() ? body.trim() : 'Приложение ответило ошибкой'
   return new ApiError(message, { code: `HTTP${status}`, status, requestId })
 }
 
-/** A transport failure has no status: the server never answered. */
+/** A transport failure has no status: the app never answered. */
 export function toNetworkError(cause: unknown): ApiError {
-  const message = cause instanceof Error ? cause.message : String(cause)
-  return new ApiError(`Не удалось связаться с API: ${message}`, {
+  return new ApiError('Нет связи с приложением. Проверьте подключение и повторите.', {
     code: 'NetworkError',
     status: 0,
     cause,

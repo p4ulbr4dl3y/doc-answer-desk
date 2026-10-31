@@ -9,6 +9,11 @@
 export const CORPUS_PAGE_SIZE = 50
 export const MAX_PAGE_SIZE = 200
 
+/** The same bounds the API enforces (`services/src/ocrrag_services/service.py`). */
+export const DEFAULT_SEARCH_K = 10
+export const MAX_SEARCH_K = 50
+export const MAX_SEARCH_CANDIDATES = 200
+
 type Raw = Record<string, unknown>
 
 export type CorpusSearch = {
@@ -23,6 +28,22 @@ export type DocumentSearch = {
 
 export type QueueSearch = {
   job?: string
+}
+
+/** A retrieval request is a link: the same search can be sent to a colleague. */
+export type SearchSearch = {
+  q?: string
+  k?: number
+  candidates?: number
+  max_per_document?: number
+  docs?: string[]
+}
+
+/** The landing screen's draft question, carried over from search. */
+export type ChatSearch = {
+  q?: string
+  docs?: string[]
+  k?: number
 }
 
 /** Search params may arrive as `?x=1&x=2`; the first value wins. */
@@ -83,4 +104,96 @@ export function documentSearch(raw: Raw): DocumentSearch {
 export function queueSearch(raw: Raw): QueueSearch {
   const job = cursorValue(raw.job)
   return job ? { job } : {}
+}
+
+/**
+ * Document ids may arrive as `?docs=a,b` (a readable link) or as `?docs=a&docs=b`
+ * (a library default). Both mean the same set, and neither may produce an empty token.
+ */
+function listValue(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : [value]
+  return values
+    .flatMap((item) => {
+      if (typeof item !== 'string') return []
+      // A library default encodes arrays as JSON; a hand-written link uses commas. Both
+      // mean the same list, and neither may leak brackets into a document id.
+      const text = item.trim()
+      if (text.startsWith('[')) {
+        try {
+          const parsed: unknown = JSON.parse(text)
+          if (Array.isArray(parsed)) return parsed.filter((one) => typeof one === 'string')
+        } catch {
+          return [text]
+        }
+      }
+      return text.split(',')
+    })
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Readable links: `?docs=doc-1,doc-2`, not `?docs=["doc-1","doc-2"]`. The router uses this
+ * for every screen, so no route has to remember how arrays are spelled in a URL.
+ */
+export function stringifySearch(search: Record<string, unknown>): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(search)) {
+    if (value === undefined || value === null || value === '') continue
+    if (Array.isArray(value)) {
+      const items = value.filter((item) => typeof item === 'string' && item.trim())
+      if (items.length > 0) params.set(key, items.join(','))
+      continue
+    }
+    params.set(key, String(value))
+  }
+  const text = params.toString()
+  return text ? `?${text}` : ''
+}
+
+export function searchSearch(raw: Raw): SearchSearch {
+  const search: SearchSearch = {}
+  const q = cursorValue(raw.q)
+  if (q) search.q = q
+  const k = intValue(raw.k, { min: 1, max: MAX_SEARCH_K })
+  if (k !== undefined) search.k = k
+  const candidates = intValue(raw.candidates, { min: 1, max: MAX_SEARCH_CANDIDATES })
+  if (candidates !== undefined) search.candidates = candidates
+  const maxPerDocument = intValue(raw.max_per_document, { min: 1, max: MAX_SEARCH_K })
+  if (maxPerDocument !== undefined) search.max_per_document = maxPerDocument
+  const docs = listValue(raw.docs)
+  if (docs.length > 0) search.docs = docs
+  return search
+}
+
+/** The chat inherits the question and the documents a search was narrowed to. */
+export function chatSearch(raw: Raw): ChatSearch {
+  const search: ChatSearch = {}
+  const q = cursorValue(raw.q)
+  if (q) search.q = q
+  const docs = listValue(raw.docs)
+  if (docs.length > 0) search.docs = docs
+  const k = intValue(raw.k, { min: 1, max: MAX_SEARCH_K })
+  if (k !== undefined) search.k = k
+  return search
+}
+
+/**
+ * How a match was found, in words a reader of documents understands. The kind is data on
+ * the wire; `cosine`, `rrf` and `bm25` never reach the screen.
+ */
+export function matchKindLabel(kind: string): string {
+  switch (kind) {
+    case 'cosine':
+      return 'по смыслу'
+    case 'rerank':
+      return 'уточнённый'
+    case 'lexical':
+    case 'bm25':
+      return 'по словам'
+    case 'rrf':
+      return 'смешанный'
+    default:
+      return 'найденный'
+  }
 }

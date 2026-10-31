@@ -27,9 +27,10 @@ describe('toApiError', () => {
     expect(error.message).toBe('upstream is down')
   })
 
-  it('falls back to the status when the body is empty', () => {
+  it('falls back to a plain sentence when the body is empty', () => {
     const error = toApiError(403, '', null)
-    expect(error.message).toBe('HTTP 403')
+    expect(error.message).toBe('Приложение ответило ошибкой')
+    expect(error.code).toBe('HTTP403')
     expect(error.fields).toEqual({})
   })
 
@@ -40,11 +41,13 @@ describe('toApiError', () => {
 })
 
 describe('toNetworkError', () => {
-  it('has no status and keeps the cause message', () => {
-    const error = toNetworkError(new Error('boom'))
+  it('has no status and keeps the cause off the screen', () => {
+    const cause = new Error('boom')
+    const error = toNetworkError(cause)
     expect(error.status).toBe(0)
     expect(error.code).toBe('NetworkError')
-    expect(error.message).toContain('boom')
+    expect(error.message).not.toContain('boom')
+    expect(error.cause).toBe(cause)
   })
 })
 

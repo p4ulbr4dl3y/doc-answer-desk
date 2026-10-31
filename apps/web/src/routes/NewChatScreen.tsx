@@ -1,11 +1,11 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { can, useAsk, useDocuments, useMe, useSessions } from '@/api/queries'
 import { Composer } from '@/components/Composer'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
-import { formatDate } from '@/lib/format'
+import { documentsLabel, formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 
 export function NewChatScreen() {
@@ -16,7 +16,11 @@ export function NewChatScreen() {
   // The chat does not list the corpus: one row is enough to learn whether there is
   // anything to ask about at all.
   const corpus = useDocuments(undefined, 1)
-  const [query, setQuery] = useState('')
+  // A search can hand over its question and the documents it was narrowed to; the picker
+  // that edits this filter lives in the composer task.
+  const params = useSearch({ from: '/' })
+  const docs = params.docs ?? []
+  const [query, setQuery] = useState(params.q ?? '')
 
   const allowed = can(me.data, 'ask')
   const corpusEmpty = corpus.data?.total === 0
@@ -26,7 +30,7 @@ export function NewChatScreen() {
     if (!text || ask.isPending || !allowed) return
     const sessionId = newSessionId()
     try {
-      await ask.mutateAsync({ query: text, session: sessionId })
+      await ask.mutateAsync({ query: text, session: sessionId, documentIds: docs, k: params.k })
       setQuery('')
       await navigate({ to: '/chat/$sessionId', params: { sessionId } })
     } catch {
@@ -48,7 +52,7 @@ export function NewChatScreen() {
 
         {corpusEmpty ? (
           <p className="text-sm text-neutral-500">
-            Корпус пуст.{' '}
+            Документов пока нет.{' '}
             <Link
               to="/queue"
               className="font-medium text-sky-800 underline-offset-2 hover:underline"
@@ -56,6 +60,19 @@ export function NewChatScreen() {
               Добавьте документы
             </Link>
             , и ассистент сможет по ним отвечать.
+          </p>
+        ) : null}
+
+        {docs.length > 0 ? (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-neutral-700">
+            <span>Вопрос только по {documentsLabel(docs.length)}.</span>
+            <Link
+              to="/"
+              search={query.trim() ? { q: query } : {}}
+              className="font-medium text-sky-800 underline-offset-2 hover:underline"
+            >
+              Снять фильтр
+            </Link>
           </p>
         ) : null}
 

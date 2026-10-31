@@ -8,7 +8,10 @@ import {
   documentSearch,
   intValue,
   limitValue,
+  matchKindLabel,
   queueSearch,
+  searchSearch,
+  stringifySearch,
 } from './search'
 
 describe('cursorValue', () => {
@@ -115,5 +118,53 @@ describe('queueSearch', () => {
 
   it('is empty without one', () => {
     expect(queueSearch({})).toEqual({})
+  })
+})
+
+describe('searchSearch', () => {
+  it('reads a full request out of a link', () => {
+    expect(
+      searchSearch({ q: 'сроки оплаты', k: '20', candidates: '100', max_per_document: '2' }),
+    ).toEqual({ q: 'сроки оплаты', k: 20, candidates: 100, max_per_document: 2 })
+  })
+
+  it('drops out-of-range bounds instead of trusting the URL', () => {
+    expect(
+      searchSearch({ q: 'оплата', k: '999', candidates: '0', max_per_document: '-1' }),
+    ).toEqual({ q: 'оплата' })
+  })
+
+  it('accepts both a comma list and repeated params for documents', () => {
+    expect(searchSearch({ docs: 'doc-1, doc-2' }).docs).toEqual(['doc-1', 'doc-2'])
+    expect(searchSearch({ docs: ['doc-1', 'doc-2,doc-3'] }).docs).toEqual([
+      'doc-1',
+      'doc-2',
+      'doc-3',
+    ])
+  })
+
+  it('is empty when the URL carries nothing', () => {
+    expect(searchSearch({})).toEqual({})
+  })
+})
+
+describe('matchKindLabel', () => {
+  it('speaks about the match, not about the ranking formula', () => {
+    expect(matchKindLabel('cosine')).toBe('по смыслу')
+    expect(matchKindLabel('bm25')).toBe('по словам')
+    expect(matchKindLabel('rrf')).toBe('смешанный')
+    expect(matchKindLabel('unknown')).toBe('найденный')
+  })
+})
+
+describe('stringifySearch', () => {
+  it('writes a document list as a readable comma list', () => {
+    expect(stringifySearch({ q: 'оплата', docs: ['doc-1', 'doc-2'] })).toBe(
+      '?q=%D0%BE%D0%BF%D0%BB%D0%B0%D1%82%D0%B0&docs=doc-1%2Cdoc-2',
+    )
+  })
+
+  it('drops empty values instead of writing them into the link', () => {
+    expect(stringifySearch({ q: '', docs: [], k: undefined })).toBe('')
   })
 })

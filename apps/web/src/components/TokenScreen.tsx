@@ -49,7 +49,7 @@ export function TokenScreen() {
         <h1 className="mt-2 text-xl font-semibold tracking-tight">Ключ доступа</h1>
         <p className="mt-2 text-sm text-neutral-600">
           Чтобы искать по документам и задавать вопросы, нужен ключ. Его выдаёт тот, кто настроил
-          сервис.
+          приложение.
         </p>
 
         <form onSubmit={submit} className="mt-5 space-y-3">
@@ -81,8 +81,8 @@ export function TokenScreen() {
         </form>
 
         <p className="mt-4 text-xs text-neutral-500">
-          Ключ хранится только в этом браузере, на сервер уходит лишь при запросах. Приложение не
-          показывает действия, на которые у ключа нет прав.
+          Ключ хранится только в этом браузере и отправляется только вместе с запросами. Приложение
+          не показывает действия, на которые у ключа нет прав.
         </p>
       </div>
     </main>

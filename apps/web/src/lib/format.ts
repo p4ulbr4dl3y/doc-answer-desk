@@ -2,10 +2,6 @@
 
 import type { JobKind } from '@/api/types'
 
-export function shortId(id: string, head = 8): string {
-  return id.length <= head ? id : `${id.slice(0, head)}…`
-}
-
 /**
  * Pages are zero-based on the wire and one-based for people, like every page number they
  * have ever seen. A chunk can span pages, so the label is a range when it does.
@@ -81,8 +77,8 @@ export function fileName(source: string): string {
 
 /**
  * How a document is named on screen: its own title when the OCR found one, else the source
- * name the ingest recorded, else an honest "Документ <id>". A client must not invent a name
- * from a slug, a hash or the first line of text (ADR-0032).
+ * name the ingest recorded, else an honest "Документ без названия". A client must not
+ * invent a name from a slug, a hash or the first line of text (ADR-0032).
  */
 export function documentName(doc: {
   document_id: string
@@ -94,7 +90,7 @@ export function documentName(doc: {
     doc.title ||
     fileName(doc.source_name ?? '') ||
     fileName(doc.source ?? '') ||
-    `Документ ${shortId(doc.document_id)}`
+    'Документ без названия'
   )
 }
 
@@ -149,14 +145,14 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
     case 'paths':
       if (names.length === 1) return `Файлы: ${names[0]}`
       return names.length === 0
-        ? 'Файлы на сервере'
+        ? 'Файлы на устройстве'
         : `Файлы: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
     case 'sources':
       if (names.length === 1) return `Источник: ${names[0]}`
       return names.length === 0
-        ? 'Источник: весь список'
+        ? 'Источник: все файлы'
         : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
     case 'corpus':
-      return 'Весь корпус'
+      return 'Все документы'
   }
 }

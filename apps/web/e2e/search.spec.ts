@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test'
+
+/** Retrieval hands its question and its documents over to the chat, which asks `/ask`. */
+const ME = { kind: 'local', scopes: ['*'] }
+const DOCUMENTS = {
+  namespace: 'default',
+  documents: [],
+  total: 2,
+  next_after: null,
+}
+const SESSIONS = { sessions: [] }
+const HITS = {
+  namespace: 'default',
+  hits: [
+    {
+      chunk_id: 'chunk-1',
+      document_id: 'doc-1',
+      page_from: 1,
+      page_to: 1,
+      score: 0.71234,
+      score_kind: 'cosine',
+      source: 'upload:dogovor.pdf',
+      text: 'Оплата в течение 30 календарных дней.',
+    },
+    {
+      chunk_id: 'chunk-2',
+      document_id: 'doc-2',
+      page_from: 0,
+      page_to: 0,
+      score: 0.0412,
+      score_kind: 'rrf',
+      source: 'upload:akt.pdf',
+      text: 'Акт подписан сторонами.',
+    },
+  ],
+}
+const SESSION_DETAIL = {
+  session: {
+    session_id: 'session-1',
+    namespace: 'default',
+    title: 'Оплата',
+    model: 'fake',
+    pipeline_hash: 'hash',
+    started_at: '2026-11-01T08:00:00Z',
+  },
+  messages: [
+    {
+      seq: 1,
+      role: 'user',
+      text: 'сроки оплаты',
+      ts: '2026-11-01T08:00:00Z',
+      citations: [],
+    },
+    {
+      seq: 2,
+      role: 'assistant',
+      text: 'Оплата - 30 календарных дней.',
+      ts: '2026-11-01T08:00:01Z',
+      citations: [],
+    },
+  ],
+  next_before: null,
+}
+
+test('a search reaches the chat with its question and document filter', async ({ page }) => {
+  let asked: unknown
+  await page.route('**/me', (route) => route.fulfill({ json: ME }))
+  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/search', (route) => route.fulfill({ json: HITS }))
+  await page.route('**/ask', async (route) => {
+    asked = route.request().postDataJSON()
+    await route.fulfill({
+      json: {
+        namespace: 'default',
+        session: null,
+        answer: {
+          text: 'Оплата - 30 календарных дней.',
+          citations: [],
+          grounding: 'answerer',
+          attrs: {},
+        },
+      },
+    })
+  })
+  await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
+
+  await page.goto('/search?q=сроки+оплаты&k=10')
+
+  await expect(page.getByText('Оплата в течение 30 календарных дней.')).toBeVisible()
+  await expect(page.getByText('по смыслу', { exact: true })).toBeVisible()
+  await expect(page.getByText('смешанный', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Спросить по этим документам' }).first().click()
+  await expect(page).toHaveURL(/[?&]docs=doc-1(,|%2C)doc-2/)
+  await expect(page.getByText('Вопрос только по 2 документа.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Вопрос' })).toHaveValue('сроки оплаты')
+
+  await page.getByRole('button', { name: 'Спросить', exact: true }).click()
+
+  await expect(page).toHaveURL(/\/chat\//)
+  await expect(page.getByText('Оплата - 30 календарных дней.')).toBeVisible()
+  expect(asked).toMatchObject({
+    query: 'сроки оплаты',
+    document_ids: ['doc-1', 'doc-2'],
+    k: 10,
+  })
+})

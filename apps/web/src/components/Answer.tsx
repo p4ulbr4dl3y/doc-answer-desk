@@ -10,7 +10,7 @@ import { Button } from './ui'
 /** What a citation can say about its document without fetching the document itself. */
 export type DocumentRef = { title: string | null; missing: boolean }
 
-const GONE = 'Документ больше не в корпусе'
+const GONE = 'Документ больше недоступен'
 
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)

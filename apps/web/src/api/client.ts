@@ -23,6 +23,7 @@ import type {
   PagesResponse,
   PipelineInfo,
   ScanReport,
+  SearchResponse,
   SessionDetail,
   SessionsResponse,
   SourcesResponse,
@@ -134,6 +135,8 @@ export function ask(
     query: string
     session?: string
     documentIds?: string[]
+    k?: number
+    candidates?: number
   },
   signal?: AbortSignal,
 ): Promise<AskResponse> {
@@ -143,8 +146,35 @@ export function ask(
         query: body.query,
         session: body.session ?? null,
         document_ids: body.documentIds ?? [],
+        k: body.k ?? null,
+        candidates: body.candidates ?? null,
       },
       signal,
+    }),
+  )
+}
+
+/**
+ * Ranked chunks without the answerer: retrieval answers in milliseconds where `/ask`
+ * spends the whole turn budget. `candidates` widens the pool a reranker sees before the
+ * result is cut to `k`; `maxPerDocument` trades redundancy for coverage.
+ */
+export function search(body: {
+  query: string
+  k?: number
+  candidates?: number
+  maxPerDocument?: number
+  documentIds?: string[]
+}): Promise<SearchResponse> {
+  return send(
+    client.POST('/search', {
+      body: {
+        query: body.query,
+        k: body.k ?? 10,
+        candidates: body.candidates ?? null,
+        max_per_document: body.maxPerDocument ?? null,
+        document_ids: body.documentIds ?? [],
+      },
     }),
   )
 }

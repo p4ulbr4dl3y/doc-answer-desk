@@ -61,7 +61,7 @@ describe('Answer', () => {
       />,
     )
 
-    expect(screen.getByText('Документ больше не в корпусе')).toBeInTheDocument()
+    expect(screen.getByText('Документ больше недоступен')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Счёт/ })).not.toBeInTheDocument()
     expect(onSelect).not.toHaveBeenCalled()
   })

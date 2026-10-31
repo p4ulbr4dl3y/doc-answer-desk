@@ -170,7 +170,7 @@ type SourceRow = {
 const STATE_LABEL: Record<RowState, string> = {
   new: 'новый',
   changed: 'изменился',
-  indexed: 'в индексе',
+  indexed: 'добавлен',
   same: 'без изменений',
 }
 
@@ -400,7 +400,7 @@ function SourceCard({
           size="sm"
           onClick={() => void runScan()}
           disabled={scan.isPending || !sources.data}
-          title="Скачивает файлы и сравнивает их с индексом. Индекс не меняется."
+          title="Сверяет файлы с уже добавленными. Ничего не меняет."
         >
           {scan.isPending ? 'Проверяю…' : 'Проверить изменения'}
         </Button>
@@ -430,7 +430,7 @@ function SourceCard({
 
       {sources.data ? (
         sources.data.sources.length === 0 ? (
-          <EmptyState title="Файлов нет">Источник пуст - индексировать нечего.</EmptyState>
+          <EmptyState title="Файлов нет">Здесь пока нет файлов для загрузки.</EmptyState>
         ) : (
           <div className="space-y-3 px-4 py-3 text-sm">
             {count('changed') > 0 || scan.data ? (
@@ -460,15 +460,15 @@ function SourceCard({
             ) : null}
 
             {ingest.isError ? (
-              <ErrorNotice error={ingest.error} title="Задание не создано" />
+              <ErrorNotice error={ingest.error} title="Не удалось начать обработку" />
             ) : null}
 
             {settled.length > 0 ? (
               <div className="space-y-2">
                 <Button variant="ghost" size="sm" onClick={() => setShowIndexed((value) => !value)}>
                   {showIndexed
-                    ? 'Скрыть проиндексированные'
-                    : `Показать проиндексированные (${settled.length})`}
+                    ? 'Скрыть уже добавленные'
+                    : `Показать уже добавленные (${settled.length})`}
                 </Button>
                 {showIndexed ? (
                   <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
@@ -486,7 +486,7 @@ function SourceCard({
       {missing.length > 0 ? (
         <div className="space-y-2 border-t border-red-200 bg-red-50 px-4 py-3">
           <p className="text-xs text-red-800">
-            Эти документы ещё в индексе, но в источнике их больше нет.
+            Эти документы уже добавлены, но в источнике их больше нет.
           </p>
           <ul className="divide-y divide-red-100">
             {missing.map((change) => (
@@ -530,7 +530,7 @@ function SourceCard({
             onClick={() => void indexSelected()}
             disabled={selected.length === 0 || ingest.isPending}
           >
-            {ingest.isPending ? 'Ставлю в очередь…' : `Распознать (${selected.length})`}
+            {ingest.isPending ? 'Отправляю…' : `Добавить (${selected.length})`}
           </Button>
           <span className="text-xs text-neutral-500">{price}</span>
           {working.length > 1 ? (
@@ -616,7 +616,7 @@ function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void }) {
         </label>
 
         <Button type="submit" disabled={!file || upload.isPending}>
-          {upload.isPending ? 'Загружаю…' : 'Загрузить и распознать'}
+          {upload.isPending ? 'Загружаю…' : 'Загрузить и добавить'}
         </Button>
 
         {upload.isError ? <ErrorNotice error={upload.error} title="Файл не загрузился" /> : null}
@@ -669,9 +669,9 @@ export function QueueScreen() {
   if (!allowed) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Индексация</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Загрузка</h1>
         <Card>
-          <EmptyState title="Индексация недоступна">
+          <EmptyState title="Загрузка недоступна">
             У вашего ключа доступа нет этого права. Задать вопросы по уже загруженным документам
             можно в чате.
           </EmptyState>
@@ -688,7 +688,7 @@ export function QueueScreen() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Индексация</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Загрузка</h1>
         <p className="mt-1 text-sm text-neutral-600">
           Добавьте документы - после распознавания ассистент ответит по ним.
         </p>
@@ -696,11 +696,11 @@ export function QueueScreen() {
 
       {search.job ? (
         selectedJob.isPending ? (
-          <Spinner label="Загружаю задание…" />
+          <Spinner label="Загружаю сведения…" />
         ) : selectedJob.isError ? (
           <ErrorNotice
             error={selectedJob.error}
-            title="Задание не загрузилось"
+            title="Не удалось загрузить сведения"
             onRetry={() => void selectedJob.refetch()}
           />
         ) : selectedJob.data ? (
@@ -713,7 +713,7 @@ export function QueueScreen() {
             {cancelJob.isError ? (
               <ErrorNotice
                 error={cancelJob.error}
-                title="Задание не остановилось"
+                title="Не удалось остановить"
                 onRetry={() => void stopJob()}
               />
             ) : null}
@@ -728,15 +728,15 @@ export function QueueScreen() {
 
         {showJobs ? (
           <div className="order-3 lg:order-none lg:col-start-1 lg:row-start-2">
-            <Card title="Задания">
+            <Card title="Обработка">
               {jobs.isPending ? (
                 <div className="px-4 py-6">
-                  <Spinner label="Загружаю задания…" />
+                  <Spinner label="Загружаю список…" />
                 </div>
               ) : null}
               {jobs.isError ? (
                 <div className="px-4 py-4">
-                  <ErrorNotice error={jobs.error} title="Задания не загрузились" />
+                  <ErrorNotice error={jobs.error} title="Список не загрузился" />
                 </div>
               ) : null}
               {jobs.data ? (

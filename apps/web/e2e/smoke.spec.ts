@@ -37,12 +37,12 @@ test('the workspace renders and navigates between chat, corpus and queue', async
   await page.goto('/')
 
   await expect(page.getByRole('heading', { name: 'Что найти в документах?' })).toBeVisible()
-  await expect(page.getByText('Корпус пуст')).toBeVisible()
+  await expect(page.getByText('Документов пока нет.')).toBeVisible()
 
-  await page.getByRole('link', { name: 'Корпус' }).first().click()
+  await page.getByRole('link', { name: 'Документы' }).first().click()
   await expect(page).toHaveURL(/\/corpus/)
 
-  await page.getByRole('link', { name: 'Индексация' }).first().click()
+  await page.getByRole('link', { name: 'Загрузка' }).first().click()
   await expect(page).toHaveURL(/\/queue/)
 })
 

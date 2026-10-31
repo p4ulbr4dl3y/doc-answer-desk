@@ -34,7 +34,7 @@ export function CitationDialog({
   const gone =
     documentRef?.missing === true ||
     (documentRef === undefined && pages.data !== undefined && pages.data.page_count === 0)
-  const title = documentRef?.title ?? (gone ? 'Документ больше не в корпусе' : 'Документ')
+  const title = documentRef?.title ?? (gone ? 'Документ больше недоступен' : 'Документ')
 
   const rendered = useMemo(
     () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
@@ -122,8 +122,8 @@ export function CitationDialog({
             </h3>
 
             {gone ? (
-              <EmptyState title="Документа больше нет в корпусе">
-                Его удалили или переиндексировали. Фрагмент выше сохранён вместе с ответом.
+              <EmptyState title="Документа больше нет">
+                Его удалили или заменили новой версией. Фрагмент выше сохранён вместе с ответом.
               </EmptyState>
             ) : (
               <>
@@ -146,7 +146,7 @@ export function CitationDialog({
                 {pages.data ? (
                   rendered.length === 0 ? (
                     <EmptyState title="Здесь уже нет текста">
-                      Документ могли переиндексировать: ссылка устарела, но это не ошибка.
+                      Документ могли обновить: ссылка устарела, но это не ошибка.
                     </EmptyState>
                   ) : (
                     <ol className="mt-2 space-y-2">

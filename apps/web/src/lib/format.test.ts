@@ -14,19 +14,8 @@ import {
   pageLabel,
   pagesLabel,
   plural,
-  shortId,
   sourceLabel,
 } from './format'
-
-describe('shortId', () => {
-  it('leaves a short id alone', () => {
-    expect(shortId('abc', 8)).toBe('abc')
-  })
-
-  it('elides a long id', () => {
-    expect(shortId('0123456789abcdef', 8)).toBe('01234567…')
-  })
-})
 
 describe('pageLabel', () => {
   it('shows one-based pages', () => {
@@ -107,7 +96,7 @@ describe('documentName', () => {
   })
 
   it('is honest when nothing names the document', () => {
-    expect(documentName({ document_id: '0123456789abcdef' })).toBe('Документ 01234567…')
+    expect(documentName({ document_id: '0123456789abcdef' })).toBe('Документ без названия')
   })
 })
 
@@ -200,6 +189,6 @@ describe('jobGoalLabel', () => {
   })
 
   it('names the corpus when no entry was chosen', () => {
-    expect(jobGoalLabel({ kind: 'corpus', targets: [] })).toBe('Весь корпус')
+    expect(jobGoalLabel({ kind: 'corpus', targets: [] })).toBe('Все документы')
   })
 })

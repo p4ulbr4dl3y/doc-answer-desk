@@ -24,6 +24,21 @@ export const queryKeys = {
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
   sessions: ['sessions'] as const,
   session: (sessionId: string) => ['sessions', sessionId] as const,
+  search: (params: {
+    q: string
+    k: number
+    candidates?: number | undefined
+    max_per_document?: number | undefined
+    docs?: string[] | undefined
+  }) =>
+    [
+      'search',
+      params.q,
+      params.k,
+      params.candidates ?? null,
+      params.max_per_document ?? null,
+      params.docs?.join(',') ?? '',
+    ] as const,
 }
 
 /** `*` is the local principal; a token deployment names each scope explicitly. */
@@ -170,6 +185,36 @@ export function useAsk() {
     /** Stop waiting. The server may still finish the answer; the reader is not blocked. */
     cancel: () => inFlight.current?.abort(),
   }
+}
+
+/**
+ * Retrieval without the answerer. A result is cached per exact request, because `k` and
+ * `candidates` change what the server returns, not only how much of it is shown.
+ */
+export function useChunkSearch(
+  params: {
+    q: string
+    k: number
+    candidates?: number | undefined
+    max_per_document?: number | undefined
+    docs?: string[] | undefined
+  },
+  enabled = true,
+) {
+  const q = params.q.trim()
+  return useQuery({
+    queryKey: queryKeys.search({ ...params, q }),
+    queryFn: () =>
+      api.search({
+        query: q,
+        k: params.k,
+        candidates: params.candidates,
+        maxPerDocument: params.max_per_document,
+        documentIds: params.docs,
+      }),
+    enabled: enabled && q.length > 0,
+    staleTime: 30_000,
+  })
 }
 
 export function useIngest() {
