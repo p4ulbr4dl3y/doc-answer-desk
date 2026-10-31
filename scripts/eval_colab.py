@@ -42,6 +42,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,9 @@ POLL_INTERVAL_S = 30.0
 # Colab's contents API answers 400 for a 154 MiB body and drops 8 MiB bodies when the
 # runtime proxy is under load; 4 MiB parts go through where 32 MiB did not.
 UPLOAD_CHUNK_BYTES = int(os.environ.get("COLAB_UPLOAD_CHUNK_MB", "4")) * 1024 * 1024
+# Parts are independent files with retries of their own, so several can travel at once; the
+# runtime proxy throttles one connection, not the link.
+UPLOAD_PARALLEL = max(1, int(os.environ.get("COLAB_UPLOAD_PARALLEL", "4")))
 DEFAULT_MODEL = (
     "https://huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF"
     "/resolve/main/giga-embeddings-480m-0826-q8_0.gguf"
@@ -341,17 +345,32 @@ def _upload(session: str, local: Path, remote: str) -> None:
         return
     parts = _split_file(local)
     target = Path(remote).name
+    pending = []
     for part in parts:
         name = f"{target}.{part.name}"
         if _remote_has(session, name):
             _say(f"{name}: already in the VM, skipping")
             continue
+        pending.append((part, name))
+
+    def _send(part: Path, name: str) -> None:
         _with_retries(
-            lambda part=part, name=name: _colab(
+            lambda: _colab(
                 "upload", str(part), f"{remote}.{part.name}", "-s", session, timeout=None
             ),
             f"upload {name}",
         )
+
+    started = time.monotonic()
+    if UPLOAD_PARALLEL > 1 and len(pending) > 1:
+        _say(f"{len(pending)} parts with {UPLOAD_PARALLEL} uploads at a time")
+        with ThreadPoolExecutor(max_workers=UPLOAD_PARALLEL) as pool:
+            for future in [pool.submit(_send, part, name) for part, name in pending]:
+                future.result()
+        _say(f"uploaded {len(pending)} parts in {time.monotonic() - started:.0f}s")
+    else:
+        for part, name in pending:
+            _send(part, name)
     _say(f"rejoining {len(parts)} parts into {target}")
     cell = (
         "import hashlib, pathlib\n"

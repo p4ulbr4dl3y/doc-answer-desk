@@ -35,17 +35,24 @@ jobs:
     spec: configs/experiments/replay-giga-hybrid-rerank.yaml
     dataset: data/golden/distill-subset30-hard-v2.jsonl
   # E: answers on the hard slice, including the ten near-miss refusals.
+  #
+  # `slices` exists because a session on this tier dies after 15-30 minutes while one agent
+  # question costs 30-60 s: one 60-question job never finishes, a 10-question job does. Each
+  # slice is a normal job (`e-hard-v2-agent-s00`) with its own table and results directory, so
+  # a dead session keeps what it finished; `--merge e-hard-v2-agent` rescores the union.
   - name: e-hard-v2-agent
     spec: configs/experiments/replay-giga-agent-window.yaml
     dataset: data/golden/distill-subset30-hard-v2.jsonl
     answers: true
     trace: true
+    slices: 3
   # F: answer baseline on a fixed 60-question dev slice (40 answerable + 20 refusals).
   # Until this runs, answer metrics are reported but never gated.
   - name: f-dev60-agent
     spec: configs/experiments/replay-giga-agent-window.yaml
     dataset: data/golden/distill-subset30-v1-dev60.jsonl
     answers: true
+    slices: 6
   # G: plain answerer on the same rows as E. Optional: run it after E if time remains.
   - name: g-hard-v2-plain
     spec: configs/experiments/replay-giga-plain.yaml

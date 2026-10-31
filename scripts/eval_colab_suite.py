@@ -62,20 +62,171 @@ def _load_suite(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _select(payload: dict[str, Any], only: str, skip_optional: bool) -> list[dict[str, Any]]:
-    """`--only a,b` also means "run a first": a short Colab session must bank what it can."""
+def _select(
+    payload: dict[str, Any], only: str, skip_optional: bool, staging: Path
+) -> list[dict[str, Any]]:
+    """`--only a,b` also means "run a first": a short Colab session must bank what it can.
+
+    Names are resolved after slicing, so `--only f-dev60-agent-s03` reruns one banked slice
+    while `--only f-dev60-agent` still means the whole job, slices included.
+    """
+    parents = [job for job in payload["jobs"] if not (skip_optional and job.get("optional"))]
+    expanded = _expand_slices(parents, staging)
     wanted = [name.strip() for name in only.split(",") if name.strip()]
-    if wanted:
-        by_name = {job["name"]: job for job in payload["jobs"]}
-        missing = [name for name in wanted if name not in by_name]
-        if missing:
-            raise SystemExit(f"unknown jobs: {missing}")
-        jobs = [by_name[name] for name in dict.fromkeys(wanted)]
-    else:
-        jobs = list(payload["jobs"])
-    if skip_optional:
-        jobs = [job for job in jobs if not job.get("optional")]
-    return jobs
+    if not wanted:
+        return expanded
+    by_name = {job["name"]: job for job in expanded}
+    slices_of: dict[str, list[dict[str, Any]]] = {}
+    for job in expanded:
+        if job.get("slice_of"):
+            slices_of.setdefault(str(job["slice_of"]), []).append(job)
+    chosen: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for name in dict.fromkeys(wanted):
+        if name in slices_of:
+            chosen.extend(slices_of[name])
+        elif name in by_name:
+            chosen.append(by_name[name])
+        else:
+            missing.append(name)
+    if missing:
+        raise SystemExit(f"unknown jobs: {missing}")
+    return chosen
+
+
+def _expand_slices(jobs: list[dict[str, Any]], staging: Path) -> list[dict[str, Any]]:
+    """`slices: N` turns one answer job into N jobs over N contiguous dataset rows.
+
+    A T4 session here lives 15-30 minutes and one agent question costs tens of seconds, so a
+    60-question answer job cannot finish in one session. Each slice is an ordinary job with
+    its own name, table and `results/` directory: a session that dies leaves the finished
+    slices banked, and `--merge <name>` reassembles them into the whole-slice metrics.
+
+    Rows go round-robin (`rows[i::count]`), not in contiguous blocks. Both answer datasets
+    end with a long run of refusal rows, and a contiguous tail slice would be ten refusals:
+    no row carries relevance, so the harness refuses to score it. Round-robin gives every
+    slice a mix, and predictions are aligned to questions by id, so the union of the slices
+    is the same dataset in a different order.
+    """
+    expanded: list[dict[str, Any]] = []
+    for job in jobs:
+        count = int(job.get("slices") or 1)
+        if count <= 1:
+            expanded.append(job)
+            continue
+        source = ROOT / job["dataset"]
+        rows = [line for line in source.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if count > len(rows):
+            raise SystemExit(f"{job['name']}: {count} slices for {len(rows)} rows")
+        target = staging / "slices"
+        target.mkdir(parents=True, exist_ok=True)
+        for index in range(count):
+            path = target / f"{job['name']}-s{index:02d}.jsonl"
+            path.write_text("\n".join(rows[index::count]) + "\n", encoding="utf-8")
+            expanded.append(
+                {
+                    **job,
+                    "name": f"{job['name']}-s{index:02d}",
+                    "dataset": str(path),
+                    "slice_of": job["name"],
+                }
+            )
+        _say(f"{job['name']}: {len(rows)} rows in {index + 1} slices ({job['dataset']})")
+    return expanded
+
+
+def _merge(name: str, job: dict[str, Any], out: Path) -> int:
+    """Reassembles `results/<name>-s*` into `results/<name>`, then rescores without a model.
+
+    `ocrrag_eval score` applies the same metric definitions to the recorded predictions, and
+    every metric is the mean of per-question rows, so the concatenation of the slices is the
+    number a single 60-question run would have produced. Retrieval and answer metric rows are
+    concatenated too: the paired bootstrap compares questions, not runs.
+    """
+    results = out / "results"
+    expected = int(job.get("slices") or 1)
+    slices = sorted(results.glob(f"{name}-s*"))
+    if len(slices) != expected:
+        missing = [
+            f"{name}-s{index:02d}"
+            for index in range(expected)
+            if not (results / f"{name}-s{index:02d}" / "predictions.jsonl").is_file()
+        ]
+        raise SystemExit(f"{name}: {len(slices)}/{expected} slices banked; missing {missing}")
+
+    target = results / name
+    target.mkdir(parents=True, exist_ok=True)
+    artifacts: dict[str, list[str]] = {}
+    for artifact in ("predictions.jsonl", "scores.jsonl", "answer-scores.jsonl", "trace.jsonl"):
+        parts = [directory / artifact for directory in slices if (directory / artifact).is_file()]
+        if not parts:
+            continue
+        if len(parts) != len(slices):
+            raise SystemExit(f"{name}: {artifact} present in {len(parts)}/{len(slices)} slices")
+        (target / artifact).write_text(
+            "".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8"
+        )
+        artifacts[artifact] = [part.parent.name for part in parts]
+
+    datasets = [directory / "dataset.jsonl" for directory in slices]
+    if not all(path.is_file() for path in datasets):
+        raise SystemExit(
+            f"{name}: a slice has no resolved dataset.jsonl; slices recorded before this "
+            "artifact cannot be merged into one score"
+        )
+    (target / "dataset.jsonl").write_text(
+        "".join(path.read_text(encoding="utf-8") for path in datasets), encoding="utf-8"
+    )
+
+    first = json.loads((slices[0] / "snapshot.json").read_text(encoding="utf-8"))
+    command = [
+        sys.executable,
+        "-m",
+        "ocrrag_eval",
+        "score",
+        "--dataset",
+        str(target / "dataset.jsonl"),
+        "--predictions",
+        str(target / "predictions.jsonl"),
+        "--out",
+        str(target / "snapshot.json"),
+        "--namespace",
+        str(first["namespace"]),
+        "--k",
+        str(first["k"]),
+    ]
+    if subprocess.run(command, capture_output=True, text=True).returncode != 0:
+        raise SystemExit(f"{name}: score failed, see {target}")
+    merged = json.loads((target / "snapshot.json").read_text(encoding="utf-8"))
+    slice_metrics = {
+        directory.name: json.loads((directory / "snapshot.json").read_text(encoding="utf-8")).get(
+            "scores", []
+        )
+        for directory in slices
+    }
+    report = {
+        "job": name,
+        "dataset": job["dataset"],
+        "questions": merged["questions"],
+        "slices": artifacts,
+        "metrics": merged["scores"],
+        "answer_metrics": merged.get("answer_scores", []),
+        "per_slice": slice_metrics,
+    }
+    (target / "merge.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    _say(
+        f"{name}: merged {len(slices)} slices, {merged['questions']} questions | "
+        + ", ".join(f"{item['name']} {item['value']:.4f}" for item in merged["scores"])
+        + (
+            " | "
+            + ", ".join(f"{item['name']} {item['value']:.4f}" for item in merged["answer_scores"])
+            if merged.get("answer_scores")
+            else ""
+        )
+    )
+    return 0
 
 
 def _retry(action: Any, description: str, attempts: int = 4) -> Any:
@@ -201,7 +352,7 @@ def _gate(results: Path, jobs: list[dict[str, Any]], write: bool) -> tuple[list[
     problems: list[str] = []
     lines: list[str] = []
     for job in jobs:
-        if job.get("answers"):
+        if job.get("answers") or job.get("slices") or job.get("slice_of"):
             continue
         snapshot = results / job["name"] / "snapshot.json"
         if not snapshot.is_file():
@@ -292,10 +443,27 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--answerer-key", default="", help="defaults to the local auth file")
     parser.add_argument("--write-baseline", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--merge",
+        default="",
+        help="merge banked `name-s*` slices into `name` and rescore; needs no session",
+    )
     args = parser.parse_args(argv)
 
     suite = _load_suite(ROOT / args.suite)
-    jobs = _select(suite, args.only, args.skip_optional)
+    out = Path(args.out).resolve()
+    if args.merge:
+        names = [item.strip() for item in args.merge.split(",") if item.strip()]
+        by_name = {job["name"]: job for job in suite["jobs"]}
+        missing = [name for name in names if name not in by_name]
+        if missing:
+            raise SystemExit(f"unknown jobs: {missing}")
+        for name in names:
+            _merge(name, by_name[name], out)
+        return 0
+
+    (out / "staging").mkdir(parents=True, exist_ok=True)
+    jobs = _select(suite, args.only, args.skip_optional, out / "staging")
     corpus = Path(args.corpus or suite["corpus"]).expanduser()
     tokenizer = Path(args.tokenizer or suite["tokenizer"]).expanduser()
     embed_cache = Path(args.embed_cache or suite["embed_cache"]).expanduser()
@@ -311,7 +479,6 @@ def main(argv: list[str]) -> int:
         raise SystemExit(f"reranker GGUF not found: {rerank}")
     key = base._answerer_key(args.answerer_key) if needs_answerer else ""
 
-    out = Path(args.out).resolve()
     _say(f"{len(jobs)} jobs: {', '.join(job['name'] for job in jobs)}")
     for job in jobs:
         _say(f"  {job['name']:20s} {job['spec']}  {job['dataset']}  split={job.get('split', '')}")

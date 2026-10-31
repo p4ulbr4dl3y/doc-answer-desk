@@ -416,6 +416,10 @@ def _eval_command(
             str(target / "scores.jsonl"),
             "--predictions-out",
             str(target / "predictions.jsonl"),
+            # Evidence quotes become chunk ids only after ingest, and merging slices needs the
+            # resolved rows: `score` refuses a dataset whose relevance is still unresolved.
+            "--dataset-out",
+            str(target / "dataset.jsonl"),
         ]
     if split:
         command += ["--split", split]
