@@ -31,8 +31,26 @@ export interface paths {
         /** Documents */
         get: operations["DocumentsDocuments"];
         put?: never;
-        post?: never;
+        /** UploadDocument */
+        post: operations["DocumentsUploadDocument"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DeleteDocument */
+        delete: operations["DocumentsDocumentIdDeleteDocument"];
         options?: never;
         head?: never;
         patch?: never;
@@ -259,6 +277,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ScanSources */
+        post: operations["SourcesScanScanSources"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -332,6 +367,12 @@ export interface components {
             /** @default  */
             source: string;
         };
+        /** DeleteReport */
+        DeleteReport: {
+            chunks: number;
+            document_id: string;
+            namespace: string;
+        };
         /** DocumentChunk */
         DocumentChunk: {
             chunk_id: string;
@@ -346,6 +387,13 @@ export interface components {
             /** @default  */
             content_hash: string;
             document_id: string;
+            /** @default  */
+            heading: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            origin: "" | "connector" | "upload" | "path";
             page_from: number;
             page_to: number;
             /** @default  */
@@ -354,6 +402,11 @@ export interface components {
             source_name: string;
             /** @default  */
             title: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            title_source: "" | "uploader" | "ocr";
         };
         /** DocumentsResponse */
         DocumentsResponse: {
@@ -371,9 +424,25 @@ export interface components {
         IngestReport: {
             chunks: number;
             document_id: string;
+            /** @default  */
+            heading: string;
             namespace: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            origin: "" | "connector" | "upload" | "path";
             pages: number;
             source: string;
+            /** @default  */
+            source_name: string;
+            /** @default  */
+            title: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            title_source: "" | "uploader" | "ocr";
         };
         /** IngestRequest */
         IngestRequest: {
@@ -427,8 +496,15 @@ export interface components {
             content_hash: string;
             document_id: string;
             /** @default  */
+            heading: string;
+            /** @default  */
             media_type: string;
             namespace: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            origin: "" | "connector" | "upload" | "path";
             /** @default 0 */
             page_count: number;
             /** @default [] */
@@ -439,6 +515,11 @@ export interface components {
             source_name: string;
             /** @default  */
             title: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            title_source: "" | "uploader" | "ocr";
         };
         /** PipelineInfo */
         PipelineInfo: {
@@ -453,6 +534,18 @@ export interface components {
         RowResponse: {
             /** @default [] */
             cells: components["schemas"]["CellResponse"][];
+        };
+        /** ScanReport */
+        ScanReport: {
+            /** @default [] */
+            added: components["schemas"]["SourceChange"][];
+            /** @default [] */
+            changed: components["schemas"]["SourceChange"][];
+            /** @default [] */
+            missing: components["schemas"]["SourceChange"][];
+            namespace: string;
+            /** @default [] */
+            unchanged: components["schemas"]["SourceChange"][];
         };
         /** SearchHit */
         SearchHit: {
@@ -513,6 +606,14 @@ export interface components {
             next_before?: string | null;
             sessions: components["schemas"]["SessionInfo"][];
         };
+        /** SourceChange */
+        SourceChange: {
+            /** @default  */
+            document_id: string;
+            /** @enum {string} */
+            state: "added" | "changed" | "unchanged" | "missing";
+            uri: string;
+        };
         /** SourceInfo */
         SourceInfo: {
             uri: string;
@@ -531,6 +632,13 @@ export interface components {
         TableResponse: {
             /** @default [] */
             rows: components["schemas"]["RowResponse"][];
+        };
+        /** UploadForm */
+        UploadForm: {
+            /** Format: binary */
+            file: string;
+            /** @default  */
+            title: string;
         };
     };
     responses: never;
@@ -599,6 +707,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentsResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsUploadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadForm"];
+            };
+        };
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestAccepted"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdDeleteDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteReport"];
                 };
             };
             /** @description Bad request syntax or unsupported method */
@@ -1011,6 +1195,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourcesResponse"];
+                };
+            };
+        };
+    };
+    SourcesScanScanSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanReport"];
                 };
             };
         };

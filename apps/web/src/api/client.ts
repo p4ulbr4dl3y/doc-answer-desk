@@ -14,6 +14,7 @@ import { getToken, setToken } from '@/lib/token'
 import type { paths } from './schema'
 import type {
   AskResponse,
+  DeleteReport,
   DocumentsResponse,
   IngestAccepted,
   JobStatus,
@@ -21,6 +22,7 @@ import type {
   MeResponse,
   PagesResponse,
   PipelineInfo,
+  ScanReport,
   SessionDetail,
   SessionsResponse,
   SourcesResponse,
@@ -175,4 +177,37 @@ export function ingest(sourcesToIngest: string[]): Promise<IngestAccepted> {
       body: { paths: [], sources: sourcesToIngest },
     }),
   )
+}
+
+/**
+ * Upload one file; the server decides the media type from the bytes, not the name.
+ *
+ * The schema types the multipart part as a binary string, so the body object carries the
+ * file name and a serializer sends the real `FormData`. `title` is an optional name typed
+ * by the uploader; the server normalizes it and ignores an unusable value.
+ */
+export function uploadDocument(file: File, title: string): Promise<IngestAccepted> {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  const trimmed = title.trim()
+  if (trimmed) form.append('title', trimmed)
+  return send(
+    client.POST('/documents', {
+      body: { file: file.name, title: trimmed },
+      bodySerializer: () => form,
+    }),
+  )
+}
+
+export function deleteDocument(documentId: string): Promise<DeleteReport> {
+  return send(
+    client.DELETE('/documents/{document_id}', {
+      params: { path: { document_id: documentId } },
+    }),
+  )
+}
+
+/** Compare the connector with the index; nothing is ingested by this call. */
+export function scanSources(): Promise<ScanReport> {
+  return send(client.POST('/sources/scan'))
 }

@@ -2,14 +2,14 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { usePages } from '@/api/queries'
+import { can, useDeleteDocument, useMe, usePages } from '@/api/queries'
 import { DocumentView } from '@/components/DocumentView'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import type { DocumentSearch } from '@/lib/search'
-import { intValue } from '@/lib/search'
+import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 
 function humanPage(value: FormDataEntryValue | null): number | undefined {
   const page = intValue(value, { min: 1 })
@@ -75,13 +75,18 @@ export function DocumentScreen() {
   const search = useSearch({ from: '/corpus/$documentId' })
   const navigate = useNavigate()
 
+  const me = useMe()
+  const allowed = can(me.data, 'ingest')
+
   const pages = usePages(documentId, search.page_from, search.page_to)
+  const remove = useDeleteDocument()
 
   const firstPageRef = useRef<HTMLLIElement | null>(null)
 
   const [query, setQuery] = useState('')
   const [hit, setHit] = useState(0)
   const [pagesOpen, setPagesOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const windowed = search.page_from !== undefined && search.page_to !== undefined
   const span = windowed ? (search.page_to ?? 0) - (search.page_from ?? 0) : 0
@@ -153,6 +158,18 @@ export function DocumentScreen() {
   }, [query])
 
   const meta = spanPages ? pagesLabel(spanPages.from, spanPages.to) : ''
+  // An uploader's name can override the OCR heading; showing both keeps the provenance.
+  const heading = pages.data?.title_source === 'uploader' ? pages.data.heading : ''
+  const subtitle = [meta, heading ? `в документе: ${heading}` : ''].filter(Boolean).join(' · ')
+
+  async function deleteDocument() {
+    try {
+      await remove.mutateAsync(documentId)
+      await navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } })
+    } catch {
+      // Rendered below; the reader stays so the failure is visible next to the document.
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -161,7 +178,7 @@ export function DocumentScreen() {
           <h1 className="text-xl font-semibold tracking-tight" title={title}>
             {title}
           </h1>
-          <p className="mt-1 text-xs text-neutral-500">{meta}</p>
+          <p className="mt-1 text-xs text-neutral-500">{subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {windowed ? (
@@ -172,8 +189,27 @@ export function DocumentScreen() {
           <Button variant="ghost" size="sm" onClick={() => setPagesOpen((value) => !value)}>
             {pagesOpen ? 'Скрыть страницы' : 'Страницы'}
           </Button>
+          {allowed && (pages.data?.page_count ?? 0) > 0 ? (
+            confirmDelete ? (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => void deleteDocument()}
+                disabled={remove.isPending}
+                onBlur={() => setConfirmDelete(false)}
+              >
+                {remove.isPending ? 'Удаляю…' : 'Точно удалить? Нажмите ещё раз'}
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => setConfirmDelete(true)}>
+                Удалить
+              </Button>
+            )
+          ) : null}
         </div>
       </header>
+
+      {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
 
       {pagesOpen ? (
         <Card>

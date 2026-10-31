@@ -164,3 +164,31 @@ export function useIngest() {
     },
   })
 }
+
+/** Queue OCR for one uploaded file; the job appears in the same list as a connector run. */
+export function useUpload() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ file, title }: { file: File; title: string }) => api.uploadDocument(file, title),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.jobs })
+    },
+  })
+}
+
+/** A hard delete: every read of the corpus is stale afterwards. */
+export function useDeleteDocument() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: api.deleteDocument,
+    onSuccess: () => {
+      // The prefix covers the indexed corpus and every per-document reader.
+      void client.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
+}
+
+/** A read-only diff of connector and index; the mutation shape keeps one loading state. */
+export function useScanSources() {
+  return useMutation({ mutationFn: api.scanSources })
+}

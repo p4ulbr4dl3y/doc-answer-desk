@@ -1,8 +1,19 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 
-import { can, useIngest, useJob, useJobs, useMe, useSources } from '@/api/queries'
-import type { JobState, JobStatus } from '@/api/types'
+import {
+  can,
+  useDeleteDocument,
+  useIngest,
+  useJob,
+  useJobs,
+  useMe,
+  useScanSources,
+  useSources,
+  useUpload,
+} from '@/api/queries'
+import type { JobState, JobStatus, SourceChange } from '@/api/types'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Progress, Spinner } from '@/components/ui'
 import {
   chunksLabel,
@@ -12,6 +23,7 @@ import {
   formatTime,
   jobStateLabel,
   plural,
+  shortId,
 } from '@/lib/format'
 
 function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
@@ -75,10 +87,7 @@ function JobCard({ job }: { job: JobStatus }) {
         {job.documents.length > 0 ? (
           <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
             {job.documents.map((report) => {
-              const name = documentName({
-                document_id: report.document_id,
-                source: report.source,
-              })
+              const name = documentName(report)
               return (
                 <li
                   key={report.document_id}
@@ -107,6 +116,221 @@ function JobCard({ job }: { job: JobStatus }) {
 }
 
 type Item = { uri: string; name: string }
+
+const ACCEPTED = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg'
+
+/**
+ * Upload one file: the server reads its type from the signature, not from the name.
+ *
+ * `title` is optional and is data, not a guess: an empty field means the OCR heading
+ * names the document. A successful upload queues a job, which the caller opens.
+ */
+function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void }) {
+  const upload = useUpload()
+  const form = useRef<HTMLFormElement | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [title, setTitle] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!file || upload.isPending) return
+    try {
+      const accepted = await upload.mutateAsync({ file, title })
+      setFile(null)
+      setTitle('')
+      form.current?.reset()
+      onAccepted(accepted.job_id)
+    } catch {
+      // Rendered below; the chosen file stays so it can be retried.
+    }
+  }
+
+  return (
+    <Card title="Загрузить документ">
+      <form ref={form} onSubmit={(event) => void submit(event)} className="space-y-3 px-4 py-3">
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-neutral-800">Файл</span>
+          <input
+            type="file"
+            accept={ACCEPTED}
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:bg-neutral-900 file:px-3 file:text-sm file:font-medium file:text-white hover:file:bg-neutral-700"
+          />
+          <span className="mt-1 block text-xs text-neutral-500">
+            PDF, PNG или JPEG, до 64 МБ. Тип проверяется по содержимому файла, поэтому
+            переименованный архив не будет принят.
+          </span>
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium text-neutral-800">
+            Название <span className="font-normal text-neutral-500">(необязательно)</span>
+          </span>
+          <input
+            type="text"
+            value={title}
+            maxLength={300}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Например, договор аренды"
+            className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
+          />
+          <span className="mt-1 block text-xs text-neutral-500">
+            Если оставить пустым, документ назовёт заголовок, который найдёт OCR.
+          </span>
+        </label>
+
+        <Button type="submit" disabled={!file || upload.isPending}>
+          {upload.isPending ? 'Загружаю…' : 'Загрузить и распознать'}
+        </Button>
+
+        {upload.isError ? <ErrorNotice error={upload.error} title="Файл не загрузился" /> : null}
+      </form>
+    </Card>
+  )
+}
+
+function ChangeRow({ change, tone }: { change: SourceChange; tone: string }) {
+  const name = fileName(change.uri) || shortId(change.document_id)
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 py-1">
+      <span className="min-w-0 truncate" title={change.uri}>
+        {change.document_id ? (
+          <Link
+            to="/corpus/$documentId"
+            params={{ documentId: change.document_id }}
+            className="text-sky-900 underline-offset-2 hover:underline"
+          >
+            {name}
+          </Link>
+        ) : (
+          name
+        )}
+      </span>
+      <span className={`text-xs ${tone}`}>
+        {change.state === 'unchanged' ? 'уже в индексе' : ''}
+      </span>
+    </li>
+  )
+}
+
+/**
+ * Compare the connector with the index and act on the diff.
+ *
+ * Nothing changes until the operator submits uris; a scan only fetches and hashes. Missing
+ * documents are connector entries the index still holds, so deleting them is offered as a
+ * separate, confirmed action (ADR-0033).
+ */
+function ScanCard({ onIngest }: { onIngest: (uris: string[]) => void }) {
+  const scan = useScanSources()
+  const remove = useDeleteDocument()
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const report = scan.data
+  const pending = report ? [...report.added, ...report.changed] : []
+  const missing = report?.missing ?? []
+
+  async function removeMissing() {
+    try {
+      for (const change of missing) {
+        await remove.mutateAsync(change.document_id)
+      }
+      setConfirmRemove(false)
+      await scan.mutateAsync()
+    } catch {
+      // Rendered below; the list stays so the rest can be retried.
+    }
+  }
+
+  return (
+    <Card
+      title="Сверка с источником"
+      actions={
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void scan.mutateAsync()}
+          disabled={scan.isPending}
+        >
+          {scan.isPending ? 'Проверяю…' : 'Проверить'}
+        </Button>
+      }
+    >
+      {scan.isError ? (
+        <div className="px-4 py-4">
+          <ErrorNotice error={scan.error} title="Сверка не удалась" />
+        </div>
+      ) : null}
+
+      {report ? (
+        <div className="space-y-3 px-4 py-3 text-sm">
+          <div className="flex flex-wrap gap-2">
+            <Badge tone="neutral">новых: {report.added.length}</Badge>
+            <Badge tone="amber">изменено: {report.changed.length}</Badge>
+            <Badge tone="green">без изменений: {report.unchanged.length}</Badge>
+            {missing.length > 0 ? <Badge tone="red">пропало: {missing.length}</Badge> : null}
+          </div>
+
+          {pending.length > 0 ? (
+            <>
+              <ul className="divide-y divide-neutral-100">
+                {pending.map((change) => (
+                  <ChangeRow
+                    key={`${change.state}:${change.uri}`}
+                    change={change}
+                    tone="text-neutral-500"
+                  />
+                ))}
+              </ul>
+              <Button
+                onClick={() => onIngest(pending.map((change) => change.uri))}
+                disabled={remove.isPending}
+              >
+                Индексировать новые и изменённые ({pending.length})
+              </Button>
+            </>
+          ) : (
+            <p className="text-neutral-600">Новых и изменённых файлов нет.</p>
+          )}
+
+          {missing.length > 0 ? (
+            <div className="space-y-2 rounded-md border border-red-200 bg-red-50 px-3 py-2">
+              <p className="text-xs text-red-800">
+                Эти документы ещё в индексе, но коннектор их больше не находит.
+              </p>
+              <ul className="divide-y divide-red-100">
+                {missing.map((change) => (
+                  <ChangeRow key={`missing:${change.uri}`} change={change} tone="text-red-700" />
+                ))}
+              </ul>
+              {confirmRemove ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => void removeMissing()}
+                  disabled={remove.isPending}
+                  onBlur={() => setConfirmRemove(false)}
+                >
+                  {remove.isPending ? 'Удаляю…' : 'Точно удалить? Нажмите ещё раз'}
+                </Button>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => setConfirmRemove(true)}>
+                  Удалить отсутствующие ({missing.length})
+                </Button>
+              )}
+            </div>
+          ) : null}
+
+          {remove.isError ? (
+            <ErrorNotice error={remove.error} title="Документ не удалился" />
+          ) : null}
+        </div>
+      ) : (
+        <p className="px-4 py-3 text-sm text-neutral-600">
+          Проверка ничего не меняет: она сравнивает файлы коннектора с тем, что уже в индексе.
+        </p>
+      )}
+    </Card>
+  )
+}
 
 export function QueueScreen() {
   const me = useMe()
@@ -184,6 +408,10 @@ export function QueueScreen() {
           <JobCard job={selectedJob.data} />
         ) : null
       ) : null}
+
+      <UploadCard onAccepted={(jobId) => void navigate({ to: '/queue', search: { job: jobId } })} />
+
+      <ScanCard onIngest={(uris) => void run(uris)} />
 
       <Card
         title="Документы к индексации"
