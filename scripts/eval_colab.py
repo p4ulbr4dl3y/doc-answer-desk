@@ -34,6 +34,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -47,8 +48,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE_DIR = "/content/eval"
 POLL_INTERVAL_S = 30.0
-# Colab's contents API answers 400 for a 154 MiB body; 32 MiB parts go through.
-UPLOAD_CHUNK_BYTES = 32 * 1024 * 1024
+# Colab's contents API answers 400 for a 154 MiB body and drops 8 MiB bodies when the
+# runtime proxy is under load; 4 MiB parts go through where 32 MiB did not.
+UPLOAD_CHUNK_BYTES = int(os.environ.get("COLAB_UPLOAD_CHUNK_MB", "4")) * 1024 * 1024
 DEFAULT_MODEL = (
     "https://huggingface.co/p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF"
     "/resolve/main/giga-embeddings-480m-0826-q8_0.gguf"
@@ -293,7 +295,7 @@ def _wait(session: str, out: Path, timeout_min: float) -> dict[str, Any]:
         time.sleep(POLL_INTERVAL_S)
 
 
-def _with_retries(action: Any, description: str, attempts: int = 4, backoff: float = 10.0) -> Any:
+def _with_retries(action: Any, description: str, attempts: int = 6, backoff: float = 5.0) -> Any:
     """Colab's contents API drops connections under load; one failure is noise, not a verdict.
 
     Every action wrapped here is idempotent (same target path), so re-running it after an

@@ -91,11 +91,9 @@ def _retry(action: Any, description: str, attempts: int = 4) -> Any:
     return None
 
 
-def _upload(session: str, local: Path, remote: str, *, timeout: float | None = None) -> None:
-    _retry(
-        lambda: base._colab("upload", str(local), remote, "-s", session, timeout=timeout),
-        f"upload {local.name}",
-    )
+def _upload(session: str, local: Path, remote: str) -> None:
+    """Chunked and resumable: `base._upload` splits big files and skips parts already sent."""
+    _retry(lambda: base._upload(session, local, remote), f"upload {local.name}")
 
 
 def _upload_datasets(session: str, jobs: list[dict[str, Any]]) -> dict[str, str]:
@@ -107,7 +105,7 @@ def _upload_datasets(session: str, jobs: list[dict[str, Any]]) -> dict[str, str]
             continue
         remote = f"dataset-{len(names)}.jsonl"
         names[str(source)] = remote
-        _upload(session, source, f"{base.REMOTE_DIR}/{remote}", timeout=None)
+        _upload(session, source, f"{base.REMOTE_DIR}/{remote}")
     return names
 
 
@@ -350,7 +348,7 @@ def main(argv: list[str]) -> int:
         "print('__CLEANED__')\n",
     )
     for name in ("repo.tar.gz", "corpus.tar.gz"):
-        _upload(args.session, staging / name, f"{base.REMOTE_DIR}/{name}", timeout=None)
+        _upload(args.session, staging / name, f"{base.REMOTE_DIR}/{name}")
     _upload(
         args.session,
         SCRIPTS / "colab_eval_remote.py",
@@ -374,9 +372,9 @@ def main(argv: list[str]) -> int:
     jobs_path = staging / "jobs.json"
     jobs_path.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     _upload(args.session, jobs_path, f"{base.REMOTE_DIR}/jobs.json")
-    _upload(args.session, tokenizer, f"{base.REMOTE_DIR}/{tokenizer.name}", timeout=None)
+    _upload(args.session, tokenizer, f"{base.REMOTE_DIR}/{tokenizer.name}")
     if embed_cache.is_file():
-        _upload(args.session, embed_cache, f"{base.REMOTE_DIR}/{embed_cache.name}", timeout=None)
+        _upload(args.session, embed_cache, f"{base.REMOTE_DIR}/{embed_cache.name}")
     if not base._remote_has(args.session, rerank.name):
         _say(f"uploading reranker GGUF {rerank.name} ({rerank.stat().st_size // 1048576} MiB)")
         _retry(
