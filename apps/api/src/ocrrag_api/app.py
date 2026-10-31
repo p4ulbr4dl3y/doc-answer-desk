@@ -51,6 +51,7 @@ from .jobs import Job, JobRegistry
 from .schemas import (
     AskRequest,
     AskResponse,
+    ChunksResponse,
     DocumentsResponse,
     IngestAccepted,
     IngestRequest,
@@ -106,6 +107,7 @@ def create_app(
             info,
             me,
             documents,
+            document_chunks,
             sources,
             ask,
             search,
@@ -238,6 +240,31 @@ async def documents(
         documents=page.documents,
         total=page.total,
         next_after=page.next_after,
+    )
+
+
+@get("/documents/{document_id:str}/chunks")
+async def document_chunks(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+    page_from: Annotated[int | None, Parameter(ge=0)] = None,
+    page_to: Annotated[int | None, Parameter(ge=0)] = None,
+) -> ChunksResponse:
+    """The text behind a citation: one page window, or the document when unbounded.
+
+    A window selects chunks whose page span overlaps it, so a citation on page 7 shows the
+    whole page rather than only the chunk that starts there. An unknown document is an
+    empty window: a stale citation is not a client error.
+    """
+    window = await state.service.document_chunks(
+        principal, document_id, page_from=page_from, page_to=page_to
+    )
+    return ChunksResponse(
+        namespace=window.namespace,
+        document_id=window.document_id,
+        source=window.source,
+        chunks=window.chunks,
     )
 
 

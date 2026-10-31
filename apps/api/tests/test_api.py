@@ -215,6 +215,43 @@ def test_document_paging_inputs_are_validated(tmp_path: Path) -> None:
     assert unknown_cursor.json()["error"]["code"] == "ConfigError"
 
 
+def test_documents_report_where_they_came_from(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        documents = client.get("/documents").json()["documents"]
+
+    assert sorted(document["source"] for document in documents) == ["act.txt", "policy.txt"]
+
+
+def test_chunks_expose_the_text_behind_a_citation(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        document = client.get("/documents").json()["documents"][0]
+        window = client.get(f"/documents/{document['document_id']}/chunks").json()
+
+    assert window["document_id"] == document["document_id"]
+    assert window["source"] == document["source"]
+    assert window["chunks"], "a cited document must expose its text"
+    assert all(chunk["document_id"] == document["document_id"] for chunk in window["chunks"])
+    assert all(chunk["text"] for chunk in window["chunks"])
+
+
+def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        client.post("/ingest")
+        unknown = client.get("/documents/missing/chunks")
+        negative = client.get("/documents/x/chunks", params={"page_from": -1})
+        inverted = client.get("/documents/x/chunks", params={"page_from": 2, "page_to": 1})
+
+    # A stale citation is an empty window, not a server error.
+    assert unknown.status_code == 200
+    assert unknown.json()["chunks"] == []
+    assert negative.status_code == 400
+    assert negative.json()["error"]["code"] == "ValidationError"
+    assert inverted.status_code == 400
+    assert inverted.json()["error"]["code"] == "ConfigError"
+
+
 def test_ingest_accepts_paths(tmp_path: Path) -> None:
     document = tmp_path / "extra.txt"
     document.write_text("Дополнительный акт подписан.", encoding="utf-8")

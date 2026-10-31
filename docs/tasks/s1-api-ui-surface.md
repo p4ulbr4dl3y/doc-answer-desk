@@ -35,7 +35,7 @@ dod:
 - `packages/session-jsonl/`: `SESSION_ID_PATTERN` публикуется как контракт.
 - Не входит: раздача статики, cookie-аутентификация, стриминг, отмена ingest,
   `source` у документа и чтение чанка по id - это контракт стора, отдельный таск
-  `contract-store-source-and-chunks` (proposed).
+  `contract-store-source-and-chunks` (сделан в ADR-0029, `store@3`).
 
 ## Решения
 - **`/sources` под scope `ingest`.** `PipelineService.sources` уже существовал, но
@@ -65,5 +65,5 @@ dod:
 | `caller-scopes` | `me`, `MeResponse`, `test_me_reports_the_actions_the_caller_may_take`, `test_missing_scope_is_403_not_401` |
 | `session-id-contract` | `SESSION_ID_PATTERN` в `session-jsonl`, `SessionId`/`AskRequest.session`, `recorded_session`, `test_a_malformed_session_id_is_a_validation_error` |
 | `api-tests` | `apps/api/tests/test_api.py`, `apps/api/tests/test_auth.py` |
-| `contract-gaps-recorded` | `docs/tasks/contract-store-source-and-chunks.md` (proposed), ADR-0028 |
+| `contract-gaps-recorded` | `docs/tasks/contract-store-source-and-chunks.md` (closed by ADR-0029), ADR-0028 |
 | `make-check-green` | `make check` |

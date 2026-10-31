@@ -15,6 +15,7 @@ import anyio
 import yaml
 from ocrrag_core import (
     Answer,
+    Chunk,
     ConfigError,
     DocumentStat,
     Hit,
@@ -46,6 +47,10 @@ MAX_QUERY_CHARS = 2000
 MAX_FILTER_DOCUMENTS = 200
 # An ingest request names paths or sources; both are lists, so both are bounded.
 MAX_INGEST_ITEMS = 100
+# A cited page read is a window, not a dump of the document: the caller picks the window,
+# so the server bounds how many chunks one response can carry. The bound is enforced, not
+# applied silently: a truncated answer would look complete while hiding text.
+MAX_READ_CHUNKS = 100
 # A page is bounded for the same reason every other list is (ADR-0023): a response whose
 # size the caller did not choose becomes an outage waiting for a big corpus or journal.
 DEFAULT_PAGE_SIZE = 50
@@ -127,6 +132,7 @@ class DocumentInfo(ServiceModel):
     chunks: int
     page_from: int
     page_to: int
+    source: str = ""
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -135,6 +141,7 @@ class DocumentInfo(ServiceModel):
             chunks=stat.chunks,
             page_from=stat.page_from,
             page_to=stat.page_to,
+            source=stat.source,
         )
 
 
@@ -149,6 +156,40 @@ class DocumentPage(ServiceModel):
     documents: tuple[DocumentInfo, ...] = ()
     total: int = 0
     next_after: str | None = None
+
+
+class DocumentChunk(ServiceModel):
+    """One stored chunk on the wire: text and the pages it covers, no index internals."""
+
+    chunk_id: str
+    document_id: str
+    page_from: int
+    page_to: int
+    text: str
+
+    @classmethod
+    def from_chunk(cls, chunk: Chunk) -> Self:
+        return cls(
+            chunk_id=chunk.id,
+            document_id=chunk.document_id,
+            page_from=chunk.page_from,
+            page_to=chunk.page_to,
+            text=chunk.text,
+        )
+
+
+class DocumentChunks(ServiceModel):
+    """The evidence behind a citation: one document's chunks, optionally a page window.
+
+    `source` is here because a client opening a citation needs the document's name in the
+    same round trip. An unknown document is an empty window, not an error: a stale
+    citation is not the server's fault (ADR-0029).
+    """
+
+    namespace: str
+    document_id: str
+    source: str = ""
+    chunks: tuple[DocumentChunk, ...] = ()
 
 
 class PipelineService:
@@ -286,6 +327,43 @@ class PipelineService:
             next_after=page[-1].document_id if len(stats) > len(page) else None,
         )
 
+    async def document_chunks(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> DocumentChunks:
+        """The evidence behind a citation: a document's chunks, optionally a page window.
+
+        `search` is the read-corpus scope: a window is the same text the filter already
+        exposes. The window is chosen by the caller, so a read wider than
+        `MAX_READ_CHUNKS` is refused with a hint to narrow it - a silently truncated
+        page would look complete while hiding text.
+        """
+        principal.require("search")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        _check_page("page_from", page_from)
+        _check_page("page_to", page_to)
+        if page_from is not None and page_to is not None and page_to < page_from:
+            raise ConfigError("page_to must be >= page_from")
+        window = await self._pipeline.document_chunks(
+            document_id, page_from=page_from, page_to=page_to
+        )
+        if len(window.chunks) > MAX_READ_CHUNKS:
+            raise ConfigError(
+                f"window has {len(window.chunks)} chunks, at most {MAX_READ_CHUNKS}: "
+                "narrow page_from/page_to"
+            )
+        return DocumentChunks(
+            namespace=self.namespace,
+            document_id=window.document_id,
+            source=window.source,
+            chunks=tuple(DocumentChunk.from_chunk(chunk) for chunk in window.chunks),
+        )
+
     async def search(
         self,
         principal: Principal,
@@ -374,6 +452,13 @@ def _check_range(name: str, value: int, low: int, high: int) -> None:
         raise ConfigError(f"{name} must be {low}..{high}")
 
 
+def _check_page(name: str, value: int | None) -> None:
+    """Pages are zero-based; a huge number is harmless (it selects nothing), a negative one
+    is a caller bug, not an empty window."""
+    if value is not None and value < 0:
+        raise ConfigError(f"{name} must be >= 0")
+
+
 def _expand(path: Path) -> Path:
     return path.expanduser()
 
@@ -391,9 +476,12 @@ __all__ = [
     "MAX_INGEST_ITEMS",
     "MAX_PAGE_SIZE",
     "MAX_QUERY_CHARS",
+    "MAX_READ_CHUNKS",
     "MAX_SEARCH_CANDIDATES",
     "MAX_SEARCH_K",
     "MIN_SEARCH_K",
+    "DocumentChunk",
+    "DocumentChunks",
     "DocumentInfo",
     "DocumentPage",
     "IngestReport",

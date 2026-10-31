@@ -87,11 +87,20 @@ def test_http_corpus_to_answer_with_citation(tmp_path: Path) -> None:
         ]
         hits = client.post("/search", json={"query": "кто подписал акт", "k": 3}).json()["hits"]
         dialogue = client.get("/sessions/walk").json()
+        citation = answer["citations"][0]
+        evidence = client.get(
+            f"/documents/{citation['document_id']}/chunks",
+            params={"page_from": citation["page_from"], "page_to": citation["page_to"]},
+        ).json()
 
     assert answer["citations"], "the answer must be grounded in the ingested corpus"
     assert answer["citations"][0]["document_id"]
     assert hits, "search must return the same chunks the answerer saw"
     assert hits[0]["chunk_id"] == answer["citations"][0]["chunk_id"]
+    # A citation opens into the stored text: the client can show the page, not just a snippet.
+    assert [chunk["chunk_id"] for chunk in evidence["chunks"]], "a citation must be readable back"
+    assert evidence["document_id"] == citation["document_id"]
+    assert evidence["source"] in docs
     # The dialogue written by the request is readable back over HTTP, in order.
     assert [message["role"] for message in dialogue["messages"]] == ["user", "assistant"]
     assert dialogue["messages"][1]["text"] == answer["text"]

@@ -14,7 +14,13 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
-from ocrrag_services import LOCAL_PRINCIPAL, Forbidden, PipelineService, Principal
+from ocrrag_services import (
+    LOCAL_PRINCIPAL,
+    MAX_READ_CHUNKS,
+    Forbidden,
+    PipelineService,
+    Principal,
+)
 
 SPEC = """
 version: "2"
@@ -190,6 +196,63 @@ async def test_document_page_walks_by_cursor(tmp_path: Path) -> None:
     assert first.next_after == ordered[1]
     assert [item.document_id for item in second.documents] == ordered[2:]
     assert second.next_after is None
+
+
+async def test_document_chunks_carry_the_source_and_the_text(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        report = (await service.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
+        page = await service.document_page(LOCAL_PRINCIPAL)
+        window = await service.document_chunks(LOCAL_PRINCIPAL, report.document_id)
+
+    assert page.documents[0].source == str(document)
+    assert window.namespace == page.namespace
+    assert window.source == str(document)
+    assert window.chunks, "an ingested document must expose its stored text"
+    assert all(chunk.document_id == report.document_id for chunk in window.chunks)
+    assert all(chunk.text for chunk in window.chunks)
+
+
+async def test_document_chunks_are_bounded_validated_and_scoped(tmp_path: Path) -> None:
+    asker = Principal(subject="token:asker", scopes=frozenset({"ask"}), kind="token")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        empty = await service.document_chunks(LOCAL_PRINCIPAL, "missing")
+        with pytest.raises(ConfigError, match="page_to must be >= page_from"):
+            await service.document_chunks(LOCAL_PRINCIPAL, "doc", page_from=2, page_to=1)
+        with pytest.raises(ConfigError, match=r"page_from must be >= 0"):
+            await service.document_chunks(LOCAL_PRINCIPAL, "doc", page_from=-1)
+        with pytest.raises(ConfigError, match="document_id is empty"):
+            await service.document_chunks(LOCAL_PRINCIPAL, "")
+        with pytest.raises(Forbidden, match="search"):
+            await service.document_chunks(asker, "doc")
+        namespace = service.namespace
+
+    assert (empty.namespace, empty.source, empty.chunks) == (namespace, "", ())
+
+
+async def test_a_read_wider_than_the_limit_is_refused_not_truncated(tmp_path: Path) -> None:
+    dense = CORPUS_SPEC.replace("{min_tokens: 1}", "{max_tokens: 2, overlap: 0, min_tokens: 1}")
+    # Two pages of 70 chunks each: the whole document is over the cap, one page is not.
+    page = " ".join(f"слово{index}" for index in range(140))
+    document = tmp_path / "long.txt"
+    document.write_text(f"{page}\f{page}", encoding="utf-8")
+
+    async with await PipelineService.open(
+        _spec(tmp_path, dense), registry=_registry({})
+    ) as service:
+        report = (await service.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
+        with pytest.raises(ConfigError, match="narrow page_from/page_to"):
+            await service.document_chunks(LOCAL_PRINCIPAL, report.document_id)
+        first_page = await service.document_chunks(
+            LOCAL_PRINCIPAL, report.document_id, page_from=0, page_to=0
+        )
+
+    assert report.chunks > MAX_READ_CHUNKS
+    # The hint in the error is actionable: a page window is what a citation asks for.
+    assert len(first_page.chunks) == report.chunks // 2
 
 
 async def test_documents_need_the_search_scope(tmp_path: Path) -> None:

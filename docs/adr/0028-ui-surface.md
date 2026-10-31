@@ -77,5 +77,6 @@
 - **Не закрыто этим ADR:** читаемое имя документа (`DocumentStat.source`) и чтение
   чанка/страницы по id. Оба требуют изменения контракта `Store` (сейчас у стора нет
   ни `source` в статистике, ни чтения по id) и оформлены как
-  `docs/tasks/contract-store-source-and-chunks.md` (proposed). До него цитата
-  проверяется по `snippet` и по `/search`.
+  `docs/tasks/contract-store-source-and-chunks.md`. Сделано в ADR-0029 (`store@3`):
+  `source` есть в `/documents`, цитата открывается через
+  `GET /documents/{id}/chunks`.

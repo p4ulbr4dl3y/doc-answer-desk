@@ -15,6 +15,7 @@ from ocrrag_services import (
     MAX_SEARCH_K,
     MIN_SEARCH_K,
     SESSION_ID_PATTERN,
+    DocumentChunk,
     DocumentInfo,
     IngestReport,
     SearchHit,
@@ -129,6 +130,15 @@ class SourcesResponse(ApiModel):
     sources: tuple[SourceInfo, ...]
 
 
+class ChunksResponse(ApiModel):
+    """One document's text, optionally a page window: what a citation points at."""
+
+    namespace: str
+    document_id: str
+    source: str = ""
+    chunks: tuple[DocumentChunk, ...] = ()
+
+
 class MeResponse(ApiModel):
     """What this caller may do, so a client hides actions its token cannot exercise.
 
@@ -148,6 +158,7 @@ class SessionsResponse(ApiModel):
 __all__ = [
     "AskRequest",
     "AskResponse",
+    "ChunksResponse",
     "DocumentsResponse",
     "IngestAccepted",
     "IngestRequest",
