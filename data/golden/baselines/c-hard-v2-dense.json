@@ -1,0 +1,35 @@
+{
+ "version": "1",
+ "dataset": "distill-subset30-hard-v2",
+ "queries_sha": "32e676a483f7381780e007b4ead3b1e4d85020485bd1cf120b76e05f7a0116b2",
+ "namespace": "distill-ocr_uocr2-q4km-ru-20261028_giga_1024_2de0d087",
+ "questions": 30,
+ "k": 40,
+ "scores": [
+  {
+   "name": "recall@10",
+   "version": 1,
+   "value": 1.0
+  },
+  {
+   "name": "recall@40",
+   "version": 1,
+   "value": 1.0
+  },
+  {
+   "name": "doc_recall@10",
+   "version": 1,
+   "value": 1.0
+  },
+  {
+   "name": "mrr@10",
+   "version": 1,
+   "value": 0.6863
+  },
+  {
+   "name": "ndcg@10",
+   "version": 1,
+   "value": 0.7637
+  }
+ ]
+}

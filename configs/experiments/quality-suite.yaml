@@ -58,4 +58,5 @@ jobs:
     spec: configs/experiments/replay-giga-plain.yaml
     dataset: data/golden/distill-subset30-hard-v2.jsonl
     answers: true
+    slices: 3
     optional: true

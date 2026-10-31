@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -252,13 +251,19 @@ def _upload(session: str, local: Path, remote: str) -> None:
 
 
 def _upload_datasets(session: str, jobs: list[dict[str, Any]]) -> dict[str, str]:
-    """One upload per distinct dataset; the jobs file names them, so paths stay portable."""
+    """One upload per distinct dataset, named after the file, so a snapshot names its data.
+
+    The remote path becomes the dataset label in `snapshot.json`: `dataset-0` says nothing
+    six months later, `distill-subset30-v1:dev` does.
+    """
     names: dict[str, str] = {}
     for job in jobs:
         source = (ROOT / job["dataset"]).resolve()
         if str(source) in names:
             continue
-        remote = f"dataset-{len(names)}.jsonl"
+        remote = f"{source.stem}.jsonl"
+        if remote in names.values():
+            remote = f"{source.stem}-{len(names)}.jsonl"
         names[str(source)] = remote
         _upload(session, source, f"{base.REMOTE_DIR}/{remote}")
     return names
@@ -337,14 +342,26 @@ def _wait_suite(
 
 
 def _unpack_results(out: Path) -> Path:
+    """Extract over the banked results, never instead of them.
+
+    Each session starts on a fresh VM, so its archive holds only the jobs that session ran.
+    Wiping `results/` first would delete the jobs earlier sessions banked - and the merged
+    directories built from them.
+    """
+    target = out / "results"
     archive = out / "results.tar.gz"
     if not archive.is_file():
-        return out / "results"
-    target = out / "results"
-    shutil.rmtree(target, ignore_errors=True)
+        return target
+    target.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:gz") as bundle:
         bundle.extractall(out, filter="data")
     return target
+
+
+def _dataset_label(job: dict[str, Any]) -> str:
+    """`distill-subset30-v1:dev`, as `select_split` would have named it in a local run."""
+    name = Path(job["dataset"]).stem
+    return f"{name}:{job['split']}" if job.get("split") else name
 
 
 def _gate(results: Path, jobs: list[dict[str, Any]], write: bool) -> tuple[list[str], list[str]]:
@@ -361,8 +378,15 @@ def _gate(results: Path, jobs: list[dict[str, Any]], write: bool) -> tuple[list[
         current = Snapshot.model_validate_json(snapshot.read_text(encoding="utf-8"))
         baseline_path = BASELINES / f"{job['name']}.json"
         if write:
+            # The VM knows the dataset as `dataset-0`; a committed baseline must name the file
+            # it scores. The label is informational - comparability is `queries_sha` and the
+            # metric values, both untouched here.
+            payload = json.loads(snapshot.read_text(encoding="utf-8"))
+            payload["dataset"] = _dataset_label(job)
             baseline_path.parent.mkdir(parents=True, exist_ok=True)
-            baseline_path.write_text(snapshot.read_text(encoding="utf-8"), encoding="utf-8")
+            baseline_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+            )
             lines.append(f"{job['name']}: baseline written to {baseline_path.relative_to(ROOT)}")
             continue
         if not baseline_path.is_file():

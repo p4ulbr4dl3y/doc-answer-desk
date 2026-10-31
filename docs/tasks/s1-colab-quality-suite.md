@@ -15,7 +15,7 @@ scope:
   - docs/bench/colab-eval.md
   - docs/experiments/2026-11-01-colab-quality-suite.md
   - docs/tasks/s1-colab-quality-suite.md
-status: doing
+status: review
 dod:
   - hard-v2-rows-resolve-to-one-chunk-of-the-production-ingest
   - every-quote-verbatim-and-answer-inside-it
@@ -104,7 +104,45 @@ near-miss отказов:
 - Smoke-прогон харнесса на hard-v2: 30 вопросов, 541 чанк, ingest без падений.
 - `labs/answer_subset.py`: 60 вопросов, 5 типов, 18 документов с цитатами.
 
+## Результат прогона
+
+Числа, разбор и честный список того, что не вышло - `docs/experiments/2026-11-01-colab-quality-suite.md`.
+
+| job | вопросов | главное число |
+| --- | ---: | --- |
+| `a-dev-dense` | 156 | recall@10 0.9173, mrr@10 0.8770 |
+| `b-heldout-dense` | 94 | recall@10 0.8198, mrr@10 0.7685 |
+| `c-hard-v2-dense` | 30 | recall@10 1.0000, mrr@10 0.6863 |
+| `d-hard-v2-hybrid` | 30 | идентичен `c` по всем метрикам |
+| `e-hard-v2-agent` | 30 | citation_precision 0.3173, refusal_correct 0.7333 |
+| `f-dev60-agent` | 60 | citation_precision 0.7246, refusal_correct 0.9000 |
+| `g-hard-v2-plain` | 30 | citation_precision 0.2989, refusal_correct 0.7000 |
+
+По DoD:
+
+- `hard-v2-rows-resolve-to-one-chunk-of-the-production-ingest` - да, 30/30, и это же
+  подтвердили разрешённые датасеты кусков `e`.
+- `every-quote-verbatim-and-answer-inside-it` - да, `labs/golden_check.py` 30/30.
+- `hard-v2-does-not-relabel-v1-chunks` - да, чанки v1 исключены при сборке.
+- `one-colab-session-runs-all-jobs-with-a-shared-embed-cache` - **нет**. Набор как единица
+  работы готов (`--only` в нужном порядке, общий кеш, один Postgres), но сессия на этом
+  тарифе живёт 15-30 минут, и 9 задач в неё не влезают. Появились `slices`/`--merge`;
+  прогон шёл несколькими сессиями подряд, каждая продолжает с того, что уже лежит в
+  `results/`.
+- `per-job-artifacts-and-progress-visible-during-the-run` - да, `status.json` и
+  `results.tar.gz` после каждой задачи.
+- `retrieval-baselines-committed-for-dev-and-heldout` - да,
+  `data/golden/baselines/{a-dev-dense,b-heldout-dense}.json`, проверено `gate`.
+- `dense-vs-hybrid-on-hard-v2-with-a-paired-bootstrap` - бутстрэп есть, но вырожденный:
+  разница нулевая на каждом вопросе. Срез не ставит задачу, где ветки расходятся.
+- `answer-metrics-measured-on-a-fixed-60-question-dev-slice` - да, `f-dev60-agent`.
+  Гейтить их пока нельзя: `refusal_correct` меряет префикс `ОТКАЗ:`, `exact_match = 0`,
+  а `citation_precision` занижена на строках с одним gold-чанком.
+
 ## Что осталось
 
-Прогон в Colab и отчёт `docs/experiments/2026-11-01-colab-quality-suite.md` с числами,
-бутстрэпом и честным списком того, что не сработало.
+- Срез, где gold действительно вне top-40 у dense: собирать по фактическим промахам
+  пайплайна, а не по структуре таблиц. Без него ADR-0014 не проверить.
+- Структурированный флаг отказа в ответе: прозаический отказ («в найденных фрагментах нет
+  данных...») сейчас не считается отказом. Это правка плагина ответчика и порта, не eval.
+
