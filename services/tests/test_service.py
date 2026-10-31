@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ocrrag_core import ConfigError, Registry, StoreFilter, registry_with
+from ocrrag_core import Block, ConfigError, Registry, StoreFilter, registry_with
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -56,9 +56,20 @@ def _spec(tmp_path: Path, text: str = SPEC) -> Path:
     return path
 
 
-def _registry(docs: dict[str, bytes] | None = None) -> Registry:
+class TitledOcr(FakeOcr):
+    """OCR that types the first line as a heading: the title must survive ingest."""
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        doc = await super().to_document(raw)
+        page = doc.pages[0]
+        heading = Block(id="title-1", type="title", text="  Договор аренды  ")
+        page = page.model_copy(update={"blocks": (heading, *page.blocks)})
+        return doc.model_copy(update={"pages": (page, *doc.pages[1:])})
+
+
+def _registry(docs: dict[str, bytes] | None = None, *, ocr: type[FakeOcr] = FakeOcr) -> Registry:
     items = {
-        "ocr": {"fake": FakeOcr},
+        "ocr": {"fake": ocr},
         "chunker": {"fake": FakeChunker},
         "embedder": {"fake": FakeEmbedder},
         "store": {"fake": FakeStore},
@@ -257,9 +268,25 @@ async def test_document_pages_are_the_canonical_document(tmp_path: Path) -> None
     assert [page.index for page in whole.pages] == [0, 1]
     assert whole.pages[0].blocks[0].text == "Первая страница."
     assert whole.source_name == "two-pages.txt"
+    assert whole.title == "", "no title block means no title, not a name from the file"
     assert [page.index for page in first.pages] == [0]
     assert first.page_count == 2
     assert (missing.page_count, missing.pages) == (0, ())
+
+
+async def test_the_document_title_travels_from_ocr_to_both_reads(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(ocr=TitledOcr)
+    ) as service:
+        report = (await service.ingest_paths(LOCAL_PRINCIPAL, [document]))[0]
+        page = await service.document_page(LOCAL_PRINCIPAL)
+        pages = await service.document_pages(LOCAL_PRINCIPAL, report.document_id)
+
+    assert page.documents[0].title == "Договор аренды", "the list names the document"
+    assert pages.title == "Договор аренды", "the reader names the document"
 
 
 async def test_a_read_wider_than_the_limit_is_refused_not_truncated(tmp_path: Path) -> None:

@@ -30,6 +30,7 @@ from .rules import RULES, check_rules
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
 from .tables import attach_tables, parse_tables
+from .titles import document_title, normalize_title
 from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
     Answer,
@@ -139,11 +140,13 @@ __all__ = [
     "check_rules",
     "dedupe_by_document",
     "derive_namespace",
+    "document_title",
     "estimate_tokens",
     "hash_spec",
     "index_hash",
     "load_spec",
     "make_search",
+    "normalize_title",
     "pack",
     "parse_tables",
     "reciprocal_rank_fusion",

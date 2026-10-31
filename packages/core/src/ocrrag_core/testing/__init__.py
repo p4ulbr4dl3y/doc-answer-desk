@@ -220,7 +220,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@4"
+    protocol_version = "store@5"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -342,6 +342,11 @@ class FakeStore(Store):
                 ),
                 content_hash=(
                     self._documents[(ns, document_id)].content_hash
+                    if (ns, document_id) in self._documents
+                    else ""
+                ),
+                title=(
+                    self._documents[(ns, document_id)].title
                     if (ns, document_id) in self._documents
                     else ""
                 ),

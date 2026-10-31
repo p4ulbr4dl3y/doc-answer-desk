@@ -517,6 +517,7 @@ def _pages_response(view: DocumentPages) -> PagesResponse:
         source_name=view.source_name,
         content_hash=view.content_hash,
         media_type=view.media_type,
+        title=view.title,
         page_count=view.page_count,
         pages=tuple(_page_response(page) for page in view.pages),
     )

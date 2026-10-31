@@ -138,6 +138,7 @@ class DocumentInfo(ServiceModel):
     source: str = ""
     source_name: str = ""
     content_hash: str = ""
+    title: str = ""
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -149,6 +150,7 @@ class DocumentInfo(ServiceModel):
             source=stat.source,
             source_name=stat.source_name,
             content_hash=stat.content_hash,
+            title=stat.title,
         )
 
 
@@ -286,6 +288,7 @@ class DocumentPages(ServiceModel):
     source_name: str = ""
     content_hash: str = ""
     media_type: str = ""
+    title: str = ""
     page_count: int = 0
     pages: tuple[PageView, ...] = ()
 
@@ -298,6 +301,7 @@ class DocumentPages(ServiceModel):
             source_name=document.source_name,
             content_hash=document.content_hash,
             media_type=document.media_type,
+            title=document.title,
             page_count=len(document.pages),
             pages=tuple(PageView.from_page(page) for page in document.pages),
         )
@@ -513,6 +517,7 @@ class PipelineService:
             source_name=document.source_name,
             content_hash=document.content_hash,
             media_type=document.media_type,
+            title=document.title,
             page_count=len(document.pages),
             pages=pages,
         )

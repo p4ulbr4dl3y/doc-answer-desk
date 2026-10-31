@@ -139,22 +139,23 @@ class Store(Plugin, Protocol):
         connector uri of the document, stored beside its chunks so `document_stats` and
         `chunks` can name it; an empty `items` deletes the document and its source.
 
-        `document` is the canonical OCR result: pages, typed blocks and structured tables.
-        A store that keeps it makes the document - not its chunking - the system of record,
-        so `document()` can return text that no chunk boundary or overlap has touched
-        (ADR-0031). It is optional so a caller that only indexes chunks still works; a
-        store must keep it when given and drop it together with the chunks, in the same
-        transaction.
+        `document` is the canonical OCR result: pages, typed blocks, structured tables and
+        the document's own title. A store that keeps it makes the document - not its
+        chunking - the system of record, so `document()` can return text that no chunk
+        boundary or overlap has touched (ADR-0031). It is optional so a caller that only
+        indexes chunks still works; a store must keep it when given and drop it together
+        with the chunks, in the same transaction.
         """
         ...
 
     async def document(self, ns: str, document_id: str) -> Document | None:
         """The canonical document stored by `replace_document(..., document=...)`.
 
-        Pages are ordered by `Page.index`, blocks by `Page.blocks` order; `source_name`,
-        `content_hash` and `media_type` come from the stored metadata. An unknown document,
-        or one ingested before the store kept canonical pages, yields `None`: the caller
-        can fall back to `chunks` instead of showing a document that does not exist.
+        Pages are ordered by `Page.index`, blocks by `Page.blocks` order; `title`,
+        `source_name`, `content_hash` and `media_type` come from the stored metadata. An
+        unknown document, or one ingested before the store kept canonical pages, yields
+        `None`: the caller can fall back to `chunks` instead of showing a document that does
+        not exist.
         """
         ...
 
@@ -267,5 +268,5 @@ PORTS: dict[str, type] = {
 
 # The major version this core implements per port. A bump is a contract change: new
 # members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
-# store@3 = ADR-0029, store@4 = ADR-0031).
-PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 4}
+# store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032).
+PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 5}

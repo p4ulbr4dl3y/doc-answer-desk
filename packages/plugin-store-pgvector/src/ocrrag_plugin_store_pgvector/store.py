@@ -183,7 +183,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@4"
+    protocol_version = "store@5"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -325,7 +325,7 @@ class PgVectorStore:
         """Reassemble pages, typed blocks and structured tables from the canonical rows."""
         sql_document = sql.SQL(
             """
-            SELECT source, source_name, content_hash, media_type, attrs, page_count
+            SELECT source, source_name, content_hash, media_type, attrs, page_count, title
             FROM {documents}
             WHERE ns = %s AND document_id = %s
             """
@@ -376,6 +376,7 @@ class PgVectorStore:
             content_hash=str(meta[2]),
             media_type=str(meta[3]),
             attrs={str(key): str(value) for key, value in dict(meta[4] or {}).items()},
+            title=str(meta[6]),
             pages=self._pages(page_rows, block_rows, table_rows, cell_rows),
         )
 
@@ -448,15 +449,16 @@ class PgVectorStore:
                 """
                 INSERT INTO {documents} (
                     ns, document_id, source, source_name, content_hash, media_type,
-                    page_count, attrs
+                    page_count, title, attrs
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
                 ON CONFLICT (ns, document_id) DO UPDATE SET
                     source = EXCLUDED.source,
                     source_name = EXCLUDED.source_name,
                     content_hash = EXCLUDED.content_hash,
                     media_type = EXCLUDED.media_type,
                     page_count = EXCLUDED.page_count,
+                    title = EXCLUDED.title,
                     attrs = EXCLUDED.attrs
                 """
             ).format(documents=sql.Identifier(self._documents_table())),
@@ -468,6 +470,7 @@ class PgVectorStore:
                 document.content_hash,
                 document.media_type,
                 len(document.pages),
+                document.title,
                 json.dumps(dict(document.attrs), ensure_ascii=False),
             ),
         )
@@ -600,7 +603,7 @@ class PgVectorStore:
                    CASE WHEN max(d.page_count) > 0 THEN max(d.page_count) - 1
                         ELSE max(c.page_to) END,
                    coalesce(max(d.source), ''), coalesce(max(d.source_name), ''),
-                   coalesce(max(d.content_hash), '')
+                   coalesce(max(d.content_hash), ''), coalesce(max(d.title), '')
             FROM {table} AS c
             LEFT JOIN {documents} AS d
                 ON d.ns = c.ns AND d.document_id = c.document_id
@@ -624,6 +627,7 @@ class PgVectorStore:
                 source=str(row[4]),
                 source_name=str(row[5]),
                 content_hash=str(row[6]),
+                title=str(row[7]),
             )
             for row in rows
         )
@@ -772,6 +776,7 @@ class PgVectorStore:
                     content_hash text NOT NULL DEFAULT '',
                     media_type text NOT NULL DEFAULT '',
                     page_count integer NOT NULL DEFAULT 0,
+                    title text NOT NULL DEFAULT '',
                     attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb,
                     created_at timestamptz NOT NULL DEFAULT now(),
                     PRIMARY KEY (ns, document_id)
@@ -873,6 +878,37 @@ class PgVectorStore:
                     "ADD COLUMN IF NOT EXISTS attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, "
                     "ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()"
                 ).format(documents=sql.Identifier(documents)),
+            )
+        if not await self._has_column("title", table=documents):
+            # store@5 adds the title. The canonical blocks already carry the heading, so
+            # this migration fills existing rows once instead of re-OCRing a corpus; the
+            # SQL mirrors `ocrrag_core.titles.normalize_title` (collapse whitespace, first
+            # title block in reading order).
+            ddl += (
+                sql.SQL(
+                    "ALTER TABLE {documents} ADD COLUMN IF NOT EXISTS title text NOT NULL "
+                    "DEFAULT ''"
+                ).format(documents=sql.Identifier(documents)),
+                sql.SQL(
+                    r"""
+                    UPDATE {documents} AS d
+                    SET title = src.title
+                    FROM (
+                        SELECT DISTINCT ON (ns, document_id)
+                               ns, document_id,
+                               regexp_replace(btrim(text), '\s+', ' ', 'g') AS title
+                        FROM {blocks}
+                        WHERE kind = 'title' AND btrim(text) <> ''
+                        ORDER BY ns, document_id, page_no, order_idx, block_id
+                    ) AS src
+                    WHERE d.ns = src.ns
+                      AND d.document_id = src.document_id
+                      AND d.title = ''
+                    """
+                ).format(
+                    documents=sql.Identifier(documents),
+                    blocks=sql.Identifier(f"{settings.table}_blocks"),
+                ),
             )
         async with self._connection() as conn:
             for statement in ddl:

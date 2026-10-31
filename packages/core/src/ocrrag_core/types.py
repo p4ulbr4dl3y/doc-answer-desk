@@ -121,6 +121,10 @@ class Document(Spec):
     # shows a path. `media_type` makes "this is a scan" a document property (ADR-0031).
     source_name: str = ""
     media_type: str = ""
+    # What the document calls itself, normalized from the OCR `title` block once at ingest
+    # (ADR-0032). Empty means the engine found no usable heading: a client shows the file
+    # name or the id instead of inventing one from a slug.
+    title: str = ""
     pages: tuple[Page, ...] = ()
     attrs: dict[str, str] = Field(default_factory=dict)
 
@@ -177,7 +181,8 @@ class DocumentStat(Spec):
     none, which is why the default is empty rather than required (ADR-0029).
     `source_name` and `content_hash` are canonical document metadata (store@4): the first
     is what a human reads in a list, the second is what proves two ingests saw the same
-    bytes (ADR-0031).
+    bytes (ADR-0031). `title` is the document's own heading (store@5, ADR-0032); it stays
+    empty when the OCR found none, and a client must not derive it from `source_name`.
     """
 
     document_id: str
@@ -187,6 +192,7 @@ class DocumentStat(Spec):
     source: str = ""
     source_name: str = ""
     content_hash: str = ""
+    title: str = ""
 
 
 class DocumentChunks(Spec):

@@ -87,6 +87,7 @@ def seed_document(document_id: str) -> Document:
         content_hash="a" * 64,
         source_name="scan final.pdf",
         media_type="application/pdf",
+        title="Акт приёма-передачи",
         pages=(
             Page(
                 index=0,
@@ -216,7 +217,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     )
     assert await store.delete_document(ns, "doc-a") == 0, "repeated delete must be a no-op"
 
-    # --- canonical document (store@4) ------------------------------------
+    # --- canonical document (store@4, title since store@5) ------------------
     doc = seed_document("doc-canon")
     await store.replace_document(
         ns,
@@ -231,6 +232,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert canon.source == doc.source, "document_stats lost the source of a canonical document"
     assert canon.source_name == doc.source_name, "document_stats lost source_name"
     assert canon.content_hash == doc.content_hash, "document_stats lost content_hash"
+    assert canon.title == doc.title, "document_stats lost the document title"
     assert canon.page_from == 0, "document_stats lost the first page"
     assert canon.page_to == 1, "document_stats lost the last page"
 

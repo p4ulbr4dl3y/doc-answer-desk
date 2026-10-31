@@ -190,6 +190,7 @@ class PagesResponse(ApiModel):
     source_name: str = ""
     content_hash: str = ""
     media_type: str = ""
+    title: str = ""
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
 

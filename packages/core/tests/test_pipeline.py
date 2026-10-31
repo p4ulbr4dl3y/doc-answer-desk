@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
 from ocrrag_core import (
+    Block,
     CapabilityMismatch,
     ConfigError,
     Pipeline,
@@ -13,7 +14,7 @@ from ocrrag_core import (
     SourceRef,
     StageOptions,
 )
-from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeStore
+from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeOcr, FakeStore
 
 
 async def test_ingest_then_ask():
@@ -236,3 +237,25 @@ async def test_ask_retrieves_the_requested_window():
         await pipeline.aclose()
 
     assert store.depths == [2, 5, 3], "spec retrieve.k is the default, candidates widens"
+
+
+async def test_ingest_names_the_document_from_its_own_heading():
+    """The title is data: the OCR typed a block, the pipeline stored it once (ADR-0032)."""
+
+    class TitledOcr(FakeOcr):
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            doc = await super().to_document(raw)
+            first = doc.pages[0]
+            heading = Block(id="title-1", type="title", text="  Договор аренды\n № 42 ")
+            page = first.model_copy(update={"blocks": (heading, *first.blocks)})
+            return doc.model_copy(update={"pages": (page, *doc.pages[1:])})
+
+    pipeline = await Pipeline.build(make_spec(), make_registry(ocr={"fake": TitledOcr}))
+    try:
+        result = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        stats = await pipeline.document_stats()
+    finally:
+        await pipeline.aclose()
+
+    assert result.document.title == "Договор аренды № 42"
+    assert [stat.title for stat in stats] == ["Договор аренды № 42"]

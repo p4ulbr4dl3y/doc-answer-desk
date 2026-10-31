@@ -46,6 +46,7 @@ from .rules import check_rules
 from .spec import PipelineSpec, load_spec
 from .stage_kinds import INDEX_PORTS, STAGE_KINDS, validate_structure
 from .tables import attach_tables
+from .titles import document_title
 from .tracing import NULL_TRACER, Tracer
 from .types import (
     Answer,
@@ -187,6 +188,8 @@ class Pipeline:
             if updates:
                 doc = doc.model_copy(update=updates)
             doc = attach_tables(doc)
+            if not doc.title:
+                doc = doc.model_copy(update={"title": document_title(doc.pages)})
 
             opts = self.spec.options
             chunker = self._need("chunker")

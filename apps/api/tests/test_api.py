@@ -9,7 +9,7 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import readyz
-from ocrrag_core import DeadlineExceeded, Registry
+from ocrrag_core import Block, DeadlineExceeded, Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -57,6 +57,17 @@ DOCS = {
 }
 
 
+class _TitledOcr(FakeOcr):
+    """OCR that types a heading, so the endpoints can be checked for the title field."""
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        doc = await super().to_document(raw)
+        page = doc.pages[0]
+        heading = Block(id="title-1", type="title", text="Договор аренды")
+        page = page.model_copy(update={"blocks": (heading, *page.blocks)})
+        return doc.model_copy(update={"pages": (page, *doc.pages[1:])})
+
+
 class _ExpiredEmbedder(FakeEmbedder):
     """A stage that blew its budget: the adapter must answer 503, not 500."""
 
@@ -69,10 +80,11 @@ def _registry(
     *,
     reranker: bool = False,
     embedder: FakeEmbedder | None = None,
+    ocr: FakeOcr | None = None,
 ) -> Registry:
     registry = Registry()
     registry.register_instance("connector", FakeConnector(DOCS if docs is None else docs))
-    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("ocr", ocr or FakeOcr())
     registry.register_instance("chunker", FakeChunker())
     registry.register_instance("embedder", embedder or FakeEmbedder())
     registry.register_instance("store", FakeStore())
@@ -89,6 +101,7 @@ def _client(
     spec: str = SPEC,
     reranker: bool = False,
     embedder: FakeEmbedder | None = None,
+    ocr: FakeOcr | None = None,
 ) -> TestClient:
     path = tmp_path / "pipeline.yaml"
     path.write_text(spec, encoding="utf-8")
@@ -96,7 +109,7 @@ def _client(
         create_app(
             spec_path=path,
             sessions_root=tmp_path / "sessions",
-            registry=_registry(docs, reranker=reranker, embedder=embedder),
+            registry=_registry(docs, reranker=reranker, embedder=embedder, ocr=ocr),
         )
     )
 
@@ -251,6 +264,7 @@ def test_pages_expose_the_canonical_document(tmp_path: Path) -> None:
 
     assert whole["document_id"] == document["document_id"]
     assert whole["source_name"] == document["source_name"]
+    assert whole["title"] == document["title"]
     assert whole["page_count"] >= 1
     assert whole["pages"], "a canonical document must expose its pages"
     assert whole["pages"][0]["index"] == 0
@@ -265,6 +279,16 @@ def test_pages_expose_the_canonical_document(tmp_path: Path) -> None:
     assert negative.json()["error"]["code"] == "ValidationError"
     assert inverted.status_code == 400
     assert inverted.json()["error"]["code"] == "ConfigError"
+
+
+def test_the_title_is_on_the_wire_for_the_list_and_the_reader(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_TitledOcr()) as client:
+        client.post("/ingest")
+        document = client.get("/documents").json()["documents"][0]
+        pages = client.get(f"/documents/{document['document_id']}/pages").json()
+
+    assert document["title"] == "Договор аренды"
+    assert pages["title"] == "Договор аренды"
 
 
 def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
