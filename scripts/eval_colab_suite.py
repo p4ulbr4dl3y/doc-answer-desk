@@ -63,14 +63,18 @@ def _load_suite(path: Path) -> dict[str, Any]:
 
 
 def _select(payload: dict[str, Any], only: str, skip_optional: bool) -> list[dict[str, Any]]:
-    wanted = {name.strip() for name in only.split(",") if name.strip()}
-    jobs = [job for job in payload["jobs"] if not wanted or job["name"] in wanted]
+    """`--only a,b` also means "run a first": a short Colab session must bank what it can."""
+    wanted = [name.strip() for name in only.split(",") if name.strip()]
+    if wanted:
+        by_name = {job["name"]: job for job in payload["jobs"]}
+        missing = [name for name in wanted if name not in by_name]
+        if missing:
+            raise SystemExit(f"unknown jobs: {missing}")
+        jobs = [by_name[name] for name in dict.fromkeys(wanted)]
+    else:
+        jobs = list(payload["jobs"])
     if skip_optional:
         jobs = [job for job in jobs if not job.get("optional")]
-    if wanted:
-        missing = wanted - {job["name"] for job in jobs}
-        if missing:
-            raise SystemExit(f"unknown jobs: {sorted(missing)}")
     return jobs
 
 
