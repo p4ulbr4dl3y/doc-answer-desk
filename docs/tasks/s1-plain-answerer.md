@@ -12,7 +12,7 @@ scope:
   - pyproject.toml
   - uv.lock
 depends_on: [s1-agent-answerer, s1-eval-answer-metrics]
-status: doing
+status: done
 dod: [plain-answerer-plugin, answerer-conformance, plain-pipeline-config, plain-vs-agent-run, make-check-green]
 ---
 
