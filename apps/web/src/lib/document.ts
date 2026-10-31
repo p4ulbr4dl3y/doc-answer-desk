@@ -5,7 +5,9 @@
  * real elements - no `innerHTML`, no HTML from the server.
  */
 
-export type TableCell = { text: string; colspan: number; rowspan: number }
+import type { Page, PageTable } from '@/api/types'
+
+export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
 export type TableRow = { cells: TableCell[]; header: boolean }
 export type Block =
   | { kind: 'heading'; text: string }
@@ -82,9 +84,10 @@ function parseTable(html: string): TableRow[] {
         else rowspan = Math.min(value, 200)
       }
       // Group 1 is the single letter after `<t` (`d` or `h`), not the element name.
-      if ((cell[1] ?? '').toLowerCase() === 'd') header = false
+      const isHeader = (cell[1] ?? '').toLowerCase() === 'h'
+      if (!isHeader) header = false
       const text = cellText(cell[3] ?? '')
-      if (text) cells.push({ text, colspan, rowspan })
+      if (text) cells.push({ text, colspan, rowspan, header: isHeader })
     }
     if (cells.length > 0) rows.push({ cells, header })
   }
@@ -144,6 +147,58 @@ export function trimOverlap(previous: string | undefined, text: string): string 
   return text
 }
 
+/**
+ * Navigation furniture is not content: a running title, a page number or a logo repeated
+ * on every page is noise in a reader. A figure is skipped too: OCR keeps no image, only an
+ * empty block with coordinates, and a blank <img> would be a lie.
+ */
+const DECORATION = new Set(['header', 'footer', 'page_number', 'figure'])
+
+function pageTable(table: PageTable): TableRow[] {
+  const rows: TableRow[] = []
+  for (const row of table.rows) {
+    const cells = row.cells.map((cell) => ({
+      text: cellText(cell.text),
+      colspan: cell.colspan,
+      rowspan: cell.rowspan,
+      header: cell.header,
+    }))
+    if (cells.every((cell) => cell.text === '')) continue
+    rows.push({ cells, header: cells.every((cell) => cell.header) })
+  }
+  return rows
+}
+
+/**
+ * A canonical page, in reading order: `title` is a heading, a table block carries parsed
+ * cells, everything else is a paragraph. No markup parsing and no overlap trimming here:
+ * the store already holds the document the OCR produced (ADR-0031).
+ */
+export function pageBlocks(page: Page): Block[] {
+  const blocks: Block[] = []
+  for (const block of page.blocks) {
+    if (DECORATION.has(block.type)) continue
+    if (block.tables.length > 0) {
+      for (const table of block.tables) {
+        const rows = pageTable(table)
+        if (rows.length > 0) blocks.push({ kind: 'table', rows })
+      }
+      continue
+    }
+    const text = stripInline(block.text).trim()
+    if (!text) continue
+    blocks.push(block.type === 'title' ? { kind: 'heading', text } : { kind: 'paragraph', text })
+  }
+  return blocks
+}
+
+/** The first real heading, which names the act better than a file name ever will. */
+export function firstHeading(blocks: Block[]): string | null {
+  for (const block of blocks) {
+    if (block.kind === 'heading' && block.text) return block.text
+  }
+  return null
+}
 export type Segment = { text: string; hit: boolean }
 
 /** Case-insensitive split for the in-document search; no regex, so OCR symbols are safe. */

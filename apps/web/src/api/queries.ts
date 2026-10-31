@@ -17,6 +17,8 @@ export const queryKeys = {
   corpus: ['documents', 'index'] as const,
   chunks: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'chunks', from ?? null, to ?? null] as const,
+  pages: (documentId: string, from?: number, to?: number) =>
+    ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
   sessions: ['sessions'] as const,
   session: (sessionId: string) => ['sessions', sessionId] as const,
 }
@@ -82,10 +84,19 @@ export function documentTitles(documents: readonly DocumentInfo[]): Map<string, 
   )
 }
 
-export function useChunks(documentId: string, from?: number, to?: number) {
+export function useChunks(documentId: string, from?: number, to?: number, enabled = true) {
   return useQuery({
     queryKey: queryKeys.chunks(documentId, from, to),
     queryFn: () => api.documentChunks(documentId, { from, to }),
+    enabled: enabled && documentId.length > 0,
+  })
+}
+
+/** The canonical pages. A legacy document answers with none, and the screen falls back. */
+export function usePages(documentId: string, from?: number, to?: number) {
+  return useQuery({
+    queryKey: queryKeys.pages(documentId, from, to),
+    queryFn: () => api.documentPages(documentId, { from, to }),
     enabled: documentId.length > 0,
   })
 }

@@ -23,7 +23,9 @@ function Text({ value, query }: { value: string; query: string }) {
 function isHeaderRow(row: TableRow): boolean {
   if (row.header) return true
   // OCR writes a header as `<td>` too, so the tag alone cannot say. Captions carry words;
-  // a data row starts with a number (an id, a coordinate, a year).
+  // a data row starts with a number (an id, a coordinate, a year). A store that parses
+  // tables keeps the declared `header` flag, which wins over either heuristic.
+  if (row.cells.length > 0 && row.cells.every((cell) => cell.header)) return true
   if (row.cells.length < 2) return false
   return row.cells.every((cell) => !/^[\d±]/.test(cell.text))
 }

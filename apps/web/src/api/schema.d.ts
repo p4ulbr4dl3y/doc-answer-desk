@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** DocumentPages */
+        get: operations["DocumentsDocumentIdPagesDocumentPages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -276,6 +293,26 @@ export interface components {
             namespace: string;
             session?: string | null;
         };
+        /** BlockResponse */
+        BlockResponse: {
+            bbox?: number[] | null;
+            block_id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableResponse"][];
+            text: string;
+            type: string;
+        };
+        /** CellResponse */
+        CellResponse: {
+            /** @default 1 */
+            colspan: number;
+            /** @default false */
+            header: boolean;
+            /** @default 1 */
+            rowspan: number;
+            /** @default  */
+            text: string;
+        };
         /** ChunksResponse */
         ChunksResponse: {
             /** @default [] */
@@ -306,11 +343,15 @@ export interface components {
         /** DocumentInfo */
         DocumentInfo: {
             chunks: number;
+            /** @default  */
+            content_hash: string;
             document_id: string;
             page_from: number;
             page_to: number;
             /** @default  */
             source: string;
+            /** @default  */
+            source_name: string;
         };
         /** DocumentsResponse */
         DocumentsResponse: {
@@ -368,6 +409,33 @@ export interface components {
             kind: "local" | "token";
             scopes: string[];
         };
+        /** PageResponse */
+        PageResponse: {
+            /** @default [] */
+            blocks: components["schemas"]["BlockResponse"][];
+            /** @default 0 */
+            height: number;
+            index: number;
+            /** @default 0 */
+            width: number;
+        };
+        /** PagesResponse */
+        PagesResponse: {
+            /** @default  */
+            content_hash: string;
+            document_id: string;
+            /** @default  */
+            media_type: string;
+            namespace: string;
+            /** @default 0 */
+            page_count: number;
+            /** @default [] */
+            pages: components["schemas"]["PageResponse"][];
+            /** @default  */
+            source: string;
+            /** @default  */
+            source_name: string;
+        };
         /** PipelineInfo */
         PipelineInfo: {
             corpus: string;
@@ -376,6 +444,11 @@ export interface components {
             namespace: string;
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
+        };
+        /** RowResponse */
+        RowResponse: {
+            /** @default [] */
+            cells: components["schemas"]["CellResponse"][];
         };
         /** SearchHit */
         SearchHit: {
@@ -449,6 +522,11 @@ export interface components {
         StageInfo: {
             plugin: string;
             port: string;
+        };
+        /** TableResponse */
+        TableResponse: {
+            /** @default [] */
+            rows: components["schemas"]["RowResponse"][];
         };
     };
     responses: never;
@@ -557,6 +635,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChunksResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesDocumentPages: {
+        parameters: {
+            query?: {
+                page_from?: number | null;
+                page_to?: number | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagesResponse"];
                 };
             };
             /** @description Bad request syntax or unsupported method */

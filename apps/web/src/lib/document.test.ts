@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import type { Page } from '@/api/types'
 import type { Block, TableCell, TableRow } from './document'
-import { countHits, highlight, parseDocument, trimOverlap } from './document'
+import {
+  countHits,
+  firstHeading,
+  highlight,
+  pageBlocks,
+  parseDocument,
+  trimOverlap,
+} from './document'
 
 const TABLE = `<table><tr><td>№ де рева</td><td>Порода</td><td>Изъяны</td></tr><tr><td>1</td><td>Клен</td><td>Опасный наклон,<br/>дупло</td></tr><tr><td colspan="2">ИТОГО</td><td>14.81</td></tr></table>`
 
@@ -62,6 +70,100 @@ describe('parseDocument', () => {
     expect(parseDocument('<table><tr><td>без конца')).toEqual([
       { kind: 'paragraph', text: 'без конца' },
     ])
+  })
+})
+
+describe('pageBlocks', () => {
+  function page(blocks: Page['blocks']): Page {
+    return { index: 0, width: 1654, height: 2338, blocks }
+  }
+
+  function block(type: string, overrides: Partial<Page['blocks'][number]> = {}) {
+    return {
+      block_id: `${type}-1`,
+      type,
+      text: '',
+      bbox: null,
+      tables: [],
+      ...overrides,
+    }
+  }
+
+  it('reads titles as headings and text as paragraphs', () => {
+    const blocks = pageBlocks(
+      page([
+        block('title', { text: 'Акт обследования' }),
+        block('text', { text: 'Лесных насаждений парка.' }),
+      ]),
+    )
+    expect(blocks).toEqual([
+      { kind: 'heading', text: 'Акт обследования' },
+      { kind: 'paragraph', text: 'Лесных насаждений парка.' },
+    ])
+  })
+
+  it('skips running furniture and images', () => {
+    const blocks = pageBlocks(
+      page([
+        block('header', { text: 'Приказ № 912' }),
+        block('footer', { text: 'www.mnr.gov.ru' }),
+        block('page_number', { text: '1' }),
+        block('figure', { text: '' }),
+      ]),
+    )
+    expect(blocks).toEqual([])
+  })
+
+  it('renders structured tables, not the raw markup the block also carries', () => {
+    const blocks = pageBlocks(
+      page([
+        block('table', {
+          text: '<table><tr><td>A</td></tr></table>',
+          tables: [
+            {
+              rows: [
+                {
+                  cells: [
+                    { text: 'Порода', rowspan: 1, colspan: 1, header: true },
+                    { text: 'Клен', rowspan: 1, colspan: 1, header: false },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      ]),
+    )
+    const rows = tableOf(blocks[0]).rows
+    expect(rows).toEqual([
+      {
+        header: false,
+        cells: [
+          { text: 'Порода', rowspan: 1, colspan: 1, header: true },
+          { text: 'Клен', rowspan: 1, colspan: 1, header: false },
+        ],
+      },
+    ])
+  })
+
+  it('drops a row whose cells are all empty', () => {
+    const blocks = pageBlocks(
+      page([
+        block('table', {
+          tables: [{ rows: [{ cells: [{ text: '', rowspan: 1, colspan: 2, header: true }] }] }],
+        }),
+      ]),
+    )
+    expect(blocks).toEqual([])
+  })
+
+  it('names the document from its first heading', () => {
+    expect(
+      firstHeading([
+        { kind: 'paragraph', text: 'текст' },
+        { kind: 'heading', text: 'Акт № 1' },
+      ]),
+    ).toBe('Акт № 1')
   })
 })
 

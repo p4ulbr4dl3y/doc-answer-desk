@@ -100,11 +100,10 @@ describe('documentSearch', () => {
     })
   })
 
-  it('keeps the highlighted chunk', () => {
+  it('drops a chunk id from an old citation link', () => {
     expect(documentSearch({ page_from: '1', chunk: 'c-1' })).toEqual({
       page_from: 1,
       page_to: 1,
-      chunk: 'c-1',
     })
   })
 })

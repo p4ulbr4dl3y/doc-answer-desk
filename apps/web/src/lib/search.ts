@@ -21,7 +21,6 @@ export type CorpusSearch = {
 export type DocumentSearch = {
   page_from?: number
   page_to?: number
-  chunk?: string
 }
 
 export type QueueSearch = {
@@ -82,8 +81,6 @@ export function documentSearch(raw: Raw): DocumentSearch {
     search.page_from = Math.min(start, end)
     search.page_to = Math.max(start, end)
   }
-  const chunk = cursorValue(raw.chunk)
-  if (chunk) search.chunk = chunk
   return search
 }
 

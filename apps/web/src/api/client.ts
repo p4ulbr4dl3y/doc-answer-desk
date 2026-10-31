@@ -20,6 +20,7 @@ import type {
   JobStatus,
   JobsResponse,
   MeResponse,
+  PagesResponse,
   PipelineInfo,
   SessionDetail,
   SessionsResponse,
@@ -107,6 +108,24 @@ export function documentChunks(
 ): Promise<ChunksResponse> {
   return send(
     client.GET('/documents/{document_id}/chunks', {
+      params: {
+        path: { document_id: documentId },
+        query: { page_from: window.from ?? null, page_to: window.to ?? null },
+      },
+    }),
+  )
+}
+
+/**
+ * The canonical document: pages, typed blocks and tables, not retrieval windows.
+ * The empty-page answer for an old document is what lets a screen fall back to `chunks`.
+ */
+export function documentPages(
+  documentId: string,
+  window: { from?: number; to?: number },
+): Promise<PagesResponse> {
+  return send(
+    client.GET('/documents/{document_id}/pages', {
       params: {
         path: { document_id: documentId },
         query: { page_from: window.from ?? null, page_to: window.to ?? null },
