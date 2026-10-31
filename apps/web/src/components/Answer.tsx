@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 
 import type { Citation } from '@/api/types'
-import { answerAsText, parseAnswer } from '@/lib/answer'
+import { answerAsText, cleanSnippet, parseAnswer } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
+import { citationKey } from '@/lib/citation'
 import { formatTime, pageLabel } from '@/lib/format'
 
 import { Button } from './ui'
@@ -186,12 +187,24 @@ export function Answer({
                     ) : (
                       <button
                         type="button"
+                        data-citation-key={citationKey(citation)}
                         onClick={() => onSelect(citation)}
-                        className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+                        className="group relative flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
                       >
                         {body}
                         <span aria-hidden="true" className="text-neutral-400">
                           ›
+                        </span>
+                        <span className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-72 rounded-lg border border-neutral-200 bg-white p-2 text-left shadow-lg group-hover:block group-focus-within:block">
+                          <span className="block truncate text-xs font-medium text-neutral-900">
+                            {label}
+                          </span>
+                          <span className="block text-xs text-neutral-500">
+                            {pageLabel(citation.page_from, citation.page_to)}
+                          </span>
+                          <span className="mt-1 line-clamp-4 block whitespace-pre-wrap text-xs text-neutral-700">
+                            {cleanSnippet(citation.snippet)}
+                          </span>
                         </span>
                       </button>
                     )}

@@ -7,10 +7,13 @@ scope:
   - apps/web/src/components/Answer.tsx
   - apps/web/src/components/Chat.tsx
   - apps/web/src/routes/SessionScreen.tsx
+  - apps/web/src/lib/citation.ts
+  - apps/web/src/lib/search.ts
+  - apps/web/e2e/verification-dock.spec.ts
   - apps/web/src/styles.css
   - docs/tasks/s1-web-verification-dock.md
 depends_on: [s1-web-test-harness]
-status: planned
+status: done
 dod:
   - dock-tabs
   - no-body-lock
@@ -40,7 +43,11 @@ dod:
   чат не теряет высоту, `overflow` на `body` не трогаем.
 - **Превью цитаты не делает запрос.** Оно собирается из уже загруженного окна чанков
   (`GET /documents/{id}/chunks`), иначе ховер превращается в генератор запросов.
-- **Вкладки живут в URL** (`?open=<id1>,<id2>`), чтобы F5 и ссылка на проверку работали.
+- **Вкладки живут в URL** (`?open=<id1>,<id2>&tab=<key>`), чтобы F5 и ссылка на проверку
+  работали. Ключ вкладки - документ плюс окно страниц: один документ на двух страницах - это две
+  вкладки, а повторное открытие той же цитаты не плодит третью.
+- **Закрытие возвращает фокус на цитату.** Последняя закрытая вкладка запоминается, и фокус
+  возвращается на кнопку источника с тем же ключом, а не теряется в конце страницы.
 - **`Answer.tsx` передаёт `block_ids` дальше**, даже пока их некуда рисовать: фаза 2 не должна
   переписывать поток данных.
 
@@ -48,8 +55,8 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `dock-tabs` | `VerificationDock.tsx`, `SessionScreen.tsx`, `?open=` в `lib/search.ts` |
+| `dock-tabs` | `VerificationDock.tsx`, `SessionScreen.tsx`, `?open=`/`?tab=` в `lib/search.ts` |
 | `no-body-lock` | `CitationDialog.tsx` удалён, `styles.css` без `overflow: hidden` на `body` |
-| `hover-preview` | карточка с названием, страницей, сниппетом в `Answer.tsx` |
-| `mobile-sheet` | свайп и Esc закрывают sheet, фокус возвращается на цитату |
-| `e2e-two-sources` | Playwright: две цитаты открыты одновременно, обе читаемы |
+| `hover-preview` | карточка с названием, страницей и сниппетом в `Answer.tsx`, без запроса |
+| `mobile-sheet` | bottom-sheet с ручкой: свайп вниз и Esc закрывают, фокус возвращается на цитату |
+| `e2e-two-sources` | `apps/web/e2e/verification-dock.spec.ts`: две вкладки, обе читаемы, body не заблокирован |

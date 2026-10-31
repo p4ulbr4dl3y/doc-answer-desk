@@ -1,0 +1,237 @@
+import { Link } from '@tanstack/react-router'
+import { useEffect, useMemo, useRef } from 'react'
+import type { TouchEvent } from 'react'
+
+import { usePages } from '@/api/queries'
+import type { Citation } from '@/api/types'
+import { cleanSnippet } from '@/lib/answer'
+import { citationKey } from '@/lib/citation'
+import { pageBlocks } from '@/lib/document'
+import { pageLabel } from '@/lib/format'
+
+import type { DocumentRef } from './Answer'
+import { DocumentView } from './DocumentView'
+import { Button, EmptyState, ErrorNotice, Spinner } from './ui'
+
+/**
+ * The passage behind a citation, next to the answer rather than on top of it. On a wide
+ * screen this is a column with tabs; on a phone it is a sheet that leaves the dialogue
+ * visible. Nothing here locks the page: reading a source is not a mode.
+ */
+export function VerificationDock({
+  open,
+  activeKey,
+  documents,
+  onActivate,
+  onClose,
+  onCloseAll,
+}: {
+  open: readonly Citation[]
+  activeKey: string | null
+  documents: Map<string, DocumentRef>
+  onActivate: (key: string) => void
+  onClose: (key: string) => void
+  onCloseAll: () => void
+}) {
+  const active = open.find((citation) => citationKey(citation) === activeKey) ?? open.at(-1)
+
+  // Escape closes the sheet, as it closes every transient surface on the screen.
+  const closeAll = useRef(onCloseAll)
+  closeAll.current = onCloseAll
+  useEffect(() => {
+    if (open.length === 0) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') closeAll.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open.length])
+
+  if (!active) return null
+
+  const key = citationKey(active)
+
+  function touchEnd(event: TouchEvent<HTMLDivElement>) {
+    const start = event.currentTarget.dataset.touchY
+    const end = event.changedTouches[0]?.clientY
+    if (start && end && end - Number(start) > 60) onClose(key)
+  }
+
+  return (
+    <aside
+      aria-label="Проверка источников"
+      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-2xl border border-neutral-200 bg-white shadow-xl lg:static lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-xl lg:shadow-none"
+    >
+      <div
+        className="flex items-center justify-center py-1.5 lg:hidden"
+        onTouchStart={(event) =>
+          (event.currentTarget.dataset.touchY = String(event.touches[0]?.clientY ?? ''))
+        }
+        onTouchEnd={touchEnd}
+      >
+        <span className="h-1 w-10 rounded-full bg-neutral-300" aria-hidden="true" />
+      </div>
+
+      <div className="flex items-start gap-2 border-b border-neutral-200 px-3 py-2">
+        <div
+          role="tablist"
+          aria-label="Открытые источники"
+          className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+        >
+          {open.map((citation) => {
+            const tabKey = citationKey(citation)
+            const ref = documents.get(citation.document_id)
+            const label = ref?.title ?? 'Документ'
+            return (
+              <span
+                key={tabKey}
+                className={`flex shrink-0 items-center rounded-md text-xs ${
+                  tabKey === key ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700'
+                }`}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tabKey === key}
+                  onClick={() => onActivate(tabKey)}
+                  className="max-w-40 truncate px-2 py-1.5"
+                  title={`${label}, ${pageLabel(citation.page_from, citation.page_to)}`}
+                >
+                  {label}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onClose(tabKey)}
+                  aria-label={`Закрыть ${label}`}
+                  className={`px-1.5 py-1.5 ${
+                    tabKey === key ? 'text-neutral-300 hover:text-white' : 'text-neutral-500'
+                  }`}
+                >
+                  ×
+                </button>
+              </span>
+            )
+          })}
+        </div>
+        <Button variant="ghost" size="sm" onClick={onCloseAll} aria-label="Закрыть все источники">
+          Закрыть
+        </Button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        <CitationPanel key={key} citation={active} document={documents.get(active.document_id)} />
+      </div>
+    </aside>
+  )
+}
+
+/** One source, read without losing the answer that cited it. */
+function CitationPanel({
+  citation,
+  document: documentRef,
+}: {
+  citation: Citation
+  document: DocumentRef | undefined
+}) {
+  const pages = usePages(citation.document_id, citation.page_from, citation.page_to)
+
+  // A stale citation is a fact the server already told us; an empty window from an
+  // unknown id is the same fact when the citation was opened before the lookup finished.
+  const gone =
+    documentRef?.missing === true ||
+    (documentRef === undefined && pages.data !== undefined && pages.data.page_count === 0)
+  const title = documentRef?.title ?? (gone ? 'Документ больше недоступен' : 'Документ')
+
+  const rendered = useMemo(
+    () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
+    [pages.data],
+  )
+
+  return (
+    <div className="space-y-4">
+      <section>
+        <h2 className="truncate text-sm font-semibold" title={title}>
+          {title}
+        </h2>
+        <p className="mt-0.5 text-xs text-neutral-500">
+          {pageLabel(citation.page_from, citation.page_to)}
+        </p>
+        <blockquote className="mt-2 rounded-lg border-l-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm text-neutral-800">
+          <p className="whitespace-pre-wrap break-words">{cleanSnippet(citation.snippet)}</p>
+        </blockquote>
+      </section>
+
+      <section>
+        <h3 className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+          Текст документа
+        </h3>
+
+        {gone ? (
+          <EmptyState title="Документа больше нет">
+            Его удалили или заменили новой версией. Фрагмент выше сохранён вместе с ответом.
+          </EmptyState>
+        ) : (
+          <>
+            {pages.isPending ? (
+              <div className="mt-2">
+                <Spinner label="Загружаю страницы…" />
+              </div>
+            ) : null}
+
+            {pages.isError ? (
+              <div className="mt-2">
+                <ErrorNotice
+                  error={pages.error}
+                  title="Страницы не загрузились"
+                  onRetry={() => void pages.refetch()}
+                />
+              </div>
+            ) : null}
+
+            {pages.data ? (
+              rendered.length === 0 ? (
+                <EmptyState title="Здесь уже нет текста">
+                  Документ могли обновить: ссылка устарела, но это не ошибка.
+                </EmptyState>
+              ) : (
+                <ol className="mt-2 space-y-2">
+                  {rendered.map(({ page, blocks }) => {
+                    // The citation starts on `page_from`; later pages are the rest of it.
+                    const current = page.index === citation.page_from
+                    return (
+                      <li
+                        key={page.index}
+                        className={`rounded-lg border px-3 py-2 ${
+                          current ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
+                        }`}
+                      >
+                        <p className="mb-1 text-xs text-neutral-500">
+                          {pageLabel(page.index, page.index)}
+                        </p>
+                        <DocumentView blocks={blocks} query="" />
+                      </li>
+                    )
+                  })}
+                </ol>
+              )
+            ) : null}
+          </>
+        )}
+      </section>
+
+      {gone ? null : (
+        <Link
+          to="/corpus/$documentId"
+          params={{ documentId: citation.document_id }}
+          search={{
+            page_from: citation.page_from,
+            page_to: citation.page_to,
+          }}
+          className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+        >
+          Открыть в документе
+        </Link>
+      )}
+    </div>
+  )
+}

@@ -5,10 +5,11 @@ import { can, useAsk, useDocumentLookup, useDocuments, useMe, useSession } from 
 import type { Citation } from '@/api/types'
 import type { DocumentRef } from '@/components/Answer'
 import { ChatMessages } from '@/components/Chat'
-import { CitationDialog } from '@/components/CitationDialog'
 import { Composer } from '@/components/Composer'
+import { VerificationDock } from '@/components/VerificationDock'
 import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
 import { documentName, documentNames, documentsLabel, formatDate } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
@@ -23,8 +24,9 @@ export function SessionScreen() {
   // One corpus page is enough to name most citations; the rest are looked up by id below.
   const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
-  const [selected, setSelected] = useState<{ sessionId: string; citation: Citation } | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
+  const lastClosed = useRef<string | null>(null)
+  const openCount = useRef(0)
 
   const pages = detail.data?.pages
   const messages = useMemo(
@@ -66,8 +68,75 @@ export function SessionScreen() {
     return refs
   }, [known, unknown, lookups])
 
-  const active = selected?.sessionId === sessionId ? selected.citation : null
   const allowed = can(me.data, 'ask')
+
+  // Tabs are links: the same dialogue can be reopened with both sources on screen.
+  const byKey = useMemo(() => {
+    const map = new Map<string, Citation>()
+    for (const message of messages) {
+      for (const citation of message.citations) map.set(citationKey(citation), citation)
+    }
+    return map
+  }, [messages])
+  const openKeys = params.open ?? []
+  const openCitations = openKeys
+    .map((key) => byKey.get(key))
+    .filter((citation): citation is Citation => citation !== undefined)
+  const activeKey = openCitations.some((citation) => citationKey(citation) === params.tab)
+    ? (params.tab ?? null)
+    : openCitations.length > 0
+      ? citationKey(openCitations[openCitations.length - 1]!)
+      : null
+
+  // Closing the last tab returns the reader to the source they came from.
+  useEffect(() => {
+    if (openCitations.length > 0) {
+      openCount.current = openCitations.length
+      return
+    }
+    if (openCount.current > 0 && lastClosed.current) {
+      const selector = `[data-citation-key="${lastClosed.current}"]`
+      document.querySelector<HTMLElement>(selector)?.focus()
+      openCount.current = 0
+    }
+  }, [openCitations.length])
+
+  function openCitation(citation: Citation) {
+    const key = citationKey(citation)
+    const open = openKeys.includes(key) ? openKeys : [...openKeys, key]
+    lastClosed.current = key
+    void navigate({
+      to: '/chat/$sessionId',
+      params: { sessionId },
+      search: (prev) => ({ ...prev, open, tab: key }),
+      replace: true,
+    })
+  }
+
+  function closeCitation(key: string) {
+    const open = openKeys.filter((value) => value !== key)
+    lastClosed.current = key
+    void navigate({
+      to: '/chat/$sessionId',
+      params: { sessionId },
+      search: (prev) => ({
+        ...prev,
+        open: open.length > 0 ? open : undefined,
+        tab: open.length > 0 ? open[open.length - 1] : undefined,
+      }),
+      replace: true,
+    })
+  }
+
+  function closeDock() {
+    if (activeKey) lastClosed.current = activeKey
+    void navigate({
+      to: '/chat/$sessionId',
+      params: { sessionId },
+      search: (prev) => ({ ...prev, open: undefined, tab: undefined }),
+      replace: true,
+    })
+  }
 
   const docs = params.docs ?? []
   const options = useMemo(
@@ -166,11 +235,7 @@ export function SessionScreen() {
                 </Button>
               </div>
             ) : null}
-            <ChatMessages
-              messages={messages}
-              documents={documents}
-              onSelect={(citation) => setSelected({ sessionId, citation })}
-            />
+            <ChatMessages messages={messages} documents={documents} onSelect={openCitation} />
           </>
         ) : null}
 
@@ -229,11 +294,21 @@ export function SessionScreen() {
         <div ref={endRef} />
       </div>
 
-      {active ? (
-        <CitationDialog
-          citation={active}
-          document={documents.get(active.document_id)}
-          onClose={() => setSelected(null)}
+      {openCitations.length > 0 ? (
+        <VerificationDock
+          open={openCitations}
+          activeKey={activeKey}
+          documents={documents}
+          onActivate={(key) =>
+            void navigate({
+              to: '/chat/$sessionId',
+              params: { sessionId },
+              search: (prev) => ({ ...prev, tab: key }),
+              replace: true,
+            })
+          }
+          onClose={closeCitation}
+          onCloseAll={closeDock}
         />
       ) : (
         <aside className="hidden self-start rounded-xl border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 lg:block">

@@ -48,6 +48,10 @@ export type ChatSearch = {
   max_per_document?: number
   /** `false` asks over the whole corpus while keeping the documents visible as context. */
   strict?: boolean
+  /** Citations opened in the verification dock, in tab order. */
+  open?: string[]
+  /** Which of the open citations is on screen. */
+  tab?: string
 }
 
 /** Search params may arrive as `?x=1&x=2`; the first value wins. */
@@ -185,6 +189,10 @@ export function chatSearch(raw: Raw): ChatSearch {
   if (maxPerDocument !== undefined) search.max_per_document = maxPerDocument
   const strict = first(raw.strict)
   if (strict === '0' || strict === 'false') search.strict = false
+  const open = listValue(raw.open)
+  if (open.length > 0) search.open = open
+  const tab = cursorValue(raw.tab)
+  if (tab) search.tab = tab
   return search
 }
 
