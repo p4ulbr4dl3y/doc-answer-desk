@@ -1,0 +1,25 @@
+/** Names for the generated wire types, so screens import a noun rather than a path. */
+
+import type { components } from './schema'
+
+export type Answer = components['schemas']['Answer']
+export type AskResponse = components['schemas']['AskResponse']
+export type ChunksResponse = components['schemas']['ChunksResponse']
+export type Citation = components['schemas']['Citation']
+export type DocumentChunk = components['schemas']['DocumentChunk']
+export type DocumentInfo = components['schemas']['DocumentInfo']
+export type DocumentsResponse = components['schemas']['DocumentsResponse']
+export type IngestAccepted = components['schemas']['IngestAccepted']
+export type IngestReport = components['schemas']['IngestReport']
+export type JobState = components['schemas']['JobState']
+export type JobStatus = components['schemas']['JobStatus']
+export type JobsResponse = components['schemas']['JobsResponse']
+export type MeResponse = components['schemas']['MeResponse']
+export type PipelineInfo = components['schemas']['PipelineInfo']
+export type SearchHit = components['schemas']['SearchHit']
+export type SessionDetail = components['schemas']['SessionDetail']
+export type SessionInfo = components['schemas']['SessionInfo']
+export type SessionMessage = components['schemas']['SessionMessage']
+export type SessionsResponse = components['schemas']['SessionsResponse']
+export type SourceInfo = components['schemas']['SourceInfo']
+export type SourcesResponse = components['schemas']['SourcesResponse']

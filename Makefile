@@ -1,7 +1,9 @@
-.PHONY: check deps lint arch arch-scope fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean
+.PHONY: check deps lint arch arch-scope fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean ui-deps ui-types ui-check
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
+
+UI := apps/web
 
 # Every plugin is a workspace member: without --all-packages `uv run pytest` cannot
 # import a plugin that the root project does not list as its own dependency.
@@ -43,6 +45,25 @@ docs-check:
 
 docs-index:
 	uv run python scripts/docs_check.py --write-index
+
+# The web client is a Node project, not part of `make check`: Python-only CI stays
+# Node-free, and the `web` job runs this target next to the Python matrix (ADR-0030).
+ui-deps:
+	cd $(UI) && npm ci --no-audit --no-fund
+
+ui-types: deps
+	uv run python scripts/export_openapi.py > $(UI)/openapi.json
+	cd $(UI) && npm run api:types
+
+ui-check: ui-deps ui-types
+	@git diff --exit-code -- $(UI)/src/api/schema.d.ts || \
+		(echo "ui-check: schema.d.ts is stale, run make ui-types"; exit 1)
+	cd $(UI) && npm run format
+	cd $(UI) && npm run lint
+	cd $(UI) && npm run typecheck
+	cd $(UI) && npm test
+	cd $(UI) && npm run build
+	@echo "ui-check: ok"
 
 bench:
 	uv run pytest -q -m bench --benchmark-only || true

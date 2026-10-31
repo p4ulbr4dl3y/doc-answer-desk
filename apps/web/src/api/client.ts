@@ -1,0 +1,157 @@
+/**
+ * The one HTTP entry point.
+ *
+ * `openapi-fetch` builds requests from the generated types, so a renamed field is a
+ * compile error. This module adds the two things the schema cannot say: the bearer token
+ * and the error envelope, which becomes a single `ApiError` with `code` and `status`.
+ */
+
+import createClient from 'openapi-fetch'
+
+import { toApiError, toNetworkError } from '@/lib/errors'
+import { getToken, setToken } from '@/lib/token'
+
+import type { paths } from './schema'
+import type {
+  AskResponse,
+  ChunksResponse,
+  DocumentsResponse,
+  IngestAccepted,
+  JobStatus,
+  JobsResponse,
+  MeResponse,
+  PipelineInfo,
+  SessionDetail,
+  SessionsResponse,
+  SourcesResponse,
+} from './types'
+
+type WireResult<T> = {
+  data?: T
+  error?: unknown
+  response: Response
+}
+
+const client = createClient<paths>({ baseUrl: '' })
+
+client.use({
+  onRequest({ request }) {
+    const token = getToken()
+    if (token && !request.headers.has('Authorization')) {
+      request.headers.set('Authorization', `Bearer ${token}`)
+    }
+    return request
+  },
+  onResponse({ response }) {
+    // A rejected token is not a transient failure: drop it so the gate asks for another
+    // one instead of replaying a dead credential on every screen.
+    if (response.status === 401) setToken(null)
+    return response
+  },
+})
+
+async function send<T>(call: Promise<WireResult<T>>): Promise<T> {
+  let result: WireResult<T>
+  try {
+    result = await call
+  } catch (cause) {
+    throw toNetworkError(cause)
+  }
+  const { data, error, response } = result
+  if (response.ok && data !== undefined) return data
+  throw toApiError(response.status, error, response.headers.get('x-request-id'))
+}
+
+export function me(): Promise<MeResponse> {
+  return send(client.GET('/me'))
+}
+
+export function info(): Promise<PipelineInfo> {
+  return send(client.GET('/info'))
+}
+
+export function sources(): Promise<SourcesResponse> {
+  return send(client.GET('/sources'))
+}
+
+export function listDocuments(params: {
+  after?: string
+  limit?: number
+}): Promise<DocumentsResponse> {
+  return send(
+    client.GET('/documents', {
+      params: { query: { after: params.after ?? null, limit: params.limit } },
+    }),
+  )
+}
+
+export function documentChunks(
+  documentId: string,
+  window: { from?: number; to?: number },
+): Promise<ChunksResponse> {
+  return send(
+    client.GET('/documents/{document_id}/chunks', {
+      params: {
+        path: { document_id: documentId },
+        query: { page_from: window.from ?? null, page_to: window.to ?? null },
+      },
+    }),
+  )
+}
+
+export function ask(body: {
+  query: string
+  session?: string
+  documentIds?: string[]
+}): Promise<AskResponse> {
+  return send(
+    client.POST('/ask', {
+      body: {
+        query: body.query,
+        session: body.session ?? null,
+        document_ids: body.documentIds ?? [],
+      },
+    }),
+  )
+}
+
+export function listSessions(params: {
+  before?: string
+  limit?: number
+}): Promise<SessionsResponse> {
+  return send(
+    client.GET('/sessions', {
+      params: { query: { before: params.before ?? null, limit: params.limit } },
+    }),
+  )
+}
+
+export function sessionDetail(
+  sessionId: string,
+  params: { before?: number; limit?: number },
+): Promise<SessionDetail> {
+  return send(
+    client.GET('/sessions/{session_id}', {
+      params: {
+        path: { session_id: sessionId },
+        query: { before: params.before ?? null, limit: params.limit },
+      },
+    }),
+  )
+}
+
+export function jobs(): Promise<JobsResponse> {
+  return send(client.GET('/jobs'))
+}
+
+export function job(jobId: string): Promise<JobStatus> {
+  return send(client.GET('/jobs/{job_id}', { params: { path: { job_id: jobId } } }))
+}
+
+export function ingest(sourcesToIngest: string[]): Promise<IngestAccepted> {
+  return send(
+    client.POST('/ingest', {
+      body: { paths: [], sources: sourcesToIngest },
+    }),
+  )
+}

@@ -9,6 +9,10 @@ __pycache__/
 dist/
 build/
 
+# node (apps/web is a Vite SPA, see ADR-0030)
+node_modules/
+apps/web/openapi.json
+
 # eval run output (снапшот-база и датасеты лежат в packages/eval/tests/data)
 .eval/
 
