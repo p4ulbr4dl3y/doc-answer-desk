@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 import anyio
 import yaml
@@ -24,10 +24,13 @@ from ocrrag_core import (
     IngestResult,
     Page,
     Pipeline,
+    RawDoc,
     Registry,
     ScoreKind,
+    SourceKind,
     SourceRef,
     StoreFilter,
+    TitleSource,
     Turn,
     dedupe_by_document,
     load_spec,
@@ -37,6 +40,13 @@ from pydantic import ValidationError
 from .documents import expand_paths, read_raw
 from .models import ServiceModel
 from .principal import Principal
+from .uploads import (
+    DEFAULT_UPLOADS_ROOT,
+    UPLOAD_URI_PREFIX,
+    UploadStore,
+    safe_name,
+    sniff_media_type,
+)
 
 # Search limits are policy, not a wire detail: both adapters must reject the same inputs.
 # They also bound the cost of one call: embed + rerank over a wide pool is not cheap.
@@ -80,22 +90,107 @@ class PipelineInfo(ServiceModel):
     stages: tuple[StageInfo, ...]
 
 
+class DocumentNotFound(Exception):
+    """No document with that id in this namespace. The adapter answers 404."""
+
+
 class IngestReport(ServiceModel):
+    """What one ingest produced, in the same vocabulary as a document list row.
+
+    `title`, `title_source`, `source_name` and `origin` are copied from the stored document,
+    so a job card can name a document without asking the corpus or guessing from a uri
+    (ADR-0033). `pages` is empty for a deduplicated upload that reported a stat instead.
+    """
+
     document_id: str
     source: str
     pages: int
     chunks: int
     namespace: str
+    source_name: str = ""
+    title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    origin: SourceKind = ""
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
+        document = result.document
         return cls(
-            document_id=result.document.id,
-            source=result.document.source,
-            pages=len(result.document.pages),
+            document_id=document.id,
+            source=document.source,
+            pages=len(document.pages),
             chunks=len(result.chunks),
             namespace=result.namespace,
+            source_name=document.source_name,
+            title=document.title,
+            title_source=document.title_source,
+            heading=document.heading,
+            origin=document.origin,
         )
+
+    @classmethod
+    def from_stat(cls, namespace: str, stat: DocumentStat) -> Self:
+        return cls(
+            document_id=stat.document_id,
+            source=stat.source,
+            pages=stat.chunks and stat.page_to - stat.page_from + 1,
+            chunks=stat.chunks,
+            namespace=namespace,
+            source_name=stat.source_name,
+            title=stat.title,
+            title_source=stat.title_source,
+            heading=stat.heading,
+            origin=stat.origin,
+        )
+
+
+class DeleteReport(ServiceModel):
+    """What a hard delete removed; 0 chunks means the id was not indexed."""
+
+    namespace: str
+    document_id: str
+    chunks: int
+
+
+class StagedUpload(ServiceModel):
+    """Bytes that are already on disk and can be ingested by id.
+
+    `upload_id` is the SHA-256 of the content: the blob address, the dedupe key and the
+    value `ingest_upload` accepts. A client neither chooses it nor learns a filesystem
+    path (ADR-0033).
+    """
+
+    upload_id: str
+    name: str
+    media_type: str
+    size: int
+
+
+ScanState = Literal["added", "changed", "unchanged", "missing"]
+
+
+class SourceChange(ServiceModel):
+    """One connector entry and what the index already holds for it."""
+
+    uri: str
+    state: ScanState
+    document_id: str = ""
+
+
+class ScanReport(ServiceModel):
+    """Connector entries grouped by what a re-ingest would do.
+
+    `changed` and `missing` name the document currently indexed for that uri, so a client
+    can show what would be replaced or removed. A scan changes nothing: it only fetches and
+    hashes, and every decision comes from a stored hash or uri (ADR-0033).
+    """
+
+    namespace: str
+    added: tuple[SourceChange, ...] = ()
+    changed: tuple[SourceChange, ...] = ()
+    unchanged: tuple[SourceChange, ...] = ()
+    missing: tuple[SourceChange, ...] = ()
 
 
 class SearchHit(ServiceModel):
@@ -129,7 +224,12 @@ class SearchHit(ServiceModel):
 
 
 class DocumentInfo(ServiceModel):
-    """One indexed document as the store sees it: the values `document_ids` accepts."""
+    """One indexed document as the store sees it: the values `document_ids` accepts.
+
+    `title` is what a client shows, `source_name` is the file it came from, and
+    `title_source` says who chose the name. `heading` keeps the OCR heading even when the
+    uploader overrode it, and `origin` says how the bytes entered the index (store@6).
+    """
 
     document_id: str
     chunks: int
@@ -139,6 +239,9 @@ class DocumentInfo(ServiceModel):
     source_name: str = ""
     content_hash: str = ""
     title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    origin: SourceKind = ""
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -151,6 +254,9 @@ class DocumentInfo(ServiceModel):
             source_name=stat.source_name,
             content_hash=stat.content_hash,
             title=stat.title,
+            title_source=stat.title_source,
+            heading=stat.heading,
+            origin=stat.origin,
         )
 
 
@@ -279,7 +385,7 @@ class DocumentPages(ServiceModel):
     """The canonical document: pages, blocks and its own title, untouched by chunking.
 
     `pages` is empty for an unknown id (or a chunk-only document): an empty reader, not
-    invented text. `title` is what the OCR named the document and may itself be empty.
+    invented text. `title` is what a client shows; `heading` is always the OCR heading.
     """
 
     namespace: str
@@ -289,6 +395,9 @@ class DocumentPages(ServiceModel):
     content_hash: str = ""
     media_type: str = ""
     title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    origin: SourceKind = ""
     page_count: int = 0
     pages: tuple[PageView, ...] = ()
 
@@ -302,6 +411,9 @@ class DocumentPages(ServiceModel):
             content_hash=document.content_hash,
             media_type=document.media_type,
             title=document.title,
+            title_source=document.title_source,
+            heading=document.heading,
+            origin=document.origin,
             page_count=len(document.pages),
             pages=tuple(PageView.from_page(page) for page in document.pages),
         )
@@ -310,11 +422,23 @@ class DocumentPages(ServiceModel):
 class PipelineService:
     """One spec, one pipeline, one lifecycle. Close it or use it as a context manager."""
 
-    def __init__(self, pipeline: Pipeline) -> None:
+    def __init__(
+        self,
+        pipeline: Pipeline,
+        *,
+        uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+    ) -> None:
         self._pipeline = pipeline
+        self._uploads = UploadStore(uploads_root)
 
     @classmethod
-    async def open(cls, spec_path: str | Path, *, registry: Registry | None = None) -> Self:
+    async def open(
+        cls,
+        spec_path: str | Path,
+        *,
+        registry: Registry | None = None,
+        uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+    ) -> Self:
         """Load the spec and build the pipeline; a registry is injectable for tests."""
         path = await anyio.to_thread.run_sync(_expand, Path(spec_path))
         try:
@@ -325,7 +449,7 @@ class PipelineService:
             registry if registry is not None else await anyio.to_thread.run_sync(_load_registry)
         )
         pipeline = await Pipeline.build(spec, active)
-        return cls(pipeline)
+        return cls(pipeline, uploads_root=uploads_root)
 
     async def __aenter__(self) -> Self:
         return self
@@ -374,7 +498,61 @@ class PipelineService:
         return await self._ingest_file(principal, path)
 
     async def _ingest_file(self, principal: Principal, path: Path) -> IngestReport:
-        result = await self._pipeline.ingest_document(await read_raw(path))
+        result = await self._pipeline.ingest_document(await read_raw(path), origin="path")
+        return IngestReport.from_result(result)
+
+    async def stage_upload(self, principal: Principal, *, name: str, data: bytes) -> StagedUpload:
+        """Check the bytes, persist them once and return the id `ingest_upload` accepts.
+
+        The media type comes from the signature, never from the name or the declared
+        content type: a `.pdf` that is a ZIP is refused before a job exists. Staging is
+        separate from ingest so the upload request stays short even when OCR takes minutes
+        (ADR-0033).
+        """
+        principal.require("ingest")
+        media_type = sniff_media_type(data)
+        upload_id = await self._uploads.put(data)
+        return StagedUpload(
+            upload_id=upload_id,
+            name=safe_name(name),
+            media_type=media_type,
+            size=len(data),
+        )
+
+    async def ingest_upload(
+        self,
+        principal: Principal,
+        upload_id: str,
+        *,
+        title: str = "",
+        name: str = "",
+    ) -> IngestReport:
+        """OCR bytes that were staged earlier; identical bytes are indexed once.
+
+        A repeated upload of the same content returns the existing document without a
+        second OCR pass or embedding call. `name` is the original file name and `title` a
+        name typed by the uploader; both are data, not inferences, and the first ingest
+        wins because changing a display name is not a reason to re-run OCR (ADR-0033).
+        """
+        principal.require("ingest")
+        existing = await self._pipeline.document_by_hash(upload_id)
+        if existing is not None:
+            return IngestReport.from_stat(self.namespace, existing)
+        data = await self._uploads.read(upload_id)
+        raw = RawDoc(
+            uri=f"{UPLOAD_URI_PREFIX}{upload_id}",
+            data=data,
+            # The bytes were checked at staging; sniffing again keeps a hand-made id honest
+            # without trusting anything the caller wrote down earlier.
+            media_type=sniff_media_type(data),
+            content_hash=upload_id,
+        )
+        result = await self._pipeline.ingest_document(
+            raw,
+            title=title,
+            source_name=safe_name(name) if name else "",
+            origin="upload",
+        )
         return IngestReport.from_result(result)
 
     async def ingest_sources(
@@ -392,10 +570,17 @@ class PipelineService:
         return tuple(SourceInfo(uri=ref.uri) for ref in refs)
 
     async def ingest_source(self, principal: Principal, uri: str) -> IngestReport:
-        """Ingest one discovered source; idempotent per document id."""
+        """Ingest one discovered source; idempotent per document id.
+
+        A uri is the connector's identity for a source: after a successful ingest, any
+        other document the connector previously produced for this uri is stale and is
+        removed, so a changed file never leaves two searchable versions (ADR-0033).
+        """
         principal.require("ingest")
-        result = await self._pipeline.ingest_document(SourceRef(uri=uri))
-        return IngestReport.from_result(result)
+        result = await self._pipeline.ingest_document(SourceRef(uri=uri), origin="connector")
+        report = IngestReport.from_result(result)
+        await self._retire_superseded(uri, report.document_id)
+        return report
 
     async def ingest_corpus(self, principal: Principal) -> tuple[IngestReport, ...]:
         """Ingest everything the connector discovers.
@@ -408,6 +593,89 @@ class PipelineService:
         if not sources:
             raise ConfigError("connector found no sources")
         return tuple([await self.ingest_source(principal, source.uri) for source in sources])
+
+    async def delete_document(self, principal: Principal, document_id: str) -> DeleteReport:
+        """Remove a document from search and from the canonical store.
+
+        A hard delete, not a tombstone: the index is the only copy of the OCR result, and
+        keeping a hidden row would keep its text in every backup. Citations already written
+        to a session keep their stored snippet, so an old answer still shows what it cited;
+        the reader for this id becomes empty (ADR-0033).
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if await self._pipeline.document(document_id) is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        chunks = await self._pipeline.delete_document(document_id)
+        return DeleteReport(namespace=self.namespace, document_id=document_id, chunks=chunks)
+
+    async def scan_sources(self, principal: Principal) -> ScanReport:
+        """Compare what the connector offers with what the index holds; change nothing.
+
+        A source is `unchanged` when its bytes are already indexed, `changed` when the uri
+        is indexed with other bytes, and `added` when neither holds. `missing` is a
+        connector document whose uri discovery no longer offers, excluding an id that also
+        appears above: a renamed file is one document, not a deletion (ADR-0033).
+        """
+        principal.require("ingest")
+        refs = await self._pipeline.sources()
+        stats = await self._pipeline.document_stats()
+        connector_docs = {
+            stat.source: stat for stat in stats if stat.origin == "connector" and stat.source
+        }
+        added: list[SourceChange] = []
+        changed: list[SourceChange] = []
+        unchanged: list[SourceChange] = []
+        seen: set[str] = set()
+        for ref in refs:
+            seen.add(ref.uri)
+            indexed = await self._pipeline.document_by_hash(await self._pipeline.source_hash(ref))
+            if indexed is not None:
+                unchanged.append(
+                    SourceChange(uri=ref.uri, state="unchanged", document_id=indexed.document_id)
+                )
+                continue
+            stale = connector_docs.get(ref.uri)
+            if stale is None:
+                added.append(SourceChange(uri=ref.uri, state="added"))
+            else:
+                changed.append(
+                    SourceChange(uri=ref.uri, state="changed", document_id=stale.document_id)
+                )
+        live_ids = {change.document_id for change in (*changed, *unchanged) if change.document_id}
+        missing = tuple(
+            SourceChange(uri=stat.source, state="missing", document_id=stat.document_id)
+            for stat in sorted(connector_docs.values(), key=lambda item: item.source)
+            if stat.source not in seen and stat.document_id not in live_ids
+        )
+        return ScanReport(
+            namespace=self.namespace,
+            added=tuple(added),
+            changed=tuple(changed),
+            unchanged=tuple(unchanged),
+            missing=missing,
+        )
+
+    async def _retire_superseded(self, uri: str, keep_document_id: str) -> int:
+        """Delete connector documents for `uri` that the ingest just replaced.
+
+        A new OCR run can mint a new document id, leaving the old row searchable under the
+        same uri. Deletion happens only after the new document is written, so a failed
+        ingest never removes the previous version (ADR-0033).
+        """
+        stats = await self._pipeline.document_stats()
+        stale = [
+            stat.document_id
+            for stat in stats
+            if stat.origin == "connector"
+            and stat.source == uri
+            and stat.document_id != keep_document_id
+        ]
+        removed = 0
+        for document_id in stale:
+            removed += await self._pipeline.delete_document(document_id)
+        return removed
 
     async def document_page(
         self,
@@ -518,6 +786,9 @@ class PipelineService:
             content_hash=document.content_hash,
             media_type=document.media_type,
             title=document.title,
+            title_source=document.title_source,
+            heading=document.heading,
+            origin=document.origin,
             page_count=len(document.pages),
             pages=pages,
         )
@@ -638,14 +909,21 @@ __all__ = [
     "MAX_SEARCH_CANDIDATES",
     "MAX_SEARCH_K",
     "MIN_SEARCH_K",
+    "DeleteReport",
     "DocumentChunk",
     "DocumentChunks",
     "DocumentInfo",
+    "DocumentNotFound",
     "DocumentPage",
+    "DocumentPages",
     "IngestReport",
     "PipelineInfo",
     "PipelineService",
+    "ScanReport",
+    "ScanState",
     "ServiceModel",
+    "SourceChange",
     "SourceInfo",
     "StageInfo",
+    "StagedUpload",
 ]

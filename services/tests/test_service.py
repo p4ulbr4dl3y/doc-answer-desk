@@ -17,6 +17,7 @@ from ocrrag_core.testing import (
 from ocrrag_services import (
     LOCAL_PRINCIPAL,
     MAX_READ_CHUNKS,
+    DocumentNotFound,
     Forbidden,
     PipelineService,
     Principal,
@@ -410,3 +411,124 @@ async def test_ask_window_is_bounded(tmp_path: Path) -> None:
             await service.ask(LOCAL_PRINCIPAL, "акт", k=51)
         with pytest.raises(ConfigError, match="candidates must be"):
             await service.ask(LOCAL_PRINCIPAL, "акт", candidates=201)
+
+
+class _CountingOcr(FakeOcr):
+    """Counts OCR runs: a deduplicated upload must not call the engine twice."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        return await super().to_document(raw)
+
+
+PDF = "%PDF-1.7\nАкт подписан директором.\n".encode()
+
+
+async def test_an_uploaded_title_wins_but_the_ocr_heading_is_kept(tmp_path: Path) -> None:
+    async with await PipelineService.open(
+        _spec(tmp_path),
+        registry=_registry(ocr=TitledOcr),
+        uploads_root=tmp_path / "uploads",
+    ) as service:
+        staged = await service.stage_upload(LOCAL_PRINCIPAL, name=r"C:\scans\scan.pdf", data=PDF)
+        report = await service.ingest_upload(
+            LOCAL_PRINCIPAL, staged.upload_id, title="Мой акт", name=staged.name
+        )
+        pages = await service.document_pages(LOCAL_PRINCIPAL, report.document_id)
+
+    assert staged.media_type == "application/pdf"
+    assert staged.name == "scan.pdf"
+    assert report.title == "Мой акт", "a name typed by the uploader is data and wins"
+    assert report.title_source == "uploader"
+    assert report.heading == "Договор аренды", "the OCR heading is not destroyed"
+    assert report.origin == "upload"
+    assert pages.title == "Мой акт"
+    assert pages.source_name == "scan.pdf"
+    assert pages.pages[0].blocks[0].type == "title"
+
+
+async def test_the_same_bytes_are_ocr_ed_once(tmp_path: Path) -> None:
+    ocr = _CountingOcr()
+    registry = _registry()
+    registry.register_instance("ocr", ocr)
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=registry, uploads_root=tmp_path / "uploads"
+    ) as service:
+        staged = await service.stage_upload(LOCAL_PRINCIPAL, name="act.pdf", data=PDF)
+        first = await service.ingest_upload(LOCAL_PRINCIPAL, staged.upload_id, name=staged.name)
+        again = await service.stage_upload(LOCAL_PRINCIPAL, name="copy.pdf", data=PDF)
+        second = await service.ingest_upload(LOCAL_PRINCIPAL, again.upload_id, name=again.name)
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+
+    assert second.document_id == first.document_id, "the bytes are the identity"
+    assert second.chunks == first.chunks
+    assert second.pages == first.pages
+    assert ocr.calls == 1, "a repeated upload must not run OCR again"
+    assert len(corpus.documents) == 1
+
+
+async def test_delete_removes_the_document_from_both_reads(tmp_path: Path) -> None:
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(), uploads_root=tmp_path / "uploads"
+    ) as service:
+        staged = await service.stage_upload(LOCAL_PRINCIPAL, name="act.pdf", data=PDF)
+        report = await service.ingest_upload(LOCAL_PRINCIPAL, staged.upload_id, name=staged.name)
+        removed = await service.delete_document(LOCAL_PRINCIPAL, report.document_id)
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        pages = await service.document_pages(LOCAL_PRINCIPAL, report.document_id)
+        with pytest.raises(DocumentNotFound, match="not found"):
+            await service.delete_document(LOCAL_PRINCIPAL, report.document_id)
+
+    assert removed.chunks == report.chunks
+    assert corpus.documents == ()
+    assert pages.pages == ()
+
+
+async def test_scan_names_added_changed_and_missing(tmp_path: Path) -> None:
+    connector = FakeConnector({"a.txt": "Первый.".encode(), "b.txt": "Второй.".encode()})
+    registry = _registry({})
+    registry.register_instance("connector", connector)
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC),
+        registry=registry,
+        uploads_root=tmp_path / "uploads",
+    ) as service:
+        await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        first = await service.scan_sources(LOCAL_PRINCIPAL)
+
+        connector._docs["a.txt"] = "Первый, но изменённый.".encode()
+        second = await service.scan_sources(LOCAL_PRINCIPAL)
+
+        del connector._docs["a.txt"]
+        third = await service.scan_sources(LOCAL_PRINCIPAL)
+
+    assert [change.uri for change in first.unchanged] == ["a.txt"]
+    assert [change.uri for change in first.added] == ["b.txt"]
+    assert first.changed == ()
+    assert [change.uri for change in second.changed] == ["a.txt"]
+    assert second.changed[0].document_id
+    assert [change.uri for change in third.missing] == ["a.txt"]
+    assert third.missing[0].document_id == second.changed[0].document_id
+
+
+async def test_a_changed_source_replaces_the_previous_document(tmp_path: Path) -> None:
+    connector = FakeConnector({"a.txt": "Первая версия.".encode()})
+    registry = _registry({})
+    registry.register_instance("connector", connector)
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=registry
+    ) as service:
+        first = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        connector._docs["a.txt"] = "Вторая версия.".encode()
+        second = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+
+    assert second.document_id != first.document_id
+    assert [document.document_id for document in corpus.documents] == [second.document_id]
