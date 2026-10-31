@@ -140,6 +140,51 @@ export function cleanSnippet(text: string): string {
   return lines.join('\n').trim()
 }
 
+const SENTENCE_END = /[.!?…]/u
+const CITATION_MARK = '\ue000'
+
+function cutAt(pieces: AnswerPiece[], limit: number): AnswerPiece[] {
+  const result: AnswerPiece[] = []
+  let used = 0
+  for (const piece of pieces) {
+    if (used >= limit) break
+    if ('text' in piece) {
+      const room = limit - used
+      if (piece.text.length <= room) {
+        result.push({ text: piece.text })
+        used += piece.text.length
+      } else {
+        result.push({ text: piece.text.slice(0, room) })
+        break
+      }
+    } else {
+      result.push(piece)
+      used += 1
+    }
+  }
+  const last = result.at(-1)
+  if (last && 'text' in last) last.text = last.text.trimEnd()
+  return merge(result)
+}
+
+/**
+ * The answerer sometimes appends every marker it saw as one comma-separated run after
+ * the final sentence. The reader already has a numbered source list, so a tail with no
+ * words and at least two citations is duplication, not evidence. A single citation
+ * inside a sentence - "это подтверждает документ [1]." - stays.
+ */
+function trimTrailingCitations(pieces: AnswerPiece[]): AnswerPiece[] {
+  const flat = pieces.map((piece) => ('text' in piece ? piece.text : CITATION_MARK)).join('')
+  for (const match of flat.matchAll(new RegExp(SENTENCE_END.source, 'gu'))) {
+    const end = (match.index ?? 0) + 1
+    const tail = flat.slice(end)
+    const cites = tail.split(CITATION_MARK).length - 1
+    if (cites < 2 || /[\p{L}\p{N}]/u.test(tail)) continue
+    return cutAt(pieces, end)
+  }
+  return pieces
+}
+
 export function parseAnswer(
   text: string,
   citations: readonly { chunk_id: string }[],
@@ -172,11 +217,12 @@ export function parseAnswer(
   }
 
   const bodyText = tidy(prose.join('\n'))
-  const body = tokenize(bodyText, byChunk)
-  unresolved += body.unresolved
+  const tokenized = tokenize(bodyText, byChunk)
+  unresolved += tokenized.unresolved
+  const body = trimTrailingCitations(tokenized.pieces)
 
   return {
-    body: body.pieces,
+    body,
     evidence: dedupeEvidence(evidence),
     truncated,
     unresolved,

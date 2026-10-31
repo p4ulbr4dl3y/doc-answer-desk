@@ -55,6 +55,28 @@ describe('parseAnswer', () => {
     expect(parsed.truncated).toBe(false)
   })
 
+  it('drops a run of citation markers after the final sentence', () => {
+    const parsed = parseAnswer(
+      'Они описаны в памятках. [4766b8ab3a1fc81b], [abf02d3a5f0bc700], [61a43cdd1f1307a2], [4766b8ab3a1fc81b].',
+      CITATIONS,
+    )
+    expect(parsed.body).toEqual([{ text: 'Они описаны в памятках.' }])
+  })
+
+  it('drops the comma and dot a removed marker leaves in the tail', () => {
+    const parsed = parseAnswer(
+      'Они описаны. [4766b8ab3a1fc81b], [abf02d3a5f0bc700], [61a43cdd1f1307a2], [3c20cc011f15dfbf].',
+      CITATIONS,
+    )
+    expect(parsed.body).toEqual([{ text: 'Они описаны.' }])
+    expect(parsed.unresolved).toBe(1)
+  })
+
+  it('keeps a single citation after a sentence', () => {
+    const parsed = parseAnswer('Это подтверждает документ. [4766b8ab3a1fc81b]', CITATIONS)
+    expect(parsed.body).toContainEqual({ cite: 1 })
+  })
+
   it('turns an inline marker into a citation piece', () => {
     const parsed = parseAnswer('Срок - 30 дней [4766b8ab3a1fc81b].', CITATIONS)
     expect(parsed.body).toEqual([{ text: 'Срок - 30 дней ' }, { cite: 1 }, { text: '.' }])
