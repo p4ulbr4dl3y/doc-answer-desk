@@ -21,7 +21,10 @@ export default defineConfig({
     proxy: { [API_PATHS.source]: { target: apiTarget, changeOrigin: false } },
   },
   test: {
+    // `lib/` is pure logic; a component test opts into jsdom with a `@vitest-environment`
+    // docblock, so the fast suite stays free of a DOM.
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    setupFiles: ['./src/test/setup.ts'],
   },
 })

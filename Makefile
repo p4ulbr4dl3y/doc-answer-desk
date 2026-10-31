@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean ui-deps ui-types ui-check
+.PHONY: check deps lint arch arch-scope fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean ui-deps ui-types ui-check ui-e2e
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -64,6 +64,11 @@ ui-check: ui-deps ui-types
 	cd $(UI) && npm test
 	cd $(UI) && npm run build
 	@echo "ui-check: ok"
+
+# Browser smoke: the built SPA with intercepted API responses. No backend, no OCR fixtures.
+ui-e2e: ui-deps ui-types
+	cd $(UI) && npx playwright test
+	@echo "ui-e2e: ok"
 
 bench:
 	uv run pytest -q -m bench --benchmark-only || true

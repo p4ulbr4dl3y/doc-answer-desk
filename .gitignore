@@ -37,3 +37,7 @@ data/jobs/
 
 # worktrees
 ../ocrrag-s*/
+
+# playwright
+apps/web/test-results/
+apps/web/playwright-report/
