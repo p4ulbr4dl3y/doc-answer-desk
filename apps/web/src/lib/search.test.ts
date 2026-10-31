@@ -81,29 +81,29 @@ describe('documentSearch', () => {
   })
 
   it('reads a two-sided window', () => {
-    expect(documentSearch({ page_from: '2', page_to: '5' })).toEqual({ pageFrom: 2, pageTo: 5 })
+    expect(documentSearch({ page_from: '2', page_to: '5' })).toEqual({ page_from: 2, page_to: 5 })
   })
 
   it('collapses a single bound to one page', () => {
-    expect(documentSearch({ page_from: '3' })).toEqual({ pageFrom: 3, pageTo: 3 })
-    expect(documentSearch({ page_to: '3' })).toEqual({ pageFrom: 3, pageTo: 3 })
+    expect(documentSearch({ page_from: '3' })).toEqual({ page_from: 3, page_to: 3 })
+    expect(documentSearch({ page_to: '3' })).toEqual({ page_from: 3, page_to: 3 })
   })
 
   it('swaps reversed bounds', () => {
-    expect(documentSearch({ page_from: '5', page_to: '2' })).toEqual({ pageFrom: 2, pageTo: 5 })
+    expect(documentSearch({ page_from: '5', page_to: '2' })).toEqual({ page_from: 2, page_to: 5 })
   })
 
   it('ignores a broken bound instead of producing a partial window', () => {
     expect(documentSearch({ page_from: 'abc', page_to: '4' })).toEqual({
-      pageFrom: 4,
-      pageTo: 4,
+      page_from: 4,
+      page_to: 4,
     })
   })
 
   it('keeps the highlighted chunk', () => {
     expect(documentSearch({ page_from: '1', chunk: 'c-1' })).toEqual({
-      pageFrom: 1,
-      pageTo: 1,
+      page_from: 1,
+      page_to: 1,
       chunk: 'c-1',
     })
   })

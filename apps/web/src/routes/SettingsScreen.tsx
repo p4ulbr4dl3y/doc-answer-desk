@@ -2,8 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { meWith } from '@/api/client'
 import { useInfo, useMe } from '@/api/queries'
 import { Badge, Button, Card, ErrorNotice, Spinner } from '@/components/ui'
+import { describeError, isUnauthorized } from '@/lib/errors'
 import { setToken } from '@/lib/token'
 import { useToken } from '@/lib/useToken'
 
@@ -78,17 +80,17 @@ function InfoCard() {
   return (
     <Card title="Пайплайн">
       <div className="space-y-4 px-4 py-3">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
           <dt className="text-neutral-500">корпус</dt>
-          <dd>{info.data.corpus}</dd>
+          <dd className="min-w-0 break-words">{info.data.corpus}</dd>
           <dt className="text-neutral-500">версия корпуса</dt>
-          <dd>{info.data.corpus_version}</dd>
+          <dd className="min-w-0 break-words">{info.data.corpus_version}</dd>
           <dt className="text-neutral-500">namespace</dt>
-          <dd className="font-mono text-xs">{info.data.namespace}</dd>
+          <dd className="min-w-0 break-all font-mono text-xs">{info.data.namespace}</dd>
           <dt className="text-neutral-500">pipeline hash</dt>
-          <dd className="break-all font-mono text-xs">{info.data.pipeline_hash}</dd>
+          <dd className="min-w-0 break-all font-mono text-xs">{info.data.pipeline_hash}</dd>
           <dt className="text-neutral-500">index hash</dt>
-          <dd className="break-all font-mono text-xs">{info.data.index_hash}</dd>
+          <dd className="min-w-0 break-all font-mono text-xs">{info.data.index_hash}</dd>
         </dl>
 
         <div>
@@ -117,14 +119,22 @@ export function SettingsScreen() {
   const token = useToken()
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setToken(value.trim() || null)
-    setValue('')
+    const candidate = value.trim()
+    if (!candidate) return
     setBusy(true)
+    setFailure(null)
     try {
+      // A wrong token must not evict the working one: probe first, store only on success.
+      await meWith(candidate)
+      setToken(candidate)
+      setValue('')
       await client.resetQueries()
+    } catch (cause) {
+      setFailure(isUnauthorized(cause) ? 'Токен отклонён сервером.' : describeError(cause))
     } finally {
       setBusy(false)
     }
@@ -132,6 +142,7 @@ export function SettingsScreen() {
 
   async function clear() {
     setToken(null)
+    setFailure(null)
     setBusy(true)
     try {
       await client.resetQueries()
@@ -184,6 +195,7 @@ export function SettingsScreen() {
                 Сбросить
               </Button>
             </form>
+            {failure ? <p className="text-sm text-red-700">{failure}</p> : null}
             <p className="text-xs text-neutral-500">
               Если API запущен в режиме <span className="font-mono">off</span> на loopback, токен не
               нужен: <span className="font-mono">/me</span> вернёт локального пользователя со всеми

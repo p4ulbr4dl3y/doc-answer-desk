@@ -47,7 +47,7 @@ export function SessionScreen() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
-      <div className="flex min-h-[70dvh] flex-col gap-5">
+      <div className="flex min-h-[70dvh] min-w-0 flex-col gap-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold">{session?.title ?? 'Диалог'}</h1>

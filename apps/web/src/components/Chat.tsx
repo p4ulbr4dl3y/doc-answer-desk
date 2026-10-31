@@ -125,8 +125,8 @@ export function CitationPanel({ citation, onClose }: { citation: Citation; onClo
                 to="/corpus/$documentId"
                 params={{ documentId: citation.document_id }}
                 search={{
-                  pageFrom: citation.page_from,
-                  pageTo: citation.page_to,
+                  page_from: citation.page_from,
+                  page_to: citation.page_to,
                   chunk: citation.chunk_id,
                 }}
                 className="text-xs font-medium text-sky-800 underline-offset-2 hover:underline"

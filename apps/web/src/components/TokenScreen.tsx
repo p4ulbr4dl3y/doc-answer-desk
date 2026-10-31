@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { meWith } from '@/api/client'
 import { describeError, isUnauthorized } from '@/lib/errors'
 import { setToken } from '@/lib/token'
 
@@ -11,30 +12,32 @@ import { Button } from './ui'
  * Shown only when `/me` answered 401. In auth mode `off` on loopback there is no token
  * and this screen never appears, so the client does not invent a login step.
  */
-export function TokenScreen({ error }: { error?: unknown }) {
+export function TokenScreen() {
   const client = useQueryClient()
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
-  const [attempted, setAttempted] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setToken(value.trim() || null)
-    setAttempted(true)
+    const candidate = value.trim()
+    if (!candidate) return
     setBusy(true)
+    setFailure(null)
     try {
+      // Prove the token before storing it: a rejected candidate must leave the field as
+      // typed, so the user can fix a typo instead of retyping the whole secret.
+      await meWith(candidate)
+      setToken(candidate)
       await client.resetQueries()
+    } catch (cause) {
+      setFailure(isUnauthorized(cause) ? 'Токен отклонён сервером.' : describeError(cause))
     } finally {
       setBusy(false)
     }
   }
 
-  const message =
-    error && attempted
-      ? isUnauthorized(error)
-        ? 'Токен отклонён сервером.'
-        : describeError(error)
-      : null
+  const message = failure
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4">

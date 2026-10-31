@@ -28,7 +28,7 @@ export function AppLayout() {
   }
 
   if (me.isError) {
-    if (isUnauthorized(me.error)) return <TokenScreen error={me.error} />
+    if (isUnauthorized(me.error)) return <TokenScreen />
     return (
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-10">
         <ErrorNotice error={me.error} title="API недоступен" onRetry={() => void me.refetch()} />
@@ -65,8 +65,12 @@ export function AppLayout() {
               Настройки
             </Link>
           </nav>
-          <div className="order-2 ml-auto flex items-center gap-2 text-xs text-neutral-500 md:order-3 md:ml-0">
-            {info.data ? <span className="font-mono">{info.data.namespace}</span> : null}
+          <div className="order-2 ml-auto flex min-w-0 max-w-full items-center gap-2 text-xs text-neutral-500 md:order-3 md:ml-0">
+            {info.data ? (
+              <span className="min-w-0 truncate font-mono" title={info.data.namespace}>
+                {info.data.namespace}
+              </span>
+            ) : null}
             <Badge tone={me.data.kind === 'local' ? 'green' : 'blue'}>
               {me.data.kind === 'local' ? 'локальный' : 'токен'}
             </Badge>

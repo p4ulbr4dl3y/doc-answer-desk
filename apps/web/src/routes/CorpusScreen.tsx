@@ -103,7 +103,7 @@ export function CorpusScreen() {
                         <Link
                           to="/corpus/$documentId"
                           params={{ documentId: document.document_id }}
-                          search={{ pageFrom: document.page_from, pageTo: document.page_from }}
+                          search={{ page_from: document.page_from, page_to: document.page_from }}
                           className="block truncate font-medium text-sky-900 underline-offset-2 hover:underline"
                           title={documentName(document.source, document.document_id)}
                         >

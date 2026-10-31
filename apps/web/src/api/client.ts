@@ -42,10 +42,16 @@ client.use({
     }
     return request
   },
-  onResponse({ response }) {
+  onResponse({ request, response }) {
     // A rejected token is not a transient failure: drop it so the gate asks for another
-    // one instead of replaying a dead credential on every screen.
-    if (response.status === 401) setToken(null)
+    // one instead of replaying a dead credential on every screen. A probe with some other
+    // candidate must not evict the token that is already stored and still works.
+    if (
+      response.status === 401 &&
+      request.headers.get('Authorization') === `Bearer ${getToken()}`
+    ) {
+      setToken(null)
+    }
     return response
   },
 })
@@ -64,6 +70,14 @@ async function send<T>(call: Promise<WireResult<T>>): Promise<T> {
 
 export function me(): Promise<MeResponse> {
   return send(client.GET('/me'))
+}
+
+/**
+ * Check a candidate token without storing it. `me` cannot take a token argument: react-query
+ * passes its own context to the query function, so the probe gets its own name.
+ */
+export function meWith(token: string): Promise<MeResponse> {
+  return send(client.GET('/me', { headers: { Authorization: `Bearer ${token}` } }))
 }
 
 export function info(): Promise<PipelineInfo> {
