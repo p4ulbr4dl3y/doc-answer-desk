@@ -183,7 +183,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@6"
+    protocol_version = "store@7"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -615,12 +615,12 @@ class PgVectorStore:
                    coalesce(max(d.source), ''), coalesce(max(d.source_name), ''),
                    coalesce(max(d.content_hash), ''), coalesce(max(d.title), ''),
                    coalesce(max(d.title_source), ''), coalesce(max(d.heading), ''),
-                   coalesce(max(d.origin), '')
+                   coalesce(max(d.origin), ''), coalesce(d.attrs, '{}'::jsonb)
             FROM {table} AS c
             LEFT JOIN {documents} AS d
                 ON d.ns = c.ns AND d.document_id = c.document_id
             WHERE c.ns = %s
-            GROUP BY c.document_id
+            GROUP BY c.document_id, d.attrs
             ORDER BY c.document_id
             """
         ).format(
@@ -643,6 +643,7 @@ class PgVectorStore:
                 title_source=str(row[8]),  # type: ignore[arg-type]
                 heading=str(row[9]),
                 origin=str(row[10]),  # type: ignore[arg-type]
+                attrs={str(key): str(value) for key, value in dict(row[11] or {}).items()},
             )
             for row in rows
         )
@@ -657,12 +658,12 @@ class PgVectorStore:
                    CASE WHEN d.page_count > 0 THEN 0 ELSE min(c.page_from) END,
                    CASE WHEN d.page_count > 0 THEN d.page_count - 1 ELSE max(c.page_to) END,
                    d.source, d.source_name, d.content_hash, d.title,
-                   d.title_source, d.heading, d.origin
+                   d.title_source, d.heading, d.origin, d.attrs
             FROM {documents} AS d
             LEFT JOIN {table} AS c
                 ON c.ns = d.ns AND c.document_id = d.document_id
             WHERE d.ns = %s AND d.content_hash = %s
-            GROUP BY d.ns, d.document_id
+            GROUP BY d.ns, d.document_id, d.attrs
             LIMIT 1
             """
         ).format(
@@ -686,7 +687,70 @@ class PgVectorStore:
             title_source=str(row[8] or ""),  # type: ignore[arg-type]
             heading=str(row[9] or ""),
             origin=str(row[10] or ""),  # type: ignore[arg-type]
+            attrs={str(key): str(value) for key, value in dict(row[11] or {}).items()},
         )
+
+    async def update_document_meta(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        title: str | None = None,
+        attrs: Mapping[str, str] | None = None,
+    ) -> DocumentStat | None:
+        """Rename and tag one document in one transaction (store@7, ADR-0036).
+
+        The document update keeps the corpus listing honest; the chunk update is what
+        makes `StoreFilter(attrs=...)` see the tag. Both run on one `_connection()`
+        transaction, so no reader observes a listing whose tag cannot filter a search.
+        """
+        assignments: list[sql.Composable] = []
+        params: list[Any] = []
+        deletes: list[str] = []
+        tags: dict[str, str] = {}
+        if title is not None:
+            assignments.append(sql.SQL("title = %s"))
+            params.append(title)
+            assignments.append(sql.SQL("title_source = %s"))
+            params.append("uploader" if title else "")
+        if attrs:
+            deletes = [key for key, value in attrs.items() if not value]
+            tags = {key: value for key, value in attrs.items() if value}
+            assignments.append(sql.SQL("attrs = (attrs - %s::text[]) || %s::jsonb"))
+            params.extend([deletes, json.dumps(tags, ensure_ascii=False)])
+
+        documents = sql.Identifier(self._documents_table())
+        table = sql.Identifier(self._table())
+        async with self._connection() as conn, conn.cursor() as cur:
+            if assignments:
+                update = sql.SQL(
+                    "UPDATE {documents} SET {assignments} "
+                    "WHERE ns = %s AND document_id = %s AND page_count > 0"
+                ).format(documents=documents, assignments=sql.SQL(", ").join(assignments))
+                await cur.execute(update, [*params, ns, document_id])
+                changed = cur.rowcount
+            else:
+                await cur.execute(
+                    sql.SQL(
+                        "SELECT 1 FROM {documents} "
+                        "WHERE ns = %s AND document_id = %s AND page_count > 0"
+                    ).format(documents=documents),
+                    (ns, document_id),
+                )
+                changed = 1 if await cur.fetchone() is not None else 0
+            if not changed:
+                # Unknown, or known only as chunks: `document()` reports the same None.
+                return None
+            if attrs:
+                await cur.execute(
+                    sql.SQL(
+                        "UPDATE {table} SET attrs = (attrs - %s::text[]) || %s::jsonb "
+                        "WHERE ns = %s AND document_id = %s"
+                    ).format(table=table),
+                    (deletes, json.dumps(tags, ensure_ascii=False), ns, document_id),
+                )
+        stats = await self.document_stats(ns)
+        return next((stat for stat in stats if stat.document_id == document_id), None)
 
     async def chunks(
         self,

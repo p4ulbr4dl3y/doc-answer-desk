@@ -169,6 +169,34 @@ class Store(Plugin, Protocol):
         """
         ...
 
+    async def update_document_meta(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        title: str | None = None,
+        attrs: Mapping[str, str] | None = None,
+    ) -> DocumentStat | None:
+        """Change a document's name and tags without re-reading its bytes (store@7).
+
+        `title=None` leaves the name alone; any other value replaces it and marks
+        `title_source` as `"uploader"`, while `heading` keeps the OCR heading (ADR-0033).
+        An empty title clears the name and its provenance instead of recording a blank
+        uploader title.
+
+        `attrs=None` leaves the tags alone. Otherwise the mapping is merged into the
+        document's `attrs` *and* into every chunk's `attrs`, in one transaction: a tag
+        that reached only the document row would change the corpus listing but not
+        `StoreFilter(attrs=...)`, which reads chunks. A key with an empty value deletes
+        that tag. Chunk keys written by the chunker (`split`, `deduped_header_rows`, …)
+        survive the merge; only the keys named in `attrs` change.
+
+        Returns the document's fresh `DocumentStat`. An unknown document, or one the
+        store knows only as chunks (no canonical metadata row), yields `None`: there is
+        no document to name, exactly as `document()` reports it (ADR-0036).
+        """
+        ...
+
     async def delete_document(self, ns: str, document_id: str) -> int: ...
 
     async def count(self, ns: str) -> int: ...
@@ -278,5 +306,6 @@ PORTS: dict[str, type] = {
 
 # The major version this core implements per port. A bump is a contract change: new
 # members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
-# store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032, store@6 = ADR-0033).
-PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 6}
+# store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032, store@6 = ADR-0033,
+# store@7 = ADR-0036).
+PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 7}

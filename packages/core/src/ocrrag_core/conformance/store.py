@@ -222,10 +222,18 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
 
     # --- canonical document (store@4, title since store@5) ------------------
     doc = seed_document("doc-canon")
+    # Chunker-owned attrs must survive a later rename or tag: the store merges into
+    # chunk attrs, it does not replace them (store@7).
+    canon_items = [
+        item.model_copy(
+            update={"chunk": item.chunk.model_copy(update={"attrs": {"split": "layout"}})}
+        )
+        for item in seed_items(doc.id, 2, store.dim)
+    ]
     await store.replace_document(
         ns,
         doc.id,
-        seed_items(doc.id, 2, store.dim),
+        canon_items,
         source=doc.source,
         document=doc,
     )
@@ -239,6 +247,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert canon.title_source == doc.title_source, "document_stats lost the title provenance"
     assert canon.heading == doc.heading, "document_stats lost the OCR heading"
     assert canon.origin == doc.origin, "document_stats lost the document origin"
+    assert canon.attrs == doc.attrs, "document_stats lost the document attrs"
     assert canon.page_from == 0, "document_stats lost the first page"
     assert canon.page_to == 1, "document_stats lost the last page"
 
@@ -253,6 +262,54 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
         "document_by_hash matched an unknown hash"
     )
     assert await store.document_by_hash(ns, "") is None, "an empty hash must never match"
+
+    # --- document metadata (store@7): rename and tag without a re-ingest ------
+    renamed = await store.update_document_meta(ns, doc.id, title="Акт за октябрь")
+    assert renamed is not None, "update_document_meta lost a known document"
+    assert renamed.title == "Акт за октябрь", "update_document_meta did not rename"
+    assert renamed.title_source == "uploader", "a typed name is marked as uploaded"
+    assert renamed.heading == doc.heading, "a rename must keep the OCR heading"
+    assert renamed.attrs == doc.attrs, "a rename must not touch the tags"
+    after_rename = await store.document(ns, doc.id)
+    assert after_rename is not None, "a renamed document stopped being canonical"
+    assert (after_rename.title, after_rename.title_source) == ("Акт за октябрь", "uploader"), (
+        "document() and document_stats() disagree about the name"
+    )
+
+    tagged = await store.update_document_meta(ns, doc.id, attrs={"collection": "2026"})
+    assert tagged is not None, "update_document_meta lost a known document"
+    assert tagged.attrs == {**doc.attrs, "collection": "2026"}, (
+        "update_document_meta must merge tags instead of replacing them"
+    )
+    assert tagged.title == "Акт за октябрь", "tagging must not touch the name"
+    found = await store.query(ns, probe, 10, StoreFilter(attrs={"collection": "2026"}))
+    assert {hit.chunk.document_id for hit in found} == {doc.id}, (
+        "a tag must reach the chunks, because StoreFilter(attrs=...) filters chunks"
+    )
+    tagged_chunks = await store.chunks(ns, doc.id)
+    assert all(chunk.attrs.get("collection") == "2026" for chunk in tagged_chunks.chunks), (
+        "the tag did not reach every chunk"
+    )
+    assert all(chunk.attrs.get("split") == "layout" for chunk in tagged_chunks.chunks), (
+        "a tag must merge into chunk attrs, not replace the chunker's own keys"
+    )
+
+    cleared = await store.update_document_meta(ns, doc.id, attrs={"collection": ""})
+    assert cleared is not None, "update_document_meta lost a known document"
+    assert "collection" not in cleared.attrs, "an empty value must delete the tag"
+    assert await store.query(ns, probe, 10, StoreFilter(attrs={"collection": "2026"})) == [], (
+        "a deleted tag must stop filtering chunks"
+    )
+    assert all(
+        "collection" not in chunk.attrs for chunk in (await store.chunks(ns, doc.id)).chunks
+    ), "a deleted tag must leave the chunks too"
+
+    assert await store.update_document_meta(ns, "missing", title="Нет") is None, (
+        "an unknown document must be None, not an error"
+    )
+    assert await store.update_document_meta(ns, "doc-a", title="Чанки без документа") is None, (
+        "a chunk-only document has no metadata to change"
+    )
 
     # Replacing chunks without a document must drop the stale canonical text: a page that
     # survives a re-chunk with different content is worse than no page at all.

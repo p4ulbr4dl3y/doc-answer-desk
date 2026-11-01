@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
-from ocrrag_core.conformance.store import check_store, seed_items
+from ocrrag_core.conformance.store import check_store, seed_document, seed_items
 from ocrrag_core.errors import StoreUnavailable
 from ocrrag_core.types import ChunkVec, StoreFilter
 from ocrrag_plugin_store_pgvector.settings import LOCAL_DSN, PgVectorSettings
@@ -62,6 +62,39 @@ async def test_query_filters_k0_and_scores(store: PgVectorStore, ns: str) -> Non
     assert by_attr[0].score_kind == "cosine"
     assert by_attr[0].chunk.block_ids == ()
     assert by_attr[0].chunk.attrs == {"lang": "ru"}
+
+
+async def test_update_document_meta_writes_document_and_chunks(
+    store: PgVectorStore, ns: str
+) -> None:
+    """A tag lives in two rows: the corpus listing and the chunk filter must agree."""
+    document = seed_document("doc-meta")
+    items = [_with_attrs(item, {"split": "layout"}) for item in seed_items(document.id, 2, DIM)]
+    await store.replace_document(ns, document.id, items, source=document.source, document=document)
+
+    renamed = await store.update_document_meta(ns, document.id, title="Акт за октябрь")
+    assert renamed is not None
+    assert renamed.title == "Акт за октябрь"
+    assert renamed.title_source == "uploader"
+    assert renamed.heading == document.heading, "a rename must keep the OCR heading"
+    assert renamed.attrs == document.attrs, "a rename must not touch the tags"
+
+    tagged = await store.update_document_meta(
+        ns, document.id, attrs={"collection": "2026", "ocr": ""}
+    )
+    assert tagged is not None
+    assert tagged.attrs == {"collection": "2026"}
+    hits = await store.query(ns, items[0].embedding, 10, StoreFilter(attrs={"collection": "2026"}))
+    assert {hit.chunk.document_id for hit in hits} == {document.id}
+    assert all(hit.chunk.attrs.get("split") == "layout" for hit in hits), (
+        "a tag must merge into chunk attrs, not replace the chunker's own keys"
+    )
+    stored = await store.document(ns, document.id)
+    assert stored is not None
+    assert stored.attrs == {"collection": "2026"}
+    assert (stored.title, stored.title_source) == ("Акт за октябрь", "uploader")
+
+    assert await store.update_document_meta(ns, "missing", title="Нет") is None
 
 
 async def test_delete_document_counts(store: PgVectorStore, ns: str) -> None:

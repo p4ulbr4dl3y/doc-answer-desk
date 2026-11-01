@@ -5,6 +5,7 @@ scope:
   - packages/core/src/ocrrag_core/ports.py
   - packages/core/src/ocrrag_core/types.py
   - packages/core/src/ocrrag_core/conformance/store.py
+  - packages/core/src/ocrrag_core/testing/__init__.py
   - packages/core/tests/
   - packages/plugin-store-pgvector/src/ocrrag_plugin_store_pgvector/store.py
   - packages/plugin-store-pgvector/tests/
@@ -12,7 +13,7 @@ scope:
   - docs/adr/0036-store-meta.md
   - docs/tasks/contract-store-meta-v7.md
 depends_on: [s1-api-sse]
-status: proposed
+status: done
 dod:
   - port-method
   - docs-ports-7

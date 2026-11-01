@@ -198,7 +198,9 @@ class DocumentStat(Spec):
     `title_source` says whether the name came from an uploader or from OCR, and `heading`
     keeps the OCR heading even when the uploader overrode the display name (store@6,
     ADR-0033). `origin` separates uploaded documents from connector entries so a scan can
-    tell a deleted file from a file that never belonged to the connector.
+    tell a deleted file from a file that never belonged to the connector. `attrs` is what
+    `update_document_meta` can change after ingest: tags a reader puts on a document
+    without re-reading its bytes (store@7, ADR-0036).
     """
 
     document_id: str
@@ -212,6 +214,7 @@ class DocumentStat(Spec):
     title_source: TitleSource = ""
     heading: str = ""
     origin: SourceKind = ""
+    attrs: dict[str, str] = Field(default_factory=dict)
 
 
 class DocumentChunks(Spec):

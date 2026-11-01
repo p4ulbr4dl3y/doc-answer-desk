@@ -74,6 +74,17 @@ def _unit(vec: list[float]) -> tuple[float, ...]:
     return tuple(v / norm for v in vec)
 
 
+def _merge_attrs(base: Mapping[str, str], changes: Mapping[str, str]) -> dict[str, str]:
+    """Merge tags the way `Store.update_document_meta` promises: empty deletes, rest set."""
+    merged = dict(base)
+    for key, value in changes.items():
+        if value:
+            merged[key] = value
+        else:
+            merged.pop(key, None)
+    return merged
+
+
 class FakeOcr(OcrEngine):
     """Splits raw utf-8 bytes into pages on \\f and into blocks on newlines."""
 
@@ -220,7 +231,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@6"
+    protocol_version = "store@7"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -257,6 +268,12 @@ class FakeStore(Store):
             if item_ns != ns:
                 continue
             if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
+                continue
+            if (
+                flt
+                and flt.attrs
+                and any(item.chunk.attrs.get(key) != value for key, value in flt.attrs.items())
+            ):
                 continue
             score = sum(a * b for a, b in zip(vec, item.embedding, strict=True))
             scored.append(Hit(chunk=item.chunk, score=score, score_kind="cosine"))
@@ -326,6 +343,38 @@ class FakeStore(Store):
                 )
         return None
 
+    async def update_document_meta(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        title: str | None = None,
+        attrs: Mapping[str, str] | None = None,
+    ) -> DocumentStat | None:
+        document = self._documents.get((ns, document_id))
+        if document is None:
+            # A chunk-only document has no canonical row to name (store@7, ADR-0036).
+            return None
+        if title is not None:
+            document = document.model_copy(
+                update={"title": title, "title_source": "uploader" if title else ""}
+            )
+        if attrs is not None:
+            document = document.model_copy(update={"attrs": _merge_attrs(document.attrs, attrs)})
+            for key, item in list(self._items.items()):
+                if key[0] != ns or item.chunk.document_id != document_id:
+                    continue
+                chunk = item.chunk.model_copy(
+                    update={"attrs": _merge_attrs(item.chunk.attrs, attrs)}
+                )
+                self._items[key] = item.model_copy(update={"chunk": chunk})
+        if title is not None or attrs is not None:
+            self._documents[(ns, document_id)] = document
+        return next(
+            (stat for stat in await self.document_stats(ns) if stat.document_id == document_id),
+            None,
+        )
+
     async def count(self, ns: str) -> int:
         return sum(1 for item_ns, _ in self._items if item_ns == ns)
 
@@ -380,6 +429,11 @@ class FakeStore(Store):
                     if (ns, document_id) in self._documents
                     else ""
                 ),
+                attrs=(
+                    dict(self._documents[(ns, document_id)].attrs)
+                    if (ns, document_id) in self._documents
+                    else {}
+                ),
             )
             for document_id, chunks in sorted(grouped.items())
         )
@@ -426,6 +480,12 @@ class FakeStore(Store):
             if item_ns != ns:
                 continue
             if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
+                continue
+            if (
+                flt
+                and flt.attrs
+                and any(item.chunk.attrs.get(key) != value for key, value in flt.attrs.items())
+            ):
                 continue
             chunk_tokens = _tokens(item.chunk.text)
             overlap = len(query_tokens & set(chunk_tokens))
