@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import type { Citation } from '@/api/types'
 import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
+import { copyText } from '@/lib/clipboard'
 import { citedPageLabel, formatTime } from '@/lib/format'
 
 import { Button } from './ui'
@@ -59,22 +61,171 @@ function AnswerText({
 }
 
 function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      // A blocked clipboard is not worth an error banner; the text is still selectable.
-    }
+    const copied = await copyText(text)
+    setState(copied ? 'copied' : 'failed')
+    window.setTimeout(() => setState('idle'), copied ? 1600 : 3200)
   }
 
   return (
-    <Button variant="ghost" size="sm" onClick={() => void copy()}>
-      {copied ? 'Скопировано' : 'Скопировать'}
-    </Button>
+    <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+      {/* A copy that did not happen must say so: a button that looks pressed and changes
+          nothing reads as a broken product. */}
+      <span aria-live="polite" className="text-caption text-ink-faint">
+        {state === 'failed' ? 'Не удалось скопировать — выделите текст вручную.' : ''}
+      </span>
+      <Button variant="ghost" size="sm" onClick={() => void copy()}>
+        {state === 'copied' ? 'Скопировано' : 'Скопировать'}
+      </Button>
+    </span>
+  )
+}
+
+/** The clear space a preview keeps between itself and the edge of the screen. */
+const PREVIEW_GAP = 8
+
+/**
+ * One source in the list. Its preview floats against the viewport rather than the row: a
+ * row near the top of the screen used to push its own preview off the screen, and the chat
+ * column clipped whatever left its box. A touch screen gets no preview at all, because a
+ * tap there means "open the source", not "peek at it".
+ */
+function CitationRow({
+  citation,
+  index,
+  label,
+  page,
+  missing,
+  onSelect,
+}: {
+  citation: Citation
+  index: number
+  label: string
+  page: string
+  missing: boolean
+  onSelect: (citation: Citation) => void
+}) {
+  const [anchor, setAnchor] = useState<{ top: number; bottom: number; left: number } | null>(null)
+  const [placed, setPlaced] = useState<{ top: number; left: number; width: number } | null>(null)
+  const rowRef = useRef<HTMLButtonElement>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
+
+  const hide = useCallback(() => {
+    setAnchor(null)
+    setPlaced(null)
+  }, [])
+
+  const show = useCallback(() => {
+    const row = rowRef.current
+    if (!row || !window.matchMedia('(hover: hover) and (min-width: 64rem)').matches) return
+    const rect = row.getBoundingClientRect()
+    setPlaced(null)
+    setAnchor({ top: rect.top, bottom: rect.bottom, left: rect.left })
+  }, [])
+
+  // The preview is measured once it is in the document, then pinned: above the row when
+  // there is room, below it when the row sits near the top, never past the side edges.
+  useLayoutEffect(() => {
+    const box = previewRef.current
+    if (!anchor || !box) return
+    const width = Math.min(288, window.innerWidth - PREVIEW_GAP * 2)
+    const height = box.offsetHeight
+    const above = anchor.top - PREVIEW_GAP - height
+    const top =
+      above >= PREVIEW_GAP
+        ? above
+        : Math.min(anchor.bottom + PREVIEW_GAP, window.innerHeight - PREVIEW_GAP - height)
+    const left = Math.min(
+      Math.max(PREVIEW_GAP, anchor.left),
+      window.innerWidth - width - PREVIEW_GAP,
+    )
+    setPlaced({ top, left, width })
+  }, [anchor])
+
+  // A preview pinned to the viewport cannot follow its row, so any scroll dismisses it.
+  useEffect(() => {
+    if (!anchor) return
+    window.addEventListener('scroll', hide, { capture: true, passive: true })
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('scroll', hide, { capture: true })
+      window.removeEventListener('resize', hide)
+    }
+  }, [anchor, hide])
+
+  const body = (
+    <>
+      <span
+        className={`flex size-6 shrink-0 items-center justify-center rounded-control border font-mono text-caption ${
+          missing ? 'border-rule text-ink-faint' : 'border-ink bg-ink text-sheet'
+        }`}
+      >
+        {index + 1}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-small ${missing ? 'text-ink-faint' : 'text-ink'}`}>
+          {label}
+        </span>
+        {page ? (
+          <span className="numeric block font-mono text-caption text-ink-faint">{page}</span>
+        ) : null}
+      </span>
+    </>
+  )
+
+  if (missing) {
+    return (
+      <li>
+        <div className="flex min-h-11 w-full items-center gap-3 px-1 py-1.5">{body}</div>
+      </li>
+    )
+  }
+
+  return (
+    <li>
+      <button
+        ref={rowRef}
+        type="button"
+        data-citation-key={citationKey(citation)}
+        onClick={() => onSelect(citation)}
+        onPointerEnter={show}
+        onPointerLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        className="flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick hover:bg-marker-soft/60"
+      >
+        {body}
+        <span aria-hidden="true" className="text-ink-faint">
+          ›
+        </span>
+      </button>
+      {anchor
+        ? createPortal(
+            <div
+              ref={previewRef}
+              aria-hidden="true"
+              className="pointer-events-none fixed z-50 rounded-panel border border-rule-strong bg-sheet p-2 text-left shadow-pop"
+              style={{
+                top: placed?.top ?? 0,
+                left: placed?.left ?? 0,
+                width: placed?.width ?? 288,
+                visibility: placed ? 'visible' : 'hidden',
+              }}
+            >
+              <span className="block truncate text-caption font-medium text-ink">{label}</span>
+              {page ? (
+                <span className="numeric block font-mono text-caption text-ink-faint">{page}</span>
+              ) : null}
+              <span className="mt-1 line-clamp-4 whitespace-normal font-serif text-small leading-5 text-ink-soft">
+                {snippetText(citation.snippet)}
+              </span>
+            </div>,
+            document.body,
+          )
+        : null}
+    </li>
   )
 }
 
@@ -194,66 +345,16 @@ export function Answer({
               {citations.map((citation, index) => {
                 const ref = documents.get(citation.document_id)
                 const missing = ref?.missing === true
-                const label = ref?.title ?? (missing ? GONE : 'Документ')
-                const page = pageOf(citation)
-                const body = (
-                  <>
-                    <span
-                      className={`flex size-6 shrink-0 items-center justify-center rounded-control border font-mono text-caption ${
-                        missing ? 'border-rule text-ink-faint' : 'border-ink bg-ink text-sheet'
-                      }`}
-                    >
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={`block truncate text-small ${
-                          missing ? 'text-ink-faint' : 'text-ink'
-                        }`}
-                      >
-                        {label}
-                      </span>
-                      {page ? (
-                        <span className="numeric block font-mono text-caption text-ink-faint">
-                          {page}
-                        </span>
-                      ) : null}
-                    </span>
-                  </>
-                )
                 return (
-                  <li key={`${citation.chunk_id}-${index}`}>
-                    {missing ? (
-                      <div className="flex min-h-11 w-full items-center gap-3 px-1 py-1.5">
-                        {body}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        data-citation-key={citationKey(citation)}
-                        onClick={() => onSelect(citation)}
-                        className="group relative flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick hover:bg-marker-soft/60"
-                      >
-                        {body}
-                        <span aria-hidden="true" className="text-ink-faint">
-                          ›
-                        </span>
-                        <span className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-72 rounded-panel border border-rule-strong bg-sheet p-2 text-left shadow-pop lg:group-hover:block lg:group-focus-within:block">
-                          <span className="block truncate text-caption font-medium text-ink">
-                            {label}
-                          </span>
-                          {page ? (
-                            <span className="numeric block font-mono text-caption text-ink-faint">
-                              {page}
-                            </span>
-                          ) : null}
-                          <span className="mt-1 line-clamp-4 block whitespace-pre-wrap font-serif text-small leading-5 text-ink-soft">
-                            {snippetText(citation.snippet)}
-                          </span>
-                        </span>
-                      </button>
-                    )}
-                  </li>
+                  <CitationRow
+                    key={`${citation.chunk_id}-${index}`}
+                    citation={citation}
+                    index={index}
+                    label={ref?.title ?? (missing ? GONE : 'Документ')}
+                    page={pageOf(citation)}
+                    missing={missing}
+                    onSelect={onSelect}
+                  />
                 )
               })}
             </ol>

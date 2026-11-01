@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 
 import type { Page } from '@/api/types'
+import { copyText } from '@/lib/clipboard'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
 import { toCsv, toTsv } from '@/lib/table'
@@ -36,12 +37,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
   const long = rows.length > 6
 
   async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text)
-      setNotice('Скопировано')
-    } catch {
-      setNotice('Не удалось скопировать')
-    }
+    setNotice((await copyText(text)) ? 'Скопировано' : 'Не удалось скопировать')
   }
 
   function downloadCsv() {
