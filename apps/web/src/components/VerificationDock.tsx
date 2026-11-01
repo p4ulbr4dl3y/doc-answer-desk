@@ -82,7 +82,7 @@ export function VerificationDock({
   return (
     <aside
       aria-label="Проверка источников"
-      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-2xl border border-neutral-200 bg-white shadow-xl lg:static lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-xl lg:shadow-none"
+      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:static lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none"
     >
       <div
         className="flex items-center justify-center py-1.5 lg:hidden"
@@ -91,10 +91,10 @@ export function VerificationDock({
         }
         onTouchEnd={touchEnd}
       >
-        <span className="h-1 w-10 rounded-full bg-neutral-300" aria-hidden="true" />
+        <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
       </div>
 
-      <div className="flex items-start gap-2 border-b border-neutral-200 px-3 py-2">
+      <div className="flex items-start gap-2 border-b border-rule px-2 py-1.5">
         <div
           role="tablist"
           aria-label="Открытые источники"
@@ -107,8 +107,10 @@ export function VerificationDock({
             return (
               <span
                 key={tabKey}
-                className={`flex shrink-0 items-center rounded-md text-xs ${
-                  tabKey === key ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-700'
+                className={`flex shrink-0 items-center rounded-[3px] border text-[12px] ${
+                  tabKey === key
+                    ? 'border-ink bg-ink text-sheet'
+                    : 'border-rule bg-paper text-ink-soft'
                 }`}
               >
                 <button
@@ -116,7 +118,7 @@ export function VerificationDock({
                   role="tab"
                   aria-selected={tabKey === key}
                   onClick={() => onActivate(tabKey)}
-                  className="max-w-40 truncate px-2 py-1.5"
+                  className="max-w-40 truncate px-2 py-1"
                   title={`${label}, ${pageLabel(citation.page_from, citation.page_to)}`}
                 >
                   {label}
@@ -125,8 +127,10 @@ export function VerificationDock({
                   type="button"
                   onClick={() => onClose(tabKey)}
                   aria-label={`Закрыть ${label}`}
-                  className={`px-1.5 py-1.5 ${
-                    tabKey === key ? 'text-neutral-300 hover:text-white' : 'text-neutral-500'
+                  className={`px-1.5 py-1 ${
+                    tabKey === key
+                      ? 'text-sheet/60 hover:text-sheet'
+                      : 'text-ink-faint hover:text-ink'
                   }`}
                 >
                   ×
@@ -178,21 +182,22 @@ function CitationPanel({
   return (
     <div className="space-y-4">
       <section>
-        <h2 className="truncate text-sm font-semibold" title={title}>
+        <h2 className="truncate font-serif text-[16px] leading-6 text-ink" title={title}>
           {title}
         </h2>
-        <p className="mt-0.5 text-xs text-neutral-500">
+        <p className="numeric mt-0.5 font-mono text-[11px] text-ink-faint">
           {pageLabel(citation.page_from, citation.page_to)}
         </p>
-        <blockquote className="mt-2 rounded-lg border-l-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm text-neutral-800">
-          <p className="whitespace-pre-wrap break-words">{cleanSnippet(citation.snippet)}</p>
+        {/* The quoted passage is the evidence: it gets the marker, not a coloured edge. */}
+        <blockquote className="marker-soft mt-2 px-3 py-2">
+          <p className="whitespace-pre-wrap break-words font-serif text-[15px] leading-[1.65] text-ink">
+            {cleanSnippet(citation.snippet)}
+          </p>
         </blockquote>
       </section>
 
       <section>
-        <h3 className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-          Текст документа
-        </h3>
+        <h3 className="rule-label border-b border-rule pb-1.5">Текст документа</h3>
 
         {gone ? (
           <EmptyState title="Документа больше нет">
@@ -224,23 +229,23 @@ function CitationPanel({
               ) : (
                 <>
                   {blockIds.length === 0 ? (
-                    <p className="mt-2 text-xs text-neutral-500">
+                    <p className="mt-2 text-[12px] leading-5 text-ink-faint">
                       В цитате не сохранено, какое место страницы её подтверждает: показана вся
                       страница без подсветки.
                     </p>
                   ) : null}
-                  <ol className="mt-2 space-y-2">
+                  <ol className="mt-2 space-y-3">
                     {rendered.map(({ page, blocks }) => {
                       // The citation starts on `page_from`; later pages are the rest of it.
                       const current = page.index === citation.page_from
                       return (
                         <li
                           key={page.index}
-                          className={`rounded-lg border px-3 py-2 ${
-                            current ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
+                          className={`border px-4 py-3 ${
+                            current ? 'border-rule-strong bg-sheet' : 'border-rule'
                           }`}
                         >
-                          <p className="mb-1 text-xs text-neutral-500">
+                          <p className="numeric mb-2 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-faint">
                             {pageLabel(page.index, page.index)}
                           </p>
                           <DocumentView
@@ -276,7 +281,7 @@ function CitationPanel({
             page_from: citation.page_from,
             page_to: citation.page_to,
           }}
-          className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+          className="inline-flex min-h-11 items-center rounded-control bg-ink px-3.5 py-2 text-[13px] font-medium text-sheet transition-colors duration-150 ease-out-quick hover:bg-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           Открыть в документе
         </Link>

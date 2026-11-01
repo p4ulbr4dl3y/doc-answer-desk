@@ -160,17 +160,17 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-neutral-900/30 px-4 pt-[10vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-ink/25 px-4 pt-[10vh]"
       onMouseDown={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Быстрый переход"
-        className="w-full max-w-lg overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-xl"
+        className="w-full max-w-lg overflow-hidden rounded-panel border border-rule-strong bg-sheet shadow-pop"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <label className="block border-b border-neutral-200">
+        <label className="block border-b border-rule">
           <span className="sr-only">Найти документ, диалог или действие</span>
           <input
             autoFocus
@@ -186,7 +186,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
             }}
             onKeyDown={onKeyDown}
             placeholder="Документ, диалог или действие"
-            className="min-h-12 w-full border-0 px-4 text-sm outline-none"
+            className="min-h-12 w-full border-0 bg-transparent px-4 font-serif text-[16px] text-ink outline-none placeholder:text-ink-faint"
           />
         </label>
 
@@ -203,14 +203,11 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
           className="max-h-[60vh] overflow-y-auto py-1"
         >
           {!loading && groups.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-neutral-500">Ничего не нашлось.</p>
+            <p className="px-4 py-6 text-[13px] text-ink-faint">Ничего не нашлось.</p>
           ) : null}
           {groups.map((group) => (
             <div key={group.kind} role="group" aria-labelledby={GROUP_ID(group.kind)}>
-              <p
-                id={GROUP_ID(group.kind)}
-                className="px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500"
-              >
+              <p id={GROUP_ID(group.kind)} className="rule-label px-4 pb-1 pt-2.5">
                 {group.label}
               </p>
               {group.items.map((item) => {
@@ -221,8 +218,10 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                     id={optionId(item)}
                     role="option"
                     aria-selected={selected}
-                    className={`flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2 text-sm ${
-                      selected ? 'bg-neutral-100 text-neutral-900' : 'text-neutral-800'
+                    className={`flex min-h-11 cursor-pointer items-center gap-3 border-l border-transparent px-4 py-2 text-[13.5px] transition-colors ${
+                      selected
+                        ? 'border-ink bg-marker-soft/60 text-ink'
+                        : 'text-ink-soft hover:text-ink'
                     }`}
                     onMouseEnter={() => setActive(matches.indexOf(item))}
                     onMouseDown={(event) => {
@@ -233,7 +232,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                   >
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
                     {item.subtitle ? (
-                      <span className="max-w-40 shrink-0 truncate text-xs text-neutral-500">
+                      <span className="numeric max-w-40 shrink-0 truncate font-mono text-[11px] text-ink-faint">
                         {item.subtitle}
                       </span>
                     ) : null}
@@ -244,13 +243,13 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
           ))}
         </div>
 
-        <p className="border-t border-neutral-200 px-4 py-2 text-xs text-neutral-500">
-          <kbd className="rounded border border-neutral-300 px-1">↑</kbd>{' '}
-          <kbd className="rounded border border-neutral-300 px-1">↓</kbd> выбрать ·{' '}
-          <kbd className="rounded border border-neutral-300 px-1">Enter</kbd> открыть ·{' '}
-          <kbd className="rounded border border-neutral-300 px-1">Esc</kbd> закрыть ·{' '}
-          <kbd className="rounded border border-neutral-300 px-1">Ctrl</kbd>+
-          <kbd className="rounded border border-neutral-300 px-1">K</kbd> в любом месте
+        <p className="flex flex-wrap items-center gap-1 border-t border-rule px-4 py-2 text-[11px] text-ink-faint">
+          <kbd className="rounded-[2px] border border-rule px-1 font-mono">↑</kbd>{' '}
+          <kbd className="rounded-[2px] border border-rule px-1 font-mono">↓</kbd> выбрать ·{' '}
+          <kbd className="rounded-[2px] border border-rule px-1 font-mono">Enter</kbd> открыть ·{' '}
+          <kbd className="rounded-[2px] border border-rule px-1 font-mono">Esc</kbd> закрыть ·{' '}
+          <kbd className="rounded-[2px] border border-rule px-1 font-mono">Ctrl</kbd>+
+          <kbd className="rounded-[2px] border border-rule px-1 font-mono">K</kbd> в любом месте
         </p>
       </div>
     </div>

@@ -84,7 +84,7 @@ export function DocumentRow({
       <label className="flex min-h-11 items-start pt-0.5">
         <input
           type="checkbox"
-          className="size-4 accent-neutral-900"
+          className="size-4 accent-ink"
           checked={selected}
           onChange={(event) => onSelect(document.document_id, event.target.checked)}
         />
@@ -110,7 +110,7 @@ export function DocumentRow({
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') cancelEditing()
                 }}
-                className="min-h-9 w-full rounded-md border border-neutral-300 bg-white px-2 text-sm outline-none focus:border-neutral-900"
+                className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none focus:border-ink md:min-h-9 md:text-[14px]"
               />
             </label>
             <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
@@ -125,7 +125,7 @@ export function DocumentRow({
             <Link
               to="/corpus/$documentId"
               params={{ documentId: document.document_id }}
-              className="block min-w-0 truncate text-sm font-medium text-sky-900 hover:underline"
+              className="block min-w-0 truncate text-[14px] font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2"
               title={name}
             >
               {name}
@@ -134,7 +134,7 @@ export function DocumentRow({
               <button
                 type="button"
                 onClick={startEditing}
-                className="rounded px-1 text-xs text-neutral-500 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+                className="rounded-[2px] px-1 text-[12px] text-ink-faint underline-offset-2 hover:text-ink hover:underline"
               >
                 Переименовать
               </button>
@@ -142,7 +142,7 @@ export function DocumentRow({
           </div>
         )}
 
-        <p className="mt-0.5 break-words text-xs text-neutral-500">
+        <p className="numeric mt-0.5 break-words font-mono text-[12px] text-ink-faint">
           {meta}
           {` · ${chunksLabel(document.chunks)}`}
         </p>
@@ -157,10 +157,10 @@ export function DocumentRow({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onFilterTag(tag)}
-                    className={`rounded-full border px-2 py-0.5 text-xs ${
+                    className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] transition-colors duration-150 ease-out-quick ${
                       active
-                        ? 'border-neutral-900 bg-neutral-900 text-white'
-                        : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-400'
+                        ? 'border-ink bg-ink text-sheet'
+                        : 'border-rule bg-paper text-ink-soft hover:border-ink-faint hover:text-ink'
                     }`}
                   >
                     {tagLabel(tag)}
@@ -172,7 +172,7 @@ export function DocumentRow({
         ) : null}
 
         {failed ? (
-          <p role="alert" className="mt-1 text-xs text-red-700">
+          <p role="alert" className="mt-1 text-[12px] text-rust">
             Название не сохранилось. Попробуйте ещё раз.
           </p>
         ) : null}

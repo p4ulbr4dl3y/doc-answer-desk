@@ -28,7 +28,7 @@ export function RequestSettings({
         <select
           value={k}
           onChange={(event) => onChange({ k: Number(event.target.value) })}
-          className="min-h-8 rounded-md border border-neutral-300 bg-white px-2"
+          className="min-h-11 rounded-control border border-rule-strong bg-sheet px-1.5 text-[16px] text-ink outline-none focus:border-ink md:min-h-8 md:text-[13px]"
         >
           {K_OPTIONS.map((option) => (
             <option key={option} value={option}>
@@ -45,7 +45,7 @@ export function RequestSettings({
           onChange={(event) =>
             onChange({ candidates: event.target.value ? Number(event.target.value) : undefined })
           }
-          className="min-h-8 rounded-md border border-neutral-300 bg-white px-2"
+          className="min-h-11 rounded-control border border-rule-strong bg-sheet px-1.5 text-[16px] text-ink outline-none focus:border-ink md:min-h-8 md:text-[13px]"
         >
           <option value="">обычный</option>
           {CANDIDATE_OPTIONS.map((option) => (
@@ -65,7 +65,7 @@ export function RequestSettings({
               max_per_document: event.target.value ? Number(event.target.value) : undefined,
             })
           }
-          className="min-h-8 rounded-md border border-neutral-300 bg-white px-2"
+          className="min-h-11 rounded-control border border-rule-strong bg-sheet px-1.5 text-[16px] text-ink outline-none focus:border-ink md:min-h-8 md:text-[13px]"
         >
           <option value="">без ограничения</option>
           {PER_DOCUMENT_OPTIONS.map((option) => (
@@ -76,15 +76,15 @@ export function RequestSettings({
         </select>
       </label>
 
-      <label className="flex items-start gap-2 border-t border-neutral-200 pt-2">
+      <label className="flex items-start gap-2 border-t border-rule pt-2">
         <input
           type="checkbox"
           checked={strict}
           disabled={!hasDocuments}
           onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
-          className="mt-0.5 size-4 rounded border-neutral-300"
+          className="mt-0.5 size-4 rounded-[2px] accent-ink"
         />
-        <span className={hasDocuments ? '' : 'text-neutral-400'}>
+        <span className={hasDocuments ? 'text-ink-soft' : 'text-ink-faint'}>
           Только по выбранным документам
         </span>
       </label>

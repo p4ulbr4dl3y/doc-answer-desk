@@ -8,6 +8,15 @@ import { asStepView, storedSteps } from '@/lib/steps'
 import { LiveSteps } from './LiveSteps'
 import { EmptyState } from './ui'
 
+/** A question is a filed index card: ink on paper, aligned to the reader's own margin. */
+function Question({ text }: { text: string }) {
+  return (
+    <div className="ml-auto w-fit max-w-2xl rounded-panel bg-ink px-3.5 py-2.5">
+      <p className="whitespace-pre-wrap font-serif text-[15.5px] leading-6 text-sheet">{text}</p>
+    </div>
+  )
+}
+
 export function ChatMessages({
   messages,
   documents,
@@ -22,13 +31,11 @@ export function ChatMessages({
   }
   return (
     // A screen reader hears a new answer when it arrives; the list is a log, not a table.
-    <ol className="space-y-6" aria-live="polite" aria-relevant="additions text">
+    <ol className="space-y-8" aria-live="polite" aria-relevant="additions text">
       {messages.map((message) => (
         <li key={message.seq}>
           {message.role === 'user' ? (
-            <div className="ml-auto max-w-2xl rounded-2xl bg-neutral-900 px-4 py-2.5 text-sm text-white">
-              <p className="whitespace-pre-wrap">{message.text}</p>
-            </div>
+            <Question text={message.text} />
           ) : (
             <>
               {message.steps?.length > 0 ? (
@@ -65,10 +72,8 @@ export function LiveAnswer({
   const answer = turn.answer?.answer
   const text = answer?.text ?? turn.text
   return (
-    <div className="space-y-2" aria-live="polite">
-      <div className="ml-auto max-w-2xl rounded-2xl bg-neutral-900 px-4 py-2.5 text-sm text-white">
-        <p className="whitespace-pre-wrap">{turn.query}</p>
-      </div>
+    <div className="space-y-3" aria-live="polite">
+      <Question text={turn.query} />
       <LiveSteps
         steps={turn.steps.map(asStepView)}
         pending={turn.phase === 'streaming'}

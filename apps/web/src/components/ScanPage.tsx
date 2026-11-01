@@ -60,7 +60,7 @@ export function ScanPage({
 
       {image.isError ? (
         gone ? (
-          <p className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
+          <p className="border border-rule bg-paper px-3 py-2 text-[13px] text-ink-soft">
             Скана этой страницы нет: документ распознан по тексту. Текст рядом остаётся доступным.
           </p>
         ) : (
@@ -73,7 +73,7 @@ export function ScanPage({
       ) : null}
 
       {url ? (
-        <figure className="relative overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50">
+        <figure className="relative overflow-hidden border border-rule bg-paper">
           <img
             src={url}
             alt={`Скан, ${pageLabel(page.index, page.index)}`}
@@ -103,16 +103,16 @@ export function ScanPage({
                     data-active={highlighted ? 'true' : undefined}
                     fill={
                       highlighted
-                        ? 'rgba(251, 191, 36, 0.35)'
+                        ? 'rgba(242, 214, 75, 0.38)'
                         : underCursor
-                          ? 'rgba(23, 23, 23, 0.06)'
+                          ? 'rgba(25, 24, 16, 0.06)'
                           : 'transparent'
                     }
                     stroke={
                       highlighted
-                        ? 'rgb(245, 158, 11)'
+                        ? 'rgb(168, 144, 31)'
                         : underCursor
-                          ? 'rgba(82, 82, 82, 0.6)'
+                          ? 'rgba(80, 78, 68, 0.55)'
                           : 'transparent'
                     }
                     strokeWidth={highlighted ? 2 : 1}
@@ -130,7 +130,7 @@ export function ScanPage({
           {hovered ? (
             <p
               data-hover-text="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-neutral-900/85 px-2 py-1 text-xs leading-snug text-white"
+              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-[12px] leading-snug text-sheet"
             >
               {hovered.text}
             </p>
@@ -139,7 +139,7 @@ export function ScanPage({
       ) : null}
 
       {activeBlockIds.length > 0 && !marked && url ? (
-        <p className="text-xs text-neutral-500">
+        <p className="text-[12px] text-ink-faint">
           Фрагмент, из которого взята цитата, не удалось отметить на этой странице.
         </p>
       ) : null}

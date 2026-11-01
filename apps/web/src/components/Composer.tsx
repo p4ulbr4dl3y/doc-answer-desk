@@ -34,7 +34,7 @@ function Elapsed() {
   }, [])
 
   return (
-    <span role="status" className="text-xs text-neutral-600">
+    <span role="status" className="numeric font-mono text-[11px] text-ink-soft">
       Ищу ответ… {seconds} с
     </span>
   )
@@ -95,24 +95,26 @@ export function Composer({
   }
 
   return (
+    // The composer is the one surface that lifts off the paper: it is where the reader
+    // acts, and it stays legible while the keyboard is open.
     <form
-      className="rounded-2xl border border-neutral-300 bg-white p-2 shadow-sm focus-within:border-neutral-900"
+      className="rounded-panel border border-rule-strong bg-sheet shadow-sheet transition-colors duration-150 ease-out-quick focus-within:border-ink"
       onSubmit={(event) => {
         event.preventDefault()
         if (!blocked) onSubmit()
       }}
     >
       {selected.length > 0 ? (
-        <ul aria-label="Вопрос по документам" className="mb-1 flex flex-wrap gap-1 px-1">
+        <ul aria-label="Вопрос по документам" className="flex flex-wrap gap-1 px-2 pt-2">
           {selected.map((doc) => (
             <li key={doc.id}>
-              <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-100 py-0.5 pl-2 pr-1 text-xs text-neutral-800">
+              <span className="inline-flex max-w-full items-center gap-1 rounded-[3px] border border-rule bg-paper py-0.5 pl-2 pr-0.5 text-[12px] text-ink-soft">
                 <span className="truncate">{doc.name}</span>
                 <button
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="rounded-full px-1 leading-none text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
+                  className="rounded-[2px] px-1.5 leading-none text-ink-faint transition-colors hover:bg-rule hover:text-ink"
                 >
                   ×
                 </button>
@@ -123,7 +125,9 @@ export function Composer({
       ) : null}
 
       {picker ? (
-        <DocumentPicker options={offered} onPick={pick} onClose={() => setPicker(false)} />
+        <div className="px-2 pt-2">
+          <DocumentPicker options={offered} onPick={pick} onClose={() => setPicker(false)} />
+        </div>
       ) : null}
 
       <textarea
@@ -135,12 +139,12 @@ export function Composer({
         rows={2}
         disabled={disabled}
         aria-label="Вопрос"
-        className="block w-full resize-y bg-transparent px-2 py-1.5 text-sm outline-none disabled:text-neutral-400"
+        className="block w-full resize-y bg-transparent px-3.5 pb-1 pt-3 font-serif text-[16.5px] leading-[1.55] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
       />
 
-      <div className="flex flex-wrap items-center gap-2 px-1 pb-0.5">
+      <div className="flex flex-wrap items-center gap-2 px-2 pb-1.5">
         {pending ? (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Elapsed />
             {onCancel ? (
               <Button variant="ghost" size="sm" onClick={onCancel} aria-label="Остановить ответ">
@@ -149,8 +153,8 @@ export function Composer({
             ) : null}
           </div>
         ) : (
-          <span className="mr-auto hidden text-xs text-neutral-500 sm:inline">
-            Enter - отправить, @ - выбрать документ
+          <span className="mr-auto hidden pl-1 text-[12px] text-ink-faint sm:inline">
+            Enter - отправить, Shift+Enter - новая строка, @ - документ
           </span>
         )}
 
@@ -162,10 +166,10 @@ export function Composer({
 
         {settings ? (
           <details className="relative">
-            <summary className="inline-flex min-h-8 cursor-pointer select-none items-center rounded-md px-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100">
+            <summary className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-control px-2 text-[13px] font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-8">
               Настройки
             </summary>
-            <div className="absolute bottom-full right-0 z-20 mb-1 w-64 space-y-2 rounded-lg border border-neutral-200 bg-white p-3 text-sm shadow-lg">
+            <div className="absolute bottom-full right-0 z-20 mb-2 w-64 space-y-2.5 rounded-panel border border-rule-strong bg-sheet p-3 text-sm shadow-pop">
               {settings}
             </div>
           </details>

@@ -98,42 +98,39 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
         <label
           onDragOver={(event) => event.preventDefault()}
           onDrop={drop}
-          className="flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-neutral-300 bg-white px-3 text-sm transition-colors hover:bg-neutral-50 focus-within:border-neutral-900"
+          className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 border border-dashed border-rule-strong bg-paper px-3 text-sm transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:bg-sheet focus-within:border-ink"
         >
           <input type="file" multiple accept={ACCEPTED} onChange={change} className="sr-only" />
-          <span className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
+          <span className="rounded-control bg-ink px-3 py-1.5 text-[12px] font-medium text-sheet">
             Выбрать файлы
           </span>
-          <span className="text-center text-xs text-neutral-500">
+          <span className="text-center text-[12px] leading-5 text-ink-faint">
             Перетащите сюда или вставьте скриншот: PDF, PNG или JPEG, до 64 МБ каждый.
           </span>
         </label>
 
         {rejected ? (
-          <p role="status" className="text-xs text-amber-800">
+          <p role="status" className="text-[12px] text-rust">
             {rejected}
           </p>
         ) : null}
 
         {drafts.length > 0 ? (
-          <ul
-            aria-label="Файлы к загрузке"
-            className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
-          >
+          <ul aria-label="Файлы к загрузке" className="divide-y divide-rule border border-rule">
             {drafts.map((draft) => (
               <li key={draft.id} className="space-y-1 px-3 py-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate text-sm font-medium" title={draft.file.name}>
                     {fileName(draft.file.name)}
                   </span>
-                  <span className="shrink-0 text-xs text-neutral-500">
+                  <span className="numeric shrink-0 font-mono text-[11px] text-ink-faint">
                     {formatBytes(draft.file.size)}
                   </span>
                   <button
                     type="button"
                     onClick={() => remove(draft.id)}
                     aria-label={`Убрать ${draft.file.name}`}
-                    className="rounded px-1 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
+                    className="rounded-[2px] px-1.5 py-1 text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink"
                   >
                     ×
                   </button>
@@ -146,11 +143,11 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
                     maxLength={300}
                     onChange={(event) => retitle(draft.id, event.target.value)}
                     placeholder="Название (необязательно)"
-                    className="min-h-9 w-full rounded-md border border-neutral-300 bg-white px-2 text-sm outline-none focus:border-neutral-900"
+                    className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none focus:border-ink md:min-h-9 md:text-[14px]"
                   />
                 </label>
                 {draft.error ? (
-                  <p role="alert" className="text-xs text-red-700">
+                  <p role="alert" className="text-[12px] text-rust">
                     {draft.error}
                   </p>
                 ) : null}
@@ -166,7 +163,9 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
               : `Загрузить ${drafts.length > 0 ? `(${drafts.length})` : ''}`.trim()}
           </Button>
           {drafts.length > 0 ? (
-            <span className="text-xs text-neutral-500">{drafts.length} в очереди</span>
+            <span className="numeric font-mono text-[11px] text-ink-faint">
+              {drafts.length} в очереди
+            </span>
           ) : null}
         </div>
 

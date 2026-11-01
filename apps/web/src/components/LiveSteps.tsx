@@ -57,7 +57,7 @@ export function LiveSteps({
   if (steps.length === 0) {
     if (!pending) return null
     return (
-      <div role="status" className="max-w-3xl px-1 py-2 text-sm text-neutral-600">
+      <div role="status" className="max-w-3xl px-1 py-2 text-sm text-ink-soft">
         <Spinner label="Ищу в документах…" />
       </div>
     )
@@ -68,9 +68,9 @@ export function LiveSteps({
   const shown = pending || open
 
   return (
-    <section aria-label="Ход поиска" className="max-w-3xl px-1 py-2">
+    <section aria-label="Ход поиска" className="max-w-3xl px-1 py-1">
       {pending ? (
-        <p className="flex items-center gap-2 text-xs font-medium text-neutral-600">
+        <p className="flex items-center gap-2 text-sm text-ink-soft">
           <Spinner label="Ход поиска" />
         </p>
       ) : (
@@ -80,16 +80,18 @@ export function LiveSteps({
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
-          <span>
+          <span className="numeric font-mono text-[11px] text-ink-faint">
             Проверено {fragments(total)} в {stepsLabel(steps.length)}
             {elapsed > 0 ? ` · ${seconds(elapsed)}` : ''}
           </span>
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          <span aria-hidden="true" className="text-ink-faint">
+            {open ? '▾' : '▸'}
+          </span>
         </Button>
       )}
 
       {shown ? (
-        <ol className="mt-1 space-y-2 border-l-2 border-neutral-200 pl-3">
+        <ol className="mt-1.5 space-y-2.5 border-l border-rule pl-3.5">
           {steps.map((step) => {
             const count = step.hits.length || (step.count ?? 0)
             const generate = step.kind === 'generate'
@@ -104,17 +106,19 @@ export function LiveSteps({
                   : 'ничего не найдено'
             const canExpand = step.hits.length > 0
             return (
-              <li key={step.step} className="text-sm text-neutral-700">
+              <li key={step.step} className="text-[13.5px] leading-5 text-ink-soft">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="font-medium text-neutral-900">
+                  <span className="font-medium text-ink">
                     {KIND_LABEL[step.kind] ?? 'Работа с документами'}
                   </span>
-                  {step.query ? <span className="text-neutral-600">«{step.query}»</span> : null}
-                  <span className="text-xs text-neutral-500">{summary}</span>
+                  {step.query ? (
+                    <span className="font-serif text-ink-soft">«{step.query}»</span>
+                  ) : null}
+                  <span className="numeric font-mono text-[11px] text-ink-faint">{summary}</span>
                   {canExpand ? (
                     <button
                       type="button"
-                      className="text-xs font-medium text-sky-800 underline-offset-2 hover:underline"
+                      className="-my-2 py-2 text-[11px] font-medium text-ink underline decoration-marker decoration-2 underline-offset-2"
                       aria-expanded={expanded === step.step}
                       onClick={() =>
                         setExpanded((value) => (value === step.step ? null : step.step))
@@ -126,19 +130,19 @@ export function LiveSteps({
                 </div>
 
                 {expanded === step.step ? (
-                  <ul className="mt-1 space-y-1">
+                  <ul className="mt-1.5 space-y-1">
                     {step.hits.map((citation) => (
                       <li key={citation.chunk_id}>
                         <button
                           type="button"
                           onClick={() => onSelect?.(citation)}
                           disabled={!onSelect}
-                          className="block w-full rounded-lg border border-neutral-200 px-2 py-1.5 text-left text-xs text-neutral-700 transition-colors enabled:hover:bg-neutral-50"
+                          className="block w-full rounded-control border border-rule bg-sheet px-2 py-1.5 text-left text-[12px] text-ink-soft transition-colors duration-150 ease-out-quick enabled:hover:border-rule-strong enabled:hover:bg-paper disabled:cursor-default"
                         >
-                          <span className="block truncate font-medium text-neutral-900">
+                          <span className="numeric block font-mono text-[11px] text-ink-faint">
                             {pageLabel(citation.page_from, citation.page_to)}
                           </span>
-                          <span className="mt-0.5 line-clamp-2 block whitespace-pre-wrap">
+                          <span className="mt-0.5 line-clamp-2 block whitespace-pre-wrap font-serif leading-5">
                             {cleanSnippet(citation.snippet)}
                           </span>
                         </button>

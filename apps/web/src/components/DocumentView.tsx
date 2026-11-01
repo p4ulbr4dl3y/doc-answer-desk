@@ -14,7 +14,7 @@ function Text({ value, query }: { value: string; query: string }) {
     <>
       {segments.map((segment, index) =>
         segment.hit ? (
-          <mark key={index} data-hit="true" className="rounded bg-amber-200 px-0.5 text-inherit">
+          <mark key={index} data-hit="true" className="marker px-0.5 text-inherit">
             {segment.text}
           </mark>
         ) : (
@@ -73,19 +73,19 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
           </Button>
         ) : null}
         {notice ? (
-          <span role="status" className="px-1 text-xs text-neutral-500">
+          <span role="status" className="px-1 font-mono text-[11px] text-ink-faint">
             {notice}
           </span>
         ) : null}
       </div>
       <div
-        className={`overflow-x-auto rounded-lg border border-neutral-200 ${
+        className={`overflow-x-auto border border-rule ${
           long && !expanded ? 'max-h-80 overflow-y-hidden' : ''
         }`}
       >
         <table className="w-full border-collapse text-left text-sm">
           {header ? (
-            <thead className="bg-neutral-50">
+            <thead className="bg-paper">
               <tr>
                 {head.cells.map((cell, index) => (
                   <th
@@ -93,7 +93,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     scope="col"
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className="border-b border-neutral-200 px-3 py-2 align-top text-xs font-semibold text-neutral-700"
+                    className="border-b border-rule px-3 py-2 align-top font-mono text-[11px] uppercase tracking-[0.1em] text-ink-faint"
                   >
                     <span className="whitespace-pre-line break-words">
                       <Text value={cell.text} query={query} />
@@ -103,7 +103,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
               </tr>
             </thead>
           ) : null}
-          <tbody className="divide-y divide-neutral-100">
+          <tbody className="divide-y divide-rule/70">
             {(header ? body : rows).map((row, rowIndex) => (
               <tr key={rowIndex} className="align-top">
                 {row.cells.map((cell, cellIndex) => (
@@ -111,7 +111,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     key={cellIndex}
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className="border-r border-neutral-100 px-3 py-2 last:border-r-0"
+                    className="border-r border-rule/70 px-3 py-2 last:border-r-0"
                   >
                     <span className="whitespace-pre-line break-words">
                       <Text value={cell.text} query={query} />
@@ -134,7 +134,7 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
       {blocks.map((block, index) => {
         if (block.kind === 'heading') {
           return (
-            <h3 key={index} className="pt-2 text-base font-semibold text-neutral-900">
+            <h3 key={index} className="pt-2 font-serif text-[18px] leading-6 text-ink">
               <Text value={block.text} query={query} />
             </h3>
           )
@@ -173,7 +173,7 @@ function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
     <div
       role="group"
       aria-label="Как показать страницу"
-      className="mb-2 inline-flex rounded-md border border-neutral-300 bg-white p-0.5 text-xs"
+      className="mb-2 inline-flex rounded-control border border-rule-strong bg-sheet p-0.5 text-[12px]"
     >
       {VIEW_MODES.map((option) => (
         <button
@@ -181,10 +181,10 @@ function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
           type="button"
           aria-pressed={mode === option.value}
           onClick={() => onChange(option.value)}
-          className={`rounded px-2 py-1 transition-colors ${
+          className={`rounded-[3px] px-2 py-1 transition-colors duration-150 ease-out-quick ${
             mode === option.value
-              ? 'bg-neutral-900 text-white'
-              : 'text-neutral-600 hover:text-neutral-900'
+              ? 'bg-ink text-sheet'
+              : 'text-ink-soft hover:bg-paper hover:text-ink'
           }`}
         >
           {option.label}

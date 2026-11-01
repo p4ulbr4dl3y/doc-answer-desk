@@ -31,12 +31,14 @@ function AnswerText({
         'text' in piece ? (
           <span key={index}>{piece.text}</span>
         ) : (
+          // The anchor looks like a marker stroke on the sentence it supports: that is
+          // what it is, and it is the only place the accent colour is allowed to appear.
           <button
             key={index}
             type="button"
             onClick={() => onCite(piece.cite)}
             aria-label={`Открыть источник ${piece.cite}`}
-            className="mx-0.5 inline-flex min-h-6 min-w-6 -translate-y-1 items-center justify-center rounded bg-neutral-100 px-1 align-baseline text-[11px] font-semibold text-sky-900 transition-colors hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+            className="marker relative mx-0.5 inline-flex min-h-6 min-w-6 -translate-y-px items-center justify-center align-baseline font-mono text-[11px] font-medium transition-shadow after:absolute after:-inset-2 after:content-[''] hover:shadow-[0_0_0_2px_rgb(25_26_20_/_0.18)]"
           >
             {piece.cite}
           </button>
@@ -109,15 +111,19 @@ export function Answer({
   }
 
   return (
-    <article className="max-w-3xl">
-      <div className="flex items-baseline gap-2 text-xs text-neutral-500">
-        <span className="font-medium text-neutral-700">Ответ</span>
-        {ts ? <span>{formatTime(ts)}</span> : null}
+    // An answer is the page, not a card in a grid of cards: it sits on the paper with
+    // only its own heading rule above it.
+    <article className="max-w-[68ch]">
+      <div className="flex items-baseline gap-2">
+        <h2 className="rule-label">Ответ</h2>
+        {ts ? (
+          <span className="numeric font-mono text-[11px] text-ink-faint">{formatTime(ts)}</span>
+        ) : null}
       </div>
 
-      <div className="mt-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+      <div className="mt-2 border-t border-rule pt-3">
         {refused ? (
-          <p className="mb-3 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-700">
+          <p className="mb-3 border border-rule bg-paper px-3 py-2 text-[13px] text-ink-soft">
             По этим документам ответа на вопрос нет.
           </p>
         ) : null}
@@ -125,45 +131,54 @@ export function Answer({
         {parsed.body.length > 0 ? <AnswerText pieces={parsed.body} onCite={open} /> : null}
 
         {cut ? (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <p className="mt-3 border border-marker bg-marker-soft px-3 py-2 text-[13px] leading-5 text-ink">
             Фрагмент документа был обрезан, поэтому ответ может быть неполным. Откройте источник,
             чтобы прочитать текст целиком.
           </p>
         ) : null}
 
         {parsed.evidence.length > 0 ? (
-          <div className="mt-3 border-t border-neutral-100 pt-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={showEvidence}
-              onClick={() => setShowEvidence((value) => !value)}
-            >
-              {showEvidence
-                ? 'Скрыть фрагменты'
-                : `На чём основан ответ (${parsed.evidence.length})`}
-            </Button>
-            {showEvidence ? (
-              <ul className="mt-2 space-y-3">
+          parsed.body.length === 0 ? (
+            // The answerer sometimes sends only the quoted fragment. There is no summary
+            // to fold away, so the fragment is the answer and it stays open.
+            <div className="mt-4">
+              <ul className="space-y-3">
                 {parsed.evidence.map((item, index) => (
-                  <li
-                    key={index}
-                    className="border-l-2 border-neutral-200 pl-3 text-sm text-neutral-700"
-                  >
+                  <li key={index} className="border-l border-rule pl-3">
                     <AnswerText pieces={item.pieces} onCite={open} />
                   </li>
                 ))}
               </ul>
-            ) : null}
-          </div>
+            </div>
+          ) : (
+            <div className="mt-4">
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={showEvidence}
+                onClick={() => setShowEvidence((value) => !value)}
+              >
+                {showEvidence
+                  ? 'Скрыть фрагменты'
+                  : `На чём основан ответ (${parsed.evidence.length})`}
+              </Button>
+              {showEvidence ? (
+                <ul className="mt-2 space-y-3">
+                  {parsed.evidence.map((item, index) => (
+                    <li key={index} className="border-l border-rule pl-3">
+                      <AnswerText pieces={item.pieces} onCite={open} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          )
         ) : null}
 
         {citations.length > 0 ? (
-          <div className="mt-3 border-t border-neutral-100 pt-3">
-            <h3 className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-              Источники
-            </h3>
-            <ol className="mt-1 space-y-0.5">
+          <div className="mt-4 border-t border-rule pt-3">
+            <h3 className="rule-label">Источники</h3>
+            <ol className="mt-1 divide-y divide-rule/70">
               {citations.map((citation, index) => {
                 const ref = documents.get(citation.document_id)
                 const missing = ref?.missing === true
@@ -171,21 +186,21 @@ export function Answer({
                 const body = (
                   <>
                     <span
-                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
-                        missing ? 'bg-neutral-200 text-neutral-600' : 'bg-neutral-900 text-white'
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-[2px] border font-mono text-[11px] ${
+                        missing ? 'border-rule text-ink-faint' : 'border-ink bg-ink text-sheet'
                       }`}
                     >
                       {index + 1}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span
-                        className={`block truncate text-sm ${
-                          missing ? 'text-neutral-500' : 'text-neutral-900'
+                        className={`block truncate text-[13.5px] ${
+                          missing ? 'text-ink-faint' : 'text-ink'
                         }`}
                       >
                         {label}
                       </span>
-                      <span className="block text-xs text-neutral-500">
+                      <span className="numeric block font-mono text-[11px] text-ink-faint">
                         {pageLabel(citation.page_from, citation.page_to)}
                       </span>
                     </span>
@@ -194,7 +209,7 @@ export function Answer({
                 return (
                   <li key={`${citation.chunk_id}-${index}`}>
                     {missing ? (
-                      <div className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5">
+                      <div className="flex min-h-11 w-full items-center gap-3 px-1 py-1.5">
                         {body}
                       </div>
                     ) : (
@@ -202,20 +217,20 @@ export function Answer({
                         type="button"
                         data-citation-key={citationKey(citation)}
                         onClick={() => onSelect(citation)}
-                        className="group relative flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900"
+                        className="group relative flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick hover:bg-marker-soft/60"
                       >
                         {body}
-                        <span aria-hidden="true" className="text-neutral-400">
+                        <span aria-hidden="true" className="text-ink-faint">
                           ›
                         </span>
-                        <span className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-72 rounded-lg border border-neutral-200 bg-white p-2 text-left shadow-lg group-hover:block group-focus-within:block">
-                          <span className="block truncate text-xs font-medium text-neutral-900">
+                        <span className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-72 rounded-panel border border-rule-strong bg-sheet p-2 text-left shadow-pop group-hover:block group-focus-within:block">
+                          <span className="block truncate text-[12px] font-medium text-ink">
                             {label}
                           </span>
-                          <span className="block text-xs text-neutral-500">
+                          <span className="numeric block font-mono text-[11px] text-ink-faint">
                             {pageLabel(citation.page_from, citation.page_to)}
                           </span>
-                          <span className="mt-1 line-clamp-4 block whitespace-pre-wrap text-xs text-neutral-700">
+                          <span className="mt-1 line-clamp-4 block whitespace-pre-wrap font-serif text-[13px] leading-5 text-ink-soft">
                             {cleanSnippet(citation.snippet)}
                           </span>
                         </span>
@@ -228,7 +243,7 @@ export function Answer({
           </div>
         ) : null}
 
-        <div className="mt-2 flex flex-wrap items-center justify-end border-t border-neutral-100 pt-2">
+        <div className="mt-1 flex flex-wrap items-center justify-end">
           <CopyButton text={copyText} />
         </div>
       </div>

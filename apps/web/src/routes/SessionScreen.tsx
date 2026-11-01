@@ -236,16 +236,18 @@ export function SessionScreen() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <div className="flex min-h-[70dvh] min-w-0 flex-col gap-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <SessionHeader
-            sessionId={sessionId}
-            title={session?.title ?? 'Диалог'}
-            startedAt={session?.started_at}
-            canWrite={can(me.data, 'sessions:write')}
-            onDeleted={() => void navigate({ to: '/' })}
-          />
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex min-h-[70dvh] min-w-0 flex-col gap-6 lg:min-h-[calc(100dvh-8.5rem)]">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-4">
+          <div className="min-w-0 flex-1">
+            <SessionHeader
+              sessionId={sessionId}
+              title={session?.title ?? 'Диалог'}
+              startedAt={session?.started_at}
+              canWrite={can(me.data, 'sessions:write')}
+              onDeleted={() => void navigate({ to: '/' })}
+            />
+          </div>
           <Link to="/" className="shrink-0">
             <Button variant="secondary" size="sm">
               Новый диалог
@@ -296,10 +298,10 @@ export function SessionScreen() {
         ) : null}
 
         {allowed ? (
-          <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-white/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:bg-transparent md:p-0 md:backdrop-blur-none">
+          <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
             <div className="mx-auto w-full max-w-7xl">
               {docs.length > 0 ? (
-                <p className="mb-1 px-1 text-xs text-neutral-600">
+                <p className="mb-1 px-1 text-[12px] text-ink-soft">
                   {strict
                     ? `Вопрос только по ${documentsLabel(docs.length)}.`
                     : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
@@ -354,7 +356,7 @@ export function SessionScreen() {
           onCloseAll={closeDock}
         />
       ) : (
-        <aside className="hidden self-start rounded-xl border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 lg:block">
+        <aside className="hidden self-start border border-dashed border-rule-strong px-4 py-6 text-[12px] leading-5 text-ink-faint lg:block">
           Нажмите на номер источника под ответом, чтобы прочитать страницу документа и открыть её
           целиком.
         </aside>
