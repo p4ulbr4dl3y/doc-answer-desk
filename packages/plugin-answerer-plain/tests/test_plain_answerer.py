@@ -487,3 +487,87 @@ async def test_a_repair_after_streaming_is_delivered_as_the_whole_answer():
     assert deltas == ["Штраф 500 [d:2]"], "the repair is not appended as a second beginning"
     assert answer.text == "Штраф 500 [d:2]."
     assert bodies[1].get("stream") is None, "the repair call is blocking"
+
+
+async def test_json_verdict_answers_without_the_text_marker():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой штраф",
+            [hit("d:2", "штраф 500")],
+            AnswerOptions(auto_citations=False),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]"
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+    assert answer.refused is False
+    assert "Формат ответа: один JSON-объект" in bodies[0]["messages"][0]["content"]
+
+
+async def test_json_verdict_refusal_drops_citations_the_model_still_quoted():
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "answer": "ОТКАЗ: во фрагментах нет данных о сроках, есть только штраф [d:2]",
+            "refusal": True,
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == (), "a refusal must not carry the chunk it quoted"
+    assert answer.text.startswith("во фрагментах нет данных")
+
+
+async def test_json_verdict_falls_back_to_the_marker_when_the_provider_ignores_the_schema():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+
+
+async def test_json_verdict_mode_does_not_stream_raw_json():
+    seen: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        assert request.content
+        assert b'"stream"' not in request.content, "structured replies are not streamed"
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "штраф",
+            [hit("d:2", "штраф 500")],
+            AnswerOptions(auto_citations=False, progress=seen.append),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]"
+    assert [event for event in seen if isinstance(event, AnswerDelta)] == []

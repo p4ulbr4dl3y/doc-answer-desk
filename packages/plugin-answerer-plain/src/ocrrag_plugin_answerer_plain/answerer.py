@@ -5,8 +5,9 @@ next to the agent loop. It never reads `deps["search"]`, so "one retrieval, no s
 search" is a property of the code rather than a setting somebody can flip.
 
 Grounding is strict (ADR-0010): a citation must match a block that reached the prompt, and
-a refusal must carry the `ОТКАЗ:` marker. Both are read through `ocrrag_lib_answer`, the
-same helpers the agent uses, so the two modes cannot drift apart on what counts as evidence.
+a refusal must carry the `ОТКАЗ:` marker or, in `json_verdict` mode, the `refusal` field of
+the structured reply. Both are read through `ocrrag_lib_answer`, the same helpers the agent
+uses, so the two modes cannot drift apart on what counts as evidence.
 """
 
 from __future__ import annotations
@@ -57,6 +58,15 @@ REFUSAL_FALLBACK = "В найденных фрагментах нет ответ
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
 TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
 REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
+
+# Appended to the system prompt in `json_verdict` mode: the same rules, but the verdict
+# becomes a field the parser reads instead of a marker the model may forget.
+JSON_INSTRUCTION = (
+    "\n\nФормат ответа: один JSON-объект без markdown и без пояснений:\n"
+    '{{"answer": "<ответ по правилам выше, со ссылками [id]>",'
+    ' "refusal": <true, если данных нет, иначе false>}}'
+    "\nВ поле answer - обычный ответ; в refusal - именно то, отвечают ли фрагменты на вопрос."
+)
 
 
 @dataclass
@@ -126,16 +136,20 @@ class PlainAnswerer(Answerer):
         )
         seen = {hit.chunk.id: hit for hit in shown}
         earlier = history_citations(opts.history)
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self._settings.system_prompt}
-        ]
+        system = self._settings.system_prompt
+        if self._settings.json_verdict:
+            system += JSON_INSTRUCTION
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
         messages.append({"role": "user", "content": user_message(query, shown_text)})
 
         stats = _Stats()
+        # Structured output is one JSON object: streaming its deltas would show the listener
+        # braces and field names, so the answer arrives whole in `AnswerCompleted`.
+        progress = None if self._settings.json_verdict else opts.progress
         reply = await self._chat_fitted(
-            messages, history_count=history_count, stats=stats, progress=opts.progress
+            messages, history_count=history_count, stats=stats, progress=progress
         )
         if reply.finish_reason == "length" and self._settings.repair_truncated:
             repaired = await self._repair(messages, reply, stats=stats)
@@ -237,14 +251,28 @@ class PlainAnswerer(Answerer):
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the answer", self.name)
         truncated = reply.finish_reason == "length"
+        verdict: bool | None = None
+        if self._settings.json_verdict:
+            parsed = parse_verdict(text)
+            if parsed is None:
+                # A provider can ignore `response_format`; the marker path still works.
+                log.warning("%s: json verdict missing, falling back to the text marker", self.name)
+            else:
+                text, verdict = parsed
         denied = refusal(text)
         # A body with resolving citations is an answer, not a refusal: models sometimes
-        # open with `ОТКАЗ:` and then cite the very chunk that answers the question.
+        # open with `ОТКАЗ:` and then cite the very chunk that answers the question. The
+        # structured verdict outranks that guess in both directions: a chunk quoted next to
+        # "no data here" must not turn the refusal into a grounded answer.
         markers = citation_markers(denied if denied is not None else text)
         citations = resolve_citations(markers, seen, earlier)[: opts.max_citations]
         refused = denied is not None and not citations
         if denied is not None:
             text = denied or REFUSAL_FALLBACK
+        if verdict:
+            refused = True
+            citations = []
+            text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
 
         if not text:
             text = EMPTY_ANSWER
@@ -308,6 +336,33 @@ class PlainAnswerer(Answerer):
             log.warning("%s: cannot write trace to %s: %s", self.name, path, exc)
 
 
+def parse_verdict(text: str) -> tuple[str, bool] | None:
+    """`(answer, refusal)` from a structured reply, or None when this is not JSON.
+
+    Providers differ: one honours `response_format` exactly, another wraps the object in a
+    Markdown fence, a third prepends a sentence. The outermost `{...}` wins; anything else
+    returns None so the caller falls back to the `ОТКАЗ:` marker instead of an empty answer.
+    """
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.split("\n", 1)[-1]
+        if body.rstrip().endswith("```"):
+            body = body.rstrip()[:-3]
+    start, end = body.find("{"), body.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        data = json.loads(body[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    answer, refusal_flag = data.get("answer"), data.get("refusal")
+    if not isinstance(answer, str) or not isinstance(refusal_flag, bool):
+        return None
+    return answer.strip(), refusal_flag
+
+
 def _append_trace(path: Path, record: Mapping[str, Any]) -> None:
     """One line per turn, written whole; `OSError` is the caller's to report."""
     line = json.dumps(record, ensure_ascii=False) + "\n"
@@ -316,4 +371,4 @@ def _append_trace(path: Path, record: Mapping[str, Any]) -> None:
         file.write(line)
 
 
-__all__ = ["PlainAnswerer"]
+__all__ = ["PlainAnswerer", "parse_verdict"]
