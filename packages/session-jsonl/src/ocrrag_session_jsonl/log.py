@@ -5,9 +5,10 @@ The log is an event journal, not a database: one writer per session, `O_APPEND` 
 crash during append) but refuses everything else that does not match the schema, wherever
 it sits. Session ids are validated, so a caller cannot escape the root directory.
 
-Schema evolution: every line carries `v`. A breaking change bumps `v` and keeps a reader
-for the old version; new optional fields are still rejected by `Spec` on old readers,
-which is deliberate - a log that silently drops fields is worse than an explicit error.
+Schema evolution: every line carries `v`, and the header says which journal format it
+belongs to in `version`. A breaking change bumps `FORMAT_VERSION` and keeps a reader for
+the old version; new optional fields are still rejected by `Spec` on old readers, which is
+deliberate - a log that silently drops fields is worse than an explicit error.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import fcntl
 import json
 import os
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Final, Literal
@@ -28,6 +30,12 @@ from pydantic import Field, TypeAdapter, ValidationError
 # not a filesystem detail: a browser must be able to generate one that the server accepts.
 SESSION_ID_PATTERN: Final[str] = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
 _SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
+
+# Journal format version. A v1 file has no `version` field, so the model default stays 1
+# for reading and the writer states 2 explicitly; a reader that meets a future version
+# refuses the file instead of guessing which fields it may ignore.
+FORMAT_VERSION: Final[int] = 2
+SUPPORTED_VERSIONS: Final[frozenset[int]] = frozenset({1, FORMAT_VERSION})
 
 
 class SessionError(OcrRagError):
@@ -58,6 +66,8 @@ class EventBase(Spec):
 
 class SessionStarted(EventBase):
     type: Literal["session"] = "session"
+    # Absent in v1 journals, which is why the default is 1 and only `start` writes 2.
+    version: int = 1
     session_id: str
     namespace: str
     pipeline_hash: str
@@ -90,6 +100,22 @@ class ToolResultEvent(EventBase):
     hits: tuple[HitRef, ...] = ()
 
 
+class SessionRenamed(EventBase):
+    """A new title. The last event wins; the header is never rewritten."""
+
+    type: Literal["session_renamed"] = "session_renamed"
+    title: str
+
+
+def effective_title(events: Sequence[Event], fallback: str = "") -> str:
+    """The title a reader should show: the header, unless a rename came later."""
+    title = fallback
+    for event in events:
+        if isinstance(event, SessionRenamed):
+            title = event.title
+    return title
+
+
 class AssistantMessage(EventBase):
     type: Literal["assistant"] = "assistant"
     text: str
@@ -98,7 +124,12 @@ class AssistantMessage(EventBase):
 
 
 Event = Annotated[
-    SessionStarted | UserMessage | ToolCallEvent | ToolResultEvent | AssistantMessage,
+    SessionStarted
+    | UserMessage
+    | ToolCallEvent
+    | ToolResultEvent
+    | SessionRenamed
+    | AssistantMessage,
     Field(discriminator="type"),
 ]
 _EVENTS = TypeAdapter(Event)
@@ -178,6 +209,7 @@ class SessionLog:
         `attrs` already exists in `SessionStarted`, so old readers and old files agree.
         """
         event = SessionStarted(
+            version=FORMAT_VERSION,
             session_id=session_id,
             namespace=namespace,
             pipeline_hash=pipeline_hash,
@@ -272,11 +304,16 @@ class SessionLog:
                     break
                 raise SessionCorrupt(f"{path.name}:{index + 1}: {exc}") from exc
             try:
-                events.append(_EVENTS.validate_json(line))
+                event = _EVENTS.validate_json(line)
             except ValidationError as exc:
                 # Valid JSON but wrong schema: never drop it silently, a newer writer
                 # would otherwise lose events on an older reader.
                 raise SessionCorrupt(f"{path.name}:{index + 1}: {exc}") from exc
+            if isinstance(event, SessionStarted) and event.version not in SUPPORTED_VERSIONS:
+                raise SessionCorrupt(
+                    f"{path.name}:{index + 1}: unsupported journal version {event.version}"
+                )
+            events.append(event)
         return events
 
     def _list_sync(self) -> list[SessionStarted]:
@@ -285,17 +322,21 @@ class SessionLog:
         sessions: list[SessionStarted] = []
         for path in self.root.glob("*.jsonl"):
             try:
-                with path.open(encoding="utf-8") as handle:
-                    line = handle.readline()
-                event = _EVENTS.validate_json(line)
-            except (OSError, ValidationError):
+                events = self._read_sync(path)
+            except (OSError, SessionError):
                 continue
-            if isinstance(event, SessionStarted):
-                sessions.append(event)
+            if not events or not isinstance(events[0], SessionStarted):
+                continue
+            started = events[0]
+            sessions.append(
+                started.model_copy(update={"title": effective_title(events, started.title)})
+            )
         return sorted(sessions, key=lambda event: event.ts, reverse=True)
 
 
 __all__ = [
+    "FORMAT_VERSION",
+    "SUPPORTED_VERSIONS",
     "AssistantMessage",
     "Event",
     "HitRef",
@@ -304,8 +345,10 @@ __all__ = [
     "SessionExists",
     "SessionLog",
     "SessionNotFound",
+    "SessionRenamed",
     "SessionStarted",
     "ToolCallEvent",
     "ToolResultEvent",
     "UserMessage",
+    "effective_title",
 ]

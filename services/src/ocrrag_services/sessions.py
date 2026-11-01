@@ -7,18 +7,33 @@ every app gets the same ordering, identity checks and history window.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Self
 
-from ocrrag_core import Answer, Citation, ConfigError, Registry, StoreFilter
+from ocrrag_core import (
+    Answer,
+    Citation,
+    ConfigError,
+    HitsFound,
+    ProgressEvent,
+    Registry,
+    StoreFilter,
+)
 from ocrrag_session_jsonl import (
     AssistantMessage,
+    Event,
+    HitRef,
     SessionCorrupt,
     SessionExists,
     SessionLog,
     SessionNotFound,
     SessionStarted,
+    ToolCallEvent,
+    ToolResultEvent,
     UserMessage,
+    effective_title,
 )
 
 from .models import ServiceModel
@@ -49,11 +64,25 @@ class SessionInfo(ServiceModel):
     started_at: str
 
 
+class AgentStepView(ServiceModel):
+    """One recorded move of the answerer: what it searched and how much came back.
+
+    A view rather than the core `AgentStep`: the journal stores tool calls and results,
+    and a reader rebuilds the reader-facing shape instead of replaying a wire type from
+    another layer. `hits` is a count; fragments live in their own journal events.
+    """
+
+    step: int
+    kind: str = "tool_search"
+    query: str = ""
+    hits: int = 0
+
+
 class SessionMessage(ServiceModel):
     """One dialogue message as the API publishes it.
 
-    Tool events are journaled but not published: they are the answerer's working memory,
-    not part of the conversation a client can render or continue (ADR-0026).
+    Assistant messages carry the steps their turn took, rebuilt from the tool events
+    that precede them, so a reloaded screen can still show how the answer was found.
     """
 
     seq: int
@@ -61,6 +90,7 @@ class SessionMessage(ServiceModel):
     text: str
     ts: str
     citations: tuple[Citation, ...] = ()
+    steps: tuple[AgentStepView, ...] = ()
 
 
 class SessionPage(ServiceModel):
@@ -161,6 +191,7 @@ class ChatService:
         self._check_identity(session_id, started)
         history = await self._log.history(session_id, limit=self._history_limit)
         await self._log.append(session_id, UserMessage(text=query))
+        events: list[ProgressEvent] = []
         answer = await self._pipeline.ask(
             principal,
             query,
@@ -169,12 +200,46 @@ class ChatService:
             max_per_document=max_per_document,
             flt=flt,
             history=history,
+            progress=events.append,
         )
+        await self._journal_steps(session_id, events)
         await self._log.append(
             session_id,
             AssistantMessage(text=answer.text, citations=answer.citations, attrs=answer.attrs),
         )
         return answer
+
+    async def _journal_steps(self, session_id: str, events: Sequence[ProgressEvent]) -> None:
+        """Write a tool call and its result for every search the answerer reported.
+
+        The journal is append-only, so one step is two events with a shared `call_id`;
+        a reader pairs them in order. A search that found nothing is recorded too -
+        "looked and found nothing" is part of how the answer was reached.
+        """
+        for event in events:
+            if not isinstance(event, HitsFound):
+                continue
+            call_id = f"step-{event.step}"
+            await self._log.append(
+                session_id,
+                ToolCallEvent(
+                    call_id=call_id,
+                    name=event.kind,
+                    arguments=json.dumps(
+                        {"query": event.query, "step": event.step}, ensure_ascii=False
+                    ),
+                ),
+            )
+            await self._log.append(
+                session_id,
+                ToolResultEvent(
+                    call_id=call_id,
+                    hits=tuple(
+                        HitRef(chunk_id=fragment.chunk_id, document_id=fragment.document_id)
+                        for fragment in event.hits
+                    ),
+                ),
+            )
 
     async def aclose(self) -> None:
         await self._pipeline.aclose()
@@ -295,13 +360,14 @@ async def read_session(
         raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
     started = events[0]
     check_session_owner(principal, session_id, started)
+    steps = _steps_by_answer(events)
     messages = [event for event in events if isinstance(event, UserMessage | AssistantMessage)]
     if before is not None:
         messages = [message for message in messages if message.seq < before]
     page = messages[-limit:]
     return SessionDetail(
-        session=_to_info(started),
-        messages=tuple(_to_message(message) for message in page),
+        session=_to_info(started, title=effective_title(events, started.title)),
+        messages=tuple(_to_message(message, steps.get(message.seq, ())) for message in page),
         next_before=page[0].seq if len(messages) > len(page) else None,
     )
 
@@ -326,10 +392,10 @@ def _check_limit(limit: int) -> None:
         raise ConfigError(f"limit must be 1..{MAX_PAGE_SIZE}")
 
 
-def _to_info(entry: SessionStarted) -> SessionInfo:
+def _to_info(entry: SessionStarted, *, title: str | None = None) -> SessionInfo:
     return SessionInfo(
         session_id=entry.session_id,
-        title=entry.title,
+        title=entry.title if title is None else title,
         namespace=entry.namespace,
         pipeline_hash=entry.pipeline_hash,
         model=entry.model,
@@ -337,13 +403,61 @@ def _to_info(entry: SessionStarted) -> SessionInfo:
     )
 
 
-def _to_message(event: UserMessage | AssistantMessage) -> SessionMessage:
+def _steps_by_answer(events: Sequence[Event]) -> dict[int, tuple[AgentStepView, ...]]:
+    """Pair tool calls with results and attach them to the answer that follows.
+
+    A journal is a flat event list; assigning a step to a message on read keeps the
+    writer simple and makes a streamed and a blocking turn produce the same file.
+    """
+    calls: dict[str, ToolCallEvent] = {}
+    current: list[AgentStepView] = []
+    steps: dict[int, tuple[AgentStepView, ...]] = {}
+    for event in events:
+        if isinstance(event, ToolCallEvent):
+            calls[event.call_id] = event
+        elif isinstance(event, ToolResultEvent):
+            call = calls.pop(event.call_id, None)
+            if call is not None:
+                current.append(_to_step(call, len(event.hits), len(current) + 1))
+        elif isinstance(event, UserMessage):
+            calls.clear()
+            current = []
+        elif isinstance(event, AssistantMessage):
+            steps[event.seq] = tuple(current)
+            calls.clear()
+            current = []
+    return steps
+
+
+def _to_step(call: ToolCallEvent, hits: int, fallback_step: int) -> AgentStepView:
+    """Arguments are the tool's own JSON; a malformed one still yields a step."""
+    try:
+        arguments = json.loads(call.arguments)
+    except ValueError:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        arguments = {}
+    query = arguments.get("query")
+    step = arguments.get("step")
+    return AgentStepView(
+        step=step if isinstance(step, int) else fallback_step,
+        kind=call.name,
+        query=query if isinstance(query, str) else "",
+        hits=hits,
+    )
+
+
+def _to_message(
+    event: UserMessage | AssistantMessage,
+    steps: tuple[AgentStepView, ...] = (),
+) -> SessionMessage:
     return SessionMessage(
         seq=event.seq,
         role="user" if isinstance(event, UserMessage) else "assistant",
         text=event.text,
         ts=event.ts,
         citations=event.citations if isinstance(event, AssistantMessage) else (),
+        steps=steps,
     )
 
 

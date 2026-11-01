@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from ocrrag_core import Citation, Turn
 from ocrrag_session_jsonl import (
+    FORMAT_VERSION,
     AssistantMessage,
     HitRef,
     SessionCorrupt,
@@ -14,9 +16,12 @@ from ocrrag_session_jsonl import (
     SessionExists,
     SessionLog,
     SessionNotFound,
+    SessionRenamed,
+    SessionStarted,
     ToolCallEvent,
     ToolResultEvent,
     UserMessage,
+    effective_title,
 )
 
 
@@ -176,3 +181,81 @@ async def test_start_persists_application_attrs(tmp_path: Path):
 
     events = await log.read("s1")
     assert events[0].attrs == {"subject": "token:alice"}
+
+
+async def test_a_new_journal_states_its_format_version(tmp_path: Path):
+    """The header is how an older reader knows which rules apply to the rest of the file."""
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+
+    events = await log.read("s")
+    started = events[0]
+    assert isinstance(started, SessionStarted)
+    assert started.version == FORMAT_VERSION == 2
+    raw = log.path("s").read_text(encoding="utf-8").splitlines()[0]
+    assert '"version":2' in raw, "the version is on the first line, not only in memory"
+
+
+async def test_a_v1_journal_without_a_version_is_read_as_v1(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    legacy = {
+        "v": 1,
+        "seq": 0,
+        "ts": "2026-01-01T00:00:00+00:00",
+        "type": "session",
+        "session_id": "s",
+        "namespace": "ns",
+        "pipeline_hash": "h",
+        "title": "старый диалог",
+    }
+    log.path("s").write_text(
+        json.dumps(legacy, ensure_ascii=False)
+        + "\n"
+        + UserMessage(seq=1, text="вопрос").model_dump_json()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    events = await log.read("s")
+    assert isinstance(events[0], SessionStarted)
+    assert events[0].version == 1
+    assert [event.type for event in events] == ["session", "user"]
+    assert await log.history("s") == (Turn(role="user", text="вопрос"),)
+
+
+async def test_a_future_format_version_is_refused_instead_of_guessed(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    future = {
+        "v": 1,
+        "seq": 0,
+        "ts": "2026-01-01T00:00:00+00:00",
+        "type": "session",
+        "version": 99,
+        "session_id": "s",
+        "namespace": "ns",
+        "pipeline_hash": "h",
+    }
+    log.path("s").write_text(json.dumps(future) + "\n", encoding="utf-8")
+
+    with pytest.raises(SessionCorrupt, match="unsupported journal version 99"):
+        await log.read("s")
+
+
+async def test_the_last_rename_sets_the_title_and_keeps_the_header(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h", title="первый вопрос")
+    await log.append("s", SessionRenamed(title="штрафы"))
+    await log.append("s", SessionRenamed(title="штрафы и пени"))
+
+    listed = await log.list_sessions()
+    assert [session.title for session in listed] == ["штрафы и пени"]
+    events = await log.read("s")
+    assert isinstance(events[0], SessionStarted)
+    assert events[0].title == "первый вопрос", "history stays intact, only the view moves"
+    assert effective_title(events, events[0].title) == "штрафы и пени"
+
+
+def test_effective_title_falls_back_to_the_header():
+    started = SessionStarted(session_id="s", namespace="ns", pipeline_hash="h", title="акт")
+    assert effective_title([], started.title) == "акт"
+    assert effective_title([started], started.title) == "акт"

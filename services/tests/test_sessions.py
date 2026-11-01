@@ -9,9 +9,12 @@ import pytest
 from ocrrag_core import (
     Answer,
     AnswerOptions,
+    Citation,
     ConfigError,
     Hit,
+    HitsFound,
     Registry,
+    StepStarted,
     StoreFilter,
     Turn,
 )
@@ -24,6 +27,7 @@ from ocrrag_core.testing import (
 )
 from ocrrag_services import (
     LOCAL_PRINCIPAL,
+    AgentStepView,
     ChatService,
     Forbidden,
     PipelineService,
@@ -33,7 +37,7 @@ from ocrrag_services import (
     list_sessions,
     read_session,
 )
-from ocrrag_session_jsonl import SessionError, SessionLog
+from ocrrag_session_jsonl import SessionError, SessionLog, SessionRenamed, SessionStarted
 
 SPEC = """
 version: "2"
@@ -420,3 +424,80 @@ async def test_a_bad_window_does_not_create_a_session(tmp_path: Path) -> None:
             await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос", candidates=201)
 
     assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+
+
+class SearchingAnswerer(FakeAnswerer):
+    """Reports two searches, the way the agent plugin does, before answering."""
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        sink = opts.progress
+        assert sink is not None
+        fragments = tuple(
+            Citation(
+                document_id=found.chunk.document_id,
+                chunk_id=found.chunk.id,
+                page_from=found.chunk.page_from,
+                page_to=found.chunk.page_to,
+                snippet=found.chunk.text[:40],
+            )
+            for found in hits[:1]
+        )
+        for step, term in enumerate(("директор", "подписал"), 1):
+            sink(StepStarted(step=step, kind="tool_search", query=term))
+            sink(HitsFound(step=step, kind="tool_search", query=term, hits=fragments))
+        return await super().answer(query, hits, opts)
+
+
+async def test_steps_survive_a_reload(tmp_path: Path) -> None:
+    """A journal keeps how the answer was found, not only the answer text."""
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    sessions = tmp_path / "sessions"
+    registry = _registry(SearchingAnswerer())
+    spec = _spec(tmp_path)
+
+    async with await PipelineService.open(spec, registry=registry) as pipeline:
+        await pipeline.ingest_paths(LOCAL_PRINCIPAL, [document])
+
+    async with await ChatService.open(spec, sessions_root=sessions, registry=registry) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "кто подписал акт")
+
+    events = await SessionLog(sessions).read("s1")
+    assert [event.type for event in events] == [
+        "session",
+        "user",
+        "tool_call",
+        "tool_result",
+        "tool_call",
+        "tool_result",
+        "assistant",
+    ]
+
+    detail = await read_session(LOCAL_PRINCIPAL, "s1", sessions)
+    answer = detail.messages[-1]
+    assert answer.role == "assistant"
+    assert answer.steps == (
+        AgentStepView(step=1, kind="tool_search", query="директор", hits=1),
+        AgentStepView(step=2, kind="tool_search", query="подписал", hits=1),
+    )
+    assert detail.messages[0].steps == (), "a question carries no steps"
+
+
+async def test_a_rename_changes_the_listed_title_but_not_the_header(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "первый вопрос")
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "второй вопрос")
+
+    await SessionLog(sessions).append("s1", SessionRenamed(title="про акт"))
+
+    listed = await list_sessions(LOCAL_PRINCIPAL, sessions)
+    assert [item.title for item in listed] == ["про акт"]
+    detail = await read_session(LOCAL_PRINCIPAL, "s1", sessions)
+    assert detail.session.title == "про акт"
+
+    events = await SessionLog(sessions).read("s1")
+    assert isinstance(events[0], SessionStarted)
+    assert events[0].title == "первый вопрос", "append-only: the header is never rewritten"

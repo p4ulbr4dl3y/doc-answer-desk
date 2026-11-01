@@ -361,6 +361,16 @@ export interface components {
             query: string;
             step: number;
         };
+        /** AgentStepView */
+        AgentStepView: {
+            /** @default 0 */
+            hits: number;
+            /** @default tool_search */
+            kind: string;
+            /** @default  */
+            query: string;
+            step: number;
+        };
         /** Answer */
         Answer: {
             attrs?: {
@@ -684,6 +694,8 @@ export interface components {
             /** @enum {string} */
             role: "user" | "assistant";
             seq: number;
+            /** @default [] */
+            steps: components["schemas"]["AgentStepView"][];
             text: string;
             ts: string;
         };

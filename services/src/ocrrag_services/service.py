@@ -29,6 +29,7 @@ from ocrrag_core import (
     Page,
     PermanentError,
     Pipeline,
+    ProgressSink,
     RawDoc,
     Registry,
     ScoreKind,
@@ -1091,11 +1092,14 @@ class PipelineService:
         max_per_document: int | None = None,
         flt: StoreFilter | None = None,
         history: Sequence[Turn] = (),
+        progress: ProgressSink | None = None,
     ) -> Answer:
         """Answer with the same retrieval knobs `/search` exposes.
 
         `k=None` keeps the spec's `retrieve.k`, so the default does not move; a caller
         that names a window gets exactly what `search` would have returned for it.
+        `progress` observes the turn: the journal records its steps and a streamed route
+        forwards them to the client, both through the same sink.
         """
         principal.require("ask")
         check_query(query)
@@ -1110,6 +1114,7 @@ class PipelineService:
             candidates=candidates,
             max_per_document=max_per_document,
             history=history,
+            progress=progress,
         )
 
     async def aclose(self) -> None:

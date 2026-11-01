@@ -3,12 +3,16 @@ id: s1-session-log-v2
 owner: session-1
 scope:
   - packages/session-jsonl/src/ocrrag_session_jsonl/log.py
+  - packages/session-jsonl/src/ocrrag_session_jsonl/__init__.py
   - packages/session-jsonl/tests/
   - services/src/ocrrag_services/sessions.py
+  - services/src/ocrrag_services/service.py
+  - services/src/ocrrag_services/__init__.py
   - services/tests/
+  - apps/web/src/api/schema.d.ts
   - docs/tasks/s1-session-log-v2.md
 depends_on: [s1-answer-events-and-flags]
-status: planned
+status: done
 dod:
   - format-version
   - write-tool-events
@@ -49,9 +53,21 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `format-version` | `version` в `SessionStarted`, константа `FORMAT_VERSION = 2` |
-| `write-tool-events` | `ChatService.ask` пишет `ToolCallEvent`/`ToolResultEvent` из шагов ответа |
-| `read-v1` | тест: журнал без `version` читается, `steps` пустой |
-| `steps-in-message` | `SessionMessage.steps: tuple[AgentStepView, ...]`, `read_session` их отдаёт |
-| `rename-event` | `SessionRenamed`, последнее событие задаёт `SessionInfo.title` |
-| `unit-roundtrip` | запись → чтение → те же шаги, тот же заголовок |
+| `format-version` | `FORMAT_VERSION = 2`, `SUPPORTED_VERSIONS = {1, 2}`; `SessionStarted.version = 1` по умолчанию (старый файл), `start()` пишет 2; читатель отказывает неизвестной версии |
+| `write-tool-events` | `ChatService.ask` передаёт `progress` коллектору `PipelineService.ask` и пишет `ToolCallEvent`/`ToolResultEvent` на каждый `HitsFound` (включая пустой поиск) |
+| `read-v1` | `test_a_v1_journal_without_a_version_is_read_as_v1`: журнал без `version` читается, `steps` пустой |
+| `steps-in-message` | `AgentStepView(step, kind, query, hits)`; `SessionMessage.steps`; `_steps_by_answer` привязывает tool-события к следующему ответу |
+| `rename-event` | `SessionRenamed`; `effective_title` и `list_sessions` отдают последний заголовок, первая строка не переписывается |
+| `unit-roundtrip` | `test_steps_survive_a_reload`, `test_the_last_rename_sets_the_title_and_keeps_the_header`; заголовок и шаги совпадают после записи и чтения |
+
+## Последствия
+
+- `SessionMessage` теперь публикует шаги, поэтому `schema.d.ts` перегенерирован; поле аддитивное, старые
+  клиенты его просто не читают.
+- `tool_call.arguments` - JSON `{"query": ..., "step": ...}`: `call_id` связывает пару, номер шага
+  переживает чтение, а `HitRef` остаётся декларированным типом результата.
+- `SessionLog.list_sessions` читает файл целиком, а не только первую строку: переименование - это
+  событие, и его нельзя увидеть в заголовке.
+- `PipelineService.ask` получил `progress`, чтобы сервис мог писать шаги; `s1-api-sse` передаст тот же
+  sink в поток.
+- Удаление и HTTP-переименование - в `s1-api-sse`; здесь только формат и чтение.

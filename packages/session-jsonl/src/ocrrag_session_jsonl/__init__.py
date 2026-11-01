@@ -1,7 +1,9 @@
 """Append-only JSONL session log. App-level data, not a core port or plugin."""
 
 from .log import (
+    FORMAT_VERSION,
     SESSION_ID_PATTERN,
+    SUPPORTED_VERSIONS,
     AssistantMessage,
     Event,
     HitRef,
@@ -10,14 +12,18 @@ from .log import (
     SessionExists,
     SessionLog,
     SessionNotFound,
+    SessionRenamed,
     SessionStarted,
     ToolCallEvent,
     ToolResultEvent,
     UserMessage,
+    effective_title,
 )
 
 __all__ = [
+    "FORMAT_VERSION",
     "SESSION_ID_PATTERN",
+    "SUPPORTED_VERSIONS",
     "AssistantMessage",
     "Event",
     "HitRef",
@@ -26,8 +32,10 @@ __all__ = [
     "SessionExists",
     "SessionLog",
     "SessionNotFound",
+    "SessionRenamed",
     "SessionStarted",
     "ToolCallEvent",
     "ToolResultEvent",
     "UserMessage",
+    "effective_title",
 ]
