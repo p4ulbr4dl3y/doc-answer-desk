@@ -244,9 +244,6 @@ export function Composer({
           style={{ right: anchor.settings }}
           className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
         >
-          <p className="mb-2 border-b border-rule pb-1.5 text-small font-medium text-ink">
-            Настройки
-          </p>
           {settings}
         </div>
       ) : null}

@@ -69,9 +69,6 @@ export function DocumentPicker({
         }
       }}
     >
-      <p className="mb-2 border-b border-rule pb-1.5 text-small font-medium text-ink">
-        Прикрепить документ
-      </p>
       <input
         type="search"
         autoFocus
