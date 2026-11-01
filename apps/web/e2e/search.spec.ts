@@ -9,6 +9,7 @@ const DOCUMENTS = {
   next_after: null,
 }
 const SESSIONS = { sessions: [] }
+const JOBS = { jobs: [] }
 const HITS = {
   namespace: 'default',
   hits: [
@@ -67,6 +68,7 @@ test('a search reaches the chat with its question and document filter', async ({
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
   await page.route('**/search', (route) => route.fulfill({ json: HITS }))
   await page.route('**/ask', async (route) => {
     asked = route.request().postDataJSON()

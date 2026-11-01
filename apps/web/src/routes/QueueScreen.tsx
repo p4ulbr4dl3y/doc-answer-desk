@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 
 import {
   can,
@@ -14,10 +13,10 @@ import {
   useMe,
   useScanSources,
   useSources,
-  useUpload,
 } from '@/api/queries'
 import type { JobState, JobStatus, ScanReport, SourceChange, SourceInfo } from '@/api/types'
 import { Badge, Button, Card, EmptyState, ErrorNotice, Progress, Spinner } from '@/components/ui'
+import { UploadCard } from '@/components/UploadCard'
 import {
   chunksLabel,
   documentName,
@@ -544,83 +543,6 @@ function SourceCard({
           ) : null}
         </footer>
       ) : null}
-    </Card>
-  )
-}
-
-const ACCEPTED = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg'
-
-/**
- * Upload one file: the server reads its type from the signature, not from the name.
- *
- * `title` is optional and is data, not a guess: an empty field means the OCR heading
- * names the document. A successful upload queues a job, which the caller opens.
- */
-function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void }) {
-  const upload = useUpload()
-  const form = useRef<HTMLFormElement | null>(null)
-  const [file, setFile] = useState<File | null>(null)
-  const [title, setTitle] = useState('')
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!file || upload.isPending) return
-    try {
-      const accepted = await upload.mutateAsync({ file, title })
-      setFile(null)
-      setTitle('')
-      form.current?.reset()
-      onAccepted(accepted.job_id)
-    } catch {
-      // Rendered below; the chosen file stays so it can be retried.
-    }
-  }
-
-  return (
-    <Card title="Загрузить документ">
-      <form ref={form} onSubmit={(event) => void submit(event)} className="space-y-3 px-4 py-3">
-        <div className="block text-sm">
-          <span className="mb-1 block font-medium text-neutral-800">Файл</span>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-neutral-300 bg-white px-3 text-sm transition-colors hover:bg-neutral-50 focus-within:border-neutral-900">
-            <input
-              type="file"
-              accept={ACCEPTED}
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              className="sr-only"
-            />
-            <span className="shrink-0 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
-              Выбрать файл
-            </span>
-            <span className="min-w-0 flex-1 truncate text-neutral-600">
-              {file ? `${file.name} · ${formatBytes(file.size)}` : 'Файл не выбран'}
-            </span>
-          </label>
-          <span className="mt-1 block text-xs text-neutral-500">PDF, PNG или JPEG, до 64 МБ.</span>
-        </div>
-
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-neutral-800">
-            Название <span className="font-normal text-neutral-500">(необязательно)</span>
-          </span>
-          <input
-            type="text"
-            value={title}
-            maxLength={300}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="Например, договор аренды"
-            className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
-          />
-          <span className="mt-1 block text-xs text-neutral-500">
-            Если оставить пустым, название возьмём из документа.
-          </span>
-        </label>
-
-        <Button type="submit" disabled={!file || upload.isPending}>
-          {upload.isPending ? 'Загружаю…' : 'Загрузить и добавить'}
-        </Button>
-
-        {upload.isError ? <ErrorNotice error={upload.error} title="Файл не загрузился" /> : null}
-      </form>
     </Card>
   )
 }

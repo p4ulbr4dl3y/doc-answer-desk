@@ -30,6 +30,7 @@ const DOCUMENTS = {
   next_after: null,
 }
 const SESSIONS = { sessions: [] }
+const JOBS = { jobs: [] }
 const SESSION_DETAIL = {
   session: {
     session_id: 'session-1',
@@ -62,6 +63,7 @@ async function fixtures(page: import('@playwright/test').Page) {
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
 }
 

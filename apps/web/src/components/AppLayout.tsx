@@ -1,6 +1,6 @@
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
-import { useMe } from '@/api/queries'
+import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
@@ -25,6 +25,15 @@ function tabClass(isActive: boolean): string {
 export function AppLayout() {
   const me = useMe()
   const matchRoute = useMatchRoute()
+  const jobs = useJobs(Boolean(me.data))
+  const running = (jobs.data?.jobs ?? []).filter(
+    (job) => job.state === 'queued' || job.state === 'running',
+  )
+  const done = running.reduce(
+    (sum, job) => sum + Math.min(job.processed, job.total ?? job.processed),
+    0,
+  )
+  const total = running.reduce((sum, job) => sum + (job.total ?? job.processed), 0)
 
   const chat = Boolean(matchRoute({ to: '/' }))
   const search = Boolean(matchRoute({ to: '/search' }))
@@ -86,6 +95,15 @@ export function AppLayout() {
               Загрузка
             </Link>
           </nav>
+          {running.length > 0 ? (
+            <Link
+              to="/queue"
+              className="ml-auto shrink-0 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-200"
+              title="Обработка документов идёт"
+            >
+              Обработка {total > 0 ? `${done}/${total}` : running.length}
+            </Link>
+          ) : null}
         </div>
       </header>
 
