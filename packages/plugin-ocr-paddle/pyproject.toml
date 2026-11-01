@@ -1,0 +1,37 @@
+[project]
+name = "ocrrag-plugin-ocr-paddle"
+version = "0.0.1"
+description = "PP-OCRv6 OCR engine (PaddleOCR) for Russian and English print"
+requires-python = ">=3.12"
+dependencies = [
+    "ocrrag-core",
+    "ocrrag-lib-pdf",
+    "anyio>=4,<5",
+    "huggingface-hub>=0.34,<2",
+    "numpy>=1.26,<3",
+    "pillow>=10,<12",
+    "pydantic>=2,<3",
+]
+
+[project.optional-dependencies]
+# Paddle is ~1 GB and ships CPU wheels on its own schedule, so it is an extra rather
+# than a workspace dependency: the plugin, its tests and the conformance suite run
+# without it, and only the real engine needs it.
+paddle = [
+    "paddleocr>=3.7,<4",
+    "paddlepaddle>=3.2.2,<3.3",
+]
+
+[project.entry-points."ocrrag.ocr"]
+paddle = "ocrrag_plugin_ocr_paddle.engine:PaddleOcr"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ocrrag_plugin_ocr_paddle"]
+
+[tool.uv.sources]
+ocrrag-core = { workspace = true }
+ocrrag-lib-pdf = { workspace = true }
