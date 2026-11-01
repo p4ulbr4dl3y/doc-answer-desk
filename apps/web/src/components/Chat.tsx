@@ -75,7 +75,9 @@ export function LiveAnswer({
   return (
     <div className="space-y-3">
       <Question text={turn.query} />
-      <LiveSteps pending={turn.phase === 'streaming'} />
+      {/* The first words end the search: after that the answer itself is the progress,
+          and a second "Ищу в документах…" would contradict the text under it. */}
+      <LiveSteps pending={turn.phase === 'streaming' && !text} />
       {text ? (
         <Answer
           text={text}

@@ -249,19 +249,11 @@ export function Composer({
       ) : null}
 
       <div className="flex items-center gap-2 px-2 pb-1.5">
-        {/* The left side keeps the row's growth, so the send button stays on the right
-            edge whether the turn is idle or running. */}
+        {/* The left side keeps the row's growth, so the action stays on the right edge
+            whether the turn is idle or running. While the turn runs the right edge is
+            "Стоп": the one thing a wait offers is a way out of it. */}
         <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
-          {pending ? (
-            <>
-              <Elapsed />
-              {onCancel ? (
-                <Button variant="ghost" size="md" onClick={onCancel} aria-label="Остановить ответ">
-                  Стоп
-                </Button>
-              ) : null}
-            </>
-          ) : null}
+          {pending ? <Elapsed /> : null}
         </div>
 
         {offered.length > 0 && !pending ? (
@@ -330,9 +322,20 @@ export function Composer({
           </button>
         ) : null}
 
-        <Button type="submit" disabled={blocked}>
-          {pending ? 'Отвечаю…' : 'Спросить'}
-        </Button>
+        {pending ? (
+          <Button
+            variant="secondary"
+            onClick={onCancel}
+            disabled={!onCancel}
+            aria-label={onCancel ? 'Остановить ответ' : undefined}
+          >
+            {onCancel ? 'Стоп' : 'Отвечаю…'}
+          </Button>
+        ) : (
+          <Button type="submit" disabled={blocked}>
+            Спросить
+          </Button>
+        )}
       </div>
     </form>
   )

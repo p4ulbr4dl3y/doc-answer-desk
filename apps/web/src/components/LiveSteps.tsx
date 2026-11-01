@@ -9,8 +9,10 @@ import { Spinner } from './ui'
 export function LiveSteps({ pending = false }: { pending?: boolean }) {
   if (!pending) return null
 
+  // `Spinner` is already a live region; a second `role="status"` around it made a screen
+  // reader announce the same wait twice.
   return (
-    <div role="status" className="max-w-3xl px-1 py-2">
+    <div className="max-w-3xl px-1 py-2">
       <Spinner label="Ищу в документах…" />
     </div>
   )
