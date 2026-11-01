@@ -175,9 +175,6 @@ type SourceRow = {
   label: string
   documentId: string
   state: RowState
-  pages: number
-  chunks: number
-  size: number
 }
 
 const STATE_LABEL: Record<RowState, string> = {
@@ -227,18 +224,8 @@ function rowsOf(sources: readonly SourceInfo[], scan: ScanReport | undefined): S
       label: sourceLabel(source),
       documentId: source.document_id || change?.document_id || '',
       state: rowState(change, source.document_id !== ''),
-      pages: source.pages,
-      chunks: source.chunks,
-      size: source.size,
     }
   })
-}
-
-/** The one fact a reader can use: how long the indexed document is, in pages. */
-function rowMeta(row: SourceRow): string {
-  if (row.state === 'new' || row.state === 'changed') return ''
-  if (row.pages === 0) return ''
-  return `${row.pages} ${plural(row.pages, 'страница', 'страницы', 'страниц')}`
 }
 
 function SourceRowItem({
@@ -247,8 +234,8 @@ function SourceRowItem({
   onToggle,
 }: {
   row: SourceRow
-  checked?: boolean
-  onToggle?: () => void
+  checked: boolean
+  onToggle: () => void
 }) {
   const label = row.documentId ? (
     <Link
@@ -264,40 +251,34 @@ function SourceRowItem({
       {row.label}
     </span>
   )
-  const meta = rowMeta(row)
-
   return (
     <li className="flex items-start gap-3 px-3 py-2.5">
-      {onToggle ? (
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={onToggle}
-          aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
-          className="mt-0.5 size-5 shrink-0 rounded-control accent-ink"
-        />
-      ) : null}
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onToggle}
+        aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
+        className="mt-0.5 size-5 shrink-0 rounded-control accent-ink"
+      />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {label}
           {row.state === 'changed' ? <Badge tone="amber">изменился</Badge> : null}
         </div>
-        {meta ? (
-          <p className="numeric mt-0.5 font-mono text-caption text-ink-faint">{meta}</p>
-        ) : null}
       </div>
     </li>
   )
 }
 
 /**
- * What the connector offers, what the index already holds, and the one action that follows.
+ * What the connector offers and the one action that follows.
  *
  * The list is built from addresses, so opening the screen is cheap even for a remote
- * connector. "Проверить изменения" is the expensive, explicit step: it fetches and hashes
- * every file to find changed and vanished ones, and still changes nothing. Deletion is
- * offered only for documents the connector no longer discovers, because only those are
- * known to be gone rather than merely not looked at (ADR-0033).
+ * connector. "Проверить папку" is the expensive, explicit step: it fetches and hashes
+ * every file to find changed and vanished ones, and still changes nothing. Settled files
+ * are summed up in a sentence rather than listed: browsing the corpus belongs to its own
+ * screen. Deletion is offered only for documents the connector no longer discovers,
+ * because only those are known to be gone rather than merely not looked at (ADR-0033).
  */
 function SourceCard({
   onAccepted,
@@ -313,14 +294,12 @@ function SourceCard({
 
   const [skipped, setSkipped] = useState<string[]>([])
   const [confirmRemove, setConfirmRemove] = useState(false)
-  const [showIndexed, setShowIndexed] = useState(false)
 
   const rows = useMemo(
     () => rowsOf(sources.data?.sources ?? [], scan.data),
     [sources.data, scan.data],
   )
   const working = rows.filter((row) => row.state === 'new' || row.state === 'changed')
-  const settled = rows.filter((row) => row.state === 'indexed' || row.state === 'same')
   const missing = scan.data?.missing ?? []
 
   const defaults = working.map((row) => row.uri)
@@ -381,6 +360,19 @@ function SourceCard({
     }
   }
 
+  // The folder is a secondary entrance: do not flash an empty card while it loads, and do
+  // not keep a section that has nothing to offer on a deployment without a connector.
+  if (!sources.data && !sources.isError) return null
+  if (
+    sources.data &&
+    sources.data.sources.length === 0 &&
+    !scan.isPending &&
+    !scan.isError &&
+    missing.length === 0
+  ) {
+    return null
+  }
+
   return (
     <Card
       title="Папка с документами"
@@ -396,12 +388,6 @@ function SourceCard({
         </Button>
       }
     >
-      {sources.isPending ? (
-        <div className="px-4 py-4">
-          <Skeleton rows={3} />
-        </div>
-      ) : null}
-
       {sources.isError ? (
         <div className="px-4 py-4">
           <ErrorNotice
@@ -449,31 +435,14 @@ function SourceCard({
               </ul>
             ) : null}
 
-            {ingest.isError ? (
-              <ErrorNotice error={ingest.error} title="Не удалось начать обработку" />
+            {working.length === 0 && missing.length === 0 ? (
+              <p className="text-small text-ink-soft">
+                {scan.data ? 'В папке нет изменений.' : 'Все файлы из папки уже в корпусе.'}
+              </p>
             ) : null}
 
-            {settled.length > 0 ? (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => setShowIndexed((value) => !value)}
-                  aria-expanded={showIndexed}
-                  className="flex min-h-9 w-full items-center justify-between gap-2 text-small text-ink-soft transition-colors hover:text-ink"
-                >
-                  <span>{showIndexed ? 'Скрыть уже добавленные' : 'Показать уже добавленные'}</span>
-                  <span aria-hidden="true" className="text-caption">
-                    {showIndexed ? '▴' : '▾'}
-                  </span>
-                </button>
-                {showIndexed ? (
-                  <ul className="divide-y divide-rule border border-rule">
-                    {settled.map((row) => (
-                      <SourceRowItem key={row.uri} row={row} />
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
+            {ingest.isError ? (
+              <ErrorNotice error={ingest.error} title="Не удалось начать обработку" />
             ) : null}
           </div>
         )
@@ -609,7 +578,7 @@ export function QueueScreen() {
     <div className="space-y-5">
       <PageHeader
         title="Загрузка документов"
-        description="Добавьте файлы или проверьте папку. После обработки ассистент сможет отвечать по ним."
+        description="Добавьте файлы. После обработки ассистент сможет отвечать по ним."
       />
 
       {search.job ? (

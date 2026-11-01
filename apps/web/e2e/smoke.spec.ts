@@ -44,6 +44,8 @@ test('the workspace renders and navigates between chat, corpus and queue', async
 
   await page.getByRole('link', { name: 'Загрузка' }).first().click()
   await expect(page).toHaveURL(/\/queue/)
+  await expect(page.getByRole('heading', { name: 'Загрузить файлы' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Папка с документами' })).toHaveCount(0)
 })
 
 test('a phone still gets the bottom tab bar and a usable composer', async ({ page }) => {
