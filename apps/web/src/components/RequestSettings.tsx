@@ -46,7 +46,7 @@ export function RequestSettings({
                 checked={strict}
                 disabled={!hasDocuments}
                 onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
-                className="peer size-4 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink disabled:cursor-not-allowed disabled:border-rule"
+                className="peer size-4 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink disabled:cursor-not-allowed disabled:border-rule-strong disabled:opacity-50"
               />
               <svg
                 viewBox="0 0 12 12"
