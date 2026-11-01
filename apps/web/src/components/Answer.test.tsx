@@ -14,6 +14,7 @@ const CITATION: Citation = {
   page_to: 2,
   snippet: 'оплата в течение 30 дней',
   source: 'upload:счёт.pdf',
+  block_ids: [],
 }
 
 const DOCUMENTS = new Map([['doc-1', { title: 'Счёт', missing: false }]])

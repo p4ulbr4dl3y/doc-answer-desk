@@ -10,6 +10,7 @@ scope:
   - packages/lib-answer/tests/
   - apps/web/src/api/schema.d.ts
   - apps/web/src/api/types.ts
+  - apps/web/src/components/Answer.test.tsx
   - docs/tasks/contract-core-citation-blocks.md
 depends_on: [s1-web-transport-adr]
 status: done
