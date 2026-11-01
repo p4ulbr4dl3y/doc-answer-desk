@@ -167,7 +167,10 @@ export function AppLayout() {
         </Link>
       ) : null}
 
-      <header className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper/92 backdrop-blur md:block">
+      <header
+        data-app-header="true"
+        className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper/92 backdrop-blur md:block"
+      >
         <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-4 sm:px-5">
           <nav aria-label="Основная навигация" className="flex items-center">
             <Link to="/" className={navClass(chat)} aria-current={chat ? 'page' : undefined}>
