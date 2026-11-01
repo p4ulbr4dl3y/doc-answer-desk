@@ -185,6 +185,16 @@ def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
     assert "кто подписал" not in bob_detail.text
 
 
+def test_scan_routes_need_the_search_scope(tmp_path: Path) -> None:
+    """The bytes are corpus reads: a token without `search` must not fetch them (ADR-0021)."""
+    with _client(tmp_path, scopes=("ask",)) as client:
+        image = client.get("/documents/d/pages/0/image", headers=_bearer(ALICE))
+        raw = client.get("/documents/d/raw", headers=_bearer(ALICE))
+
+    assert image.status_code == 403
+    assert raw.status_code == 403
+
+
 def test_off_mode_refuses_a_public_bind(tmp_path: Path) -> None:
     spec = tmp_path / "pipeline.yaml"
     spec.write_text(SPEC, encoding="utf-8")

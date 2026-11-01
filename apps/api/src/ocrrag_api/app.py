@@ -34,12 +34,16 @@ from ocrrag_core import (
     Registry,
     StoreFilter,
     TransientError,
+    UnsupportedFormat,
 )
 from ocrrag_services import (
+    DEFAULT_PAGE_CACHE_ROOT,
+    DEFAULT_PAGE_MAX_SIDE,
     DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
     DEFAULT_UPLOADS_ROOT,
     MAX_CORPUS_QUERY_CHARS,
+    MAX_PAGE_MAX_SIDE,
     MAX_PAGE_SIZE,
     MAX_UPLOAD_BYTES,
     SESSION_ID_PATTERN,
@@ -56,6 +60,7 @@ from ocrrag_services import (
     ScanReport,
     SessionDetail,
     SessionNotFound,
+    SourceGone,
     TableView,
     Unauthenticated,
     list_session_page,
@@ -95,6 +100,7 @@ def create_app(
     spec_path: str | Path,
     sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
     uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+    page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
     jobs_root: str | Path | None = DEFAULT_JOBS_ROOT,
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
@@ -116,7 +122,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: Litestar) -> AsyncIterator[None]:
         service = await PipelineService.open(
-            spec_path, registry=registry, uploads_root=uploads_root
+            spec_path,
+            registry=registry,
+            uploads_root=uploads_root,
+            page_cache_root=page_cache_root,
         )
         try:
             async with anyio.create_task_group() as tasks:
@@ -140,6 +149,8 @@ def create_app(
             delete_document,
             document_chunks,
             document_pages,
+            document_page_image,
+            document_raw,
             sources,
             scan_sources,
             ask,
@@ -166,6 +177,7 @@ def create_app(
             ValidationException: _validation_error,
             SessionNotFound: _session_not_found,
             DocumentNotFound: _document_not_found,
+            SourceGone: _source_gone,
             JobNotCancellable: _job_conflict,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
@@ -381,6 +393,62 @@ async def document_pages(
         principal, document_id, page_from=page_from, page_to=page_to
     )
     return _pages_response(view)
+
+
+@get("/documents/{document_id:str}/pages/{index:int}/image")
+async def document_page_image(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    index: Annotated[int, FromPath[int], Parameter(ge=0)],
+    principal: NamedDependency[Principal],
+    state: State,
+    max_side: Annotated[int, Parameter(ge=64, le=MAX_PAGE_MAX_SIDE)] = DEFAULT_PAGE_MAX_SIDE,
+) -> Response[bytes]:
+    """One page as WebP, fetched by the client with its token (ADR-0034).
+
+    The bytes are addressed by the source hash, page index and long side, so the response
+    can live in the browser cache forever: the same URL can never describe another image.
+    `private` keeps a shared proxy from serving one caller's scan to another.
+    """
+    image = await state.service.page_image(principal, document_id, index, max_side=max_side)
+    return Response(
+        content=image.data,
+        media_type=image.media_type,
+        headers={
+            "ETag": _page_etag(image.content_hash, image.index, image.max_side),
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@get("/documents/{document_id:str}/raw")
+async def document_raw(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> Response[bytes]:
+    """The original file behind a document, served inline and never re-encoded.
+
+    The type comes from the bytes, not the name: a PDF is a PDF only when it starts with
+    `%PDF-`. Anything else is `415` rather than a guess that a browser executes.
+    """
+    try:
+        raw = await state.service.document_raw(principal, document_id)
+    except UnsupportedFormat as exc:
+        raise HTTPException(
+            status_code=415,
+            detail="the original bytes are not a PDF, PNG or JPEG",
+        ) from exc
+    return Response(
+        content=raw.data,
+        media_type=raw.media_type,
+        headers={
+            "ETag": f'"{raw.content_hash}"',
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @get("/sources")
@@ -620,6 +688,19 @@ def _client_error(request: Request, exc: ClientException) -> Response[dict[str, 
     if exc.status_code == 400:
         return _validation_error(request, ValidationException(detail=exc.detail))
     return _http_error(request, exc)
+
+
+def _page_etag(content_hash: str, index: int, max_side: int) -> str:
+    """A strong tag: the three values that make a page unique, in one quoted string."""
+    return f'"{content_hash}-p{index}-{max_side}"'
+
+
+def _source_gone(request: Request, exc: SourceGone) -> Response[dict[str, object]]:
+    """The text stays usable; only its scan is gone, so this is not a 404 or a 500."""
+    return Response(
+        {"error": {"code": "SourceGone", "message": str(exc)}},
+        status_code=410,
+    )
 
 
 def _document_not_found(request: Request, exc: DocumentNotFound) -> Response[dict[str, object]]:

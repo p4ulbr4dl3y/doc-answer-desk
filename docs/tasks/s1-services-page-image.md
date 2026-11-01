@@ -5,6 +5,7 @@ scope:
   - services/src/ocrrag_services/uploads.py
   - services/src/ocrrag_services/service.py
   - services/src/ocrrag_services/models.py
+  - services/src/ocrrag_services/__init__.py
   - packages/core/src/ocrrag_core/pipeline.py
   - packages/core/tests/
   - services/pyproject.toml

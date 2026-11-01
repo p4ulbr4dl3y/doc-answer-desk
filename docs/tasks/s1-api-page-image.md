@@ -8,7 +8,7 @@ scope:
   - apps/web/src/api/schema.d.ts
   - docs/tasks/s1-api-page-image.md
 depends_on: [s1-services-page-image]
-status: planned
+status: done
 dod:
   - image-route
   - raw-route
@@ -46,8 +46,8 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `image-route` | `GET /documents/{document_id}/pages/{index}/image`, `image/webp`, `index >= 0` |
-| `raw-route` | `GET /documents/{document_id}/raw`, sniffed тип, `nosniff`, `inline` |
-| `etag-cache` | `ETag` и `immutable`, тест: повторный запрос отдаёт тот же `ETag` |
-| `limits-404` | `index >= page_count` → `404`, неподдерживаемый тип в `/raw` → `415` |
-| `tests` | `apps/api/tests/`: scope, границы, типы; `schema.d.ts` перегенерирован |
+| `image-route` | `document_page_image`: `GET /documents/{id}/pages/{index}/image`, `image/webp`, `index >= 0`, `max_side <= 2400` |
+| `raw-route` | `document_raw`: тип по сигнатуре, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline` |
+| `etag-cache` | `ETag: "<hash>-p<index>-<side>"`, `Cache-Control: private, max-age=31536000, immutable`; тест на повторный запрос |
+| `limits-404` | `index >= page_count` → `404`; `/raw` для текстового источника → `415`; `SourceGone` → `410` |
+| `tests` | `apps/api/tests/test_api.py`: WebP, ETag, 404/415/410, границы; `test_auth.py`: scope `search`; `schema.d.ts` перегенерирован |

@@ -13,7 +13,7 @@ from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import readyz
 from ocrrag_api.jobs import JOURNAL_VERSION
-from ocrrag_core import Block, DeadlineExceeded, Registry
+from ocrrag_core import BBox, Block, DeadlineExceeded, Document, Page, Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -72,6 +72,32 @@ class _TitledOcr(FakeOcr):
         return doc.model_copy(update={"pages": (page, *doc.pages[1:])})
 
 
+class _ScanOcr(FakeOcr):
+    """A one-page scan: the bytes are a real PDF, so the image route has something to draw."""
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        return Document(
+            id="",
+            source=raw.uri,
+            content_hash=raw.content_hash,
+            media_type=raw.media_type,
+            pages=(
+                Page(
+                    index=0,
+                    width=240,
+                    height=160,
+                    blocks=(
+                        Block(
+                            id="p0-b0",
+                            text="скан страницы",
+                            bbox=BBox(x0=0, y0=0, x1=10, y1=10),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+
 class _ExpiredEmbedder(FakeEmbedder):
     """A stage that blew its budget: the adapter must answer 503, not 500."""
 
@@ -115,6 +141,7 @@ def _client(
     embedder: FakeEmbedder | None = None,
     ocr: FakeOcr | None = None,
     uploads_root: Path | None = None,
+    page_cache_root: Path | None = None,
     jobs_root: Path | None = None,
 ) -> TestClient:
     path = tmp_path / "pipeline.yaml"
@@ -124,10 +151,25 @@ def _client(
             spec_path=path,
             sessions_root=tmp_path / "sessions",
             uploads_root=uploads_root or tmp_path / "uploads",
+            page_cache_root=page_cache_root or tmp_path / "pages",
             jobs_root=jobs_root or tmp_path / "jobs",
             registry=_registry(docs, reranker=reranker, embedder=embedder, ocr=ocr),
         )
     )
+
+
+SCAN_PDF = Path(__file__).resolve().parents[3] / "packages/lib-pdf/tests/fixtures/single.pdf"
+
+
+def _upload_scan(client: TestClient) -> str:
+    response = client.post(
+        "/documents",
+        files={"file": ("scan.pdf", SCAN_PDF.read_bytes(), "application/pdf")},
+    )
+    assert response.status_code == 202, response.text
+    status = _wait_for_job(client, response.json()["job_id"])
+    assert status["state"] == "done", status["error"]
+    return status["documents"][0]["document_id"]
 
 
 def _wait_for_job(client: TestClient, job_id: str, timeout: float = 10.0) -> dict:
@@ -843,6 +885,75 @@ def test_upload_stages_the_bytes_and_queues_a_job(tmp_path: Path) -> None:
     assert documents[0]["origin"] == "upload"
     assert pages["source_name"] == "act.pdf"
     assert pages["media_type"] == "application/pdf"
+
+
+def test_a_page_image_is_a_cacheable_webp(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_ScanOcr()) as client:
+        document_id = _upload_scan(client)
+        first = client.get(f"/documents/{document_id}/pages/0/image")
+        second = client.get(f"/documents/{document_id}/pages/0/image")
+
+    assert first.status_code == 200
+    assert first.headers["content-type"] == "image/webp"
+    assert first.content.startswith(b"RIFF")
+    assert first.headers["etag"] == second.headers["etag"]
+    assert first.content == second.content
+    assert "immutable" in first.headers["cache-control"]
+    assert first.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_page_beyond_the_document_is_a_404(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_ScanOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.get(f"/documents/{document_id}/pages/1/image")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NotFound"
+
+
+def test_page_image_requires_the_max_side_limit(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_ScanOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.get(f"/documents/{document_id}/pages/0/image?max_side=9999")
+
+    assert response.status_code == 400
+
+
+def test_raw_returns_the_indexed_bytes_inline(tmp_path: Path) -> None:
+    expected = SCAN_PDF.read_bytes()
+    with _client(tmp_path, ocr=_ScanOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.get(f"/documents/{document_id}/raw")
+
+    assert response.status_code == 200
+    assert response.content == expected
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == "inline"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["etag"].startswith('"')
+
+
+def test_raw_of_a_text_source_is_415(tmp_path: Path) -> None:
+    with _client(tmp_path, docs=DOCS) as client:
+        accepted = client.post("/ingest")
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        document_id = status["documents"][0]["document_id"]
+        response = client.get(f"/documents/{document_id}/raw")
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "HTTPException"
+
+
+def test_a_missing_scan_is_gone_not_a_404(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_ScanOcr()) as client:
+        document_id = _upload_scan(client)
+        for path in (tmp_path / "uploads").rglob("*"):
+            if path.is_file():
+                path.unlink()
+        response = client.get(f"/documents/{document_id}/pages/0/image")
+
+    assert response.status_code == 410
+    assert response.json()["error"]["code"] == "SourceGone"
 
 
 def test_upload_refuses_bytes_that_are_not_a_document(tmp_path: Path) -> None:
