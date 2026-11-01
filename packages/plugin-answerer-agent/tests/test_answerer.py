@@ -1385,18 +1385,22 @@ async def test_a_repair_after_a_streamed_final_is_not_appended_to_the_text():
 
 
 def fake_search_many(
-    per_query: dict[str, list[Hit]], calls: list[tuple[list[str], str]] | None = None
+    per_query: dict[str, list[Hit]],
+    calls: list[tuple[list[str], str]] | None = None,
+    excluded: list[tuple[str, ...]] | None = None,
 ):
     """Fused facade stub: returns the union of per-query hits, records the anchor."""
 
-    async def search_many(queries, k=None, flt=None, *, anchor=None):
+    async def search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
         if calls is not None:
             calls.append((list(queries), anchor or ""))
+        if excluded is not None:
+            excluded.append(tuple(exclude))
         merged: dict[str, Hit] = {}
         for query in queries:
             for found in per_query.get(query, []):
                 merged.setdefault(found.chunk.id, found)
-        return list(merged.values())
+        return [hit for hit in merged.values() if hit.chunk.id not in set(exclude)]
 
     return search_many
 
@@ -1435,9 +1439,10 @@ async def test_three_reformulations_go_through_one_fused_search() -> None:
     assert "Новых фрагментов: 1" in tool_message["content"]
 
 
-async def test_a_deep_pass_marks_checked_fragments_as_repeats() -> None:
+async def test_a_deep_pass_turns_checked_fragments_into_a_page_turn() -> None:
+    """Already-shown chunks are excluded server-side, so a repeat query goes deeper."""
     bodies: list[dict[str, Any]] = []
-    first, second = hit("d:1", "уже видел"), hit("d:2", "новый факт")
+    excluded: list[tuple[str, ...]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
@@ -1451,8 +1456,41 @@ async def test_a_deep_pass_marks_checked_fragments_as_repeats() -> None:
     plugin = await make_plugin(
         handler,
         fake_search([]),
-        search_many=fake_search_many({"аренда": [first, second]}),
+        search_many=fake_search_many(
+            {"аренда": [hit("d:1", "уже видел"), hit("d:2", "новый факт")]}, excluded=excluded
+        ),
     )
+    prior = PriorAttempt(refusal_text="ОТКАЗ: нет данных", chunk_ids=("d:1",))
+    try:
+        answer = await plugin.answer(
+            "аренда", [hit("d:1", "уже видел")], AnswerOptions(prior=prior, auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    system = bodies[0]["messages"][0]["content"]
+    assert "Режим глубокого поиска" in system
+    assert "d:1" in system, "the deep pass is told which fragments are already checked"
+    assert excluded == [("d:1",)], "exclusion happens in retrieval, before truncation"
+    tool_message = bodies[1]["messages"][-1]["content"]
+    assert tool_message.startswith("Новых фрагментов: 1, уже показанных: 0.")
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+
+
+async def test_a_deep_pass_labels_repeats_when_retrieval_cannot_exclude() -> None:
+    bodies: list[dict[str, Any]] = []
+    first, second = hit("d:1", "уже видел"), hit("d:2", "новый факт")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(tool_calls=[tool_call({"queries": ["аренда"]}, call_id="a")]),
+            )
+        return httpx.Response(200, json=chat_reply(content="Факт есть [d:2]"))
+
+    plugin = await make_plugin(handler, fake_search([first, second]))
     prior = PriorAttempt(refusal_text="ОТКАЗ: нет данных", chunk_ids=("d:1",))
     try:
         answer = await plugin.answer(
@@ -1461,9 +1499,6 @@ async def test_a_deep_pass_marks_checked_fragments_as_repeats() -> None:
     finally:
         await plugin.aclose()
 
-    system = bodies[0]["messages"][0]["content"]
-    assert "Режим глубокого поиска" in system
-    assert "d:1" in system, "the deep pass is told which fragments are already checked"
     tool_message = bodies[1]["messages"][-1]["content"]
     assert tool_message.startswith("Новых фрагментов: 1, уже показанных: 1.")
     assert "Повторы" in tool_message

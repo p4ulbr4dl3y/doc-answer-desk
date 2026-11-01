@@ -6,7 +6,7 @@ Lifecycle is uniform: setup(config: BaseModel, deps) -> aclose().
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel
@@ -298,6 +298,10 @@ class MultiSearchFn(Protocol):
     merges them badly: it reads the first and ignores the rest. Fusion and reranking
     belong on the server, where `anchor` - the actual question - stays the rerank query
     while the paraphrases only widen the pool.
+
+    `exclude` is how a second pass walks down the ranking: chunks the model has already
+    been shown are dropped before truncation, so a repeated query returns the next slice
+    instead of the same eight fragments with new labels.
     """
 
     async def __call__(
@@ -307,6 +311,7 @@ class MultiSearchFn(Protocol):
         flt: StoreFilter | None = None,
         *,
         anchor: str | None = None,
+        exclude: Collection[str] = (),
     ) -> list[Hit]: ...
 
 

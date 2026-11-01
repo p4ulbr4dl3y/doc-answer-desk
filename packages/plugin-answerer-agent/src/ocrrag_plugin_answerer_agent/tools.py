@@ -139,7 +139,13 @@ async def run_search(
     if not queries:
         return EMPTY_RESULT, []
     if search_many is not None:
-        hits = list(await search_many(queries, want, flt, anchor=anchor or queries[0]))[: args.k]
+        # `exclude` makes a repeat query a page turn: the chunks already shown are dropped
+        # before truncation, so the model walks down the ranking instead of re-reading it.
+        hits = list(
+            await search_many(
+                queries, want, flt, anchor=anchor or queries[0], exclude=tuple(seen_ids)
+            )
+        )[: args.k]
     else:
         # No fused facade (a hand-built pipeline in a test): ask one query at a time and
         # keep the first list's order, so behaviour degrades instead of breaking.

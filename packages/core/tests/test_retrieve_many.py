@@ -119,3 +119,31 @@ async def test_blank_reformulations_are_ignored() -> None:
     finally:
         await pipeline.aclose()
     assert retriever.requests == []
+
+
+async def test_excluded_chunks_are_dropped_before_truncation() -> None:
+    """A second pass must walk down the ranking, not re-read the same slice."""
+    retriever = _PerQueryRetriever()
+    reranker = _AnchorReranker()
+    pipeline = await _pipeline(retriever, reranker)
+    try:
+        hits = await pipeline.retrieve_many(
+            ["пени", "неустойка"], anchor="вопрос", exclude=("c-пени",)
+        )
+    finally:
+        await pipeline.aclose()
+
+    assert [hit.chunk.id for hit in hits] == ["c-неустойка"]
+    assert retriever.requests == ["пени", "неустойка"], "exclusion is not a filter pushed down"
+
+
+async def test_a_deep_pass_can_run_out_of_fresh_chunks() -> None:
+    retriever = _PerQueryRetriever()
+    reranker = _AnchorReranker()
+    pipeline = await _pipeline(retriever, reranker)
+    try:
+        hits = await pipeline.retrieve_many(["пени"], anchor="вопрос", exclude=("c-пени",))
+    finally:
+        await pipeline.aclose()
+
+    assert hits == [], "the answerer gets an empty result, not a repeat dressed as new"

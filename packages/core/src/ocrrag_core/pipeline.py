@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeVar, overload
@@ -456,6 +456,7 @@ class Pipeline:
         k: int | None = None,
         flt: StoreFilter | None = None,
         anchor: str | None = None,
+        exclude: Collection[str] = (),
     ) -> list[Hit]:
         """Several reformulations, one ranked list: RRF fuses, the anchor reranks.
 
@@ -464,6 +465,9 @@ class Pipeline:
         `anchor` - the question as asked - because scoring evidence against a paraphrase
         scores it against the wrong thing. The rerank pool is capped, so three queries
         cost three embeddings and one rerank, not three reranks.
+
+        `exclude` drops already-shown chunks after reranking: the model asked again
+        because the answer was not in what it saw, so the next slice is the useful one.
         """
         cleaned = [query.strip() for query in queries if query.strip()]
         if not cleaned:
@@ -480,7 +484,11 @@ class Pipeline:
             if len(lists) == 1
             else reciprocal_rank_fusion(lists, k=opts.retrieve.rrf_k)[:pool]
         )
-        return (await self._rerank(anchor or cleaned[0], fused))[:wanted]
+        reranked = await self._rerank(anchor or cleaned[0], fused)
+        if exclude:
+            shown = set(exclude)
+            reranked = [hit for hit in reranked if hit.chunk.id not in shown]
+        return reranked[:wanted]
 
     async def _embed_queries(self, queries: Sequence[str]) -> list[Embedding]:
         embedder = self._need("embedder")
@@ -809,8 +817,9 @@ def make_multi_search(pipeline: Pipeline) -> MultiSearchFn:
         flt: StoreFilter | None = None,
         *,
         anchor: str | None = None,
+        exclude: Collection[str] = (),
     ) -> list[Hit]:
-        return await pipeline.retrieve_many(queries, k=k, flt=flt, anchor=anchor)
+        return await pipeline.retrieve_many(queries, k=k, flt=flt, anchor=anchor, exclude=exclude)
 
     return search_many
 
