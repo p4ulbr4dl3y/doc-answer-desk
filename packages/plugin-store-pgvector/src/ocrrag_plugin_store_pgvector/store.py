@@ -615,7 +615,7 @@ class PgVectorStore:
                    coalesce(max(d.source), ''), coalesce(max(d.source_name), ''),
                    coalesce(max(d.content_hash), ''), coalesce(max(d.title), ''),
                    coalesce(max(d.title_source), ''), coalesce(max(d.heading), ''),
-                   coalesce(max(d.origin), ''), coalesce(d.attrs, '{}'::jsonb)
+                   coalesce(max(d.origin), ''), coalesce(d.attrs, '{{}}'::jsonb)
             FROM {table} AS c
             LEFT JOIN {documents} AS d
                 ON d.ns = c.ns AND d.document_id = c.document_id
