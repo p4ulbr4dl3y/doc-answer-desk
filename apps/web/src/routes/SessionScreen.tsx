@@ -15,6 +15,7 @@ import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
 import { documentName, documentNames, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
+import { usePageTitle } from '@/lib/title'
 
 /**
  * While a finished turn is still on screen, the server copy of the same pair is hidden.
@@ -101,6 +102,7 @@ export function SessionScreen() {
   }, [known, unknown, lookups])
 
   const allowed = can(me.data, 'ask')
+  usePageTitle(session?.title ?? 'Диалог')
 
   // Tabs are links: the same dialogue can be reopened with both sources on screen.
   const byKey = useMemo(() => {
@@ -111,7 +113,8 @@ export function SessionScreen() {
     for (const citation of fromLive) map.set(citationKey(citation), citation)
     return map
   }, [shown, fromLive])
-  const openKeys = params.open ?? []
+  // A hand-edited link can spell `open` as a single string; only the list form opens tabs.
+  const openKeys = Array.isArray(params.open) ? params.open : []
   const openCitations = openKeys
     .map((key) => byKey.get(key))
     .filter((citation): citation is Citation => citation !== undefined)
@@ -236,23 +239,31 @@ export function SessionScreen() {
   }
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <div className="flex min-h-[70dvh] min-w-0 flex-col gap-6 lg:min-h-[calc(100dvh-8.5rem)]">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-4">
-          <div className="min-w-0 flex-1">
-            <SessionHeader
-              sessionId={sessionId}
-              title={session?.title ?? 'Диалог'}
-              startedAt={session?.started_at}
-              canWrite={can(me.data, 'sessions:write')}
-              onDeleted={() => void navigate({ to: '/' })}
-            />
-          </div>
-          <Link to="/" className="shrink-0">
-            <Button variant="secondary" size="sm">
-              Новый диалог
-            </Button>
-          </Link>
+    <div
+      className={`grid gap-8 ${
+        openCitations.length > 0 ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''
+      }`}
+    >
+      <div
+        className={`flex min-h-[70dvh] min-w-0 flex-col gap-6 lg:min-h-[calc(100dvh-8.5rem)] ${
+          openCitations.length > 0 ? '' : 'mx-auto w-full max-w-3xl'
+        }`}
+      >
+        <div className="max-w-[68ch] border-b border-rule pb-4">
+          <SessionHeader
+            sessionId={sessionId}
+            title={session?.title ?? 'Диалог'}
+            startedAt={session?.started_at}
+            canWrite={can(me.data, 'sessions:write')}
+            onDeleted={() => void navigate({ to: '/' })}
+            actions={
+              <Link to="/">
+                <Button variant="ghost" size="sm">
+                  Новый диалог
+                </Button>
+              </Link>
+            }
+          />
         </div>
 
         {detail.isPending ? <Spinner label="Загружаю диалог…" /> : null}
@@ -301,7 +312,7 @@ export function SessionScreen() {
           <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
             <div className="mx-auto w-full max-w-7xl">
               {docs.length > 0 ? (
-                <p className="mb-1 px-1 text-[12px] text-ink-soft">
+                <p className="mb-1 px-1 text-caption text-ink-soft">
                   {strict
                     ? `Вопрос только по ${documentsLabel(docs.length)}.`
                     : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
@@ -336,7 +347,11 @@ export function SessionScreen() {
           </Card>
         )}
 
-        <div ref={endRef} />
+        {/* The last answer scrolls clear of the phone composer, not under it. */}
+        <div
+          ref={endRef}
+          className="scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:scroll-mb-0"
+        />
       </div>
 
       {openCitations.length > 0 ? (
@@ -355,12 +370,7 @@ export function SessionScreen() {
           onClose={closeCitation}
           onCloseAll={closeDock}
         />
-      ) : (
-        <aside className="hidden self-start border border-dashed border-rule-strong px-4 py-6 text-[12px] leading-5 text-ink-faint lg:block">
-          Нажмите на номер источника под ответом, чтобы прочитать страницу документа и открыть её
-          целиком.
-        </aside>
-      )}
+      ) : null}
     </div>
   )
 }

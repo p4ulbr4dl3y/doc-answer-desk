@@ -3,8 +3,6 @@ import type { Citation, SessionMessage } from '@/api/types'
 
 import { Answer } from './Answer'
 import type { DocumentRef } from './Answer'
-import { asStepView, storedSteps } from '@/lib/steps'
-
 import { LiveSteps } from './LiveSteps'
 import { EmptyState } from './ui'
 
@@ -12,7 +10,7 @@ import { EmptyState } from './ui'
 function Question({ text }: { text: string }) {
   return (
     <div className="ml-auto w-fit max-w-2xl rounded-panel bg-ink px-3.5 py-2.5">
-      <p className="whitespace-pre-wrap font-serif text-[15.5px] leading-6 text-sheet">{text}</p>
+      <p className="whitespace-pre-wrap font-serif text-read leading-6 text-sheet">{text}</p>
     </div>
   )
 }
@@ -38,9 +36,6 @@ export function ChatMessages({
             <Question text={message.text} />
           ) : (
             <>
-              {message.steps?.length > 0 ? (
-                <LiveSteps steps={storedSteps(message.steps)} onSelect={onSelect} pending={false} />
-              ) : null}
               <Answer
                 text={message.text}
                 citations={message.citations}
@@ -74,11 +69,7 @@ export function LiveAnswer({
   return (
     <div className="space-y-3" aria-live="polite">
       <Question text={turn.query} />
-      <LiveSteps
-        steps={turn.steps.map(asStepView)}
-        pending={turn.phase === 'streaming'}
-        onSelect={onSelect}
-      />
+      <LiveSteps pending={turn.phase === 'streaming'} />
       {text ? (
         <Answer
           text={text}

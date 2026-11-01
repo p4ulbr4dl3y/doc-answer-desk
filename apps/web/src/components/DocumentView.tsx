@@ -3,7 +3,7 @@ import { Fragment, useState } from 'react'
 import type { Page } from '@/api/types'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
-import { toCsv, toMarkdown, toTsv } from '@/lib/table'
+import { toCsv, toTsv } from '@/lib/table'
 
 import { ScanPage } from './ScanPage'
 import { Button } from './ui'
@@ -58,14 +58,11 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
   return (
     <div className="my-3" data-table="true">
       <div className="mb-2 flex flex-wrap items-center gap-1">
-        <Button variant="secondary" size="sm" onClick={() => void copy(toMarkdown(rows))}>
-          Копировать как Markdown
-        </Button>
         <Button variant="secondary" size="sm" onClick={() => void copy(toTsv(rows))}>
-          Копировать для Excel
+          Копировать
         </Button>
         <Button variant="ghost" size="sm" onClick={downloadCsv}>
-          Скачать CSV
+          Скачать
         </Button>
         {long ? (
           <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
@@ -73,7 +70,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
           </Button>
         ) : null}
         {notice ? (
-          <span role="status" className="px-1 font-mono text-[11px] text-ink-faint">
+          <span role="status" className="px-1 font-mono text-caption text-ink-faint">
             {notice}
           </span>
         ) : null}
@@ -93,7 +90,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     scope="col"
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className="border-b border-rule px-3 py-2 align-top font-mono text-[11px] uppercase tracking-[0.1em] text-ink-faint"
+                    className="border-b border-rule px-3 py-2 align-top font-mono text-caption uppercase tracking-[0.1em] text-ink-faint"
                   >
                     <span className="whitespace-pre-line break-words">
                       <Text value={cell.text} query={query} />
@@ -134,7 +131,7 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
       {blocks.map((block, index) => {
         if (block.kind === 'heading') {
           return (
-            <h3 key={index} className="pt-2 font-serif text-[18px] leading-6 text-ink">
+            <h3 key={index} className="pt-2 font-serif text-title-sm leading-6 text-ink">
               <Text value={block.text} query={query} />
             </h3>
           )
@@ -173,7 +170,7 @@ function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
     <div
       role="group"
       aria-label="Как показать страницу"
-      className="mb-2 inline-flex rounded-control border border-rule-strong bg-sheet p-0.5 text-[12px]"
+      className="mb-2 inline-flex rounded-control border border-rule-strong bg-sheet p-0.5 text-caption"
     >
       {VIEW_MODES.map((option) => (
         <button
@@ -181,7 +178,7 @@ function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
           type="button"
           aria-pressed={mode === option.value}
           onClick={() => onChange(option.value)}
-          className={`rounded-[3px] px-2 py-1 transition-colors duration-150 ease-out-quick ${
+          className={`rounded-control px-2 py-1 transition-colors duration-150 ease-out-quick ${
             mode === option.value
               ? 'bg-ink text-sheet'
               : 'text-ink-soft hover:bg-paper hover:text-ink'

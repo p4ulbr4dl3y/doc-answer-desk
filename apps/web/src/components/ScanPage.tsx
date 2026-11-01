@@ -60,7 +60,7 @@ export function ScanPage({
 
       {image.isError ? (
         gone ? (
-          <p className="border border-rule bg-paper px-3 py-2 text-[13px] text-ink-soft">
+          <p className="border border-rule bg-paper px-3 py-2 text-small text-ink-soft">
             Скана этой страницы нет: документ распознан по тексту. Текст рядом остаётся доступным.
           </p>
         ) : (
@@ -130,7 +130,7 @@ export function ScanPage({
           {hovered ? (
             <p
               data-hover-text="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-[12px] leading-snug text-sheet"
+              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-caption leading-snug text-sheet"
             >
               {hovered.text}
             </p>
@@ -139,7 +139,7 @@ export function ScanPage({
       ) : null}
 
       {activeBlockIds.length > 0 && !marked && url ? (
-        <p className="text-[12px] text-ink-faint">
+        <p className="text-caption text-ink-faint">
           Фрагмент, из которого взята цитата, не удалось отметить на этой странице.
         </p>
       ) : null}

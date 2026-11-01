@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import type { Citation } from '@/api/types'
-import { answerAsText, cleanSnippet, parseAnswer } from '@/lib/answer'
+import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
 import { formatTime, pageLabel } from '@/lib/format'
@@ -38,7 +38,7 @@ function AnswerText({
             type="button"
             onClick={() => onCite(piece.cite)}
             aria-label={`Открыть источник ${piece.cite}`}
-            className="marker relative mx-0.5 inline-flex min-h-6 min-w-6 -translate-y-px items-center justify-center align-baseline font-mono text-[11px] font-medium transition-shadow after:absolute after:-inset-2 after:content-[''] hover:shadow-[0_0_0_2px_rgb(25_26_20_/_0.18)]"
+            className="marker marker-button relative mx-0.5 inline-flex min-h-6 min-w-6 -translate-y-px items-center justify-center align-baseline font-mono text-caption font-medium after:absolute after:-inset-2 after:content-['']"
           >
             {piece.cite}
           </button>
@@ -117,13 +117,13 @@ export function Answer({
       <div className="flex items-baseline gap-2">
         <h2 className="rule-label">Ответ</h2>
         {ts ? (
-          <span className="numeric font-mono text-[11px] text-ink-faint">{formatTime(ts)}</span>
+          <span className="numeric font-mono text-caption text-ink-faint">{formatTime(ts)}</span>
         ) : null}
       </div>
 
       <div className="mt-2 border-t border-rule pt-3">
         {refused ? (
-          <p className="mb-3 border border-rule bg-paper px-3 py-2 text-[13px] text-ink-soft">
+          <p className="mb-3 border border-rule bg-paper px-3 py-2 text-small text-ink-soft">
             По этим документам ответа на вопрос нет.
           </p>
         ) : null}
@@ -131,9 +131,9 @@ export function Answer({
         {parsed.body.length > 0 ? <AnswerText pieces={parsed.body} onCite={open} /> : null}
 
         {cut ? (
-          <p className="mt-3 border border-marker bg-marker-soft px-3 py-2 text-[13px] leading-5 text-ink">
-            Фрагмент документа был обрезан, поэтому ответ может быть неполным. Откройте источник,
-            чтобы прочитать текст целиком.
+          <p className="mt-3 border border-marker bg-marker-soft px-3 py-2 text-small leading-5 text-ink">
+            Текст документа был обрезан, поэтому ответ может быть неполным. Откройте источник, чтобы
+            прочитать страницу целиком.
           </p>
         ) : null}
 
@@ -159,7 +159,7 @@ export function Answer({
                 onClick={() => setShowEvidence((value) => !value)}
               >
                 {showEvidence
-                  ? 'Скрыть фрагменты'
+                  ? 'Скрыть цитаты'
                   : `На чём основан ответ (${parsed.evidence.length})`}
               </Button>
               {showEvidence ? (
@@ -186,7 +186,7 @@ export function Answer({
                 const body = (
                   <>
                     <span
-                      className={`flex size-6 shrink-0 items-center justify-center rounded-[2px] border font-mono text-[11px] ${
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-control border font-mono text-caption ${
                         missing ? 'border-rule text-ink-faint' : 'border-ink bg-ink text-sheet'
                       }`}
                     >
@@ -194,13 +194,13 @@ export function Answer({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span
-                        className={`block truncate text-[13.5px] ${
+                        className={`block truncate text-small ${
                           missing ? 'text-ink-faint' : 'text-ink'
                         }`}
                       >
                         {label}
                       </span>
-                      <span className="numeric block font-mono text-[11px] text-ink-faint">
+                      <span className="numeric block font-mono text-caption text-ink-faint">
                         {pageLabel(citation.page_from, citation.page_to)}
                       </span>
                     </span>
@@ -223,15 +223,15 @@ export function Answer({
                         <span aria-hidden="true" className="text-ink-faint">
                           ›
                         </span>
-                        <span className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-72 rounded-panel border border-rule-strong bg-sheet p-2 text-left shadow-pop group-hover:block group-focus-within:block">
-                          <span className="block truncate text-[12px] font-medium text-ink">
+                        <span className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden w-72 rounded-panel border border-rule-strong bg-sheet p-2 text-left shadow-pop lg:group-hover:block lg:group-focus-within:block">
+                          <span className="block truncate text-caption font-medium text-ink">
                             {label}
                           </span>
-                          <span className="numeric block font-mono text-[11px] text-ink-faint">
+                          <span className="numeric block font-mono text-caption text-ink-faint">
                             {pageLabel(citation.page_from, citation.page_to)}
                           </span>
-                          <span className="mt-1 line-clamp-4 block whitespace-pre-wrap font-serif text-[13px] leading-5 text-ink-soft">
-                            {cleanSnippet(citation.snippet)}
+                          <span className="mt-1 line-clamp-4 block whitespace-pre-wrap font-serif text-small leading-5 text-ink-soft">
+                            {snippetText(citation.snippet)}
                           </span>
                         </span>
                       </button>

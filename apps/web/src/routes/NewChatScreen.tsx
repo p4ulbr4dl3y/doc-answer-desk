@@ -6,14 +6,16 @@ import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { RequestSettings } from '@/components/RequestSettings'
-import { Button, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
 import { documentName, documentsLabel, formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
+import { usePageTitle } from '@/lib/title'
 
 export function NewChatScreen() {
+  usePageTitle()
   const me = useMe()
   const ask = useLiveAsk()
   const navigate = useNavigate()
@@ -93,14 +95,11 @@ export function NewChatScreen() {
     <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-14">
       <div className="min-w-0 space-y-7">
         <header className="space-y-3 border-b border-rule pb-6">
-          <h1 className="max-w-[18ch] font-serif text-[32px] leading-[1.1] tracking-[-0.01em] text-ink sm:text-[40px]">
+          <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">
             Что найти в документах?
           </h1>
-          <p className="max-w-md text-[14px] leading-6 text-ink-soft">
-            Ассистент ответит по документам и покажет страницу-источник.
-          </p>
-          <p className="numeric font-mono text-[12px] text-ink-faint">
-            {corpus.data ? `${documentsLabel(corpus.data.total)} в корпусе` : 'Локальный корпус'}
+          <p className="max-w-md text-body leading-6 text-ink-soft">
+            Ассистент ответит по документам и покажет страницу, откуда взял ответ.
           </p>
         </header>
 
@@ -118,7 +117,7 @@ export function NewChatScreen() {
         ) : null}
 
         {docs.length > 0 ? (
-          <p className="text-[13px] text-ink-soft">
+          <p className="text-small text-ink-soft">
             {strict
               ? `Вопрос только по ${documentsLabel(docs.length)}.`
               : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
@@ -176,11 +175,7 @@ export function NewChatScreen() {
 
       <aside className="min-w-0 lg:sticky lg:top-20">
         <h2 className="rule-label border-b border-rule pb-2">Недавние диалоги</h2>
-        {sessions.isPending ? (
-          <div className="py-6">
-            <Spinner label="Загружаю историю…" />
-          </div>
-        ) : null}
+        {sessions.isPending ? <Skeleton rows={3} className="py-3" /> : null}
         {sessions.isError ? (
           <div className="py-4">
             <ErrorNotice
@@ -192,7 +187,9 @@ export function NewChatScreen() {
         ) : null}
         {sessions.data ? (
           sessions.data.pages[0]?.sessions.length === 0 ? (
-            <EmptyState title="Пока нет диалогов">Первый вопрос появится здесь.</EmptyState>
+            <p className="py-4 text-small leading-5 text-ink-faint">
+              Здесь появятся вопросы, которые вы задавали.
+            </p>
           ) : (
             <>
               <ul className="divide-y divide-rule">
@@ -202,12 +199,12 @@ export function NewChatScreen() {
                       <Link
                         to="/chat/$sessionId"
                         params={{ sessionId: session.session_id }}
-                        className="group block min-h-14 py-3 transition-colors duration-150 ease-out-quick"
+                        className="group -mx-2 block min-h-14 rounded-control px-2 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
                       >
-                        <p className="line-clamp-2 text-[13.5px] leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
+                        <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
                           {session.title}
                         </p>
-                        <p className="numeric mt-1 font-mono text-[11px] text-ink-faint">
+                        <p className="numeric mt-1 font-mono text-caption text-ink-faint">
                           {formatDate(session.started_at)}
                         </p>
                       </Link>

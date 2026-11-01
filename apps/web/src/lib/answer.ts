@@ -140,6 +140,17 @@ export function cleanSnippet(text: string): string {
   return lines.join('\n').trim()
 }
 
+/**
+ * A stored snippet is a fragment cut to the retrieval budget, so it often stops in the
+ * middle of a word. The ellipsis says the sentence goes on; without it the dock looks
+ * like it lost text rather than like it is quoting.
+ */
+export function snippetText(snippet: string): string {
+  const text = cleanSnippet(snippet)
+  if (!text) return ''
+  return /[.!?…»)]$/.test(text) ? text : `${text}…`
+}
+
 const SENTENCE_END = /[.!?…]/u
 const CITATION_MARK = '\ue000'
 

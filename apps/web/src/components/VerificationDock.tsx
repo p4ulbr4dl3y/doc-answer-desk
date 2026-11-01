@@ -4,7 +4,7 @@ import type { TouchEvent } from 'react'
 
 import { usePages } from '@/api/queries'
 import type { Citation } from '@/api/types'
-import { cleanSnippet } from '@/lib/answer'
+import { snippetText } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
 import { pageBlocks } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
@@ -82,7 +82,7 @@ export function VerificationDock({
   return (
     <aside
       aria-label="Проверка источников"
-      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:static lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none"
+      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none"
     >
       <div
         className="flex items-center justify-center py-1.5 lg:hidden"
@@ -107,10 +107,8 @@ export function VerificationDock({
             return (
               <span
                 key={tabKey}
-                className={`flex shrink-0 items-center rounded-[3px] border text-[12px] ${
-                  tabKey === key
-                    ? 'border-ink bg-ink text-sheet'
-                    : 'border-rule bg-paper text-ink-soft'
+                className={`flex shrink-0 items-center border-b-2 text-caption ${
+                  tabKey === key ? 'border-ink' : 'border-transparent'
                 }`}
               >
                 <button
@@ -118,7 +116,9 @@ export function VerificationDock({
                   role="tab"
                   aria-selected={tabKey === key}
                   onClick={() => onActivate(tabKey)}
-                  className="max-w-40 truncate px-2 py-1"
+                  className={`max-w-40 truncate py-2 pl-1.5 pr-1 ${
+                    tabKey === key ? 'font-medium text-ink' : 'text-ink-soft hover:text-ink'
+                  }`}
                   title={`${label}, ${pageLabel(citation.page_from, citation.page_to)}`}
                 >
                   {label}
@@ -126,12 +126,8 @@ export function VerificationDock({
                 <button
                   type="button"
                   onClick={() => onClose(tabKey)}
-                  aria-label={`Закрыть ${label}`}
-                  className={`px-1.5 py-1 ${
-                    tabKey === key
-                      ? 'text-sheet/60 hover:text-sheet'
-                      : 'text-ink-faint hover:text-ink'
-                  }`}
+                  aria-label={`Закрыть «${label}»`}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint hover:bg-paper hover:text-ink lg:size-8"
                 >
                   ×
                 </button>
@@ -139,9 +135,17 @@ export function VerificationDock({
             )
           })}
         </div>
-        <Button variant="ghost" size="sm" onClick={onCloseAll} aria-label="Закрыть все источники">
-          Закрыть
-        </Button>
+        {open.length > 1 ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onCloseAll}
+            aria-label="Закрыть все источники"
+            className="mt-0.5"
+          >
+            Закрыть все
+          </Button>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
@@ -167,6 +171,10 @@ function CitationPanel({
     documentRef?.missing === true ||
     (documentRef === undefined && pages.data !== undefined && pages.data.page_count === 0)
   const title = documentRef?.title ?? (gone ? 'Документ больше недоступен' : 'Документ')
+  const page =
+    citation.page_from === citation.page_to
+      ? `Страница ${citation.page_from + 1}`
+      : `Страницы ${citation.page_from + 1}–${citation.page_to + 1}`
 
   const rendered = useMemo(
     () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
@@ -182,22 +190,47 @@ function CitationPanel({
   return (
     <div className="space-y-4">
       <section>
-        <h2 className="truncate font-serif text-[16px] leading-6 text-ink" title={title}>
-          {title}
-        </h2>
-        <p className="numeric mt-0.5 font-mono text-[11px] text-ink-faint">
-          {pageLabel(citation.page_from, citation.page_to)}
-        </p>
-        {/* The quoted passage is the evidence: it gets the marker, not a coloured edge. */}
-        <blockquote className="marker-soft mt-2 px-3 py-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {/* The tab above already names the document; here the page is what is new. */}
+            <h2 className="truncate font-serif text-title-sm text-ink" title={gone ? title : page}>
+              {gone ? title : page}
+            </h2>
+          </div>
+          {gone ? null : (
+            <Link
+              to="/corpus/$documentId"
+              params={{ documentId: citation.document_id }}
+              search={{ page_from: citation.page_from, page_to: citation.page_to }}
+              className="shrink-0 text-caption font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+            >
+              Открыть документ
+            </Link>
+          )}
+        </div>
+        {/* The quoted passage is the evidence. It gets the marker as a rule, not as a
+            background: a whole coloured box would compete with the page text below. */}
+        <blockquote className="mt-2 border-l-2 border-marker pl-3">
           <p className="whitespace-pre-wrap break-words font-serif text-[15px] leading-[1.65] text-ink">
-            {cleanSnippet(citation.snippet)}
+            {snippetText(citation.snippet)}
           </p>
         </blockquote>
       </section>
 
-      <section>
-        <h3 className="rule-label border-b border-rule pb-1.5">Текст документа</h3>
+      <details className="group border-t border-rule pt-2">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 text-caption font-medium text-ink-soft transition-colors hover:text-ink">
+          <span>{gone ? 'Документ недоступен' : 'Страница целиком'}</span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden="true"
+            className="size-4 transition-transform duration-150 ease-out-quick group-open:rotate-180"
+          >
+            <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </summary>
 
         {gone ? (
           <EmptyState title="Документа больше нет">
@@ -229,9 +262,9 @@ function CitationPanel({
               ) : (
                 <>
                   {blockIds.length === 0 ? (
-                    <p className="mt-2 text-[12px] leading-5 text-ink-faint">
-                      В цитате не сохранено, какое место страницы её подтверждает: показана вся
-                      страница без подсветки.
+                    <p className="mt-2 text-caption leading-5 text-ink-faint">
+                      Не удалось определить, какой фрагмент страницы подтверждает ответ. Показана
+                      вся страница.
                     </p>
                   ) : null}
                   <ol className="mt-2 space-y-3">
@@ -245,9 +278,11 @@ function CitationPanel({
                             current ? 'border-rule-strong bg-sheet' : 'border-rule'
                           }`}
                         >
-                          <p className="numeric mb-2 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-faint">
-                            {pageLabel(page.index, page.index)}
-                          </p>
+                          {rendered.length > 1 ? (
+                            <p className="numeric mb-2 font-mono text-caption uppercase tracking-[0.12em] text-ink-faint">
+                              {pageLabel(page.index, page.index)}
+                            </p>
+                          ) : null}
                           <DocumentView
                             blocks={blocks}
                             query=""
@@ -271,21 +306,7 @@ function CitationPanel({
             ) : null}
           </>
         )}
-      </section>
-
-      {gone ? null : (
-        <Link
-          to="/corpus/$documentId"
-          params={{ documentId: citation.document_id }}
-          search={{
-            page_from: citation.page_from,
-            page_to: citation.page_to,
-          }}
-          className="inline-flex min-h-11 items-center rounded-control bg-ink px-3.5 py-2 text-[13px] font-medium text-sheet transition-colors duration-150 ease-out-quick hover:bg-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        >
-          Открыть в документе
-        </Link>
-      )}
+      </details>
     </div>
   )
 }

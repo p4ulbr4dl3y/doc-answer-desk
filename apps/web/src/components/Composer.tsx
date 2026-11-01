@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
 import { DocumentPicker } from './DocumentPicker'
@@ -34,7 +34,7 @@ function Elapsed() {
   }, [])
 
   return (
-    <span role="status" className="numeric font-mono text-[11px] text-ink-soft">
+    <span role="status" className="numeric font-mono text-caption text-ink-soft">
       Ищу ответ… {seconds} с
     </span>
   )
@@ -68,6 +68,37 @@ export function Composer({
   // corpus behind it; a device without a touch screen can take the focus immediately.
   const [focus] = useState(() => autoFocus && navigator.maxTouchPoints === 0)
   const [picker, setPicker] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const pickerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const settingsRef = useRef<HTMLDivElement>(null)
+  const settingsTriggerRef = useRef<HTMLButtonElement>(null)
+
+  // A popover over the question, not a panel that pushes it down: attaching a document
+  // is a detour, and the words already typed must stay where the reader left them.
+  useEffect(() => {
+    if (!picker) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node
+      if (pickerRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+      setPicker(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [picker])
+
+  useEffect(() => {
+    if (!settingsOpen) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node
+      if (settingsRef.current?.contains(target) || settingsTriggerRef.current?.contains(target)) {
+        return
+      }
+      setSettingsOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [settingsOpen])
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))
 
@@ -98,7 +129,7 @@ export function Composer({
     // The composer is the one surface that lifts off the paper: it is where the reader
     // acts, and it stays legible while the keyboard is open.
     <form
-      className="rounded-panel border border-rule-strong bg-sheet shadow-sheet transition-colors duration-150 ease-out-quick focus-within:border-ink"
+      className="relative rounded-panel border border-rule-strong bg-sheet shadow-sheet transition-colors duration-150 ease-out-quick focus-within:border-ink"
       onSubmit={(event) => {
         event.preventDefault()
         if (!blocked) onSubmit()
@@ -108,13 +139,13 @@ export function Composer({
         <ul aria-label="Вопрос по документам" className="flex flex-wrap gap-1 px-2 pt-2">
           {selected.map((doc) => (
             <li key={doc.id}>
-              <span className="inline-flex max-w-full items-center gap-1 rounded-[3px] border border-rule bg-paper py-0.5 pl-2 pr-0.5 text-[12px] text-ink-soft">
+              <span className="inline-flex max-w-full items-center gap-1 rounded-control border border-rule bg-paper py-0.5 pl-2 pr-0.5 text-caption text-ink-soft">
                 <span className="truncate">{doc.name}</span>
                 <button
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="rounded-[2px] px-1.5 leading-none text-ink-faint transition-colors hover:bg-rule hover:text-ink"
+                  className="rounded-control px-1.5 leading-none text-ink-faint transition-colors hover:bg-rule hover:text-ink"
                 >
                   ×
                 </button>
@@ -125,9 +156,19 @@ export function Composer({
       ) : null}
 
       {picker ? (
-        <div className="px-2 pt-2">
-          <DocumentPicker options={offered} onPick={pick} onClose={() => setPicker(false)} />
-        </div>
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setPicker(false)}
+            className="fixed inset-0 z-30 bg-ink/20 md:hidden"
+          />
+          <div
+            ref={pickerRef}
+            className="fixed inset-x-2 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 md:absolute md:inset-x-auto md:bottom-full md:right-0 md:mb-2 md:w-80"
+          >
+            <DocumentPicker options={offered} onPick={pick} onClose={() => setPicker(false)} />
+          </div>
+        </>
       ) : null}
 
       <textarea
@@ -139,7 +180,7 @@ export function Composer({
         rows={2}
         disabled={disabled}
         aria-label="Вопрос"
-        className="block w-full resize-y bg-transparent px-3.5 pb-1 pt-3 font-serif text-[16.5px] leading-[1.55] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
+        className="block w-full resize-y bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
       />
 
       <div className="flex flex-wrap items-center gap-2 px-2 pb-1.5">
@@ -153,32 +194,68 @@ export function Composer({
             ) : null}
           </div>
         ) : (
-          <span className="mr-auto hidden pl-1 text-[12px] text-ink-faint sm:inline">
-            Enter - отправить, Shift+Enter - новая строка, @ - документ
-          </span>
+          <span className="mr-auto" />
         )}
 
         {offered.length > 0 && !pending ? (
-          <Button variant="ghost" size="sm" onClick={() => setPicker((open) => !open)}>
-            @ Документ
+          <Button
+            variant="ghost"
+            size="sm"
+            ref={triggerRef}
+            aria-expanded={picker}
+            aria-label="Прикрепить документ"
+            title="Прикрепить документ"
+            onClick={() => {
+              setSettingsOpen(false)
+              setPicker((open) => !open)
+            }}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              className="size-4"
+              aria-hidden="true"
+            >
+              <path
+                d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Документ
           </Button>
         ) : null}
 
         {settings ? (
-          <details className="relative">
-            <summary className="inline-flex min-h-11 cursor-pointer select-none items-center rounded-control px-2 text-[13px] font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-8">
-              Настройки
-            </summary>
-            <div className="absolute bottom-full right-0 z-20 mb-2 w-64 space-y-2.5 rounded-panel border border-rule-strong bg-sheet p-3 text-sm shadow-pop">
-              {settings}
-            </div>
-          </details>
+          <button
+            type="button"
+            ref={settingsTriggerRef}
+            aria-expanded={settingsOpen}
+            onClick={() => {
+              setPicker(false)
+              setSettingsOpen((open) => !open)
+            }}
+            className="inline-flex min-h-11 items-center rounded-control px-2 text-small font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-8"
+          >
+            Настройки
+          </button>
         ) : null}
 
         <Button type="submit" disabled={blocked}>
           {pending ? 'Отвечаю…' : 'Спросить'}
         </Button>
       </div>
+
+      {settings && settingsOpen ? (
+        <div
+          ref={settingsRef}
+          className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:right-0 md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
+        >
+          {settings}
+        </div>
+      ) : null}
     </form>
   )
 }
