@@ -27,20 +27,28 @@ const PER_DOCUMENT_OPTIONS = [1, 2, 3, 5]
 function Hit({ hit, rank }: { hit: SearchHit; rank: number }) {
   return (
     <li className="px-4 py-4">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-500">
-        <span className="font-semibold text-neutral-700">{rank}</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="numeric font-mono text-[11px] text-ink-faint">
+          {String(rank).padStart(2, '0')}
+        </span>
         <Badge tone={TONES[hit.score_kind]}>{matchKindLabel(hit.score_kind)}</Badge>
-        <span>{fileName(hit.source) || 'Документ'}</span>
-        <span aria-hidden="true">·</span>
-        <span>{pageLabel(hit.page_from, hit.page_to)}</span>
+        <span className="truncate text-[12px] text-ink-soft">
+          {fileName(hit.source) || 'Документ'}
+        </span>
+        <span aria-hidden="true" className="text-ink-faint">
+          ·
+        </span>
+        <span className="numeric font-mono text-[11px] text-ink-faint">
+          {pageLabel(hit.page_from, hit.page_to)}
+        </span>
       </div>
-      <p className="mt-2 whitespace-pre-wrap break-words text-sm text-neutral-900">{hit.text}</p>
+      <p className="prose-text mt-2 max-w-[70ch] break-words">{hit.text}</p>
       <div className="mt-3">
         <Link
           to="/corpus/$documentId"
           params={{ documentId: hit.document_id }}
           search={{ page_from: hit.page_from, page_to: hit.page_to }}
-          className="text-sm font-medium text-sky-800 underline-offset-2 hover:underline"
+          className="text-[12px] font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
         >
           Открыть страницу
         </Link>
@@ -48,6 +56,9 @@ function Hit({ hit, rank }: { hit: SearchHit; rank: number }) {
     </li>
   )
 }
+
+const SELECT =
+  'min-h-11 rounded-control border border-rule-strong bg-sheet px-1.5 text-[13px] text-ink outline-none focus:border-ink md:min-h-8'
 
 export function SearchScreen() {
   const params = useSearch({ from: '/search' })
@@ -82,10 +93,12 @@ export function SearchScreen() {
   const documents = new Set(hits.map((hit) => hit.document_id)).size
 
   return (
-    <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Поиск по документам</h1>
-        <p className="mt-1 text-sm text-neutral-600">
+    <div className="space-y-5">
+      <header className="border-b border-rule pb-5">
+        <h1 className="font-serif text-[26px] leading-8 tracking-[-0.01em] text-ink sm:text-[30px]">
+          Поиск по документам
+        </h1>
+        <p className="mt-1.5 max-w-lg text-[13.5px] leading-6 text-ink-soft">
           Найдёт подходящие места в документах за секунды, без ожидания ответа.
         </p>
       </header>
@@ -98,7 +111,7 @@ export function SearchScreen() {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder="Например: сроки оплаты"
-            className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
+            className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-3 font-serif text-[16px] text-ink outline-none placeholder:text-ink-faint focus:border-ink"
           />
         </label>
         <Button type="submit" disabled={draft.trim().length === 0}>
@@ -106,17 +119,15 @@ export function SearchScreen() {
         </Button>
       </form>
 
-      <details className="rounded-lg border border-neutral-200 bg-white px-4 py-3 text-sm">
-        <summary className="cursor-pointer select-none font-medium text-neutral-800">
-          Настройки поиска
-        </summary>
-        <div className="mt-3 flex flex-wrap items-center gap-4 text-neutral-700">
+      <details className="border border-rule bg-sheet px-4 py-3 text-[13px]">
+        <summary className="cursor-pointer select-none text-ink-soft">Настройки поиска</summary>
+        <div className="mt-3 flex flex-wrap items-center gap-4 text-ink-soft">
           <label className="flex items-center gap-2">
             <span>Показать</span>
             <select
               value={k}
               onChange={(event) => update({ k: Number(event.target.value) })}
-              className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 md:min-h-8"
+              className={SELECT}
             >
               {K_OPTIONS.map((value) => (
                 <option key={value} value={value}>
@@ -132,7 +143,7 @@ export function SearchScreen() {
               onChange={(event) =>
                 update({ candidates: event.target.value ? Number(event.target.value) : undefined })
               }
-              className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 md:min-h-8"
+              className={SELECT}
             >
               <option value="">автоматически</option>
               {CANDIDATE_OPTIONS.map((value) => (
@@ -151,7 +162,7 @@ export function SearchScreen() {
                   max_per_document: event.target.value ? Number(event.target.value) : undefined,
                 })
               }
-              className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 md:min-h-8"
+              className={SELECT}
             >
               <option value="">без ограничения</option>
               {PER_DOCUMENT_OPTIONS.map((value) => (
@@ -217,7 +228,7 @@ export function SearchScreen() {
             </EmptyState>
           ) : null}
 
-          <ul className="divide-y divide-neutral-100">
+          <ul className="divide-y divide-rule">
             {hits.map((hit, index) => (
               <Hit key={hit.chunk_id} hit={hit} rank={index + 1} />
             ))}

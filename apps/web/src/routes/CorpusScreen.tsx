@@ -184,10 +184,14 @@ export function CorpusScreen() {
   }
 
   return (
-    <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Документы</h1>
-        <p className="mt-1 text-sm text-neutral-600">Документы, по которым отвечает ассистент.</p>
+    <div className="space-y-5">
+      <header className="border-b border-rule pb-5">
+        <h1 className="font-serif text-[26px] leading-8 tracking-[-0.01em] text-ink sm:text-[30px]">
+          Документы
+        </h1>
+        <p className="mt-1.5 max-w-lg text-[13.5px] leading-6 text-ink-soft">
+          Документы, по которым отвечает ассистент.
+        </p>
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -198,15 +202,15 @@ export function CorpusScreen() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Название или файл"
-            className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
+            className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-3 text-[16px] text-ink outline-none md:text-[14px] placeholder:text-ink-faint focus:border-ink"
           />
         </label>
-        <label className="text-xs text-neutral-500">
+        <label>
           <span className="sr-only">Сортировка</span>
           <select
             value={sort}
             onChange={(event) => setSort(event.target.value as Sort)}
-            className="min-h-11 rounded-lg border border-neutral-300 bg-white px-2 text-sm text-neutral-800"
+            className="min-h-11 rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
           >
             {(Object.keys(SORTS) as Sort[]).map((key) => (
               <option key={key} value={key}>
@@ -221,7 +225,7 @@ export function CorpusScreen() {
         <div className="space-y-2" role="group" aria-label="Фильтры">
           {originOptions.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-neutral-500">Откуда:</span>
+              <span className="rule-label">Откуда</span>
               {originOptions.map((facet) => {
                 const active = origins.includes(facet.origin)
                 return (
@@ -240,7 +244,7 @@ export function CorpusScreen() {
           ) : null}
           {tagOptions.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-neutral-500">Теги:</span>
+              <span className="rule-label">Теги</span>
               {tagOptions.map((facet) => {
                 const active = hasTag(tags, facet)
                 return (
@@ -269,7 +273,7 @@ export function CorpusScreen() {
         <Card>
           <div className="space-y-3 px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-medium text-neutral-900">
+              <p className="text-[13.5px] font-medium text-ink">
                 Выбрано: {documentsLabel(selectedIds.length)}
               </p>
               <Button size="sm" onClick={askSelected} disabled={busy}>
@@ -287,24 +291,24 @@ export function CorpusScreen() {
 
             {canEdit ? (
               <div className="flex flex-wrap items-end gap-2">
-                <label className="text-xs text-neutral-500">
+                <label className="text-[12px] text-ink-soft">
                   Тег
                   <input
                     value={tagKey}
                     onChange={(event) => setTagKey(event.target.value)}
                     placeholder="коллекция"
                     maxLength={64}
-                    className="mt-1 block min-h-9 w-36 rounded-md border border-neutral-300 bg-white px-2 text-sm text-neutral-900 outline-none focus:border-neutral-900"
+                    className="mt-1 block min-h-11 w-36 rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none md:text-[14px] focus:border-ink md:min-h-9"
                   />
                 </label>
-                <label className="text-xs text-neutral-500">
+                <label className="text-[12px] text-ink-soft">
                   Значение
                   <input
                     value={tagValue}
                     onChange={(event) => setTagValue(event.target.value)}
                     placeholder="2026"
                     maxLength={64}
-                    className="mt-1 block min-h-9 w-36 rounded-md border border-neutral-300 bg-white px-2 text-sm text-neutral-900 outline-none focus:border-neutral-900"
+                    className="mt-1 block min-h-11 w-36 rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none md:text-[14px] focus:border-ink md:min-h-9"
                   />
                 </label>
                 <Button
@@ -339,12 +343,12 @@ export function CorpusScreen() {
             ) : null}
 
             {progress ? (
-              <p role="status" className="text-xs text-neutral-500">
+              <p role="status" className="numeric font-mono text-[11px] text-ink-faint">
                 Обработка {progress.done} из {progress.total}
               </p>
             ) : null}
             {actionError ? (
-              <p role="alert" className="text-xs text-red-700">
+              <p role="alert" className="text-[12px] text-rust">
                 {actionError}
               </p>
             ) : null}
@@ -362,10 +366,10 @@ export function CorpusScreen() {
         }
         actions={
           shown.length > 0 ? (
-            <label className="flex items-center gap-2 text-xs text-neutral-600">
+            <label className="flex items-center gap-2 text-[12px] text-ink-soft">
               <input
                 type="checkbox"
-                className="size-4 accent-neutral-900"
+                className="size-4 accent-ink"
                 checked={allShownSelected}
                 onChange={toggleAll}
               />
@@ -417,7 +421,10 @@ export function CorpusScreen() {
             <EmptyState
               title="Документов пока нет"
               action={
-                <Link to="/queue" className="text-sm font-medium text-sky-800 hover:underline">
+                <Link
+                  to="/queue"
+                  className="text-[13px] font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+                >
                   Перейти к загрузке
                 </Link>
               }
@@ -427,7 +434,7 @@ export function CorpusScreen() {
           )
         ) : null}
 
-        <ul className="divide-y divide-neutral-100">
+        <ul className="divide-y divide-rule">
           {shown.map((document) => (
             <DocumentRow
               key={document.document_id}
@@ -445,7 +452,7 @@ export function CorpusScreen() {
         </ul>
 
         {documents.length < total ? (
-          <footer className="flex flex-wrap items-center gap-3 border-t border-neutral-200 px-4 py-3">
+          <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
             <Button
               variant="secondary"
               size="sm"
@@ -456,7 +463,7 @@ export function CorpusScreen() {
                 ? 'Загружаю…'
                 : `Показать ещё (${total - documents.length})`}
             </Button>
-            <span className="text-xs text-neutral-500">
+            <span className="numeric font-mono text-[11px] text-ink-faint">
               Показано {documents.length} из {total}
               {filtering ? ` · под фильтр: ${shown.length}` : ''}
             </span>
@@ -468,9 +475,9 @@ export function CorpusScreen() {
 }
 
 function chipClass(active: boolean): string {
-  return `rounded-full border px-2.5 py-1 text-xs ${
+  return `min-h-9 rounded-[3px] border px-2 py-1 font-mono text-[11px] transition-colors duration-150 ease-out-quick ${
     active
-      ? 'border-neutral-900 bg-neutral-900 text-white'
-      : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500'
+      ? 'border-ink bg-ink text-sheet'
+      : 'border-rule bg-sheet text-ink-soft hover:border-ink-faint hover:text-ink'
   }`
 }

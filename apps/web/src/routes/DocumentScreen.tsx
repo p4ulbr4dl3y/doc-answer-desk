@@ -42,7 +42,7 @@ function PageWindowForm({
 
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
-      <label className="text-xs text-neutral-600">
+      <label className="text-[12px] text-ink-soft">
         со страницы
         <input
           name="from"
@@ -50,10 +50,10 @@ function PageWindowForm({
           min={1}
           inputMode="numeric"
           defaultValue={from === undefined ? '' : from + 1}
-          className="mt-1 block min-h-11 w-24 rounded-md border border-neutral-300 px-2 text-sm"
+          className="numeric mt-1 block min-h-11 w-24 rounded-control border border-rule-strong bg-sheet px-2 font-mono text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
         />
       </label>
-      <label className="text-xs text-neutral-600">
+      <label className="text-[12px] text-ink-soft">
         по страницу
         <input
           name="to"
@@ -61,7 +61,7 @@ function PageWindowForm({
           min={1}
           inputMode="numeric"
           defaultValue={to === undefined ? '' : to + 1}
-          className="mt-1 block min-h-11 w-24 rounded-md border border-neutral-300 px-2 text-sm"
+          className="numeric mt-1 block min-h-11 w-24 rounded-control border border-rule-strong bg-sheet px-2 font-mono text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
         />
       </label>
       <Button type="submit" size="sm">
@@ -209,13 +209,16 @@ export function DocumentScreen() {
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight" title={title}>
+          <h1
+            className="font-serif text-[24px] leading-7 tracking-[-0.01em] text-ink"
+            title={title}
+          >
             {title}
           </h1>
-          <p className="mt-1 text-xs text-neutral-500">{subtitle}</p>
+          <p className="numeric mt-1.5 font-mono text-[11px] text-ink-faint">{subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {windowed ? (
@@ -240,7 +243,7 @@ export function DocumentScreen() {
               to={search.page_to}
               onSubmit={open}
             />
-            <p className="mt-2 text-xs text-neutral-500">
+            <p className="mt-2 text-[12px] leading-5 text-ink-faint">
               Пустые поля показывают документ целиком. Номера страниц - как в документе.
             </p>
           </div>
@@ -248,7 +251,7 @@ export function DocumentScreen() {
       ) : null}
 
       {windowed ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-faint">
           <span>Диапазон: {pagesLabel(search.page_from ?? 0, search.page_to ?? 0)}</span>
           <Button
             variant="ghost"
@@ -264,7 +267,7 @@ export function DocumentScreen() {
         </div>
       ) : null}
 
-      <div className="sticky top-12 z-10 -mx-1 bg-neutral-100/95 px-1 py-2 backdrop-blur">
+      <div className="sticky top-14 z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur">
         <div className="flex flex-wrap items-center gap-2">
           <label className="min-w-0 flex-1">
             <span className="sr-only">Найти в документе</span>
@@ -276,11 +279,11 @@ export function DocumentScreen() {
                 setQuery(event.target.value)
               }}
               placeholder="Найти в документе"
-              className="min-h-11 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-neutral-900"
+              className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-3 text-[16px] text-ink outline-none placeholder:text-ink-faint focus:border-ink"
             />
           </label>
           {query.trim().length >= 2 ? (
-            <div className="flex items-center gap-1 text-xs text-neutral-600">
+            <div className="flex items-center gap-1 font-mono text-[11px] text-ink-soft">
               <span className="px-1" aria-live="polite">
                 {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
               </span>
@@ -304,7 +307,7 @@ export function DocumentScreen() {
             title="Документ не загрузился"
             onRetry={() => void pages.refetch()}
           />
-          <p className="text-sm text-neutral-600">
+          <p className="text-[13px] text-ink-soft">
             Если документ большой, откройте его частями: «Страницы» → диапазон.
           </p>
         </div>
@@ -329,16 +332,18 @@ export function DocumentScreen() {
             </EmptyState>
           </Card>
         ) : (
-          <ol className="space-y-3">
+          <ol className="space-y-5">
             {canonical.map(({ page, blocks: pageContent }, index) => (
               <li
                 key={page.index}
                 id={`page-${page.index}`}
                 data-page-index={page.index}
                 ref={index === 0 ? firstPageRef : undefined}
-                className="scroll-mt-28 rounded-2xl border border-neutral-200 bg-white px-4 py-4 shadow-sm"
+                className="page-sheet scroll-mt-28 px-5 py-6 sm:px-8 sm:py-8"
               >
-                <p className="mb-2 text-xs text-neutral-400">{pageLabel(page.index, page.index)}</p>
+                <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ink-faint">
+                  {pageLabel(page.index, page.index)}
+                </p>
                 {pageContent.length > 0 ? (
                   <DocumentView
                     blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
@@ -350,7 +355,7 @@ export function DocumentScreen() {
                     }
                   />
                 ) : (
-                  <p className="text-sm text-neutral-400">
+                  <p className="text-[13px] text-ink-faint">
                     На странице только изображения и колонтитулы.
                   </p>
                 )}
@@ -361,7 +366,7 @@ export function DocumentScreen() {
       ) : null}
 
       {allowed && (pages.data?.page_count ?? 0) > 0 ? (
-        <div className="flex justify-end border-t border-neutral-200 pt-3">
+        <div className="flex justify-end border-t border-rule pt-3">
           {confirmDelete ? (
             <Button
               variant="danger"

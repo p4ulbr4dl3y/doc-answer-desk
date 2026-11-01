@@ -100,36 +100,36 @@ function JobCard({
       <div className="space-y-3 px-4 py-3">
         <Progress done={job.processed} total={job.total} />
         {running && jobStageLabel(job.stage) ? (
-          <p role="status" className="text-sm font-medium text-neutral-800">
+          <p role="status" className="text-[13.5px] font-medium text-ink">
             {jobStageLabel(job.stage)}
           </p>
         ) : null}
         {job.current ? (
-          <p className="truncate font-mono text-xs text-neutral-500" title={job.current}>
+          <p className="truncate font-mono text-[11px] text-ink-faint" title={job.current}>
             сейчас: {fileName(job.current)}
           </p>
         ) : null}
-        {eta ? <p className="text-xs text-neutral-500">{eta}</p> : null}
+        {eta ? <p className="font-mono text-[11px] text-ink-faint">{eta}</p> : null}
 
-        <dl className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-2">
+        <dl className="grid gap-1 font-mono text-[11px] sm:grid-cols-2">
           <div>
-            <dt className="text-neutral-500">начато</dt>
-            <dd>{formatDate(job.started_at) || '—'}</dd>
+            <dt className="text-ink-faint">начато</dt>
+            <dd className="numeric text-ink-soft">{formatDate(job.started_at) || '—'}</dd>
           </div>
           <div>
-            <dt className="text-neutral-500">закончено</dt>
-            <dd>{formatDate(job.finished_at) || '—'}</dd>
+            <dt className="text-ink-faint">закончено</dt>
+            <dd className="numeric text-ink-soft">{formatDate(job.finished_at) || '—'}</dd>
           </div>
         </dl>
 
         {job.error ? (
-          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <p className="border border-rust/30 bg-rust-soft px-3 py-2 text-[13px] text-rust">
             {job.error}
           </p>
         ) : null}
 
         {job.documents.length > 0 ? (
-          <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
+          <ul className="divide-y divide-rule border border-rule">
             {job.documents.map((report) => {
               const name = documentName(report)
               return (
@@ -140,12 +140,12 @@ function JobCard({
                   <Link
                     to="/corpus/$documentId"
                     params={{ documentId: report.document_id }}
-                    className="min-w-0 truncate font-medium text-sky-900 underline-offset-2 hover:underline"
+                    className="min-w-0 truncate text-[13.5px] font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2"
                     title={fileName(report.source)}
                   >
                     {name}
                   </Link>
-                  <span className="text-xs text-neutral-500">
+                  <span className="numeric font-mono text-[11px] text-ink-faint">
                     {report.pages} {plural(report.pages, 'страница', 'страницы', 'страниц')} ·{' '}
                     {chunksLabel(report.chunks)}
                   </span>
@@ -256,13 +256,13 @@ function SourceRowItem({
     <Link
       to="/corpus/$documentId"
       params={{ documentId: row.documentId }}
-      className="min-w-0 break-words font-medium text-sky-900 underline-offset-2 hover:underline"
+      className="min-w-0 break-words text-[13.5px] font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2"
       title={row.uri}
     >
       {row.label}
     </Link>
   ) : (
-    <span className="min-w-0 break-words font-medium text-neutral-900" title={row.uri}>
+    <span className="min-w-0 break-words text-[13.5px] font-medium text-ink" title={row.uri}>
       {row.label}
     </span>
   )
@@ -276,7 +276,7 @@ function SourceRowItem({
           checked={checked}
           onChange={onToggle}
           aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
-          className="mt-0.5 size-5 shrink-0 rounded border-neutral-300"
+          className="mt-0.5 size-5 shrink-0 rounded-[2px] accent-ink"
         />
       ) : null}
       <div className="min-w-0 flex-1">
@@ -285,11 +285,13 @@ function SourceRowItem({
           {row.state === 'changed' ? <Badge tone="amber">изменился</Badge> : null}
         </div>
         {row.uri === row.label ? null : (
-          <p className="truncate font-mono text-[11px] text-neutral-400" title={row.uri}>
+          <p className="truncate font-mono text-[11px] text-ink-faint" title={row.uri}>
             {row.uri}
           </p>
         )}
-        {meta ? <p className="mt-0.5 text-xs text-neutral-500">{meta}</p> : null}
+        {meta ? (
+          <p className="numeric mt-0.5 font-mono text-[11px] text-ink-faint">{meta}</p>
+        ) : null}
       </div>
     </li>
   )
@@ -437,14 +439,14 @@ function SourceCard({
         sources.data.sources.length === 0 ? (
           <EmptyState title="Файлов нет">Здесь пока нет файлов для загрузки.</EmptyState>
         ) : (
-          <div className="space-y-3 px-4 py-3 text-sm">
+          <div className="space-y-3 px-4 py-3 text-[13px]">
             {count('changed') > 0 || scan.data ? (
               <div className="flex flex-wrap items-center gap-2">
                 {count('changed') > 0 ? (
                   <Badge tone="amber">изменилось: {count('changed')}</Badge>
                 ) : null}
                 {scan.data ? (
-                  <span className="text-xs text-neutral-500">
+                  <span className="numeric font-mono text-[11px] text-ink-faint">
                     сверено {formatDate(scan.data.scanned_at)}
                   </span>
                 ) : null}
@@ -452,7 +454,7 @@ function SourceCard({
             ) : null}
 
             {working.length > 0 ? (
-              <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
+              <ul className="divide-y divide-rule border border-rule">
                 {working.map((row) => (
                   <SourceRowItem
                     key={row.uri}
@@ -476,7 +478,7 @@ function SourceCard({
                     : `Показать уже добавленные (${settled.length})`}
                 </Button>
                 {showIndexed ? (
-                  <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
+                  <ul className="divide-y divide-rule border border-rule">
                     {settled.map((row) => (
                       <SourceRowItem key={row.uri} row={row} />
                     ))}
@@ -489,22 +491,22 @@ function SourceCard({
       ) : null}
 
       {missing.length > 0 ? (
-        <div className="space-y-2 border-t border-red-200 bg-red-50 px-4 py-3">
-          <p className="text-xs text-red-800">
+        <div className="space-y-2 border-t border-rust/25 bg-rust-soft px-4 py-3">
+          <p className="text-[12px] text-rust">
             Эти документы уже добавлены, но в источнике их больше нет.
           </p>
-          <ul className="divide-y divide-red-100">
+          <ul className="divide-y divide-rust/15">
             {missing.map((change) => (
               <li key={change.uri} className="flex items-center justify-between gap-2 py-1.5">
                 <Link
                   to="/corpus/$documentId"
                   params={{ documentId: change.document_id }}
-                  className="min-w-0 truncate text-sm font-medium text-sky-900 underline-offset-2 hover:underline"
+                  className="min-w-0 truncate text-[13px] font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2"
                   title={change.uri}
                 >
                   {fileName(change.uri) || change.uri}
                 </Link>
-                <span className="shrink-0 text-xs text-red-700">нет в источнике</span>
+                <span className="shrink-0 font-mono text-[11px] text-rust">нет в источнике</span>
               </li>
             ))}
           </ul>
@@ -530,14 +532,14 @@ function SourceCard({
       ) : null}
 
       {working.length > 0 ? (
-        <footer className="flex flex-wrap items-center gap-2 border-t border-neutral-200 px-4 py-3">
+        <footer className="flex flex-wrap items-center gap-2 border-t border-rule px-4 py-3">
           <Button
             onClick={() => void indexSelected()}
             disabled={selected.length === 0 || ingest.isPending}
           >
             {ingest.isPending ? 'Отправляю…' : `Добавить (${selected.length})`}
           </Button>
-          <span className="text-xs text-neutral-500">{price}</span>
+          <span className="numeric font-mono text-[11px] text-ink-faint">{price}</span>
           {working.length > 1 ? (
             <Button
               variant="ghost"
@@ -597,7 +599,9 @@ export function QueueScreen() {
   if (!allowed) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Загрузка</h1>
+        <h1 className="font-serif text-[26px] leading-8 tracking-[-0.01em] text-ink sm:text-[30px]">
+          Загрузка
+        </h1>
         <Card>
           <EmptyState title="Загрузка недоступна">
             У вашего ключа доступа нет этого права. Задать вопросы по уже загруженным документам
@@ -615,9 +619,11 @@ export function QueueScreen() {
 
   return (
     <div className="space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Загрузка</h1>
-        <p className="mt-1 text-sm text-neutral-600">
+      <header className="border-b border-rule pb-5">
+        <h1 className="font-serif text-[26px] leading-8 tracking-[-0.01em] text-ink sm:text-[30px]">
+          Загрузка
+        </h1>
+        <p className="mt-1.5 max-w-lg text-[13.5px] leading-6 text-ink-soft">
           Добавьте документы - после распознавания ассистент ответит по ним.
         </p>
       </header>
@@ -669,7 +675,7 @@ export function QueueScreen() {
               ) : null}
               {jobs.data ? (
                 <>
-                  <ul className="divide-y divide-neutral-100">
+                  <ul className="divide-y divide-rule">
                     {shownJobs.map((job) => {
                       const active = job.job_id === search.job
                       const running = job.state === 'queued' || job.state === 'running'
@@ -678,15 +684,15 @@ export function QueueScreen() {
                           <Link
                             to="/queue"
                             search={{ job: job.job_id }}
-                            className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-sm ${
-                              active ? 'bg-amber-50' : 'hover:bg-neutral-50'
+                            className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-[13.5px] transition-colors ${
+                              active ? 'bg-marker-soft' : 'hover:bg-paper'
                             }`}
                           >
                             <span className="min-w-0 flex-1">
                               <span className="block truncate font-medium">
                                 {jobGoalLabel(job)}
                               </span>
-                              <span className="block text-xs text-neutral-500">
+                              <span className="numeric block font-mono text-[11px] text-ink-faint">
                                 {formatTime(job.created_at) || formatDate(job.created_at)}
                                 {running && jobStageLabel(job.stage)
                                   ? ` · ${jobStageLabel(job.stage)}`
@@ -696,7 +702,7 @@ export function QueueScreen() {
                             {job.state === 'done' ? null : (
                               <span className="flex shrink-0 items-center gap-2">
                                 {running ? (
-                                  <span className="text-xs text-neutral-500">
+                                  <span className="numeric font-mono text-[11px] text-ink-faint">
                                     {job.total === null
                                       ? `${job.processed}`
                                       : `${job.processed}/${job.total}`}
@@ -711,7 +717,7 @@ export function QueueScreen() {
                     })}
                   </ul>
                   {shownJobs.length < jobRows.length ? (
-                    <footer className="border-t border-neutral-200 px-4 py-3">
+                    <footer className="border-t border-rule px-4 py-3">
                       <Button
                         variant="secondary"
                         size="sm"

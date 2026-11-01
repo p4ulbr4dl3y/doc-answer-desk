@@ -6,7 +6,7 @@ import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { RequestSettings } from '@/components/RequestSettings'
-import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
 import { documentName, documentsLabel, formatDate } from '@/lib/format'
@@ -90,23 +90,26 @@ export function NewChatScreen() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <div className="space-y-6">
-        <header className="pt-2 sm:pt-6">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-14">
+      <div className="min-w-0 space-y-7">
+        <header className="space-y-3 border-b border-rule pb-6">
+          <h1 className="max-w-[18ch] font-serif text-[32px] leading-[1.1] tracking-[-0.01em] text-ink sm:text-[40px]">
             Что найти в документах?
           </h1>
-          <p className="mt-2 max-w-xl text-sm text-neutral-600">
+          <p className="max-w-md text-[14px] leading-6 text-ink-soft">
             Ассистент ответит по документам и покажет страницу-источник.
+          </p>
+          <p className="numeric font-mono text-[12px] text-ink-faint">
+            {corpus.data ? `${documentsLabel(corpus.data.total)} в корпусе` : 'Локальный корпус'}
           </p>
         </header>
 
         {corpusEmpty ? (
-          <p className="text-sm text-neutral-500">
+          <p className="text-sm text-ink-soft">
             Документов пока нет.{' '}
             <Link
               to="/queue"
-              className="font-medium text-sky-800 underline-offset-2 hover:underline"
+              className="font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
             >
               Добавьте документы
             </Link>
@@ -115,7 +118,7 @@ export function NewChatScreen() {
         ) : null}
 
         {docs.length > 0 ? (
-          <p className="text-sm text-neutral-700">
+          <p className="text-[13px] text-ink-soft">
             {strict
               ? `Вопрос только по ${documentsLabel(docs.length)}.`
               : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
@@ -144,11 +147,11 @@ export function NewChatScreen() {
             }
           />
         ) : (
-          <Card>
+          <div className="rounded-panel border border-rule bg-sheet">
             <EmptyState title="Нельзя задавать вопросы">
               У ключа доступа нет права на вопросы. Обратитесь к тому, кто выдал ключ.
             </EmptyState>
-          </Card>
+          </div>
         )}
 
         {ask.error && !isCancelled(ask.error) ? (
@@ -171,14 +174,15 @@ export function NewChatScreen() {
         ) : null}
       </div>
 
-      <Card title="Недавние диалоги" className="self-start">
+      <aside className="min-w-0 lg:sticky lg:top-20">
+        <h2 className="rule-label border-b border-rule pb-2">Недавние диалоги</h2>
         {sessions.isPending ? (
-          <div className="px-4 py-6">
+          <div className="py-6">
             <Spinner label="Загружаю историю…" />
           </div>
         ) : null}
         {sessions.isError ? (
-          <div className="px-4 py-4">
+          <div className="py-4">
             <ErrorNotice
               error={sessions.error}
               title="История не загрузилась"
@@ -191,17 +195,19 @@ export function NewChatScreen() {
             <EmptyState title="Пока нет диалогов">Первый вопрос появится здесь.</EmptyState>
           ) : (
             <>
-              <ul className="divide-y divide-neutral-200">
+              <ul className="divide-y divide-rule">
                 {sessions.data.pages.flatMap((page) =>
                   page.sessions.map((session) => (
                     <li key={session.session_id}>
                       <Link
                         to="/chat/$sessionId"
                         params={{ sessionId: session.session_id }}
-                        className="block min-h-14 px-4 py-3 transition-colors hover:bg-neutral-50"
+                        className="group block min-h-14 py-3 transition-colors duration-150 ease-out-quick"
                       >
-                        <p className="line-clamp-2 text-sm text-neutral-900">{session.title}</p>
-                        <p className="mt-1 text-xs text-neutral-500">
+                        <p className="line-clamp-2 text-[13.5px] leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
+                          {session.title}
+                        </p>
+                        <p className="numeric mt-1 font-mono text-[11px] text-ink-faint">
                           {formatDate(session.started_at)}
                         </p>
                       </Link>
@@ -210,21 +216,21 @@ export function NewChatScreen() {
                 )}
               </ul>
               {sessions.hasNextPage ? (
-                <footer className="border-t border-neutral-200 px-4 py-3">
+                <div className="border-t border-rule pt-3">
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     onClick={() => void sessions.fetchNextPage()}
                     disabled={sessions.isFetchingNextPage}
                   >
                     {sessions.isFetchingNextPage ? 'Загружаю…' : 'Показать ещё'}
                   </Button>
-                </footer>
+                </div>
               ) : null}
             </>
           )
         ) : null}
-      </Card>
+      </aside>
     </div>
   )
 }
