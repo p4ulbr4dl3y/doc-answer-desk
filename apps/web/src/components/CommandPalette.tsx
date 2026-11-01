@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDocuments, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
-import { Spinner } from '@/components/ui'
+import { Kbd, Spinner } from '@/components/ui'
 import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
@@ -186,7 +186,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
             }}
             onKeyDown={onKeyDown}
             placeholder="Документ, диалог или действие"
-            className="min-h-12 w-full border-0 bg-transparent px-4 font-serif text-[16px] text-ink outline-none placeholder:text-ink-faint"
+            className="min-h-12 w-full border-0 bg-transparent px-4 font-serif text-body text-ink outline-none placeholder:text-ink-faint"
           />
         </label>
 
@@ -203,7 +203,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
           className="max-h-[60vh] overflow-y-auto py-1"
         >
           {!loading && groups.length === 0 ? (
-            <p className="px-4 py-6 text-[13px] text-ink-faint">Ничего не нашлось.</p>
+            <p className="px-4 py-6 text-small text-ink-faint">Ничего не нашлось.</p>
           ) : null}
           {groups.map((group) => (
             <div key={group.kind} role="group" aria-labelledby={GROUP_ID(group.kind)}>
@@ -218,7 +218,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                     id={optionId(item)}
                     role="option"
                     aria-selected={selected}
-                    className={`flex min-h-11 cursor-pointer items-center gap-3 border-l border-transparent px-4 py-2 text-[13.5px] transition-colors ${
+                    className={`flex min-h-11 cursor-pointer items-center gap-3 border-l border-transparent px-4 py-2 text-small transition-colors ${
                       selected
                         ? 'border-ink bg-marker-soft/60 text-ink'
                         : 'text-ink-soft hover:text-ink'
@@ -232,7 +232,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                   >
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
                     {item.subtitle ? (
-                      <span className="numeric max-w-40 shrink-0 truncate font-mono text-[11px] text-ink-faint">
+                      <span className="numeric max-w-40 shrink-0 truncate font-mono text-caption text-ink-faint">
                         {item.subtitle}
                       </span>
                     ) : null}
@@ -243,13 +243,9 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
           ))}
         </div>
 
-        <p className="flex flex-wrap items-center gap-1 border-t border-rule px-4 py-2 text-[11px] text-ink-faint">
-          <kbd className="rounded-[2px] border border-rule px-1 font-mono">↑</kbd>{' '}
-          <kbd className="rounded-[2px] border border-rule px-1 font-mono">↓</kbd> выбрать ·{' '}
-          <kbd className="rounded-[2px] border border-rule px-1 font-mono">Enter</kbd> открыть ·{' '}
-          <kbd className="rounded-[2px] border border-rule px-1 font-mono">Esc</kbd> закрыть ·{' '}
-          <kbd className="rounded-[2px] border border-rule px-1 font-mono">Ctrl</kbd>+
-          <kbd className="rounded-[2px] border border-rule px-1 font-mono">K</kbd> в любом месте
+        <p className="flex flex-wrap items-center gap-1 border-t border-rule px-4 py-2 text-caption text-ink-faint">
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd> выбрать · <Kbd>Enter</Kbd> открыть · <Kbd>Esc</Kbd> закрыть
         </p>
       </div>
     </div>

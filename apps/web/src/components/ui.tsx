@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react'
 
 import { describeError } from '@/lib/errors'
 
@@ -8,14 +9,19 @@ type ButtonSize = 'sm' | 'md'
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant
   size?: ButtonSize
+  ref?: Ref<HTMLButtonElement>
 }
 
 const VARIANTS: Record<ButtonVariant, string> = {
+  /*
+   * The disabled state still reads as the page's action: it loses contrast, not its
+   * shape. A pale rectangle where a black button used to be reads as a broken screen.
+   */
   primary:
     'bg-ink text-sheet hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-faint disabled:active:translate-y-0',
   secondary:
     'border border-rule-strong bg-sheet text-ink hover:border-ink-faint hover:bg-paper disabled:text-ink-faint disabled:hover:border-rule-strong disabled:hover:bg-sheet',
-  ghost: 'text-ink-soft hover:bg-rule/50 hover:text-ink disabled:text-ink-faint',
+  ghost: 'text-ink-soft hover:bg-rule/60 hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust hover:bg-rust-soft disabled:text-rust/40',
   danger: 'bg-rust text-white hover:bg-rust/90 disabled:bg-rust/40',
@@ -23,8 +29,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
 
 const SIZES: Record<ButtonSize, string> = {
   // A phone needs 44px; a mouse does not, so the desktop value stays compact.
-  sm: 'min-h-11 px-3 py-1.5 text-[13px] md:min-h-8 md:px-2.5 md:py-1',
-  md: 'min-h-11 px-3.5 py-2 text-sm',
+  sm: 'min-h-11 px-3 py-1.5 text-small md:min-h-8 md:px-2.5 md:py-1',
+  md: 'min-h-11 px-3.5 py-2 text-body md:min-h-9',
 }
 
 export function Button({
@@ -32,10 +38,12 @@ export function Button({
   size = 'md',
   type = 'button',
   className = '',
+  ref,
   ...rest
 }: ButtonProps) {
   return (
     <button
+      ref={ref}
       type={type}
       className={`inline-flex items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick disabled:cursor-not-allowed ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
       {...rest}
@@ -43,10 +51,194 @@ export function Button({
   )
 }
 
+export type SelectOption = { value: string; label: string }
+
+/**
+ * A select drawn by this interface, not by the operating system: the native popup cannot
+ * inherit paper, ink or the marker, and on a Mac it lands in the middle of the page as a
+ * dark blue menu. The keyboard and the ARIA contract are kept in full (combobox pattern),
+ * because replacing the widget must not cost a keyboard user anything.
+ */
+export function Select({
+  value,
+  options,
+  onChange,
+  label,
+  className = '',
+  disabled = false,
+}: {
+  value: string
+  options: readonly SelectOption[]
+  onChange: (value: string) => void
+  /** Accessible name; the visible label sits next to the control. */
+  label: string
+  className?: string
+  disabled?: boolean
+}) {
+  const id = useId()
+  const root = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const selected = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  )
+  const [active, setActive] = useState(selected)
+  const optionId = (index: number) => `${id}-option-${index}`
+
+  useEffect(() => {
+    if (!open) return
+    function onPointerDown(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    document.getElementById(`${id}-option-${active}`)?.scrollIntoView({ block: 'nearest' })
+  }, [active, open, id])
+
+  function choose(index: number) {
+    const option = options[index]
+    if (option) onChange(option.value)
+    setOpen(false)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+        event.preventDefault()
+        setActive(selected)
+        setOpen(true)
+      }
+      return
+    }
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setActive((index) => (index + step + options.length) % options.length)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      setActive(event.key === 'Home' ? 0 : options.length - 1)
+      return
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      choose(active)
+      return
+    }
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') event.preventDefault()
+      setOpen(false)
+    }
+  }
+
+  return (
+    <div ref={root} className={`relative ${className}`}>
+      <button
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={open ? optionId(active) : undefined}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => {
+          if (open) {
+            setOpen(false)
+            return
+          }
+          setActive(selected)
+          setOpen(true)
+        }}
+        onKeyDown={onKeyDown}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-rule-strong bg-sheet px-2.5 text-left text-small text-ink transition-colors duration-150 ease-out-quick hover:border-ink-faint focus-visible:border-ink disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-8"
+      >
+        <span className="truncate">{options[selected]?.label ?? ''}</span>
+        <svg
+          viewBox="0 0 12 8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={`size-3 shrink-0 text-ink-faint transition-transform duration-150 ease-out-quick ${
+            open ? 'rotate-180' : ''
+          }`}
+        >
+          <path d="M1 1.5 6 6.5l5-5" />
+        </svg>
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          id={`${id}-list`}
+          aria-label={label}
+          className="absolute left-0 top-full z-40 mt-1 max-h-64 w-max min-w-full max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {options.map((option, index) => {
+            const isSelected = option.value === value
+            return (
+              <div
+                key={option.value}
+                id={optionId(index)}
+                role="option"
+                aria-selected={isSelected}
+                onMouseEnter={() => setActive(index)}
+                onClick={() => choose(index)}
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-control px-2 py-1.5 text-small ${
+                  index === active ? 'bg-paper' : ''
+                } ${isSelected ? 'font-medium text-ink' : 'text-ink-soft'}`}
+              >
+                <span className="truncate">{option.label}</span>
+                {isSelected ? (
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0"
+                  >
+                    <path d="m5 12 4.5 4.5L19 7" />
+                  </svg>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="rounded-control border border-rule bg-paper px-1 font-mono text-micro leading-4 text-ink-faint">
+      {children}
+    </kbd>
+  )
+}
+
 export function Spinner({ label = 'Загрузка' }: { label?: string }) {
   return (
-    <span role="status" className="inline-flex items-center gap-2 text-sm text-ink-faint">
-      <svg className="size-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <span role="status" className="inline-flex items-center gap-2 text-small text-ink-faint">
+      <svg
+        className="size-3.5 motion-safe:animate-spin"
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
         <path
           d="M21 12a9 9 0 0 0-9-9"
@@ -60,29 +252,83 @@ export function Spinner({ label = 'Загрузка' }: { label?: string }) {
   )
 }
 
+/**
+ * The shape of the list that is coming. A skeleton keeps the page from jumping when the
+ * answer arrives, which a centred spinner cannot do.
+ */
+export function Skeleton({ rows = 3, className = '' }: { rows?: number; className?: string }) {
+  return (
+    <div aria-hidden="true" className={`space-y-2 ${className}`}>
+      {Array.from({ length: rows }, (_, index) => (
+        <div
+          key={index}
+          className="h-11 motion-safe:animate-pulse rounded-control bg-rule/50"
+          style={{ opacity: 1 - index * 0.15 }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** The top of every screen: one title scale, one rule, actions on the right. */
+export function PageHeader({
+  title,
+  description,
+  eyebrow,
+  actions,
+  back,
+}: {
+  title: ReactNode
+  description?: ReactNode
+  eyebrow?: ReactNode
+  actions?: ReactNode
+  back?: ReactNode
+}) {
+  return (
+    <header className="flex flex-col items-start gap-y-3 border-b border-rule pb-5 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-x-6">
+      <div className="min-w-0 space-y-1.5">
+        {back ? <div className="mb-1">{back}</div> : null}
+        {eyebrow ? <p className="rule-label">{eyebrow}</p> : null}
+        <h1 className="font-serif text-heading tracking-[-0.01em] text-ink sm:text-display">
+          {title}
+        </h1>
+        {description ? (
+          <p className="max-w-xl text-body leading-6 text-ink-soft">{description}</p>
+        ) : null}
+      </div>
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+    </header>
+  )
+}
+
 export function Card({
   title,
+  subtitle,
   actions,
   children,
   className = '',
 }: {
   title?: ReactNode
+  subtitle?: ReactNode
   actions?: ReactNode
   children: ReactNode
   className?: string
 }) {
   return (
     <section className={`rounded-panel border border-rule bg-sheet ${className}`}>
-      {(title || actions) && (
+      {title || actions ? (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
-          {title ? (
-            <h2 className="text-[13px] font-semibold tracking-tight text-ink">{title}</h2>
-          ) : (
-            <span />
-          )}
+          <div className="min-w-0">
+            {title ? (
+              <h2 className="text-small font-semibold tracking-tight text-ink">{title}</h2>
+            ) : (
+              <span />
+            )}
+            {subtitle ? <p className="text-caption text-ink-faint">{subtitle}</p> : null}
+          </div>
           {actions}
         </header>
-      )}
+      ) : null}
       {children}
     </section>
   )
@@ -92,7 +338,7 @@ type BadgeTone = 'neutral' | 'green' | 'amber' | 'red' | 'blue'
 
 // Squared, monospaced and bordered: a label from a filing cabinet, not a status pill.
 const TONES: Record<BadgeTone, string> = {
-  neutral: 'border-rule text-ink-soft',
+  neutral: 'border-rule-strong text-ink-soft',
   green: 'border-jade/25 bg-jade-soft text-jade',
   amber: 'border-marker bg-marker-soft text-ink',
   red: 'border-rust/25 bg-rust-soft text-rust',
@@ -102,7 +348,7 @@ const TONES: Record<BadgeTone, string> = {
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: BadgeTone }) {
   return (
     <span
-      className={`inline-flex items-center rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] font-medium ${TONES[tone]}`}
+      className={`inline-flex items-center rounded-control border px-1.5 py-0.5 font-mono text-caption font-medium ${TONES[tone]}`}
     >
       {children}
     </span>
@@ -120,8 +366,8 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
-      <p className="font-serif text-[17px] text-ink">{title}</p>
-      {children ? <p className="max-w-sm text-[13px] text-ink-soft">{children}</p> : null}
+      <p className="font-serif text-title-sm text-ink">{title}</p>
+      {children ? <p className="max-w-sm text-small leading-5 text-ink-soft">{children}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
   )
@@ -139,7 +385,7 @@ export function ErrorNotice({
   return (
     <div
       role="alert"
-      className="rounded-control border border-rust/30 bg-rust-soft px-4 py-3 text-sm"
+      className="rounded-control border border-rust/30 bg-rust-soft px-4 py-3 text-small"
     >
       <p className="font-medium text-rust">{title}</p>
       <p className="mt-1 break-words text-ink-soft">{describeError(error)}</p>
@@ -158,13 +404,19 @@ export function Progress({ done, total }: { done: number; total: number | null }
   const percent = total && total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
   return (
     <div className="space-y-1.5">
-      <div className="h-1 overflow-hidden rounded-full bg-rule">
+      <div
+        className="h-1 overflow-hidden rounded-full bg-rule"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total ?? undefined}
+        aria-valuenow={total ? Math.min(done, total) : undefined}
+      >
         <div
           className="h-full rounded-full bg-ink transition-[width] duration-300 ease-out-quick"
           style={{ width: `${percent}%` }}
         />
       </div>
-      <p className="numeric font-mono text-[11px] text-ink-faint">
+      <p className="numeric font-mono text-caption text-ink-faint">
         {total === null ? `${done} обработано` : `${done} из ${total}`}
       </p>
     </div>

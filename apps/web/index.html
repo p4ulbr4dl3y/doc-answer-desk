@@ -3,13 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#e9eae3" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9eae3" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14150e" />
     <meta
       name="description"
-      content="Поиск и ответы по документам с указанием страницы-источника."
+      content="Ответы по внутренним документам с указанием страницы-источника."
     />
-    <title>ocrrag</title>
+    <meta name="apple-mobile-web-app-title" content="Документы" />
+    <meta name="application-name" content="Документы" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Поиск и ответы по документам</title>
   </head>
   <body>
     <div id="root"></div>

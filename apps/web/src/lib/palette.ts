@@ -47,7 +47,7 @@ export function actionItems(): PaletteItem[] {
     {
       id: 'action:search',
       kind: 'action',
-      title: 'Поиск по фрагментам',
+      title: 'Поиск по тексту',
       target: { to: '/search' },
     },
     {
@@ -60,13 +60,18 @@ export function actionItems(): PaletteItem[] {
 }
 
 export function documentItems(documents: readonly DocumentInfo[]): PaletteItem[] {
-  return documents.map((document) => ({
-    id: `document:${document.document_id}`,
-    kind: 'document',
-    title: document.title || fileName(document.source_name || document.source) || 'Документ',
-    subtitle: fileName(document.source_name || document.source),
-    target: { to: '/corpus/$documentId', documentId: document.document_id },
-  }))
+  return documents.map((document) => {
+    const file = fileName(document.source_name || document.source)
+    const title = document.title || file || 'Документ'
+    return {
+      id: `document:${document.document_id}`,
+      kind: 'document',
+      title,
+      // The file name is only worth a second line when it says something the title does not.
+      subtitle: file && file !== title ? file : undefined,
+      target: { to: '/corpus/$documentId', documentId: document.document_id },
+    }
+  })
 }
 
 export function sessionItems(sessions: readonly SessionInfo[]): PaletteItem[] {

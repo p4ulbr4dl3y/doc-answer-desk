@@ -65,6 +65,7 @@ describe('document and session items', () => {
       target: { to: '/corpus/$documentId', documentId: 'doc-1' },
     })
     expect(items[0]?.subtitle).toBe('dogovor.pdf')
+    expect(items[1]?.subtitle).toBeUndefined()
   })
 
   it('keeps an untitled dialogue findable instead of showing an empty row', () => {

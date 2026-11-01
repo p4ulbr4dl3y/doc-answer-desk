@@ -32,7 +32,7 @@ function NotFound() {
       action={
         <Link
           to="/"
-          className="text-[13px] font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+          className="text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
         >
           Вернуться в чат
         </Link>

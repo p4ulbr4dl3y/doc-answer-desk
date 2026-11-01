@@ -2,7 +2,6 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
-import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { CommandPalette } from './CommandPalette'
@@ -12,18 +11,81 @@ import { ErrorNotice, Spinner } from './ui'
 /** The active tab is underlined at the header's own rule, so the nav reads as a tab set. */
 function navClass(isActive: boolean): string {
   const base =
-    'flex h-14 items-center px-2.5 text-[13px] transition-colors duration-150 ease-out-quick'
+    'flex h-14 items-center px-3 text-small transition-colors duration-150 ease-out-quick'
   return isActive
-    ? `${base} text-ink font-medium shadow-[inset_0_-2px_0_var(--color-ink)]`
+    ? `${base} font-medium text-ink shadow-[inset_0_-2px_0_var(--color-ink)]`
     : `${base} text-ink-soft hover:text-ink`
 }
 
 function tabClass(isActive: boolean): string {
   const base =
-    'flex min-h-14 flex-1 items-center justify-center text-[11px] font-medium tracking-wide transition-colors duration-150 ease-out-quick'
+    'flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium transition-colors duration-150 ease-out-quick'
   return isActive
     ? `${base} text-ink shadow-[inset_0_2px_0_var(--color-ink)]`
     : `${base} text-ink-faint hover:text-ink`
+}
+
+function IconChat() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      className="size-5"
+      aria-hidden="true"
+    >
+      <path d="M4 5.5h16v11H9l-5 3.5z" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function IconSearch() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      className="size-5"
+      aria-hidden="true"
+    >
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 4.5 4.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconDocs() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      className="size-5"
+      aria-hidden="true"
+    >
+      <path d="M7 3.5h7l4 4v13H7z" strokeLinejoin="round" />
+      <path d="M10 12h5M10 16h5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconUpload() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      className="size-5"
+      aria-hidden="true"
+    >
+      <path d="M12 15V4m0 0L8 8m4-4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4 15v4.5h16V15" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
 }
 
 export function AppLayout() {
@@ -33,7 +95,7 @@ export function AppLayout() {
   const running = (jobs.data?.jobs ?? []).filter(
     (job) => job.state === 'queued' || job.state === 'running',
   )
-  const done = running.reduce(
+  const processed = running.reduce(
     (sum, job) => sum + Math.min(job.processed, job.total ?? job.processed),
     0,
   )
@@ -61,7 +123,7 @@ export function AppLayout() {
           title="Приложение недоступно"
           onRetry={() => void me.refetch()}
         />
-        <p className="text-sm text-ink-soft">
+        <p className="text-body text-ink-soft">
           Проверьте, что оно запущено и доступно с этого устройства.
         </p>
       </main>
@@ -72,73 +134,67 @@ export function AppLayout() {
     <div className="min-h-dvh">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-sm focus:text-sheet"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-small focus:text-sheet"
       >
         Перейти к содержимому
       </a>
 
-      <header className="sticky top-0 z-20 border-b border-rule bg-paper/92 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-4 sm:px-5">
-          <Link
-            to="/"
-            aria-label="ocrrag, на главную"
-            className="mr-3 flex min-h-11 shrink-0 items-center gap-1.5 font-mono text-[13px] font-semibold tracking-tight text-ink"
-          >
-            ocrrag
-            <span aria-hidden="true" className="mb-1 block size-1.5 bg-marker" />
-          </Link>
-          <nav aria-label="Основная навигация" className="hidden items-center md:flex">
-            <Link to="/" className={navClass(chat)}>
+      <header className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper/92 backdrop-blur md:block">
+        <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-4 sm:px-5">
+          <nav aria-label="Основная навигация" className="flex items-center">
+            <Link to="/" className={navClass(chat)} aria-current={chat ? 'page' : undefined}>
               Чат
             </Link>
-            <Link to="/search" className={navClass(search)}>
+            <Link
+              to="/search"
+              className={navClass(search)}
+              aria-current={search ? 'page' : undefined}
+            >
               Поиск
             </Link>
-            <Link to="/corpus" search={{ limit: CORPUS_PAGE_SIZE }} className={navClass(corpus)}>
+            <Link
+              to="/corpus"
+              search={{ limit: CORPUS_PAGE_SIZE }}
+              className={navClass(corpus)}
+              aria-current={corpus ? 'page' : undefined}
+            >
               Документы
             </Link>
-            <Link to="/queue" className={navClass(queue)}>
+            <Link to="/queue" className={navClass(queue)} aria-current={queue ? 'page' : undefined}>
               Загрузка
             </Link>
           </nav>
-          <div className="ml-auto flex shrink-0 items-center gap-2 py-2">
+
+          <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
             {running.length > 0 ? (
               <Link
                 to="/queue"
-                className="numeric rounded-control border border-marker bg-marker-soft px-2 py-1 font-mono text-[11px] text-ink transition-colors hover:bg-marker/60"
+                className="numeric flex min-h-11 items-center gap-1.5 rounded-control border border-marker bg-marker-soft px-2 text-caption text-ink transition-colors hover:bg-marker/60 md:min-h-8"
                 title="Обработка документов идёт"
               >
-                Обработка {total > 0 ? `${done}/${total}` : running.length}
+                <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-ink" />
+                <span className="hidden sm:inline">Идёт обработка</span>
+                <span>{total > 0 ? `${processed}/${total}` : running.length}</span>
               </Link>
             ) : null}
-            <button
-              type="button"
-              onClick={openPalette}
-              aria-label="Быстрый переход"
-              className="flex min-h-11 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2.5 py-1 text-[11px] text-ink-soft transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:text-ink md:min-h-0"
-            >
-              <span aria-hidden="true">Найти</span>
-              <kbd
-                aria-hidden="true"
-                className="hidden rounded-[2px] border border-rule px-1 font-mono text-[11px] text-ink-faint md:inline"
-              >
-                ⌘K
-              </kbd>
-            </button>
           </div>
         </div>
       </header>
 
-      <main id="content" className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-5 md:pb-14">
+      <main
+        id="content"
+        className="mx-auto w-full max-w-6xl px-4 pb-28 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:px-5 md:pb-16 md:pt-8"
+      >
         <Outlet />
       </main>
 
       <nav
         aria-label="Основная навигация"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-sheet/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="print-hide fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-sheet/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         <div className="mx-auto flex max-w-md">
           <Link to="/" className={tabClass(chat)} aria-current={chat ? 'page' : undefined}>
+            <IconChat />
             Чат
           </Link>
           <Link
@@ -146,6 +202,7 @@ export function AppLayout() {
             className={tabClass(search)}
             aria-current={search ? 'page' : undefined}
           >
+            <IconSearch />
             Поиск
           </Link>
           <Link
@@ -154,9 +211,11 @@ export function AppLayout() {
             className={tabClass(corpus)}
             aria-current={corpus ? 'page' : undefined}
           >
+            <IconDocs />
             Документы
           </Link>
           <Link to="/queue" className={tabClass(queue)} aria-current={queue ? 'page' : undefined}>
+            <IconUpload />
             Загрузка
           </Link>
         </div>

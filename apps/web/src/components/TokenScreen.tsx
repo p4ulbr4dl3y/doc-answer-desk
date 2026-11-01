@@ -45,12 +45,8 @@ export function TokenScreen() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-8">
       <div className="rounded-panel border border-rule-strong bg-sheet p-6 shadow-sheet">
-        <p className="flex items-center gap-1.5 font-mono text-[12px] font-semibold tracking-tight text-ink">
-          ocrrag
-          <span aria-hidden="true" className="mb-1 block size-1.5 bg-marker" />
-        </p>
-        <h1 className="mt-3 font-serif text-[26px] leading-8 text-ink">Ключ доступа</h1>
-        <p className="mt-2 text-[13.5px] leading-6 text-ink-soft">
+        <h1 className="font-serif text-heading text-ink">Ключ доступа</h1>
+        <p className="mt-2 text-body leading-6 text-ink-soft">
           Чтобы искать по документам и задавать вопросы, нужен ключ. Его выдаёт тот, кто настроил
           приложение.
         </p>
@@ -68,13 +64,13 @@ export function TokenScreen() {
             autoFocus
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            className="min-h-11 w-full rounded-control border border-rule-strong bg-paper px-3 py-2 font-mono text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
+            className="field bg-paper font-mono"
             placeholder="ключ доступа"
             aria-describedby={failure ? 'key-error' : undefined}
             aria-invalid={failure ? true : undefined}
           />
           {failure ? (
-            <p id="key-error" role="alert" className="text-[13px] text-rust">
+            <p id="key-error" role="alert" className="text-small text-rust">
               {failure}
             </p>
           ) : null}
@@ -83,7 +79,7 @@ export function TokenScreen() {
           </Button>
         </form>
 
-        <p className="mt-4 border-t border-rule pt-3 text-[12px] leading-5 text-ink-faint">
+        <p className="mt-4 border-t border-rule pt-3 text-caption leading-5 text-ink-faint">
           Ключ хранится только в этом браузере и отправляется только вместе с запросами. Приложение
           не показывает действия, на которые у ключа нет прав.
         </p>

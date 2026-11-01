@@ -1,5 +1,3 @@
-@import 'tailwindcss';
-
 /*
  * Reading desk, not a dashboard.
  *
@@ -11,25 +9,57 @@
  *
  * Type carries the hierarchy: one sans for the interface, one serif for anything a person
  * reads at length (answers, document pages, snippets), mono for ids, pages and counts.
+ * Both are self-hosted with a Cyrillic subset: the type is the design, so it cannot be
+ * left to whatever the operating system happens to have installed.
  */
+
+/* Self-hosted, subset by unicode-range: a phone downloads Latin + Cyrillic only. */
+@import '@fontsource-variable/ibm-plex-sans/wght.css';
+@import '@fontsource-variable/source-serif-4/wght.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import 'tailwindcss';
+
 @theme {
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-serif:
-    'Charter', 'Iowan Old Style', 'Source Serif 4', 'Sitka Text', Cambria, Georgia,
-    'Times New Roman', serif;
-  --font-mono:
-    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Source Serif 4 Variable', 'Iowan Old Style', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /*
+   * One scale, six steps. Every size in the product comes from here; a new screen picks a
+   * step instead of inventing a fifth flavour of 13px.
+   */
+  --text-micro: 0.6875rem; /* 11px: mono numerals inside dense rows only */
+  --text-micro--line-height: 1rem;
+  --text-caption: 0.75rem; /* 12px: labels, meta, badges */
+  --text-caption--line-height: 1rem;
+  --text-small: 0.8125rem; /* 13px: controls, secondary copy */
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.875rem; /* 14px: interface copy */
+  --text-body--line-height: 1.25rem;
+  --text-read: 1.03125rem; /* 16.5px: anything a person reads at length */
+  --text-read--line-height: 1.72;
+  --text-title-sm: 1.0625rem; /* 17px: panel titles */
+  --text-title-sm--line-height: 1.5rem;
+  --text-title: 1.3125rem; /* 21px: screen titles in a dialogue */
+  --text-title--line-height: 1.75rem;
+  --text-heading: 1.625rem; /* 26px: screen titles */
+  --text-heading--line-height: 2rem;
+  --text-display: 2rem; /* 32px: landing title */
+  --text-display--line-height: 2.375rem;
+  --text-hero: 2.5rem; /* 40px: landing title on a wide screen */
+  --text-hero--line-height: 2.75rem;
 
   /* Paper and ink. A cooled, slightly green sheet - ledger stock, not the warm cream
      every generated dashboard reaches for. */
   --color-paper: #e9eae3;
+  --color-paper-deep: #dfe1d8;
   --color-sheet: #fbfcf7;
   --color-ink: #191a14;
-  --color-ink-soft: #4e5047;
-  --color-ink-faint: #66685b;
-  --color-rule: #d6d8cc;
-  --color-rule-strong: #b7baab;
+  --color-ink-soft: #4a4c42;
+  --color-ink-faint: #5b5d50;
+  --color-rule: #d4d6ca;
+  --color-rule-strong: #8b8e7f;
 
   /* The one accent: a highlighter, because the product marks text on a page. */
   --color-marker: #f2d64b;
@@ -52,19 +82,68 @@
   --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
 }
 
+/*
+ * A dark desk, not an inverted light one: the sheet lifts off the paper instead of a card
+ * glowing on black, and the marker keeps the same job. Text colours are chosen for 4.5:1
+ * against their surface, borders for 3:1, so the same accessibility holds in both themes.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #14150e;
+    --color-paper-deep: #101108;
+    --color-sheet: #1c1d15;
+    --color-ink: #eef0e3;
+    --color-ink-soft: #c3c6b5;
+    --color-ink-faint: #a3a695;
+    --color-rule: #2e3025;
+    --color-rule-strong: #5f6252;
+
+    --color-marker: #e9cc3e;
+    --color-marker-soft: #3b3720;
+
+    --color-jade: #8cc5a4;
+    --color-jade-soft: #1b2a21;
+    --color-rust: #e5948a;
+    --color-rust-soft: #2e1c18;
+    --color-azure: #a3b5e2;
+    --color-azure-soft: #1c2333;
+
+    --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.2), 0 18px 32px -28px rgb(0 0 0 / 0.8);
+    --shadow-pop: 0 10px 28px -16px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.3);
+  }
+}
+
 @layer base {
   html {
-    color-scheme: light;
+    color-scheme: light dark;
     -webkit-text-size-adjust: 100%;
     /* A tap paints a grey flash over the control on iOS; the design already shows state. */
     -webkit-tap-highlight-color: transparent;
+    scrollbar-color: var(--color-rule-strong) transparent;
   }
 
   body {
-    @apply bg-paper font-sans text-ink antialiased;
-    /* The paper grain is what keeps a flat background from reading as an empty div. */
-    background-image: radial-gradient(rgb(25 26 20 / 0.035) 0.5px, transparent 0.5px);
+    @apply bg-paper font-sans text-body text-ink antialiased;
+    /*
+     * The grain is what keeps a flat background from reading as an empty div. It stays a
+     * hairline pattern: on a 2x screen a half-pixel dot would alias into noise, so the
+     * texture is drawn at a coarser pitch there.
+     */
+    background-image: radial-gradient(
+      color-mix(in oklab, var(--color-ink) 5%, transparent) 0.5px,
+      transparent 0.5px
+    );
     background-size: 3px 3px;
+  }
+
+  @media (min-resolution: 2dppx) {
+    body {
+      background-image: radial-gradient(
+        color-mix(in oklab, var(--color-ink) 4%, transparent) 0.75px,
+        transparent 0.75px
+      );
+      background-size: 6px 6px;
+    }
   }
 
   ::selection {
@@ -76,6 +155,12 @@
   :focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
+  }
+
+  /* Numbers that sit in columns must not dance between rows. */
+  .numeric {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -93,17 +178,20 @@
 @layer components {
   /* Anything a person reads at length is serif. Answers and document pages share it. */
   .prose-text {
-    @apply whitespace-pre-wrap font-serif text-[16.5px] leading-[1.72] text-ink;
+    @apply whitespace-pre-wrap font-serif text-read text-ink;
+    max-width: 68ch;
   }
 
   .prose-doc {
-    @apply whitespace-pre-wrap font-serif text-[17px] leading-[1.8] text-ink;
+    @apply whitespace-pre-wrap font-serif text-read text-ink;
+    max-width: 68ch;
+    line-height: 1.8;
   }
 
   /* A citation anchor looks like a marker stroke, because that is what it is. */
   .marker {
     background: var(--color-marker);
-    color: var(--color-ink);
+    color: #191a14;
     border-radius: 2px;
     padding: 0 0.2em;
   }
@@ -116,12 +204,7 @@
 
   /* Small caps for labels that are structure, not content. */
   .rule-label {
-    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ink-faint;
-  }
-
-  .numeric {
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: 'tnum' 1;
+    @apply font-mono text-caption font-medium uppercase tracking-[0.12em] text-ink-faint;
   }
 
   /*
@@ -186,5 +269,69 @@
     );
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
+  }
+
+  /*
+   * One field shape for every control that accepts typing: the same height, border and
+   * focus treatment, so a select and an input cannot drift apart.
+   */
+  .field {
+    @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-[16px] text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body;
+  }
+
+  /* A marker anchor that is a button: the hover ring is drawn from the ink, so it works
+     on both themes instead of hardcoding a light-mode shadow. */
+  .marker-button {
+    transition: box-shadow 150ms var(--ease-out-quick);
+  }
+
+  .marker-button:hover {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-ink) 22%, transparent);
+  }
+
+  @media (hover: none) {
+    .marker-button:hover {
+      box-shadow: none;
+    }
+  }
+}
+
+/*
+ * Printing a document is a supported outcome: the page is the product. Drop the shell,
+ * keep the sheet, and let the browser break between pages instead of inside a line.
+ */
+@media print {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background: #fff !important;
+    background-image: none !important;
+    color: #000;
+  }
+
+  .print-hide {
+    display: none !important;
+  }
+
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .page-sheet {
+    border: 0;
+    box-shadow: none;
+    break-inside: auto;
+  }
+
+  .page-sheet::before {
+    display: none;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
   }
 }
