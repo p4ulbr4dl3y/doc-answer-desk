@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { can, useDeleteDocument, useMe, usePages } from '@/api/queries'
-import { DocumentView } from '@/components/DocumentView'
+import { DocumentView, ViewSwitch } from '@/components/DocumentView'
+import type { ViewMode } from '@/components/DocumentView'
 import {
   Button,
   Card,
@@ -97,6 +98,13 @@ export function DocumentScreen() {
 
   const [query, setQuery] = useState('')
   const [hit, setHit] = useState(0)
+  // One view mode for the whole document: switching it once should show every page the
+  // same way, not leave the reader flipping a switch on each sheet. The mode is tagged
+  // with the document it belongs to, so another document starts from text without an
+  // effect that resets state after the first paint.
+  const [view, setView] = useState<{ id: string; mode: ViewMode }>({ id: documentId, mode: 'text' })
+  const viewMode = view.id === documentId ? view.mode : 'text'
+  const setViewMode = (mode: ViewMode) => setView({ id: documentId, mode })
   const [pagesOpen, setPagesOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
@@ -379,6 +387,12 @@ export function DocumentScreen() {
         </div>
       </div>
 
+      {scanAvailable && pages.data && canonical.length > 0 ? (
+        <div className="flex items-center gap-2">
+          <ViewSwitch mode={viewMode} onChange={setViewMode} />
+        </div>
+      ) : null}
+
       {pages.isPending ? <Spinner label="Загружаю документ…" /> : null}
 
       {pages.isError ? (
@@ -431,6 +445,8 @@ export function DocumentScreen() {
                   <DocumentView
                     blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
                     query={query}
+                    mode={viewMode}
+                    onModeChange={setViewMode}
                     scan={
                       scanAvailable
                         ? { documentId, page, blockIds: [], defaultMode: 'text' }

@@ -2,11 +2,12 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
+import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { CommandPalette } from './CommandPalette'
 import { TokenScreen } from './TokenScreen'
-import { ErrorNotice, Spinner } from './ui'
+import { ErrorNotice, Kbd, Spinner } from './ui'
 
 /** The active tab is underlined at the header's own rule, so the nav reads as a tab set. */
 function navClass(isActive: boolean): string {
@@ -193,6 +194,20 @@ export function AppLayout() {
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
+            {/* The palette is only worth having if a reader can find it: the shortcut is
+                written on the button, so the keyboard path and the mouse path meet here. */}
+            <button
+              type="button"
+              onClick={openPalette}
+              className="flex min-h-8 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:text-ink"
+            >
+              <IconSearch />
+              <span>Найти</span>
+              <span aria-hidden="true" className="ml-1 hidden items-center gap-1 lg:flex">
+                <Kbd>Ctrl</Kbd>
+                <Kbd>K</Kbd>
+              </span>
+            </button>
             {running.length > 0 ? (
               <Link
                 to="/queue"

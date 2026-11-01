@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
 import { DocumentPicker } from './DocumentPicker'
@@ -74,6 +74,15 @@ export function Composer({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const settingsTriggerRef = useRef<HTMLButtonElement>(null)
+
+  // The field grows with the question instead of offering a drag handle: on a phone the
+  // handle is unusable, and on a desktop it is the only piece of native chrome on screen.
+  useLayoutEffect(() => {
+    const node = inputRef.current
+    if (!node) return
+    node.style.height = 'auto'
+    node.style.height = `${Math.min(node.scrollHeight, 240)}px`
+  }, [value])
 
   // A popover over the question, not a panel that pushes it down: attaching a document
   // is a detour, and the words already typed must stay where the reader left them.
@@ -200,7 +209,7 @@ export function Composer({
         rows={2}
         disabled={disabled}
         aria-label="Вопрос"
-        className="block w-full resize-y bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
+        className="block w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
       />
 
       <div className="flex flex-wrap items-center gap-2 px-2 pb-1.5">
@@ -208,7 +217,7 @@ export function Composer({
           <div className="flex flex-wrap items-center gap-2">
             <Elapsed />
             {onCancel ? (
-              <Button variant="ghost" size="sm" onClick={onCancel} aria-label="Остановить ответ">
+              <Button variant="ghost" size="md" onClick={onCancel} aria-label="Остановить ответ">
                 Стоп
               </Button>
             ) : null}
@@ -220,7 +229,7 @@ export function Composer({
         {offered.length > 0 && !pending ? (
           <Button
             variant="ghost"
-            size="sm"
+            size="md"
             ref={triggerRef}
             aria-expanded={picker}
             aria-label="Прикрепить документ"
@@ -257,7 +266,7 @@ export function Composer({
               setPicker(false)
               setSettingsOpen((open) => !open)
             }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-8"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-9"
           >
             Настройки
             <svg

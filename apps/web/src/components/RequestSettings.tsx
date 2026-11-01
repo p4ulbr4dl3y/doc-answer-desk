@@ -36,41 +36,65 @@ export function RequestSettings({
   return (
     <div className="space-y-3">
       {showStrict ? (
-        <label className="flex items-start gap-2">
-          <input
-            type="checkbox"
-            checked={strict}
-            disabled={!hasDocuments}
-            onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
-            className="mt-0.5 size-4 rounded-control accent-ink"
-          />
-          <span className={hasDocuments ? 'text-small text-ink-soft' : 'text-small text-ink-faint'}>
-            Только по выбранным документам
-          </span>
-        </label>
+        <div>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={strict}
+              disabled={!hasDocuments}
+              onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
+              className="mt-0.5 size-4 rounded-control accent-ink"
+            />
+            <span
+              className={hasDocuments ? 'text-small text-ink-soft' : 'text-small text-ink-faint'}
+            >
+              Только по выбранным документам
+            </span>
+          </label>
+          {/* A disabled control that does not say why reads as a bug. */}
+          {hasDocuments ? null : (
+            <p className="mt-1 pl-6 text-caption text-ink-faint">
+              Доступно, когда выбраны документы.
+            </p>
+          )}
+        </div>
       ) : null}
 
-      <details className={showStrict ? 'border-t border-rule pt-2.5' : ''}>
-        <summary className="cursor-pointer select-none text-small text-ink-soft transition-colors hover:text-ink">
+      <details className={`group ${showStrict ? 'border-t border-rule pt-2.5' : ''}`}>
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-small text-ink-soft transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
           Дополнительно
+          <svg
+            viewBox="0 0 12 8"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="size-3 shrink-0 text-ink-faint transition-transform duration-150 ease-out-quick group-open:rotate-180"
+          >
+            <path d="M1 1.5 6 6.5l5-5" />
+          </svg>
         </summary>
         <div className="mt-3 space-y-3">
           <div className="space-y-1">
-            <span className="block text-small text-ink-soft">Сколько мест найти</span>
+            <span className="block text-small text-ink-soft">Сколько фрагментов показать</span>
             <Select
               value={String(k)}
               onChange={(next) => onChange({ k: Number(next) })}
-              label="Сколько мест найти"
+              label="Сколько фрагментов показать"
               options={PLACES}
             />
           </div>
 
           <div className="space-y-1">
-            <span className="block text-small text-ink-soft">Не больше с одного документа</span>
+            <span className="block text-small text-ink-soft">
+              Не больше фрагментов из одного документа
+            </span>
             <Select
               value={value.max_per_document?.toString() ?? ''}
               onChange={(next) => onChange({ max_per_document: next ? Number(next) : undefined })}
-              label="Не больше с одного документа"
+              label="Не больше фрагментов из одного документа"
               options={PER_DOCUMENT}
             />
           </div>

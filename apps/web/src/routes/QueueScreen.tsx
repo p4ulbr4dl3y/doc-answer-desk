@@ -703,7 +703,7 @@ export function QueueScreen() {
 
         {showJobs ? (
           <div className="lg:col-start-1 lg:row-start-2">
-            <Card title="Обработка">
+            <Card title="История загрузок">
               {jobs.isPending ? (
                 <div className="px-4 py-4">
                   <Skeleton rows={3} />

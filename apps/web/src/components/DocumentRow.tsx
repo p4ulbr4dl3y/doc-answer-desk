@@ -127,7 +127,7 @@ export function DocumentRow({
             <Link
               to="/corpus/$documentId"
               params={{ documentId: document.document_id }}
-              className="block min-w-0 truncate text-body font-medium tracking-[-0.005em] text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2"
+              className="block min-w-0 truncate text-body font-medium tracking-[-0.005em] text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2 max-md:-my-3 max-md:py-3"
               title={name}
             >
               {name}

@@ -131,7 +131,10 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
       {blocks.map((block, index) => {
         if (block.kind === 'heading') {
           return (
-            <h3 key={index} className="pt-2 font-serif text-title-sm leading-6 text-ink">
+            <h3
+              key={index}
+              className="pt-2 font-serif text-title leading-7 tracking-[-0.01em] text-ink"
+            >
               <Text value={block.text} query={query} />
             </h3>
           )
@@ -165,7 +168,13 @@ const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
   { value: 'split', label: 'Скан и текст' },
 ]
 
-function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
+export function ViewSwitch({
+  mode,
+  onChange,
+}: {
+  mode: ViewMode
+  onChange: (mode: ViewMode) => void
+}) {
   return (
     <div
       role="group"
@@ -193,26 +202,39 @@ function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
 
 /**
  * A canonical page in whichever form the reader asked for. Text is the default because it
- * is searchable and cheap; a scan is the evidence, not the interface. When the citation
- * dock opens a page it starts in split mode so the answer and the pixels are side by side.
+ * is searchable and cheap; a scan is the evidence, not the interface. `mode` is optional:
+ * a screen that shows many pages keeps one switch above the list and passes the mode down,
+ * while a single page in a dock owns its own switch.
+ *
+ * The layout follows the column the page is in, not the window: a 352px dock must stack
+ * text and scan even on a 1440px screen. Stacked, the scan comes first - a citation opens
+ * the dock to show the pixels, and the quoted text is already above it.
  */
 export function DocumentView({
   blocks,
   query,
   scan,
+  mode: controlled,
+  onModeChange,
 }: {
   blocks: Block[]
   query: string
   scan?: PageScan | undefined
+  mode?: ViewMode
+  onModeChange?: (mode: ViewMode) => void
 }) {
-  const [mode, setMode] = useState<ViewMode>(scan?.defaultMode ?? 'text')
+  const [own, setOwn] = useState<ViewMode>(scan?.defaultMode ?? 'text')
+  const mode = controlled ?? own
+  const setMode = onModeChange ?? setOwn
   const text = <TextBlocks blocks={blocks} query={query} />
 
   if (!scan) return text
 
   return (
-    <div>
-      <ViewSwitch mode={mode} onChange={setMode} />
+    // The layout follows the column the page is in, not the window: a 352px dock must
+    // stack text and scan even on a 1440px screen.
+    <div className="@container">
+      {onModeChange === undefined ? <ViewSwitch mode={mode} onChange={setMode} /> : null}
       {mode === 'text' ? text : null}
       {mode === 'scan' ? (
         <ScanPage
@@ -222,13 +244,15 @@ export function DocumentView({
         />
       ) : null}
       {mode === 'split' ? (
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="min-w-0">{text}</div>
-          <ScanPage
-            documentId={scan.documentId}
-            page={scan.page}
-            activeBlockIds={scan.blockIds ?? []}
-          />
+        <div className="grid gap-3 @min-[26rem]:grid-cols-2">
+          <div className="min-w-0 @max-[26rem]:order-2">{text}</div>
+          <div className="@max-[26rem]:order-1">
+            <ScanPage
+              documentId={scan.documentId}
+              page={scan.page}
+              activeBlockIds={scan.blockIds ?? []}
+            />
+          </div>
         </div>
       ) : null}
     </div>

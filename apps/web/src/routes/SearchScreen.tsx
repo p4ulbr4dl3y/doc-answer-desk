@@ -56,7 +56,7 @@ function Hit({
         ) : null}
       </div>
       <p
-        className={`prose-text mt-2 max-w-[68ch] break-words ${
+        className={`prose-text mt-2 max-w-[68ch] whitespace-normal break-words ${
           long && !expanded ? 'line-clamp-4' : ''
         }`}
       >
@@ -175,7 +175,9 @@ export function SearchScreen() {
               ? 'Ищу…'
               : results.isError
                 ? 'Поиск'
-                : `${hits.length} ${plural(hits.length, 'место', 'места', 'мест')} · ${documentsLabel(documents)}`
+                : hits.length > 0
+                  ? `${hits.length} ${plural(hits.length, 'место', 'места', 'мест')} · ${documentsLabel(documents)}`
+                  : 'Результаты'
           }
           actions={
             hits.length > 0 ? (

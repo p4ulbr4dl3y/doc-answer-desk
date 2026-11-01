@@ -91,12 +91,15 @@
   :root {
     --color-paper: #14150e;
     --color-paper-deep: #101108;
-    --color-sheet: #1c1d15;
+    /* A sheet has to lift off the desk: 1.22:1 is enough to read as paper on a dark
+       table, where a shadow would be invisible. */
+    --color-sheet: #26271c;
     --color-ink: #eef0e3;
     --color-ink-soft: #c3c6b5;
     --color-ink-faint: #a3a695;
     --color-rule: #2e3025;
-    --color-rule-strong: #5f6252;
+    /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
+    --color-rule-strong: #737668;
 
     --color-marker: #e9cc3e;
     --color-marker-soft: #3b3720;
@@ -110,6 +113,12 @@
 
     --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.2), 0 18px 32px -28px rgb(0 0 0 / 0.8);
     --shadow-pop: 0 10px 28px -16px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.3);
+  }
+
+  /* The sheet's edge is the only thing that says where a document starts and ends; the
+     ordinary rule is too faint to carry that on a dark desk. */
+  .page-sheet {
+    border-color: var(--color-rule-strong);
   }
 }
 

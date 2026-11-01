@@ -68,7 +68,10 @@ export function SessionHeader({
     <header className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         {draft === null ? (
-          <h1 className="line-clamp-2 min-w-0 flex-1 font-serif text-title tracking-[-0.01em] text-ink md:line-clamp-1">
+          <h1
+            className="line-clamp-2 min-w-0 flex-1 font-serif text-title tracking-[-0.01em] text-ink"
+            title={title}
+          >
             {title}
           </h1>
         ) : (

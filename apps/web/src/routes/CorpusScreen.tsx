@@ -356,11 +356,17 @@ export function CorpusScreen() {
 
       <Card
         title={
-          filtering
-            ? `Найдено: ${documentsLabel(shown.length)}`
-            : needle
-              ? `Найдено: ${total}`
-              : documentsLabel(total)
+          // A count is only a fact once the list is here: while loading or after a failed
+          // request "0 документов" would claim the corpus is empty when nobody knows.
+          index.isPending || index.isError
+            ? 'Документы'
+            : filtering && shown.length > 0
+              ? `Найдено: ${documentsLabel(shown.length)}`
+              : needle && total > 0
+                ? `Найдено: ${total}`
+                : total > 0
+                  ? documentsLabel(total)
+                  : 'Документы'
         }
         actions={
           shown.length > 0 ? (
