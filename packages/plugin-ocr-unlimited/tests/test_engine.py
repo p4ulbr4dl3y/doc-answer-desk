@@ -124,6 +124,15 @@ async def test_unparsable_answer_is_an_ocr_failure() -> None:
         await engine.to_document(_pdf(1))
 
 
+async def test_v1_weights_are_named_instead_of_looking_like_a_blank_page() -> None:
+    """`~/models/unlimited-ocr` is v1: its `<|det|>` stream parsed into empty pages."""
+    client = FakeClient(reply="<|det|>text [10, 20, 900, 300]<|/det|>страница 1")
+    engine = await _engine(client, pages_per_request=1)
+
+    with pytest.raises(OcrFailed, match="Unlimited-OCR v1"):
+        await engine.to_document(_pdf(1))
+
+
 async def test_a_recoverable_page_is_kept_and_the_repair_is_counted() -> None:
     """One extra `<FORK>` used to cost the whole page; now it is a line break plus a counter."""
     client = FakeClient(reply="<BLOCK>text[10, 20, 900, 300]<FORK>первая<FORK>вторая")

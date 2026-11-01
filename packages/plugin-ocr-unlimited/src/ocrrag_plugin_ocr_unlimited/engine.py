@@ -11,9 +11,10 @@ from __future__ import annotations
 import hashlib
 import itertools
 import logging
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 import anyio
 from ocrrag_core import (
@@ -39,6 +40,12 @@ log = logging.getLogger(__name__)
 # The model emits boxes in a fixed 0..1000 page frame, independent of the render dpi.
 FRAME = 1000.0
 COORD_DIGITS = 2
+
+# Unlimited-OCR v1 (`deepseek2-ocr`) marks blocks with `<|det|>…<|/det|>`. v2 uses
+# `<PAGE><BLOCK>type[box]<FORK>text`, and the parser above speaks only that dialect.
+# Without this check a v1 checkpoint looks like a blank page: the parser finds no
+# `<BLOCK>`, the page ends up empty, and the pipeline indexes nothing without an error.
+_V1_MARKER: Final = re.compile(r"<\|/?det\|>")
 
 
 class UnlimitedOcr:
@@ -190,6 +197,12 @@ async def _ocr_window(
     )
     if result.finish_reason != "stop":
         raise OcrFailed(f"truncated: finish_reason={result.finish_reason} at {span}")
+    if _V1_MARKER.search(result.text):
+        raise OcrFailed(
+            f"model output at {span} uses Unlimited-OCR v1 markers (<|det|>): this plugin "
+            "parses the v2 dialect (<PAGE><BLOCK>...<FORK>). Point llama-server at the v2 "
+            "checkpoint (`general.architecture = unlimited-ocr2`), not the v1 weights"
+        )
     try:
         parsed = parser.parse_pages(
             result.text,
