@@ -93,44 +93,63 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
   }
 
   return (
-    <Card title="Загрузить документы">
-      <form ref={form} onSubmit={(event) => void submit(event)} className="space-y-3 px-4 py-3">
+    <Card title="Загрузить файлы">
+      <form ref={form} onSubmit={(event) => void submit(event)} className="space-y-3 px-4 py-4">
         <label
           onDragOver={(event) => event.preventDefault()}
           onDrop={drop}
-          className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 border border-dashed border-rule-strong bg-paper px-3 text-sm transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:bg-sheet focus-within:border-ink"
+          className="group flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-rule-strong bg-paper/60 px-4 py-6 text-center transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:bg-sheet focus-within:border-ink"
         >
           <input type="file" multiple accept={ACCEPTED} onChange={change} className="sr-only" />
-          <span className="rounded-control bg-ink px-3 py-1.5 text-[12px] font-medium text-sheet">
-            Выбрать файлы
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden="true"
+            className="size-7 text-ink-faint transition-colors group-hover:text-ink-soft"
+          >
+            <path d="M6 3.5h7l4 4v13H6z" strokeLinejoin="round" />
+            <path d="M13 3.5V8h4" strokeLinejoin="round" />
+            <path d="M12 17v-5m0 0-2 2m2-2 2 2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="text-small font-medium text-ink">
+            <span className="md:hidden">Выберите файлы или вставьте скриншот</span>
+            <span className="hidden md:inline">Перетащите файлы или вставьте скриншот</span>
           </span>
-          <span className="text-center text-[12px] leading-5 text-ink-faint">
-            Перетащите сюда или вставьте скриншот: PDF, PNG или JPEG, до 64 МБ каждый.
+          <span className="text-caption leading-5 text-ink-faint">
+            PDF, PNG или JPEG · до 64 МБ каждый
+          </span>
+          <span className="mt-1 rounded-control border border-rule-strong bg-sheet px-3 py-1.5 text-caption font-medium text-ink">
+            Выбрать на устройстве
           </span>
         </label>
 
         {rejected ? (
-          <p role="status" className="text-[12px] text-rust">
+          <p role="status" className="text-caption text-rust">
             {rejected}
           </p>
         ) : null}
 
         {drafts.length > 0 ? (
-          <ul aria-label="Файлы к загрузке" className="divide-y divide-rule border border-rule">
+          <ul
+            aria-label="Файлы к загрузке"
+            className="divide-y divide-rule rounded-control border border-rule"
+          >
             {drafts.map((draft) => (
               <li key={draft.id} className="space-y-1 px-3 py-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium" title={draft.file.name}>
+                  <span className="min-w-0 truncate text-small font-medium" title={draft.file.name}>
                     {fileName(draft.file.name)}
                   </span>
-                  <span className="numeric shrink-0 font-mono text-[11px] text-ink-faint">
+                  <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
                     {formatBytes(draft.file.size)}
                   </span>
                   <button
                     type="button"
                     onClick={() => remove(draft.id)}
                     aria-label={`Убрать ${draft.file.name}`}
-                    className="rounded-[2px] px-1.5 py-1 text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink"
+                    className="rounded-control px-1.5 py-1 text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink"
                   >
                     ×
                   </button>
@@ -143,11 +162,11 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
                     maxLength={300}
                     onChange={(event) => retitle(draft.id, event.target.value)}
                     placeholder="Название (необязательно)"
-                    className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none focus:border-ink md:min-h-9 md:text-[14px]"
+                    className="field"
                   />
                 </label>
                 {draft.error ? (
-                  <p role="alert" className="text-[12px] text-rust">
+                  <p role="alert" className="text-caption text-rust">
                     {draft.error}
                   </p>
                 ) : null}
@@ -156,14 +175,14 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
           </ul>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 border-t border-rule pt-1">
           <Button type="submit" disabled={drafts.length === 0 || busy}>
             {busy
               ? 'Загружаю…'
               : `Загрузить ${drafts.length > 0 ? `(${drafts.length})` : ''}`.trim()}
           </Button>
           {drafts.length > 0 ? (
-            <span className="numeric font-mono text-[11px] text-ink-faint">
+            <span className="numeric font-mono text-caption text-ink-faint">
               {drafts.length} в очереди
             </span>
           ) : null}
