@@ -1581,3 +1581,45 @@ async def test_a_missing_json_verdict_falls_back_to_the_marker() -> None:
 
     assert answer.refused is True
     assert answer.citations == ()
+
+
+async def test_a_deep_pass_that_opens_with_a_denial_is_a_refusal() -> None:
+    """The recovery prompt asks for `ОТКАЗ:`; a model that writes the denial as prose must
+    still be read as refusing, even when it cites the chunk it is denying."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="В документах нет сводной строки по модернизации [d:1]."),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    prior = PriorAttempt(refusal_text="ОТКАЗ: нет", chunk_ids=("d:1",))
+    try:
+        answer = await plugin.answer(
+            "сумма по модернизации?", [hit("d:1", "прочие 500")], AnswerOptions(prior=prior)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+
+
+async def test_the_same_denial_in_a_first_pass_stays_a_caveat() -> None:
+    """Without `prior` the sentence is an ordinary answer that mentions a gap."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="В документах нет строки «Всего», но прочие дают 500 [d:1]."),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("сумма?", [hit("d:1", "прочие 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is False
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]

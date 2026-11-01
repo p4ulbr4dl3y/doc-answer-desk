@@ -11,6 +11,20 @@ from typing import Final
 
 TRUNCATION_MARKER: Final = "\n... (обрезано)"
 REFUSAL_RE: Final = re.compile(r"^[\s*_`#>]*ОТКАЗ\s*[:：]", re.IGNORECASE)
+# A second-pass answer is told to open its refusal with the marker. Models still write the
+# denial as prose ("в документах нет ...") and then quote the chunk they are denying, which
+# used to arrive as `refused=False`. This only recognises a denial in the *opening* line of
+# such a pass: elsewhere "no data in this fragment" is a caveat inside a real answer.
+DENIAL_RE: Final = re.compile(
+    r"^[\s*_`#>*]*(?:"
+    r"в\s+(?:документах|найденных\s+фрагментах|фрагментах|предоставленных\s+материалах|выдаче)"
+    r"|ни\s+один\s+фрагмент"
+    r"|(?:найти|найдено|обнаружить)\s+не\s+удалось"
+    r"|(?:строку|строки|сумму|суммы|данные|сведени[яй]|факт)\b[^.!?\n]{0,80}не\s+удалось"
+    r"|не\s+удалось\s+(?:найти|обнаружить|подтвердить|установить)"
+    r")",
+    re.IGNORECASE,
+)
 # Models that lost the tool schema write the call as text; these open the markup.
 TOOL_MARKUP_MARKERS: Final[tuple[str, ...]] = (
     "<tool_call",
@@ -18,6 +32,11 @@ TOOL_MARKUP_MARKERS: Final[tuple[str, ...]] = (
     "<｜tool▁calls▁begin｜>",
     "<function=",
 )
+
+
+def opens_with_denial(text: str) -> bool:
+    """Does the answer start by saying the data is absent? Only the first 200 chars count."""
+    return bool(DENIAL_RE.match(text.lstrip()[:200]))
 
 
 def truncate_chars(text: str, limit: int) -> str:

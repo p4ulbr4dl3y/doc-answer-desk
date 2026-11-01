@@ -59,6 +59,7 @@ from ocrrag_lib_answer import (
     estimate_messages,
     format_hits,
     history_citations,
+    opens_with_denial,
     parse_verdict,
     refusal,
     resolve_citations,
@@ -611,6 +612,13 @@ class AgentAnswerer(Answerer):
             refused = True
             citations = []
             text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
+        # A second pass is told to open its refusal with the marker. When it opens with the
+        # denial instead, the answer is still a refusal: quoting the chunk being denied must
+        # not turn "в документах нет" into a grounded answer. Only the opening line counts,
+        # and only in this pass - elsewhere the same words are a caveat inside an answer.
+        if opts.prior is not None and not refused and opens_with_denial(text):
+            refused = True
+            citations = []
 
         if not text:
             text = EMPTY_ANSWER

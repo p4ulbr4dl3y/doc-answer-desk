@@ -136,9 +136,10 @@ class AgentSettings(Spec):
     retry_attempts: int = Field(default=2, ge=0)
     retry_backoff_s: float = Field(default=0.5, ge=0)
     repair_truncated: bool = True
-    # Ask for `{"answer", "refusal"}` instead of a textual `ОТКАЗ:` marker. The agent loop
-    # needs the verdict as a field: a model that writes "найти не удалось" without the
-    # marker used to produce `refused=False`, that is, a refusal dressed as an answer.
+    # Ask for `{"answer", "refusal"}` instead of a textual `ОТКАЗ:` marker. Off by default
+    # and off in the tool-calling chain: with `response_format` the model answers in one
+    # turn and stops calling the search tool (0 searches over a 14-case run), so the loop
+    # loses its point. The textual path is backed by `opens_with_denial` for that reason.
     json_verdict: bool = False
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     # Appended to the system prompt when the core passes `AnswerOptions.prior`: the
