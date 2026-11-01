@@ -73,8 +73,9 @@ test('a partial job retries its failed file as a new job', async ({ page }) => {
   await page.goto('/queue?job=job-1')
 
   await expect(page.getByRole('heading', { name: 'Загрузка: scan.pdf' })).toBeVisible()
-  await expect(page.getByText('Не удалось обработать: 1')).toBeVisible()
-  await expect(page.getByText('OcrFailed: скан не распознан')).toBeVisible()
+  await expect(page.getByText('Не обработано: 1')).toBeVisible()
+  // The plugin's exception text belongs to the log, not to the screen.
+  await expect(page.getByText('OcrFailed: скан не распознан')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Повторить неудавшиеся' }).click()
 
@@ -103,5 +104,7 @@ test('a job with only a general failure still offers a retry', async ({ page }) 
   await page.goto('/queue?job=job-1')
 
   await expect(page.getByRole('button', { name: 'Повторить' })).toBeVisible()
-  await expect(page.getByText(/connector found no sources/)).toBeVisible()
+  // A failed job offers an action, not the connector's exception text.
+  await expect(page.getByText('Не удалось обработать. Попробуйте ещё раз.')).toBeVisible()
+  await expect(page.getByText(/connector found no sources/)).toHaveCount(0)
 })

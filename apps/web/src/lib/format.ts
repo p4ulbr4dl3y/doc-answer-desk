@@ -72,10 +72,8 @@ export function jobStateLabel(state: string): string {
   }
 }
 
-/** An unexpected failure is logged on the server; the reader gets an action, not a type. */
-export function jobErrorLabel(error: string): string {
-  return error.startsWith('internal error:') ? 'Обработка не удалась. Попробуйте ещё раз.' : error
-}
+/** A failed file needs an action, not the plugin's exception text. */
+export const JOB_FAILURE = 'Не удалось обработать. Попробуйте ещё раз.'
 
 /**
  * What the pipeline is doing, in the words of someone waiting for a document. The tokens
@@ -115,11 +113,13 @@ export function fileName(source: string): string {
 export function documentName(doc: {
   document_id: string
   title?: string | undefined
+  heading?: string | undefined
   source_name?: string | undefined
   source?: string | undefined
 }): string {
   return (
     doc.title ||
+    doc.heading ||
     fileName(doc.source_name ?? '') ||
     fileName(doc.source ?? '') ||
     'Документ без названия'

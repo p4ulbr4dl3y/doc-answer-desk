@@ -57,7 +57,7 @@ test('settled folder files are a sentence, not a second list', async ({ page }) 
   await page.goto('/queue')
 
   await expect(page.getByRole('heading', { name: 'Папка с документами' })).toBeVisible()
-  await expect(page.getByText('Все файлы из папки уже в корпусе.')).toBeVisible()
+  await expect(page.getByText('Все файлы из папки уже добавлены.')).toBeVisible()
   await expect(page.getByText('Показать уже добавленные')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Проверить папку' }).click()
@@ -85,6 +85,6 @@ test('a file that is not indexed yet is the only row with a choice', async ({ pa
 
   await expect(page.getByRole('checkbox', { name: 'new.md, новый' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Добавить (1)' })).toBeVisible()
-  await expect(page.getByText('Все файлы из папки уже в корпусе.')).toHaveCount(0)
+  await expect(page.getByText('Все файлы из папки уже добавлены.')).toHaveCount(0)
   await expect(page.getByText('Показать уже добавленные')).toHaveCount(0)
 })

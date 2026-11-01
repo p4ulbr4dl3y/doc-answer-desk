@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
-/** A long OCR is visible as a stage, not as a spinner on a frozen counter. */
+/** A running job says what it is doing without naming the pipeline's stages. */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = { namespace: 'default', documents: [], total: 0, next_after: null }
 const SOURCES = { namespace: 'default', sources: [], connector: '', location: '' }
@@ -19,18 +20,30 @@ function job(stage: string) {
     kind: 'upload',
     targets: ['scan.pdf'],
     documents: [],
+    failures: [],
+    error: null,
+    retry_of: '',
   }
 }
 
-test('the stage changes while the document is being processed', async ({ page }) => {
-  let stage = 'ocr'
-
+async function fixtures(page: Page, stage: () => string) {
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/sources**', (route) => route.fulfill({ json: SOURCES }))
-  await page.route('**/jobs**', (route) => route.fulfill({ json: { jobs: [job(stage)] } }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: { jobs: [job(stage())] } }))
+  await page.route('**/jobs/job-1', (route) => route.fulfill({ json: job(stage()) }))
+}
 
-  await page.goto('/queue')
+test('the stage stays under details while the document is being processed', async ({ page }) => {
+  let stage = 'ocr'
+  await fixtures(page, () => stage)
+  await page.goto('/queue?job=job-1')
+
+  await expect(page.getByText('Обрабатываю…')).toBeVisible()
+  // Closed `<details>` keeps the stage in the DOM, so assert it is hidden, not absent.
+  await expect(page.getByText('Распознавание')).toBeHidden()
+
+  await page.getByText('Подробности обработки').click()
   await expect(page.getByText('Распознавание')).toBeVisible()
 
   stage = 'indexing'
@@ -38,13 +51,10 @@ test('the stage changes while the document is being processed', async ({ page })
 })
 
 test('an unknown stage never leaks its token onto the screen', async ({ page }) => {
-  await page.route('**/me', (route) => route.fulfill({ json: ME }))
-  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
-  await page.route('**/sources**', (route) => route.fulfill({ json: SOURCES }))
-  await page.route('**/jobs**', (route) => route.fulfill({ json: { jobs: [job('transmogrify')] } }))
+  await fixtures(page, () => 'transmogrify')
+  await page.goto('/queue?job=job-1')
 
-  await page.goto('/queue')
-
+  await page.getByText('Подробности обработки').click()
   await expect(page.getByText('В работе')).toBeVisible()
   await expect(page.getByText('transmogrify')).toHaveCount(0)
 })

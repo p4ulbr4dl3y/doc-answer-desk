@@ -1,45 +1,61 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { can, useChunkSearch, useMe } from '@/api/queries'
+import { can, useChunkSearch, useDocumentNames, useMe } from '@/api/queries'
+import type { DocumentRef } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
-import { RequestSettings } from '@/components/RequestSettings'
-import {
-  Button,
-  Card,
-  CloseButton,
-  EmptyState,
-  ErrorNotice,
-  PageHeader,
-  Skeleton,
-} from '@/components/ui'
-import { documentsLabel, fileName, pageLabel, plural } from '@/lib/format'
+import { Button, Card, EmptyState, ErrorNotice, PageHeader, Skeleton } from '@/components/ui'
+import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
 /** One found place: which document, which page, and the words around the match. */
-function Hit({ hit }: { hit: SearchHit }) {
+function Hit({ hit, document }: { hit: SearchHit; document: DocumentRef | null | undefined }) {
+  const [expanded, setExpanded] = useState(false)
+  const name = document?.name ?? 'Документ'
+  // A page number means something only when there is more than one page to choose from.
+  const page = document ? document.pages > 1 || hit.page_to > hit.page_from : false
+  const long = hit.text.length > 280
+
   return (
     <li className="px-4 py-4">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="min-w-0 truncate text-small font-medium text-ink">
-          {fileName(hit.source) || 'Документ'}
-        </span>
-        <span className="numeric font-mono text-caption text-ink-faint">
-          {pageLabel(hit.page_from, hit.page_to)}
-        </span>
+        <span className="min-w-0 truncate text-small font-medium text-ink">{name}</span>
+        {page ? (
+          <span className="numeric font-mono text-caption text-ink-faint">
+            {pageLabel(hit.page_from, hit.page_to)}
+          </span>
+        ) : null}
       </div>
-      <p className="prose-text mt-2 max-w-[68ch] break-words">{hit.text}</p>
-      <Link
-        to="/corpus/$documentId"
-        params={{ documentId: hit.document_id }}
-        search={{ page_from: hit.page_from, page_to: hit.page_to }}
-        className="mt-2 inline-flex text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+      <p
+        className={`prose-text mt-2 max-w-[68ch] break-words ${
+          long && !expanded ? 'line-clamp-4' : ''
+        }`}
       >
-        Открыть страницу
-      </Link>
+        {hit.text}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+        {long ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((open) => !open)}
+            className="text-small font-medium text-ink-soft underline decoration-rule underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
+          >
+            {expanded ? 'Свернуть' : 'Показать полностью'}
+          </button>
+        ) : null}
+        <Link
+          to="/corpus/$documentId"
+          params={{ documentId: hit.document_id }}
+          search={{ page_from: hit.page_from, page_to: hit.page_to }}
+          className="inline-flex text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+        >
+          Открыть страницу
+        </Link>
+      </div>
     </li>
   )
 }
@@ -49,38 +65,12 @@ export function SearchScreen() {
   const navigate = useNavigate({ from: '/search' })
   const me = useMe()
   const [draft, setDraft] = useState(params.q ?? '')
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const settingsRef = useRef<HTMLDivElement>(null)
-  const settingsButtonRef = useRef<HTMLButtonElement>(null)
 
   const q = params.q ?? ''
   const k = params.k ?? DEFAULT_SEARCH_K
   const allowed = can(me.data, 'search')
   const results = useChunkSearch({ ...params, q, k }, allowed)
   usePageTitle(q ? `Поиск: ${q}` : 'Поиск')
-
-  useEffect(() => {
-    if (!settingsOpen) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node
-      if (settingsRef.current?.contains(target) || settingsButtonRef.current?.contains(target)) {
-        return
-      }
-      setSettingsOpen(false)
-    }
-    function onKeyDown(event: globalThis.KeyboardEvent) {
-      // An open Select owns Escape first; only then does the panel close.
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      setSettingsOpen(false)
-      settingsButtonRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [settingsOpen])
 
   function update(patch: SearchSearch) {
     void navigate({ to: '/search', search: (prev) => ({ ...prev, ...patch }), replace: true })
@@ -100,7 +90,10 @@ export function SearchScreen() {
     void navigate({ to: '/', search: { q, docs, k } })
   }
 
-  const hits = results.data?.hits ?? []
+  const hits = useMemo(() => results.data?.hits ?? [], [results.data])
+  // `Hit.source` is the pipeline that produced the hit, not a document name; the name
+  // comes from the corpus by id, the same lookup citations already use.
+  const names = useDocumentNames(useMemo(() => hits.map((hit) => hit.document_id), [hits]))
   const documents = new Set(hits.map((hit) => hit.document_id)).size
 
   return (
@@ -125,54 +118,7 @@ export function SearchScreen() {
           <Button type="submit" disabled={draft.trim().length === 0}>
             Найти
           </Button>
-          <Button
-            ref={settingsButtonRef}
-            variant="ghost"
-            size="sm"
-            aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen((open) => !open)}
-          >
-            Настройки
-            <svg
-              viewBox="0 0 12 8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className={`size-3 transition-transform duration-150 ease-out-quick ${
-                settingsOpen ? 'rotate-180' : ''
-              }`}
-            >
-              <path d="M1 1.5 6 6.5l5-5" />
-            </svg>
-          </Button>
         </form>
-
-        {settingsOpen ? (
-          <div
-            ref={settingsRef}
-            className="mt-2 max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:w-72 md:border-rule-strong md:shadow-pop"
-          >
-            <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
-              <p className="text-small font-medium text-ink">Настройки</p>
-              <CloseButton
-                label="Закрыть настройки"
-                onClick={() => {
-                  setSettingsOpen(false)
-                  settingsButtonRef.current?.focus()
-                }}
-              />
-            </div>
-            <RequestSettings
-              value={{ k: params.k, max_per_document: params.max_per_document }}
-              hasDocuments={false}
-              showStrict={false}
-              onChange={(patch) => update({ k: patch.k, max_per_document: patch.max_per_document })}
-            />
-          </div>
-        ) : null}
       </div>
 
       {!allowed && me.data ? (
@@ -230,7 +176,7 @@ export function SearchScreen() {
 
           <ul className="divide-y divide-rule">
             {hits.map((hit) => (
-              <Hit key={hit.chunk_id} hit={hit} />
+              <Hit key={hit.chunk_id} hit={hit} document={names.get(hit.document_id)} />
             ))}
           </ul>
         </Card>

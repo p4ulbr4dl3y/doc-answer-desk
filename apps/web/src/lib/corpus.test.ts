@@ -10,6 +10,7 @@ import {
   originFacets,
   originLabel,
   parseTag,
+  readerTags,
   tagFacets,
   tagLabel,
   toggleOrigin,
@@ -65,6 +66,23 @@ describe('tag facets', () => {
   it('renders a value-less tag as its key', () => {
     expect(tagLabel({ key: 'archive', value: '' })).toBe('archive')
     expect(tagLabel({ key: 'collection', value: '2026' })).toBe('collection: 2026')
+  })
+})
+
+describe('reader tags', () => {
+  it('keeps reader tags and drops OCR provenance', () => {
+    expect(readerTags({ collection: '2026', dpi: '200', mode: 'base', ocr: 'unlimited' })).toEqual([
+      { key: 'collection', value: '2026' },
+    ])
+  })
+
+  it('builds no facet from provenance', () => {
+    expect(tagFacets([doc('a', 'upload', { dpi: '200', ocr: 'unlimited' })])).toEqual([])
+  })
+
+  it('ignores a link that filters by a hidden key', () => {
+    expect(parseTag('dpi=200')).toBeNull()
+    expect(parseTag('collection=2026')).toEqual({ key: 'collection', value: '2026' })
   })
 })
 

@@ -3,7 +3,7 @@ import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
 import { Button } from '@/components/ui'
-import { hasTag, tagLabel } from '@/lib/corpus'
+import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileName, pagesLabel } from '@/lib/format'
 
@@ -39,11 +39,12 @@ export function DocumentRow({
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  const tags = Object.entries(document.attrs ?? {}).map(([key, value]) => ({ key, value }))
+  const tags = readerTags(document.attrs)
   const file = fileName(document.source_name || document.source)
-  const meta = [file && file !== name ? file : '', pagesLabel(document.page_from, document.page_to)]
-    .filter(Boolean)
-    .join(' · ')
+  // A one-page document has no page range to choose from: the number is the whole document.
+  const pages =
+    document.page_to > document.page_from ? pagesLabel(document.page_from, document.page_to) : ''
+  const meta = [file && file !== name ? file : '', pages].filter(Boolean).join(' · ')
 
   function startEditing() {
     setDraft(name)
@@ -133,7 +134,9 @@ export function DocumentRow({
           </div>
         )}
 
-        <p className="numeric mt-0.5 break-words font-mono text-caption text-ink-faint">{meta}</p>
+        {meta ? (
+          <p className="numeric mt-0.5 break-words font-mono text-caption text-ink-faint">{meta}</p>
+        ) : null}
 
         {tags.length > 0 ? (
           <ul className="mt-1.5 flex flex-wrap gap-1">

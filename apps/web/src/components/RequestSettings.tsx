@@ -15,7 +15,8 @@ const PER_DOCUMENT = [
 /**
  * How wide the answer looks, in the reader's words. The defaults are the pipeline's, so
  * an untouched popover changes nothing; narrowing it is a deliberate, visible choice.
- * Retrieval knobs that only mean something to the pipeline stay out of this popover.
+ * Retrieval knobs are not a reader's decision, so they live under "Дополнительно" and
+ * stay closed until someone asks for them.
  */
 export function RequestSettings({
   value,
@@ -34,28 +35,8 @@ export function RequestSettings({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1">
-        <span className="block text-small text-ink-soft">Сколько мест найти</span>
-        <Select
-          value={String(k)}
-          onChange={(next) => onChange({ k: Number(next) })}
-          label="Сколько мест найти"
-          options={PLACES}
-        />
-      </div>
-
-      <div className="space-y-1">
-        <span className="block text-small text-ink-soft">Не больше с одного документа</span>
-        <Select
-          value={value.max_per_document?.toString() ?? ''}
-          onChange={(next) => onChange({ max_per_document: next ? Number(next) : undefined })}
-          label="Не больше с одного документа"
-          options={PER_DOCUMENT}
-        />
-      </div>
-
       {showStrict ? (
-        <label className="flex items-start gap-2 border-t border-rule pt-2.5">
+        <label className="flex items-start gap-2">
           <input
             type="checkbox"
             checked={strict}
@@ -68,6 +49,33 @@ export function RequestSettings({
           </span>
         </label>
       ) : null}
+
+      <details className={showStrict ? 'border-t border-rule pt-2.5' : ''}>
+        <summary className="cursor-pointer select-none text-small text-ink-soft transition-colors hover:text-ink">
+          Дополнительно
+        </summary>
+        <div className="mt-3 space-y-3">
+          <div className="space-y-1">
+            <span className="block text-small text-ink-soft">Сколько мест найти</span>
+            <Select
+              value={String(k)}
+              onChange={(next) => onChange({ k: Number(next) })}
+              label="Сколько мест найти"
+              options={PLACES}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <span className="block text-small text-ink-soft">Не больше с одного документа</span>
+            <Select
+              value={value.max_per_document?.toString() ?? ''}
+              onChange={(next) => onChange({ max_per_document: next ? Number(next) : undefined })}
+              label="Не больше с одного документа"
+              options={PER_DOCUMENT}
+            />
+          </div>
+        </div>
+      </details>
     </div>
   )
 }

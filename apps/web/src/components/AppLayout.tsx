@@ -123,9 +123,6 @@ export function AppLayout() {
           title="Приложение недоступно"
           onRetry={() => void me.refetch()}
         />
-        <p className="text-body text-ink-soft">
-          Проверьте, что оно запущено и доступно с этого устройства.
-        </p>
       </main>
     )
   }

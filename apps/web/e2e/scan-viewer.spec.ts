@@ -132,11 +132,11 @@ test('the page range is a panel that closes after choosing a window', async ({ p
   const trigger = page.getByRole('button', { name: 'Страницы', exact: true })
   await trigger.click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText('Пустые поля показывают весь документ.')).toBeVisible()
+  await expect(page.getByText('Оставьте поля пустыми, чтобы увидеть весь документ.')).toBeVisible()
 
   await page.getByRole('button', { name: 'Закрыть страницы' }).click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText('Пустые поля показывают весь документ.')).toHaveCount(0)
+  await expect(page.getByText('Оставьте поля пустыми, чтобы увидеть весь документ.')).toHaveCount(0)
 
   await trigger.click()
   await page.getByLabel('со страницы').fill('1')

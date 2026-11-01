@@ -6,7 +6,30 @@ import { routeAnswer } from './sse'
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = {
   namespace: 'default',
-  documents: [],
+  documents: [
+    {
+      document_id: 'doc-1',
+      title: 'Договор поставки',
+      source_name: 'dogovor.pdf',
+      page_from: 0,
+      page_to: 4,
+      chunks: 7,
+      origin: 'upload',
+      title_source: 'ocr',
+      attrs: {},
+    },
+    {
+      document_id: 'doc-2',
+      title: 'Акт приёма',
+      source_name: 'akt.pdf',
+      page_from: 0,
+      page_to: 1,
+      chunks: 2,
+      origin: 'upload',
+      title_source: 'ocr',
+      attrs: {},
+    },
+  ],
   total: 2,
   next_after: null,
 }
@@ -80,11 +103,11 @@ test('a search reaches the chat with its question and document filter', async ({
   await page.goto('/search?q=сроки+оплаты&k=10')
 
   await expect(page.getByText('Оплата в течение 30 календарных дней.')).toBeVisible()
-
-  await page.getByRole('button', { name: 'Настройки' }).click()
-  await expect(page.getByText('Сколько мест найти')).toBeVisible()
-  await page.getByRole('button', { name: 'Закрыть настройки' }).click()
-  await expect(page.getByText('Сколько мест найти')).toHaveCount(0)
+  // The hit names the document, never the plugin that produced it.
+  await expect(page.getByText('Договор поставки')).toBeVisible()
+  await expect(page.getByText('upload:dogovor.pdf')).toHaveCount(0)
+  // Retrieval knobs are not a reader's choice: there is no settings button to open.
+  await expect(page.getByRole('button', { name: 'Настройки' })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Спросить по этим документам' }).first().click()
   await expect(page).toHaveURL(/[?&]docs=doc-1(,|%2C)doc-2/)

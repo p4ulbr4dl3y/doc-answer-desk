@@ -263,8 +263,7 @@ function CitationPanel({
                 <>
                   {blockIds.length === 0 ? (
                     <p className="mt-2 text-caption leading-5 text-ink-faint">
-                      Не удалось определить, какой фрагмент страницы подтверждает ответ. Показана
-                      вся страница.
+                      Не удалось точно определить место в документе. Показана вся страница.
                     </p>
                   ) : null}
                   <ol className="mt-2 space-y-3">

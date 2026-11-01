@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  JOB_FAILURE,
   chunksLabel,
   documentName,
   documentNames,
@@ -9,7 +10,6 @@ import {
   formatBytes,
   formatDate,
   formatTime,
-  jobErrorLabel,
   jobGoalLabel,
   jobStageLabel,
   jobStateLabel,
@@ -87,6 +87,16 @@ describe('documentName', () => {
     ).toBe('Акт приёма-передачи')
   })
 
+  it('prefers the OCR heading over a random file name', () => {
+    expect(
+      documentName({
+        document_id: 'x',
+        heading: 'Договор купли-продажи №1',
+        source_name: 'image1_kupi-prodai.jmvefv.png',
+      }),
+    ).toBe('Договор купли-продажи №1')
+  })
+
   it('falls back to the recorded source name, never to a slug', () => {
     expect(
       documentName({ document_id: 'x', source_name: 'акт 1.pdf', source: '/data/акт 1.pdf' }),
@@ -153,15 +163,10 @@ describe('jobStateLabel', () => {
   })
 })
 
-describe('jobErrorLabel', () => {
-  it('keeps a domain message for the reader', () => {
-    expect(jobErrorLabel('OcrFailed: скан не распознан')).toBe('OcrFailed: скан не распознан')
-  })
-
-  it('does not leak an exception type from an internal crash', () => {
-    expect(jobErrorLabel('internal error: UnicodeDecodeError')).toBe(
-      'Обработка не удалась. Попробуйте ещё раз.',
-    )
+describe('JOB_FAILURE', () => {
+  it('offers an action instead of the plugin exception text', () => {
+    expect(JOB_FAILURE).toBe('Не удалось обработать. Попробуйте ещё раз.')
+    expect(JOB_FAILURE).not.toMatch(/[<>]|unlimited|OcrFailed|model output/)
   })
 })
 

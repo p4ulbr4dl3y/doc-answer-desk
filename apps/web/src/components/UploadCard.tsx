@@ -181,11 +181,6 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
               ? 'Загружаю…'
               : `Загрузить ${drafts.length > 0 ? `(${drafts.length})` : ''}`.trim()}
           </Button>
-          {drafts.length > 0 ? (
-            <span className="numeric font-mono text-caption text-ink-faint">
-              {drafts.length} в очереди
-            </span>
-          ) : null}
         </div>
 
         {upload.isError ? <ErrorNotice error={upload.error} title="Файл не загрузился" /> : null}

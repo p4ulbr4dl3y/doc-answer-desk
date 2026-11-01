@@ -29,6 +29,32 @@ export type Tag = {
   value: string
 }
 
+/**
+ * Keys the OCR plugins write into `Document.attrs` as provenance: which engine ran, at
+ * what resolution, and how many blocks the parser repaired. They describe the pipeline,
+ * not the document, so they never become a chip a reader can filter by.
+ *
+ * The contract calls `attrs` reader tags; until the plugins stop writing provenance there,
+ * this set is the one place the reader surface says no.
+ */
+const PROVENANCE_ATTRS = new Set([
+  'ocr',
+  'mode',
+  'dpi',
+  'size',
+  'recovered_blocks',
+  'dropped_blocks',
+  'extra_forks',
+  'unknown_labels',
+])
+
+/** The tags a reader may see: everything in `attrs` except pipeline provenance. */
+export function readerTags(attrs: Record<string, string> | undefined): Tag[] {
+  return Object.entries(attrs ?? {})
+    .filter(([key]) => !PROVENANCE_ATTRS.has(key))
+    .map(([key, value]) => ({ key, value }))
+}
+
 export type CorpusFilters = {
   origins: Origin[]
   tags: Tag[]
@@ -54,7 +80,8 @@ export function parseTag(raw: string): Tag | null {
   const cut = raw.indexOf('=')
   if (cut < 0) return null
   const key = decode(raw.slice(0, cut))
-  if (!key) return null
+  // A link made before the surface hid provenance must not filter by a chip nobody sees.
+  if (!key || PROVENANCE_ATTRS.has(key)) return null
   return { key, value: decode(raw.slice(cut + 1)) }
 }
 
@@ -122,11 +149,11 @@ export function originFacets(documents: readonly DocumentInfo[]): Facet<{ origin
 export function tagFacets(documents: readonly DocumentInfo[]): Facet<Tag>[] {
   const counts = new Map<string, { tag: Tag; count: number }>()
   for (const document of documents) {
-    for (const [key, value] of Object.entries(document.attrs ?? {})) {
-      const encoded = `${key}=${value}`
+    for (const tag of readerTags(document.attrs)) {
+      const encoded = `${tag.key}=${tag.value}`
       const known = counts.get(encoded)
       if (known) known.count += 1
-      else counts.set(encoded, { tag: { key, value }, count: 1 })
+      else counts.set(encoded, { tag, count: 1 })
     }
   }
   return [...counts.values()]

@@ -61,7 +61,7 @@ export function ScanPage({
       {image.isError ? (
         gone ? (
           <p className="border border-rule bg-paper px-3 py-2 text-small text-ink-soft">
-            Скана этой страницы нет: документ распознан по тексту. Текст рядом остаётся доступным.
+            Скана этой страницы нет: документ добавлен как текст. Текст рядом остаётся доступным.
           </p>
         ) : (
           <ErrorNotice

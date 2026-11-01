@@ -105,8 +105,46 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
 }
 
+/** The sentence a reader gets for a code the API puts on the wire. */
+const BY_CODE: Record<string, string> = {
+  Unauthenticated: 'Нужен действующий ключ доступа.',
+  Unauthorized: 'Нужен действующий ключ доступа.',
+  Forbidden: 'У ключа доступа нет прав на это действие.',
+  NotFound: 'Не найдено: возможно, это уже удалили.',
+  SourceGone: 'Изображение страницы больше недоступно.',
+  JobConflict: 'Действие уже неактуально — обновите страницу.',
+  ValidationError: 'Проверьте введённые данные и повторите.',
+}
+
+const GENERIC = 'Не удалось выполнить действие. Попробуйте ещё раз.'
+
+/**
+ * The wire message is written for a log: an exception class, an English plugin error, a
+ * parser's complaint. A screen shows what the reader can do about it, chosen by `code`
+ * and `status`; the original text stays in `error.message` for diagnostics.
+ */
 export function describeError(error: unknown): string {
-  if (error instanceof ApiError) return error.message
-  if (error instanceof Error) return error.message
-  return String(error)
+  if (!(error instanceof ApiError)) return GENERIC
+  const byCode = BY_CODE[error.code]
+  if (byCode) return byCode
+  // A transport failure already carries a sentence written for a person.
+  if (error.status === 0) return error.message
+  switch (error.status) {
+    case 401:
+      return BY_CODE.Unauthenticated ?? GENERIC
+    case 403:
+      return BY_CODE.Forbidden ?? GENERIC
+    case 404:
+      return BY_CODE.NotFound ?? GENERIC
+    case 409:
+      return BY_CODE.JobConflict ?? GENERIC
+    case 410:
+      return BY_CODE.SourceGone ?? GENERIC
+    case 413:
+      return 'Файл слишком большой.'
+    case 415:
+      return 'Этот формат не поддерживается.'
+    default:
+      return GENERIC
+  }
 }

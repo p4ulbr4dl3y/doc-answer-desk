@@ -60,8 +60,39 @@ describe('isUnauthorized', () => {
 })
 
 describe('describeError', () => {
-  it('returns the message of any error', () => {
-    expect(describeError(toApiError(400, ENVELOPE, null))).toBe('query is invalid')
-    expect(describeError('plain')).toBe('plain')
+  it('turns a validation code into a sentence a reader can act on', () => {
+    expect(describeError(toApiError(400, ENVELOPE, null))).toBe(
+      'Проверьте введённые данные и повторите.',
+    )
+  })
+
+  it('never shows the server text of an internal failure', () => {
+    const error = toApiError(
+      500,
+      { error: { code: 'OcrFailed', message: 'unlimited: unparsable model output at p.2' } },
+      null,
+    )
+    expect(describeError(error)).toBe('Не удалось выполнить действие. Попробуйте ещё раз.')
+    expect(describeError(error)).not.toContain('model output')
+  })
+
+  it('keeps the human sentence of a transport failure', () => {
+    expect(describeError(toNetworkError(new Error('boom')))).toContain('Нет связи')
+  })
+
+  it('maps a bare status when the body has no envelope', () => {
+    expect(describeError(toApiError(404, 'no such document', null))).toBe(
+      'Не найдено: возможно, это уже удалили.',
+    )
+    expect(describeError(toApiError(415, 'unsupported', null))).toBe(
+      'Этот формат не поддерживается.',
+    )
+  })
+
+  it('does not echo a non-API error', () => {
+    expect(describeError(new Error('TypeError: x is undefined'))).toBe(
+      'Не удалось выполнить действие. Попробуйте ещё раз.',
+    )
+    expect(describeError('plain')).toBe('Не удалось выполнить действие. Попробуйте ещё раз.')
   })
 })

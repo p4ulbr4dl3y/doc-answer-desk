@@ -202,7 +202,9 @@ export function DocumentScreen() {
     return () => document.removeEventListener('keydown', onKey)
   }, [windowed, span, search.page_from, search.page_to, documentId, navigate])
 
-  const meta = spanPages ? pagesLabel(spanPages.from, spanPages.to) : ''
+  // A page number is a way to move through a document, not a fact about a one-page one.
+  const multiPage = (pages.data?.page_count ?? 0) > 1
+  const meta = spanPages && multiPage ? pagesLabel(spanPages.from, spanPages.to) : ''
   const subtitle = meta
 
   const mediaType = pages.data?.media_type ?? ''
@@ -321,7 +323,7 @@ export function DocumentScreen() {
               }}
             />
             <p className="mt-2 text-caption leading-5 text-ink-faint">
-              Пустые поля показывают весь документ. Номера страниц — как в документе.
+              Оставьте поля пустыми, чтобы увидеть весь документ.
             </p>
           </div>
         ) : null}
@@ -331,7 +333,7 @@ export function DocumentScreen() {
 
       {windowed ? (
         <div className="flex flex-wrap items-center gap-2 text-caption text-ink-faint">
-          <span>Диапазон: {pagesLabel(search.page_from ?? 0, search.page_to ?? 0)}</span>
+          <span>Показаны: {pagesLabel(search.page_from ?? 0, search.page_to ?? 0)}</span>
           <Button
             variant="ghost"
             size="sm"
@@ -420,9 +422,11 @@ export function DocumentScreen() {
                 ref={index === 0 ? firstPageRef : undefined}
                 className="page-sheet scroll-mt-16 px-5 py-6 sm:px-8 sm:py-8 md:scroll-mt-28 md:px-[5.5rem]"
               >
-                <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
-                  {pageLabel(page.index, page.index)}
-                </p>
+                {multiPage ? (
+                  <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
+                    {pageLabel(page.index, page.index)}
+                  </p>
+                ) : null}
                 {pageContent.length > 0 ? (
                   <DocumentView
                     blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}

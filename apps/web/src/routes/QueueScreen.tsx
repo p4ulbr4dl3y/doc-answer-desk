@@ -30,11 +30,11 @@ import {
 } from '@/components/ui'
 import { UploadCard } from '@/components/UploadCard'
 import {
+  JOB_FAILURE,
   documentName,
   fileName,
   formatDate,
   formatTime,
-  jobErrorLabel,
   jobGoalLabel,
   jobStageLabel,
   jobStateLabel,
@@ -125,48 +125,29 @@ function JobCard({
     >
       <div className="space-y-3 px-4 py-3">
         <Progress done={job.processed} total={job.total} />
-        {running && jobStageLabel(job.stage) ? (
+        {running ? (
           <p role="status" className="text-small font-medium text-ink">
-            {jobStageLabel(job.stage)}
-          </p>
-        ) : null}
-        {job.current ? (
-          <p className="truncate text-caption text-ink-faint" title={job.current}>
-            сейчас: {fileName(job.current)}
+            Обрабатываю…
           </p>
         ) : null}
         {eta ? <p className="text-caption text-ink-faint">{eta}</p> : null}
 
-        <dl className="grid gap-1 text-caption sm:grid-cols-2">
-          <div>
-            <dt className="text-ink-faint">начато</dt>
-            <dd className="numeric text-ink-soft">{formatDate(job.started_at) || '—'}</dd>
-          </div>
-          <div>
-            <dt className="text-ink-faint">закончено</dt>
-            <dd className="numeric text-ink-soft">{formatDate(job.finished_at) || '—'}</dd>
-          </div>
-        </dl>
-
         {job.error ? (
           <p className="border border-rust/30 bg-rust-soft px-3 py-2 text-small text-rust">
-            {jobErrorLabel(job.error)}
+            {JOB_FAILURE}
           </p>
         ) : null}
 
         {job.failures.length > 0 ? (
           <div className="border border-rust/25 bg-rust-soft px-3 py-2">
             <p className="text-caption font-medium text-rust">
-              Не удалось обработать: {job.failures.length}
+              Не обработано: {job.failures.length}
             </p>
             <ul className="mt-1 divide-y divide-rust/15">
               {job.failures.map((failure) => (
                 <li key={failure.target} className="py-1.5 text-small">
-                  <p className="break-words font-medium text-ink" title={failure.target}>
+                  <p className="truncate text-ink-soft" title={failure.target}>
                     {fileName(failure.target) || failure.target}
-                  </p>
-                  <p className="break-words text-caption text-rust">
-                    {jobErrorLabel(failure.error)}
                   </p>
                 </li>
               ))}
@@ -191,14 +172,46 @@ function JobCard({
                   >
                     {name}
                   </Link>
-                  <span className="numeric font-mono text-caption text-ink-faint">
-                    {report.pages} {plural(report.pages, 'страница', 'страницы', 'страниц')}
-                  </span>
+                  {report.pages > 1 ? (
+                    <span className="numeric font-mono text-caption text-ink-faint">
+                      {report.pages} {plural(report.pages, 'страница', 'страницы', 'страниц')}
+                    </span>
+                  ) : null}
                 </li>
               )
             })}
           </ul>
         ) : null}
+
+        <details className="border-t border-rule pt-2">
+          <summary className="cursor-pointer select-none text-caption text-ink-faint transition-colors hover:text-ink-soft">
+            Подробности обработки
+          </summary>
+          <dl className="mt-2 grid gap-1 text-caption sm:grid-cols-2">
+            {jobStageLabel(job.stage) ? (
+              <div>
+                <dt className="text-ink-faint">этап</dt>
+                <dd className="text-ink-soft">{jobStageLabel(job.stage)}</dd>
+              </div>
+            ) : null}
+            {job.current ? (
+              <div className="min-w-0 sm:col-span-2">
+                <dt className="text-ink-faint">файл</dt>
+                <dd className="break-all text-ink-soft" title={job.current}>
+                  {fileName(job.current)}
+                </dd>
+              </div>
+            ) : null}
+            <div>
+              <dt className="text-ink-faint">начато</dt>
+              <dd className="numeric text-ink-soft">{formatDate(job.started_at) || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-ink-faint">закончено</dt>
+              <dd className="numeric text-ink-soft">{formatDate(job.finished_at) || '—'}</dd>
+            </div>
+          </dl>
+        </details>
       </div>
     </Card>
   )
@@ -474,7 +487,7 @@ function SourceCard({
 
             {working.length === 0 && missing.length === 0 ? (
               <p className="text-small text-ink-soft">
-                {scan.data ? 'В папке нет изменений.' : 'Все файлы из папки уже в корпусе.'}
+                {scan.data ? 'В папке нет изменений.' : 'Все файлы из папки уже добавлены.'}
               </p>
             ) : null}
 
@@ -711,9 +724,6 @@ export function QueueScreen() {
                               </span>
                               <span className="numeric block font-mono text-caption text-ink-faint">
                                 {formatTime(job.created_at) || formatDate(job.created_at)}
-                                {running && jobStageLabel(job.stage)
-                                  ? ` · ${jobStageLabel(job.stage)}`
-                                  : ''}
                               </span>
                             </span>
                             {job.state === 'done' ? (
@@ -724,7 +734,7 @@ export function QueueScreen() {
                                   <span className="numeric font-mono text-caption text-ink-faint">
                                     {job.total === null
                                       ? `${job.processed}`
-                                      : `${job.processed}/${job.total}`}
+                                      : `${job.processed} из ${job.total}`}
                                   </span>
                                 ) : null}
                                 <Badge tone={jobTone(job.state)}>{jobStateLabel(job.state)}</Badge>

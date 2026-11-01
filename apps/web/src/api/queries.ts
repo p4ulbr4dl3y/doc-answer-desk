@@ -5,9 +5,10 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { isCancelled } from '@/lib/errors'
+import { documentName } from '@/lib/format'
 
 import * as api from './client'
 import type { CorpusSort } from './client'
@@ -130,6 +131,54 @@ export function useDocumentLookup(documentIds: readonly string[]) {
       staleTime: 60_000,
     })),
   })
+}
+
+/** What a screen needs to name a document it only knows by id. */
+export type DocumentRef = {
+  name: string
+  /** How many pages the document has; `1` means a page number adds nothing. */
+  pages: number
+}
+
+/**
+ * Names for a set of ids: the first corpus page covers most of them, the rest are looked
+ * up once each. `null` means the id is no longer in the index.
+ */
+export function useDocumentNames(documentIds: readonly string[]): Map<string, DocumentRef | null> {
+  const corpus = useDocuments(undefined, 200)
+  const known = useMemo(() => {
+    const refs = new Map<string, DocumentRef>()
+    for (const document of corpus.data?.documents ?? []) {
+      refs.set(document.document_id, {
+        name: documentName(document),
+        pages: document.page_to - document.page_from + 1,
+      })
+    }
+    return refs
+  }, [corpus.data?.documents])
+  // Wait for the corpus page: otherwise every id is "unknown" for one render and a screen
+  // fires a request per document before the names arrive.
+  const unknown = useMemo(() => {
+    if (corpus.isPending) return []
+    const ids = new Set<string>()
+    for (const documentId of documentIds) {
+      if (!known.has(documentId)) ids.add(documentId)
+    }
+    return [...ids]
+  }, [documentIds, known, corpus.isPending])
+  const lookups = useDocumentLookup(unknown)
+  return useMemo(() => {
+    const refs = new Map<string, DocumentRef | null>()
+    for (const [documentId, ref] of known) refs.set(documentId, ref)
+    unknown.forEach((documentId, index) => {
+      const data = lookups[index]?.data
+      refs.set(
+        documentId,
+        data && data.page_count > 0 ? { name: documentName(data), pages: data.page_count } : null,
+      )
+    })
+    return refs
+  }, [known, unknown, lookups])
 }
 
 /** Newest dialogues first; `before` walks the whole journal, not a fixed tail. */

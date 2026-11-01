@@ -240,7 +240,9 @@ test('a refused rename is an error, not a silent rename', async ({ page }) => {
   await page.getByRole('button', { name: 'Сохранить' }).click()
 
   await expect(page.getByText('Название не сохранилось')).toBeVisible()
-  await expect(page.getByText('у ключа нет права менять диалоги')).toBeVisible()
+  // The wire text is for the log; the screen says what the reader can do.
+  await expect(page.getByText('У ключа доступа нет прав на это действие.')).toBeVisible()
+  await expect(page.getByText('у ключа нет права менять диалоги')).toHaveCount(0)
   // The draft stays open: retyping a rejected name is not the reader's job.
   await expect(page.getByRole('textbox', { name: 'Название диалога' })).toHaveValue('Другое имя')
   await page.getByRole('button', { name: 'Отмена' }).click()
