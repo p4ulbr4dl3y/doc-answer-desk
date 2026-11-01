@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import { can, useDeleteDocument, useMe, usePages, useUpdateDocumentMeta } from '@/api/queries'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
+import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
 import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
@@ -18,6 +19,14 @@ import { usePageTitle } from '@/lib/title'
 function humanPage(value: FormDataEntryValue | null): number | undefined {
   const page = intValue(value, { min: 1 })
   return page === undefined ? undefined : page - 1
+}
+
+function PageMark({ index }: { index: number }) {
+  return (
+    <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
+      {pageLabel(index, index)}
+    </p>
+  )
 }
 
 function PageWindowForm({
@@ -92,7 +101,6 @@ export function DocumentScreen() {
   const pages = usePages(documentId, search.page_from, search.page_to)
   const remove = useDeleteDocument()
 
-  const firstPageRef = useRef<HTMLLIElement | null>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
   const pagesButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -104,6 +112,9 @@ export function DocumentScreen() {
   // effect that resets state after the first paint.
   const [view, setView] = useState<{ id: string; mode: ViewMode }>({ id: documentId, mode: 'text' })
   const viewMode = view.id === documentId ? view.mode : 'text'
+  // A split needs the whole width it can get: two narrow columns read worse than one mode
+  // at a time, and the outline would take another 14rem from both.
+  const comparing = viewMode === 'split'
   const setViewMode = (mode: ViewMode) => setView({ id: documentId, mode })
   const [pagesOpen, setPagesOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -153,14 +164,35 @@ export function DocumentScreen() {
     setHit(next)
   }
 
+  /**
+   * A split shows every page twice, once as text and once as a scan, and the two panes
+   * scroll on their own. Moving to a page therefore means moving each copy; the text copy
+   * is the one that tells us where the reader is, because it is the one they read.
+   */
+  function pageCards(): HTMLElement[] {
+    const seen = new Set<string>()
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-page-index]')).filter(
+      (card) => {
+        const index = card.dataset.pageIndex ?? ''
+        if (seen.has(index)) return false
+        seen.add(index)
+        return true
+      },
+    )
+  }
+
+  function scrollToPage(index: number, behavior: ScrollBehavior = 'smooth') {
+    document
+      .querySelectorAll<HTMLElement>(`[data-page-index="${index}"]`)
+      .forEach((card) => card.scrollIntoView({ block: 'start', behavior }))
+  }
+
   // A citation link points at a page window, which may start far down the document. One
   // frame after the commit the router has stopped scrolling and the first page can be put
   // under the sticky toolbar.
   useEffect(() => {
     if (search.page_from === undefined) return
-    const frame = requestAnimationFrame(() => {
-      firstPageRef.current?.scrollIntoView({ block: 'start' })
-    })
+    const frame = requestAnimationFrame(() => scrollToPage(search.page_from ?? 0, 'auto'))
     return () => cancelAnimationFrame(frame)
   }, [search.page_from, search.page_to, pages.data])
 
@@ -192,14 +224,14 @@ export function DocumentScreen() {
         return
       }
 
-      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-page-index]'))
+      const cards = pageCards()
       if (cards.length === 0) return
       let current = -1
       cards.forEach((card, index) => {
         if (card.getBoundingClientRect().top <= 120) current = index
       })
-      const target = Math.min(cards.length - 1, Math.max(0, current + (forward ? 1 : -1)))
-      cards[target]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      const target = cards[Math.min(cards.length - 1, Math.max(0, current + (forward ? 1 : -1)))]
+      if (target?.dataset.pageIndex) scrollToPage(Number(target.dataset.pageIndex))
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -346,7 +378,7 @@ export function DocumentScreen() {
                   setPagesOpen(false)
                   setOutlineOpen((open) => !open)
                 }}
-                className="xl:hidden"
+                className={comparing ? '' : 'xl:hidden'}
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -464,7 +496,11 @@ export function DocumentScreen() {
               className="fixed inset-0 z-10"
               onClick={() => setOutlineOpen(false)}
             />
-            <div className="absolute inset-x-0 top-full z-20 mt-2 max-h-[60dvh] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop xl:hidden">
+            <div
+              className={`absolute inset-x-0 top-full z-20 mt-2 max-h-[60dvh] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
+                comparing ? '' : 'xl:hidden'
+              }`}
+            >
               <p className="mb-1 px-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
                 Содержание
               </p>
@@ -624,7 +660,7 @@ export function DocumentScreen() {
       ) : null}
 
       {scanAvailable && canonical.length > 0 ? (
-        <ViewSwitch mode={viewMode} onChange={setViewMode} hideSplitOnNarrow />
+        <ViewSwitch mode={viewMode} onChange={setViewMode} />
       ) : null}
 
       <div className="flex items-start gap-8">
@@ -662,6 +698,63 @@ export function DocumentScreen() {
                     : 'Ссылка могла устареть: такого документа больше нет.'}
                 </EmptyState>
               </Card>
+            ) : comparing ? (
+              <div
+                aria-label="Сравнение текста и скана"
+                className="fixed inset-0 z-40 flex flex-col bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
+              >
+                <div className="flex items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
+                  <p className="min-w-0 flex-1 truncate text-small font-medium text-ink">
+                    {title}
+                    <span className="text-ink-faint"> · сравнение</span>
+                  </p>
+                  <CloseButton label="Выйти из сравнения" onClick={() => setViewMode('text')} />
+                </div>
+                <div
+                  data-pane="text"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pr-1"
+                >
+                  {canonical.map(({ page, blocks: pageContent }, index) => (
+                    <section
+                      key={page.index}
+                      id={`text-page-${page.index}`}
+                      data-page-index={page.index}
+                      className="page-sheet scroll-mt-16 px-4 py-5 sm:px-6 sm:py-7"
+                    >
+                      {multiPage ? <PageMark index={page.index} /> : null}
+                      {pageContent.length > 0 ? (
+                        <DocumentView
+                          blocks={
+                            index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent
+                          }
+                          query={query}
+                          mode="text"
+                        />
+                      ) : (
+                        <p className="text-small text-ink-faint">
+                          На этой странице нет распознанного текста — только изображение.
+                        </p>
+                      )}
+                    </section>
+                  ))}
+                </div>
+                <div
+                  data-pane="scan"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pl-1"
+                >
+                  {canonical.map(({ page }) => (
+                    <section
+                      key={page.index}
+                      id={`scan-page-${page.index}`}
+                      data-page-index={page.index}
+                      className="page-sheet scroll-mt-16 px-3 py-4"
+                    >
+                      {multiPage ? <PageMark index={page.index} /> : null}
+                      <ScanPage documentId={documentId} page={page} expandable flat />
+                    </section>
+                  ))}
+                </div>
+              </div>
             ) : (
               <ol className="mx-auto w-full max-w-[52rem] space-y-5">
                 {canonical.map(({ page, blocks: pageContent }, index) => (
@@ -669,14 +762,9 @@ export function DocumentScreen() {
                     key={page.index}
                     id={`page-${page.index}`}
                     data-page-index={page.index}
-                    ref={index === 0 ? firstPageRef : undefined}
                     className="page-sheet scroll-mt-16 px-4 py-5 sm:px-8 sm:py-8 md:scroll-mt-28 md:px-12"
                   >
-                    {multiPage ? (
-                      <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
-                        {pageLabel(page.index, page.index)}
-                      </p>
-                    ) : null}
+                    {multiPage ? <PageMark index={page.index} /> : null}
                     {pageContent.length > 0 ? (
                       <DocumentView
                         blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
@@ -708,7 +796,7 @@ export function DocumentScreen() {
           ) : null}
         </div>
 
-        {outline.length > 1 ? (
+        {outline.length > 1 && !comparing ? (
           <nav aria-label="Содержание" className="sticky top-24 hidden w-56 shrink-0 xl:block">
             <p className="mb-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
               Содержание

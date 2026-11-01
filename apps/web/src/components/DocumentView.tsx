@@ -177,12 +177,9 @@ const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
 export function ViewSwitch({
   mode,
   onChange,
-  hideSplitOnNarrow = false,
 }: {
   mode: ViewMode
   onChange: (mode: ViewMode) => void
-  /** Two columns do not fit a phone, and a stacked split is just a long scan. */
-  hideSplitOnNarrow?: boolean
 }) {
   return (
     <div
@@ -196,9 +193,7 @@ export function ViewSwitch({
           type="button"
           aria-pressed={mode === option.value}
           onClick={() => onChange(option.value)}
-          className={`min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
-            hideSplitOnNarrow && option.value === 'split' ? 'hidden md:inline-flex' : 'inline-flex'
-          } ${
+          className={`inline-flex min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
             mode === option.value
               ? 'bg-ink text-sheet'
               : 'text-ink-soft hover:bg-paper hover:text-ink'

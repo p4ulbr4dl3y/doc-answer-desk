@@ -112,7 +112,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: PAGES }))
   // Registered after the page window: a more specific route wins in Playwright.
-  await page.route('**/documents/doc-1/pages/0/image**', (route) =>
+  await page.route('**/documents/doc-1/pages/*/image**', (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: PAGE_PNG }),
   )
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
@@ -162,6 +162,55 @@ test('a one-page document has no page controls at all', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Весь документ' })).toHaveCount(0)
   await expect(page.getByText(/Показаны:/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Позже →' })).toHaveCount(0)
+})
+
+test('the split scrolls text and scan on their own and closes on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  const longText = 'Оплата в течение 30 календарных дней. '.repeat(4)
+  const tall = {
+    ...PAGES,
+    page_count: 2,
+    pages: [0, 1].map((index) => ({
+      ...PAGES.pages[0],
+      index,
+      blocks: Array.from({ length: 12 }, (_, block) => ({
+        block_id: `b${index}-${block}`,
+        type: 'text',
+        text: longText,
+        bbox: [100, 200, 900, 300],
+        tables: [],
+      })),
+    })),
+  }
+  // The page list only; the raster endpoint has its own route below.
+  await page.route(/\/documents\/doc-1\/pages(\?|$)/, (route) => route.fulfill({ json: tall }))
+  await page.goto('/corpus/doc-1')
+
+  await page.getByRole('button', { name: 'Скан и текст', exact: true }).click()
+  const text = page.locator('[data-pane="text"]')
+  const scan = page.locator('[data-pane="scan"]')
+  await expect(text).toBeVisible()
+
+  // Each pane owns its scroll: moving the text leaves the scan where it was.
+  await text.evaluate((el) => {
+    el.scrollTop = 300
+  })
+  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBe(300)
+  await expect.poll(() => scan.evaluate((el) => el.scrollTop)).toBe(0)
+  await scan.evaluate((el) => {
+    el.scrollTop = 120
+  })
+  await expect.poll(() => scan.evaluate((el) => el.scrollTop)).toBe(120)
+  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBe(300)
+  // The page behind the comparison stays put.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await page.getByRole('button', { name: 'Выйти из сравнения' }).click()
+  await expect(page.locator('[data-pane]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Текст', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
 })
 
 test('the scan opens in a viewer that zooms and closes with Esc', async ({ page }) => {
