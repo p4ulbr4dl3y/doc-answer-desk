@@ -9,7 +9,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
-import { documentName, documentsLabel, formatDate } from '@/lib/format'
+import { documentName, documentsDative, documentsLabel, formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -123,8 +123,8 @@ export function NewChatScreen() {
         {docs.length > 0 ? (
           <p className="text-small text-ink-soft">
             {strict
-              ? `Вопрос только по ${documentsLabel(docs.length)}.`
-              : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
+              ? `Вопрос только по ${documentsDative(docs.length)}.`
+              : `Выбрано: ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
           </p>
         ) : null}
 

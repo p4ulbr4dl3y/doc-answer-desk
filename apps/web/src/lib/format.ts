@@ -65,6 +65,11 @@ export function documentsLabel(count: number): string {
   return `${count} ${plural(count, 'документ', 'документа', 'документов')}`
 }
 
+/** «по 1 документу», «по 3 документам»: the preposition governs the dative, not the nominative. */
+export function documentsDative(count: number): string {
+  return `${count} ${plural(count, 'документу', 'документам', 'документам')}`
+}
+
 export function jobStateLabel(state: string): string {
   switch (state) {
     case 'queued':

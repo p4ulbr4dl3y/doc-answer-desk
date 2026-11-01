@@ -13,7 +13,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentsLabel } from '@/lib/format'
+import { documentName, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
@@ -385,8 +385,8 @@ export function SessionScreen() {
               {docs.length > 0 ? (
                 <p className="mb-1 px-1 text-caption text-ink-soft">
                   {strict
-                    ? `Вопрос только по ${documentsLabel(docs.length)}.`
-                    : `Выбрано ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
+                    ? `Вопрос только по ${documentsDative(docs.length)}.`
+                    : `Выбрано: ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
                 </p>
               ) : null}
               <Composer

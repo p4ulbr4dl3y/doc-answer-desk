@@ -6,6 +6,7 @@ import {
   citedPageLabel,
   documentName,
   documentNames,
+  documentsDative,
   documentsLabel,
   fileName,
   formatBytes,
@@ -81,6 +82,15 @@ describe('documentsLabel', () => {
   it('counts documents in words', () => {
     expect(documentsLabel(1)).toBe('1 документ')
     expect(documentsLabel(30)).toBe('30 документов')
+  })
+})
+
+describe('documentsDative', () => {
+  it('declines the noun after «по»', () => {
+    expect(documentsDative(1)).toBe('1 документу')
+    expect(documentsDative(3)).toBe('3 документам')
+    expect(documentsDative(11)).toBe('11 документам')
+    expect(documentsDative(21)).toBe('21 документу')
   })
 })
 
