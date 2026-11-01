@@ -39,14 +39,18 @@ from ocrrag_core import (
     Citation,
     ContextOverflow,
     Hit,
+    HitsFound,
     LlmFailed,
     OcrRagError,
     PermanentError,
+    ProgressSink,
     SearchFn,
+    StepStarted,
 )
 from ocrrag_core.ports import Answerer
 from ocrrag_lib_answer import (
     append_history,
+    citation,
     citation_markers,
     estimate_messages,
     format_hits,
@@ -187,6 +191,7 @@ class AgentAnswerer(Answerer):
         stats = _Stats()
         stalled = 0
         steps = 0
+        trace_step = 0
         final: Reply | None = None
 
         for steps in range(1, self._settings.max_steps + 1):
@@ -243,7 +248,14 @@ class AgentAnswerer(Answerer):
 
                 step_calls += 1
                 stats.tool_calls += 1
-                content, found, duplicate = await self._run_tool(search, call, cache)
+                trace_step += 1
+                content, found, duplicate = await self._run_tool(
+                    search,
+                    call,
+                    cache,
+                    step=trace_step,
+                    progress=opts.progress,
+                )
                 if duplicate:
                     stats.duplicate_searches += 1
                 else:
@@ -283,7 +295,7 @@ class AgentAnswerer(Answerer):
                 tool_hits=tool_hits,
                 deadline=deadline,
             )
-        answer = self._finish(final, seen, earlier, opts, stats, steps=steps)
+        answer = self._finish(final, seen, earlier, opts, stats)
         self._trace(query, messages, final, answer, seen)
         return answer
 
@@ -294,6 +306,9 @@ class AgentAnswerer(Answerer):
         search: SearchFn,
         call: ToolCall,
         cache: dict[SearchKey, list[Hit]],
+        *,
+        step: int,
+        progress: ProgressSink | None,
     ) -> tuple[str, list[Hit], bool]:
         if call.name != SEARCH_TOOL_NAME:
             return f"error: unknown tool {call.name!r}", [], False
@@ -316,10 +331,29 @@ class AgentAnswerer(Answerer):
         if args.k > self._settings.search_k:
             args = args.model_copy(update={"k": self._settings.search_k})
 
+        if progress is not None:
+            progress(StepStarted(step=step, kind="tool_search", query=args.query))
+        started = time.monotonic()
+
+        def report(found: Sequence[Hit]) -> None:
+            if progress is None:
+                return
+            progress(
+                HitsFound(
+                    step=step,
+                    kind="tool_search",
+                    query=args.query,
+                    hits=tuple(citation(hit) for hit in found),
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                )
+            )
+
         key: SearchKey = (normalize_query(args.query), args.k, args.document_ids)
         if key in cache:
             log.debug("%s: duplicate search %r", self.name, args.query)
-            return DUPLICATE_PROMPT, cache[key], True
+            found = cache[key]
+            report(found)
+            return DUPLICATE_PROMPT, found, True
 
         try:
             text, found = await run_search(
@@ -331,9 +365,11 @@ class AgentAnswerer(Answerer):
             )
         except OcrRagError as exc:
             log.warning("%s: search failed: %s", self.name, exc)
+            report([])
             return f"error: search failed: {_short(exc)}", [], False
         log.debug("%s: search %r k=%d -> %d hit(s)", self.name, args.query, args.k, len(found))
         cache[key] = found
+        report(found)
         return text, found, False
 
     async def _final_answer(
@@ -475,8 +511,6 @@ class AgentAnswerer(Answerer):
         earlier: Mapping[str, Citation],
         opts: AnswerOptions,
         stats: _Stats,
-        *,
-        steps: int,
     ) -> Answer:
         text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
@@ -500,19 +534,17 @@ class AgentAnswerer(Answerer):
             text=text,
             citations=tuple(citations),
             grounding="answerer",
+            refused=refused,
+            truncated=truncated,
             attrs={
-                "steps": str(steps),
                 "llm_calls": str(stats.llm_calls),
                 "tool_calls": str(stats.tool_calls),
                 "tool_calls_rejected": str(stats.tool_calls_rejected),
                 "searches": str(stats.searches),
                 "duplicate_searches": str(stats.duplicate_searches),
-                "chunks_seen": str(len(seen)),
                 "history_citations": str(len(earlier)),
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
-                "truncated": "true" if truncated else "false",
-                "refused": "true" if refused else "false",
                 "prompt_tokens": str(stats.prompt_tokens),
                 "completion_tokens": str(stats.completion_tokens),
                 "deadline": "hit" if stats.deadline_hit else "none",
@@ -552,6 +584,8 @@ class AgentAnswerer(Answerer):
             "answer": {
                 "text": answer.text,
                 "citations": [citation.chunk_id for citation in answer.citations],
+                "refused": answer.refused,
+                "truncated": answer.truncated,
                 "attrs": dict(answer.attrs),
             },
             "seen_chunk_ids": list(seen),

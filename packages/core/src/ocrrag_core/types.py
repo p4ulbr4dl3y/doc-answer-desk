@@ -5,6 +5,7 @@ Rule: no third-party types (PIL, numpy, torch, ORM models) cross these boundarie
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -253,11 +254,69 @@ class Citation(Spec):
     block_ids: tuple[str, ...] = ()
 
 
+# What an answerer did, in the vocabulary a reader can follow: retrieval, the agent's
+# own search, reranking, and generation. The set is closed so a client maps every step to
+# a phrase instead of printing a token it does not know.
+StepKind = Literal["retrieve", "tool_search", "rerank", "generate"]
+
+
+class AgentStep(Spec):
+    """One observable move an answerer made, in the order the turn made it.
+
+    `hits` is how many fragments the step produced; the fragments themselves travel in
+    `HitsFound` while the turn is live and are not duplicated in the stored answer.
+    `duration_ms` is wall-clock time for that move and may be zero when a plugin does not
+    measure it.
+    """
+
+    step: int
+    kind: StepKind
+    query: str = ""
+    hits: int = 0
+    duration_ms: int = 0
+
+
 class Answer(Spec):
     text: str
     citations: tuple[Citation, ...] = ()
     grounding: Literal["answerer", "auto"] = "answerer"
+    # Explicit assertions from the answerer, not something a client guesses from wording:
+    # a refusal is a claim about the corpus, a truncation is the model hitting its token
+    # limit. `refused=None` keeps the signal absent for an answerer that does not say.
+    refused: bool | None = None
+    truncated: bool = False
+    steps: tuple[AgentStep, ...] = ()
+    # Free-form diagnostics only. Anything a consumer branches on belongs in a typed field
+    # above; `attrs` is for traces and operators.
     attrs: dict[str, str] = Field(default_factory=dict)
+
+
+class StepStarted(Spec):
+    """An answerer is about to retrieve, search, rerank or generate."""
+
+    step: int
+    kind: StepKind
+    query: str = ""
+
+
+class HitsFound(Spec):
+    """The fragments a step produced, so a live screen can show them before the answer."""
+
+    step: int
+    kind: StepKind = "tool_search"
+    query: str = ""
+    hits: tuple[Citation, ...] = ()
+    duration_ms: int = 0
+
+
+class AnswerCompleted(Spec):
+    """The final answer, after the pipeline attached steps and fallback citations."""
+
+    answer: Answer
+
+
+ProgressEvent = StepStarted | HitsFound | AnswerCompleted
+ProgressSink = Callable[[ProgressEvent], None]
 
 
 class Capabilities(Spec):
@@ -344,6 +403,12 @@ class AnswerOptions(Spec):
     context: ContextOptions = ContextOptions()
     auto_citations: bool = True
     history: tuple[Turn, ...] = ()
+    # An observer, not a port method: `Answerer.answer` keeps its signature (ADR-0035),
+    # and a plugin that has nothing to report simply ignores the callback. The pipeline
+    # always installs one to collect `Answer.steps`; an app may wrap it to stream events.
+    # Excluded from dumps: a callback is runtime machinery, has no JSON form, and must
+    # not enter a pipeline fingerprint.
+    progress: ProgressSink | None = Field(default=None, exclude=True)
 
 
 class StageOptions(Spec):

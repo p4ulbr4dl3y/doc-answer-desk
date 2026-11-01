@@ -11,8 +11,10 @@ from ocrrag_core import (
     AnswerOptions,
     Citation,
     Hit,
+    HitsFound,
     LlmFailed,
     PermanentError,
+    ProgressEvent,
     Turn,
     estimate_tokens,
 )
@@ -53,6 +55,11 @@ def hit(chunk_id: str, text: str, *, page: int = 0, score: float = 0.5) -> Hit:
         score=score,
         score_kind="cosine",
     )
+
+
+def reported_steps(events: list[ProgressEvent]) -> list[HitsFound]:
+    """Steps a live listener can show: the agent reports searches, not its own calls."""
+    return [event for event in events if isinstance(event, HitsFound)]
 
 
 def chat_reply(
@@ -120,16 +127,25 @@ async def test_tool_search_returns_cited_chunks():
         return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
 
     calls: list[tuple[str, int | None, Any]] = []
+    events: list[ProgressEvent] = []
     plugin = await make_plugin(handler, fake_search([found], calls))
     try:
-        answer = await plugin.answer("какой штраф", [initial], AnswerOptions(max_citations=5))
+        answer = await plugin.answer(
+            "какой штраф", [initial], AnswerOptions(max_citations=5, progress=events.append)
+        )
     finally:
         await plugin.aclose()
 
     assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
     assert answer.citations[0].page_from == 3
     assert answer.text == "Штраф 500 [d:2]"
-    assert answer.attrs["steps"] == "2", "one tool call plus one final answer"
+    assert len(bodies) == 2, "one tool call plus one final answer"
+    steps = reported_steps(events)
+    assert [(step.kind, step.query) for step in steps] == [("tool_search", "штраф")]
+    assert [fragment.chunk_id for fragment in steps[0].hits] == ["d:2"], (
+        "the live screen sees the fragment"
+    )
+    assert steps[0].duration_ms >= 0
     assert calls
     assert calls[0][0] == "штраф"
     assert bodies[0]["tools"][0]["function"]["name"] == "search_documents"
@@ -162,7 +178,8 @@ async def test_trace_records_the_transcript_and_loop_counters(tmp_path):
     assert record["query"] == "какой штраф"
     assert record["answer"]["text"] == answer.text
     assert record["answer"]["citations"] == ["d:2"]
-    assert record["answer"]["attrs"]["steps"] == "2"
+    assert record["answer"]["refused"] is False
+    assert record["answer"]["truncated"] is False
     assert record["final"] == {"content": "Штраф 500 [d:2]", "finish_reason": "stop"}
     assert [message["role"] for message in record["messages"]] == [
         "system",
@@ -229,7 +246,7 @@ async def test_answer_without_tool_cites_initial_hit():
         await plugin.aclose()
 
     assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
-    assert answer.attrs["steps"] == "1"
+    assert answer.steps == (), "a turn without a search reports no step of its own"
 
 
 async def test_max_steps_forces_final_answer_without_tools():
@@ -248,15 +265,16 @@ async def test_max_steps_forces_final_answer_without_tools():
         fake_search([found]),
         AgentSettings(base_url="http://test", max_steps=2),
     )
+    events: list[ProgressEvent] = []
     try:
-        answer = await plugin.answer("вопрос", [], AnswerOptions())
+        answer = await plugin.answer("вопрос", [], AnswerOptions(progress=events.append))
     finally:
         await plugin.aclose()
 
     assert len(bodies) == 3
     assert "tools" not in bodies[-1], "final call must not offer tools"
     assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
-    assert answer.attrs["steps"] == "2"
+    assert [step.step for step in reported_steps(events)] == [1, 2]
 
 
 async def test_invalid_tool_arguments_are_returned_to_the_model():
@@ -346,15 +364,19 @@ async def test_multiple_tool_calls_in_one_step_are_all_executed():
         return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2], пеня 10 [d:3]"))
 
     plugin = await make_plugin(handler, search)
+    events: list[ProgressEvent] = []
     try:
-        answer = await plugin.answer("вопрос", [], AnswerOptions())
+        answer = await plugin.answer("вопрос", [], AnswerOptions(progress=events.append))
     finally:
         await plugin.aclose()
 
     assert queries == ["штраф", "пеня"]
     assert [citation.chunk_id for citation in answer.citations] == ["d:2", "d:3"]
     assert answer.attrs["tool_calls"] == "2"
-    assert answer.attrs["steps"] == "2"
+    assert [(step.step, step.query) for step in reported_steps(events)] == [
+        (1, "штраф"),
+        (2, "пеня"),
+    ]
     tool_messages = [message for message in bodies[1]["messages"] if message["role"] == "tool"]
     assert [message["tool_call_id"] for message in tool_messages] == ["a", "b"]
 
@@ -414,8 +436,10 @@ async def test_empty_search_result_is_explained_to_the_model():
 
 async def test_answer_without_markers_gets_no_citations():
     initial = hit("d:1", "аренда 100")
+    bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
         return httpx.Response(200, json=chat_reply(content="Аренда 100 рублей [d:404]"))
 
     plugin = await make_plugin(handler, fake_search([]))
@@ -426,7 +450,7 @@ async def test_answer_without_markers_gets_no_citations():
 
     assert answer.citations == (), "no silent fallback to the first seen hit"
     assert answer.attrs["citations"] == "none"
-    assert answer.attrs["chunks_seen"] == "1"
+    assert "[d:1]" in bodies[0]["messages"][-1]["content"], "the block reached the prompt"
 
 
 async def test_history_citation_is_resolved_from_an_earlier_turn():
@@ -493,7 +517,7 @@ async def test_truncated_answer_is_repaired_once():
         await plugin.aclose()
 
     assert answer.text == "Штраф 500 [d:2]."
-    assert answer.attrs["truncated"] == "false"
+    assert answer.truncated is False, "a repaired answer is whole"
     repair_messages = bodies[1]["messages"]
     assert repair_messages[-1]["content"].startswith("Ответ обрезан")
     assert repair_messages[-2] == {"role": "assistant", "content": "Штраф 500 [d:2]"}
@@ -517,7 +541,7 @@ async def test_unrepaired_truncated_answer_is_marked():
         await plugin.aclose()
 
     assert "обрезан" in answer.text
-    assert answer.attrs["truncated"] == "true"
+    assert answer.truncated is True
 
 
 async def test_per_step_tool_call_cap_rejects_extra_calls():
@@ -628,14 +652,15 @@ async def test_loop_stops_when_search_stops_finding_new_chunks():
         fake_search([found]),
         AgentSettings(base_url="http://test", max_stalled_steps=1),
     )
+    events: list[ProgressEvent] = []
     try:
-        answer = await plugin.answer("вопрос", [], AnswerOptions())
+        answer = await plugin.answer("вопрос", [], AnswerOptions(progress=events.append))
     finally:
         await plugin.aclose()
 
     assert len(bodies) == 3, "two search rounds plus one forced final call"
     assert "tools" not in bodies[-1]
-    assert answer.attrs["steps"] == "2"
+    assert [step.step for step in reported_steps(events)] == [1, 2]
     assert answer.attrs["searches"] == "2"
 
 
@@ -729,7 +754,7 @@ async def test_only_initial_hits_that_reach_the_prompt_are_citable():
     assert "[d:1]" in prompt
     assert "[d:2]" not in prompt, "second block does not fit the initial budget"
     assert answer.citations == (), "a hit that never reached the prompt is not citable"
-    assert answer.attrs["chunks_seen"] == "1"
+    assert prompt.count("] document=d") == 1, "only one block reached the prompt"
 
 
 async def test_initial_context_keeps_the_second_best_hit_after_core_reordering():
@@ -1172,7 +1197,7 @@ async def test_explicit_refusal_drops_citations_and_sets_the_flag():
     finally:
         await plugin.aclose()
 
-    assert answer.attrs["refused"] == "true"
+    assert answer.refused is True
     assert answer.text == "в документах нет штрафа за просрочку"
     assert answer.citations == (), "a refusal carries no citations"
 
@@ -1190,7 +1215,7 @@ async def test_refusal_marker_with_a_resolving_citation_is_an_answer():
     finally:
         await plugin.aclose()
 
-    assert answer.attrs["refused"] == "false", "a cited body is an answer, not a refusal"
+    assert answer.refused is False, "a cited body is an answer, not a refusal"
     assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
     assert answer.text == "правило есть, конкретного номера нет [d:1]"
 
@@ -1205,7 +1230,7 @@ async def test_a_plain_answer_is_reported_as_not_refused():
     finally:
         await plugin.aclose()
 
-    assert answer.attrs["refused"] == "false"
+    assert answer.refused is False
     assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
 
 
@@ -1219,5 +1244,5 @@ async def test_refusal_without_a_reason_gets_a_default_text():
     finally:
         await plugin.aclose()
 
-    assert answer.attrs["refused"] == "true"
+    assert answer.refused is True
     assert answer.text

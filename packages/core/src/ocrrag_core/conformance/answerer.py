@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..ports import Answerer
-from ..types import Answer, AnswerOptions, Hit
+from ..types import AgentStep, Answer, AnswerOptions, Hit
 from .plugin import check_plugin_identity
 
 
@@ -31,6 +31,14 @@ async def check_answerer(
     cited = {citation.chunk_id for citation in answer.citations}
     assert cited <= allowed, f"answerer cited chunks it never saw: {sorted(cited - allowed)}"
     assert answer.grounding in ("answerer", "auto"), "grounding must be explicit"
+    # Flags are typed data, not strings in `attrs`: a client branches on them, and an
+    # answerer that does not report a refusal leaves it absent instead of guessing.
+    assert answer.refused in (None, True, False), "refused must be a bool or None"
+    assert isinstance(answer.truncated, bool), "truncated must be a bool"
+    assert isinstance(answer.steps, tuple), "steps must be a tuple"
+    assert all(isinstance(step, AgentStep) for step in answer.steps), (
+        "every step must be an AgentStep"
+    )
     # A citation carries the blocks of its chunk, so a viewer can highlight the scan
     # rather than guess at the text. The field is additive, so an empty list is legal
     # for a legacy chunk without blocks; a chunk with blocks must be copied verbatim.

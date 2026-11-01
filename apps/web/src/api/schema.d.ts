@@ -349,6 +349,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentStep */
+        AgentStep: {
+            /** @default 0 */
+            duration_ms: number;
+            /** @default 0 */
+            hits: number;
+            /** @enum {string} */
+            kind: "retrieve" | "tool_search" | "rerank" | "generate";
+            /** @default  */
+            query: string;
+            step: number;
+        };
         /** Answer */
         Answer: {
             attrs?: {
@@ -361,7 +373,12 @@ export interface components {
              * @enum {string}
              */
             grounding: "answerer" | "auto";
+            refused?: boolean | null;
+            /** @default [] */
+            steps: components["schemas"]["AgentStep"][];
             text: string;
+            /** @default false */
+            truncated: boolean;
         };
         /** AskRequest */
         AskRequest: {

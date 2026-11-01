@@ -76,7 +76,7 @@ async def test_one_request_answers_from_the_given_hits():
     assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
     assert answer.citations[0].page_from == 3
     assert answer.attrs["llm_calls"] == "1"
-    assert answer.attrs["chunks_seen"] == "2"
+    assert bodies[0]["messages"][-1]["content"].count("] document=d") == 2
     assert answer.grounding == "answerer"
     assert len(bodies) == 1
 
@@ -122,7 +122,10 @@ async def test_fragments_reach_the_prompt_with_id_document_and_pages():
 
 
 async def test_a_citation_for_a_chunk_that_did_not_fit_is_dropped():
+    bodies: list[dict[str, Any]] = []
+
     def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
         return httpx.Response(200, json=chat_reply("Штраф 500 [d:2]"))
 
     plugin = await make_plugin(handler, max_hits=1)
@@ -135,7 +138,7 @@ async def test_a_citation_for_a_chunk_that_did_not_fit_is_dropped():
     finally:
         await plugin.aclose()
 
-    assert answer.attrs["chunks_seen"] == "1"
+    assert bodies[0]["messages"][-1]["content"].count("] document=d") == 1
     assert answer.citations == ()
     assert answer.attrs["citations"] == "none"
 
@@ -174,14 +177,13 @@ async def test_the_context_window_bounds_how_many_blocks_reach_the_prompt():
     hits = [hit(f"d:{index}", "текст " * 60, score=1.0 - index / 10) for index in range(8)]
     plugin = await make_plugin(handler, max_context_chars=1200)
     try:
-        answer = await plugin.answer("вопрос", hits, AnswerOptions(auto_citations=False))
+        await plugin.answer("вопрос", hits, AnswerOptions(auto_citations=False))
     finally:
         await plugin.aclose()
 
     prompt = bodies[0]["messages"][-1]["content"]
-    shown = int(answer.attrs["chunks_seen"])
+    shown = prompt.count("] document=d")
     assert 0 < shown < len(hits)
-    assert prompt.count("] document=d") == shown
 
 
 async def test_refusal_sets_the_flag_and_drops_every_citation():
@@ -198,7 +200,7 @@ async def test_refusal_sets_the_flag_and_drops_every_citation():
 
     assert answer.text == "нет данных о сроках."
     assert answer.citations == ()
-    assert answer.attrs["refused"] == "true"
+    assert answer.refused is True
 
 
 async def test_refusal_with_a_resolving_citation_is_an_answer():
@@ -213,7 +215,7 @@ async def test_refusal_with_a_resolving_citation_is_an_answer():
     finally:
         await plugin.aclose()
 
-    assert answer.attrs["refused"] == "false"
+    assert answer.refused is False
     assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
 
 
@@ -232,7 +234,7 @@ async def test_empty_hits_are_shown_as_empty_and_still_answered():
 
     assert "(пусто)" in bodies[0]["messages"][-1]["content"]
     assert answer.text.startswith("фрагментов нет.")
-    assert answer.attrs["refused"] == "true"
+    assert answer.refused is True
 
 
 async def test_truncated_answer_gets_one_repair_call():
@@ -257,7 +259,7 @@ async def test_truncated_answer_gets_one_repair_call():
     assert bodies[1]["max_tokens"] > bodies[0]["max_tokens"]
     assert answer.text == "Штраф 500 [d:1]"
     assert answer.attrs["llm_calls"] == "2"
-    assert answer.attrs["truncated"] == "false"
+    assert answer.truncated is False
 
 
 async def test_truncated_answer_without_repair_is_marked():
@@ -273,7 +275,7 @@ async def test_truncated_answer_without_repair_is_marked():
         await plugin.aclose()
 
     assert answer.text.endswith(TRUNCATED_MARKER)
-    assert answer.attrs["truncated"] == "true"
+    assert answer.truncated is True
     assert answer.attrs["llm_calls"] == "1"
 
 

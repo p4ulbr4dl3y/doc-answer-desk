@@ -2,17 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import pytest
 from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
 from ocrrag_core import (
+    Answer,
+    AnswerCompleted,
+    AnswerOptions,
     Block,
     CapabilityMismatch,
+    Citation,
     ConfigError,
+    Hit,
+    HitsFound,
     Pipeline,
+    ProgressEvent,
     RawDoc,
     RetrieveOptions,
     SourceRef,
     StageOptions,
+    StepStarted,
 )
 from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeOcr, FakeStore
 
@@ -313,3 +323,77 @@ async def test_a_batch_reports_the_sequence_for_every_document():
         await pipeline.aclose()
 
     assert seen == ["ocr", "chunking", "embedding", "indexing"] * 2
+
+
+class _SearchingAnswerer(FakeAnswerer):
+    """Reports two searches, the way the agent plugin does, and nothing else."""
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        sink = opts.progress
+        assert sink is not None, "the pipeline must always install a collector"
+        fragment = tuple(
+            Citation(
+                document_id=found.chunk.document_id,
+                chunk_id=found.chunk.id,
+                page_from=found.chunk.page_from,
+                page_to=found.chunk.page_to,
+                snippet=found.chunk.text[:40],
+            )
+            for found in hits[:1]
+        )
+        for step, term in enumerate(("штраф", "оплата"), 1):
+            sink(StepStarted(step=step, kind="tool_search", query=term))
+            sink(
+                HitsFound(
+                    step=step,
+                    kind="tool_search",
+                    query=term,
+                    hits=fragment,
+                    duration_ms=step * 10,
+                )
+            )
+        return Answer(text=f"итог по {query}")
+
+
+async def test_two_searches_become_two_ordered_steps_without_a_listener():
+    """`Answer.steps` belongs to the core: a plugin reports, the answer keeps the list."""
+    pipeline = await Pipeline.build(
+        make_spec(), make_registry(answerer={"fake": _SearchingAnswerer})
+    )
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        answer = await pipeline.ask("аренда")
+    finally:
+        await pipeline.aclose()
+
+    assert [(step.step, step.kind, step.query, step.hits) for step in answer.steps] == [
+        (1, "tool_search", "штраф", 1),
+        (2, "tool_search", "оплата", 1),
+    ]
+    assert [step.duration_ms for step in answer.steps] == [10, 20]
+
+
+async def test_a_listener_sees_each_step_then_the_completed_answer():
+    """The same sink serves a live screen now and SSE later: events end with the answer."""
+    events: list[ProgressEvent] = []
+    pipeline = await Pipeline.build(
+        make_spec(), make_registry(answerer={"fake": _SearchingAnswerer})
+    )
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        answer = await pipeline.ask("аренда", progress=events.append)
+    finally:
+        await pipeline.aclose()
+
+    assert [type(event) for event in events] == [
+        StepStarted,
+        HitsFound,
+        StepStarted,
+        HitsFound,
+        AnswerCompleted,
+    ]
+    completed = events[-1]
+    assert isinstance(completed, AnswerCompleted)
+    assert completed.answer.steps == answer.steps
+    fragments = [event for event in events if isinstance(event, HitsFound)]
+    assert [len(event.hits) for event in fragments] == [1, 1]

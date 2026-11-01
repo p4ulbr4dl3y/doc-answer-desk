@@ -158,18 +158,13 @@ async def predict_answers(
 
 
 def _refused(answer: Answer) -> bool | None:
-    """Only an explicit `answerer@1` attribute counts; the text is never interpreted.
+    """The typed flag only; the text is never interpreted.
 
     Refusal is a semantic claim about the corpus, so guessing it from wording would make the
-    metric measure the guesser. Until the answerer emits the flag, `refusal_correct` is
-    undefined by design.
+    metric measure the guesser. An answerer that does not report one leaves the flag absent,
+    and `refusal_correct` stays undefined by design.
     """
-    flag = answer.attrs.get("refused", "")
-    if flag == "true":
-        return True
-    if flag == "false":
-        return False
-    return None
+    return answer.refused
 
 
 async def run_eval(

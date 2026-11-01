@@ -38,7 +38,7 @@ class _StubPipeline:
             ),
             "вопрос вне корпуса": Answer(
                 text="В документах нет ответа.",
-                attrs={"refused": "true"},
+                refused=True,
             ),
         }
 
@@ -75,7 +75,7 @@ async def test_predict_answers_records_citations_and_explicit_refusal() -> None:
         text="30 дней [c1]", citations=("c1",), refused=None
     )
     assert predictions[1].answer is not None
-    assert predictions[1].answer.refused is True, "only the explicit attr is trusted"
+    assert predictions[1].answer.refused is True, "only the explicit field is trusted"
 
 
 async def test_predict_answers_leaves_an_unflagged_answer_unrecorded() -> None:
@@ -94,7 +94,7 @@ async def test_predict_answers_records_a_transport_failure_and_keeps_going() -> 
         async def ask(self, query: str, *, hits: tuple[Hit, ...] | None = None) -> Answer:
             if query == "какой срок оплаты":
                 raise LlmFailed("chat transport error: timeout")
-            return Answer(text="ОТКАЗ", attrs={"refused": "true"})
+            return Answer(text="ОТКАЗ", refused=True)
 
     predictions = await predict_answers(_Flaky(), DATASET, k=5)
 

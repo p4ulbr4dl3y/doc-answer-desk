@@ -49,7 +49,9 @@ from .tables import attach_tables
 from .titles import resolve_title
 from .tracing import NULL_TRACER, Tracer
 from .types import (
+    AgentStep,
     Answer,
+    AnswerCompleted,
     Chunk,
     ChunkVec,
     Citation,
@@ -57,11 +59,15 @@ from .types import (
     DocumentChunks,
     DocumentStat,
     Hit,
+    HitsFound,
     IngestResult,
+    ProgressEvent,
+    ProgressSink,
     RawDoc,
     RetrievalRequest,
     SourceKind,
     SourceRef,
+    StepStarted,
     StoreFilter,
     Turn,
 )
@@ -458,6 +464,7 @@ class Pipeline:
         max_per_document: int | None = None,
         history: Sequence[Turn] = (),
         hits: Sequence[Hit] | None = None,
+        progress: ProgressSink | None = None,
     ) -> Answer:
         """One question. `history` is earlier dialogue, passed through to the answerer.
 
@@ -470,11 +477,38 @@ class Pipeline:
         retrieval ids does not pay for the same search twice; when it is given, `k` and
         `candidates` describe nothing and are ignored. The caller owns the namespace: hits
         from another pipeline would answer from another index.
+
+        `progress` observes the turn while it runs. The pipeline always installs its own
+        collector, so `Answer.steps` is filled even when no app is watching; a listener
+        receives the same events, ending with `AnswerCompleted`.
         """
         with self._tracer.span("pipeline.ask", {"namespace": self.namespace}):
             opts = self.spec.options
+            steps: dict[int, AgentStep] = {}
+
+            def report(event: ProgressEvent) -> None:
+                # Events are the source of truth: a plugin announces a step, then fills
+                # in its hit count and duration. The turn ends with the collected list on
+                # the answer, so the field is never a dead copy.
+                if isinstance(event, StepStarted):
+                    steps[event.step] = AgentStep(
+                        step=event.step, kind=event.kind, query=event.query
+                    )
+                elif isinstance(event, HitsFound):
+                    steps[event.step] = AgentStep(
+                        step=event.step,
+                        kind=event.kind,
+                        query=event.query,
+                        hits=len(event.hits),
+                        duration_ms=event.duration_ms,
+                    )
+                if progress is not None:
+                    progress(event)
+
             # History comes from the request only; anything in the spec is ignored.
-            answer_opts = opts.answer.model_copy(update={"history": tuple(history)})
+            answer_opts = opts.answer.model_copy(
+                update={"history": tuple(history), "progress": report}
+            )
             wanted = k if k is not None else opts.retrieve.k
             if hits is not None:
                 found = list(hits)
@@ -500,7 +534,13 @@ class Pipeline:
                     raise DeadlineExceeded(
                         f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
                     ) from exc
-            return self._finalize(answer, found)
+            answer = self._finalize(answer, found)
+            collected = tuple(steps[key] for key in sorted(steps))
+            if collected:
+                answer = answer.model_copy(update={"steps": collected})
+            if progress is not None:
+                progress(AnswerCompleted(answer=answer))
+            return answer
 
     # --- lifecycle ---------------------------------------------------------
 
@@ -611,6 +651,7 @@ def hash_spec(spec: PipelineSpec) -> str:
     # namespace on every chat turn and force a full reindex. Drop the key instead of
     # emptying it, so hashes computed before `history` existed stay valid.
     payload["options"]["answer"].pop("history", None)
+    # `AnswerOptions.progress` is excluded at the field level: a callback has no JSON form.
     # A trace sink is diagnostics, not pipeline identity: a run with `trace_path` set must
     # share the namespace of an untraced one, or turning tracing on would re-index the
     # corpus and make the two runs incomparable.
