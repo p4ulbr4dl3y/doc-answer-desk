@@ -72,8 +72,9 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 | `POST` | `/ingest` | `{paths[], sources[]}` (ровно одно из двух) | `202 {job_id, state}` |
 | `GET` | `/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
 | `GET` | `/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
-| `GET` | `/jobs/{id}` | - | `{job_id, state, kind, targets[], current, total, processed, error, created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/jobs/{id}` | - | `{job_id, state, kind, targets[], current, total, processed, error, retry_of, failures[], created_at, started_at, finished_at, documents[]}` |
 | `POST` | `/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
+| `POST` | `/jobs/{id}/retry` | - | `202 JobStatus` нового job; `409 JobConflict`, если повтор уже идёт или job не повторяем |
 
 `GET /sources` связывает адрес с документом, который за ним стоит: `document_id` пуст,
 пока индекса нет, и называет документ, как только он появился. `title`, `pages` и
@@ -91,9 +92,12 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 (кроме id из `changed`/`unchanged`: переименование не считается удалением). Клиент сам
 решает, что индексировать и что удалять.
 
-Задание - файл `<jobs_root>/<id>.json` (version 1), записываемый атомарно при каждом
-изменении состояния. После рестарта `queued`/`running` возвращаются в очередь; попыток
-не больше трёх. `MAX_JOBS = 100` ограничивает только завершённую историю.
+Задание - файл `<jobs_root>/<id>.json` (version 2), записываемый атомарно при каждом
+изменении состояния. Журнал хранит единицы работы (`pending`, `running`, `done`,
+`failed`); `total` и `processed` считаются по ним. После рестарта `queued`/`running`
+возвращаются в очередь, `done` и `failed` единицы не повторяются; попыток процесса не
+больше трёх. `MAX_JOBS = 100` ограничивает только завершённую историю. Журнал v1
+читается и мигрирует в памяти (ADR-0037).
 
 `kind` (`upload`, `sources`, `paths`, `corpus`) и `targets` описывают цель задания
 данными; формулировки остаются клиенту. `current` - файл или uri, который читается
@@ -102,6 +106,14 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 следующем await. Повторная отмена идемпотентна, завершённое задание даёт `409 JobConflict`.
 Отмена записывается в журнал (`cancel_requested`), поэтому после рестарта отменённое
 задание не возобновляется.
+
+`state` завершённого задания: `done` - все файлы готовы, `partial` - часть готова и
+часть провалилась, `failed` - не готов ни один. `failures[]` содержит `{target, error}`
+для файлов, которые не попали в индекс. `retry_of` пуст у обычного задания и называет
+родителя у повтора. `POST /jobs/{id}/retry` создаёт новый job только из `failed` и
+`pending` единиц; родитель остаётся неизменным, а успешные документы не обрабатываются
+заново. Повторяются только `failed`/`partial`; отменённое и завершённое задание дают
+`409 JobConflict`.
 
 ## Поиск и ответы
 
