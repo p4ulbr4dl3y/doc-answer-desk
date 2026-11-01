@@ -31,6 +31,17 @@ async def check_answerer(
     cited = {citation.chunk_id for citation in answer.citations}
     assert cited <= allowed, f"answerer cited chunks it never saw: {sorted(cited - allowed)}"
     assert answer.grounding in ("answerer", "auto"), "grounding must be explicit"
+    # A citation carries the blocks of its chunk, so a viewer can highlight the scan
+    # rather than guess at the text. The field is additive, so an empty list is legal
+    # for a legacy chunk without blocks; a chunk with blocks must be copied verbatim.
+    chunks = {hit.chunk.id: hit.chunk for hit in (*hits, *seen_hits)}
+    for item in answer.citations:
+        chunk = chunks.get(item.chunk_id)
+        if chunk is not None and chunk.block_ids:
+            assert item.block_ids == chunk.block_ids, (
+                f"citation {item.chunk_id} lost its blocks: "
+                f"{item.block_ids!r} != {chunk.block_ids!r}"
+            )
 
     empty = await answerer.answer(query, [], opts or AnswerOptions())
     assert isinstance(empty, Answer), "answerer must handle an empty hit list"

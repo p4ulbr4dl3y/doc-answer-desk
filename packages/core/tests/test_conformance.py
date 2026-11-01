@@ -125,6 +125,45 @@ async def test_answerer_conformance():
     await check_answerer(FakeAnswerer(), [Hit(chunk=chunk, score=1.0, score_kind="cosine")])
 
 
+async def test_answerer_conformance_checks_the_blocks_of_a_citation():
+    from ocrrag_core.conformance import check_answerer
+    from ocrrag_core.testing import FakeAnswerer
+    from ocrrag_core.types import Answer, Chunk, Citation, Hit
+
+    chunk = Chunk(
+        id="d:1",
+        document_id="d",
+        text="аренда 100",
+        order=0,
+        page_from=0,
+        page_to=0,
+        block_ids=("b1", "b2"),
+    )
+    hit = Hit(chunk=chunk, score=1.0, score_kind="cosine")
+    citation = Citation(
+        document_id="d",
+        chunk_id="d:1",
+        page_from=0,
+        page_to=0,
+        snippet="аренда 100",
+        block_ids=("b1", "b2"),
+    )
+
+    class CopyingAnswerer(FakeAnswerer):
+        async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            return Answer(text="аренда 100 [d:1]", citations=(citation,))
+
+    class DroppingAnswerer(FakeAnswerer):
+        async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            return Answer(
+                text="аренда 100 [d:1]", citations=(citation.model_copy(update={"block_ids": ()}),)
+            )
+
+    await check_answerer(CopyingAnswerer(), [hit])
+    with pytest.raises(AssertionError, match="lost its blocks"):
+        await check_answerer(DroppingAnswerer(), [hit])
+
+
 async def test_answerer_conformance_allows_citations_from_tool_search():
     from ocrrag_core.conformance import check_answerer
     from ocrrag_core.testing import FakeAnswerer, FakeSettings

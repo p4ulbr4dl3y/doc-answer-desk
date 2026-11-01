@@ -35,6 +35,7 @@ def citation(hit: Hit) -> Citation:
         page_to=chunk.page_to,
         snippet=chunk.text[:SNIPPET_CHARS],
         source=hit.source,
+        block_ids=chunk.block_ids,
     )
 
 

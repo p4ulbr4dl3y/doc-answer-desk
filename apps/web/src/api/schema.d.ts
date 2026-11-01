@@ -377,6 +377,8 @@ export interface components {
         };
         /** Citation */
         Citation: {
+            /** @default [] */
+            block_ids: string[];
             chunk_id: string;
             document_id: string;
             page_from: number;

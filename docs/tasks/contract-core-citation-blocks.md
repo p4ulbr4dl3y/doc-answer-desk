@@ -12,7 +12,7 @@ scope:
   - apps/web/src/api/types.ts
   - docs/tasks/contract-core-citation-blocks.md
 depends_on: [s1-web-transport-adr]
-status: proposed
+status: done
 dod:
   - citation-field
   - resolve-blocks
@@ -44,8 +44,9 @@ dod:
 - **Источник - `Chunk.block_ids`, а не поиск по тексту.** `citation(hit)`
   (`packages/lib-answer/src/ocrrag_lib_answer/citations.py:29`) уже держит `Hit`, поэтому поле
   заполняется там и в `Pipeline._finalize` (`pipeline.py:536`) без новых запросов.
-- **Conformance доказывает связь.** Тест проверяет, что `block_ids` непустые для чанка с блоками и
-  что они принадлежат тому же документу; пустой список допустим для legacy-записей.
+- **Conformance доказывает связь.** Если у процитированного чанка есть блоки, `Citation.block_ids`
+  обязан совпасть с ними дословно; пустой список допустим для legacy-записи без блоков, и тест
+  падает только на потере блоков, а не на их отсутствии в источнике.
 
 ## DoD
 
@@ -54,5 +55,5 @@ dod:
 | `citation-field` | `Citation.block_ids: tuple[str, ...] = ()` |
 | `resolve-blocks` | `lib-answer/citations.py`: `citation(hit)` переносит `hit.chunk.block_ids` |
 | `finalize-blocks` | `pipeline._finalize` заполняет поле для `grounding="auto"` |
-| `conformance-blocks` | `conformance/answerer.py`: поле есть и указывает на блоки своего документа |
-| `schema-regenerated` | `make ui-types`, `schema.d.ts` и `types.ts` обновлены |
+| `conformance-blocks` | `conformance/answerer.py`: блоки цитаты совпадают с блоками чанка; тесты на копирование и потерю |
+| `schema-regenerated` | `make ui-types`: `Citation.block_ids` в `schema.d.ts`; `types.ts` берёт тип из схемы |

@@ -568,6 +568,7 @@ class Pipeline:
                 page_to=hit.chunk.page_to,
                 snippet=hit.chunk.text[:280],
                 source=hit.source,
+                block_ids=hit.chunk.block_ids,
             )
             for hit in hits[: self.spec.options.answer.max_citations]
         )

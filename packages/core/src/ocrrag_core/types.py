@@ -247,6 +247,10 @@ class Citation(Spec):
     page_to: int
     snippet: str
     source: str = ""
+    # The blocks of the cited chunk: the link between a citation and the scan it came
+    # from. Empty for records written before the field existed (ADR-0035), or for a
+    # plugin that does not fill it; a client shows those citations without a highlight.
+    block_ids: tuple[str, ...] = ()
 
 
 class Answer(Spec):

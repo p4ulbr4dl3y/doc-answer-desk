@@ -20,7 +20,9 @@ from ocrrag_lib_answer import (
 )
 
 
-def hit(chunk_id: str, text: str, *, score: float = 0.5, page: int = 0) -> Hit:
+def hit(
+    chunk_id: str, text: str, *, score: float = 0.5, page: int = 0, blocks: tuple[str, ...] = ()
+) -> Hit:
     return Hit(
         chunk=Chunk(
             id=chunk_id,
@@ -29,6 +31,7 @@ def hit(chunk_id: str, text: str, *, score: float = 0.5, page: int = 0) -> Hit:
             order=0,
             page_from=page,
             page_to=page,
+            block_ids=blocks,
         ),
         score=score,
         score_kind="cosine",
@@ -104,6 +107,11 @@ def test_citations_resolve_only_against_seen_chunks():
     seen = {"a1": hit("a1", "текст")}
     resolved = resolve_citations(["a1", "выдуманный", "a1"], seen)
     assert [item.chunk_id for item in resolved] == ["a1"]
+
+
+def test_a_citation_carries_the_blocks_of_its_chunk():
+    seen = {"a1": hit("a1", "текст", blocks=("b1", "b2"))}
+    assert resolve_citations(["a1"], seen)[0].block_ids == ("b1", "b2")
 
 
 def test_citations_fall_back_to_earlier_turns():

@@ -28,6 +28,7 @@ from ocrrag_core.errors import PermanentError, TransientError
 from ocrrag_core.stage_kinds import validate_structure
 from ocrrag_core.testing import (
     FakeAnswerer,
+    FakeChunker,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
@@ -340,12 +341,23 @@ async def test_fused_hits_are_tagged_rrf():
 
 
 async def test_auto_citations_are_marked_as_auto():
-    pipeline = await Pipeline.build(make_spec(), make_registry())
+    class BlockedChunker(FakeChunker):
+        async def chunk(self, doc, opts):  # type: ignore[no-untyped-def]
+            chunks = await super().chunk(doc, opts)
+            blocks = {page.index: tuple(block.id for block in page.blocks) for page in doc.pages}
+            return [
+                item.model_copy(update={"block_ids": blocks[item.page_from]}) for item in chunks
+            ]
+
+    registry = make_registry(chunker={"fake": BlockedChunker})
+    pipeline = await Pipeline.build(make_spec(), registry)
     try:
         await pipeline.ingest(SourceRef(uri=DOC_URI))
         answer = await pipeline.ask("аренда")
         assert answer.citations, "fake answerer returned none, core must fill them"
         assert answer.grounding == "auto"
+        # The auto citation points at the same blocks as the chunk it cites.
+        assert answer.citations[0].block_ids
     finally:
         await pipeline.aclose()
 
