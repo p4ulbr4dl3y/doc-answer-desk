@@ -34,9 +34,11 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import Answerer
 from ocrrag_lib_answer import (
+    JSON_INSTRUCTION,
     append_history,
     citation_markers,
     history_citations,
+    parse_verdict,
     refusal,
     resolve_citations,
     select_hits,
@@ -58,15 +60,6 @@ REFUSAL_FALLBACK = "В найденных фрагментах нет ответ
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
 TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
 REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
-
-# Appended to the system prompt in `json_verdict` mode: the same rules, but the verdict
-# becomes a field the parser reads instead of a marker the model may forget.
-JSON_INSTRUCTION = (
-    "\n\nФормат ответа: один JSON-объект без markdown и без пояснений:\n"
-    '{{"answer": "<ответ по правилам выше, со ссылками [id]>",'
-    ' "refusal": <true, если данных нет, иначе false>}}'
-    "\nВ поле answer - обычный ответ; в refusal - именно то, отвечают ли фрагменты на вопрос."
-)
 
 
 @dataclass
@@ -334,33 +327,6 @@ class PlainAnswerer(Answerer):
             _append_trace(Path(path).expanduser(), record)
         except OSError as exc:
             log.warning("%s: cannot write trace to %s: %s", self.name, path, exc)
-
-
-def parse_verdict(text: str) -> tuple[str, bool] | None:
-    """`(answer, refusal)` from a structured reply, or None when this is not JSON.
-
-    Providers differ: one honours `response_format` exactly, another wraps the object in a
-    Markdown fence, a third prepends a sentence. The outermost `{...}` wins; anything else
-    returns None so the caller falls back to the `ОТКАЗ:` marker instead of an empty answer.
-    """
-    body = text.strip()
-    if body.startswith("```"):
-        body = body.split("\n", 1)[-1]
-        if body.rstrip().endswith("```"):
-            body = body.rstrip()[:-3]
-    start, end = body.find("{"), body.rfind("}")
-    if start == -1 or end <= start:
-        return None
-    try:
-        data = json.loads(body[start : end + 1])
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict):
-        return None
-    answer, refusal_flag = data.get("answer"), data.get("refusal")
-    if not isinstance(answer, str) or not isinstance(refusal_flag, bool):
-        return None
-    return answer.strip(), refusal_flag
 
 
 def _append_trace(path: Path, record: Mapping[str, Any]) -> None:

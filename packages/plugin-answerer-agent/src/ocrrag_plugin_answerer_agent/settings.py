@@ -136,6 +136,10 @@ class AgentSettings(Spec):
     retry_attempts: int = Field(default=2, ge=0)
     retry_backoff_s: float = Field(default=0.5, ge=0)
     repair_truncated: bool = True
+    # Ask for `{"answer", "refusal"}` instead of a textual `ОТКАЗ:` marker. The agent loop
+    # needs the verdict as a field: a model that writes "найти не удалось" without the
+    # marker used to produce `refused=False`, that is, a refusal dressed as an answer.
+    json_verdict: bool = False
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     # Appended to the system prompt when the core passes `AnswerOptions.prior`: the
     # answer is a second pass and must not re-read what the first one already saw.

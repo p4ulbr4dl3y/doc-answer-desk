@@ -173,3 +173,22 @@ def test_no_history_limit_means_no_history():
     messages: list[dict[str, str]] = []
     append_history(messages, (Turn(role="user", text="hi"),), max_tokens=0)
     assert messages == []
+
+
+def test_verdict_parses_a_fenced_object() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    assert parse_verdict('```json\n{"answer": "нет", "refusal": true}\n```') == ("нет", True)
+
+
+def test_verdict_ignores_prose_around_the_object() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    assert parse_verdict('Вот ответ: {"answer": "500", "refusal": false} готово') == ("500", False)
+
+
+def test_verdict_rejects_a_partial_object() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    assert parse_verdict('{"answer": "500"}') is None
+    assert parse_verdict("просто текст") is None

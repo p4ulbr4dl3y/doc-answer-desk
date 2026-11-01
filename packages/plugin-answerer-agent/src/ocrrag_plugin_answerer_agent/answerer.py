@@ -52,12 +52,14 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import Answerer
 from ocrrag_lib_answer import (
+    JSON_INSTRUCTION,
     append_history,
     citation,
     citation_markers,
     estimate_messages,
     format_hits,
     history_citations,
+    parse_verdict,
     refusal,
     resolve_citations,
     select_hits,
@@ -190,6 +192,8 @@ class AgentAnswerer(Answerer):
         system = self._settings.system_prompt
         if prior is not None:
             system = f"{system}\n\n{self._recovery_block(prior, checked)}"
+        if self._settings.json_verdict:
+            system += JSON_INSTRUCTION
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
@@ -585,14 +589,28 @@ class AgentAnswerer(Answerer):
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the final answer", self.name)
         truncated = reply.finish_reason == "length"
+        verdict: bool | None = None
+        if self._settings.json_verdict:
+            parsed = parse_verdict(text)
+            if parsed is None:
+                # A provider can ignore `response_format`; the marker path still works.
+                log.warning("%s: json verdict missing, falling back to the text marker", self.name)
+            else:
+                text, verdict = parsed
         denied = refusal(text)
         # A body with resolving citations is an answer, not a refusal: models sometimes
-        # open with `ОТКАЗ:` and then cite the very chunk that answers the question.
+        # open with `ОТКАЗ:` and then cite the very chunk that answers the question. The
+        # structured verdict outranks that guess in both directions: a chunk quoted next to
+        # "no data here" must not turn the refusal into a grounded answer.
         markers = citation_markers(denied if denied is not None else text)
         citations = resolve_citations(markers, seen, earlier)[: opts.max_citations]
         refused = denied is not None and not citations
         if denied is not None:
             text = denied or REFUSAL_FALLBACK
+        if verdict:
+            refused = True
+            citations = []
+            text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
 
         if not text:
             text = EMPTY_ANSWER

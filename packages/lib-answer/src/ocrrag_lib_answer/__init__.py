@@ -23,10 +23,12 @@ from .hits import (
 )
 from .messages import append_history, estimate_messages, user_message
 from .text import REFUSAL_RE, refusal, strip_tool_markup, truncate_chars
+from .verdict import JSON_INSTRUCTION, parse_verdict
 
 __all__ = [
     "CITATION_RE",
     "EMPTY_RESULT",
+    "JSON_INSTRUCTION",
     "REFUSAL_RE",
     "SNIPPET_CHARS",
     "TRUNCATION_MARKER",
@@ -37,6 +39,7 @@ __all__ = [
     "estimate_messages",
     "format_hits",
     "history_citations",
+    "parse_verdict",
     "refusal",
     "resolve_citations",
     "select_hits",

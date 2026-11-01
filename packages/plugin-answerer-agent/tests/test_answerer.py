@@ -1503,3 +1503,81 @@ async def test_a_deep_pass_labels_repeats_when_retrieval_cannot_exclude() -> Non
     assert tool_message.startswith("Новых фрагментов: 1, уже показанных: 1.")
     assert "Повторы" in tool_message
     assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+
+
+async def test_json_verdict_turns_a_plain_denial_into_a_typed_refusal() -> None:
+    """The whole point: "найти не удалось" without the marker used to count as an answer."""
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json=chat_reply(
+                content=json.dumps(
+                    {"answer": "Суммы в строке «Всего» в документах нет.", "refusal": True},
+                    ensure_ascii=False,
+                )
+            ),
+        )
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", json_verdict=True),
+    )
+    try:
+        answer = await plugin.answer("какая сумма?", [hit("d:1", "прочие 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert "JSON" in bodies[0]["messages"][0]["content"], "the instruction reaches the model"
+    assert answer.refused is True
+    assert answer.citations == (), "a refusal carries no citations even if the text has [id]"
+    assert "ОТКАЗ" not in answer.text
+
+
+async def test_json_verdict_false_keeps_citations() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(
+                content=json.dumps(
+                    {"answer": "Штраф 500 [d:1]", "refusal": False}, ensure_ascii=False
+                )
+            ),
+        )
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", json_verdict=True),
+    )
+    try:
+        answer = await plugin.answer("штраф?", [hit("d:1", "штраф 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is False
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
+    assert answer.text == "Штраф 500 [d:1]"
+
+
+async def test_a_missing_json_verdict_falls_back_to_the_marker() -> None:
+    """A provider that ignores `response_format` must not turn every refusal into an answer."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="ОТКАЗ: данных нет."))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", json_verdict=True),
+    )
+    try:
+        answer = await plugin.answer("что-то?", [hit("d:1", "мимо")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()

@@ -4,6 +4,8 @@ owner: session-1
 scope:
   - packages/plugin-answerer-plain/src/ocrrag_plugin_answerer_plain/
   - packages/plugin-answerer-plain/tests/
+  - packages/lib-answer/src/ocrrag_lib_answer/
+  - packages/lib-answer/tests/
   - docs/tasks/s1-plain-grounded-refusal.md
   - docs/experiments/2026-11-01-plain-prompt-and-verdict.md
 depends_on: [s1-answer-events-and-flags]
@@ -30,6 +32,9 @@ SEC - с цитатами из посторонних фрагментов. Пр
 - `json_verdict: bool = False`: ответ приходит как `{"answer", "refusal"}`, вердикт
   читается полем, а не текстом; маркер остаётся fallback, если провайдер игнорирует
   `response_format`. В этом режиме стриминг выключен: дельты JSON - не текст ответа.
+  Режим поддержан обоими ответчиками: инструкция и терпимый парсер лежат в
+  `ocrrag_lib_answer.verdict`, иначе агентская ступень снова считает "найти не удалось"
+  ответом (`refused=False`) - на прогоне 250 вопросов это дало 2 таких случая из 7.
 - Замер: 9 вопросов × 3 прогона, 0/12 верных отказов у старого промпта, 12/12 у нового,
   ложные ответы на SEC/Казахстан/Марс/аренду ушли.
 
