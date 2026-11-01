@@ -91,9 +91,10 @@ test('typing a document name and pressing Enter opens that document', async ({ p
   await expect(page).toHaveURL(/\/corpus\/doc-1/)
 })
 
-test('the header button opens the same list, and an action navigates', async ({ page }) => {
+test('the shortcut opens the same list, and an action navigates', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Быстрый переход' }).click()
+  await expect(page.getByRole('textbox', { name: 'Вопрос' })).toBeVisible()
+  await page.keyboard.press('Control+k')
 
   await expect(page.getByRole('dialog', { name: 'Быстрый переход' })).toBeVisible()
   await page.getByRole('combobox').fill('загруз')

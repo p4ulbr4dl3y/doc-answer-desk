@@ -139,9 +139,10 @@ test('a name and a tag are saved one document at a time', async ({ page }) => {
   })
 
   await row.getByRole('checkbox').check()
+  await page.getByText('Изменить теги').click()
   await page.getByRole('textbox', { name: 'Тег', exact: true }).fill('collection')
   await page.getByRole('textbox', { name: 'Значение' }).fill('2026')
-  await page.getByRole('button', { name: 'Назначить тег' }).click()
+  await page.getByRole('button', { name: 'Назначить', exact: true }).click()
 
   await expect.poll(() => patches.length).toBe(2)
   expect(patches[1]).toEqual({

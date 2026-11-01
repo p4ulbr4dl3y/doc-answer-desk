@@ -143,7 +143,7 @@ async function holdTheAnswer(page: Page, delayMs: number) {
   )
 }
 
-test('the steps of a turn are readable before the answer is written', async ({ page }) => {
+test('a turn says it is looking while the answer is written', async ({ page }) => {
   await fixtures(page)
   await holdTheAnswer(page, 1500)
   await page.goto('/chat/session-1')
@@ -151,13 +151,12 @@ test('the steps of a turn are readable before the answer is written', async ({ p
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('что написано в акте')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
 
-  await expect(page.getByText('Поиск по документам')).toBeVisible()
-  await expect(page.getByText('«акт»')).toBeVisible()
-  await expect(page.getByText('1 фрагмент')).toBeVisible()
+  await expect(page.getByText('Ищу в документах…')).toBeVisible()
   await expect(page.getByText('Акт подписан сторонами.')).toHaveCount(0)
 
   // The answer and its quoted evidence both carry the sentence; the first is the answer.
   await expect(page.getByText('Акт подписан сторонами.').first()).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText('Ищу в документах…')).toHaveCount(0)
 })
 
 test('stopping a turn clears the live steps and keeps the question', async ({ page }) => {
@@ -167,11 +166,11 @@ test('stopping a turn clears the live steps and keeps the question', async ({ pa
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('что написано в акте')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
-  await expect(page.getByText('Поиск по документам')).toBeVisible()
+  await expect(page.getByText('Ищу в документах…')).toBeVisible()
 
   await page.getByRole('button', { name: 'Остановить ответ' }).click()
 
-  await expect(page.getByText('Поиск по документам')).toHaveCount(0)
+  await expect(page.getByText('Ищу в документах…')).toHaveCount(0)
   await page.waitForTimeout(2_000)
   await expect(page.getByText('Акт подписан сторонами.')).toHaveCount(0)
   await expect(page.getByText('Вопрос не выполнен')).toHaveCount(0)
@@ -205,14 +204,16 @@ test('a dialogue is renamed in place and deleted after one confirmation', async 
   await page.goto('/chat/session-1')
   await expect(page.getByRole('heading', { name: 'Акт' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Переименовать' }).click()
+  await page.getByRole('button', { name: 'Действия с диалогом' }).click()
+  await page.getByRole('menuitem', { name: 'Переименовать' }).click()
   await page.getByRole('textbox', { name: 'Название диалога' }).fill('Договор аренды')
   await page.getByRole('button', { name: 'Сохранить' }).click()
 
   await expect(page.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
   expect(patched).toEqual({ title: 'Договор аренды' })
 
-  await page.getByRole('button', { name: 'Удалить', exact: true }).click()
+  await page.getByRole('button', { name: 'Действия с диалогом' }).click()
+  await page.getByRole('menuitem', { name: 'Удалить' }).click()
   await expect(page.getByText('Удалить диалог?')).toBeVisible()
   await page.getByRole('button', { name: 'Удалить', exact: true }).click()
 
@@ -233,7 +234,8 @@ test('a refused rename is an error, not a silent rename', async ({ page }) => {
   )
 
   await page.goto('/chat/session-1')
-  await page.getByRole('button', { name: 'Переименовать' }).click()
+  await page.getByRole('button', { name: 'Действия с диалогом' }).click()
+  await page.getByRole('menuitem', { name: 'Переименовать' }).click()
   await page.getByRole('textbox', { name: 'Название диалога' }).fill('Другое имя')
   await page.getByRole('button', { name: 'Сохранить' }).click()
 

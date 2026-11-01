@@ -80,8 +80,6 @@ test('a search reaches the chat with its question and document filter', async ({
   await page.goto('/search?q=сроки+оплаты&k=10')
 
   await expect(page.getByText('Оплата в течение 30 календарных дней.')).toBeVisible()
-  await expect(page.getByText('по смыслу', { exact: true })).toBeVisible()
-  await expect(page.getByText('смешанный', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Спросить по этим документам' }).first().click()
   await expect(page).toHaveURL(/[?&]docs=doc-1(,|%2C)doc-2/)

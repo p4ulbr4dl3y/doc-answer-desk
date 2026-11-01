@@ -115,6 +115,7 @@ test('a citation opens the page and highlights only the cited block', async ({ p
   await page.goto('/chat/session-1?open=doc-1:0:0&tab=doc-1:0:0')
 
   const dock = page.getByRole('complementary', { name: 'Проверка источников' })
+  await dock.getByText('Страница целиком').click()
   await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
   await expect(dock.locator('[data-block-id="b1"]')).toHaveAttribute('data-active', 'true')
   await expect(dock.locator('[data-block-id="b2"]')).not.toHaveAttribute('data-active', 'true')
