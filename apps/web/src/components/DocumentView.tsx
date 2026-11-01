@@ -1,7 +1,10 @@
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 
+import type { Page } from '@/api/types'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
+
+import { ScanPage } from './ScanPage'
 
 function Text({ value, query }: { value: string; query: string }) {
   const segments = highlight(value, query)
@@ -72,7 +75,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
 }
 
 /** A scanned page, read as a page: headings, paragraphs and real tables. */
-export function DocumentView({ blocks, query }: { blocks: Block[]; query: string }) {
+function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
   return (
     <div className="space-y-3">
       {blocks.map((block, index) => {
@@ -92,6 +95,92 @@ export function DocumentView({ blocks, query }: { blocks: Block[]; query: string
           </p>
         )
       })}
+    </div>
+  )
+}
+
+export type ViewMode = 'text' | 'scan' | 'split'
+
+export type PageScan = {
+  documentId: string
+  page: Page
+  /** Blocks named by the citation that opened this page; empty means no highlight. */
+  blockIds?: readonly string[]
+  defaultMode?: ViewMode
+}
+
+const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
+  { value: 'text', label: 'Текст' },
+  { value: 'scan', label: 'Скан' },
+  { value: 'split', label: 'Скан и текст' },
+]
+
+function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
+  return (
+    <div
+      role="group"
+      aria-label="Как показать страницу"
+      className="mb-2 inline-flex rounded-md border border-neutral-300 bg-white p-0.5 text-xs"
+    >
+      {VIEW_MODES.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={mode === option.value}
+          onClick={() => onChange(option.value)}
+          className={`rounded px-2 py-1 transition-colors ${
+            mode === option.value
+              ? 'bg-neutral-900 text-white'
+              : 'text-neutral-600 hover:text-neutral-900'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * A canonical page in whichever form the reader asked for. Text is the default because it
+ * is searchable and cheap; a scan is the evidence, not the interface. When the citation
+ * dock opens a page it starts in split mode so the answer and the pixels are side by side.
+ */
+export function DocumentView({
+  blocks,
+  query,
+  scan,
+}: {
+  blocks: Block[]
+  query: string
+  scan?: PageScan | undefined
+}) {
+  const [mode, setMode] = useState<ViewMode>(scan?.defaultMode ?? 'text')
+  const text = <TextBlocks blocks={blocks} query={query} />
+
+  if (!scan) return text
+
+  return (
+    <div>
+      <ViewSwitch mode={mode} onChange={setMode} />
+      {mode === 'text' ? text : null}
+      {mode === 'scan' ? (
+        <ScanPage
+          documentId={scan.documentId}
+          page={scan.page}
+          activeBlockIds={scan.blockIds ?? []}
+        />
+      ) : null}
+      {mode === 'split' ? (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className="min-w-0">{text}</div>
+          <ScanPage
+            documentId={scan.documentId}
+            page={scan.page}
+            activeBlockIds={scan.blockIds ?? []}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

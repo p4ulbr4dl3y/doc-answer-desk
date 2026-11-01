@@ -250,6 +250,23 @@ export function uploadDocument(file: File, title: string): Promise<IngestAccepte
   )
 }
 
+/**
+ * One page as an image. The response is binary, so it is fetched rather than put in an
+ * `<img src>`: a browser cannot attach the bearer token to an image request (ADR-0034).
+ * The component turns the blob into a URL and revokes it when the page goes away.
+ */
+export function pageImage(documentId: string, index: number, maxSide: number): Promise<Blob> {
+  return send(
+    client.GET('/documents/{document_id}/pages/{index}/image', {
+      params: {
+        path: { document_id: documentId, index },
+        query: { max_side: maxSide },
+      },
+      parseAs: 'blob',
+    }),
+  )
+}
+
 export function deleteDocument(documentId: string): Promise<DeleteReport> {
   return send(
     client.DELETE('/documents/{document_id}', {

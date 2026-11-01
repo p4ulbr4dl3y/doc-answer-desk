@@ -8,6 +8,7 @@ import { cleanSnippet } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
 import { pageBlocks } from '@/lib/document'
 import { pageLabel } from '@/lib/format'
+import { isTypingTarget } from '@/lib/keys'
 
 import type { DocumentRef } from './Answer'
 import { DocumentView } from './DocumentView'
@@ -34,6 +35,7 @@ export function VerificationDock({
   onCloseAll: () => void
 }) {
   const active = open.find((citation) => citationKey(citation) === activeKey) ?? open.at(-1)
+  const activeTab = active ? citationKey(active) : null
 
   // Escape closes the sheet, as it closes every transient surface on the screen.
   const closeAll = useRef(onCloseAll)
@@ -48,6 +50,24 @@ export function VerificationDock({
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open.length])
+
+  // J/K and the arrows walk the open sources, so a citation can be read without aiming.
+  useEffect(() => {
+    if (open.length < 2) return
+    function onKey(event: KeyboardEvent) {
+      if (isTypingTarget(event.target)) return
+      const forward = event.key === 'j' || event.key === 'J' || event.key === 'ArrowRight'
+      const back = event.key === 'k' || event.key === 'K' || event.key === 'ArrowLeft'
+      if (!forward && !back) return
+      const index = open.findIndex((citation) => citationKey(citation) === activeTab)
+      if (index === -1) return
+      const next = (index + (forward ? 1 : -1) + open.length) % open.length
+      const citation = open[next]
+      if (citation) onActivate(citationKey(citation))
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, activeTab, onActivate])
 
   if (!active) return null
 
@@ -149,6 +169,12 @@ function CitationPanel({
     [pages.data],
   )
 
+  const mediaType = pages.data?.media_type ?? ''
+  const scanAvailable = mediaType === 'application/pdf' || mediaType.startsWith('image/')
+  // `block_ids` is additive in the contract; a citation recorded before it existed has
+  // no field at all on the wire, so the page opens without a highlight.
+  const blockIds = citation.block_ids ?? []
+
   return (
     <div className="space-y-4">
       <section>
@@ -196,25 +222,46 @@ function CitationPanel({
                   Документ могли обновить: ссылка устарела, но это не ошибка.
                 </EmptyState>
               ) : (
-                <ol className="mt-2 space-y-2">
-                  {rendered.map(({ page, blocks }) => {
-                    // The citation starts on `page_from`; later pages are the rest of it.
-                    const current = page.index === citation.page_from
-                    return (
-                      <li
-                        key={page.index}
-                        className={`rounded-lg border px-3 py-2 ${
-                          current ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
-                        }`}
-                      >
-                        <p className="mb-1 text-xs text-neutral-500">
-                          {pageLabel(page.index, page.index)}
-                        </p>
-                        <DocumentView blocks={blocks} query="" />
-                      </li>
-                    )
-                  })}
-                </ol>
+                <>
+                  {blockIds.length === 0 ? (
+                    <p className="mt-2 text-xs text-neutral-500">
+                      В цитате не сохранено, какое место страницы её подтверждает: показана вся
+                      страница без подсветки.
+                    </p>
+                  ) : null}
+                  <ol className="mt-2 space-y-2">
+                    {rendered.map(({ page, blocks }) => {
+                      // The citation starts on `page_from`; later pages are the rest of it.
+                      const current = page.index === citation.page_from
+                      return (
+                        <li
+                          key={page.index}
+                          className={`rounded-lg border px-3 py-2 ${
+                            current ? 'border-amber-400 bg-amber-50' : 'border-neutral-200'
+                          }`}
+                        >
+                          <p className="mb-1 text-xs text-neutral-500">
+                            {pageLabel(page.index, page.index)}
+                          </p>
+                          <DocumentView
+                            blocks={blocks}
+                            query=""
+                            scan={
+                              scanAvailable
+                                ? {
+                                    documentId: citation.document_id,
+                                    page,
+                                    blockIds,
+                                    defaultMode: 'split',
+                                  }
+                                : undefined
+                            }
+                          />
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </>
               )
             ) : null}
           </>

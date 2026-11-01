@@ -22,6 +22,8 @@ export const queryKeys = {
     ['documents', 'index', q, sort, limit] as const,
   pages: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
+  pageImage: (documentId: string, index: number, maxSide: number) =>
+    ['documents', documentId, 'page-image', index, maxSide] as const,
   sessions: ['sessions'] as const,
   session: (sessionId: string) => ['sessions', sessionId] as const,
   search: (params: {
@@ -94,6 +96,18 @@ export function usePages(documentId: string, from?: number, to?: number) {
     queryKey: queryKeys.pages(documentId, from, to),
     queryFn: () => api.documentPages(documentId, { from, to }),
     enabled: documentId.length > 0,
+  })
+}
+
+/** One page as a raster, cached by document, index and long side. */
+export function usePageImage(documentId: string, index: number, maxSide = 1600) {
+  return useQuery({
+    queryKey: queryKeys.pageImage(documentId, index, maxSide),
+    queryFn: () => api.pageImage(documentId, index, maxSide),
+    enabled: documentId.length > 0 && index >= 0,
+    // Page bytes are addressed by content hash; the same key can never mean another image.
+    staleTime: Infinity,
+    gcTime: 10 * 60_000,
   })
 }
 

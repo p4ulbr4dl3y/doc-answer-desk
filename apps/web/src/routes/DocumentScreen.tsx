@@ -8,6 +8,7 @@ import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, withoutLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
+import { isTypingTarget } from '@/lib/keys'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 
@@ -157,10 +158,46 @@ export function DocumentScreen() {
     return () => cancelAnimationFrame(frame)
   }, [query])
 
+  // J/K and the arrows move one page at a time. A window is only what is loaded, so the
+  // window moves; the whole document is already on screen, so scrolling is enough.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (isTypingTarget(event.target)) return
+      const forward = event.key === 'j' || event.key === 'J' || event.key === 'ArrowRight'
+      const back = event.key === 'k' || event.key === 'K' || event.key === 'ArrowLeft'
+      if (!forward && !back) return
+
+      if (windowed) {
+        const start = Math.max(0, (search.page_from ?? 0) + (forward ? 1 : -1))
+        void navigate({
+          to: '/corpus/$documentId',
+          params: { documentId },
+          search: { page_from: start, page_to: start + span },
+        })
+        return
+      }
+
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-page-index]'))
+      if (cards.length === 0) return
+      let current = -1
+      cards.forEach((card, index) => {
+        if (card.getBoundingClientRect().top <= 120) current = index
+      })
+      const target = Math.min(cards.length - 1, Math.max(0, current + (forward ? 1 : -1)))
+      cards[target]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [windowed, span, search.page_from, search.page_to, documentId, navigate])
+
   const meta = spanPages ? pagesLabel(spanPages.from, spanPages.to) : ''
   // An uploader's name can override the OCR heading; showing both keeps the provenance.
   const heading = pages.data?.title_source === 'uploader' ? pages.data.heading : ''
   const subtitle = [meta, heading ? `в документе: ${heading}` : ''].filter(Boolean).join(' · ')
+
+  const mediaType = pages.data?.media_type ?? ''
+  const scanAvailable = mediaType === 'application/pdf' || mediaType.startsWith('image/')
 
   async function deleteDocument() {
     try {
@@ -297,6 +334,7 @@ export function DocumentScreen() {
               <li
                 key={page.index}
                 id={`page-${page.index}`}
+                data-page-index={page.index}
                 ref={index === 0 ? firstPageRef : undefined}
                 className="scroll-mt-28 rounded-2xl border border-neutral-200 bg-white px-4 py-4 shadow-sm"
               >
@@ -305,6 +343,11 @@ export function DocumentScreen() {
                   <DocumentView
                     blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
                     query={query}
+                    scan={
+                      scanAvailable
+                        ? { documentId, page, blockIds: [], defaultMode: 'text' }
+                        : undefined
+                    }
                   />
                 ) : (
                   <p className="text-sm text-neutral-400">

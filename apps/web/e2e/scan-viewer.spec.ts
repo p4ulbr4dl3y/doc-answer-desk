@@ -1,0 +1,126 @@
+import { expect, test } from '@playwright/test'
+
+/**
+ * The gate of phase 2: a citation opens the page it came from and marks the exact blocks
+ * the answer used, with the scan underneath the text.
+ */
+const ME = { kind: 'local', scopes: ['*'] }
+const DOCUMENTS = {
+  namespace: 'default',
+  documents: [
+    {
+      document_id: 'doc-1',
+      title: 'Договор аренды',
+      source_name: 'dogovor.pdf',
+      page_from: 0,
+      page_to: 0,
+      chunks: 1,
+      origin: 'upload',
+      title_source: 'ocr',
+    },
+  ],
+  total: 1,
+  next_after: null,
+}
+const SESSIONS = { sessions: [] }
+const SESSION = {
+  session: {
+    session_id: 'session-1',
+    namespace: 'default',
+    title: 'Оплата',
+    model: 'fake',
+    pipeline_hash: 'hash',
+    started_at: '2026-11-01T08:00:00Z',
+  },
+  messages: [
+    { seq: 1, role: 'user', text: 'сроки оплаты', ts: '2026-11-01T08:00:00Z', citations: [] },
+    {
+      seq: 2,
+      role: 'assistant',
+      text: 'Оплата - 30 дней [1].',
+      ts: '2026-11-01T08:00:01Z',
+      citations: [
+        {
+          chunk_id: 'chunk-1',
+          document_id: 'doc-1',
+          page_from: 0,
+          page_to: 0,
+          snippet: 'Оплата в течение 30 дней.',
+          source: 'upload:dogovor.pdf',
+          block_ids: ['b1'],
+        },
+      ],
+    },
+  ],
+  next_before: null,
+}
+
+const PAGES = {
+  namespace: 'default',
+  document_id: 'doc-1',
+  source: 'upload:dogovor.pdf',
+  source_name: 'dogovor.pdf',
+  content_hash: 'a'.repeat(64),
+  media_type: 'application/pdf',
+  title: 'Договор аренды',
+  title_source: 'ocr',
+  heading: '',
+  origin: 'upload',
+  page_count: 1,
+  pages: [
+    {
+      index: 0,
+      width: 1000,
+      height: 1400,
+      blocks: [
+        {
+          block_id: 'b1',
+          type: 'text',
+          text: 'Оплата в течение 30 календарных дней.',
+          bbox: [100, 200, 900, 300],
+          tables: [],
+        },
+        {
+          block_id: 'b2',
+          type: 'text',
+          text: 'Арендатор подписывает акт.',
+          bbox: [100, 400, 900, 500],
+          tables: [],
+        },
+      ],
+    },
+  ],
+}
+
+// A 1x1 transparent PNG: the browser needs real image bytes, the content is irrelevant.
+const PAGE_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/me', (route) => route.fulfill({ json: ME }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: { jobs: [] } }))
+  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: PAGES }))
+  // Registered after the page window: a more specific route wins in Playwright.
+  await page.route('**/documents/doc-1/pages/0/image**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: PAGE_PNG }),
+  )
+  await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION }))
+})
+
+test('a citation opens the page and highlights only the cited block', async ({ page }) => {
+  await page.goto('/chat/session-1?open=doc-1:0:0&tab=doc-1:0:0')
+
+  const dock = page.getByRole('complementary', { name: 'Проверка источников' })
+  await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
+  await expect(dock.locator('[data-block-id="b1"]')).toHaveAttribute('data-active', 'true')
+  await expect(dock.locator('[data-block-id="b2"]')).not.toHaveAttribute('data-active', 'true')
+
+  await dock.getByRole('button', { name: 'Текст', exact: true }).click()
+  await expect(dock.getByAltText('Скан, стр. 1')).toBeHidden()
+  await dock.getByRole('button', { name: 'Скан', exact: true }).click()
+  await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
+})

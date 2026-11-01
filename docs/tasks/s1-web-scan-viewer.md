@@ -6,13 +6,18 @@ scope:
   - apps/web/src/components/ScanPage.test.tsx
   - apps/web/src/components/DocumentView.tsx
   - apps/web/src/components/VerificationDock.tsx
+  - apps/web/src/routes/DocumentScreen.tsx
   - apps/web/src/lib/bbox.ts
   - apps/web/src/lib/bbox.test.ts
   - apps/web/src/lib/blobUrl.ts
+  - apps/web/src/lib/blobUrl.test.ts
+  - apps/web/src/lib/keys.ts
+  - apps/web/src/api/client.ts
   - apps/web/src/api/queries.ts
+  - apps/web/e2e/scan-viewer.spec.ts
   - docs/tasks/s1-web-scan-viewer.md
 depends_on: [s1-api-page-image, s1-web-verification-dock]
-status: planned
+status: done
 dod:
   - blob-image
   - bbox-overlay
@@ -54,10 +59,10 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `blob-image` | `lib/blobUrl.ts` + `queries.ts`: `usePageImage`, отзыв URL |
-| `bbox-overlay` | `ScanPage.tsx`: SVG-слой, ховер даёт текст блока |
-| `citation-highlight` | блоки из `Citation.block_ids` подсвечены, остальные нет |
-| `split-mode` | `DocumentView.tsx`: переключатель «Скан / Текст / Split» |
-| `key-nav` | `J`/`K` и `←`/`→` листают страницы, `Esc` закрывает док |
-| `unit-bbox-scale` | `lib/bbox.test.ts`: масштаб на разных `rendered_width` и `page.width` |
-| `e2e-citation-to-block` | Playwright: цитата → нужная страница → подсвеченный блок |
+| `blob-image` | `lib/blobUrl.ts`: `useBlobUrl` создаёт `blob:` и отзывает на размонтировании (`blobUrl.test.ts`); `api/client.ts`: `pageImage` через `parseAs: 'blob'`; `queries.ts`: `usePageImage` по `(document_id, index, side)`, `staleTime: Infinity` |
+| `bbox-overlay` | `ScanPage.tsx`: SVG-слой `viewBox="0 0 1 1"` над растром; `lib/bbox.ts`: `bboxFraction`; ховер показывает распознанный текст блока |
+| `citation-highlight` | `VerificationDock` передаёт `Citation.block_ids`; подсвечены только они, активный блок прокручивается в видимую часть; пустой список - страница без подсветки и пояснение |
+| `split-mode` | `DocumentView.tsx`: переключатель «Текст / Скан / Скан и текст»; цитата открывается в split, документ - в тексте |
+| `key-nav` | `DocumentScreen.tsx`: `J`/`K` и `←`/`→` листают страницы или двигают окно; `VerificationDock.tsx`: те же клавиши переключают открытые источники; `Esc` закрывает док; поля ввода не перехватываются (`lib/keys.ts`) |
+| `unit-bbox-scale` | `lib/bbox.test.ts`: доли страницы, разные `rendered` размеры, перевёрнутый/выходящий за страницу/пустой bbox |
+| `e2e-citation-to-block` | `e2e/scan-viewer.spec.ts`: перехваченный PNG, цитата открывает страницу, `data-active` только у цитируемого блока, переключение видов |
