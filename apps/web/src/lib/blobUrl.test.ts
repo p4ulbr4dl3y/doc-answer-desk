@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useBlobUrl } from './blobUrl'
 
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
 afterEach(() => {
+  vi.runOnlyPendingTimers()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -22,6 +28,7 @@ describe('useBlobUrl', () => {
     expect(create).toHaveBeenCalledWith(blob)
 
     rerender({ value: undefined })
+    vi.runAllTimers()
     expect(revoke).toHaveBeenCalledWith('blob:page-1')
     expect(result.current).toBeUndefined()
 
@@ -38,7 +45,22 @@ describe('useBlobUrl', () => {
       initialProps: { value: new Blob(['one']) as Blob | undefined },
     })
     rerender({ value: new Blob(['two']) })
+    vi.runAllTimers()
 
     expect(revoke).toHaveBeenCalledWith('blob:first')
+  })
+
+  it('keeps a URL that a remount asks for again, so the image never breaks', () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:remount')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+
+    const first = renderHook(() => useBlobUrl(new Blob(['scan'])))
+    first.unmount()
+    // A new instance mounts before the deferred revoke has run.
+    const second = renderHook(() => useBlobUrl(new Blob(['scan'])))
+    vi.runAllTimers()
+
+    expect(second.result.current).toBe('blob:remount')
+    expect(revoke).not.toHaveBeenCalled()
   })
 })
