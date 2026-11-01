@@ -2,8 +2,10 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
+import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
+import { CommandPalette } from './CommandPalette'
 import { TokenScreen } from './TokenScreen'
 import { ErrorNotice, Spinner } from './ui'
 
@@ -104,6 +106,22 @@ export function AppLayout() {
               Обработка {total > 0 ? `${done}/${total}` : running.length}
             </Link>
           ) : null}
+          <button
+            type="button"
+            onClick={openPalette}
+            aria-label="Быстрый переход"
+            className={`${
+              running.length > 0 ? '' : 'ml-auto'
+            } shrink-0 rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900`}
+          >
+            <span aria-hidden="true">Найти</span>
+            <kbd
+              aria-hidden="true"
+              className="ml-1.5 hidden rounded border border-neutral-300 px-1 md:inline"
+            >
+              ⌘K
+            </kbd>
+          </button>
         </div>
       </header>
 
@@ -139,6 +157,8 @@ export function AppLayout() {
           </Link>
         </div>
       </nav>
+
+      <CommandPalette />
     </div>
   )
 }

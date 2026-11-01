@@ -68,10 +68,12 @@ export function useSources(enabled = true) {
   })
 }
 
-export function useDocuments(after?: string, limit?: number) {
+/** `enabled` lets a screen that only sometimes needs names avoid a fetch until then. */
+export function useDocuments(after?: string, limit?: number, enabled = true) {
   return useQuery({
     queryKey: queryKeys.documents(after, limit),
     queryFn: () => api.listDocuments({ after, limit }),
+    enabled,
   })
 }
 
@@ -131,12 +133,13 @@ export function useDocumentLookup(documentIds: readonly string[]) {
 }
 
 /** Newest dialogues first; `before` walks the whole journal, not a fixed tail. */
-export function useSessions(limit = 20) {
+export function useSessions(limit = 20, enabled = true) {
   return useInfiniteQuery({
     queryKey: [...queryKeys.sessions, 'list', limit],
     queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_before ?? undefined,
+    enabled,
   })
 }
 
