@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { useDeleteSession, useRenameSession } from '@/api/queries'
@@ -36,6 +36,7 @@ export function SessionHeader({
   const [draft, setDraft] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [menu, setMenu] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
 
   const value = draft ?? title
   const blank = value.trim().length === 0
@@ -138,6 +139,7 @@ export function SessionHeader({
             <div className="relative">
               <button
                 type="button"
+                ref={menuButtonRef}
                 aria-haspopup="menu"
                 aria-expanded={menu}
                 aria-label="Действия с диалогом"
@@ -162,7 +164,10 @@ export function SessionHeader({
                     aria-label="Действия с диалогом"
                     className="absolute right-0 top-full z-20 mt-1 w-44 rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') setMenu(false)
+                      if (event.key === 'Escape') {
+                        setMenu(false)
+                        menuButtonRef.current?.focus()
+                      }
                     }}
                   >
                     <button

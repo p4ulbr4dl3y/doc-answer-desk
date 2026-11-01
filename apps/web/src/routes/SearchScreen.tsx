@@ -1,25 +1,23 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { can, useChunkSearch, useMe } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
+import { RequestSettings } from '@/components/RequestSettings'
 import {
   Button,
   Card,
+  CloseButton,
   EmptyState,
   ErrorNotice,
   PageHeader,
-  Select,
   Skeleton,
 } from '@/components/ui'
 import { documentsLabel, fileName, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
-
-const K_OPTIONS = [5, 10, 20, 50]
-const PER_DOCUMENT_OPTIONS = [1, 2, 3, 5]
 
 /** One found place: which document, which page, and the words around the match. */
 function Hit({ hit }: { hit: SearchHit }) {
@@ -51,12 +49,38 @@ export function SearchScreen() {
   const navigate = useNavigate({ from: '/search' })
   const me = useMe()
   const [draft, setDraft] = useState(params.q ?? '')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsRef = useRef<HTMLDivElement>(null)
+  const settingsButtonRef = useRef<HTMLButtonElement>(null)
 
   const q = params.q ?? ''
   const k = params.k ?? DEFAULT_SEARCH_K
   const allowed = can(me.data, 'search')
   const results = useChunkSearch({ ...params, q, k }, allowed)
   usePageTitle(q ? `Поиск: ${q}` : 'Поиск')
+
+  useEffect(() => {
+    if (!settingsOpen) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node
+      if (settingsRef.current?.contains(target) || settingsButtonRef.current?.contains(target)) {
+        return
+      }
+      setSettingsOpen(false)
+    }
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      // An open Select owns Escape first; only then does the panel close.
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setSettingsOpen(false)
+      settingsButtonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [settingsOpen])
 
   function update(patch: SearchSearch) {
     void navigate({ to: '/search', search: (prev) => ({ ...prev, ...patch }), replace: true })
@@ -86,67 +110,70 @@ export function SearchScreen() {
         description="Найдите нужное место в документах, не дожидаясь ответа ассистента."
       />
 
-      <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
-        <label className="min-w-0 flex-1 basis-64">
-          <span className="sr-only">Что найти</span>
-          <input
-            type="search"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="Например: сроки оплаты"
-            className="field font-serif md:text-read"
-          />
-        </label>
-        <Button type="submit" disabled={draft.trim().length === 0}>
-          Найти
-        </Button>
-      </form>
-
-      <details className="group rounded-panel border border-rule bg-sheet">
-        <summary className="flex min-h-11 cursor-pointer select-none items-center justify-between gap-2 px-4 text-small text-ink-soft transition-colors hover:text-ink">
-          Как искать
-          <svg
-            viewBox="0 0 12 8"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="size-3 text-ink-faint transition-transform duration-150 ease-out-quick group-open:rotate-180"
+      <div className="relative">
+        <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
+          <label className="min-w-0 flex-1 basis-64">
+            <span className="sr-only">Что найти</span>
+            <input
+              type="search"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="Например: сроки оплаты"
+              className="field font-serif md:text-read"
+            />
+          </label>
+          <Button type="submit" disabled={draft.trim().length === 0}>
+            Найти
+          </Button>
+          <Button
+            ref={settingsButtonRef}
+            variant="ghost"
+            size="sm"
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen((open) => !open)}
           >
-            <path d="M1 1.5 6 6.5l5-5" />
-          </svg>
-        </summary>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-rule px-4 py-3 text-small text-ink-soft">
-          <div className="flex w-full flex-col items-start gap-1 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
-            <span>Сколько мест показать</span>
-            <Select
-              value={String(k)}
-              onChange={(value) => update({ k: Number(value) })}
-              label="Сколько мест показать"
-              className="w-full sm:w-24"
-              options={K_OPTIONS.map((value) => ({ value: String(value), label: String(value) }))}
+            Настройки
+            <svg
+              viewBox="0 0 12 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={`size-3 transition-transform duration-150 ease-out-quick ${
+                settingsOpen ? 'rotate-180' : ''
+              }`}
+            >
+              <path d="M1 1.5 6 6.5l5-5" />
+            </svg>
+          </Button>
+        </form>
+
+        {settingsOpen ? (
+          <div
+            ref={settingsRef}
+            className="mt-2 max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:w-72 md:border-rule-strong md:shadow-pop"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
+              <p className="text-small font-medium text-ink">Настройки</p>
+              <CloseButton
+                label="Закрыть настройки"
+                onClick={() => {
+                  setSettingsOpen(false)
+                  settingsButtonRef.current?.focus()
+                }}
+              />
+            </div>
+            <RequestSettings
+              value={{ k: params.k, max_per_document: params.max_per_document }}
+              hasDocuments={false}
+              showStrict={false}
+              onChange={(patch) => update({ k: patch.k, max_per_document: patch.max_per_document })}
             />
           </div>
-          <div className="flex w-full flex-col items-start gap-1 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
-            <span>Не больше с одного документа</span>
-            <Select
-              value={params.max_per_document?.toString() ?? ''}
-              onChange={(value) => update({ max_per_document: value ? Number(value) : undefined })}
-              label="Не больше с одного документа"
-              className="w-full sm:w-40"
-              options={[
-                { value: '', label: 'без ограничения' },
-                ...PER_DOCUMENT_OPTIONS.map((value) => ({
-                  value: String(value),
-                  label: String(value),
-                })),
-              ]}
-            />
-          </div>
-        </div>
-      </details>
+        ) : null}
+      </div>
 
       {!allowed && me.data ? (
         <Card>

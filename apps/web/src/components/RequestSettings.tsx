@@ -21,10 +21,13 @@ export function RequestSettings({
   value,
   hasDocuments,
   onChange,
+  showStrict = true,
 }: {
   value: ChatSearch
   hasDocuments: boolean
   onChange: (patch: ChatSearch) => void
+  /** Search has no document scope; chat does. */
+  showStrict?: boolean
 }) {
   const k = value.k ?? DEFAULT_SEARCH_K
   const strict = hasDocuments && value.strict !== false
@@ -51,18 +54,20 @@ export function RequestSettings({
         />
       </div>
 
-      <label className="flex items-start gap-2 border-t border-rule pt-2.5">
-        <input
-          type="checkbox"
-          checked={strict}
-          disabled={!hasDocuments}
-          onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
-          className="mt-0.5 size-4 rounded-control accent-ink"
-        />
-        <span className={hasDocuments ? 'text-small text-ink-soft' : 'text-small text-ink-faint'}>
-          Только по выбранным документам
-        </span>
-      </label>
+      {showStrict ? (
+        <label className="flex items-start gap-2 border-t border-rule pt-2.5">
+          <input
+            type="checkbox"
+            checked={strict}
+            disabled={!hasDocuments}
+            onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
+            className="mt-0.5 size-4 rounded-control accent-ink"
+          />
+          <span className={hasDocuments ? 'text-small text-ink-soft' : 'text-small text-ink-faint'}>
+            Только по выбранным документам
+          </span>
+        </label>
+      ) : null}
     </div>
   )
 }

@@ -33,6 +33,31 @@ const SIZES: Record<ButtonSize, string> = {
   md: 'min-h-11 px-3.5 py-2 text-body md:min-h-9',
 }
 
+/**
+ * The close affordance of a floating panel. It is a square target on a phone and a
+ * compact one under a mouse, so every panel closes in the same place and the same way.
+ */
+export function CloseButton({
+  label,
+  onClick,
+  className = '',
+}: {
+  label: string
+  onClick: () => void
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink md:size-8 ${className}`}
+    >
+      ×
+    </button>
+  )
+}
+
 export function Button({
   variant = 'primary',
   size = 'md',

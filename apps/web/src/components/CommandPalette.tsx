@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDocuments, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
-import { Kbd, Spinner } from '@/components/ui'
+import { CloseButton, Kbd, Spinner } from '@/components/ui'
 import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
@@ -137,11 +137,6 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
   }, [activeItem])
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
-      return
-    }
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActive((index) => Math.min(index + 1, matches.length - 1))
@@ -169,7 +164,17 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
         aria-label="Быстрый переход"
         className="w-full max-w-lg overflow-hidden rounded-panel border border-rule-strong bg-sheet shadow-pop"
         onMouseDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            onClose()
+          }
+        }}
       >
+        <div className="flex items-center justify-between gap-2 px-4 pt-2.5">
+          <p className="text-small font-medium text-ink">Быстрый переход</p>
+          <CloseButton label="Закрыть быстрый переход" onClick={onClose} />
+        </div>
         <label className="block border-b border-rule">
           <span className="sr-only">Найти документ, диалог или действие</span>
           <input

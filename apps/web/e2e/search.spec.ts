@@ -81,6 +81,11 @@ test('a search reaches the chat with its question and document filter', async ({
 
   await expect(page.getByText('Оплата в течение 30 календарных дней.')).toBeVisible()
 
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  await expect(page.getByText('Сколько мест найти')).toBeVisible()
+  await page.getByRole('button', { name: 'Закрыть настройки' }).click()
+  await expect(page.getByText('Сколько мест найти')).toHaveCount(0)
+
   await page.getByRole('button', { name: 'Спросить по этим документам' }).first().click()
   await expect(page).toHaveURL(/[?&]docs=doc-1(,|%2C)doc-2/)
   await expect(page.getByText('Вопрос только по 2 документа.')).toBeVisible()

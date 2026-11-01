@@ -128,6 +128,12 @@ describe('PaletteDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 
+  it('has the same close button as the other panels', async () => {
+    const { onClose } = dialog()
+    await userEvent.click(screen.getByRole('button', { name: 'Закрыть быстрый переход' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('says it is loading instead of claiming there is nothing to find', () => {
     dialog({ documents: [], sessions: [], loading: true })
     expect(screen.getByText('Загружаю…')).toBeInTheDocument()

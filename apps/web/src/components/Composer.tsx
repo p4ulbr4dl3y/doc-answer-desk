@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
-import { Button } from './ui'
+import { Button, CloseButton } from './ui'
 
 type ComposerProps = {
   value: string
@@ -71,6 +71,7 @@ export function Composer({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const pickerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const settingsTriggerRef = useRef<HTMLButtonElement>(null)
 
@@ -96,8 +97,18 @@ export function Composer({
       }
       setSettingsOpen(false)
     }
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      // An open Select owns Escape first; only then does the panel close.
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setSettingsOpen(false)
+      settingsTriggerRef.current?.focus()
+    }
     document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
   }, [settingsOpen])
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))
@@ -111,6 +122,7 @@ export function Composer({
     onAddDocument?.(id)
     setPicker(false)
     onChange(value.replace(/@\s*$/, ''))
+    inputRef.current?.focus()
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -166,12 +178,20 @@ export function Composer({
             ref={pickerRef}
             className="fixed inset-x-2 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 md:absolute md:inset-x-auto md:bottom-full md:right-0 md:mb-2 md:w-80"
           >
-            <DocumentPicker options={offered} onPick={pick} onClose={() => setPicker(false)} />
+            <DocumentPicker
+              options={offered}
+              onPick={pick}
+              onClose={() => {
+                setPicker(false)
+                triggerRef.current?.focus()
+              }}
+            />
           </div>
         </>
       ) : null}
 
       <textarea
+        ref={inputRef}
         value={value}
         onChange={(event) => change(event.target.value)}
         onKeyDown={keyDown}
@@ -237,9 +257,23 @@ export function Composer({
               setPicker(false)
               setSettingsOpen((open) => !open)
             }}
-            className="inline-flex min-h-11 items-center rounded-control px-2 text-small font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-8"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-8"
           >
             Настройки
+            <svg
+              viewBox="0 0 12 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={`size-3 transition-transform duration-150 ease-out-quick ${
+                settingsOpen ? 'rotate-180' : ''
+              }`}
+            >
+              <path d="M1 1.5 6 6.5l5-5" />
+            </svg>
           </button>
         ) : null}
 
@@ -253,6 +287,16 @@ export function Composer({
           ref={settingsRef}
           className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:right-0 md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
         >
+          <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
+            <p className="text-small font-medium text-ink">Настройки</p>
+            <CloseButton
+              label="Закрыть настройки"
+              onClick={() => {
+                setSettingsOpen(false)
+                settingsTriggerRef.current?.focus()
+              }}
+            />
+          </div>
           {settings}
         </div>
       ) : null}
