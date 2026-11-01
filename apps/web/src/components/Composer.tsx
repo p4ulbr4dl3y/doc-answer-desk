@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
-import { Button, CloseButton } from './ui'
+import { Button } from './ui'
 
 type ComposerProps = {
   value: string
@@ -235,6 +235,22 @@ export function Composer({
         className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
       />
 
+      {/* On a phone the panel is part of the composer, not a popover: it sits above the
+          action row, so the send button keeps the card's bottom edge instead of floating
+          in the middle of an open panel. */}
+      {settings && settingsOpen ? (
+        <div
+          ref={settingsRef}
+          style={{ right: anchor.settings }}
+          className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
+        >
+          <p className="mb-2 border-b border-rule pb-1.5 text-small font-medium text-ink">
+            Настройки
+          </p>
+          {settings}
+        </div>
+      ) : null}
+
       <div className="flex items-center gap-2 px-2 pb-1.5">
         {/* The left side keeps the row's growth, so the send button stays on the right
             edge whether the turn is idle or running. */}
@@ -307,9 +323,9 @@ export function Composer({
               strokeLinejoin="round"
               aria-hidden="true"
               className={`size-3 transition-transform duration-150 ease-out-quick ${
-                // The panel opens upwards on a desktop and downwards inside the phone
-                // composer, so the closed arrow points at the edge the panel comes from.
-                settingsOpen ? 'rotate-180 md:rotate-0' : 'md:rotate-180'
+                // The panel opens upwards in both layouts, so the closed arrow points at
+                // the edge it comes from and flips when the panel is open.
+                settingsOpen ? '' : 'rotate-180'
               }`}
             >
               <path d="M1 1.5 6 6.5l5-5" />
@@ -321,26 +337,6 @@ export function Composer({
           {pending ? 'Отвечаю…' : 'Спросить'}
         </Button>
       </div>
-
-      {settings && settingsOpen ? (
-        <div
-          ref={settingsRef}
-          style={{ right: anchor.settings }}
-          className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
-            <p className="text-small font-medium text-ink">Настройки</p>
-            <CloseButton
-              label="Закрыть настройки"
-              onClick={() => {
-                setSettingsOpen(false)
-                settingsTriggerRef.current?.focus()
-              }}
-            />
-          </div>
-          {settings}
-        </div>
-      ) : null}
     </form>
   )
 }

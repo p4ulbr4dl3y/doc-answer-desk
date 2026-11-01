@@ -38,13 +38,29 @@ export function RequestSettings({
       {showStrict ? (
         <div>
           <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              checked={strict}
-              disabled={!hasDocuments}
-              onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
-              className="mt-0.5 size-4 rounded-control accent-ink"
-            />
+            {/* A native checkbox cannot be drawn in this palette: iOS paints it as a dark
+                square without a border, which on the dark sheet reads as a hole. */}
+            <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
+              <input
+                type="checkbox"
+                checked={strict}
+                disabled={!hasDocuments}
+                onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
+                className="peer size-4 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink disabled:cursor-not-allowed disabled:border-rule"
+              />
+              <svg
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="pointer-events-none absolute size-3 text-sheet opacity-0 transition-opacity peer-checked:opacity-100"
+              >
+                <path d="M2 6.2 4.7 9 10 3.4" />
+              </svg>
+            </span>
             <span
               className={hasDocuments ? 'text-small text-ink-soft' : 'text-small text-ink-faint'}
             >
@@ -61,7 +77,7 @@ export function RequestSettings({
       ) : null}
 
       <details className={`group ${showStrict ? 'border-t border-rule pt-2.5' : ''}`}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-small text-ink-soft transition-colors hover:text-ink [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-small text-ink-soft transition-colors can-hover:text-ink [&::-webkit-details-marker]:hidden">
           Дополнительно
           <svg
             viewBox="0 0 12 8"

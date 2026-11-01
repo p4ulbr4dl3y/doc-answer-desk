@@ -1,8 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
-import { CloseButton } from './ui'
-
 export type DocumentOption = {
   id: string
   name: string
@@ -71,10 +69,9 @@ export function DocumentPicker({
         }
       }}
     >
-      <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
-        <p className="text-small font-medium text-ink">Прикрепить документ</p>
-        <CloseButton label="Закрыть выбор документа" onClick={onClose} />
-      </div>
+      <p className="mb-2 border-b border-rule pb-1.5 text-small font-medium text-ink">
+        Прикрепить документ
+      </p>
       <input
         type="search"
         autoFocus
@@ -114,7 +111,9 @@ export function DocumentPicker({
                 onMouseEnter={() => setActive(index)}
                 onClick={() => onPick(option.id)}
                 className={`flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors md:min-h-9 ${
-                  index === current ? 'bg-paper' : 'hover:bg-paper'
+                  // The keyboard cursor is a tint, not an inverted block: `bg-ink` would
+                  // read as a hole on the dark sheet.
+                  index === current ? 'bg-rule/60' : 'can-hover:bg-rule/40'
                 }`}
               >
                 <span className="truncate">{option.name}</span>

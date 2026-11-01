@@ -14,6 +14,13 @@ import type { DocumentRef } from './Answer'
 import { DocumentView } from './DocumentView'
 import { Button, EmptyState, ErrorNotice, Spinner } from './ui'
 
+/** The name the document screen shows: the OCR heading, else the stored title. */
+function documentTitle(documents: Map<string, DocumentRef>, documentId: string): string {
+  const ref = documents.get(documentId)
+  if (ref?.missing) return 'Документ недоступен'
+  return ref?.title ?? 'Документ'
+}
+
 /**
  * The passage behind a citation, next to the answer rather than on top of it. On a wide
  * screen this is a column with tabs; on a phone it is a sheet that leaves the dialogue
@@ -121,48 +128,69 @@ export function VerificationDock({
         <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
       </div>
 
-      <div className="flex items-start gap-2 border-b border-rule px-2 py-1.5">
-        <div
-          role="tablist"
-          aria-label="Открытые источники"
-          className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
-        >
-          {open.map((citation) => {
-            const tabKey = citationKey(citation)
-            const ref = documents.get(citation.document_id)
-            const label = ref?.title ?? 'Документ'
-            return (
-              <span
-                key={tabKey}
-                className={`flex shrink-0 items-center border-b-2 text-caption ${
-                  tabKey === key ? 'border-ink' : 'border-transparent'
-                }`}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tabKey === key}
-                  onClick={() => onActivate(tabKey)}
-                  className={`max-w-40 truncate py-2 pl-1.5 pr-1 ${
-                    tabKey === key ? 'font-medium text-ink' : 'text-ink-soft can-hover:text-ink'
-                  }`}
-                  title={`${label}, ${pageLabel(citation.page_from, citation.page_to)}`}
-                >
-                  {label}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onClose(tabKey)}
-                  aria-label={`Закрыть «${label}»`}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
-                >
-                  ×
-                </button>
-              </span>
-            )
-          })}
+      {open.length === 1 ? (
+        <div className="flex items-center gap-2 border-b border-rule px-3 py-1">
+          <h2
+            className="min-w-0 flex-1 line-clamp-2 break-words font-serif text-title-sm leading-6 text-ink"
+            title={documentTitle(documents, active.document_id)}
+          >
+            {documentTitle(documents, active.document_id)}
+          </h2>
+          <button
+            type="button"
+            onClick={() => onClose(key)}
+            aria-label="Закрыть источник"
+            className="flex size-11 shrink-0 items-center justify-center rounded-control text-xl leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
+          >
+            ×
+          </button>
         </div>
-        {open.length > 1 ? (
+      ) : (
+        <div className="flex items-start gap-2 border-b border-rule px-2 py-1.5">
+          <div
+            role="tablist"
+            aria-label="Открытые источники"
+            className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+          >
+            {open.map((citation) => {
+              const tabKey = citationKey(citation)
+              const label = documentTitle(documents, citation.document_id)
+              const current = tabKey === key
+              return (
+                <span
+                  key={tabKey}
+                  className={`flex shrink-0 items-center rounded-control border ${
+                    current ? 'border-ink bg-ink text-sheet' : 'border-rule bg-paper text-ink-soft'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={current}
+                    onClick={() => onActivate(tabKey)}
+                    className={`max-w-40 truncate py-2 pl-2.5 pr-1 text-caption ${
+                      current ? 'font-medium' : 'can-hover:text-ink'
+                    }`}
+                    title={`${label}, ${pageLabel(citation.page_from, citation.page_to)}`}
+                  >
+                    {label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onClose(tabKey)}
+                    aria-label={`Закрыть «${label}»`}
+                    className={`flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none lg:size-8 ${
+                      current
+                        ? 'text-sheet/75 can-hover:hover:text-sheet'
+                        : 'text-ink-faint can-hover:hover:text-ink'
+                    }`}
+                  >
+                    ×
+                  </button>
+                </span>
+              )
+            })}
+          </div>
           <Button
             variant="ghost"
             size="sm"
@@ -172,8 +200,8 @@ export function VerificationDock({
           >
             Закрыть все
           </Button>
-        ) : null}
-      </div>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         <CitationPanel key={key} citation={active} document={documents.get(active.document_id)} />
@@ -197,17 +225,7 @@ function CitationPanel({
   const gone =
     documentRef?.missing === true ||
     (documentRef === undefined && pages.data !== undefined && pages.data.page_count === 0)
-  const title = documentRef?.title ?? (gone ? 'Документ больше недоступен' : 'Документ')
-  const page =
-    citation.page_from === citation.page_to
-      ? `Страница ${citation.page_from + 1}`
-      : `Страницы ${citation.page_from + 1}–${citation.page_to + 1}`
-  // A one-page document has no page to name: the heading is the document itself.
-  const onePage =
-    citation.page_from === citation.page_to &&
-    documentRef?.pages !== undefined &&
-    documentRef.pages <= 1
-  const heading = gone || onePage ? title : page
+  const pageRange = pageLabel(citation.page_from, citation.page_to)
 
   const rendered = useMemo(
     () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
@@ -223,14 +241,12 @@ function CitationPanel({
   return (
     <div className="space-y-4">
       <section>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            {/* The tab above already names the document; here the page is what is new. */}
-            <h2 className="truncate font-serif text-title-sm text-ink" title={heading}>
-              {heading}
-            </h2>
-          </div>
-          {gone ? null : (
+        {gone ? null : (
+          <div className="flex min-h-11 items-center justify-between gap-2">
+            {/* The document is named above the quote; here the page is what is new. */}
+            <p className="numeric font-mono text-caption uppercase tracking-[0.12em] text-ink-faint">
+              {pageRange}
+            </p>
             <Link
               to="/corpus/$documentId"
               params={{ documentId: citation.document_id }}
@@ -239,8 +255,8 @@ function CitationPanel({
             >
               Открыть документ
             </Link>
-          )}
-        </div>
+          </div>
+        )}
         {/* The quoted passage is the evidence. It gets the marker as a rule, not as a
             background: a whole coloured box would compete with the page text below. */}
         <blockquote className="mt-2 border-l-2 border-marker pl-3">
@@ -301,15 +317,8 @@ function CitationPanel({
                   ) : null}
                   <ol className="mt-2 space-y-3">
                     {rendered.map(({ page, blocks }) => {
-                      // The citation starts on `page_from`; later pages are the rest of it.
-                      const current = page.index === citation.page_from
                       return (
-                        <li
-                          key={page.index}
-                          className={`border px-4 py-3 ${
-                            current ? 'border-rule-strong bg-sheet' : 'border-rule'
-                          }`}
-                        >
+                        <li key={page.index} className="page-sheet px-3 py-3">
                           {rendered.length > 1 ? (
                             <p className="numeric mb-2 font-mono text-caption uppercase tracking-[0.12em] text-ink-faint">
                               {pageLabel(page.index, page.index)}
@@ -325,6 +334,8 @@ function CitationPanel({
                                     page,
                                     blockIds,
                                     defaultMode: 'split',
+                                    expandable: true,
+                                    flat: true,
                                   }
                                 : undefined
                             }
