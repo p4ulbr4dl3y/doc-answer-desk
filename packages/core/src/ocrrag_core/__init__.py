@@ -24,7 +24,7 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
-from .ports import PORTS, PROTOCOL_MAJOR, SearchFn
+from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .spec import PipelineSpec, StageRef, load_spec
@@ -58,6 +58,7 @@ from .types import (
     IngestResult,
     OcrOptions,
     Page,
+    PriorAttempt,
     ProgressEvent,
     ProgressSink,
     RawDoc,
@@ -116,6 +117,7 @@ __all__ = [
     "HitsFound",
     "IngestResult",
     "LlmFailed",
+    "MultiSearchFn",
     "NullTracer",
     "OcrFailed",
     "OcrOptions",
@@ -127,6 +129,7 @@ __all__ = [
     "PipelineSpec",
     "PluginLoadError",
     "PluginNotFound",
+    "PriorAttempt",
     "ProgressEvent",
     "ProgressSink",
     "ProtocolMismatch",

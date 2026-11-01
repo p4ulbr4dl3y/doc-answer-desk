@@ -5,7 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ocrrag_core import Block, ConfigError, Registry, SourceRef, StoreFilter, registry_with
+from ocrrag_core import (
+    Answer,
+    Block,
+    ConfigError,
+    Registry,
+    SourceRef,
+    StoreFilter,
+    registry_with,
+)
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -598,3 +606,70 @@ async def test_a_changed_source_replaces_the_previous_document(tmp_path: Path) -
 
     assert second.document_id != first.document_id
     assert [document.document_id for document in corpus.documents] == [second.document_id]
+
+
+CHAIN_SPEC = """
+version: "2"
+corpus: test
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: primary, escalate_to: deep}
+  - {port: answerer, plugin: deep, id: deep}
+"""
+
+
+class RefusingAnswerer(FakeAnswerer):
+    """Says no, with the typed verdict the escalation trigger reads."""
+
+    async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+        return Answer(text="ОТКАЗ: в найденных фрагментах нет ответа", refused=True)
+
+
+class DeepAnswerer(FakeAnswerer):
+    """Answers only when it is handed what the first pass already saw."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.priors: list[object] = []
+
+    async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+        self.priors.append(opts.prior)
+        if opts.prior is None:
+            raise AssertionError("deep answerer ran without a prior attempt")
+        return Answer(text="глубокий ответ", refused=False)
+
+
+async def test_escalation_is_on_demand_and_needs_a_refusal(tmp_path: Path) -> None:
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+    deep = DeepAnswerer()
+    items = {
+        "connector": {"fake": lambda: FakeConnector({"act.txt": document.read_bytes()})},
+        "ocr": {"fake": FakeOcr},
+        "chunker": {"fake": FakeChunker},
+        "embedder": {"fake": FakeEmbedder},
+        "store": {"fake": FakeStore},
+        "answerer": {"primary": RefusingAnswerer, "deep": lambda: deep},
+    }
+    async with await PipelineService.open(
+        _spec(tmp_path, CHAIN_SPEC), registry=registry_with(items)
+    ) as service:
+        await service.ingest_corpus(LOCAL_PRINCIPAL)
+        lazy = await service.ask(LOCAL_PRINCIPAL, "кто подписал акт")
+        assert lazy.refused is True
+        assert lazy.escalated is False
+        assert deep.priors == [], "escalation is off unless the caller asks for it"
+
+        answer = await service.ask(LOCAL_PRINCIPAL, "кто подписал акт", escalate=True)
+
+    assert answer.escalated is True
+    assert answer.text == "глубокий ответ"
+    assert answer.attrs["escalation.answerer"] == "deep"
+    assert len(deep.priors) == 1

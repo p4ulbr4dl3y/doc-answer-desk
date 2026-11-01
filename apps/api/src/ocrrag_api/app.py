@@ -639,6 +639,7 @@ async def ask(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
 ) -> AskResponse:
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
+    escalate = data.escalation == "auto"
     if data.session:
         answer = await state.chat.ask(
             principal,
@@ -648,6 +649,7 @@ async def ask(
             candidates=data.candidates,
             max_per_document=data.max_per_document,
             flt=flt,
+            escalate=escalate,
         )
     else:
         answer = await state.service.ask(
@@ -657,6 +659,7 @@ async def ask(
             candidates=data.candidates,
             max_per_document=data.max_per_document,
             flt=flt,
+            escalate=escalate,
         )
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
 
@@ -679,6 +682,8 @@ async def ask_stream(
     namespace = state.service.namespace
     session = data.session
 
+    escalate = data.escalation == "auto"
+
     async def run(sink: ProgressSink) -> None:
         if session:
             await state.chat.ask(
@@ -689,6 +694,7 @@ async def ask_stream(
                 candidates=data.candidates,
                 max_per_document=data.max_per_document,
                 flt=flt,
+                escalate=escalate,
                 progress=sink,
             )
         else:
@@ -699,6 +705,7 @@ async def ask_stream(
                 candidates=data.candidates,
                 max_per_document=data.max_per_document,
                 flt=flt,
+                escalate=escalate,
                 progress=sink,
             )
 

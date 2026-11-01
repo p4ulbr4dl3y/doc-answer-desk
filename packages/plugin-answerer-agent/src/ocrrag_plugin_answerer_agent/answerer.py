@@ -42,8 +42,10 @@ from ocrrag_core import (
     Hit,
     HitsFound,
     LlmFailed,
+    MultiSearchFn,
     OcrRagError,
     PermanentError,
+    PriorAttempt,
     ProgressSink,
     SearchFn,
     StepStarted,
@@ -70,7 +72,6 @@ from .settings import AgentSettings
 from .tools import (
     SEARCH_TOOL_NAME,
     SearchArgs,
-    normalize_query,
     run_search,
     search_tool,
 )
@@ -94,7 +95,7 @@ FORCED_FINAL_PROMPT = (
     "если фактов нет, скажи, что ответа нет."
 )
 
-SearchKey = tuple[str, int, tuple[str, ...]]
+SearchKey = tuple[tuple[str, ...], int, tuple[str, ...]]
 
 
 @dataclass
@@ -134,6 +135,7 @@ class AgentAnswerer(Answerer):
         self._clock = clock or time.monotonic
         self._client: ChatClient | None = None
         self._search: SearchFn | None = None
+        self._search_many: MultiSearchFn | None = None
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         self._settings = AgentSettings.model_validate(config)
@@ -141,6 +143,7 @@ class AgentAnswerer(Answerer):
         if search is None:
             raise PermanentError(f"{self.name}: deps['search'] is required")
         self._search = search
+        self._search_many = deps.get("search_many")
         self._client = ChatClient(
             self._settings.base_url,
             model=self._settings.model,
@@ -171,6 +174,11 @@ class AgentAnswerer(Answerer):
 
         seen: dict[str, Hit] = {}
         earlier = history_citations(opts.history)
+        # A prior attempt means this is the deep-search pass: the fragments the first
+        # answerer read are checked, not evidence, and the loop is told so instead of
+        # rediscovering the same table by re-running the same query.
+        prior = opts.prior
+        checked: frozenset[str] = frozenset(prior.chunk_ids) if prior is not None else frozenset()
         initial_text, initial_hits = select_hits(
             hits,
             max_hits=self._settings.max_initial_hits,
@@ -179,9 +187,10 @@ class AgentAnswerer(Answerer):
         )
         for hit in initial_hits:
             seen[hit.chunk.id] = hit
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self._settings.system_prompt}
-        ]
+        system = self._settings.system_prompt
+        if prior is not None:
+            system = f"{system}\n\n{self._recovery_block(prior, checked)}"
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
         messages.append({"role": "user", "content": user_message(query, initial_text)})
@@ -213,7 +222,12 @@ class AgentAnswerer(Answerer):
                 stats=stats,
                 history_count=history_count,
                 tool_hits=tool_hits,
-                tools=[search_tool(max_k=self._settings.search_k)],
+                tools=[
+                    search_tool(
+                        max_k=self._settings.search_k,
+                        max_queries=self._settings.max_queries,
+                    )
+                ],
                 deadline=deadline,
                 reserve_s=self._settings.final_reserve_s,
             )
@@ -257,6 +271,8 @@ class AgentAnswerer(Answerer):
                     call,
                     cache,
                     step=trace_step,
+                    anchor=query,
+                    checked=checked,
                     progress=opts.progress,
                 )
                 if duplicate:
@@ -306,6 +322,22 @@ class AgentAnswerer(Answerer):
 
     # --- internals ---------------------------------------------------------
 
+    def _recovery_block(self, prior: PriorAttempt, checked: frozenset[str]) -> str:
+        """The deep-search instructions plus the concrete list of checked fragments.
+
+        A model told only "search again" repeats the first query; a model told which ids
+        are already read searches differently.
+        """
+        lines = [self._settings.recovery_prompt.strip()]
+        if prior.refusal_text.strip():
+            lines.append(f"Отказ первого прохода: {prior.refusal_text.strip()[:600]}")
+        if checked:
+            listed = ", ".join(sorted(checked))
+            lines.append(f"Уже показанные chunk_id ({len(checked)}): {listed}")
+        if prior.queries:
+            lines.append("Уже выполненные запросы: " + "; ".join(prior.queries))
+        return "\n".join(lines)
+
     async def _run_tool(
         self,
         search: SearchFn,
@@ -313,6 +345,8 @@ class AgentAnswerer(Answerer):
         cache: dict[SearchKey, list[Hit]],
         *,
         step: int,
+        anchor: str = "",
+        checked: frozenset[str] = frozenset(),
         progress: ProgressSink | None,
     ) -> tuple[str, list[Hit], bool]:
         if call.name != SEARCH_TOOL_NAME:
@@ -336,8 +370,9 @@ class AgentAnswerer(Answerer):
         if args.k > self._settings.search_k:
             args = args.model_copy(update={"k": self._settings.search_k})
 
+        shown = " | ".join(args.queries)
         if progress is not None:
-            progress(StepStarted(step=step, kind="tool_search", query=args.query))
+            progress(StepStarted(step=step, kind="tool_search", query=shown))
         started = time.monotonic()
 
         def report(found: Sequence[Hit]) -> None:
@@ -347,15 +382,15 @@ class AgentAnswerer(Answerer):
                 HitsFound(
                     step=step,
                     kind="tool_search",
-                    query=args.query,
+                    query=shown,
                     hits=tuple(citation(hit) for hit in found),
                     duration_ms=int((time.monotonic() - started) * 1000),
                 )
             )
 
-        key: SearchKey = (normalize_query(args.query), args.k, args.document_ids)
+        key = args.key()
         if key in cache:
-            log.debug("%s: duplicate search %r", self.name, args.query)
+            log.debug("%s: duplicate search %r", self.name, shown)
             found = cache[key]
             report(found)
             return DUPLICATE_PROMPT, found, True
@@ -363,16 +398,19 @@ class AgentAnswerer(Answerer):
         try:
             text, found = await run_search(
                 search,
+                self._search_many,
                 args,
                 max_hit_chars=self._settings.max_hit_chars,
                 max_total_chars=self._settings.max_tool_result_chars,
                 candidates=self._settings.search_candidates,
+                seen_ids=checked,
+                anchor=anchor,
             )
         except OcrRagError as exc:
             log.warning("%s: search failed: %s", self.name, exc)
             report([])
             return f"error: search failed: {_short(exc)}", [], False
-        log.debug("%s: search %r k=%d -> %d hit(s)", self.name, args.query, args.k, len(found))
+        log.debug("%s: search %r k=%d -> %d hit(s)", self.name, shown, args.k, len(found))
         cache[key] = found
         report(found)
         return text, found, False

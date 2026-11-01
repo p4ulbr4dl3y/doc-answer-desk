@@ -1132,6 +1132,7 @@ class PipelineService:
         max_per_document: int | None = None,
         flt: StoreFilter | None = None,
         history: Sequence[Turn] = (),
+        escalate: bool = False,
         progress: ProgressSink | None = None,
     ) -> Answer:
         """Answer with the same retrieval knobs `/search` exposes.
@@ -1154,6 +1155,7 @@ class PipelineService:
             candidates=candidates,
             max_per_document=max_per_document,
             history=history,
+            escalate=escalate,
             progress=progress,
         )
 

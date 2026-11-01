@@ -173,6 +173,7 @@ class ChatService:
         max_per_document: int | None = None,
         flt: StoreFilter | None = None,
         title: str = "",
+        escalate: bool = False,
         progress: ProgressSink | None = None,
     ) -> Answer:
         """Read history, journal the question, ask, journal the answer.
@@ -212,6 +213,7 @@ class ChatService:
             max_per_document=max_per_document,
             flt=flt,
             history=history,
+            escalate=escalate,
             progress=report,
         )
         await self._journal_steps(session_id, events)

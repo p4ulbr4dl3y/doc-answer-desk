@@ -130,19 +130,22 @@ class ContextFits:
     phase: RulePhase = "before_setup"
 
     def apply(self, spec: PipelineSpec, parts: Mapping[str, Plugin]) -> None:
-        answerer = parts.get("answerer")
-        if answerer is None:
-            return
-        if not isinstance(answerer, Answerer):
-            raise CapabilityMismatch("context-fits needs a real answerer")
-        window = _int_or_none(answerer.capabilities.extra.get("context_window"))
-        if window is None:
-            return
-        estimate = spec.options.retrieve.k * spec.options.chunk.max_tokens
-        if estimate > window:
-            raise CapabilityMismatch(
-                f"answerer:{answerer.name}: k*max_tokens={estimate} exceeds context {window}"
-            )
+        # Every answerer in the chain is checked: an escalation target with a smaller
+        # window would fail only on the second, deeper call, after the first answer was
+        # already paid for.
+        for key, answerer in parts.items():
+            if key != "answerer" and not key.startswith("answerer:"):
+                continue
+            if not isinstance(answerer, Answerer):
+                raise CapabilityMismatch(f"context-fits needs a real answerer, got {key}")
+            window = _int_or_none(answerer.capabilities.extra.get("context_window"))
+            if window is None:
+                continue
+            estimate = spec.options.retrieve.k * spec.options.chunk.max_tokens
+            if estimate > window:
+                raise CapabilityMismatch(
+                    f"answerer:{answerer.name}: k*max_tokens={estimate} exceeds context {window}"
+                )
 
 
 RULES: tuple[Rule, ...] = (

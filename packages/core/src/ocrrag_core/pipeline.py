@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
@@ -23,6 +24,7 @@ from .errors import (
     ContextFailed,
     DeadlineExceeded,
     EmbedFailed,
+    OcrRagError,
     TransientError,
 )
 from .fusion import reciprocal_rank_fusion
@@ -34,6 +36,7 @@ from .ports import (
     Contextualizer,
     Embedder,
     LexicalIndex,
+    MultiSearchFn,
     OcrEngine,
     Plugin,
     Reranker,
@@ -43,7 +46,7 @@ from .ports import (
 )
 from .registry import Registry
 from .rules import check_rules
-from .spec import PipelineSpec, load_spec
+from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import INDEX_PORTS, STAGE_KINDS, validate_structure
 from .tables import attach_tables
 from .titles import resolve_title
@@ -52,15 +55,18 @@ from .types import (
     AgentStep,
     Answer,
     AnswerCompleted,
+    AnswerOptions,
     Chunk,
     ChunkVec,
     Citation,
     Document,
     DocumentChunks,
     DocumentStat,
+    Embedding,
     Hit,
     HitsFound,
     IngestResult,
+    PriorAttempt,
     ProgressEvent,
     ProgressSink,
     RawDoc,
@@ -86,6 +92,10 @@ class Pipeline:
     ) -> None:
         self.spec = spec
         self._parts: dict[str, Plugin] = dict(parts or {})
+        # Escalation answerers by stage id. Kept apart from `_parts`, which stays keyed by
+        # port: every rule and use case above asks for "the" answerer, and only `ask()`
+        # knows about a second one.
+        self._escalations: dict[str, Answerer] = {}
         self._tracer = tracer
         # Runtime identity: every stage and option, for diagnostics and provenance.
         self.pipeline_hash = hash_spec(spec)
@@ -108,20 +118,27 @@ class Pipeline:
         created: dict[str, Plugin] = {}
         try:
             for stage in spec.enabled_stages():
-                created[stage.port] = registry.create(stage.port, stage.plugin)
+                created[_stage_key(spec, stage)] = registry.create(stage.port, stage.plugin)
 
             check_rules(spec, created, phase="before_setup")
 
             pipeline = cls(spec, tracer=tracer)
             for stage in spec.enabled_stages():
-                plugin = created[stage.port]
+                key = _stage_key(spec, stage)
+                plugin = created[key]
                 deps: dict[str, Any] = dict(pipeline._parts)
                 for injected in STAGE_KINDS[stage.port].injects:
                     if injected == "search":
                         deps["search"] = make_search(pipeline)
+                    elif injected == "search_many":
+                        deps["search_many"] = make_multi_search(pipeline)
                 settings = plugin.settings_model.model_validate(stage.config)
                 await plugin.setup(settings, MappingProxyType(deps))
-                pipeline._parts[stage.port] = plugin
+                pipeline._parts[key] = plugin
+                if STAGE_KINDS[stage.port].chained and key != stage.port:
+                    if not isinstance(plugin, Answerer):
+                        raise ConfigError(f"answerer:{stage.id} does not implement Answerer")
+                    pipeline._escalations[stage.id] = plugin
             # Rules that need values produced by setup(), e.g. a store's dim.
             check_rules(spec, pipeline._parts, phase="after_setup")
             pipeline.namespace = derive_namespace(spec, pipeline._parts, pipeline.index_hash)
@@ -429,7 +446,59 @@ class Pipeline:
             raise EmbedFailed(f"embedder returned {len(vectors)} vectors for one query")
         vec = vectors[0]
         wanted = k or opts.retrieve.k
+        hits = await self._search_vec(query, vec, wanted, flt)
+        return await self._rerank(query, hits)
 
+    async def retrieve_many(
+        self,
+        queries: Sequence[str],
+        *,
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+        anchor: str | None = None,
+    ) -> list[Hit]:
+        """Several reformulations, one ranked list: RRF fuses, the anchor reranks.
+
+        Each query widens the pool on its own; fusion then merges the lists, so a chunk
+        that only one paraphrase surfaces is not lost behind the others. Reranking uses
+        `anchor` - the question as asked - because scoring evidence against a paraphrase
+        scores it against the wrong thing. The rerank pool is capped, so three queries
+        cost three embeddings and one rerank, not three reranks.
+        """
+        cleaned = [query.strip() for query in queries if query.strip()]
+        if not cleaned:
+            return []
+        opts = self.spec.options
+        wanted = k or opts.retrieve.k
+        pool = max(wanted, opts.rerank.top_n)
+        vectors = await self._embed_queries(cleaned)
+        lists: list[list[Hit]] = []
+        for query, vec in zip(cleaned, vectors, strict=True):
+            lists.append(await self._search_vec(query, vec, pool, flt))
+        fused = (
+            lists[0]
+            if len(lists) == 1
+            else reciprocal_rank_fusion(lists, k=opts.retrieve.rrf_k)[:pool]
+        )
+        return (await self._rerank(anchor or cleaned[0], fused))[:wanted]
+
+    async def _embed_queries(self, queries: Sequence[str]) -> list[Embedding]:
+        embedder = self._need("embedder")
+        opts = self.spec.options
+        vectors = await self._stage(
+            "embedder", "embed", lambda: embedder.embed(list(queries), opts.embed, kind="query")
+        )
+        if len(vectors) != len(queries):
+            raise EmbedFailed(
+                f"embedder returned {len(vectors)} vectors for {len(queries)} queries"
+            )
+        return list(vectors)
+
+    async def _search_vec(
+        self, query: str, vec: Embedding, wanted: int, flt: StoreFilter | None
+    ) -> list[Hit]:
+        """One query against one embedding: dense, or dense + lexical through RRF."""
+        opts = self.spec.options
         retriever = self._parts.get("retriever")
         if retriever is not None:
             if not isinstance(retriever, Retriever):
@@ -442,10 +511,10 @@ class Pipeline:
                 mode=opts.retrieve.mode,
                 filter=flt,
             )
-            hits: list[Hit] = list(
+            return list(
                 await self._stage("retriever", "retrieve", lambda: retriever.retrieve(request))
             )
-        elif opts.retrieve.mode == "hybrid":
+        if opts.retrieve.mode == "hybrid":
             store = self._need("store")
             if not isinstance(store, LexicalIndex):
                 raise CapabilityMismatch(
@@ -459,25 +528,25 @@ class Pipeline:
                 "search_lexical",
                 lambda: store.search_lexical(self.namespace, query, wanted, flt),
             )
-            hits = reciprocal_rank_fusion([dense, lexical], k=opts.retrieve.rrf_k)[:wanted]
-        else:
-            store = self._need("store")
-            hits = list(
-                await self._stage(
-                    "store", "query", lambda: store.query(self.namespace, vec, wanted, flt)
-                )
+            return reciprocal_rank_fusion([dense, lexical], k=opts.retrieve.rrf_k)[:wanted]
+        store = self._need("store")
+        return list(
+            await self._stage(
+                "store", "query", lambda: store.query(self.namespace, vec, wanted, flt)
             )
+        )
 
+    async def _rerank(self, query: str, hits: list[Hit]) -> list[Hit]:
         reranker = self._parts.get("reranker")
-        if reranker is not None:
-            if not isinstance(reranker, Reranker):
-                raise ConfigError("reranker stage does not implement Reranker")
-            hits = list(
-                await self._stage(
-                    "reranker", "rerank", lambda: reranker.rerank(query, hits, opts.rerank)
-                )
+        if reranker is None:
+            return hits
+        if not isinstance(reranker, Reranker):
+            raise ConfigError("reranker stage does not implement Reranker")
+        return list(
+            await self._stage(
+                "reranker", "rerank", lambda: reranker.rerank(query, hits, self.spec.options.rerank)
             )
-        return hits
+        )
 
     async def ask(
         self,
@@ -489,6 +558,7 @@ class Pipeline:
         max_per_document: int | None = None,
         history: Sequence[Turn] = (),
         hits: Sequence[Hit] | None = None,
+        escalate: bool = False,
         progress: ProgressSink | None = None,
     ) -> Answer:
         """One question. `history` is earlier dialogue, passed through to the answerer.
@@ -503,6 +573,10 @@ class Pipeline:
         `candidates` describe nothing and are ignored. The caller owns the namespace: hits
         from another pipeline would answer from another index.
 
+        `escalate=True` allows the second answerer to run, and only when the spec declares
+        one and the first answer said `refused=True`. Escalation is off by default: it is
+        an on-demand deep search, not a silent second bill on every question.
+
         `progress` observes the turn while it runs. The pipeline always installs its own
         collector, so `Answer.steps` is filled even when no app is watching; a listener
         receives the same events, ending with `AnswerCompleted`.
@@ -511,7 +585,7 @@ class Pipeline:
             opts = self.spec.options
             steps: dict[int, AgentStep] = {}
 
-            def report(event: ProgressEvent) -> None:
+            def collect(event: ProgressEvent) -> None:
                 # Events are the source of truth: a plugin announces a step, then fills
                 # in its hit count and duration. The turn ends with the collected list on
                 # the answer, so the field is never a dead copy. A text delta is not a
@@ -533,7 +607,7 @@ class Pipeline:
 
             # History comes from the request only; anything in the spec is ignored.
             answer_opts = opts.answer.model_copy(
-                update={"history": tuple(history), "progress": report}
+                update={"history": tuple(history), "progress": collect}
             )
             wanted = k if k is not None else opts.retrieve.k
             if hits is not None:
@@ -561,12 +635,86 @@ class Pipeline:
                         f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
                     ) from exc
             answer = self._finalize(answer, found)
+            if escalate and answer.refused is True:
+                answer = await self._escalate(
+                    query, answer, found, answer_opts, collect, steps=steps
+                )
             collected = tuple(steps[key] for key in sorted(steps))
             if collected:
                 answer = answer.model_copy(update={"steps": collected})
             if progress is not None:
                 progress(AnswerCompleted(answer=answer))
             return answer
+
+    async def _escalate(
+        self,
+        query: str,
+        first: Answer,
+        found: list[Hit],
+        answer_opts: AnswerOptions,
+        collect: Callable[[ProgressEvent], None],
+        *,
+        steps: dict[int, AgentStep],
+    ) -> Answer:
+        """Run the deeper answerer with what the first one already saw.
+
+        The first answer stays the fallback: a deeper answerer that fails, times out or
+        exceeds its slice of the budget must not turn an honest refusal into an error. Its
+        refusal, when it refuses too, is returned instead of the first one - it knows what
+        it searched and that is the useful text.
+        """
+        target = self.spec.escalation_target()
+        if target is None:
+            return first
+        deeper = self._escalations.get(target.id)
+        if deeper is None:
+            return first
+
+        prior = PriorAttempt(
+            refusal_text=first.text,
+            chunk_ids=tuple(hit.chunk.id for hit in found),
+        )
+        # The refusal enters history as an assistant turn: the deeper plugin builds its
+        # own messages, and a system-side kick in the middle would ignore the dialogue.
+        history = (
+            *answer_opts.history,
+            Turn(role="assistant", text=first.text, citations=first.citations),
+        )
+        offset = max(steps, default=0)
+
+        def shifted(event: ProgressEvent) -> None:
+            # Both phases share one step list, so the second phase restarts after the
+            # first one's last step instead of overwriting it.
+            moved = (
+                event.model_copy(update={"step": event.step + offset})
+                if isinstance(event, (StepStarted, HitsFound))
+                else event
+            )
+            collect(moved)
+
+        collect(StepStarted(step=offset + 1, kind="escalate", query=query))
+        deep_opts = answer_opts.model_copy(
+            update={"prior": prior, "history": history, "progress": shifted}
+        )
+        budget = min(self.spec.options.budget.escalation_s, self.spec.options.budget.deadline_s)
+        started = time.monotonic()
+        try:
+            with anyio.fail_after(budget):
+                deep = await deeper.answer(query, found, deep_opts)
+        except (OcrRagError, TimeoutError) as exc:
+            log.warning("escalation to answerer:%s failed: %s", target.id, exc)
+            return first.model_copy(
+                update={"attrs": {**first.attrs, "escalation.error": str(exc)[:200]}}
+            )
+        deep = self._finalize(deep, found)
+        attrs = {
+            **deep.attrs,
+            "escalation.answerer": target.id or target.plugin,
+            "escalation.first_refusal": first.text[:400],
+            "escalation.prior_chunks": str(len(prior.chunk_ids)),
+            "escalation.seconds": f"{time.monotonic() - started:.1f}",
+        }
+        return deep.model_copy(update={"escalated": True, "attrs": attrs})
 
     # --- lifecycle ---------------------------------------------------------
 
@@ -652,6 +800,21 @@ class Pipeline:
         return answer.model_copy(update={"citations": citations, "grounding": "auto"})
 
 
+def make_multi_search(pipeline: Pipeline) -> MultiSearchFn:
+    """Facade for a plugin whose tool takes several reformulations in one call."""
+
+    async def search_many(
+        queries: Sequence[str],
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+        *,
+        anchor: str | None = None,
+    ) -> list[Hit]:
+        return await pipeline.retrieve_many(queries, k=k, flt=flt, anchor=anchor)
+
+    return search_many
+
+
 def make_search(pipeline: Pipeline) -> SearchFn:
     """Retrieval facade for plugins that search from inside a loop (agentic answerers)."""
 
@@ -705,6 +868,16 @@ def index_hash(spec: PipelineSpec) -> str:
         "options": {field: options[field] for field in INDEX_OPTION_FIELDS},
     }
     return _digest(payload)
+
+
+def _stage_key(spec: PipelineSpec, stage: StageRef) -> str:
+    """Parts are keyed by port; a second answerer needs a key of its own."""
+    if not STAGE_KINDS[stage.port].chained:
+        return stage.port
+    primary = spec.primary_answerer()
+    if stage is primary:
+        return stage.port
+    return f"{stage.port}:{stage.id or stage.plugin}"
 
 
 def _digest(payload: Any) -> str:

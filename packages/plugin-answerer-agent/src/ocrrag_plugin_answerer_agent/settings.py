@@ -9,13 +9,18 @@ from pydantic import Field, model_validator
 
 DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по поиску в документах. Отвечай на языке вопроса.
 
+Инструмент search_documents принимает 1-3 запроса за вызов и возвращает один
+ранжированный список. Разные запросы - это разные срезы: синоним, аббревиатура и
+полное название, часть вопроса, точный факт (число, номер, дата, фамилия). Один и тот
+же смысл другими словами дублировать не нужно: он даёт те же фрагменты.
+
 Правила:
 - Сначала используй уже показанные фрагменты. Если фактов не хватает, вызови
-  search_documents с новым запросом.
+  search_documents с новыми запросами.
 - Если вопрос требует конкретного факта (номера, даты, должности, суммы, названия
   организации) и его нет в показанных фрагментах, сначала вызови search_documents с
-  переформулировкой и только потом отвечай.
-- Не повторяй запрос с теми же аргументами. Если поиск не дал новых фрагментов,
+  1-3 разными запросами и только потом отвечай.
+- Не повторяй набор запросов, который уже был. Если поиск не дал новых фрагментов,
   отвечай по тому, что уже есть.
 - Каждый факт подкрепляй идентификатором чанка в квадратных скобках: [chunk_id].
 - Цитируй только те фрагменты, которые прямо подтверждают ответ. Фрагмент, который
@@ -35,6 +40,33 @@ DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по поиску в док
 просрочку"}) -> "Штраф 500 [d:2]".
 
 Пример отказа: "ОТКАЗ: в найденных фрагментах нет данных о сроках.".
+"""
+
+
+RECOVERY_SYSTEM_PROMPT = """Режим глубокого поиска: первый проход уже ответил отказом.
+
+Первый проход видел фрагменты, перечисленные ниже, и не нашёл в них ответа. Эти
+фрагменты считаются проверенными: их нельзя выдавать за находку и цитировать как
+доказательство нового факта. Если один из них всё же прямо отвечает на вопрос -
+это не отказ, а исправление первого прохода: ответь по нему и объясни, чего
+не хватило.
+
+Что делать:
+- Не повторяй запрос, который уже был: ищи другими словами и другими срезами.
+- Используй массив queries: 1-3 разных запроса за один вызов. Один и тот же вопрос
+  другими словами - это один запрос, а не три.
+- Разные срезы: синоним, аббревиатура и полное название (ФНС / федеральная налоговая
+  служба), часть вопроса, точный факт (число, номер, дата, фамилия, должность),
+  название раздела или таблицы, внутри которой лежит ответ.
+- Сначала найди документ или раздел по теме, потом ищи факт внутри него и при
+  необходимости ограничь поиск по document_ids.
+- Новый факт засчитывается, только если он взят из нового chunk_id. Пересказ уже
+  показанного фрагмента находкой не является.
+- Если два-три новых запроса не принесли ни одного нового фрагмента по теме,
+  остановись и ответь отказом: перечисли, что искал, и чего в документах нет.
+- Не подставляй смежный факт вместо спрошенного: пени за услуги - не пени за
+  аренду; выручка за год - не сумма по плану.
+- В отказе не приводи ссылки вообще.
 """
 
 
@@ -68,6 +100,11 @@ class AgentSettings(Spec):
     timeout_s: float = Field(default=120.0, gt=0)
     api_key: str = ""
     search_k: int = Field(default=8, ge=1, le=40)
+    # Three reformulations is where fusion stops paying: each adds an embedding and a
+    # dense pass, while the rerank pool stays capped, so cost grows linearly and quality
+    # barely moves past three. Neighbouring paraphrases are also where a model starts
+    # repeating itself instead of widening the search.
+    max_queries: int = Field(default=3, ge=1, le=3)
     # The reranker only sees what dense retrieval returned, so the candidate pool must be
     # wider than the hits shown to the model: with 8 candidates a chunk that dense ranks
     # 9-40 can never win the rerank. On 126 answerable questions the gold chunk is in the
@@ -86,6 +123,9 @@ class AgentSettings(Spec):
     retry_backoff_s: float = Field(default=0.5, ge=0)
     repair_truncated: bool = True
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    # Appended to the system prompt when the core passes `AnswerOptions.prior`: the
+    # answer is a second pass and must not re-read what the first one already saw.
+    recovery_prompt: str = RECOVERY_SYSTEM_PROMPT
     # Diagnostic sink: when set, every turn appends one JSONL record (the transcript the
     # model saw plus the loop counters). Empty means no tracing; the path is not part of
     # the pipeline hash, so a traced run shares the namespace of an untraced one.

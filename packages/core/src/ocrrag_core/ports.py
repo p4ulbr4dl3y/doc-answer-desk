@@ -291,6 +291,25 @@ class SearchFn(Protocol):
     ) -> list[Hit]: ...
 
 
+class MultiSearchFn(Protocol):
+    """Several reformulations in one retrieval, fused before the model sees them.
+
+    Not a port either. It exists because a model handed three independent result lists
+    merges them badly: it reads the first and ignores the rest. Fusion and reranking
+    belong on the server, where `anchor` - the actual question - stays the rerank query
+    while the paraphrases only widen the pool.
+    """
+
+    async def __call__(
+        self,
+        queries: Sequence[str],
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+        *,
+        anchor: str | None = None,
+    ) -> list[Hit]: ...
+
+
 PORTS: dict[str, type] = {
     "connector": Connector,
     "ocr": OcrEngine,

@@ -1451,3 +1451,15 @@ def test_a_blank_title_is_rejected_without_touching_the_session(tmp_path: Path) 
     assert blank.status_code == 400
     assert blank.json()["error"]["code"] == "ConfigError"
     assert title == "кто подписал"
+
+
+def test_ask_escalation_flag_is_accepted_and_closed(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        accepted = client.post("/ask", json={"query": "акт", "escalation": "auto"})
+        rejected = client.post("/ask", json={"query": "акт", "escalation": "always"})
+
+    assert accepted.status_code == 200, accepted.text
+    # A spec without a second answerer simply has nothing to escalate to.
+    assert accepted.json()["answer"]["escalated"] is False
+    assert rejected.status_code == 400, rejected.text
