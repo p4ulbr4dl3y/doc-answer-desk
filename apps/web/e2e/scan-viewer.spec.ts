@@ -190,6 +190,9 @@ test('the split scrolls text and scan on their own and closes on a phone', async
   const text = page.locator('[data-pane="text"]')
   const scan = page.locator('[data-pane="scan"]')
   await expect(text).toBeVisible()
+  // No iOS rubber-band: a bounce would open a gap between the sheet and the pane edge.
+  await expect(text).toHaveCSS('overscroll-behavior-y', 'none')
+  await expect(scan).toHaveCSS('overscroll-behavior-y', 'none')
 
   // Each pane owns its scroll: moving the text leaves the scan where it was.
   await text.evaluate((el) => {

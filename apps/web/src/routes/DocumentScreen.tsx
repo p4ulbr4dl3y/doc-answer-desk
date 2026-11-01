@@ -701,7 +701,7 @@ export function DocumentScreen() {
             ) : comparing ? (
               <div
                 aria-label="Сравнение текста и скана"
-                className="fixed inset-0 z-40 flex flex-col bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
+                className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
               >
                 <div className="flex items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
                   <p className="min-w-0 flex-1 truncate text-small font-medium text-ink">
@@ -710,9 +710,11 @@ export function DocumentScreen() {
                   </p>
                   <CloseButton label="Выйти из сравнения" onClick={() => setViewMode('text')} />
                 </div>
+                {/* `none`, not `contain`: iOS still rubber-bands the pane itself, and the
+                    bounce opens a gap between the sheet and the pane edge. */}
                 <div
                   data-pane="text"
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pr-1"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none border-b border-rule p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:border-b-0 lg:p-0 lg:pr-1"
                 >
                   {canonical.map(({ page, blocks: pageContent }, index) => (
                     <section
@@ -740,7 +742,7 @@ export function DocumentScreen() {
                 </div>
                 <div
                   data-pane="scan"
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pl-1"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pl-1"
                 >
                   {canonical.map(({ page }) => (
                     <section
