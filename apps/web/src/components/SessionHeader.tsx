@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 
 import { useDeleteSession, useRenameSession } from '@/api/queries'
 import { formatDate } from '@/lib/format'
 
+import { ActionsMenu } from './ActionsMenu'
 import { Button, ErrorNotice } from './ui'
 
 /**
@@ -35,8 +36,6 @@ export function SessionHeader({
   const remove = useDeleteSession(sessionId)
   const [draft, setDraft] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const [menu, setMenu] = useState(false)
-  const menuButtonRef = useRef<HTMLButtonElement>(null)
 
   const value = draft ?? title
   const blank = value.trim().length === 0
@@ -139,67 +138,13 @@ export function SessionHeader({
               </Button>
             </div>
           ) : canWrite ? (
-            <div className="relative">
-              <button
-                type="button"
-                ref={menuButtonRef}
-                aria-haspopup="menu"
-                aria-expanded={menu}
-                aria-label="Действия с диалогом"
-                onClick={() => setMenu((open) => !open)}
-                className="inline-flex size-11 items-center justify-center rounded-control text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink md:size-8"
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden="true">
-                  <circle cx="5" cy="12" r="1.5" />
-                  <circle cx="12" cy="12" r="1.5" />
-                  <circle cx="19" cy="12" r="1.5" />
-                </svg>
-              </button>
-              {menu ? (
-                <>
-                  <div
-                    aria-hidden="true"
-                    className="fixed inset-0 z-10"
-                    onClick={() => setMenu(false)}
-                  />
-                  <div
-                    role="menu"
-                    aria-label="Действия с диалогом"
-                    className="absolute right-0 top-full z-20 mt-1 w-44 rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        setMenu(false)
-                        menuButtonRef.current?.focus()
-                      }
-                    }}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      autoFocus
-                      onClick={() => {
-                        setMenu(false)
-                        setDraft(title)
-                      }}
-                      className="flex min-h-11 w-full items-center rounded-control px-2.5 py-2 text-left text-small text-ink transition-colors hover:bg-paper focus:bg-paper focus:outline-none md:min-h-0"
-                    >
-                      Переименовать
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenu(false)
-                        setConfirming(true)
-                      }}
-                      className="flex min-h-11 w-full items-center rounded-control px-2.5 py-2 text-left text-small text-rust transition-colors hover:bg-rust-soft focus:bg-rust-soft focus:outline-none md:min-h-0"
-                    >
-                      Удалить
-                    </button>
-                  </div>
-                </>
-              ) : null}
-            </div>
+            <ActionsMenu
+              label="Действия с диалогом"
+              items={[
+                { label: 'Переименовать', onSelect: () => setDraft(title) },
+                { label: 'Удалить', danger: true, onSelect: () => setConfirming(true) },
+              ]}
+            />
           ) : null}
         </div>
       ) : null}

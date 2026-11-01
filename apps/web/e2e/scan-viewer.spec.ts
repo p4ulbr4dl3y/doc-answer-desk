@@ -92,6 +92,14 @@ const PAGES = {
   ],
 }
 
+// The same document with a second page: the range panel only exists where there is more
+// than one page to range over.
+const MULTI_PAGES = {
+  ...PAGES,
+  page_count: 2,
+  pages: [PAGES.pages[0], { ...PAGES.pages[0], index: 1, blocks: [] }],
+}
+
 // A 1x1 transparent PNG: the browser needs real image bytes, the content is irrelevant.
 const PAGE_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -127,6 +135,7 @@ test('a citation opens the page and highlights only the cited block', async ({ p
 })
 
 test('the page range is a panel that closes after choosing a window', async ({ page }) => {
+  await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: MULTI_PAGES }))
   await page.goto('/corpus/doc-1')
 
   const trigger = page.getByRole('button', { name: 'Страницы', exact: true })
@@ -144,4 +153,13 @@ test('the page range is a panel that closes after choosing a window', async ({ p
 
   await expect(page).toHaveURL(/page_from=0/)
   await expect(page.getByText('Пустые поля показывают весь документ.')).toHaveCount(0)
+})
+
+test('a one-page document has no page controls at all', async ({ page }) => {
+  await page.goto('/corpus/doc-1?page_from=0&page_to=0')
+
+  await expect(page.getByRole('button', { name: 'Страницы', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Весь документ' })).toHaveCount(0)
+  await expect(page.getByText(/Показаны:/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Позже →' })).toHaveCount(0)
 })

@@ -2,7 +2,8 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { can, useDeleteDocument, useMe, usePages } from '@/api/queries'
+import { can, useDeleteDocument, useMe, usePages, useUpdateDocumentMeta } from '@/api/queries'
+import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import type { ViewMode } from '@/components/DocumentView'
 import {
@@ -30,10 +31,12 @@ function humanPage(value: FormDataEntryValue | null): number | undefined {
 function PageWindowForm({
   from,
   to,
+  pageCount,
   onSubmit,
 }: {
   from?: number
   to?: number
+  pageCount: number
   onSubmit: (window: { page_from?: number; page_to?: number }) => void
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -45,8 +48,11 @@ function PageWindowForm({
       onSubmit({})
       return
     }
-    const start = startPage ?? endPage ?? 0
-    const end = endPage ?? startPage ?? 0
+    // A range past the last page is not a range the document has: it would open an empty
+    // screen and read as a broken document, so the form stops at the last page.
+    const last = Math.max(0, pageCount - 1)
+    const start = Math.min(startPage ?? endPage ?? 0, last)
+    const end = Math.min(endPage ?? startPage ?? 0, last)
     onSubmit({ page_from: Math.min(start, end), page_to: Math.max(start, end) })
   }
 
@@ -58,6 +64,7 @@ function PageWindowForm({
           name="from"
           type="number"
           min={1}
+          max={pageCount}
           inputMode="numeric"
           defaultValue={from === undefined ? '' : from + 1}
           className="field numeric mt-1 w-full font-mono"
@@ -69,6 +76,7 @@ function PageWindowForm({
           name="to"
           type="number"
           min={1}
+          max={pageCount}
           inputMode="numeric"
           defaultValue={to === undefined ? '' : to + 1}
           className="field numeric mt-1 w-full font-mono"
@@ -107,9 +115,16 @@ export function DocumentScreen() {
   const setViewMode = (mode: ViewMode) => setView({ id: documentId, mode })
   const [pagesOpen, setPagesOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [draft, setDraft] = useState('')
+  const rename = useUpdateDocumentMeta()
 
   const windowed = search.page_from !== undefined && search.page_to !== undefined
   const span = windowed ? (search.page_to ?? 0) - (search.page_from ?? 0) : 0
+  const pageCount = pages.data?.page_count ?? 0
+  // A one-page document has nothing to page through: the window form, the "whole document"
+  // reset and the page arrows would all be controls without a job.
+  const multiPage = pageCount > 1
 
   /** The canonical pages are the document; the reader renders them as they were OCR'd. */
   const canonical = useMemo(
@@ -147,8 +162,9 @@ export function DocumentScreen() {
 
   function shift(delta: number) {
     if (!windowed) return
-    const start = Math.max(0, (search.page_from ?? 0) + delta)
-    open({ page_from: start, page_to: start + span })
+    const last = Math.max(0, pageCount - 1)
+    const start = Math.min(Math.max(0, (search.page_from ?? 0) + delta), last)
+    open({ page_from: start, page_to: Math.min(start + span, last) })
   }
 
   function jump(index: number) {
@@ -188,11 +204,12 @@ export function DocumentScreen() {
       if (!forward && !back) return
 
       if (windowed) {
-        const start = Math.max(0, (search.page_from ?? 0) + (forward ? 1 : -1))
+        const last = Math.max(0, pageCount - 1)
+        const start = Math.min(Math.max(0, (search.page_from ?? 0) + (forward ? 1 : -1)), last)
         void navigate({
           to: '/corpus/$documentId',
           params: { documentId },
-          search: { page_from: start, page_to: start + span },
+          search: { page_from: start, page_to: Math.min(start + span, last) },
         })
         return
       }
@@ -208,10 +225,9 @@ export function DocumentScreen() {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [windowed, span, search.page_from, search.page_to, documentId, navigate])
+  }, [windowed, span, pageCount, search.page_from, search.page_to, documentId, navigate])
 
   // A page number is a way to move through a document, not a fact about a one-page one.
-  const multiPage = (pages.data?.page_count ?? 0) > 1
   const meta = spanPages && multiPage ? pagesLabel(spanPages.from, spanPages.to) : ''
   const subtitle = meta
 
@@ -249,6 +265,21 @@ export function DocumentScreen() {
     }
   }
 
+  async function saveTitle() {
+    const next = draft.trim()
+    if (!next || rename.isPending) return
+    if (next === title) {
+      setRenaming(false)
+      return
+    }
+    try {
+      await rename.mutateAsync({ documentId, title: next })
+      setRenaming(false)
+    } catch {
+      // The old name stays on screen; the failure is shown under the header.
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       <div className="relative">
@@ -266,7 +297,7 @@ export function DocumentScreen() {
           title={<span className="break-words">{title}</span>}
           actions={
             <>
-              {windowed ? (
+              {windowed && multiPage ? (
                 <Button variant="secondary" size="sm" onClick={() => open({})}>
                   Весь документ
                 </Button>
@@ -279,34 +310,57 @@ export function DocumentScreen() {
               >
                 Печать
               </Button>
-              <Button
-                ref={pagesButtonRef}
-                variant="ghost"
-                size="sm"
-                aria-expanded={pagesOpen}
-                onClick={() => setPagesOpen((value) => !value)}
-              >
-                Страницы
-                <svg
-                  viewBox="0 0 12 8"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  className={`size-3 transition-transform duration-150 ease-out-quick ${
-                    pagesOpen ? 'rotate-180' : ''
-                  }`}
+              {multiPage ? (
+                <Button
+                  ref={pagesButtonRef}
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={pagesOpen}
+                  onClick={() => setPagesOpen((value) => !value)}
                 >
-                  <path d="M1 1.5 6 6.5l5-5" />
-                </svg>
-              </Button>
+                  Страницы
+                  <svg
+                    viewBox="0 0 12 8"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className={`size-3 transition-transform duration-150 ease-out-quick ${
+                      pagesOpen ? 'rotate-180' : ''
+                    }`}
+                  >
+                    <path d="M1 1.5 6 6.5l5-5" />
+                  </svg>
+                </Button>
+              ) : null}
+              {/* Rename and delete are document-wide, rare actions: they live behind one
+                  menu instead of competing with the reading tools in the header. */}
+              {allowed ? (
+                <ActionsMenu
+                  label="Действия с документом"
+                  items={[
+                    {
+                      label: 'Переименовать',
+                      onSelect: () => {
+                        setDraft(title)
+                        setRenaming(true)
+                      },
+                    },
+                    {
+                      label: 'Удалить документ',
+                      danger: true,
+                      onSelect: () => setConfirmDelete(true),
+                    },
+                  ]}
+                />
+              ) : null}
             </>
           }
         />
 
-        {pagesOpen ? (
+        {pagesOpen && multiPage ? (
           <div
             ref={pagesRef}
             className="mt-4 max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
@@ -325,6 +379,7 @@ export function DocumentScreen() {
               key={`${search.page_from ?? 'all'}-${search.page_to ?? 'all'}`}
               from={search.page_from}
               to={search.page_to}
+              pageCount={pageCount}
               onSubmit={(next) => {
                 setPagesOpen(false)
                 open(next)
@@ -335,11 +390,64 @@ export function DocumentScreen() {
             </p>
           </div>
         ) : null}
+
+        {renaming ? (
+          <form
+            className="mt-4 flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void saveTitle()
+            }}
+          >
+            <label className="min-w-0 flex-1 basis-56">
+              <span className="sr-only">Новое название документа</span>
+              <input
+                autoFocus
+                value={draft}
+                maxLength={300}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setRenaming(false)
+                }}
+                className="field"
+              />
+            </label>
+            <Button type="submit" size="sm" disabled={rename.isPending || !draft.trim()}>
+              {rename.isPending ? 'Сохраняю…' : 'Сохранить'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setRenaming(false)}
+              disabled={rename.isPending}
+            >
+              Отмена
+            </Button>
+          </form>
+        ) : null}
+
+        {confirmDelete ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="text-small text-ink-soft">Удалить «{title}»?</span>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => void deleteDocument()}
+              disabled={remove.isPending}
+            >
+              {remove.isPending ? 'Удаляю…' : 'Удалить'}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+              Отмена
+            </Button>
+          </div>
+        ) : null}
       </div>
 
+      {rename.isError ? <ErrorNotice error={rename.error} title="Название не сохранилось" /> : null}
       {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
 
-      {windowed ? (
+      {windowed && multiPage && canonical.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 text-caption text-ink-faint">
           <span>Показаны: {pagesLabel(search.page_from ?? 0, search.page_to ?? 0)}</span>
           <Button
@@ -350,7 +458,12 @@ export function DocumentScreen() {
           >
             ← Раньше
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => shift(span + 1)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => shift(span + 1)}
+            disabled={(search.page_to ?? 0) >= pageCount - 1}
+          >
             Позже →
           </Button>
         </div>
@@ -462,26 +575,6 @@ export function DocumentScreen() {
             ))}
           </ol>
         )
-      ) : null}
-
-      {allowed && (pages.data?.page_count ?? 0) > 0 ? (
-        <div className="flex justify-end border-t border-rule pt-3">
-          {confirmDelete ? (
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => void deleteDocument()}
-              disabled={remove.isPending}
-              onBlur={() => setConfirmDelete(false)}
-            >
-              {remove.isPending ? 'Удаляю…' : 'Точно удалить? Нажмите ещё раз'}
-            </Button>
-          ) : (
-            <Button variant="quietDanger" size="sm" onClick={() => setConfirmDelete(true)}>
-              Удалить документ
-            </Button>
-          )}
-        </div>
       ) : null}
     </div>
   )
