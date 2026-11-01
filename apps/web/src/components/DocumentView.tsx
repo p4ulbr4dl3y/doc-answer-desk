@@ -3,8 +3,10 @@ import { Fragment, useState } from 'react'
 import type { Page } from '@/api/types'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
+import { toCsv, toMarkdown, toTsv } from '@/lib/table'
 
 import { ScanPage } from './ScanPage'
+import { Button } from './ui'
 
 function Text({ value, query }: { value: string; query: string }) {
   const segments = highlight(value, query)
@@ -24,52 +26,103 @@ function Text({ value, query }: { value: string; query: string }) {
 }
 
 function Table({ rows, query }: { rows: TableRow[]; query: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const [notice, setNotice] = useState('')
   const head = rows[0]
   if (!head) return null
   const body = rows.slice(1)
   // The core parsed the table and kept the declared header flags; nothing to infer.
   const header = rows.length > 1 && head.header
+  const long = rows.length > 6
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setNotice('Скопировано')
+    } catch {
+      setNotice('Не удалось скопировать')
+    }
+  }
+
+  function downloadCsv() {
+    const blob = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'таблица.csv'
+    link.rel = 'noopener'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   return (
-    <div className="my-3 overflow-x-auto rounded-lg border border-neutral-200">
-      <table className="w-full border-collapse text-left text-sm">
-        {header ? (
-          <thead className="bg-neutral-50">
-            <tr>
-              {head.cells.map((cell, index) => (
-                <th
-                  key={index}
-                  scope="col"
-                  colSpan={cell.colspan}
-                  rowSpan={cell.rowspan}
-                  className="border-b border-neutral-200 px-3 py-2 align-top text-xs font-semibold text-neutral-700"
-                >
-                  <span className="whitespace-pre-line break-words">
-                    <Text value={cell.text} query={query} />
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
+    <div className="my-3" data-table="true">
+      <div className="mb-2 flex flex-wrap items-center gap-1">
+        <Button variant="secondary" size="sm" onClick={() => void copy(toMarkdown(rows))}>
+          Копировать как Markdown
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => void copy(toTsv(rows))}>
+          Копировать для Excel
+        </Button>
+        <Button variant="ghost" size="sm" onClick={downloadCsv}>
+          Скачать CSV
+        </Button>
+        {long ? (
+          <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
+            {expanded ? 'Свернуть' : 'Развернуть'}
+          </Button>
         ) : null}
-        <tbody className="divide-y divide-neutral-100">
-          {(header ? body : rows).map((row, rowIndex) => (
-            <tr key={rowIndex} className="align-top">
-              {row.cells.map((cell, cellIndex) => (
-                <td
-                  key={cellIndex}
-                  colSpan={cell.colspan}
-                  rowSpan={cell.rowspan}
-                  className="border-r border-neutral-100 px-3 py-2 last:border-r-0"
-                >
-                  <span className="whitespace-pre-line break-words">
-                    <Text value={cell.text} query={query} />
-                  </span>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+        {notice ? (
+          <span role="status" className="px-1 text-xs text-neutral-500">
+            {notice}
+          </span>
+        ) : null}
+      </div>
+      <div
+        className={`overflow-x-auto rounded-lg border border-neutral-200 ${
+          long && !expanded ? 'max-h-80 overflow-y-hidden' : ''
+        }`}
+      >
+        <table className="w-full border-collapse text-left text-sm">
+          {header ? (
+            <thead className="bg-neutral-50">
+              <tr>
+                {head.cells.map((cell, index) => (
+                  <th
+                    key={index}
+                    scope="col"
+                    colSpan={cell.colspan}
+                    rowSpan={cell.rowspan}
+                    className="border-b border-neutral-200 px-3 py-2 align-top text-xs font-semibold text-neutral-700"
+                  >
+                    <span className="whitespace-pre-line break-words">
+                      <Text value={cell.text} query={query} />
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+          ) : null}
+          <tbody className="divide-y divide-neutral-100">
+            {(header ? body : rows).map((row, rowIndex) => (
+              <tr key={rowIndex} className="align-top">
+                {row.cells.map((cell, cellIndex) => (
+                  <td
+                    key={cellIndex}
+                    colSpan={cell.colspan}
+                    rowSpan={cell.rowspan}
+                    className="border-r border-neutral-100 px-3 py-2 last:border-r-0"
+                  >
+                    <span className="whitespace-pre-line break-words">
+                      <Text value={cell.text} query={query} />
+                    </span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

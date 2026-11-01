@@ -7,7 +7,7 @@ scope:
   - apps/web/src/lib/table.test.ts
   - docs/tasks/s1-web-table-export.md
 depends_on: [s1-web-verification-dock]
-status: planned
+status: done
 dod:
   - csv
   - tsv
@@ -41,7 +41,8 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `csv` | `lib/table.ts`: `toCsv(table)` с BOM, `;` |
-| `tsv` | `toTsv(table)` для буфера обмена |
-| `markdown` | `toMarkdown(table)` с выравниванием по `n_cols` |
-| `escaping-tests` | `table.test.ts`: кавычки, табы, переводы строк, `rowspan`/`colspan` |
+| `csv` | `lib/table.ts`: `toCsv` - BOM, `;`, CRLF; поля с `;`, кавычкой или переводом строки в кавычках, кавычка удваивается |
+| `tsv` | `toTsv` для буфера обмена: таб между ячейками, `\n` между строками; таб/перевод строки внутри ячейки в кавычках |
+| `markdown` | `toMarkdown`: первая строка - заголовок, разделитель по числу колонок `tableGrid`; `\|` и `\n` → `<br>` |
+| `escaping-tests` | `table.test.ts`: кавычки, `;`, табы, переводы строк, `rowspan`/`colspan`, пустая таблица |
+| `ui-actions` | `DocumentView.tsx`: «Копировать как Markdown», «Копировать для Excel», «Скачать CSV», «Развернуть» для длинной таблицы |
