@@ -125,3 +125,23 @@ test('a citation opens the page and highlights only the cited block', async ({ p
   await dock.getByRole('button', { name: 'Скан', exact: true }).click()
   await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
 })
+
+test('the page range is a panel that closes after choosing a window', async ({ page }) => {
+  await page.goto('/corpus/doc-1')
+
+  const trigger = page.getByRole('button', { name: 'Страницы', exact: true })
+  await trigger.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Пустые поля показывают весь документ.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Закрыть страницы' }).click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Пустые поля показывают весь документ.')).toHaveCount(0)
+
+  await trigger.click()
+  await page.getByLabel('со страницы').fill('1')
+  await page.getByRole('button', { name: 'Показать' }).click()
+
+  await expect(page).toHaveURL(/page_from=0/)
+  await expect(page.getByText('Пустые поля показывают весь документ.')).toHaveCount(0)
+})

@@ -4,7 +4,15 @@ import type { FormEvent } from 'react'
 
 import { can, useDeleteDocument, useMe, usePages } from '@/api/queries'
 import { DocumentView } from '@/components/DocumentView'
-import { Button, Card, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
+import {
+  Button,
+  Card,
+  CloseButton,
+  EmptyState,
+  ErrorNotice,
+  PageHeader,
+  Spinner,
+} from '@/components/ui'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, withoutLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
@@ -42,10 +50,7 @@ function PageWindowForm({
   }
 
   return (
-    <form
-      onSubmit={submit}
-      className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-end"
-    >
+    <form onSubmit={submit} className="grid w-full grid-cols-2 gap-2">
       <label className="text-caption text-ink-soft">
         со страницы
         <input
@@ -54,7 +59,7 @@ function PageWindowForm({
           min={1}
           inputMode="numeric"
           defaultValue={from === undefined ? '' : from + 1}
-          className="field numeric mt-1 w-full font-mono sm:w-24"
+          className="field numeric mt-1 w-full font-mono"
         />
       </label>
       <label className="text-caption text-ink-soft">
@@ -65,10 +70,10 @@ function PageWindowForm({
           min={1}
           inputMode="numeric"
           defaultValue={to === undefined ? '' : to + 1}
-          className="field numeric mt-1 w-full font-mono sm:w-24"
+          className="field numeric mt-1 w-full font-mono"
         />
       </label>
-      <Button type="submit" size="sm" className="col-span-2 w-full sm:w-auto">
+      <Button type="submit" size="sm" className="col-span-2 w-full">
         Показать
       </Button>
     </form>
@@ -87,6 +92,8 @@ export function DocumentScreen() {
   const remove = useDeleteDocument()
 
   const firstPageRef = useRef<HTMLLIElement | null>(null)
+  const pagesRef = useRef<HTMLDivElement>(null)
+  const pagesButtonRef = useRef<HTMLButtonElement>(null)
 
   const [query, setQuery] = useState('')
   const [hit, setHit] = useState(0)
@@ -203,6 +210,26 @@ export function DocumentScreen() {
 
   usePageTitle(title || 'Документ')
 
+  useEffect(() => {
+    if (!pagesOpen) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node
+      if (pagesRef.current?.contains(target) || pagesButtonRef.current?.contains(target)) return
+      setPagesOpen(false)
+    }
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setPagesOpen(false)
+      pagesButtonRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [pagesOpen])
+
   async function deleteDocument() {
     try {
       await remove.mutateAsync(documentId)
@@ -214,40 +241,76 @@ export function DocumentScreen() {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
-      <PageHeader
-        back={
-          <Link
-            to="/corpus"
-            search={{ limit: CORPUS_PAGE_SIZE }}
-            className="inline-flex items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink"
-          >
-            <span aria-hidden="true">←</span> Документы
-          </Link>
-        }
-        eyebrow={subtitle || undefined}
-        title={<span className="break-words">{title}</span>}
-        actions={
-          <>
-            {windowed ? (
-              <Button variant="secondary" size="sm" onClick={() => open({})}>
-                Весь документ
+      <div className="relative">
+        <PageHeader
+          back={
+            <Link
+              to="/corpus"
+              search={{ limit: CORPUS_PAGE_SIZE }}
+              className="inline-flex items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink"
+            >
+              <span aria-hidden="true">←</span> Документы
+            </Link>
+          }
+          eyebrow={subtitle || undefined}
+          title={<span className="break-words">{title}</span>}
+          actions={
+            <>
+              {windowed ? (
+                <Button variant="secondary" size="sm" onClick={() => open({})}>
+                  Весь документ
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => window.print()}
+                className="print-hide"
+              >
+                Печать
               </Button>
-            ) : null}
-            <Button variant="ghost" size="sm" onClick={() => window.print()} className="print-hide">
-              Печать
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setPagesOpen((value) => !value)}>
-              {pagesOpen ? 'Скрыть страницы' : 'Страницы'}
-            </Button>
-          </>
-        }
-      />
+              <Button
+                ref={pagesButtonRef}
+                variant="ghost"
+                size="sm"
+                aria-expanded={pagesOpen}
+                onClick={() => setPagesOpen((value) => !value)}
+              >
+                Страницы
+                <svg
+                  viewBox="0 0 12 8"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className={`size-3 transition-transform duration-150 ease-out-quick ${
+                    pagesOpen ? 'rotate-180' : ''
+                  }`}
+                >
+                  <path d="M1 1.5 6 6.5l5-5" />
+                </svg>
+              </Button>
+            </>
+          }
+        />
 
-      {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
-
-      {pagesOpen ? (
-        <Card>
-          <div className="px-4 py-3">
+        {pagesOpen ? (
+          <div
+            ref={pagesRef}
+            className="mt-4 max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
+              <p className="text-small font-medium text-ink">Страницы</p>
+              <CloseButton
+                label="Закрыть страницы"
+                onClick={() => {
+                  setPagesOpen(false)
+                  pagesButtonRef.current?.focus()
+                }}
+              />
+            </div>
             <PageWindowForm
               key={`${search.page_from ?? 'all'}-${search.page_to ?? 'all'}`}
               from={search.page_from}
@@ -261,8 +324,10 @@ export function DocumentScreen() {
               Пустые поля показывают весь документ. Номера страниц — как в документе.
             </p>
           </div>
-        </Card>
-      ) : null}
+        ) : null}
+      </div>
+
+      {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
 
       {windowed ? (
         <div className="flex flex-wrap items-center gap-2 text-caption text-ink-faint">

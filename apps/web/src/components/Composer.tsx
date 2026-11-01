@@ -269,7 +269,9 @@ export function Composer({
               strokeLinejoin="round"
               aria-hidden="true"
               className={`size-3 transition-transform duration-150 ease-out-quick ${
-                settingsOpen ? 'rotate-180' : ''
+                // The panel opens upwards on a desktop and downwards inside the phone
+                // composer, so the closed arrow points at the edge the panel comes from.
+                settingsOpen ? 'rotate-180 md:rotate-0' : 'md:rotate-180'
               }`}
             >
               <path d="M1 1.5 6 6.5l5-5" />
