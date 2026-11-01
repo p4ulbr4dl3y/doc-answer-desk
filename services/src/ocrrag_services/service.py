@@ -7,6 +7,8 @@ sessions belong to the apps layer.
 
 from __future__ import annotations
 
+import hashlib
+import io
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +25,9 @@ from ocrrag_core import (
     DocumentStat,
     Hit,
     IngestResult,
+    OcrRagError,
     Page,
+    PermanentError,
     Pipeline,
     RawDoc,
     Registry,
@@ -33,18 +37,24 @@ from ocrrag_core import (
     StoreFilter,
     TitleSource,
     Turn,
+    UnsupportedFormat,
     dedupe_by_document,
     load_spec,
 )
+from ocrrag_lib_pdf import iter_pages, page_count
+from PIL import Image
 from pydantic import ValidationError
 
 from .documents import expand_paths, read_raw
-from .models import ServiceModel
+from .models import PageImage, ServiceModel, SourceBytes
 from .principal import Principal
 from .uploads import (
+    DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
+    PAGE_DPI,
     UPLOAD_URI_PREFIX,
-    UploadStore,
+    BlobStore,
+    PageCache,
     safe_name,
     sniff_media_type,
 )
@@ -68,6 +78,13 @@ MAX_READ_CHUNKS = 100
 # A page is bounded for the same reason every other list is (ADR-0023): a response whose
 # size the caller did not choose becomes an outage waiting for a big corpus or journal.
 DEFAULT_PAGE_SIZE = 50
+# The viewer asks for a long side, not a DPI: the raster only has to fit the column. The
+# ceiling stops one request from rendering a poster-sized scan nobody can display.
+DEFAULT_PAGE_MAX_SIDE = 1600
+MAX_PAGE_MAX_SIDE = 2400
+# A stored page is addressed by (hash, index, side), so the renderer's DPI is a constant
+# of the cache key, not a request parameter. It must stay below the service limit (200).
+MAX_PAGE_DPI = 200
 MAX_PAGE_SIZE = 200
 # A corpus filter is a substring typed by a person, not a query language.
 MAX_CORPUS_QUERY_CHARS = 200
@@ -124,6 +141,15 @@ class PipelineInfo(ServiceModel):
 
 class DocumentNotFound(Exception):
     """No document with that id in this namespace. The adapter answers 404."""
+
+
+class SourceGone(Exception):
+    """The bytes behind an indexed document are no longer reachable.
+
+    Not a server fault and not a 404: the text and its citations are still valid, but the
+    scan cannot be drawn. A client shows the stored text and says the page is unavailable
+    instead of offering a broken image (ADR-0033).
+    """
 
 
 class IngestReport(ServiceModel):
@@ -475,9 +501,11 @@ class PipelineService:
         pipeline: Pipeline,
         *,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+        page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
     ) -> None:
         self._pipeline = pipeline
-        self._uploads = UploadStore(uploads_root)
+        self._blobs = BlobStore(uploads_root)
+        self._pages = PageCache(page_cache_root)
 
     @classmethod
     async def open(
@@ -486,6 +514,7 @@ class PipelineService:
         *,
         registry: Registry | None = None,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
+        page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
     ) -> Self:
         """Load the spec and build the pipeline; a registry is injectable for tests."""
         path = await anyio.to_thread.run_sync(_expand, Path(spec_path))
@@ -497,7 +526,7 @@ class PipelineService:
             registry if registry is not None else await anyio.to_thread.run_sync(_load_registry)
         )
         pipeline = await Pipeline.build(spec, active)
-        return cls(pipeline, uploads_root=uploads_root)
+        return cls(pipeline, uploads_root=uploads_root, page_cache_root=page_cache_root)
 
     async def __aenter__(self) -> Self:
         return self
@@ -573,7 +602,7 @@ class PipelineService:
         """
         principal.require("ingest")
         media_type = sniff_media_type(data)
-        upload_id = await self._uploads.put(data)
+        upload_id = await self._blobs.put(data)
         return StagedUpload(
             upload_id=upload_id,
             name=safe_name(name),
@@ -601,7 +630,7 @@ class PipelineService:
         existing = await self._pipeline.document_by_hash(upload_id)
         if existing is not None:
             return IngestReport.from_stat(self.namespace, existing)
-        data = await self._uploads.read(upload_id)
+        data = await self._blobs.read(upload_id)
         raw = RawDoc(
             uri=f"{UPLOAD_URI_PREFIX}{upload_id}",
             data=data,
@@ -911,6 +940,114 @@ class PipelineService:
             page_count=len(document.pages),
             pages=pages,
         )
+
+    async def document_raw(self, principal: Principal, document_id: str) -> SourceBytes:
+        """The bytes the document was indexed from, with a type sniffed from the bytes.
+
+        A viewer needs the original scan, not the OCR text. The media type is never taken
+        from a name or a stored field: a `.pdf` that is really a ZIP is refused here just
+        as on upload (ADR-0034).
+        """
+        principal.require("search")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        data, media_type, digest = await self._source_bytes(document_id)
+        return SourceBytes(
+            document_id=document_id,
+            data=data,
+            media_type=media_type,
+            content_hash=digest,
+        )
+
+    async def page_image(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        *,
+        max_side: int = DEFAULT_PAGE_MAX_SIDE,
+    ) -> PageImage:
+        """One rasterised page, cached by source hash, page index and long side.
+
+        `index` is zero-based and checked against the real page count before anything is
+        rendered, so a caller cannot make the server rasterise a page that does not exist.
+        A page that was already viewed is a disk read; a new one is rendered once and
+        stored, even when two viewers ask at the same time.
+        """
+        principal.require("search")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if index < 0:
+            raise ConfigError(f"page index must be >= 0, got {index}")
+        _check_range("max_side", max_side, 1, MAX_PAGE_MAX_SIDE)
+        data, media_type, digest = await self._source_bytes(document_id)
+        try:
+            count = await anyio.to_thread.run_sync(page_count, data, media_type)
+        except UnsupportedFormat as exc:
+            raise SourceGone(f"document {document_id!r} is not a scan") from exc
+        if index >= count:
+            raise DocumentNotFound(f"document {document_id!r} has no page {index}")
+        cached = await self._pages.get(digest, index, max_side)
+        if cached is None:
+            cached = await anyio.to_thread.run_sync(
+                self._render_page, data, media_type, index, max_side
+            )
+            await self._pages.put(digest, index, max_side, cached)
+        return PageImage(
+            document_id=document_id,
+            index=index,
+            data=cached,
+            max_side=max_side,
+            content_hash=digest,
+        )
+
+    @staticmethod
+    def _render_page(data: bytes, media_type: str, index: int, max_side: int) -> bytes:
+        """Render one page and re-encode it once; the cache stores this exact byte string."""
+        for page in iter_pages(data, media_type=media_type, dpi=PAGE_DPI, max_side=max_side):
+            if page.index != index:
+                continue
+            image = Image.open(io.BytesIO(page.png)).convert("RGB")
+            buffer = io.BytesIO()
+            image.save(buffer, "WEBP", quality=80, method=4)
+            return buffer.getvalue()
+        raise SourceGone(f"the source has no renderable page {index}")
+
+    async def _document_stat(self, document_id: str) -> DocumentStat:
+        for stat in await self._pipeline.document_stats():
+            if stat.document_id == document_id:
+                return stat
+        raise DocumentNotFound(f"document {document_id!r} not found")
+
+    async def _source_bytes(self, document_id: str) -> tuple[bytes, str, str]:
+        """Bytes, sniffed media type and the hash they are addressed by.
+
+        The blob store is checked first; only a connector document whose blob is missing
+        is fetched again, and the bytes are stored so the next request is local. A hash
+        that no longer matches the indexed one means the file changed under its citation:
+        the stored text and the scan would disagree, so the scan is not offered.
+        """
+        stat = await self._document_stat(document_id)
+        if stat.content_hash:
+            try:
+                data = await self._blobs.read(stat.content_hash)
+            except PermanentError:
+                data = None
+            else:
+                return data, sniff_media_type(data), stat.content_hash
+        if stat.origin == "upload" or stat.source.startswith(UPLOAD_URI_PREFIX):
+            raise SourceGone(f"the stored bytes of document {document_id!r} are gone")
+        if not stat.source:
+            raise SourceGone(f"document {document_id!r} has no source to read from")
+        try:
+            raw = await self._pipeline.fetch_raw(SourceRef(uri=stat.source))
+        except (OcrRagError, OSError) as exc:
+            raise SourceGone(f"cannot read the source of document {document_id!r}: {exc}") from exc
+        digest = raw.content_hash or hashlib.sha256(raw.data).hexdigest()
+        if stat.content_hash and digest != stat.content_hash:
+            raise SourceGone(f"the source of document {document_id!r} changed after indexing")
+        await self._blobs.put(raw.data)
+        return raw.data, sniff_media_type(raw.data), digest
 
     async def search(
         self,

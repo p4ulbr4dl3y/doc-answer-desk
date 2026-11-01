@@ -5,13 +5,15 @@ from __future__ import annotations
 from ocrrag_session_jsonl import SESSION_ID_PATTERN
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
-from .models import ServiceModel
+from .models import PageImage, ServiceModel, SourceBytes
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .service import (
+    DEFAULT_PAGE_MAX_SIDE,
     DEFAULT_SEARCH_K,
     MAX_CORPUS_QUERY_CHARS,
     MAX_FILTER_DOCUMENTS,
     MAX_INGEST_ITEMS,
+    MAX_PAGE_MAX_SIDE,
     MAX_QUERY_CHARS,
     MAX_READ_CHUNKS,
     MAX_SEARCH_CANDIDATES,
@@ -34,6 +36,7 @@ from .service import (
     ScanReport,
     SearchHit,
     SourceChange,
+    SourceGone,
     SourceInfo,
     SourcesView,
     StagedUpload,
@@ -55,16 +58,23 @@ from .sessions import (
     read_session,
 )
 from .uploads import (
+    DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
     MAX_NAME_CHARS,
+    MAX_PAGE_CACHE_BYTES,
     MAX_UPLOAD_BYTES,
+    PAGE_DPI,
     UPLOAD_URI_PREFIX,
+    BlobStore,
+    PageCache,
     UploadStore,
     safe_name,
     sniff_media_type,
 )
 
 __all__ = [
+    "DEFAULT_PAGE_CACHE_ROOT",
+    "DEFAULT_PAGE_MAX_SIDE",
     "DEFAULT_PAGE_SIZE",
     "DEFAULT_SEARCH_K",
     "DEFAULT_SESSIONS_ROOT",
@@ -74,6 +84,8 @@ __all__ = [
     "MAX_FILTER_DOCUMENTS",
     "MAX_INGEST_ITEMS",
     "MAX_NAME_CHARS",
+    "MAX_PAGE_CACHE_BYTES",
+    "MAX_PAGE_MAX_SIDE",
     "MAX_PAGE_SIZE",
     "MAX_QUERY_CHARS",
     "MAX_READ_CHUNKS",
@@ -82,8 +94,10 @@ __all__ = [
     "MAX_UPLOAD_BYTES",
     "MEDIA_TYPES",
     "MIN_SEARCH_K",
+    "PAGE_DPI",
     "SESSION_ID_PATTERN",
     "UPLOAD_URI_PREFIX",
+    "BlobStore",
     "BlockView",
     "CellView",
     "ChatService",
@@ -96,6 +110,8 @@ __all__ = [
     "DocumentPages",
     "Forbidden",
     "IngestReport",
+    "PageCache",
+    "PageImage",
     "PageView",
     "PipelineInfo",
     "PipelineService",
@@ -109,7 +125,9 @@ __all__ = [
     "SessionMessage",
     "SessionNotFound",
     "SessionPage",
+    "SourceBytes",
     "SourceChange",
+    "SourceGone",
     "SourceInfo",
     "SourcesView",
     "StageInfo",

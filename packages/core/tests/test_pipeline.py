@@ -205,6 +205,18 @@ async def test_sources_sorts_and_deduplicates_what_the_connector_yields():
     assert [ref.uri for ref in refs] == ["a.txt", "z.txt"]
 
 
+async def test_fetch_raw_returns_bytes_without_indexing_them():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        raw = await pipeline.fetch_raw(SourceRef(uri=DOC_URI))
+        stats = await pipeline.document_stats()
+    finally:
+        await pipeline.aclose()
+
+    assert raw.data == DOC_TEXT.encode()
+    assert stats == (), "a viewer read must not create an index entry"
+
+
 async def test_sources_without_a_connector_is_a_config_error():
     pipeline = await Pipeline.build(make_spec(without=("connector",)), make_registry())
     try:

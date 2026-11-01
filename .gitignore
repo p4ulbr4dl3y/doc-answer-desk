@@ -21,6 +21,7 @@ data/corpus/
 data/models/
 data/sessions/
 data/uploads/
+data/cache/
 data/jobs/
 *.sqlite
 *.db

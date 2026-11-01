@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
-from ocrrag_services import UploadStore, safe_name, sniff_media_type
+from ocrrag_services import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
 from ocrrag_services import uploads as uploads_module
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
@@ -66,5 +66,32 @@ async def test_the_size_limit_is_enforced(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 async def test_a_missing_blob_is_a_dead_end_not_a_retry(tmp_path: Path) -> None:
-    with pytest.raises(PermanentError, match="upload the file again"):
-        await UploadStore(tmp_path).read("a" * 64)
+    with pytest.raises(PermanentError, match="gone"):
+        await BlobStore(tmp_path).read("a" * 64)
+
+
+async def test_a_page_cache_miss_is_none_not_an_error(tmp_path: Path) -> None:
+    assert await PageCache(tmp_path).get("a" * 64, 0, 1600) is None
+
+
+async def test_a_page_cache_addresses_a_page_by_hash_index_and_side(tmp_path: Path) -> None:
+    cache = PageCache(tmp_path)
+    digest = "a" * 64
+
+    await cache.put(digest, 3, 800, b"webp")
+
+    path = tmp_path / "aa" / f"{digest}-3-800.webp"
+    assert path.read_bytes() == b"webp"
+    assert await cache.get(digest, 3, 800) == b"webp"
+    assert await cache.get(digest, 3, 1600) is None, "another side is another raster"
+
+
+async def test_the_cache_evicts_least_recently_opened_pages(tmp_path: Path) -> None:
+    cache = PageCache(tmp_path, max_bytes=10)
+    digest = "b" * 64
+
+    await cache.put(digest, 0, 100, b"12345")
+    await cache.put(digest, 1, 100, b"123456")
+
+    assert await cache.get(digest, 0, 100) is None
+    assert await cache.get(digest, 1, 100) == b"123456"

@@ -5,11 +5,13 @@ scope:
   - services/src/ocrrag_services/uploads.py
   - services/src/ocrrag_services/service.py
   - services/src/ocrrag_services/models.py
+  - packages/core/src/ocrrag_core/pipeline.py
+  - packages/core/tests/
   - services/pyproject.toml
   - services/tests/
   - docs/tasks/s1-services-page-image.md
 depends_on: [s1-lib-pdf, contract-core-citation-blocks]
-status: planned
+status: done
 dod:
   - blob-store
   - page-image-usecase
@@ -50,8 +52,8 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `blob-store` | `BlobStore` в `uploads.py`, `stage_upload`/`read` работают как раньше |
-| `page-image-usecase` | `PipelineService.page_image(principal, document_id, index, *, max_side=1600)` под scope `search` |
-| `cache-and-limits` | кэш с потолком, `page_count` из `lib-pdf`, лимиты `dpi`/`max_side`/`index` |
-| `source-gone` | `SourceGone` при отсутствии блоба и недоступном коннекторе, тест на оба пути |
-| `unit-no-double-fetch` | повторный запрос страницы не вызывает коннектор второй раз |
+| `blob-store` | `BlobStore` в `uploads.py`, `UploadStore` остался алиасом; `stage_upload`/`read` как раньше |
+| `page-image-usecase` | `PipelineService.page_image(..., max_side=1600)` под scope `search`; `document_raw` для `/raw` |
+| `cache-and-limits` | `PageCache` (WebP, потолок 512 МБ, вытеснение по mtime), `page_count` из `lib-pdf`, `MAX_PAGE_MAX_SIDE=2400`, `PAGE_DPI=144` |
+| `source-gone` | `SourceGone`: пропавший блоб загрузки, недоступный коннектор, изменившийся источник; тесты на все три |
+| `unit-no-double-fetch` | `services/tests/test_page_images.py`: второй запрос страницы не трогает коннектор |

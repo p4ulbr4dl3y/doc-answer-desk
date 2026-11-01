@@ -12,6 +12,7 @@ tens of megabytes and would be re-read on every backup of the vector table (ADR-
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -22,6 +23,13 @@ import anyio
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
 
 DEFAULT_UPLOADS_ROOT = Path("data/uploads")
+DEFAULT_PAGE_CACHE_ROOT = Path("data/cache/pages")
+# A rendered scan is a few hundred kilobytes. Half a gigabyte keeps a working session
+# warm for days; older pages are evicted by the time they were last opened.
+MAX_PAGE_CACHE_BYTES = 512 * 1024 * 1024
+# Page rasters are addressed by their long side; the renderer fixes dpi so one key is
+# enough. The value stays below the service limit (200) with room to spare.
+PAGE_DPI = 144
 # Every uploaded document names its source with this prefix, so an upload is recognisable
 # in a list without inspecting `origin` (ADR-0033).
 UPLOAD_URI_PREFIX = "upload:"
@@ -45,9 +53,7 @@ def sniff_media_type(data: bytes) -> str:
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
-    raise UnsupportedFormat(
-        "upload must be a PDF, PNG or JPEG: the file signature matched none of them"
-    )
+    raise UnsupportedFormat("file must be a PDF, PNG or JPEG: the signature matched none of them")
 
 
 def safe_name(filename: str) -> str:
@@ -64,8 +70,12 @@ def safe_name(filename: str) -> str:
     return base[:MAX_NAME_CHARS]
 
 
-class UploadStore:
-    """Content-addressed blobs under `root/<first two hash chars>/<hash>`."""
+class BlobStore:
+    """Content-addressed bytes under `root/<first two hash chars>/<hash>`.
+
+    An upload and a connector document share this store: both are "bytes identified by
+    their SHA-256", and a page viewer must not care which path produced them.
+    """
 
     def __init__(self, root: str | Path = DEFAULT_UPLOADS_ROOT) -> None:
         self.root = Path(root).expanduser()
@@ -76,18 +86,18 @@ class UploadStore:
         return self.root / digest[:2] / digest
 
     async def read(self, digest: str) -> bytes:
-        """The bytes staged under `digest`; a missing blob means the caller must re-upload.
+        """The bytes stored under `digest`; a missing blob is a dead end, not a retry.
 
-        This is a dead end, not a retryable failure: nothing on the server can recreate
-        bytes it never had, so the error says what the client should do.
+        Nothing on the server can recreate bytes it never had, so the caller decides
+        whether to fetch them again (a connector) or ask for a new upload.
         """
         path = self.path_for(digest)
         try:
             return await anyio.to_thread.run_sync(path.read_bytes)
         except FileNotFoundError as exc:
-            raise PermanentError(f"staged upload {digest} is gone: upload the file again") from exc
+            raise PermanentError(f"blob {digest} is gone") from exc
         except OSError as exc:
-            raise PermanentError(f"cannot read staged upload {digest}: {exc}") from exc
+            raise PermanentError(f"cannot read blob {digest}: {exc}") from exc
 
     async def put(self, data: bytes) -> str:
         """Persist the bytes once and return their SHA-256.
@@ -119,11 +129,99 @@ class UploadStore:
             temporary.unlink(missing_ok=True)
 
 
+# The name the upload use case uses; `BlobStore` is the same thing for page bytes.
+UploadStore = BlobStore
+
+
+class PageCache:
+    """Rendered pages on disk, bounded by total size and evicted by last use.
+
+    A page is addressed by the source hash, its index and the long side, so a second
+    viewer opening the same citation is a file read, not a rasterisation. The cache never
+    raises on a miss or an unreadable file: a broken cache is still a miss.
+    """
+
+    def __init__(
+        self,
+        root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
+        *,
+        max_bytes: int = MAX_PAGE_CACHE_BYTES,
+    ) -> None:
+        self.root = Path(root).expanduser()
+        self.max_bytes = max_bytes
+
+    def path_for(self, digest: str, index: int, side: int) -> Path:
+        if not _SHA256_RE.fullmatch(digest):
+            raise ConfigError(f"not a sha256 digest: {digest!r}")
+        if index < 0:
+            raise ConfigError(f"page index must be >= 0, got {index}")
+        return self.root / digest[:2] / f"{digest}-{index}-{side}.webp"
+
+    async def get(self, digest: str, index: int, side: int) -> bytes | None:
+        path = self.path_for(digest, index, side)
+        try:
+            data = await anyio.to_thread.run_sync(path.read_bytes)
+        except OSError:
+            return None
+        await anyio.to_thread.run_sync(self._touch, path)
+        return data
+
+    async def put(self, digest: str, index: int, side: int, data: bytes) -> None:
+        path = self.path_for(digest, index, side)
+        await anyio.to_thread.run_sync(self._write, path, data)
+        await anyio.to_thread.run_sync(self._evict)
+
+    def _touch(self, path: Path) -> None:
+        with contextlib.suppress(OSError):
+            os.utime(path, None)
+
+    def _write(self, target: Path, data: bytes) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.parent / f".{target.name}.{os.getpid()}.tmp"
+        try:
+            with temporary.open("wb") as file:
+                file.write(data)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _evict(self) -> None:
+        """Drop least recently opened files until the cache fits its ceiling."""
+        if not self.root.exists():
+            return
+        entries: list[tuple[float, int, Path]] = []
+        total = 0
+        for path in self.root.rglob("*.webp"):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            entries.append((stat.st_mtime, stat.st_size, path))
+            total += stat.st_size
+        if total <= self.max_bytes:
+            return
+        for _, size, path in sorted(entries):
+            if total <= self.max_bytes:
+                break
+            try:
+                path.unlink()
+            except OSError:
+                continue
+            total -= size
+
+
 __all__ = [
+    "DEFAULT_PAGE_CACHE_ROOT",
     "DEFAULT_UPLOADS_ROOT",
     "MAX_NAME_CHARS",
+    "MAX_PAGE_CACHE_BYTES",
     "MAX_UPLOAD_BYTES",
+    "PAGE_DPI",
     "UPLOAD_URI_PREFIX",
+    "BlobStore",
+    "PageCache",
     "UploadStore",
     "safe_name",
     "sniff_media_type",

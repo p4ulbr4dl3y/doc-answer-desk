@@ -324,6 +324,17 @@ class Pipeline:
                 lambda: store.delete_document(self.namespace, document_id),
             )
 
+    async def fetch_raw(self, source: SourceRef) -> RawDoc:
+        """The connector's bytes for a source, without OCR or indexing.
+
+        A viewer needs the original file behind an indexed document; the connector owns
+        the address, so the core exposes the fetch as a use case instead of letting an
+        adapter reach into a plugin (ARCH007). Budgets and tracing apply as on ingest.
+        """
+        connector = self._need("connector")
+        with self._tracer.span("pipeline.fetch_raw", {"namespace": self.namespace}):
+            return await self._stage("connector", "fetch", lambda: connector.fetch(source))
+
     async def source_hash(self, source: SourceRef) -> str:
         """Hash the bytes a connector would fetch, without OCR or indexing them.
 
