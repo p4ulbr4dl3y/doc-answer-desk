@@ -3,10 +3,11 @@ id: s1-llm-stream
 owner: session-1
 scope:
   - packages/lib-llm/src/ocrrag_lib_llm/client.py
+  - packages/lib-llm/src/ocrrag_lib_llm/__init__.py
   - packages/lib-llm/tests/
   - docs/tasks/s1-llm-stream.md
 depends_on: [s1-web-transport-adr]
-status: planned
+status: done
 dod:
   - stream-method
   - fake-sse-tests
@@ -42,7 +43,8 @@ dod:
 
 | DoD | Где |
 |---|---|
-| `stream-method` | `complete_stream(messages, *, tools=None, deadline=None) -> AsyncIterator[Delta]` |
-| `fake-sse-tests` | unit на записанном SSE: дельты, пустая дельта, `[DONE]` |
-| `mid-stream-error` | unit: разрыв после первой дельты поднимает `LlmFailed` |
-| `no-new-dependency` | те же `httpx`/`anyio`, `uv.lock` не меняется ради потока |
+| `stream-method` | `client.py`: `ChatClient.complete_stream(messages, *, tools=None, deadline=None) -> AsyncIterator[Delta]`; `Delta(text, finish_reason, usage)`; `stream_options.include_usage`; `deadline` - абсолютный `time.monotonic()` |
+| `fake-sse-tests` | `tests/test_stream.py`: склейка дельт, role-only и пустая дельта пропускаются, `[DONE]`, usage отдельным чанком, `finish_reason` без `[DONE]` |
+| `mid-stream-error` | `test_stream.py`: `httpx.ReadError` после первой дельты → `LlmFailed` без повтора; чистый обрыв без `[DONE]`/`finish_reason` → `LlmFailed` |
+| `retry-before-first-byte` | `test_stream.py`: `ConnectError` и `503` до первой дельты повторяются; `429` после бюджета → `LlmFailed` |
+| `no-new-dependency` | только `httpx` (`client.stream`/`aiter_lines`) и `anyio` из существующих зависимостей; `pyproject.toml`/`uv.lock` не менялись |
