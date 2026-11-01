@@ -144,6 +144,32 @@ async def test_query_only_changes_keep_the_index_but_change_runtime_identity():
         await swapped.aclose()
 
 
+async def test_a_stage_label_does_not_move_the_namespace():
+    """`id` and `escalate_to` describe the query path, so they must not invalidate a store.
+
+    They do not reach the stored bytes; hashing the whole `StageRef` made removing one
+    unused field look like a corpus change and silently pointed the API at an empty
+    namespace.
+    """
+    spec = make_spec()
+    labelled = spec.model_copy(
+        update={
+            "stages": tuple(
+                stage.model_copy(update={"id": "primary"}) if stage.port == "answerer" else stage
+                for stage in spec.stages
+            )
+        }
+    )
+    a = await Pipeline.build(spec, make_registry())
+    b = await Pipeline.build(labelled, make_registry())
+    try:
+        assert a.index_hash == b.index_hash
+        assert a.namespace == b.namespace
+    finally:
+        await a.aclose()
+        await b.aclose()
+
+
 async def test_retrieval_options_do_not_move_the_namespace():
     dense = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=3))
     broad = StageOptions(chunk=make_spec().options.chunk, retrieve=RetrieveOptions(k=40))

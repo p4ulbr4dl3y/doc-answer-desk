@@ -884,8 +884,11 @@ def index_hash(spec: PipelineSpec) -> str:
     payload: dict[str, Any] = {
         "corpus": spec.corpus,
         "corpus_version": spec.corpus_version,
+        # Only the fields that decide the stored bytes. `id`, `escalate_to` and the rest of
+        # `StageRef` describe how a stage participates in a query, so hashing them would
+        # send every user of an existing index to reindex over a spelling change.
         "stages": [
-            stage.model_dump(mode="json")
+            {"port": stage.port, "plugin": stage.plugin, "config": stage.config}
             for stage in spec.enabled_stages()
             if stage.port in INDEX_PORTS
         ],
