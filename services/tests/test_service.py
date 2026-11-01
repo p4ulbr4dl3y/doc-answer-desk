@@ -671,5 +671,7 @@ async def test_escalation_is_on_demand_and_needs_a_refusal(tmp_path: Path) -> No
 
     assert answer.escalated is True
     assert answer.text == "глубокий ответ"
-    assert answer.attrs["escalation.answerer"] == "deep"
+    assert answer.escalation is not None
+    assert answer.escalation.answerer == "deep"
+    assert answer.escalation.outcome == "answered"
     assert len(deep.priors) == 1

@@ -1461,5 +1461,5 @@ def test_ask_escalation_flag_is_accepted_and_closed(tmp_path: Path) -> None:
 
     assert accepted.status_code == 200, accepted.text
     # A spec without a second answerer simply has nothing to escalate to.
-    assert accepted.json()["answer"]["escalated"] is False
+    assert accepted.json()["answer"]["escalation"] is None
     assert rejected.status_code == 400, rejected.text

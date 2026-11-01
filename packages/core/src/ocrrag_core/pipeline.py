@@ -63,6 +63,7 @@ from .types import (
     DocumentChunks,
     DocumentStat,
     Embedding,
+    EscalationInfo,
     Hit,
     HitsFound,
     IngestResult,
@@ -706,23 +707,37 @@ class Pipeline:
         )
         budget = min(self.spec.options.budget.escalation_s, self.spec.options.budget.deadline_s)
         started = time.monotonic()
+        name = target.id or target.plugin
         try:
             with anyio.fail_after(budget):
                 deep = await deeper.answer(query, found, deep_opts)
         except (OcrRagError, TimeoutError) as exc:
-            log.warning("escalation to answerer:%s failed: %s", target.id, exc)
-            return first.model_copy(
-                update={"attrs": {**first.attrs, "escalation.error": str(exc)[:200]}}
+            # A timeout carries no message of its own, and "failed:" with nothing after it
+            # is not a diagnostic: name the slice and the class instead.
+            reason = str(exc).strip() or (
+                f"{type(exc).__name__} after {budget:g}s"
+                if isinstance(exc, TimeoutError)
+                else type(exc).__name__
             )
+            log.warning("escalation to answerer:%s failed: %s", name, reason)
+            failed = EscalationInfo(
+                answerer=name,
+                outcome="failed",
+                first_refusal=first.text[:400],
+                prior_chunks=len(prior.chunk_ids),
+                seconds=round(time.monotonic() - started, 1),
+                error=reason[:200],
+            )
+            return first.model_copy(update={"escalation": failed})
         deep = self._finalize(deep, found)
-        attrs = {
-            **deep.attrs,
-            "escalation.answerer": target.id or target.plugin,
-            "escalation.first_refusal": first.text[:400],
-            "escalation.prior_chunks": str(len(prior.chunk_ids)),
-            "escalation.seconds": f"{time.monotonic() - started:.1f}",
-        }
-        return deep.model_copy(update={"escalated": True, "attrs": attrs})
+        info = EscalationInfo(
+            answerer=name,
+            outcome="refused" if deep.refused else "answered",
+            first_refusal=first.text[:400],
+            prior_chunks=len(prior.chunk_ids),
+            seconds=round(time.monotonic() - started, 1),
+        )
+        return deep.model_copy(update={"escalation": info})
 
     # --- lifecycle ---------------------------------------------------------
 

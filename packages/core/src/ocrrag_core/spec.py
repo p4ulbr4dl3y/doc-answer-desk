@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
 from pydantic import Field
@@ -30,9 +30,9 @@ class StageRef(Spec):
     # escalation target, and it exists only when a primary stage names it.
     id: str = ""
     # `escalate_to` names the id of another answerer stage in this spec. It is consulted
-    # only when the caller asks for escalation and the primary answer refused.
+    # only when the caller asks for escalation and the primary answer refused: a second
+    # trigger would be a new field and a new validation rule, not a string to branch on.
     escalate_to: str = ""
-    on: Literal["refused"] = "refused"
 
     @property
     def key(self) -> str:

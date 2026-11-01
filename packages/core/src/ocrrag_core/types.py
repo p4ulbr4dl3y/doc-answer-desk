@@ -280,6 +280,32 @@ class AgentStep(Spec):
     duration_ms: int = 0
 
 
+class EscalationInfo(Spec):
+    """How the second answerer's attempt ended, when the first one refused.
+
+    A field, not `attrs["escalation.*"]`: a client shows a "deep search" chip and an
+    operator reads why it cost 40 seconds, and neither should parse key names out of a
+    free-form dict (ADR-0035 names untyped attrs as the debt this replaces).
+
+    `outcome="failed"` means the second answerer raised or ran out of budget: `text` is
+    then the first refusal, not a deeper answer, and `error` says what went wrong.
+    """
+
+    answerer: str
+    outcome: Literal["answered", "refused", "failed"] = "answered"
+    # What the first answerer said, trimmed. Kept because "the deep pass refused too" reads
+    # differently when the first refusal was itself vague.
+    first_refusal: str = ""
+    prior_chunks: int = 0
+    seconds: float = 0.0
+    error: str = ""
+
+    @property
+    def produced(self) -> bool:
+        """Did a deeper answerer actually answer or refuse, rather than fail?"""
+        return self.outcome != "failed"
+
+
 class Answer(Spec):
     text: str
     citations: tuple[Citation, ...] = ()
@@ -290,12 +316,17 @@ class Answer(Spec):
     refused: bool | None = None
     truncated: bool = False
     steps: tuple[AgentStep, ...] = ()
-    # True when a second answerer produced this text after the first one refused: the
-    # client shows a different chip for a deep-search answer without parsing anything.
-    escalated: bool = False
+    # Set by the core when a second answerer ran after the first one refused: who it was,
+    # how it ended, what it cost. `None` on every answer the first answerer produced.
+    escalation: EscalationInfo | None = None
     # Free-form diagnostics only. Anything a consumer branches on belongs in a typed field
     # above; `attrs` is for traces and operators.
     attrs: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def escalated(self) -> bool:
+        """Did the text come from the second answerer? A failed attempt did not."""
+        return self.escalation is not None and self.escalation.produced
 
 
 class PriorAttempt(Spec):

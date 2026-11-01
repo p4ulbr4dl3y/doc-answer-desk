@@ -410,7 +410,7 @@ export interface components {
             /** @default 0 */
             hits: number;
             /** @enum {string} */
-            kind: "retrieve" | "tool_search" | "rerank" | "generate";
+            kind: "retrieve" | "tool_search" | "rerank" | "generate" | "escalate";
             /** @default  */
             query: string;
             step: number;
@@ -432,6 +432,7 @@ export interface components {
             };
             /** @default [] */
             citations: components["schemas"]["Citation"][];
+            escalation?: components["schemas"]["EscalationInfo"] | null;
             /**
              * @default answerer
              * @enum {string}
@@ -449,6 +450,12 @@ export interface components {
             candidates?: number | null;
             /** @default [] */
             document_ids: (string | unknown)[];
+            /**
+             * @description auto runs the pipeline's deep answerer when the first answer refused
+             * @default off
+             * @enum {string}
+             */
+            escalation: "off" | "auto";
             k?: number | null;
             max_per_document?: number | null;
             query: string;
@@ -559,6 +566,23 @@ export interface components {
             namespace: string;
             next_after?: string | null;
             total: number;
+        };
+        /** EscalationInfo */
+        EscalationInfo: {
+            answerer: string;
+            /** @default  */
+            error: string;
+            /** @default  */
+            first_refusal: string;
+            /**
+             * @default answered
+             * @enum {string}
+             */
+            outcome: "answered" | "refused" | "failed";
+            /** @default 0 */
+            prior_chunks: number;
+            /** @default 0 */
+            seconds: number;
         };
         /** IngestAccepted */
         IngestAccepted: {

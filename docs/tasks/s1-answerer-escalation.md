@@ -19,6 +19,8 @@ scope:
   - apps/api/src/ocrrag_api/app.py
   - apps/api/src/ocrrag_api/schemas.py
   - apps/api/tests/
+  - apps/web/src/api/schema.d.ts
+  - docs/contracts/ports@1.md
   - docs/tasks/s1-answerer-escalation.md
   - docs/adr/0037-answerer-escalation.md
   - docs/experiments/2026-11-01-escalation-on-metal.md
@@ -49,14 +51,15 @@ dod:
 ## Что делается
 
 1. Контракт (аддитивно, ADR-0035): `PriorAttempt` (отказ + уже показанные `chunk_ids` +
-   выполненные запросы), `AnswerOptions.prior`, `Answer.escalated`, `StepKind += escalate`,
-   `budget.escalation_s`.
+   выполненные запросы), `AnswerOptions.prior`, `Answer.escalation: EscalationInfo`
+   (кто, чем кончилось, сколько стоило - типизированно, не через `attrs`),
+   `StepKind += escalate`, `budget.escalation_s`.
 2. Спека: вторая стадия `answerer` с `id`, у первой `escalate_to: <id>`; глубина 1,
    валидация ids/целей/циклов в `validate_structure`.
 3. `Pipeline.ask(escalate=False)`: вторая ступень вызывается только при
    `Answer.refused is True` и только по флагу; получает те же `hits`, `history` с
    отказом, `prior`; падение/таймаут второй ступени возвращает первый ответ плюс
-   `attrs.escalation.error`.
+   `Answer.escalation` с `outcome="failed"` и причиной в `error`.
 4. Мульти-запрос в туле: `queries: 1..3`, `MultiSearchFn` в core (RRF-слияние,
    реранк по исходному вопросу-якорю), повторы помечены и посчитаны.
 5. Промпты: агентский учит `queries`, режим восстановления объясняет, что уже

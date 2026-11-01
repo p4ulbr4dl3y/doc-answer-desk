@@ -127,6 +127,7 @@ async def test_escalation_runs_only_when_asked_and_refused() -> None:
         hits = _hits("a", "b")
         lazy = await pipeline.ask("аренда", hits=hits)
         assert lazy.escalated is False
+        assert lazy.escalation is None, "the first answerer never fills escalation"
         assert deep.calls == [], "escalation must be off by default"
 
         deep_answer = await pipeline.ask("аренда", hits=hits, escalate=True)
@@ -134,6 +135,9 @@ async def test_escalation_runs_only_when_asked_and_refused() -> None:
         await pipeline.aclose()
 
     assert deep_answer.escalated is True
+    assert deep_answer.escalation is not None
+    assert deep_answer.escalation.answerer == "deep"
+    assert deep_answer.escalation.outcome == "answered"
     assert deep_answer.text == "нашёл"
     assert len(deep.calls) == 1
     prior = deep.calls[0].prior
@@ -180,7 +184,9 @@ async def test_a_failing_deep_answerer_keeps_the_first_answer() -> None:
         await pipeline.aclose()
     assert answer.text == "ОТКАЗ: нет данных"
     assert answer.escalated is False
-    assert "deep answerer is down" in answer.attrs["escalation.error"]
+    assert answer.escalation is not None
+    assert answer.escalation.outcome == "failed"
+    assert "deep answerer is down" in answer.escalation.error
 
 
 async def test_a_deep_refusal_replaces_the_first_one() -> None:
@@ -194,7 +200,9 @@ async def test_a_deep_refusal_replaces_the_first_one() -> None:
     assert answer.escalated is True
     assert answer.refused is True
     assert answer.text == "ОТКАЗ: искал синонимы, нет"
-    assert answer.attrs["escalation.first_refusal"] == "ОТКАЗ: нет данных"
+    assert answer.escalation is not None
+    assert answer.escalation.outcome == "refused"
+    assert answer.escalation.first_refusal == "ОТКАЗ: нет данных"
 
 
 async def test_escalation_budget_is_its_own_slice() -> None:
@@ -218,4 +226,9 @@ async def test_escalation_budget_is_its_own_slice() -> None:
     finally:
         await pipeline.aclose()
     assert answer.text == "ОТКАЗ"
-    assert "escalation.error" in answer.attrs
+    assert answer.escalation is not None
+    assert answer.escalation.outcome == "failed"
+    assert "TimeoutError after 0.05s" in answer.escalation.error, (
+        "a bare TimeoutError has no message; the slice and the class must be named"
+    )
+    assert answer.escalation.seconds < 1.0
