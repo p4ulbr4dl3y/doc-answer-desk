@@ -714,7 +714,7 @@ export function DocumentScreen() {
                     bounce opens a gap between the sheet and the pane edge. */}
                 <div
                   data-pane="text"
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none border-b border-rule p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:border-b-0 lg:p-0 lg:pr-1"
+                  className="mb-2 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none border-b border-rule-strong p-3 lg:col-start-1 lg:mb-0 lg:h-[70dvh] lg:flex-none lg:border-b-0 lg:p-0 lg:pr-1"
                 >
                   {canonical.map(({ page, blocks: pageContent }, index) => (
                     <section
