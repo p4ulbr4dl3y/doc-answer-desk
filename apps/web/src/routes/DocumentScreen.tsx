@@ -1,16 +1,17 @@
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { can, useDeleteDocument, useMe, usePages } from '@/api/queries'
 import { DocumentView } from '@/components/DocumentView'
-import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, Card, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, withoutLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
+import { usePageTitle } from '@/lib/title'
 
 function humanPage(value: FormDataEntryValue | null): number | undefined {
   const page = intValue(value, { min: 1 })
@@ -41,8 +42,11 @@ function PageWindowForm({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
-      <label className="text-[12px] text-ink-soft">
+    <form
+      onSubmit={submit}
+      className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-end"
+    >
+      <label className="text-caption text-ink-soft">
         со страницы
         <input
           name="from"
@@ -50,10 +54,10 @@ function PageWindowForm({
           min={1}
           inputMode="numeric"
           defaultValue={from === undefined ? '' : from + 1}
-          className="numeric mt-1 block min-h-11 w-24 rounded-control border border-rule-strong bg-sheet px-2 font-mono text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
+          className="field numeric mt-1 w-full font-mono sm:w-24"
         />
       </label>
-      <label className="text-[12px] text-ink-soft">
+      <label className="text-caption text-ink-soft">
         по страницу
         <input
           name="to"
@@ -61,10 +65,10 @@ function PageWindowForm({
           min={1}
           inputMode="numeric"
           defaultValue={to === undefined ? '' : to + 1}
-          className="numeric mt-1 block min-h-11 w-24 rounded-control border border-rule-strong bg-sheet px-2 font-mono text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
+          className="field numeric mt-1 w-full font-mono sm:w-24"
         />
       </label>
-      <Button type="submit" size="sm">
+      <Button type="submit" size="sm" className="col-span-2 w-full sm:w-auto">
         Показать
       </Button>
     </form>
@@ -192,12 +196,12 @@ export function DocumentScreen() {
   }, [windowed, span, search.page_from, search.page_to, documentId, navigate])
 
   const meta = spanPages ? pagesLabel(spanPages.from, spanPages.to) : ''
-  // An uploader's name can override the OCR heading; showing both keeps the provenance.
-  const heading = pages.data?.title_source === 'uploader' ? pages.data.heading : ''
-  const subtitle = [meta, heading ? `в документе: ${heading}` : ''].filter(Boolean).join(' · ')
+  const subtitle = meta
 
   const mediaType = pages.data?.media_type ?? ''
   const scanAvailable = mediaType === 'application/pdf' || mediaType.startsWith('image/')
+
+  usePageTitle(title || 'Документ')
 
   async function deleteDocument() {
     try {
@@ -209,28 +213,35 @@ export function DocumentScreen() {
   }
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-4">
-        <div className="min-w-0">
-          <h1
-            className="font-serif text-[24px] leading-7 tracking-[-0.01em] text-ink"
-            title={title}
+    <div className="mx-auto w-full max-w-3xl space-y-5">
+      <PageHeader
+        back={
+          <Link
+            to="/corpus"
+            search={{ limit: CORPUS_PAGE_SIZE }}
+            className="inline-flex items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink"
           >
-            {title}
-          </h1>
-          <p className="numeric mt-1.5 font-mono text-[11px] text-ink-faint">{subtitle}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {windowed ? (
-            <Button variant="secondary" size="sm" onClick={() => open({})}>
-              Весь документ
+            <span aria-hidden="true">←</span> Документы
+          </Link>
+        }
+        eyebrow={subtitle || undefined}
+        title={<span className="break-words">{title}</span>}
+        actions={
+          <>
+            {windowed ? (
+              <Button variant="secondary" size="sm" onClick={() => open({})}>
+                Весь документ
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={() => window.print()} className="print-hide">
+              Печать
             </Button>
-          ) : null}
-          <Button variant="ghost" size="sm" onClick={() => setPagesOpen((value) => !value)}>
-            {pagesOpen ? 'Скрыть страницы' : 'Страницы'}
-          </Button>
-        </div>
-      </header>
+            <Button variant="ghost" size="sm" onClick={() => setPagesOpen((value) => !value)}>
+              {pagesOpen ? 'Скрыть страницы' : 'Страницы'}
+            </Button>
+          </>
+        }
+      />
 
       {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
 
@@ -241,17 +252,20 @@ export function DocumentScreen() {
               key={`${search.page_from ?? 'all'}-${search.page_to ?? 'all'}`}
               from={search.page_from}
               to={search.page_to}
-              onSubmit={open}
+              onSubmit={(next) => {
+                setPagesOpen(false)
+                open(next)
+              }}
             />
-            <p className="mt-2 text-[12px] leading-5 text-ink-faint">
-              Пустые поля показывают документ целиком. Номера страниц - как в документе.
+            <p className="mt-2 text-caption leading-5 text-ink-faint">
+              Пустые поля показывают весь документ. Номера страниц — как в документе.
             </p>
           </div>
         </Card>
       ) : null}
 
       {windowed ? (
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-faint">
+        <div className="flex flex-wrap items-center gap-2 text-caption text-ink-faint">
           <span>Диапазон: {pagesLabel(search.page_from ?? 0, search.page_to ?? 0)}</span>
           <Button
             variant="ghost"
@@ -267,7 +281,7 @@ export function DocumentScreen() {
         </div>
       ) : null}
 
-      <div className="sticky top-14 z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur">
+      <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14">
         <div className="flex flex-wrap items-center gap-2">
           <label className="min-w-0 flex-1">
             <span className="sr-only">Найти в документе</span>
@@ -279,11 +293,11 @@ export function DocumentScreen() {
                 setQuery(event.target.value)
               }}
               placeholder="Найти в документе"
-              className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-3 text-[16px] text-ink outline-none placeholder:text-ink-faint focus:border-ink"
+              className="field"
             />
           </label>
           {query.trim().length >= 2 ? (
-            <div className="flex items-center gap-1 font-mono text-[11px] text-ink-soft">
+            <div className="flex items-center gap-1 text-caption text-ink-soft">
               <span className="px-1" aria-live="polite">
                 {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
               </span>
@@ -307,8 +321,8 @@ export function DocumentScreen() {
             title="Документ не загрузился"
             onRetry={() => void pages.refetch()}
           />
-          <p className="text-[13px] text-ink-soft">
-            Если документ большой, откройте его частями: «Страницы» → диапазон.
+          <p className="text-small text-ink-soft">
+            Если документ большой, откройте его частями через «Страницы».
           </p>
         </div>
       ) : null}
@@ -339,9 +353,9 @@ export function DocumentScreen() {
                 id={`page-${page.index}`}
                 data-page-index={page.index}
                 ref={index === 0 ? firstPageRef : undefined}
-                className="page-sheet scroll-mt-28 px-5 py-6 sm:px-8 sm:py-8"
+                className="page-sheet scroll-mt-16 px-5 py-6 sm:px-8 sm:py-8 md:scroll-mt-28 md:px-[5.5rem]"
               >
-                <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ink-faint">
+                <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
                   {pageLabel(page.index, page.index)}
                 </p>
                 {pageContent.length > 0 ? (
@@ -355,7 +369,7 @@ export function DocumentScreen() {
                     }
                   />
                 ) : (
-                  <p className="text-[13px] text-ink-faint">
+                  <p className="text-small text-ink-faint">
                     На странице только изображения и колонтитулы.
                   </p>
                 )}
