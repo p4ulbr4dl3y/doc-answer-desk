@@ -122,6 +122,8 @@ class JobStatus(ApiModel):
     kind: JobKind
     targets: tuple[str, ...] = ()
     current: str = ""
+    # What the pipeline is doing with `current`; a client translates the tokens into words.
+    stage: str = ""
     total: int | None
     processed: int
     error: str | None = None

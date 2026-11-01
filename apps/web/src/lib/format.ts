@@ -70,6 +70,31 @@ export function jobStateLabel(state: string): string {
   }
 }
 
+/**
+ * What the pipeline is doing, in the words of someone waiting for a document. The tokens
+ * are internal (`ocr`, `chunking`, `embedding`); a stage the screen does not know stays
+ * hidden behind a neutral word instead of leaking its name.
+ */
+export function jobStageLabel(stage: string | undefined): string {
+  switch (stage) {
+    case 'ocr':
+      return 'Распознавание'
+    case 'chunking':
+      return 'Разбиение на фрагменты'
+    case 'contextualizer':
+      return 'Обогащение'
+    case 'embedding':
+      return 'Подготовка к поиску'
+    case 'indexing':
+      return 'Сохранение'
+    case '':
+    case undefined:
+      return ''
+    default:
+      return 'В работе'
+  }
+}
+
 /** The last path component: a file name is data, not a name to prettify. */
 export function fileName(source: string): string {
   return (source.split(/[\\/]/).pop() ?? source).trim()

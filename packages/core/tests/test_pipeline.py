@@ -259,3 +259,45 @@ async def test_ingest_names_the_document_from_its_own_heading():
 
     assert result.document.title == "Договор аренды № 42"
     assert [stat.title for stat in stats] == ["Договор аренды № 42"]
+
+
+async def test_ingest_reports_each_stage_it_is_about_to_run():
+    """A job can say "распознавание" while OCR is minutes long, without a port change."""
+    pipeline = await Pipeline.build(make_spec(with_contextualizer=True), make_registry())
+    seen: list[str] = []
+    try:
+        await pipeline.ingest_document(SourceRef(uri=DOC_URI), progress=seen.append)
+    finally:
+        await pipeline.aclose()
+
+    assert seen == ["ocr", "chunking", "contextualizer", "embedding", "indexing"]
+
+
+async def test_ingest_skips_a_stage_that_is_not_configured():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    seen: list[str] = []
+    try:
+        await pipeline.ingest_document(SourceRef(uri=DOC_URI), progress=seen.append)
+    finally:
+        await pipeline.aclose()
+
+    assert seen == ["ocr", "chunking", "embedding", "indexing"]
+
+
+async def test_a_batch_reports_the_sequence_for_every_document():
+    """The stage is per document: a batch restarts at OCR, it does not accumulate."""
+    other = "doc-2"
+    registry = make_registry(
+        connector={
+            "fake": lambda: FakeConnector({DOC_URI: DOC_TEXT.encode(), other: DOC_TEXT.encode()})
+        }
+    )
+    pipeline = await Pipeline.build(make_spec(), registry)
+    seen: list[str] = []
+    try:
+        for uri in (DOC_URI, other):
+            await pipeline.ingest_document(SourceRef(uri=uri), progress=seen.append)
+    finally:
+        await pipeline.aclose()
+
+    assert seen == ["ocr", "chunking", "embedding", "indexing"] * 2

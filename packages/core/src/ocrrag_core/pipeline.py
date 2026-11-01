@@ -167,6 +167,7 @@ class Pipeline:
         title: str = "",
         source_name: str = "",
         origin: SourceKind = "",
+        progress: Callable[[str], None] | None = None,
     ) -> IngestResult:
         """Fetch (if needed), OCR, chunk, embed, atomically index. Idempotent per doc id.
 
@@ -176,7 +177,18 @@ class Pipeline:
         an adapter already knows (an upload has no path to derive it from). `origin`
         records how the document entered the index so a connector scan can tell an upload
         from a deleted file.
+
+        `progress` hears the stage about to run (`ocr`, `chunking`, `contextualizer`,
+        `embedding`, `indexing`); a stage that is not configured is never announced. The
+        callback is synchronous and runs before the work, so a long OCR is reported as
+        "ocr" rather than as a stalled counter. It is a method parameter, not a port:
+        the contract of the plugins does not change.
         """
+
+        def report(stage: str) -> None:
+            if progress is not None:
+                progress(stage)
+
         with self._tracer.span("pipeline.ingest", {"namespace": self.namespace}):
             if isinstance(source, RawDoc):
                 raw = source
@@ -188,6 +200,7 @@ class Pipeline:
                 raw = raw.model_copy(update={"content_hash": _sha256(raw.data)})
 
             ocr = self._need("ocr")
+            report("ocr")
             doc = await self._stage("ocr", "to_document", lambda: ocr.to_document(raw))
             if not doc.id:
                 doc = doc.model_copy(update={"id": raw.content_hash[:16]})
@@ -223,12 +236,14 @@ class Pipeline:
 
             opts = self.spec.options
             chunker = self._need("chunker")
+            report("chunking")
             chunks = await self._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
 
             contextualizer = self._parts.get("contextualizer")
             if contextualizer is not None:
                 if not isinstance(contextualizer, Contextualizer):
                     raise ConfigError("contextualizer stage does not implement Contextualizer")
+                report("contextualizer")
                 enriched = await self._stage(
                     "contextualizer",
                     "contextualize",
@@ -238,6 +253,7 @@ class Pipeline:
                 chunks = enriched
 
             embedder = self._need("embedder")
+            report("embedding")
             vectors = await self._stage(
                 "embedder",
                 "embed",
@@ -253,6 +269,7 @@ class Pipeline:
                 for chunk, vec in zip(chunks, vectors, strict=True)
             ]
             store = self._need("store")
+            report("indexing")
             await self._stage(
                 "store",
                 "replace_document",

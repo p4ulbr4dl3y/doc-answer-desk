@@ -78,6 +78,9 @@ class Job:
     # The entry being read right now: an upload name or a source uri. A page counter cannot
     # be known before the OCR runs, but the file it is working on can.
     current: str = ""
+    # What the pipeline is doing with that entry. Empty is a normal value: a job restored
+    # from an older journal has no stage, and a finished one has nothing left to do.
+    stage: str = ""
     # Durable intent, not a flag on the CancelScope: a cancelled job must stay cancelled
     # after a restart instead of being resumed as an interrupted one.
     cancel_requested: bool = False
@@ -246,14 +249,22 @@ class JobRegistry:
                     self._scopes.pop(job.id, None)
                     if job.state in (JobState.done, JobState.failed, JobState.cancelled):
                         job.current = ""
+                        job.stage = ""
                         job.finished_at = _now()
                         with anyio.CancelScope(shield=True):
                             await self._journal(job)
 
     async def _ingest(self, job: Job) -> None:
+        # The pipeline owns the stage names; the job only remembers the last one it heard.
+        # The callback is synchronous because the pipeline calls it in this same task, just
+        # before starting the work: no queue, no thread, no chance of a stale stage.
+        def progress(stage: str) -> None:
+            job.stage = stage
+
         if job.upload_id:
             job.total = 1
             job.current = job.upload_name
+            job.stage = ""
             await self._journal(job)
             job.documents.append(
                 await self._service.ingest_upload(
@@ -261,6 +272,7 @@ class JobRegistry:
                     job.upload_id,
                     title=job.upload_title,
                     name=job.upload_name,
+                    progress=progress,
                 )
             )
             job.processed += 1
@@ -272,16 +284,22 @@ class JobRegistry:
             job.total = len(files)
             for file in files:
                 job.current = file.name
+                job.stage = ""
                 await self._journal(job)
-                job.documents.append(await self._service.ingest_file(job.principal, file))
+                job.documents.append(
+                    await self._service.ingest_file(job.principal, file, progress=progress)
+                )
                 job.processed += 1
             return
         if job.sources:
             job.total = len(job.sources)
             for uri in job.sources:
                 job.current = uri
+                job.stage = ""
                 await self._journal(job)
-                job.documents.append(await self._service.ingest_source(job.principal, uri))
+                job.documents.append(
+                    await self._service.ingest_source(job.principal, uri, progress=progress)
+                )
                 job.processed += 1
             return
         view = await self._service.sources(job.principal)
@@ -290,8 +308,11 @@ class JobRegistry:
         job.total = len(view.sources)
         for source in view.sources:
             job.current = source.uri
+            job.stage = ""
             await self._journal(job)
-            job.documents.append(await self._service.ingest_source(job.principal, source.uri))
+            job.documents.append(
+                await self._service.ingest_source(job.principal, source.uri, progress=progress)
+            )
             job.processed += 1
 
     # --- journal -------------------------------------------------------------
@@ -416,6 +437,7 @@ def _dump(job: Job) -> dict[str, Any]:
         "total": job.total,
         "processed": job.processed,
         "current": job.current,
+        "stage": job.stage,
         "cancel_requested": job.cancel_requested,
         "error": job.error,
         "created_at": job.created_at.isoformat(),
@@ -441,6 +463,7 @@ def _load(payload: dict[str, Any]) -> Job:
         total=None if payload.get("total") is None else int(payload["total"]),
         processed=int(payload.get("processed") or 0),
         current=str(payload.get("current") or ""),
+        stage=str(payload.get("stage") or ""),
         cancel_requested=bool(payload.get("cancel_requested")),
         error=None if payload.get("error") is None else str(payload["error"]),
         created_at=_time(payload["created_at"]),

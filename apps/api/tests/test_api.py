@@ -439,6 +439,7 @@ def test_a_job_reports_its_documents_and_timestamps(tmp_path: Path) -> None:
     assert status["kind"] == "corpus"
     assert status["targets"] == []
     assert status["current"] == ""
+    assert status["stage"] == "", "a finished job has no stage left to report"
     assert [job["job_id"] for job in listed] == [job_id]
     assert listed[0]["documents"] == status["documents"]
 
@@ -454,6 +455,7 @@ def test_a_job_names_its_goal_and_the_file_it_is_reading(tmp_path: Path) -> None
     assert running["kind"] == "sources"
     assert running["targets"] == ["act.txt"]
     assert running["current"] == "act.txt"
+    assert running["stage"] == "ocr"
     assert final["state"] == "cancelled"
     assert final["current"] == ""
 

@@ -492,6 +492,7 @@ def _job_status(job: Job) -> JobStatus:
         kind=job.kind,
         targets=job.targets,
         current=job.current,
+        stage=job.stage,
         total=job.total,
         processed=job.processed,
         error=job.error,

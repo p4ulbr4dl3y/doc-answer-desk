@@ -10,6 +10,7 @@ import {
   formatDate,
   formatTime,
   jobGoalLabel,
+  jobStageLabel,
   jobStateLabel,
   pageLabel,
   pagesLabel,
@@ -172,6 +173,25 @@ describe('formatBytes', () => {
     expect(formatBytes(512)).toBe('512 Б')
     expect(formatBytes(1536)).toBe('1,5 КБ')
     expect(formatBytes(64 * 1024 * 1024)).toBe('64 МБ')
+  })
+})
+
+describe('jobStageLabel', () => {
+  it('names the work without naming the machinery', () => {
+    expect(jobStageLabel('ocr')).toBe('Распознавание')
+    expect(jobStageLabel('chunking')).toBe('Разбиение на фрагменты')
+    expect(jobStageLabel('contextualizer')).toBe('Обогащение')
+    expect(jobStageLabel('embedding')).toBe('Подготовка к поиску')
+    expect(jobStageLabel('indexing')).toBe('Сохранение')
+  })
+
+  it('says nothing when there is no stage to report', () => {
+    expect(jobStageLabel('')).toBe('')
+    expect(jobStageLabel(undefined)).toBe('')
+  })
+
+  it('does not leak a stage the screen does not know', () => {
+    expect(jobStageLabel('transmogrify')).toBe('В работе')
   })
 })
 

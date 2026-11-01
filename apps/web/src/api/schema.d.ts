@@ -493,6 +493,8 @@ export interface components {
             job_id: string;
             kind: components["schemas"]["JobKind"];
             processed: number;
+            /** @default  */
+            stage: string;
             started_at?: string | null;
             state: components["schemas"]["JobState"];
             /** @default [] */

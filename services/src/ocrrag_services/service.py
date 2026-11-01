@@ -7,7 +7,7 @@ sessions belong to the apps layer.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
@@ -540,13 +540,27 @@ class PipelineService:
         files = await anyio.to_thread.run_sync(expand_paths, tuple(paths))
         return tuple([await self._ingest_file(principal, path) for path in files])
 
-    async def ingest_file(self, principal: Principal, path: Path) -> IngestReport:
+    async def ingest_file(
+        self,
+        principal: Principal,
+        path: Path,
+        *,
+        progress: Callable[[str], None] | None = None,
+    ) -> IngestReport:
         """Ingest one already-expanded file: what a job calls per item to report progress."""
         principal.require("ingest")
-        return await self._ingest_file(principal, path)
+        return await self._ingest_file(principal, path, progress=progress)
 
-    async def _ingest_file(self, principal: Principal, path: Path) -> IngestReport:
-        result = await self._pipeline.ingest_document(await read_raw(path), origin="path")
+    async def _ingest_file(
+        self,
+        principal: Principal,
+        path: Path,
+        *,
+        progress: Callable[[str], None] | None = None,
+    ) -> IngestReport:
+        result = await self._pipeline.ingest_document(
+            await read_raw(path), origin="path", progress=progress
+        )
         return IngestReport.from_result(result)
 
     async def stage_upload(self, principal: Principal, *, name: str, data: bytes) -> StagedUpload:
@@ -574,6 +588,7 @@ class PipelineService:
         *,
         title: str = "",
         name: str = "",
+        progress: Callable[[str], None] | None = None,
     ) -> IngestReport:
         """OCR bytes that were staged earlier; identical bytes are indexed once.
 
@@ -600,6 +615,7 @@ class PipelineService:
             title=title,
             source_name=safe_name(name) if name else "",
             origin="upload",
+            progress=progress,
         )
         return IngestReport.from_result(result)
 
@@ -630,7 +646,13 @@ class PipelineService:
             location=root if isinstance(root, str) else "",
         )
 
-    async def ingest_source(self, principal: Principal, uri: str) -> IngestReport:
+    async def ingest_source(
+        self,
+        principal: Principal,
+        uri: str,
+        *,
+        progress: Callable[[str], None] | None = None,
+    ) -> IngestReport:
         """Ingest one discovered source; idempotent per document id.
 
         A uri is the connector's identity for a source: after a successful ingest, any
@@ -638,7 +660,9 @@ class PipelineService:
         removed, so a changed file never leaves two searchable versions (ADR-0033).
         """
         principal.require("ingest")
-        result = await self._pipeline.ingest_document(SourceRef(uri=uri), origin="connector")
+        result = await self._pipeline.ingest_document(
+            SourceRef(uri=uri), origin="connector", progress=progress
+        )
         report = IngestReport.from_result(result)
         await self._retire_superseded(uri, report.document_id)
         return report

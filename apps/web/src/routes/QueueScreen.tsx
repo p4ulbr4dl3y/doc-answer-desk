@@ -25,6 +25,7 @@ import {
   formatDate,
   formatTime,
   jobGoalLabel,
+  jobStageLabel,
   jobStateLabel,
   plural,
   sourceLabel,
@@ -98,6 +99,11 @@ function JobCard({
     >
       <div className="space-y-3 px-4 py-3">
         <Progress done={job.processed} total={job.total} />
+        {running && jobStageLabel(job.stage) ? (
+          <p role="status" className="text-sm font-medium text-neutral-800">
+            {jobStageLabel(job.stage)}
+          </p>
+        ) : null}
         {job.current ? (
           <p className="truncate font-mono text-xs text-neutral-500" title={job.current}>
             сейчас: {fileName(job.current)}
@@ -682,6 +688,9 @@ export function QueueScreen() {
                               </span>
                               <span className="block text-xs text-neutral-500">
                                 {formatTime(job.created_at) || formatDate(job.created_at)}
+                                {running && jobStageLabel(job.stage)
+                                  ? ` · ${jobStageLabel(job.stage)}`
+                                  : ''}
                               </span>
                             </span>
                             {job.state === 'done' ? null : (
