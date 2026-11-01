@@ -41,11 +41,12 @@ log = logging.getLogger(__name__)
 FRAME = 1000.0
 COORD_DIGITS = 2
 
-# Unlimited-OCR v1 (`deepseek2-ocr`) marks blocks with `<|det|>…<|/det|>`. v2 uses
-# `<PAGE><BLOCK>type[box]<FORK>text`, and the parser above speaks only that dialect.
-# Without this check a v1 checkpoint looks like a blank page: the parser finds no
-# `<BLOCK>`, the page ends up empty, and the pipeline indexes nothing without an error.
-_V1_MARKER: Final = re.compile(r"<\|/?det\|>")
+# Unlimited-OCR v1 (`deepseek2-ocr`) writes `<|det|>type [box]<|/det|>text` or, depending
+# on the checkpoint, `<PAGE>type [box]text` - with no `<BLOCK>` and no `<FORK>`. v2 always
+# opens a block with `<BLOCK>`, so "text after `<PAGE>` but no `<BLOCK>`" is the v1
+# signature. Without this check a v1 checkpoint parses into empty pages and the pipeline
+# indexes nothing without an error.
+_V1_DET_MARKER: Final = re.compile(r"<\|/?det\|>")
 
 
 class UnlimitedOcr:
@@ -195,14 +196,15 @@ async def _ocr_window(
         no_repeat_ngram_size=settings.no_repeat_ngram_size,
         no_repeat_ngram_window=settings.no_repeat_ngram_window,
     )
+    if _looks_like_v1(result.text):
+        raise OcrFailed(
+            f"model output at {span} is Unlimited-OCR v1, not v2: this plugin parses "
+            "`<PAGE><BLOCK>type[box]<FORK>text`, and the response has no `<BLOCK>`. Point "
+            "llama-server at the v2 checkpoint (`general.architecture = unlimited-ocr2`), "
+            "not the v1 weights"
+        )
     if result.finish_reason != "stop":
         raise OcrFailed(f"truncated: finish_reason={result.finish_reason} at {span}")
-    if _V1_MARKER.search(result.text):
-        raise OcrFailed(
-            f"model output at {span} uses Unlimited-OCR v1 markers (<|det|>): this plugin "
-            "parses the v2 dialect (<PAGE><BLOCK>...<FORK>). Point llama-server at the v2 "
-            "checkpoint (`general.architecture = unlimited-ocr2`), not the v1 weights"
-        )
     try:
         parsed = parser.parse_pages(
             result.text,
@@ -297,6 +299,15 @@ def _bbox(
 def _clamp(value: int, side: int) -> float:
     scaled = value * side / FRAME
     return round(min(max(scaled, 0.0), float(side)), COORD_DIGITS)
+
+
+def _looks_like_v1(text: str) -> bool:
+    """v1 emits text without a single `<BLOCK>`; a blank v2 page emits `<PAGE>` alone."""
+    if _V1_DET_MARKER.search(text):
+        return True
+    if parser.BLOCK_MARKER in text or parser.PAGE_MARKER not in text:
+        return False
+    return bool(text.replace(parser.PAGE_MARKER, "").strip())
 
 
 def _span(window: list[RenderedPage]) -> str:

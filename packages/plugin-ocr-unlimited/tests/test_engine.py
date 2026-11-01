@@ -124,9 +124,17 @@ async def test_unparsable_answer_is_an_ocr_failure() -> None:
         await engine.to_document(_pdf(1))
 
 
-async def test_v1_weights_are_named_instead_of_looking_like_a_blank_page() -> None:
-    """`~/models/unlimited-ocr` is v1: its `<|det|>` stream parsed into empty pages."""
+async def test_v1_det_weights_are_named_instead_of_looking_like_a_blank_page() -> None:
     client = FakeClient(reply="<|det|>text [10, 20, 900, 300]<|/det|>страница 1")
+    engine = await _engine(client, pages_per_request=1)
+
+    with pytest.raises(OcrFailed, match="Unlimited-OCR v1"):
+        await engine.to_document(_pdf(1))
+
+
+async def test_v1_page_marker_dialect_is_named_too() -> None:
+    """The checkpoint on this box writes `<PAGE>type [box]text`, no `<BLOCK>` at all."""
+    client = FakeClient(reply="<PAGE>header [34, 75, 157, 93]Форма по КНД 1114307")
     engine = await _engine(client, pages_per_request=1)
 
     with pytest.raises(OcrFailed, match="Unlimited-OCR v1"):
