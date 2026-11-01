@@ -39,14 +39,14 @@ describe('pageBlocks', () => {
       ]),
     )
     expect(blocks).toEqual([
-      { kind: 'heading', text: 'Акт обследования' },
-      { kind: 'paragraph', text: 'Лесных насаждений парка.' },
+      { kind: 'heading', text: 'Акт обследования', id: 'title-1' },
+      { kind: 'paragraph', text: 'Лесных насаждений парка.', id: 'text-1' },
     ])
   })
 
   it('strips layout markup but keeps the words', () => {
     const blocks = pageBlocks(page([block('text', { text: 'Учреждения <MERGE> края' })]))
-    expect(blocks).toEqual([{ kind: 'paragraph', text: 'Учреждения  края' }])
+    expect(blocks).toEqual([{ kind: 'paragraph', text: 'Учреждения  края', id: 'text-1' }])
   })
 
   it('skips running furniture and images', () => {

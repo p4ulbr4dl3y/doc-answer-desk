@@ -1,0 +1,262 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+
+import { CloseButton } from './ui'
+
+type View = { scale: number; x: number; y: number }
+
+const MIN_SCALE = 1
+const MAX_SCALE = 8
+/** Double tap lands here: enough to read a footnote, not enough to get lost. */
+const TAP_SCALE = 2.5
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
+}
+
+/**
+ * The scan at a size a person can actually read.
+ *
+ * A page raster is 950-2400px wide; fitted to a phone it is a thumbnail, and a thumbnail
+ * cannot verify anything. The viewer shows the same image in an overlay where it zooms
+ * under a pinch, a wheel or a double tap, and pans by dragging - the gestures every photo
+ * viewer already taught the reader.
+ */
+export function ScanViewer({
+  src,
+  alt,
+  caption,
+  onClose,
+}: {
+  src: string
+  alt: string
+  caption?: string
+  onClose: () => void
+}) {
+  const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 })
+  const [gesture, setGesture] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const imageRef = useRef<HTMLImageElement>(null)
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ distance: number; view: View } | null>(null)
+  const dragged = useRef(false)
+
+  /** Never let a zoomed page be dragged out of the window: pan stops at its edge. */
+  const keepInside = useCallback((next: View): View => {
+    const image = imageRef.current
+    if (!image) return next
+    const roomX = Math.max(0, (image.offsetWidth * next.scale - image.offsetWidth) / 2)
+    const roomY = Math.max(0, (image.offsetHeight * next.scale - image.offsetHeight) / 2)
+    return {
+      scale: next.scale,
+      x: clamp(next.x, -roomX, roomX),
+      y: clamp(next.y, -roomY, roomY),
+    }
+  }, [])
+
+  const zoomAt = useCallback(
+    (clientX: number, clientY: number, factor: number) => {
+      const box = boxRef.current
+      if (!box) return
+      const rect = box.getBoundingClientRect()
+      const centreX = rect.left + rect.width / 2
+      const centreY = rect.top + rect.height / 2
+      setView((current) => {
+        const scale = clamp(current.scale * factor, MIN_SCALE, MAX_SCALE)
+        if (scale === current.scale) return current
+        // The point under the fingers stays under the fingers.
+        const px = clientX - centreX
+        const py = clientY - centreY
+        const ratio = scale / current.scale
+        return keepInside({
+          scale,
+          x: px - (px - current.x) * ratio,
+          y: py - (py - current.y) * ratio,
+        })
+      })
+    },
+    [keepInside],
+  )
+
+  const reset = useCallback(() => setView({ scale: 1, x: 0, y: 0 }), [])
+
+  useEffect(() => {
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+      if (event.key === '+' || event.key === '=') {
+        const box = boxRef.current?.getBoundingClientRect()
+        if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1.4)
+      }
+      if (event.key === '-') {
+        const box = boxRef.current?.getBoundingClientRect()
+        if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1 / 1.4)
+      }
+      if (event.key === '0') reset()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = previous
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [onClose, reset, zoomAt])
+
+  function distanceOf() {
+    const [a, b] = [...pointers.current.values()]
+    if (!a || !b) return 0
+    return Math.hypot(a.x - b.x, a.y - b.y)
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    dragged.current = false
+    setGesture(true)
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    event.currentTarget.setPointerCapture(event.pointerId)
+    if (pointers.current.size === 2) {
+      pinch.current = { distance: distanceOf(), view }
+    }
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const previous = pointers.current.get(event.pointerId)
+    if (!previous) return
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+
+    if (pointers.current.size === 1) {
+      const dx = event.clientX - previous.x
+      const dy = event.clientY - previous.y
+      if (Math.abs(dx) + Math.abs(dy) > 2) dragged.current = true
+      setView((current) =>
+        current.scale === 1
+          ? current
+          : keepInside({ scale: current.scale, x: current.x + dx, y: current.y + dy }),
+      )
+      return
+    }
+
+    const start = pinch.current
+    if (pointers.current.size === 2 && start && start.distance > 0) {
+      dragged.current = true
+      const factor = distanceOf() / start.distance
+      const scale = clamp(start.view.scale * factor, MIN_SCALE, MAX_SCALE)
+      const box = boxRef.current?.getBoundingClientRect()
+      const [a, b] = [...pointers.current.values()]
+      if (!box || !a || !b) return
+      const midX = (a.x + b.x) / 2 - (box.left + box.width / 2)
+      const midY = (a.y + b.y) / 2 - (box.top + box.height / 2)
+      const ratio = scale / start.view.scale
+      setView(
+        keepInside({
+          scale,
+          x: midX - (midX - start.view.x) * ratio,
+          y: midY - (midY - start.view.y) * ratio,
+        }),
+      )
+    }
+  }
+
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    pointers.current.delete(event.pointerId)
+    if (pointers.current.size < 2) pinch.current = null
+    if (pointers.current.size === 0) setGesture(false)
+  }
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Просмотр скана"
+      tabIndex={-1}
+      autoFocus
+      className="fixed inset-0 z-50 flex flex-col bg-black print-hide outline-none"
+    >
+      <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-white">
+        <p className="min-w-0 truncate text-small">{caption ?? alt}</p>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              const box = boxRef.current?.getBoundingClientRect()
+              if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1 / 1.4)
+            }}
+            disabled={view.scale <= MIN_SCALE}
+            aria-label="Уменьшить"
+            className="flex size-11 items-center justify-center rounded-control text-lg transition-colors hover:bg-white/15 disabled:opacity-40 md:size-9"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={reset}
+            aria-label="Сбросить масштаб"
+            className="numeric min-h-11 min-w-14 rounded-control px-2 font-mono text-caption transition-colors hover:bg-white/15 md:min-h-9"
+          >
+            {Math.round(view.scale * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const box = boxRef.current?.getBoundingClientRect()
+              if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1.4)
+            }}
+            disabled={view.scale >= MAX_SCALE}
+            aria-label="Увеличить"
+            className="flex size-11 items-center justify-center rounded-control text-lg transition-colors hover:bg-white/15 disabled:opacity-40 md:size-9"
+          >
+            +
+          </button>
+          <CloseButton
+            label="Закрыть просмотр"
+            onClick={onClose}
+            className="text-white hover:bg-white/15 hover:text-white"
+          />
+        </div>
+      </div>
+
+      <div
+        ref={boxRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onWheel={(event) => {
+          event.preventDefault()
+          zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY / 300))
+        }}
+        onDoubleClick={(event) => {
+          // A double click after a drag is the end of the drag, not a request to zoom.
+          if (dragged.current) {
+            dragged.current = false
+            return
+          }
+          if (view.scale > MIN_SCALE) {
+            reset()
+            return
+          }
+          zoomAt(event.clientX, event.clientY, TAP_SCALE)
+        }}
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]"
+        style={{ touchAction: 'none', cursor: view.scale > 1 ? 'grab' : 'zoom-in' }}
+      >
+        <img
+          ref={imageRef}
+          src={src}
+          alt={alt}
+          draggable={false}
+          className="max-h-full max-w-full select-none"
+          style={{
+            transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+            transition: gesture ? 'none' : 'transform 120ms ease-out',
+          }}
+        />
+      </div>
+    </div>,
+    document.body,
+  )
+}

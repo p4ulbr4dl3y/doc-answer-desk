@@ -7,6 +7,7 @@ import { useBlobUrl } from '@/lib/blobUrl'
 import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
 
+import { ScanViewer } from './ScanViewer'
 import { ErrorNotice, Spinner } from './ui'
 
 /**
@@ -20,14 +21,22 @@ export function ScanPage({
   documentId,
   page,
   activeBlockIds = [],
+  expandable = false,
+  flat = false,
 }: {
   documentId: string
   page: Page
   activeBlockIds?: readonly string[]
+  /** Opens the page in a viewer that zooms: fitted to a phone, a scan is a thumbnail. */
+  expandable?: boolean
+  /** Inside a page sheet the scan needs no frame of its own. */
+  flat?: boolean
 }) {
   const image = usePageImage(documentId, page.index)
   const url = useBlobUrl(image.data)
   const [hovered, setHovered] = useState<{ id: string; text: string } | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const expandRef = useRef<HTMLButtonElement | null>(null)
 
   const boxes = useMemo(
     () =>
@@ -72,8 +81,37 @@ export function ScanPage({
         )
       ) : null}
 
+      {expandable ? (
+        <div className="flex justify-end">
+          <button
+            ref={expandRef}
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="inline-flex min-h-9 items-center gap-1 rounded-control px-1 text-caption text-ink-soft transition-colors hover:text-ink"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-3.5"
+              aria-hidden="true"
+            >
+              <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
+            </svg>
+            Развернуть
+          </button>
+        </div>
+      ) : null}
       {url ? (
-        <figure className="relative overflow-hidden border border-rule bg-paper">
+        <figure
+          onClick={expandable ? () => setExpanded(true) : undefined}
+          className={`relative overflow-hidden ${
+            flat ? '' : 'border border-rule bg-paper'
+          } ${expandable ? 'cursor-zoom-in' : ''}`}
+        >
           <img
             src={url}
             alt={`Скан, ${pageLabel(page.index, page.index)}`}
@@ -136,6 +174,19 @@ export function ScanPage({
             </p>
           ) : null}
         </figure>
+      ) : null}
+
+      {expanded && url ? (
+        <ScanViewer
+          src={url}
+          alt={`Скан, ${pageLabel(page.index, page.index)}`}
+          caption={`Скан, ${pageLabel(page.index, page.index)}`}
+          onClose={() => {
+            setExpanded(false)
+            // The overlay is gone: the control that opened it takes the focus back.
+            expandRef.current?.focus()
+          }}
+        />
       ) : null}
 
       {activeBlockIds.length > 0 && !marked && url ? (

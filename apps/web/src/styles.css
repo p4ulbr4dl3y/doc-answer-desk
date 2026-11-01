@@ -223,54 +223,13 @@
   }
 
   /*
-   * A document page on the desk. Four crop marks in the corners tie the viewer to the
-   * scanner the pages came from; they are drawn with gradients so the frame stays one
-   * element and never shifts layout.
+   * A document page on the desk: one flat sheet, nothing drawn on it. The frame says where
+   * the document starts and ends; crop marks only said the author liked print.
    */
   .page-sheet {
     position: relative;
     background-color: var(--color-sheet);
     border: 1px solid var(--color-rule);
-  }
-
-  /*
-   * The crop marks live on a pseudo-element so the sheet's own background stays a flat
-   * colour: text over it is measured against one value, and the marks never sit behind a
-   * word even if padding shrinks.
-   */
-  .page-sheet::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image:
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
-      linear-gradient(var(--color-rule-strong), var(--color-rule-strong));
-    background-size:
-      9px 1px,
-      1px 9px,
-      9px 1px,
-      1px 9px,
-      9px 1px,
-      1px 9px,
-      9px 1px,
-      1px 9px;
-    background-position:
-      5px 5px,
-      5px 5px,
-      calc(100% - 5px) 5px,
-      calc(100% - 5px) 5px,
-      5px calc(100% - 5px),
-      5px calc(100% - 5px),
-      calc(100% - 5px) calc(100% - 5px),
-      calc(100% - 5px) calc(100% - 5px);
-    background-repeat: no-repeat;
   }
 
   /* The highlighter sweep under a matched fragment in search results. */
@@ -339,10 +298,6 @@
     border: 0;
     box-shadow: none;
     break-inside: auto;
-  }
-
-  .page-sheet::before {
-    display: none;
   }
 
   a {

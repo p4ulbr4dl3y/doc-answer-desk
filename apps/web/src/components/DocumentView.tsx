@@ -123,13 +123,15 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
 /** A scanned page, read as a page: headings, paragraphs and real tables. */
 function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
   return (
-    <div className="space-y-3">
+    // The sheet is wider than a comfortable line; the text sits in its own measure.
+    <div className="mx-auto w-full max-w-[68ch] space-y-3">
       {blocks.map((block, index) => {
         if (block.kind === 'heading') {
           return (
             <h3
               key={index}
-              className="pt-2 font-serif text-title leading-7 tracking-[-0.01em] text-ink"
+              id={block.id ? `block-${block.id}` : undefined}
+              className="scroll-mt-24 pt-2 font-serif text-title leading-7 tracking-[-0.01em] text-ink"
             >
               <Text value={block.text} query={query} />
             </h3>
@@ -139,7 +141,11 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
           return <Table key={index} rows={block.rows} query={query} />
         }
         return (
-          <p key={index} className="prose-text break-words">
+          <p
+            key={index}
+            id={block.id ? `block-${block.id}` : undefined}
+            className="prose-text scroll-mt-24 break-words"
+          >
             <Text value={block.text} query={query} />
           </p>
         )
@@ -156,6 +162,10 @@ export type PageScan = {
   /** Blocks named by the citation that opened this page; empty means no highlight. */
   blockIds?: readonly string[]
   defaultMode?: ViewMode
+  /** The page screen opens the scan in a zooming viewer; a dock keeps its own size. */
+  expandable?: boolean
+  /** Inside a page sheet the scan needs no frame of its own. */
+  flat?: boolean
 }
 
 const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
@@ -167,9 +177,12 @@ const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
 export function ViewSwitch({
   mode,
   onChange,
+  hideSplitOnNarrow = false,
 }: {
   mode: ViewMode
   onChange: (mode: ViewMode) => void
+  /** Two columns do not fit a phone, and a stacked split is just a long scan. */
+  hideSplitOnNarrow?: boolean
 }) {
   return (
     <div
@@ -183,7 +196,9 @@ export function ViewSwitch({
           type="button"
           aria-pressed={mode === option.value}
           onClick={() => onChange(option.value)}
-          className={`inline-flex min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
+          className={`min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
+            hideSplitOnNarrow && option.value === 'split' ? 'hidden md:inline-flex' : 'inline-flex'
+          } ${
             mode === option.value
               ? 'bg-ink text-sheet'
               : 'text-ink-soft hover:bg-paper hover:text-ink'
@@ -237,6 +252,8 @@ export function DocumentView({
           documentId={scan.documentId}
           page={scan.page}
           activeBlockIds={scan.blockIds ?? []}
+          expandable={scan.expandable}
+          flat={scan.flat}
         />
       ) : null}
       {mode === 'split' ? (
@@ -247,6 +264,8 @@ export function DocumentView({
               documentId={scan.documentId}
               page={scan.page}
               activeBlockIds={scan.blockIds ?? []}
+              expandable={scan.expandable}
+              flat={scan.flat}
             />
           </div>
         </div>

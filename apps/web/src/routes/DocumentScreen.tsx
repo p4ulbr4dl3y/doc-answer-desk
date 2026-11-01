@@ -6,15 +6,7 @@ import { can, useDeleteDocument, useMe, usePages, useUpdateDocumentMeta } from '
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import type { ViewMode } from '@/components/DocumentView'
-import {
-  Button,
-  Card,
-  CloseButton,
-  EmptyState,
-  ErrorNotice,
-  PageHeader,
-  Spinner,
-} from '@/components/ui'
+import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, withoutLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
@@ -116,6 +108,8 @@ export function DocumentScreen() {
   const [pagesOpen, setPagesOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const rename = useUpdateDocumentMeta()
 
@@ -139,22 +133,6 @@ export function DocumentScreen() {
   const blocks = useMemo<Block[]>(() => canonical.flatMap((item) => item.blocks), [canonical])
 
   const hits = useMemo(() => countHits(blocks, query), [blocks, query])
-
-  const title = documentName(
-    pages.data ?? {
-      document_id: documentId,
-      title: '',
-      source_name: '',
-      source: '',
-    },
-  )
-
-  const spanPages = canonical.length
-    ? {
-        from: canonical[0]?.page.index ?? 0,
-        to: canonical[canonical.length - 1]?.page.index ?? 0,
-      }
-    : null
 
   function open(next: DocumentSearch) {
     void navigate({ to: '/corpus/$documentId', params: { documentId }, search: next })
@@ -227,9 +205,51 @@ export function DocumentScreen() {
     return () => document.removeEventListener('keydown', onKey)
   }, [windowed, span, pageCount, search.page_from, search.page_to, documentId, navigate])
 
+  // The heading the OCR read is the document's own name; the upload's title is usually a
+  // file name and belongs in the subtitle, where provenance belongs.
+  const name = documentName(
+    pages.data ?? {
+      document_id: documentId,
+      title: '',
+      source_name: '',
+      source: '',
+    },
+  )
+  const heading = pages.data?.heading?.trim() ?? ''
+  const title = heading || name
+
   // A page number is a way to move through a document, not a fact about a one-page one.
-  const meta = spanPages && multiPage ? pagesLabel(spanPages.from, spanPages.to) : ''
-  const subtitle = meta
+  const source = pages.data?.source_name?.trim() ?? ''
+  const subtitle = [
+    source && source !== title ? source : '',
+    multiPage ? pagesLabel(0, pageCount - 1) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  /** The headings the OCR kept: a way into a long document that is not a page number. */
+  const outline = useMemo(() => {
+    const items = canonical.flatMap(({ blocks: pageContent }) =>
+      pageContent.flatMap((block) =>
+        block.kind === 'heading' && block.id && block.text.trim().length > 0
+          ? [{ id: block.id, text: block.text.trim() }]
+          : [],
+      ),
+    )
+    const normalize = (value: string) =>
+      value.replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru-RU')
+    return items.length > 0 && normalize(items[0]?.text ?? '') === normalize(title)
+      ? items.slice(1)
+      : items
+  }, [canonical, title])
+
+  function jumpToBlock(id: string) {
+    // The outline closes in the same click; scrolling after that commit lands on the heading
+    // instead of where the open panel used to push it.
+    requestAnimationFrame(() => {
+      document.getElementById(`block-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    })
+  }
 
   const mediaType = pages.data?.media_type ?? ''
   const scanAvailable = mediaType === 'application/pdf' || mediaType.startsWith('image/')
@@ -281,89 +301,135 @@ export function DocumentScreen() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5">
-      <div className="relative">
-        <PageHeader
-          back={
-            <Link
-              to="/corpus"
-              search={{ limit: CORPUS_PAGE_SIZE }}
-              className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
+    <div className="mx-auto w-full max-w-6xl space-y-4">
+      <header className="relative space-y-3 border-b border-rule pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            to="/corpus"
+            search={{ limit: CORPUS_PAGE_SIZE }}
+            className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
+          >
+            <span aria-hidden="true">←</span> Документы
+          </Link>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={searchOpen}
+              aria-label="Найти в документе"
+              onClick={() => {
+                setSearchOpen((open) => !open)
+                if (searchOpen) setQuery('')
+              }}
             >
-              <span aria-hidden="true">←</span> Документы
-            </Link>
-          }
-          eyebrow={subtitle || undefined}
-          title={<span className="break-words">{title}</span>}
-          actions={
-            <>
-              {windowed && multiPage ? (
-                <Button variant="secondary" size="sm" onClick={() => open({})}>
-                  Весь документ
-                </Button>
-              ) : null}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                className="size-4"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 4.5 4.5" />
+              </svg>
+              <span className="hidden sm:inline">Найти</span>
+            </Button>
+            {outline.length > 1 ? (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => window.print()}
-                className="print-hide"
+                aria-expanded={outlineOpen}
+                aria-label="Содержание"
+                onClick={() => {
+                  setPagesOpen(false)
+                  setOutlineOpen((open) => !open)
+                }}
+                className="xl:hidden"
               >
-                Печать
-              </Button>
-              {multiPage ? (
-                <Button
-                  ref={pagesButtonRef}
-                  variant="ghost"
-                  size="sm"
-                  aria-expanded={pagesOpen}
-                  onClick={() => setPagesOpen((value) => !value)}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  className="size-4"
+                  aria-hidden="true"
                 >
-                  Страницы
-                  <svg
-                    viewBox="0 0 12 8"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className={`size-3 transition-transform duration-150 ease-out-quick ${
-                      pagesOpen ? 'rotate-180' : ''
-                    }`}
-                  >
-                    <path d="M1 1.5 6 6.5l5-5" />
-                  </svg>
-                </Button>
-              ) : null}
-              {/* Rename and delete are document-wide, rare actions: they live behind one
-                  menu instead of competing with the reading tools in the header. */}
-              {allowed ? (
-                <ActionsMenu
-                  label="Действия с документом"
-                  items={[
-                    {
-                      label: 'Переименовать',
-                      onSelect: () => {
-                        setDraft(title)
-                        setRenaming(true)
+                  <path d="M4 6h16M4 12h16M4 18h10" />
+                </svg>
+                <span className="hidden sm:inline">Содержание</span>
+              </Button>
+            ) : null}
+            {multiPage ? (
+              <Button
+                ref={pagesButtonRef}
+                variant="ghost"
+                size="sm"
+                aria-expanded={pagesOpen}
+                onClick={() => {
+                  setOutlineOpen(false)
+                  setPagesOpen((value) => !value)
+                }}
+              >
+                Страницы
+                <svg
+                  viewBox="0 0 12 8"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className={`size-3 transition-transform duration-150 ease-out-quick ${
+                    pagesOpen ? 'rotate-180' : ''
+                  }`}
+                >
+                  <path d="M1 1.5 6 6.5l5-5" />
+                </svg>
+              </Button>
+            ) : null}
+            <ActionsMenu
+              label="Действия с документом"
+              items={[
+                { label: 'Печать', onSelect: () => window.print() },
+                ...(allowed
+                  ? [
+                      {
+                        label: 'Переименовать',
+                        onSelect: () => {
+                          setDraft(name)
+                          setRenaming(true)
+                        },
                       },
-                    },
-                    {
-                      label: 'Удалить документ',
-                      danger: true,
-                      onSelect: () => setConfirmDelete(true),
-                    },
-                  ]}
-                />
-              ) : null}
-            </>
-          }
-        />
+                      {
+                        label: 'Удалить документ',
+                        danger: true,
+                        onSelect: () => setConfirmDelete(true),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <h1 className="break-words font-serif text-heading tracking-[-0.01em] text-ink sm:text-display">
+            {title}
+          </h1>
+          {subtitle ? (
+            <p className="mt-1 truncate text-caption text-ink-faint" title={subtitle}>
+              {subtitle}
+            </p>
+          ) : null}
+        </div>
 
         {pagesOpen && multiPage ? (
           <div
             ref={pagesRef}
-            className="mt-4 max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
+            className="max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
           >
             <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
               <p className="text-small font-medium text-ink">Страницы</p>
@@ -391,9 +457,40 @@ export function DocumentScreen() {
           </div>
         ) : null}
 
+        {outlineOpen && outline.length > 1 ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-10"
+              onClick={() => setOutlineOpen(false)}
+            />
+            <div className="absolute inset-x-0 top-full z-20 mt-2 max-h-[60dvh] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop xl:hidden">
+              <p className="mb-1 px-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
+                Содержание
+              </p>
+              <ul>
+                {outline.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOutlineOpen(false)
+                        jumpToBlock(item.id)
+                      }}
+                      className="flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors hover:bg-paper md:min-h-9"
+                    >
+                      <span className="truncate">{item.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
+        ) : null}
+
         {renaming ? (
           <form
-            className="mt-4 flex flex-wrap items-center gap-2"
+            className="flex flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault()
               void saveTitle()
@@ -427,7 +524,7 @@ export function DocumentScreen() {
         ) : null}
 
         {confirmDelete ? (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-small text-ink-soft">Удалить «{title}»?</span>
             <Button
               variant="danger"
@@ -442,10 +539,67 @@ export function DocumentScreen() {
             </Button>
           </div>
         ) : null}
-      </div>
+      </header>
 
       {rename.isError ? <ErrorNotice error={rename.error} title="Название не сохранилось" /> : null}
       {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
+
+      {searchOpen ? (
+        <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">Найти в документе</span>
+              <input
+                autoFocus
+                type="search"
+                value={query}
+                onChange={(event) => {
+                  setHit(0)
+                  setQuery(event.target.value)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setSearchOpen(false)
+                    setQuery('')
+                  }
+                }}
+                placeholder="Найти в документе"
+                className="field"
+              />
+            </label>
+            {query.trim().length >= 2 ? (
+              <div className="flex items-center gap-1 text-caption text-ink-soft">
+                <span className="px-1" aria-live="polite">
+                  {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => jump(hit - 1)}
+                  disabled={hits === 0}
+                >
+                  ↑
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => jump(hit + 1)}
+                  disabled={hits === 0}
+                >
+                  ↓
+                </Button>
+              </div>
+            ) : null}
+            <CloseButton
+              label="Закрыть поиск"
+              onClick={() => {
+                setSearchOpen(false)
+                setQuery('')
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {windowed && multiPage && canonical.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 text-caption text-ink-faint">
@@ -469,113 +623,112 @@ export function DocumentScreen() {
         </div>
       ) : null}
 
-      <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">Найти в документе</span>
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => {
-                setHit(0)
-                setQuery(event.target.value)
-              }}
-              placeholder="Найти в документе"
-              className="field"
-            />
-          </label>
-          {query.trim().length >= 2 ? (
-            <div className="flex items-center gap-1 text-caption text-ink-soft">
-              <span className="px-1" aria-live="polite">
-                {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => jump(hit - 1)} disabled={hits === 0}>
-                ↑
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => jump(hit + 1)} disabled={hits === 0}>
-                ↓
-              </Button>
+      {scanAvailable && canonical.length > 0 ? (
+        <ViewSwitch mode={viewMode} onChange={setViewMode} hideSplitOnNarrow />
+      ) : null}
+
+      <div className="flex items-start gap-8">
+        <div className="min-w-0 flex-1 space-y-4">
+          {pages.isPending ? <Spinner label="Загружаю документ…" /> : null}
+
+          {pages.isError ? (
+            <div className="space-y-2">
+              <ErrorNotice
+                error={pages.error}
+                title="Документ не загрузился"
+                onRetry={() => void pages.refetch()}
+              />
+              <p className="text-small text-ink-soft">
+                Если документ большой, откройте его частями через «Страницы».
+              </p>
             </div>
           ) : null}
+
+          {pages.data ? (
+            canonical.length === 0 ? (
+              <Card>
+                <EmptyState
+                  title={windowed ? 'В этом диапазоне нет страниц' : 'Документ не найден'}
+                  action={
+                    windowed ? (
+                      <Button variant="secondary" size="sm" onClick={() => open({})}>
+                        Показать весь документ
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {windowed
+                    ? 'Возможно, страницы за пределами документа, или он был обновлён.'
+                    : 'Ссылка могла устареть: такого документа больше нет.'}
+                </EmptyState>
+              </Card>
+            ) : (
+              <ol className="mx-auto w-full max-w-[52rem] space-y-5">
+                {canonical.map(({ page, blocks: pageContent }, index) => (
+                  <li
+                    key={page.index}
+                    id={`page-${page.index}`}
+                    data-page-index={page.index}
+                    ref={index === 0 ? firstPageRef : undefined}
+                    className="page-sheet scroll-mt-16 px-4 py-5 sm:px-8 sm:py-8 md:scroll-mt-28 md:px-12"
+                  >
+                    {multiPage ? (
+                      <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
+                        {pageLabel(page.index, page.index)}
+                      </p>
+                    ) : null}
+                    {pageContent.length > 0 ? (
+                      <DocumentView
+                        blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
+                        query={query}
+                        mode={viewMode}
+                        onModeChange={setViewMode}
+                        scan={
+                          scanAvailable
+                            ? {
+                                documentId,
+                                page,
+                                blockIds: [],
+                                defaultMode: 'text',
+                                expandable: true,
+                                flat: true,
+                              }
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <p className="text-small text-ink-faint">
+                        На этой странице нет распознанного текста — только изображение.
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )
+          ) : null}
         </div>
+
+        {outline.length > 1 ? (
+          <nav aria-label="Содержание" className="sticky top-24 hidden w-56 shrink-0 xl:block">
+            <p className="mb-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
+              Содержание
+            </p>
+            <ul className="space-y-0.5 border-l border-rule">
+              {outline.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => jumpToBlock(item.id)}
+                    className="-ml-px block w-full border-l border-transparent py-1 pl-3 pr-1 text-left text-caption leading-5 text-ink-soft transition-colors hover:border-ink hover:text-ink"
+                  >
+                    {item.text}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ) : null}
       </div>
-
-      {scanAvailable && pages.data && canonical.length > 0 ? (
-        <div className="flex items-center gap-2">
-          <ViewSwitch mode={viewMode} onChange={setViewMode} />
-        </div>
-      ) : null}
-
-      {pages.isPending ? <Spinner label="Загружаю документ…" /> : null}
-
-      {pages.isError ? (
-        <div className="space-y-2">
-          <ErrorNotice
-            error={pages.error}
-            title="Документ не загрузился"
-            onRetry={() => void pages.refetch()}
-          />
-          <p className="text-small text-ink-soft">
-            Если документ большой, откройте его частями через «Страницы».
-          </p>
-        </div>
-      ) : null}
-
-      {pages.data ? (
-        canonical.length === 0 ? (
-          <Card>
-            <EmptyState
-              title={windowed ? 'В этом диапазоне нет страниц' : 'Документ не найден'}
-              action={
-                windowed ? (
-                  <Button variant="secondary" size="sm" onClick={() => open({})}>
-                    Показать весь документ
-                  </Button>
-                ) : undefined
-              }
-            >
-              {windowed
-                ? 'Возможно, страницы за пределами документа, или он был обновлён.'
-                : 'Ссылка могла устареть: такого документа больше нет.'}
-            </EmptyState>
-          </Card>
-        ) : (
-          <ol className="space-y-5">
-            {canonical.map(({ page, blocks: pageContent }, index) => (
-              <li
-                key={page.index}
-                id={`page-${page.index}`}
-                data-page-index={page.index}
-                ref={index === 0 ? firstPageRef : undefined}
-                className="page-sheet scroll-mt-16 px-5 py-6 sm:px-8 sm:py-8 md:scroll-mt-28 md:px-[5.5rem]"
-              >
-                {multiPage ? (
-                  <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
-                    {pageLabel(page.index, page.index)}
-                  </p>
-                ) : null}
-                {pageContent.length > 0 ? (
-                  <DocumentView
-                    blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
-                    query={query}
-                    mode={viewMode}
-                    onModeChange={setViewMode}
-                    scan={
-                      scanAvailable
-                        ? { documentId, page, blockIds: [], defaultMode: 'text' }
-                        : undefined
-                    }
-                  />
-                ) : (
-                  <p className="text-small text-ink-faint">
-                    На этой странице нет распознанного текста — только изображение.
-                  </p>
-                )}
-              </li>
-            ))}
-          </ol>
-        )
-      ) : null}
     </div>
   )
 }

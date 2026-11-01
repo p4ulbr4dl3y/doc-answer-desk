@@ -163,3 +163,22 @@ test('a one-page document has no page controls at all', async ({ page }) => {
   await expect(page.getByText(/Показаны:/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Позже →' })).toHaveCount(0)
 })
+
+test('the scan opens in a viewer that zooms and closes with Esc', async ({ page }) => {
+  await page.goto('/corpus/doc-1')
+
+  await page.getByRole('button', { name: 'Скан', exact: true }).click()
+  await page.getByRole('button', { name: 'Развернуть' }).click()
+
+  const viewer = page.getByRole('dialog', { name: 'Просмотр скана' })
+  await expect(viewer).toBeVisible()
+  // A fitted A4 page is a thumbnail on a phone; the viewer starts fitted and zooms.
+  const zoom = viewer.getByRole('button', { name: 'Сбросить масштаб' })
+  await expect(zoom).toHaveText('100%')
+  await viewer.getByRole('button', { name: 'Увеличить' }).click()
+  await expect(zoom).toHaveText('140%')
+
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
+})

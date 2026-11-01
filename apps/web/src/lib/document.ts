@@ -10,10 +10,14 @@ import type { Page, PageTable } from '@/api/types'
 
 export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
 export type TableRow = { cells: TableCell[]; header: boolean }
-export type Block =
+export type Block = (
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
   | { kind: 'table'; rows: TableRow[] }
+) & {
+  /** The OCR's own id: an anchor for the outline, never shown to the reader. */
+  id?: string
+}
 
 const BR = /<br\s*\/?>/gi
 const TAG = /<[^>]+>/g
@@ -93,13 +97,17 @@ export function pageBlocks(page: Page): Block[] {
     if (block.tables.length > 0) {
       for (const table of block.tables) {
         const rows = pageTable(table)
-        if (rows.length > 0) blocks.push({ kind: 'table', rows })
+        if (rows.length > 0) blocks.push({ kind: 'table', rows, id: block.block_id })
       }
       continue
     }
     const text = blockText(block.text)
     if (!text) continue
-    blocks.push(block.type === 'title' ? { kind: 'heading', text } : { kind: 'paragraph', text })
+    blocks.push({
+      kind: block.type === 'title' ? 'heading' : 'paragraph',
+      text,
+      id: block.block_id,
+    })
   }
   return blocks
 }
