@@ -21,6 +21,10 @@ Usage:
     uv run python labs/ocr_quality.py --engine unlimited \
         --bench ~/work/bench/ru-ocr-hard --out /tmp/opencode/ocr-unlimited.json
 
+Кропы (распознавание отдельно от детекции):
+    uv run python labs/ocr_quality.py --engine ppocrv6-tiny \
+        --crops ~/work/bench/ru-ocr-hard/crops --out /tmp/opencode/crops-tiny.json
+
 Сравнение двух прогонов:
     uv run python labs/ocr_quality.py --compare \
         /tmp/opencode/ocr-tesseract.json /tmp/opencode/ocr-ppocrv6-medium.json
@@ -30,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
 import json
 import logging
 import re
@@ -39,6 +44,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,6 +143,43 @@ def load_pages(bench: Path, *, limit: int | None, variants: Sequence[str]) -> li
     if limit is not None:
         cases = cases[:limit]
     return cases
+
+
+@dataclass(frozen=True)
+class CropCase:
+    """One benchmark crop: a single text line cut out of a page."""
+
+    file_name: str
+    text: str
+
+
+def load_crops(crops: Path, *, limit: int | None) -> list[CropCase]:
+    """Read `crops/metadata.csv`; the column names differ between benchmark releases."""
+    with (crops / "metadata.csv").open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        names = reader.fieldnames or []
+        file_column = _column(names, ("file_name", "image", "image_path", "path", "crop"))
+        text_column = _column(names, ("text", "transcription", "ground_truth", "reference"))
+        cases = [
+            CropCase(file_name=row[file_column], text=row[text_column] or "") for row in reader
+        ]
+    if limit is not None:
+        cases = cases[:limit]
+    return cases
+
+
+def _column(names: Sequence[str], candidates: Sequence[str]) -> str:
+    for name in candidates:
+        if name in names:
+            return name
+    raise SystemExit(f"metadata.csv has none of {list(candidates)}; columns are {list(names)}")
+
+
+def _crop_path(crops: Path, file_name: str) -> Path:
+    """`metadata.csv` stores `crops/images/x.png`; older exports store `images/x.png` or `x.png`."""
+    relative = file_name.removeprefix("crops/")
+    direct = crops / relative
+    return direct if direct.exists() else crops / "images" / Path(relative).name
 
 
 def score_page(case: PageCase, prediction: str, latency_s: float) -> PageScore:
@@ -244,6 +287,26 @@ def ppocrv6_engine(rec_size: str, det_size: str, *, mkldnn: bool = True) -> Call
             for page in result
             for text in page["rec_texts"]  # pyright: ignore[reportUnknownVariableType]
         )
+
+    return recognize
+
+
+def ppocrv6_rec_engine(size: str) -> Callable[[Path], str]:
+    """Recognition only, no detector: the protocol the benchmark's crop table uses.
+
+    The crop is already a line, so a detector can only help by not being there. Running
+    this next to `ppocrv6-*` on the same crops splits the loss into "detector dropped the
+    line" and "recogniser misread it".
+    """
+    from huggingface_hub import snapshot_download
+    from paddleocr import TextRecognition
+
+    model_dir = snapshot_download(f"metrika-labs/PP-OCRv6_{size}_rec_cyrillic")
+    rec = TextRecognition(model_name=f"PP-OCRv6_{size}_rec", model_dir=model_dir)
+
+    def recognize(image: Path) -> str:
+        result = rec.predict(str(image))
+        return "\n".join(page["rec_text"] for page in result)
 
     return recognize
 
@@ -381,8 +444,12 @@ def unlimited_det_engine(*, base_url: str, max_tokens: int = 4096) -> Callable[[
 
 ENGINES: dict[str, Callable[[], Callable[[Path], str]]] = {
     "tesseract": tesseract_engine,
+    # Crops are single lines: psm 3 is a page-layout mode and finds nothing to segment.
+    "tesseract-lines": lambda: tesseract_engine(psm=7),
     "ppocrv6-medium": lambda: ppocrv6_engine("medium", "medium"),
     "ppocrv6-tiny": lambda: ppocrv6_engine("tiny", "small"),
+    "ppocrv6-medium-rec": lambda: ppocrv6_rec_engine("medium"),
+    "ppocrv6-tiny-rec": lambda: ppocrv6_rec_engine("tiny"),
     "ppocrv6-medium-onnx": lambda: ppocrv6_onnx_engine("medium"),
     "ppocrv6-tiny-onnx": lambda: ppocrv6_onnx_engine("tiny"),
     "unlimited": lambda: unlimited_engine(base_url="http://127.0.0.1:8099"),
@@ -450,6 +517,73 @@ def run(engine: str, bench: Path, out: Path, limit: int | None, variants: Sequen
     print_table([report])
 
 
+def run_crops(engine: str, crops: Path, out: Path, limit: int | None) -> None:
+    """Score every crop on its own: detection on one line is trivial, so CER here is rec.
+
+    Comparing this number with the page run separates the two losses: a gap means the
+    detector dropped or merged lines, equality means the recogniser is the bottleneck.
+    """
+    recognize = ENGINES[engine]()
+    cases = load_crops(crops, limit=limit)
+    LOGGER.info("engine=%s crops=%d", engine, len(cases))
+    scores: list[PageScore] = []
+    line_counts: Counter[str] = Counter()
+    started = time.monotonic()
+    for number, case in enumerate(cases, start=1):
+        image = _crop_path(crops, case.file_name)
+        crop_started = time.monotonic()
+        try:
+            prediction = recognize(image)
+        except Exception as error:  # a broken crop must not kill the run
+            LOGGER.warning("crop %s failed: %s", case.file_name, error)
+            prediction = ""
+        elapsed = time.monotonic() - crop_started
+        score = score_page(
+            PageCase(case.file_name, case.file_name, "crops", case.text), prediction, elapsed
+        )
+        scores.append(score)
+        lines = len([line for line in prediction.splitlines() if line.strip()])
+        line_counts["none" if lines == 0 else "one" if lines == 1 else "many"] += 1
+        if number % 200 == 0 or number == len(cases):
+            LOGGER.info(
+                "%d/%d cer=%.3f wer=%.3f %.3fs/crop",
+                number,
+                len(cases),
+                score.cer,
+                score.wer,
+                elapsed,
+            )
+    report = {
+        "engine": engine,
+        "kind": "crops",
+        "crops_dir": str(crops),
+        "summary": summarize(scores),
+        "line_counts": dict(line_counts),
+        "wall_s": round(time.monotonic() - started, 1),
+        "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
+        "crops": [
+            {
+                "file_name": s.file_name,
+                "cer": round(s.cer, 4),
+                "wer": round(s.wer, 4),
+                "ned": round(s.ned, 4),
+                "exact": s.exact,
+                "ref_chars": s.ref_chars,
+                "pred_chars": s.pred_chars,
+                "latency_s": round(s.latency_s, 3),
+                "empty": s.empty,
+                "runaway": s.runaway,
+            }
+            for s in scores
+        ],
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print_table([report])
+    print()
+    print("lines per crop:", report["line_counts"])
+
+
 def print_table(reports: Sequence[dict[str, Any]]) -> None:
     header = (
         f"{'engine':<18} {'CER':>7} {'WER':>7} {'1-NED':>7} {'exact':>7} {'p/min':>7} {'empty':>6}"
@@ -490,14 +624,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser_.add_argument("--out", type=Path, help="куда писать JSON-отчёт")
     parser_.add_argument("--limit", type=int, default=None)
     parser_.add_argument("--variants", default=",".join(VARIANTS))
+    parser_.add_argument("--crops", type=Path, help="каталог crops/ (images/ + metadata.csv)")
+    parser_.add_argument("--crops-limit", type=int, default=None)
     parser_.add_argument("--compare", nargs="+", type=Path, metavar="JSON")
     args = parser_.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.compare:
         compare(args.compare)
         return 0
-    if not (args.engine and args.bench and args.out):
-        parser_.error("--engine, --bench и --out обязательны без --compare")
+    if not (args.engine and args.out):
+        parser_.error("--engine и --out обязательны без --compare")
+    if args.crops:
+        run_crops(args.engine, args.crops, args.out, args.crops_limit)
+        return 0
+    if not args.bench:
+        parser_.error("--bench обязателен без --crops и --compare")
     run(args.engine, args.bench, args.out, args.limit, args.variants.split(","))
     return 0
 

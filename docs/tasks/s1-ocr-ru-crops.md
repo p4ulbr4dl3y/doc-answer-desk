@@ -7,7 +7,7 @@ scope:
   - docs/experiments/2026-11-01-ocr-ru-crops.json
   - docs/tasks/s1-ocr-ru-crops.md
 depends_on: [s1-ocr-ru-bench]
-status: doing
+status: done
 dod:
   - crops-mode-in-harness
   - engines-measured-on-crops

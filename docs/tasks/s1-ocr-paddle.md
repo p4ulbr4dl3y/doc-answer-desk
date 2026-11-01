@@ -9,7 +9,7 @@ scope:
   - uv.lock
   - docs/tasks/s1-ocr-paddle.md
 depends_on: [s1-ocr-ru-bench]
-status: doing
+status: done
 dod:
   - paddle-plugin-passes-ocr-conformance
   - rasteriser-shared-not-copied
