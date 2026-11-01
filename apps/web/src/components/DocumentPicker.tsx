@@ -19,10 +19,13 @@ export function DocumentPicker({
   options,
   onPick,
   onClose,
+  className = '',
 }: {
   options: readonly DocumentOption[]
   onPick: (id: string) => void
   onClose: () => void
+  /** The frame: the caller decides whether this is a sheet, a popover or part of a card. */
+  className?: string
 }) {
   const id = useId()
   const [needle, setNeedle] = useState('')
@@ -60,7 +63,7 @@ export function DocumentPicker({
     <div
       role="dialog"
       aria-label="Прикрепить документ"
-      className="rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop"
+      className={className}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -68,7 +71,7 @@ export function DocumentPicker({
         }
       }}
     >
-      <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+      <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
         <p className="text-small font-medium text-ink">Прикрепить документ</p>
         <CloseButton label="Закрыть выбор документа" onClick={onClose} />
       </div>
@@ -111,7 +114,7 @@ export function DocumentPicker({
                 onMouseEnter={() => setActive(index)}
                 onClick={() => onPick(option.id)}
                 className={`flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors md:min-h-9 ${
-                  index === current ? 'bg-marker-soft' : 'hover:bg-marker-soft/60'
+                  index === current ? 'bg-paper' : 'hover:bg-paper'
                 }`}
               >
                 <span className="truncate">{option.name}</span>

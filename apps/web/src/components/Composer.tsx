@@ -176,27 +176,23 @@ export function Composer({
         </ul>
       ) : null}
 
+      {/* On a phone the picker opens inside the composer, where the keyboard leaves no
+          room for a floating panel; on a wide screen it is a popover above the field. */}
       {picker ? (
-        <>
-          <div
-            aria-hidden="true"
-            onClick={() => setPicker(false)}
-            className="fixed inset-0 z-30 bg-ink/20 md:hidden"
+        <div
+          ref={pickerRef}
+          className="border-b border-rule p-2 md:absolute md:bottom-full md:right-0 md:mb-2 md:w-80 md:border-0 md:p-0"
+        >
+          <DocumentPicker
+            options={offered}
+            onPick={pick}
+            onClose={() => {
+              setPicker(false)
+              triggerRef.current?.focus()
+            }}
+            className="md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
           />
-          <div
-            ref={pickerRef}
-            className="fixed inset-x-2 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 md:absolute md:inset-x-auto md:bottom-full md:right-0 md:mb-2 md:w-80"
-          >
-            <DocumentPicker
-              options={offered}
-              onPick={pick}
-              onClose={() => {
-                setPicker(false)
-                triggerRef.current?.focus()
-              }}
-            />
-          </div>
-        </>
+        </div>
       ) : null}
 
       <textarea
