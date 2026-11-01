@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent, FormEvent } from 'react'
 
 import { useUpload } from '@/api/queries'
@@ -21,20 +21,20 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [rejected, setRejected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const addRef = useRef(add)
-  addRef.current = add
 
-  function add(files: FileList | readonly File[] | null) {
+  // Stable, so the paste listener is registered once; the queue itself is updated through
+  // a functional setter, which always sees the current drafts rather than a stale render.
+  const add = useCallback((files: FileList | readonly File[] | null) => {
     const incoming = Array.from(files ?? [])
     if (incoming.length === 0) return
-    const merged = addUploads(drafts, incoming)
-    setDrafts(merged.drafts)
+    const { rejected: refused } = addUploads([], incoming)
+    setDrafts((current) => addUploads(current, incoming).drafts)
     setRejected(
-      merged.rejected.length > 0
-        ? `Не подошли: ${merged.rejected.join(', ')}. Нужен PDF, PNG или JPEG до 64 МБ.`
+      refused.length > 0
+        ? `Не подошли: ${refused.join(', ')}. Нужен PDF, PNG или JPEG до 64 МБ.`
         : null,
     )
-  }
+  }, [])
 
   // A screenshot arrives with Ctrl/Cmd+V, so the page listens while this card is on screen.
   useEffect(() => {
@@ -42,12 +42,12 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
       const files = event.clipboardData?.files
       if (files && files.length > 0) {
         event.preventDefault()
-        addRef.current(files)
+        add(files)
       }
     }
     document.addEventListener('paste', onPaste)
     return () => document.removeEventListener('paste', onPaste)
-  }, [])
+  }, [add])
 
   function change(event: ChangeEvent<HTMLInputElement>) {
     add(event.target.files)

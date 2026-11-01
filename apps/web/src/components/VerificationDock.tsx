@@ -37,7 +37,9 @@ export function VerificationDock({
 
   // Escape closes the sheet, as it closes every transient surface on the screen.
   const closeAll = useRef(onCloseAll)
-  closeAll.current = onCloseAll
+  useEffect(() => {
+    closeAll.current = onCloseAll
+  }, [onCloseAll])
   useEffect(() => {
     if (open.length === 0) return
     function onKey(event: KeyboardEvent) {

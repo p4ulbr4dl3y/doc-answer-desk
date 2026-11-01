@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 /** A question narrowed to two documents keeps the filter in `/ask`, not in the answer. */
 const ME = { kind: 'local', scopes: ['*'] }
@@ -59,7 +60,7 @@ const SESSION_DETAIL = {
   next_before: null,
 }
 
-async function fixtures(page: import('@playwright/test').Page) {
+async function fixtures(page: Page) {
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
