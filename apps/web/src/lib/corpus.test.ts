@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+
+import type { DocumentInfo } from '@/api/types'
+import {
+  encodeTag,
+  filterDocuments,
+  hasTag,
+  isFiltering,
+  matchesFilters,
+  originFacets,
+  originLabel,
+  parseTag,
+  tagFacets,
+  tagLabel,
+  toggleOrigin,
+  toggleTag,
+} from './corpus'
+
+function doc(id: string, origin: string, attrs: Record<string, string> = {}): DocumentInfo {
+  return {
+    document_id: id,
+    title: id,
+    chunks: 1,
+    page_from: 0,
+    page_to: 0,
+    source: '',
+    source_name: '',
+    content_hash: '',
+    title_source: 'ocr',
+    heading: '',
+    origin,
+    attrs,
+  } as DocumentInfo
+}
+
+const DOCUMENTS = [
+  doc('a', 'upload', { collection: '2026', kind: 'договор' }),
+  doc('b', 'upload', { collection: '2026' }),
+  doc('c', 'connector', { collection: '2025' }),
+]
+
+describe('origin facets', () => {
+  it('counts only the origins that exist, in a stable order', () => {
+    expect(originFacets(DOCUMENTS)).toEqual([
+      { origin: 'upload', count: 2 },
+      { origin: 'connector', count: 1 },
+    ])
+  })
+
+  it('names an unknown origin without leaking its token', () => {
+    expect(originLabel('upload')).toBe('Загруженные')
+    expect(originLabel('something-new')).toBe('Другие')
+  })
+})
+
+describe('tag facets', () => {
+  it('collects key and value pairs, most used first', () => {
+    expect(tagFacets(DOCUMENTS)).toEqual([
+      { key: 'collection', value: '2026', count: 2 },
+      { key: 'collection', value: '2025', count: 1 },
+      { key: 'kind', value: 'договор', count: 1 },
+    ])
+  })
+
+  it('renders a value-less tag as its key', () => {
+    expect(tagLabel({ key: 'archive', value: '' })).toBe('archive')
+    expect(tagLabel({ key: 'collection', value: '2026' })).toBe('collection: 2026')
+  })
+})
+
+describe('tag links', () => {
+  it('round-trips a tag through the URL, even with a comma and a equals sign', () => {
+    const tag = { key: 'a=b', value: 'x, y' }
+    const encoded = encodeTag(tag)
+    expect(encoded).not.toContain(',')
+    expect(parseTag(encoded)).toEqual(tag)
+  })
+
+  it('drops a fragment that is not a tag instead of inventing one', () => {
+    expect(parseTag('collection')).toBeNull()
+    expect(parseTag('=2026')).toBeNull()
+    expect(parseTag('%E0%A4%A=1')).toBeNull()
+  })
+})
+
+describe('filters', () => {
+  it('requires every selected tag: two chips mean "both"', () => {
+    const filters = {
+      origins: [],
+      tags: [
+        { key: 'collection', value: '2026' },
+        { key: 'kind', value: 'договор' },
+      ],
+    }
+    expect(filterDocuments(DOCUMENTS, filters).map((item) => item.document_id)).toEqual(['a'])
+  })
+
+  it('applies origins and tags together', () => {
+    const filters = { origins: ['upload' as const], tags: [{ key: 'collection', value: '2026' }] }
+    expect(DOCUMENTS.filter((item) => matchesFilters(item, filters))).toHaveLength(2)
+    expect(
+      filterDocuments(DOCUMENTS, { origins: ['connector' as const], tags: [] }).map(
+        (item) => item.document_id,
+      ),
+    ).toEqual(['c'])
+  })
+
+  it('keeps a document that lost its attrs when no tag is selected', () => {
+    const bare = doc('d', 'upload')
+    expect(matchesFilters(bare, { origins: [], tags: [] })).toBe(true)
+  })
+
+  it('toggles membership instead of appending duplicates', () => {
+    const tag = { key: 'collection', value: '2026' }
+    const one = toggleTag([], tag)
+    expect(hasTag(one, tag)).toBe(true)
+    expect(toggleTag(one, tag)).toEqual([])
+    expect(toggleOrigin(['upload'], 'upload')).toEqual([])
+    expect(toggleOrigin(['upload'], 'path')).toEqual(['upload', 'path'])
+  })
+
+  it('knows when nothing narrows the list', () => {
+    expect(isFiltering({ origins: [], tags: [] })).toBe(false)
+    expect(isFiltering({ origins: ['path'], tags: [] })).toBe(true)
+    expect(isFiltering({ origins: [], tags: [{ key: 'a', value: '' }] })).toBe(true)
+  })
+})

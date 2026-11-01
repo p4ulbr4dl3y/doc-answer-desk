@@ -371,6 +371,28 @@ export function useUpload() {
   })
 }
 
+/**
+ * A rename or a tag is a write to one row: the corpus list and the open document refetch.
+ * The mutation returns the fresh row so a caller can show it without waiting.
+ */
+export function useUpdateDocumentMeta() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      documentId,
+      title,
+      attrs,
+    }: {
+      documentId: string
+      title?: string
+      attrs?: Record<string, string>
+    }) => api.updateDocumentMeta(documentId, { title, attrs }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
+}
+
 /** A hard delete: every read of the corpus is stale afterwards. */
 export function useDeleteDocument() {
   const client = useQueryClient()

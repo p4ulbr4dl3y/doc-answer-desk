@@ -6,6 +6,9 @@
  * not `NaN` deep inside a request.
  */
 
+import { ORIGINS, parseTag } from '@/lib/corpus'
+import type { Origin } from '@/lib/corpus'
+
 export const CORPUS_PAGE_SIZE = 50
 export const MAX_PAGE_SIZE = 200
 
@@ -19,6 +22,10 @@ type Raw = Record<string, unknown>
 export type CorpusSearch = {
   after?: string
   limit: number
+  /** `upload`, `connector`, `path`: how bytes entered the index. */
+  origins?: string[]
+  /** Tag chips, encoded as `key=value` (see `lib/corpus.ts`). */
+  tags?: string[]
 }
 
 export type DocumentSearch = {
@@ -88,6 +95,14 @@ export function corpusSearch(raw: Raw): CorpusSearch {
   const search: CorpusSearch = { limit: limitValue(raw.limit) }
   const after = cursorValue(raw.after)
   if (after) search.after = after
+  // A hand-edited link may name an origin or a tag the screen cannot show: it is dropped
+  // instead of becoming an invisible filter that hides every row.
+  const origins = [...new Set(listValue(raw.origins))].filter((origin) =>
+    ORIGINS.includes(origin as Origin),
+  )
+  if (origins.length > 0) search.origins = origins
+  const tags = [...new Set(listValue(raw.tags))].filter((tag) => parseTag(tag) !== null)
+  if (tags.length > 0) search.tags = tags
   return search
 }
 

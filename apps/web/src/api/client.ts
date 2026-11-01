@@ -14,6 +14,8 @@ import { getToken, setToken } from '@/lib/token'
 import type { paths } from './schema'
 import type {
   DeleteReport,
+  DocumentInfo,
+  DocumentMetaRequest,
   DocumentsResponse,
   IngestAccepted,
   JobStatus,
@@ -274,6 +276,24 @@ export function pageImage(documentId: string, index: number, maxSide: number): P
         query: { max_side: maxSide },
       },
       parseAs: 'blob',
+    }),
+  )
+}
+
+/**
+ * Rename a document and set or remove its tags, without re-indexing it.
+ *
+ * Both fields are optional: an absent one leaves that part alone, `attrs` is a merge and
+ * an empty value removes a tag (store@7). The response is the fresh corpus row.
+ */
+export function updateDocumentMeta(
+  documentId: string,
+  body: DocumentMetaRequest,
+): Promise<DocumentInfo> {
+  return send(
+    client.PATCH('/documents/{document_id}', {
+      params: { path: { document_id: documentId } },
+      body,
     }),
   )
 }

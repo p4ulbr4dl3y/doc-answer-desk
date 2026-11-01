@@ -8,9 +8,11 @@ scope:
   - apps/web/src/components/DocumentRow.tsx
   - apps/web/src/api/client.ts
   - apps/web/src/api/queries.ts
+  - apps/web/src/lib/search.ts
+  - apps/web/e2e/corpus-facets.spec.ts
   - docs/tasks/s1-web-facets.md
 depends_on: [s1-api-document-meta]
-status: planned
+status: done
 dod:
   - origin-filter
   - tag-filter
