@@ -489,7 +489,8 @@ class Pipeline:
             def report(event: ProgressEvent) -> None:
                 # Events are the source of truth: a plugin announces a step, then fills
                 # in its hit count and duration. The turn ends with the collected list on
-                # the answer, so the field is never a dead copy.
+                # the answer, so the field is never a dead copy. A text delta is not a
+                # step: it is forwarded untouched and never enters `Answer.steps`.
                 if isinstance(event, StepStarted):
                     steps[event.step] = AgentStep(
                         step=event.step, kind=event.kind, query=event.query

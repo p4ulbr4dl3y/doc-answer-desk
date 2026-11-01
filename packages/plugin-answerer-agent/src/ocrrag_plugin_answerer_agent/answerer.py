@@ -34,6 +34,7 @@ from typing import Any
 import httpx
 from ocrrag_core import (
     Answer,
+    AnswerDelta,
     AnswerOptions,
     Capabilities,
     Citation,
@@ -62,7 +63,7 @@ from ocrrag_lib_answer import (
     truncate_chars,
     user_message,
 )
-from ocrrag_lib_llm import ChatClient, Reply, ToolCall
+from ocrrag_lib_llm import ChatClient, Reply, ToolCall, accumulate_stream
 from pydantic import BaseModel, ValidationError
 
 from .settings import AgentSettings
@@ -204,6 +205,7 @@ class AgentAnswerer(Answerer):
                     history_count=history_count,
                     tool_hits=tool_hits,
                     deadline=deadline,
+                    progress=opts.progress,
                 )
                 break
             reply, history_count = await self._chat_fitted(
@@ -230,6 +232,7 @@ class AgentAnswerer(Answerer):
                     tool_hits=tool_hits,
                     deadline=deadline,
                     reply=reply,
+                    progress=opts.progress,
                 )
                 break
 
@@ -282,6 +285,7 @@ class AgentAnswerer(Answerer):
                         history_count=history_count,
                         tool_hits=tool_hits,
                         deadline=deadline,
+                        progress=opts.progress,
                     )
                     break
             else:
@@ -294,6 +298,7 @@ class AgentAnswerer(Answerer):
                 history_count=history_count,
                 tool_hits=tool_hits,
                 deadline=deadline,
+                progress=opts.progress,
             )
         answer = self._finish(final, seen, earlier, opts, stats)
         self._trace(query, messages, final, answer, seen)
@@ -381,7 +386,9 @@ class AgentAnswerer(Answerer):
         tool_hits: Mapping[str, list[Hit]],
         deadline: float,
         reply: Reply | None = None,
+        progress: ProgressSink | None = None,
     ) -> tuple[Reply, int]:
+        streamed = False
         if reply is None and self._time_left(deadline) > 0.5:
             messages.append({"role": "user", "content": FORCED_FINAL_PROMPT})
             try:
@@ -391,7 +398,9 @@ class AgentAnswerer(Answerer):
                     history_count=history_count,
                     tool_hits=tool_hits,
                     deadline=deadline,
+                    progress=progress,
                 )
+                streamed = progress is not None
             except LlmFailed as exc:
                 # The final reserve is small and the provider can still be slower than it.
                 # A recorded empty answer is a failed question; a raised error would abort
@@ -417,6 +426,9 @@ class AgentAnswerer(Answerer):
             tool_hits=tool_hits,
             max_tokens=repair_tokens,
             deadline=deadline,
+            # A repair after streamed text would append a second beginning; when the
+            # natural final was a blocking call the repair is the first live text.
+            progress=None if streamed else progress,
         )
         return (repaired if repaired.content.strip() else reply), history_count
 
@@ -431,6 +443,7 @@ class AgentAnswerer(Answerer):
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
         reserve_s: float = 0.0,
+        progress: ProgressSink | None = None,
     ) -> tuple[Reply, int]:
         """Fit, chat, and on a server-side overflow shrink once and try again."""
         for attempt in (1, 2):
@@ -448,6 +461,7 @@ class AgentAnswerer(Answerer):
                     max_tokens=max_tokens,
                     deadline=deadline,
                     reserve_s=reserve_s,
+                    progress=progress,
                 )
                 return reply, history_count
             except ContextOverflow as exc:
@@ -481,18 +495,35 @@ class AgentAnswerer(Answerer):
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
         reserve_s: float = 0.0,
+        progress: ProgressSink | None = None,
     ) -> Reply:
         client = self._client
         if client is None:
             raise PermanentError(f"{self.name}: chat() called before setup()")
         stats.llm_calls += 1
-        reply = await client.complete(
-            messages,
-            tools=tools,
-            temperature=self._settings.temperature,
-            max_tokens=max_tokens or self._settings.max_tokens,
-            timeout_s=self._call_timeout(deadline, reserve_s=reserve_s),
-        )
+        timeout_s = self._call_timeout(deadline, reserve_s=reserve_s)
+        if progress is None:
+            reply = await client.complete(
+                messages,
+                tools=tools,
+                temperature=self._settings.temperature,
+                max_tokens=max_tokens or self._settings.max_tokens,
+                timeout_s=timeout_s,
+            )
+        else:
+            # The turn budget is measured by `self._clock` (a fake clock in tests), while
+            # the transport deadline is absolute `time.monotonic()`: convert the remaining
+            # seconds here so the fake never leaks into httpx.
+            reply = await accumulate_stream(
+                client.complete_stream(
+                    messages,
+                    tools=tools,
+                    temperature=self._settings.temperature,
+                    max_tokens=max_tokens or self._settings.max_tokens,
+                    deadline=time.monotonic() + timeout_s,
+                ),
+                lambda text: progress(AnswerDelta(text=text)),
+            )
         if reply.usage is not None:
             stats.prompt_tokens += reply.usage.prompt_tokens
             stats.completion_tokens += reply.usage.completion_tokens

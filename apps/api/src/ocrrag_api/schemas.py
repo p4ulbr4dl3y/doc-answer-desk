@@ -17,6 +17,7 @@ from ocrrag_services import (
     MAX_SEARCH_K,
     MIN_SEARCH_K,
     SESSION_ID_PATTERN,
+    TITLE_CHARS,
     DocumentChunk,
     DocumentInfo,
     IngestReport,
@@ -75,6 +76,12 @@ class AskResponse(ApiModel):
     namespace: str
     answer: Answer
     session: str | None = None
+
+
+class RenameRequest(ApiModel):
+    """A name a person chose for a dialogue; the journal keeps the original header."""
+
+    title: str = Field(min_length=1, max_length=TITLE_CHARS)
 
 
 class SearchRequest(ApiModel):
@@ -251,6 +258,7 @@ __all__ = [
     "JobStatus",
     "JobsResponse",
     "MeResponse",
+    "RenameRequest",
     "SearchRequest",
     "SearchResponse",
     "SessionsResponse",

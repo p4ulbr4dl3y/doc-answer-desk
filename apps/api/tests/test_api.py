@@ -6,14 +6,27 @@ import hashlib
 import json
 import time
 from pathlib import Path
+from typing import cast
 
 import anyio
 from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
-from ocrrag_api.app import readyz
-from ocrrag_api.jobs import JOURNAL_VERSION
-from ocrrag_core import BBox, Block, DeadlineExceeded, Document, Page, Registry
+from ocrrag_api.app import _stream_jobs, _stream_turn, readyz
+from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
+from ocrrag_core import (
+    Answer,
+    AnswerDelta,
+    BBox,
+    Block,
+    Citation,
+    DeadlineExceeded,
+    Document,
+    HitsFound,
+    Page,
+    Registry,
+    StepStarted,
+)
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -23,6 +36,7 @@ from ocrrag_core.testing import (
     FakeReranker,
     FakeStore,
 )
+from ocrrag_services import LOCAL_PRINCIPAL
 
 SPEC = """
 version: "2"
@@ -119,6 +133,7 @@ def _registry(
     reranker: bool = False,
     embedder: FakeEmbedder | None = None,
     ocr: FakeOcr | None = None,
+    answerer: FakeAnswerer | None = None,
 ) -> Registry:
     registry = Registry()
     registry.register_instance("connector", FakeConnector(DOCS if docs is None else docs))
@@ -128,7 +143,7 @@ def _registry(
     registry.register_instance("store", FakeStore())
     if reranker:
         registry.register_instance("reranker", FakeReranker())
-    registry.register_instance("answerer", FakeAnswerer())
+    registry.register_instance("answerer", answerer or FakeAnswerer())
     return registry
 
 
@@ -143,6 +158,7 @@ def _client(
     uploads_root: Path | None = None,
     page_cache_root: Path | None = None,
     jobs_root: Path | None = None,
+    answerer: FakeAnswerer | None = None,
 ) -> TestClient:
     path = tmp_path / "pipeline.yaml"
     path.write_text(spec, encoding="utf-8")
@@ -153,7 +169,9 @@ def _client(
             uploads_root=uploads_root or tmp_path / "uploads",
             page_cache_root=page_cache_root or tmp_path / "pages",
             jobs_root=jobs_root or tmp_path / "jobs",
-            registry=_registry(docs, reranker=reranker, embedder=embedder, ocr=ocr),
+            registry=_registry(
+                docs, reranker=reranker, embedder=embedder, ocr=ocr, answerer=answerer
+            ),
         )
     )
 
@@ -1060,3 +1078,186 @@ def test_an_interrupted_upload_job_is_resumed(tmp_path: Path) -> None:
     assert status["state"] == "done", status["error"]
     assert journal["attempts"] == 2, "the interrupted attempt is counted, not forgotten"
     assert status["documents"][0]["origin"] == "upload"
+
+
+# --- streaming, rename and delete -------------------------------------------
+
+SSE_SEPARATOR = "\n\n"
+
+
+class _SpeakingAnswerer(FakeAnswerer):
+    """A turn that narrates itself: one step, its fragments, then text piece by piece."""
+
+    async def answer(self, query: str, hits, opts) -> Answer:  # type: ignore[no-untyped-def]
+        sink = opts.progress
+        assert sink is not None
+        citations = tuple(
+            Citation(
+                document_id=hit.chunk.document_id,
+                chunk_id=hit.chunk.id,
+                page_from=hit.chunk.page_from,
+                page_to=hit.chunk.page_to,
+                snippet=hit.chunk.text,
+            )
+            for hit in hits
+        )
+        sink(StepStarted(step=1, kind="retrieve", query=query))
+        sink(HitsFound(step=1, kind="retrieve", query=query, hits=citations, duration_ms=4))
+        sink(AnswerDelta(text="Акт "))
+        sink(AnswerDelta(text="подписан"))
+        return Answer(text="Акт подписан", citations=citations[:1])
+
+
+def _sse_frames(body: bytes) -> list[tuple[str, dict]]:
+    """Parse the wire format the browser sees; a proxy may rewrite `\\r\\n`."""
+    text = body.decode("utf-8").replace("\r\n", "\n")
+    frames: list[tuple[str, dict]] = []
+    for block in text.split(SSE_SEPARATOR):
+        if not block.strip():
+            continue
+        event = ""
+        data = ""
+        for line in block.split("\n"):
+            name, _, value = line.partition(":")
+            if name == "event":
+                event = value.strip()
+            elif name == "data":
+                data = value.strip()
+        frames.append((event, json.loads(data)))
+    return frames
+
+
+def test_ask_stream_speaks_in_order_and_ends_with_the_whole_answer(tmp_path: Path) -> None:
+    with _client(tmp_path, answerer=_SpeakingAnswerer()) as client:
+        _ingest_all(client)
+        with client.stream(
+            "POST", "/ask/stream", json={"query": "кто подписал", "session": "s1"}
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            frames = _sse_frames(response.read())
+
+    assert [name for name, _ in frames] == ["step", "hits", "delta", "delta", "answer"]
+    live = "".join(payload["text"] for name, payload in frames if name == "delta")
+    assert live == "Акт подписан"
+    answer = frames[-1][1]
+    assert answer["answer"]["text"] == live
+    assert answer["session"] == "s1"
+    assert answer["answer"]["citations"][0]["chunk_id"]
+
+
+def test_ask_stream_answers_a_question_without_a_dialogue(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        with client.stream("POST", "/ask/stream", json={"query": "кто подписал"}) as response:
+            frames = _sse_frames(response.read())
+
+    assert frames[-1][0] == "answer"
+    assert frames[-1][1]["session"] is None
+    assert frames[-1][1]["answer"]["text"]
+
+
+async def test_closing_the_answer_stream_cancels_the_turn() -> None:
+    """A closed tab must stop the model, not leave a turn running for nobody."""
+    started = anyio.Event()
+    cancelled = anyio.Event()
+
+    async def run(sink) -> None:  # type: ignore[no-untyped-def]
+        sink(AnswerDelta(text="начало"))
+        started.set()
+        try:
+            await anyio.sleep_forever()
+        except anyio.get_cancelled_exc_class():
+            cancelled.set()
+            raise
+
+    stream = _stream_turn(run, lambda event: ("delta", json.dumps({"text": event.text})))  # type: ignore[arg-type]
+    first = await anext(stream)
+    assert first["event"] == "delta"
+    assert json.loads(first["data"]) == {"text": "начало"}
+    await started.wait()
+    await stream.aclose()
+
+    assert cancelled.is_set()
+
+
+class _JobList:
+    """The slice of `JobRegistry` the stream uses: a list that a test can mutate."""
+
+    def __init__(self, *jobs: Job) -> None:
+        self._jobs = jobs
+
+    def list(self, principal) -> tuple[Job, ...]:  # type: ignore[no-untyped-def]
+        return tuple(self._jobs)
+
+
+async def test_job_stream_snapshots_then_sends_the_smallest_change() -> None:
+    job = Job(
+        id="j1",
+        principal=LOCAL_PRINCIPAL,
+        state=JobState.running,
+        total=2,
+        stage="ocr",
+        processed=1,
+    )
+    stream = _stream_jobs(cast(JobRegistry, _JobList(job)), LOCAL_PRINCIPAL, 0)
+    snapshot = await anext(stream)
+    assert snapshot["event"] == "snapshot"
+    assert [item["job_id"] for item in json.loads(snapshot["data"])["jobs"]] == ["j1"]
+
+    job.stage = "chunking"
+    stage = await anext(stream)
+    assert stage["event"] == "stage"
+    assert json.loads(stage["data"]) == {"job_id": "j1", "stage": "chunking"}
+
+    job.processed = 2
+    processed = await anext(stream)
+    assert processed["event"] == "processed"
+    assert json.loads(processed["data"])["processed"] == 2
+
+    job.state = JobState.done
+    done = await anext(stream)
+    assert done["event"] == "state"
+    assert json.loads(done["data"])["state"] == "done"
+    await stream.aclose()
+
+
+def test_a_session_can_be_renamed_and_deleted(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        client.post("/ask", json={"query": "кто подписал", "session": "s1"})
+        original = client.get("/sessions/s1").json()["session"]["title"]
+
+        renamed = client.patch("/sessions/s1", json={"title": "  Договор  "})
+        listed = client.get("/sessions").json()["sessions"]
+        removed = client.delete("/sessions/s1")
+        missing = client.get("/sessions/s1")
+
+    assert original == "кто подписал"
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "Договор"
+    assert listed[0]["title"] == "Договор", "the list shows the latest name, not the header"
+    assert removed.status_code == 204
+    assert missing.status_code == 404
+
+
+def test_renaming_an_unknown_session_is_a_404(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        renamed = client.patch("/sessions/nope", json={"title": "Новое"})
+        removed = client.delete("/sessions/nope")
+
+    assert renamed.status_code == 404
+    assert removed.status_code == 404
+    assert renamed.json()["error"]["code"] == "NotFound"
+
+
+def test_a_blank_title_is_rejected_without_touching_the_session(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        client.post("/ask", json={"query": "кто подписал", "session": "s1"})
+        blank = client.patch("/sessions/s1", json={"title": "   "})
+        title = client.get("/sessions/s1").json()["session"]["title"]
+
+    assert blank.status_code == 400
+    assert blank.json()["error"]["code"] == "ConfigError"
+    assert title == "кто подписал"

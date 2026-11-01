@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 from ocrrag_core import (
+    AnswerDelta,
     AnswerOptions,
     Citation,
     Hit,
@@ -54,6 +55,29 @@ def hit(chunk_id: str, text: str, *, page: int = 0, score: float = 0.5) -> Hit:
         ),
         score=score,
         score_kind="cosine",
+    )
+
+
+SSE_HEADERS = {"content-type": "text/event-stream"}
+DONE = b"data: [DONE]\n\n"
+
+
+def stream_piece(text: str | None = None, *, finish: str | None = None) -> bytes:
+    payload = {
+        "choices": [
+            {
+                "delta": {} if text is None else {"content": text},
+                "finish_reason": finish,
+            }
+        ]
+    }
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
+
+
+def stream_reply(*pieces: str, finish: str = "stop") -> httpx.Response:
+    body = b"".join(stream_piece(piece) for piece in pieces)
+    return httpx.Response(
+        200, content=body + stream_piece(finish=finish) + DONE, headers=SSE_HEADERS
     )
 
 
@@ -146,6 +170,9 @@ async def test_tool_search_returns_cited_chunks():
         "the live screen sees the fragment"
     )
     assert steps[0].duration_ms >= 0
+    assert not [event for event in events if isinstance(event, AnswerDelta)], (
+        "the natural final call still offers tools, so it cannot stream"
+    )
     assert calls
     assert calls[0][0] == "штраф"
     assert bodies[0]["tools"][0]["function"]["name"] == "search_documents"
@@ -258,6 +285,8 @@ async def test_max_steps_forces_final_answer_without_tools():
         bodies.append(body)
         if "tools" in body:
             return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "ещё"})]))
+        if body.get("stream"):
+            return stream_reply("Итог [d:2]")
         return httpx.Response(200, json=chat_reply(content="Итог [d:2]"))
 
     plugin = await make_plugin(
@@ -645,6 +674,8 @@ async def test_loop_stops_when_search_stops_finding_new_chunks():
                     tool_calls=[tool_call({"query": query}, call_id=f"c{len(bodies)}")]
                 ),
             )
+        if bodies[-1].get("stream"):
+            return stream_reply("500 [d:2]")
         return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
 
     plugin = await make_plugin(
@@ -1246,3 +1277,84 @@ async def test_refusal_without_a_reason_gets_a_default_text():
 
     assert answer.refused is True
     assert answer.text
+
+
+async def test_a_forced_final_answer_streams_while_it_is_written():
+    """The forced final offers no tools, so its text can be shown token by token."""
+    found = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if "tools" in bodies[-1]:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+        return stream_reply("Итог ", "по штрафу [d:2]")
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([found]),
+        AgentSettings(base_url="http://test", max_steps=1),
+    )
+    events: list[ProgressEvent] = []
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions(progress=events.append))
+    finally:
+        await plugin.aclose()
+
+    deltas = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert deltas == ["Итог ", "по штрафу [d:2]"]
+    assert "".join(deltas) == answer.text
+    assert bodies[-1]["stream"] is True
+    assert "tools" not in bodies[-1], "a live final answer cannot offer tools"
+
+
+async def test_a_natural_final_answer_is_not_streamed():
+    """Tools were still on the table, so the call may produce a tool call, not text."""
+    found = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
+
+    plugin = await make_plugin(handler, fake_search([found]))
+    events: list[ProgressEvent] = []
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions(progress=events.append))
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]"
+    assert not [event for event in events if isinstance(event, AnswerDelta)]
+    assert all("stream" not in body for body in bodies)
+
+
+async def test_a_repair_after_a_streamed_final_is_not_appended_to_the_text():
+    found = hit("d:2", "штраф 500")
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if "tools" in bodies[-1]:
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+        if bodies[-1].get("stream"):
+            return stream_reply("Штраф 500 [d:2]", finish="length")
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 рублей [d:2]."))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([found]),
+        AgentSettings(base_url="http://test", max_steps=1),
+    )
+    events: list[ProgressEvent] = []
+    try:
+        answer = await plugin.answer("вопрос", [], AnswerOptions(progress=events.append))
+    finally:
+        await plugin.aclose()
+
+    deltas = [event.text for event in events if isinstance(event, AnswerDelta)]
+    assert deltas == ["Штраф 500 [d:2]"], "the repair arrives whole, not as a second beginning"
+    assert answer.text == "Штраф 500 рублей [d:2]."
+    assert bodies[-1].get("stream") is None

@@ -13,10 +13,11 @@ scan, журнал заданий).
 
 | scope | что открывает |
 |---|---|
-| `ask` | `POST /ask`, чтение сессий, которые создал этот вызов |
+| `ask` | `POST /ask`, `POST /ask/stream` |
 | `search` | `GET /documents`, `/documents/{id}/chunks`, `POST /search` |
-| `ingest` | `POST /documents`, `DELETE /documents/{id}`, `GET /sources`, `POST /sources/scan`, `POST /ingest`, `/jobs` |
+| `ingest` | `POST /documents`, `DELETE /documents/{id}`, `GET /sources`, `POST /sources/scan`, `POST /ingest`, `/jobs`, `/jobs/stream` |
 | `sessions:read` | `GET /sessions`, `GET /sessions/{id}` |
+| `sessions:write` | `PATCH /sessions/{id}`, `DELETE /sessions/{id}` |
 
 `GET /me` возвращает `{kind, scopes}`: клиент скрывает действия, которые ему недоступны,
 вместо того, чтобы ловить 403.
@@ -70,6 +71,7 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 | `POST` | `/sources/scan` | - | `{namespace, scanned_at, added[], changed[], unchanged[], missing[]}` |
 | `POST` | `/ingest` | `{paths[], sources[]}` (ровно одно из двух) | `202 {job_id, state}` |
 | `GET` | `/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
+| `GET` | `/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
 | `GET` | `/jobs/{id}` | - | `{job_id, state, kind, targets[], current, total, processed, error, created_at, started_at, finished_at, documents[]}` |
 | `POST` | `/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 
@@ -107,10 +109,17 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 |---|---|---|---|
 | `POST` | `/search` | `{query, k?, candidates?, document_ids?, max_per_document?}` | `{namespace, hits[]}` |
 | `POST` | `/ask` | `{query, session?, document_ids?, k?, candidates?}` | `{answer, citations[], session}` |
+| `POST` | `/ask/stream` | то же | SSE: `step`, `hits`, `delta...`, `answer` |
 
 `/search` возвращает те же хиты, что видит answerer, без генерации ответа: это инструмент
 проверки retrieval. `session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в
 `data/sessions`, а не в процессе.
+
+`/ask/stream` отдаёт тот же ход, что `/ask`, по мере выполнения. `delta` - только новый
+кусок текста, его нужно дописывать; финальный `answer` содержит полный `AskResponse`,
+поэтому клиент, пропустивший все `delta`, всё равно получает ответ. Порядок фиксирован:
+`step` -> `hits` -> `delta...` -> `answer`. Разрыв соединения отменяет ход: генератор
+ответа останавливается, а не продолжает работу для закрытой вкладки.
 
 ## Сессии
 
@@ -118,8 +127,12 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 |---|---|---|---|
 | `GET` | `/sessions` | `limit`, `before` | `{sessions[], next_before}` |
 | `GET` | `/sessions/{id}` | `limit`, `before` | `{session, messages[], next_before}` |
+| `PATCH` | `/sessions/{id}` | `{title}` (1…80 символов) | `{session_id, title, ...}` |
+| `DELETE` | `/sessions/{id}` | - | `204` |
 
 В режиме `token` вызывающий видит только свои сессии (по subject); чужой id - `404`.
+Переименование дописывает событие в журнал и не меняет заголовок файла: старый читатель
+видит исходное имя, список - последнее. Удаление убирает файл целиком.
 
 ## Ошибки
 

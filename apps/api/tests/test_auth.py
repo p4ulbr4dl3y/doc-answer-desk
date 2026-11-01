@@ -59,7 +59,7 @@ def _client(
     tmp_path: Path,
     *,
     tokens: tuple[str, ...] = (ALICE, BOB),
-    scopes: tuple[str, ...] = ("ask", "search", "ingest", "sessions:read"),
+    scopes: tuple[str, ...] = ("ask", "search", "ingest", "sessions:read", "sessions:write"),
 ) -> TestClient:
     spec = tmp_path / "pipeline.yaml"
     spec.write_text(SPEC, encoding="utf-8")
@@ -143,6 +143,9 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
         documents = client.get("/documents", headers=_bearer(ALICE))
         sources = client.get("/sources", headers=_bearer(ALICE))
         jobs = client.get("/jobs", headers=_bearer(ALICE))
+        job_stream = client.get("/jobs/stream", headers=_bearer(ALICE))
+        renamed = client.patch("/sessions/s1", json={"title": "Новое"}, headers=_bearer(ALICE))
+        deleted = client.delete("/sessions/s1", headers=_bearer(ALICE))
         me = client.get("/me", headers=_bearer(ALICE))
 
     assert search.status_code == 403
@@ -158,6 +161,9 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
     assert documents.status_code == 403
     assert sources.status_code == 403
     assert jobs.status_code == 403
+    assert job_stream.status_code == 403
+    assert renamed.status_code == 403
+    assert deleted.status_code == 403
     # The one screen every token needs: what it is allowed to show.
     assert me.status_code == 200
     assert me.json()["scopes"] == ["ask"]
@@ -254,6 +260,10 @@ def test_an_unknown_mode_is_a_config_error() -> None:
         ("get", "/jobs/unknown"),
         ("get", "/sessions"),
         ("get", "/sessions/s1"),
+        ("patch", "/sessions/s1"),
+        ("delete", "/sessions/s1"),
+        ("post", "/ask/stream"),
+        ("get", "/jobs/stream"),
     ],
 )
 def test_every_private_route_requires_a_token(tmp_path: Path, method: str, path: str) -> None:
@@ -281,3 +291,34 @@ def test_a_job_is_private_to_its_owner(tmp_path: Path) -> None:
 def test_an_explicitly_empty_scope_list_does_not_fall_back_to_defaults() -> None:
     with pytest.raises(ConfigError, match="names no scopes"):
         AuthSettings.from_env({"OCRAG_AUTH": "token", "OCRAG_AUTH_SCOPES": ""})
+
+
+def test_a_dialogue_can_only_be_renamed_or_deleted_by_its_owner(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest(client, ALICE)
+        client.post("/ask", json={"query": "кто подписал", "session": "s1"}, headers=_bearer(ALICE))
+        foreign_rename = client.patch("/sessions/s1", json={"title": "Чужое"}, headers=_bearer(BOB))
+        foreign_delete = client.delete("/sessions/s1", headers=_bearer(BOB))
+        own_rename = client.patch("/sessions/s1", json={"title": "Своё"}, headers=_bearer(ALICE))
+        own_delete = client.delete("/sessions/s1", headers=_bearer(ALICE))
+
+    assert foreign_rename.status_code == 404
+    assert foreign_delete.status_code == 404
+    assert own_rename.status_code == 200
+    assert own_rename.json()["title"] == "Своё"
+    assert own_delete.status_code == 204
+
+
+def test_a_write_scope_without_read_cannot_rename(tmp_path: Path) -> None:
+    """Writing is not reading: a token must not learn a title by guessing an id."""
+    with _client(tmp_path, scopes=("ask", "ingest", "sessions:write")) as client:
+        _ingest(client, ALICE)
+        created = client.post(
+            "/ask", json={"query": "кто подписал", "session": "s1"}, headers=_bearer(ALICE)
+        )
+        listed = client.get("/sessions", headers=_bearer(ALICE))
+        renamed = client.patch("/sessions/s1", json={"title": "Новое"}, headers=_bearer(ALICE))
+
+    assert created.status_code == 200
+    assert listed.status_code == 403
+    assert renamed.status_code == 200

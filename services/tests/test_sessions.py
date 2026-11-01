@@ -33,9 +33,11 @@ from ocrrag_services import (
     PipelineService,
     Principal,
     SessionNotFound,
+    delete_session,
     list_session_page,
     list_sessions,
     read_session,
+    rename_session,
 )
 from ocrrag_session_jsonl import SessionError, SessionLog, SessionRenamed, SessionStarted
 
@@ -501,3 +503,90 @@ async def test_a_rename_changes_the_listed_title_but_not_the_header(tmp_path: Pa
     events = await SessionLog(sessions).read("s1")
     assert isinstance(events[0], SessionStarted)
     assert events[0].title == "первый вопрос", "append-only: the header is never rewritten"
+
+
+WRITER = Principal(
+    subject="token:alice",
+    scopes=frozenset({"ask", "ingest", "sessions:read", "sessions:write"}),
+    kind="token",
+)
+OTHER_WRITER = Principal(
+    subject="token:bob",
+    scopes=frozenset({"ask", "ingest", "sessions:read", "sessions:write"}),
+    kind="token",
+)
+
+
+async def test_rename_session_journals_the_name_without_rewriting_the_header(
+    tmp_path: Path,
+) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(WRITER, "s1", "первый вопрос")
+        info = await rename_session(WRITER, "s1", "  Договор аренды  ", sessions)
+
+    assert info.title == "Договор аренды"
+    assert [item.title for item in await list_sessions(WRITER, sessions)] == ["Договор аренды"]
+    events = await SessionLog(sessions).read("s1")
+    assert isinstance(events[0], SessionStarted)
+    assert events[0].title == "первый вопрос"
+    assert any(isinstance(event, SessionRenamed) for event in events)
+
+
+async def test_delete_session_removes_the_dialogue_only_for_its_owner(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(WRITER, "s1", "вопрос")
+
+        with pytest.raises(SessionNotFound):
+            await delete_session(OTHER_WRITER, "s1", sessions)
+        assert [item.session_id for item in await list_sessions(WRITER, sessions)] == ["s1"]
+
+        await delete_session(WRITER, "s1", sessions)
+
+    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+    with pytest.raises(SessionNotFound):
+        await delete_session(WRITER, "s1", sessions)
+
+
+async def test_renaming_a_foreign_session_is_a_404(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(WRITER, "s1", "вопрос")
+
+    with pytest.raises(SessionNotFound):
+        await rename_session(OTHER_WRITER, "s1", "Чужое", sessions)
+    assert [item.title for item in await list_sessions(WRITER, sessions)] == ["вопрос"]
+
+
+async def test_renaming_and_deleting_need_the_write_scope(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(ALICE, "s1", "вопрос")
+
+    with pytest.raises(Forbidden, match="sessions:write"):
+        await rename_session(ALICE, "s1", "Новое", sessions)
+    with pytest.raises(Forbidden, match="sessions:write"):
+        await delete_session(ALICE, "s1", sessions)
+
+
+async def test_a_blank_or_oversized_title_is_rejected_before_the_journal(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(WRITER, "s1", "вопрос")
+
+    with pytest.raises(ConfigError, match="title"):
+        await rename_session(WRITER, "s1", "   ", sessions)
+    with pytest.raises(ConfigError, match="title"):
+        await rename_session(WRITER, "s1", "x" * 81, sessions)
+    assert [item.title for item in await list_sessions(WRITER, sessions)] == ["вопрос"]

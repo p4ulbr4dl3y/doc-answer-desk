@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from ocrrag_core import ContextOverflow, LlmFailed, PermanentError
-from ocrrag_lib_llm import ChatClient
+from ocrrag_lib_llm import ChatClient, accumulate_stream
 
 SSE_HEADERS = {"content-type": "text/event-stream"}
 
@@ -289,3 +289,37 @@ async def test_a_deadline_beyond_the_call_does_not_stop_it():
         items = await collect(chat, deadline=time.monotonic() + 30)
 
     assert "".join(item.text for item in items) == "ok"
+
+
+async def test_accumulate_stream_rebuilds_the_reply_and_reports_each_fragment():
+    """The fold is the only difference between a streamed and a blocking call."""
+    body = b"".join(
+        [
+            delta("Оплата "),
+            delta("30 дней"),
+            delta(finish="stop"),
+            event(
+                {
+                    "choices": [],
+                    "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10},
+                }
+            ),
+            DONE,
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return sse(body)
+
+    seen: list[str] = []
+    async with client(handler) as chat:
+        reply = await accumulate_stream(
+            chat.complete_stream([{"role": "user", "content": "x"}]),
+            seen.append,
+        )
+
+    assert reply.content == "Оплата 30 дней"
+    assert reply.finish_reason == "stop"
+    assert reply.usage is not None
+    assert reply.usage.total_tokens == 10
+    assert seen == ["Оплата ", "30 дней"]

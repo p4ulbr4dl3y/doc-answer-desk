@@ -309,13 +309,25 @@ class HitsFound(Spec):
     duration_ms: int = 0
 
 
+class AnswerDelta(Spec):
+    """A piece of answer text, emitted while the model is still writing.
+
+    Only the new fragment, never the accumulated answer: a listener appends. A turn that
+    cannot stream (an agent still choosing tools) simply emits none; the final
+    `AnswerCompleted` is always the whole answer, so a client that missed every delta
+    still ends up with the same text.
+    """
+
+    text: str
+
+
 class AnswerCompleted(Spec):
     """The final answer, after the pipeline attached steps and fallback citations."""
 
     answer: Answer
 
 
-ProgressEvent = StepStarted | HitsFound | AnswerCompleted
+ProgressEvent = StepStarted | HitsFound | AnswerDelta | AnswerCompleted
 ProgressSink = Callable[[ProgressEvent], None]
 
 

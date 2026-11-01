@@ -7,14 +7,16 @@ never appear here (ARCH030).
 
 from __future__ import annotations
 
+import json
+import math
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 import anyio
-from litestar import Litestar, Request, Response, delete, get, post
+from litestar import Litestar, Request, Response, delete, get, patch, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency, Provide
 from litestar.enums import RequestEncodingType
@@ -25,13 +27,20 @@ from litestar.exceptions import (
     ValidationException,
 )
 from litestar.params import Body, FromPath, JSONBody, Parameter
+from litestar.response import ServerSentEvent
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import (
+    AnswerCompleted,
+    AnswerDelta,
     ConfigError,
     DeadlineExceeded,
+    HitsFound,
     OcrRagError,
     PermanentError,
+    ProgressEvent,
+    ProgressSink,
     Registry,
+    StepStarted,
     StoreFilter,
     TransientError,
     UnsupportedFormat,
@@ -59,12 +68,15 @@ from ocrrag_services import (
     Principal,
     ScanReport,
     SessionDetail,
+    SessionInfo,
     SessionNotFound,
     SourceGone,
     TableView,
     Unauthenticated,
+    delete_session,
     list_session_page,
     read_session,
+    rename_session,
 )
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
@@ -83,6 +95,7 @@ from .schemas import (
     MeResponse,
     PageResponse,
     PagesResponse,
+    RenameRequest,
     RowResponse,
     SearchRequest,
     SearchResponse,
@@ -154,13 +167,17 @@ def create_app(
             sources,
             scan_sources,
             ask,
+            ask_stream,
             search,
             ingest,
             jobs,
+            jobs_stream,
             job_status,
             cancel_job,
             list_recorded_sessions,
             recorded_session,
+            rename_recorded_session,
+            delete_recorded_session,
         ],
         before_request=_guard(authenticator),
         middleware=[request_id_middleware],
@@ -243,6 +260,113 @@ def _request_id(scope: Scope) -> str:
     ):
         return supplied
     return secrets.token_hex(8)
+
+
+# --- streaming --------------------------------------------------------------
+
+# A proxy that buffers would hide every event until the turn ends; the header tells it not
+# to. `no-cache` keeps the browser from replaying a finished turn as if it were current.
+SSE_HEADERS: Final[dict[str, str]] = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+}
+# The queue is already polled by the screen; the stream only needs to be faster than a
+# person noticing a change, not faster than the job itself.
+JOB_STREAM_POLL_S = 0.5
+
+
+def _json(payload: object) -> str:
+    """One compact line per event: a newline inside `data` would end the frame."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+async def _stream_turn(
+    run: Callable[[ProgressSink], Awaitable[None]],
+    encode: Callable[[ProgressEvent], tuple[str, str]],
+) -> AsyncIterator[dict[str, str]]:
+    """Run one turn with a synchronous sink and yield its events as SSE frames.
+
+    The answerer emits from plain code while the response body is an async generator, so
+    an unbounded memory stream bridges the two and the producer never blocks. Closing the
+    generator (a disconnect) exits the task group, which cancels the turn: the scope that
+    owns the answerer is cancelled with it, so a closed tab stops work instead of leaving
+    an orphan.
+    """
+    send, receive = anyio.create_memory_object_stream[ProgressEvent](math.inf)
+
+    def emit(event: ProgressEvent) -> None:
+        # The listener is gone; the task group is already unwinding.
+        with suppress(anyio.ClosedResourceError, anyio.BrokenResourceError):
+            send.send_nowait(event)
+
+    async def produce() -> None:
+        try:
+            await run(emit)
+        finally:
+            send.close()
+
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(produce)
+        try:
+            async with receive:
+                async for event in receive:
+                    name, data = encode(event)
+                    yield {"event": name, "data": data}
+        except GeneratorExit:
+            # `aclose()` means the listener is gone: cancel the turn instead of leaving
+            # an answer running for nobody. Returning keeps the close a normal one.
+            tasks.cancel_scope.cancel()
+            return
+
+
+def _job_change(previous: JobStatus | None, current: JobStatus) -> tuple[str, str] | None:
+    """The smallest event that explains what changed, or nothing when nothing did.
+
+    A new job and a terminal transition carry the whole status: a client needs both to
+    draw a card. A stage or counter move is one field, so the frame stays small on a job
+    that runs for minutes.
+    """
+    if previous is None or previous.state != current.state:
+        return "state", current.model_dump_json()
+    if previous.stage != current.stage:
+        return "stage", _json({"job_id": current.job_id, "stage": current.stage})
+    if previous.processed != current.processed:
+        return "processed", _json(
+            {"job_id": current.job_id, "processed": current.processed, "total": current.total}
+        )
+    if previous != current:
+        return "state", current.model_dump_json()
+    return None
+
+
+async def _stream_jobs(
+    registry: JobRegistry, principal: Principal, poll: float
+) -> AsyncIterator[dict[str, str]]:
+    """Push the queue: one snapshot on connect, then only what changed.
+
+    The snapshot exists because a screen may attach mid-upload and has no history to
+    diff against; after it, an idle queue sends nothing at all.
+    """
+    seen: dict[str, JobStatus] = {}
+    snapshot_sent = False
+    while True:
+        current = {job.id: _job_status(job) for job in registry.list(principal)}
+        if not snapshot_sent:
+            snapshot_sent = True
+            yield {
+                "event": "snapshot",
+                "data": JobsResponse(jobs=tuple(current.values())).model_dump_json(),
+            }
+        else:
+            for job_id, status in current.items():
+                change = _job_change(seen.get(job_id), status)
+                if change is not None:
+                    name, data = change
+                    yield {"event": name, "data": data}
+        # A job that fell out of `MAX_JOBS` disappears from the list without an event:
+        # the snapshot is a window, not a ledger, and the screen already has its result.
+        seen = current
+        await anyio.sleep(poll)
 
 
 # --- routes -----------------------------------------------------------------
@@ -504,6 +628,71 @@ async def ask(
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
 
 
+@post("/ask/stream", status_code=200)
+async def ask_stream(
+    data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
+) -> ServerSentEvent:
+    """The same turn as `POST /ask`, delivered as it happens.
+
+    Events are `step`, `hits`, `delta…`, then one final `answer` that carries the whole
+    `AskResponse`, so a listener that missed every delta still has the answer. The scope
+    is checked before the stream opens: a denied caller gets a normal 403, not an empty
+    200. A disconnect cancels the turn: the streaming response owns the `http.disconnect`
+    watch (Litestar `ASGIStreamingResponse.send_body`) and cancels this generator, whose
+    task group then cancels the answerer.
+    """
+    principal.require("ask")
+    flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
+    namespace = state.service.namespace
+    session = data.session
+
+    async def run(sink: ProgressSink) -> None:
+        if session:
+            await state.chat.ask(
+                principal,
+                session,
+                data.query,
+                k=data.k,
+                candidates=data.candidates,
+                max_per_document=data.max_per_document,
+                flt=flt,
+                progress=sink,
+            )
+        else:
+            await state.service.ask(
+                principal,
+                data.query,
+                k=data.k,
+                candidates=data.candidates,
+                max_per_document=data.max_per_document,
+                flt=flt,
+                progress=sink,
+            )
+
+    def encode(event: ProgressEvent) -> tuple[str, str]:
+        if isinstance(event, StepStarted):
+            return "step", _json({"step": event.step, "kind": event.kind, "query": event.query})
+        if isinstance(event, HitsFound):
+            return "hits", _json(
+                {
+                    "step": event.step,
+                    "kind": event.kind,
+                    "query": event.query,
+                    "duration_ms": event.duration_ms,
+                    "hits": [fragment.model_dump(mode="json") for fragment in event.hits],
+                }
+            )
+        if isinstance(event, AnswerDelta):
+            return "delta", _json({"text": event.text})
+        if isinstance(event, AnswerCompleted):
+            return "answer", AskResponse(
+                namespace=namespace, answer=event.answer, session=session
+            ).model_dump_json()
+        raise PermanentError(f"unsupported progress event: {type(event).__name__}")
+
+    return ServerSentEvent(_stream_turn(run, encode), headers=SSE_HEADERS)
+
+
 @post("/search", status_code=200)
 async def search(
     data: JSONBody[SearchRequest], principal: NamedDependency[Principal], state: State
@@ -541,6 +730,21 @@ async def ingest(
 async def jobs(principal: NamedDependency[Principal], state: State) -> JobsResponse:
     """This caller's jobs, newest first: a client need not remember ids across restarts."""
     return JobsResponse(jobs=tuple(_job_status(job) for job in state.jobs.list(principal)))
+
+
+@get("/jobs/stream")
+async def jobs_stream(
+    principal: NamedDependency[Principal],
+    state: State,
+    poll: Annotated[float, Parameter(ge=0, le=30)] = JOB_STREAM_POLL_S,
+) -> ServerSentEvent:
+    """The queue as it changes: a snapshot, then `stage`, `processed` or `state`.
+
+    The scope check happens before the stream opens, so a token without `ingest` gets a
+    normal 403 instead of a connection that closes without saying why.
+    """
+    principal.require("ingest")
+    return ServerSentEvent(_stream_jobs(state.jobs, principal, poll), headers=SSE_HEADERS)
 
 
 @get("/jobs/{job_id:str}")
@@ -611,6 +815,31 @@ async def recorded_session(
     return await read_session(
         principal, session_id, state.sessions_root, limit=limit, before=before
     )
+
+
+@patch("/sessions/{session_id:str}", status_code=200)
+async def rename_recorded_session(
+    session_id: Annotated[str, FromPath[str], Parameter(pattern=SESSION_ID_PATTERN)],
+    data: JSONBody[RenameRequest],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> SessionInfo:
+    """Give a dialogue the name a person chose; the file keeps its original header.
+
+    Renaming is journaled as an event, so a list screen shows the latest name and an old
+    reader still parses the file it already understands.
+    """
+    return await rename_session(principal, session_id, data.title, state.sessions_root)
+
+
+@delete("/sessions/{session_id:str}", status_code=204)
+async def delete_recorded_session(
+    session_id: Annotated[str, FromPath[str], Parameter(pattern=SESSION_ID_PATTERN)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> None:
+    """Remove one dialogue; a foreign id is a 404, never a delete."""
+    await delete_session(principal, session_id, state.sessions_root)
 
 
 # --- error mapping ----------------------------------------------------------

@@ -25,7 +25,13 @@ MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
 SCOPES_ENV: Final = "OCRAG_AUTH_SCOPES"
 LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "::1", "localhost"})
-DEFAULT_SCOPES: Final[tuple[str, ...]] = ("ask", "search", "ingest", "sessions:read")
+DEFAULT_SCOPES: Final[tuple[str, ...]] = (
+    "ask",
+    "search",
+    "ingest",
+    "sessions:read",
+    "sessions:write",
+)
 
 
 class AuthMode(StrEnum):

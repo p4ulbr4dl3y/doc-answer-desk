@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from ocrrag_core import AnswerOptions, Citation, Hit, PermanentError, Turn
+from ocrrag_core import AnswerDelta, AnswerOptions, Citation, Hit, PermanentError, Turn
 from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_plain import PlainAnswerer, PlainSettings
 from ocrrag_plugin_answerer_plain.answerer import (
@@ -45,6 +45,29 @@ def chat_reply(
         ],
         "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens},
     }
+
+
+SSE_HEADERS = {"content-type": "text/event-stream"}
+DONE = b"data: [DONE]\n\n"
+
+
+def stream_piece(text: str | None = None, *, finish: str | None = None) -> bytes:
+    payload = {
+        "choices": [
+            {
+                "delta": {} if text is None else {"content": text},
+                "finish_reason": finish,
+            }
+        ]
+    }
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
+
+
+def stream_reply(*pieces: str, finish: str = "stop") -> httpx.Response:
+    body = b"".join(stream_piece(piece) for piece in pieces)
+    return httpx.Response(
+        200, content=body + stream_piece(finish=finish) + DONE, headers=SSE_HEADERS
+    )
 
 
 async def make_plugin(handler, **overrides: Any) -> PlainAnswerer:
@@ -412,3 +435,55 @@ async def test_trace_records_what_the_model_saw(tmp_path):
 async def test_settings_reject_multiline_headers():
     with pytest.raises(ValueError, match="line breaks"):
         PlainSettings(headers={"X-Test": "a\nb"})
+
+
+async def test_a_listener_sees_the_text_as_the_model_writes_it():
+    """`progress` is the only switch: the same plugin still answers in one JSON body."""
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return stream_reply("Штраф ", "500 [d:2]")
+
+    seen: list[Any] = []
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какой штраф",
+            [hit("d:2", "штраф 500", page=3)],
+            AnswerOptions(auto_citations=False, progress=seen.append),
+        )
+    finally:
+        await plugin.aclose()
+
+    deltas = [event.text for event in seen if isinstance(event, AnswerDelta)]
+    assert deltas == ["Штраф ", "500 [d:2]"]
+    assert "".join(deltas) == answer.text
+    assert bodies[0]["stream"] is True
+    assert bodies[0]["stream_options"] == {"include_usage": True}
+
+
+async def test_a_repair_after_streaming_is_delivered_as_the_whole_answer():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if bodies[-1].get("stream"):
+            return stream_reply("Штраф 500 [d:2]", finish="length")
+        return httpx.Response(200, json=chat_reply("Штраф 500 [d:2]."))
+
+    seen: list[Any] = []
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "штраф",
+            [hit("d:2", "штраф 500")],
+            AnswerOptions(auto_citations=False, progress=seen.append),
+        )
+    finally:
+        await plugin.aclose()
+
+    deltas = [event.text for event in seen if isinstance(event, AnswerDelta)]
+    assert deltas == ["Штраф 500 [d:2]"], "the repair is not appended as a second beginning"
+    assert answer.text == "Штраф 500 [d:2]."
+    assert bodies[1].get("stream") is None, "the repair call is blocking"

@@ -22,12 +22,14 @@ from typing import Any
 import httpx
 from ocrrag_core import (
     Answer,
+    AnswerDelta,
     AnswerOptions,
     Capabilities,
     Citation,
     ContextOverflow,
     Hit,
     PermanentError,
+    ProgressSink,
 )
 from ocrrag_core.ports import Answerer
 from ocrrag_lib_answer import (
@@ -40,7 +42,7 @@ from ocrrag_lib_answer import (
     strip_tool_markup,
     user_message,
 )
-from ocrrag_lib_llm import ChatClient, Reply
+from ocrrag_lib_llm import ChatClient, Reply, accumulate_stream
 from pydantic import BaseModel
 
 from .settings import PlainSettings
@@ -132,7 +134,9 @@ class PlainAnswerer(Answerer):
         messages.append({"role": "user", "content": user_message(query, shown_text)})
 
         stats = _Stats()
-        reply = await self._chat_fitted(messages, history_count=history_count, stats=stats)
+        reply = await self._chat_fitted(
+            messages, history_count=history_count, stats=stats, progress=opts.progress
+        )
         if reply.finish_reason == "length" and self._settings.repair_truncated:
             repaired = await self._repair(messages, reply, stats=stats)
             if repaired.content.strip():
@@ -150,6 +154,7 @@ class PlainAnswerer(Answerer):
         *,
         history_count: int,
         stats: _Stats,
+        progress: ProgressSink | None = None,
     ) -> Reply:
         """Chat once; on a server-side overflow drop history and retry once.
 
@@ -157,14 +162,14 @@ class PlainAnswerer(Answerer):
         only part that can be cut without losing the evidence the answer must cite.
         """
         try:
-            return await self._chat(messages, stats=stats)
+            return await self._chat(messages, stats=stats, progress=progress)
         except ContextOverflow as exc:
             if history_count == 0:
                 raise PermanentError(f"{self.name}: prompt does not fit the window: {exc}") from exc
             log.warning("%s: context overflow, dropping dialogue history: %s", self.name, exc)
             del messages[1 : 1 + history_count]
             stats.context_overflow = True
-            return await self._chat(messages, stats=stats)
+            return await self._chat(messages, stats=stats, progress=progress)
 
     async def _chat(
         self,
@@ -172,16 +177,30 @@ class PlainAnswerer(Answerer):
         *,
         stats: _Stats,
         max_tokens: int | None = None,
+        progress: ProgressSink | None = None,
     ) -> Reply:
         client = self._client
         if client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
         stats.llm_calls += 1
-        reply = await client.complete(
-            messages,
-            temperature=self._settings.temperature,
-            max_tokens=max_tokens or self._settings.max_tokens,
-        )
+        if progress is None:
+            reply = await client.complete(
+                messages,
+                temperature=self._settings.temperature,
+                max_tokens=max_tokens or self._settings.max_tokens,
+            )
+        else:
+            # Only the first call streams: a repair after a truncated answer would append
+            # a second beginning to text the listener has already shown. The final
+            # `AnswerCompleted` carries the repaired answer as a whole.
+            reply = await accumulate_stream(
+                client.complete_stream(
+                    messages,
+                    temperature=self._settings.temperature,
+                    max_tokens=max_tokens or self._settings.max_tokens,
+                ),
+                lambda text: progress(AnswerDelta(text=text)),
+            )
         if reply.usage is not None:
             stats.prompt_tokens += reply.usage.prompt_tokens
             stats.completion_tokens += reply.usage.completion_tokens

@@ -9,6 +9,7 @@ from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
 from ocrrag_core import (
     Answer,
     AnswerCompleted,
+    AnswerDelta,
     AnswerOptions,
     Block,
     CapabilityMismatch,
@@ -397,3 +398,37 @@ async def test_a_listener_sees_each_step_then_the_completed_answer():
     assert completed.answer.steps == answer.steps
     fragments = [event for event in events if isinstance(event, HitsFound)]
     assert [len(event.hits) for event in fragments] == [1, 1]
+
+
+class _StreamingAnswerer(FakeAnswerer):
+    """Writes two fragments, the way a streaming answerer does."""
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        sink = opts.progress
+        assert sink is not None
+        sink(AnswerDelta(text="Штраф "))
+        sink(AnswerDelta(text="500"))
+        return Answer(text="Штраф 500")
+
+
+async def test_text_deltas_reach_the_listener_but_never_become_steps():
+    """A live screen appends text; `Answer.steps` stays a list of moves."""
+    events: list[ProgressEvent] = []
+    pipeline = await Pipeline.build(
+        make_spec(), make_registry(answerer={"fake": _StreamingAnswerer})
+    )
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        answer = await pipeline.ask("штраф", progress=events.append)
+    finally:
+        await pipeline.aclose()
+
+    assert [event.text for event in events if isinstance(event, AnswerDelta)] == [
+        "Штраф ",
+        "500",
+    ]
+    assert answer.text == "Штраф 500"
+    assert answer.steps == ()
+    completed = events[-1]
+    assert isinstance(completed, AnswerCompleted)
+    assert completed.answer.text == "Штраф 500"

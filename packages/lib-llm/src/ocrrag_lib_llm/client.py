@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Self
 from urllib.parse import urlsplit
@@ -84,6 +84,30 @@ class Delta:
     text: str = ""
     finish_reason: str = ""
     usage: Usage | None = None
+
+
+async def accumulate_stream(
+    deltas: AsyncIterator[Delta],
+    on_text: Callable[[str], None] | None = None,
+) -> Reply:
+    """Fold a stream into the `Reply` a blocking call would have returned.
+
+    `on_text` sees each fragment exactly once, before the reply exists: a live screen
+    appends it, while retries and error mapping stay inside `complete_stream`.
+    """
+    parts: list[str] = []
+    finish_reason = ""
+    usage: Usage | None = None
+    async for delta in deltas:
+        if delta.text:
+            parts.append(delta.text)
+            if on_text is not None:
+                on_text(delta.text)
+        if delta.finish_reason:
+            finish_reason = delta.finish_reason
+        if delta.usage is not None:
+            usage = delta.usage
+    return Reply(content="".join(parts), finish_reason=finish_reason, usage=usage)
 
 
 def chat_path_for(base_url: str) -> str:

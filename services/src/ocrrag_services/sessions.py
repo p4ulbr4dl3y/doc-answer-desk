@@ -12,12 +12,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Self
 
+import anyio
 from ocrrag_core import (
     Answer,
     Citation,
     ConfigError,
     HitsFound,
     ProgressEvent,
+    ProgressSink,
     Registry,
     StoreFilter,
 )
@@ -29,6 +31,7 @@ from ocrrag_session_jsonl import (
     SessionExists,
     SessionLog,
     SessionNotFound,
+    SessionRenamed,
     SessionStarted,
     ToolCallEvent,
     ToolResultEvent,
@@ -170,11 +173,14 @@ class ChatService:
         max_per_document: int | None = None,
         flt: StoreFilter | None = None,
         title: str = "",
+        progress: ProgressSink | None = None,
     ) -> Answer:
         """Read history, journal the question, ask, journal the answer.
 
         The question is journaled even if the answerer fails: a turn happened. Retrying
-        is a new turn, and `seq` stays monotonic without guesswork.
+        is a new turn, and `seq` stays monotonic without guesswork. `progress` observes
+        the turn live; the journal is written from the same events after it ends, so a
+        streamed and a blocking question leave the same file.
         """
         principal.require("ask")
         # Validate before the journal: a rejected query must not leave a session with a
@@ -192,6 +198,12 @@ class ChatService:
         history = await self._log.history(session_id, limit=self._history_limit)
         await self._log.append(session_id, UserMessage(text=query))
         events: list[ProgressEvent] = []
+
+        def report(event: ProgressEvent) -> None:
+            events.append(event)
+            if progress is not None:
+                progress(event)
+
         answer = await self._pipeline.ask(
             principal,
             query,
@@ -200,7 +212,7 @@ class ChatService:
             max_per_document=max_per_document,
             flt=flt,
             history=history,
-            progress=events.append,
+            progress=report,
         )
         await self._journal_steps(session_id, events)
         await self._log.append(
@@ -370,6 +382,51 @@ async def read_session(
         messages=tuple(_to_message(message, steps.get(message.seq, ())) for message in page),
         next_before=page[0].seq if len(messages) > len(page) else None,
     )
+
+
+async def rename_session(
+    principal: Principal,
+    session_id: str,
+    title: str,
+    root: str | Path = DEFAULT_SESSIONS_ROOT,
+) -> SessionInfo:
+    """Give a dialogue a name a person chose; the header in the file never changes.
+
+    A rename is an event, not a rewrite: the journal stays append-only, an old reader
+    still sees the original title, and the latest rename wins for every list screen.
+    """
+    principal.require("sessions:write")
+    clean = title.strip()
+    if not clean:
+        raise ConfigError("title must not be empty")
+    if len(clean) > TITLE_CHARS:
+        raise ConfigError(f"title must be at most {TITLE_CHARS} characters")
+    log = SessionLog(root)
+    events = await log.read(session_id)
+    if not events or not isinstance(events[0], SessionStarted):
+        raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+    started = events[0]
+    check_session_owner(principal, session_id, started)
+    await log.append(session_id, SessionRenamed(title=clean))
+    return _to_info(started, title=clean)
+
+
+async def delete_session(
+    principal: Principal,
+    session_id: str,
+    root: str | Path = DEFAULT_SESSIONS_ROOT,
+) -> None:
+    """Remove one dialogue. The check comes first, so a foreign id is a 404, not a delete."""
+    principal.require("sessions:write")
+    log = SessionLog(root)
+    events = await log.read(session_id)
+    if not events or not isinstance(events[0], SessionStarted):
+        raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+    check_session_owner(principal, session_id, events[0])
+    try:
+        await anyio.to_thread.run_sync(log.path(session_id).unlink)
+    except FileNotFoundError as exc:
+        raise SessionNotFound(f"session {session_id!r} not found") from exc
 
 
 def check_session_owner(principal: Principal, session_id: str, started: SessionStarted) -> None:
