@@ -32,6 +32,7 @@ import {
   fileName,
   formatDate,
   formatTime,
+  jobErrorLabel,
   jobGoalLabel,
   jobStageLabel,
   jobStateLabel,
@@ -133,7 +134,7 @@ function JobCard({
 
         {job.error ? (
           <p className="border border-rust/30 bg-rust-soft px-3 py-2 text-small text-rust">
-            {job.error}
+            {jobErrorLabel(job.error)}
           </p>
         ) : null}
 

@@ -70,6 +70,11 @@ export function jobStateLabel(state: string): string {
   }
 }
 
+/** An unexpected failure is logged on the server; the reader gets an action, not a type. */
+export function jobErrorLabel(error: string): string {
+  return error.startsWith('internal error:') ? 'Обработка не удалась. Попробуйте ещё раз.' : error
+}
+
 /**
  * What the pipeline is doing, in the words of someone waiting for a document. The tokens
  * are internal (`ocr`, `chunking`, `embedding`); a stage the screen does not know stays

@@ -9,6 +9,7 @@ import {
   formatBytes,
   formatDate,
   formatTime,
+  jobErrorLabel,
   jobGoalLabel,
   jobStageLabel,
   jobStateLabel,
@@ -148,6 +149,18 @@ describe('jobStateLabel', () => {
 
   it('passes an unknown state through', () => {
     expect(jobStateLabel('paused')).toBe('paused')
+  })
+})
+
+describe('jobErrorLabel', () => {
+  it('keeps a domain message for the reader', () => {
+    expect(jobErrorLabel('OcrFailed: скан не распознан')).toBe('OcrFailed: скан не распознан')
+  })
+
+  it('does not leak an exception type from an internal crash', () => {
+    expect(jobErrorLabel('internal error: UnicodeDecodeError')).toBe(
+      'Обработка не удалась. Попробуйте ещё раз.',
+    )
   })
 })
 
