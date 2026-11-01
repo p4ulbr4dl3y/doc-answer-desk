@@ -13,7 +13,7 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import _stream_jobs, _stream_turn, readyz
-from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
+from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState, _load
 from ocrrag_core import (
     Answer,
     AnswerDelta,
@@ -24,6 +24,7 @@ from ocrrag_core import (
     Document,
     HitsFound,
     Page,
+    PermanentError,
     Registry,
     StepStarted,
 )
@@ -127,6 +128,40 @@ class _SlowOcr(FakeOcr):
         return await super().to_document(raw)
 
 
+class _BrokenOcr(FakeOcr):
+    """One corrupt scan among good files: the batch must keep going."""
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        if raw.uri == "bad.txt":
+            raise PermanentError("scan is corrupt")
+        return await super().to_document(raw)
+
+
+class _FlakyOcr(FakeOcr):
+    """Fails a named file once, then recognizes it on a later job."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.failed: set[str] = set()
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        self.calls.append(raw.uri)
+        if raw.uri == "bad.txt" and raw.uri not in self.failed:
+            self.failed.add(raw.uri)
+            raise PermanentError("scan is corrupt")
+        return await super().to_document(raw)
+
+
+class _RetryRaceOcr(_FlakyOcr):
+    """The retried file stays in OCR long enough for a second click to arrive."""
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        if raw.uri == "bad.txt" and raw.uri in self.failed:
+            self.calls.append(raw.uri)
+            await anyio.sleep(30)
+        return await super().to_document(raw)
+
+
 def _registry(
     docs: dict[str, bytes] | None = None,
     *,
@@ -194,7 +229,7 @@ def _wait_for_job(client: TestClient, job_id: str, timeout: float = 10.0) -> dic
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         status = client.get(f"/jobs/{job_id}").json()
-        if status["state"] in {"done", "failed", "cancelled"}:
+        if status["state"] in {"done", "partial", "failed", "cancelled"}:
             return status
         time.sleep(0.01)
     raise AssertionError(f"job {job_id} did not finish: {status}")
@@ -754,6 +789,67 @@ def test_empty_corpus_fails_the_job(tmp_path: Path) -> None:
     assert "no sources" in status["error"]
 
 
+def test_one_broken_file_makes_a_job_partial_not_failed(tmp_path: Path) -> None:
+    docs = {"bad.txt": b"corrupt", "act.txt": DOCS["act.txt"]}
+    with _client(tmp_path, docs=docs, ocr=_BrokenOcr()) as client:
+        accepted = client.post("/ingest", json={"sources": ["bad.txt", "act.txt"]})
+        status = _wait_for_job(client, accepted.json()["job_id"])
+
+    assert status["state"] == "partial"
+    assert status["processed"] == 2
+    assert status["total"] == 2
+    assert [report["source"] for report in status["documents"]] == ["act.txt"]
+    assert status["failures"] == [{"target": "bad.txt", "error": "PermanentError: scan is corrupt"}]
+
+
+def test_a_retry_is_a_new_job_over_only_unfinished_units(tmp_path: Path) -> None:
+    ocr = _FlakyOcr()
+    docs = {"bad.txt": b"corrupt", "act.txt": DOCS["act.txt"]}
+    with _client(tmp_path, docs=docs, ocr=ocr) as client:
+        parent = client.post("/ingest", json={"sources": ["bad.txt", "act.txt"]}).json()
+        failed = _wait_for_job(client, parent["job_id"])
+        accepted = client.post(f"/jobs/{parent['job_id']}/retry")
+        child = accepted.json()
+        finished = _wait_for_job(client, child["job_id"])
+        parent_after = client.get(f"/jobs/{parent['job_id']}").json()
+
+    assert accepted.status_code == 202
+    assert failed["state"] == "partial"
+    assert child["state"] in {"queued", "running"}
+    assert child["retry_of"] == parent["job_id"]
+    assert finished["state"] == "done"
+    assert [report["source"] for report in finished["documents"]] == ["bad.txt"]
+    assert finished["failures"] == []
+    assert [report["source"] for report in parent_after["documents"]] == ["act.txt"]
+    assert parent_after["state"] == "partial", "the parent remains the history it was"
+    assert ocr.calls == ["bad.txt", "act.txt", "bad.txt"]
+
+
+def test_an_active_retry_is_a_conflict(tmp_path: Path) -> None:
+    docs = {"bad.txt": b"corrupt", "act.txt": DOCS["act.txt"]}
+    with _client(tmp_path, docs=docs, ocr=_RetryRaceOcr()) as client:
+        parent = client.post("/ingest", json={"sources": ["bad.txt", "act.txt"]}).json()
+        _wait_for_job(client, parent["job_id"])
+        child = client.post(f"/jobs/{parent['job_id']}/retry").json()
+        _wait_for_state(client, child["job_id"], "running")
+        second = client.post(f"/jobs/{parent['job_id']}/retry")
+        client.post(f"/jobs/{child['job_id']}/cancel")
+        _wait_for_job(client, child["job_id"])
+
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "JobConflict"
+
+
+def test_a_finished_job_cannot_be_retried(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        job_id = client.post("/ingest").json()["job_id"]
+        _wait_for_job(client, job_id)
+        response = client.post(f"/jobs/{job_id}/retry")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "JobConflict"
+
+
 def test_whitespace_query_is_a_structured_400(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         response = client.post("/ask", json={"query": "   "})
@@ -934,7 +1030,14 @@ def test_job_state_is_an_enum_on_the_wire(tmp_path: Path) -> None:
 
     assert accepted.status_code == 202
     assert accepted.json()["state"] in {"queued", "running", "done"}
-    assert job.json()["state"] in {"queued", "running", "done", "failed", "cancelled"}
+    assert job.json()["state"] in {
+        "queued",
+        "running",
+        "done",
+        "partial",
+        "failed",
+        "cancelled",
+    }
 
 
 PDF = "%PDF-1.7\nАкт подписан директором.\n".encode()
@@ -1104,7 +1207,7 @@ def test_an_interrupted_upload_job_is_resumed(tmp_path: Path) -> None:
     (jobs_root / "cafe12.json").write_text(
         json.dumps(
             {
-                "version": JOURNAL_VERSION,
+                "version": 1,
                 "id": "cafe12",
                 "principal": {"subject": "local", "scopes": ["*"], "kind": "local"},
                 "paths": [],
@@ -1131,8 +1234,40 @@ def test_an_interrupted_upload_job_is_resumed(tmp_path: Path) -> None:
 
     journal = json.loads((jobs_root / "cafe12.json").read_text(encoding="utf-8"))
     assert status["state"] == "done", status["error"]
+    assert journal["version"] == JOURNAL_VERSION, "a v1 journal is migrated by the next write"
     assert journal["attempts"] == 2, "the interrupted attempt is counted, not forgotten"
+    assert journal["units"][0]["state"] == "done"
     assert status["documents"][0]["origin"] == "upload"
+
+
+def test_a_v1_paths_journal_is_replanned_instead_of_trusting_the_argument(
+    tmp_path: Path,
+) -> None:
+    """A v1 paths entry is the argument, not the files: retrying must expand it again."""
+    journal = {
+        "version": 1,
+        "id": "beef01",
+        "principal": {"subject": "local", "scopes": ["*"], "kind": "local"},
+        "paths": [str(tmp_path)],
+        "sources": [],
+        "upload_id": "",
+        "upload_name": "",
+        "upload_title": "",
+        "state": "failed",
+        "total": 3,
+        "processed": 0,
+        "error": "PermanentError: unreadable",
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "started_at": "2026-01-01T00:00:01+00:00",
+        "finished_at": "2026-01-01T00:00:02+00:00",
+        "attempts": 1,
+        "documents": [],
+    }
+
+    job = _load(journal)
+
+    assert job.state is JobState.failed
+    assert job.units == [], "an empty ledger makes the retry re-expand the directory"
 
 
 # --- streaming, rename and delete -------------------------------------------

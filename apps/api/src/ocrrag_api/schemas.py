@@ -143,6 +143,13 @@ class IngestRequest(ApiModel):
         return self
 
 
+class JobFailure(ApiModel):
+    """One unit that did not reach the index, named as the job named it."""
+
+    target: str
+    error: str
+
+
 class JobStatus(ApiModel):
     job_id: str
     state: JobState
@@ -155,6 +162,9 @@ class JobStatus(ApiModel):
     total: int | None
     processed: int
     error: str | None = None
+    # A retry names the failed parent; empty for a job the client submitted directly.
+    retry_of: str = ""
+    failures: tuple[JobFailure, ...] = ()
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None

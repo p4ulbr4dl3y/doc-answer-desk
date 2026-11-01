@@ -81,7 +81,14 @@ from ocrrag_services import (
 )
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
-from .jobs import DEFAULT_JOBS_ROOT, Job, JobNotCancellable, JobRegistry
+from .jobs import (
+    DEFAULT_JOBS_ROOT,
+    Job,
+    JobNotCancellable,
+    JobNotRetryable,
+    JobRegistry,
+    JobRetryActive,
+)
 from .schemas import (
     AskRequest,
     AskResponse,
@@ -92,6 +99,7 @@ from .schemas import (
     DocumentsResponse,
     IngestAccepted,
     IngestRequest,
+    JobFailure,
     JobsResponse,
     JobStatus,
     MeResponse,
@@ -177,6 +185,7 @@ def create_app(
             jobs_stream,
             job_status,
             cancel_job,
+            retry_job,
             list_recorded_sessions,
             recorded_session,
             rename_recorded_session,
@@ -199,6 +208,8 @@ def create_app(
             DocumentNotFound: _document_not_found,
             SourceGone: _source_gone,
             JobNotCancellable: _job_conflict,
+            JobNotRetryable: _job_conflict,
+            JobRetryActive: _job_conflict,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
         },
@@ -790,6 +801,10 @@ def _job_status(job: Job) -> JobStatus:
         total=job.total,
         processed=job.processed,
         error=job.error,
+        retry_of=job.retry_of,
+        failures=tuple(
+            JobFailure(target=unit.label, error=unit.error or "failed") for unit in job.failures
+        ),
         created_at=job.created_at,
         started_at=job.started_at,
         finished_at=job.finished_at,
@@ -808,6 +823,22 @@ async def cancel_job(
     an error, but cancelling a finished job is a state conflict.
     """
     job = await state.jobs.cancel(principal, job_id)
+    if job is None:
+        raise NotFoundException(detail=f"unknown job {job_id!r}")
+    return _job_status(job)
+
+
+@post("/jobs/{job_id:str}/retry", status_code=202)
+async def retry_job(
+    job_id: FromPath[str], principal: NamedDependency[Principal], state: State
+) -> JobStatus:
+    """Retry only a failed or partial job's unfinished units, as a new job.
+
+    The parent stays terminal: its history is what happened, and the child's `retry_of`
+    makes the relationship visible. A retry that is already queued or running is a
+    conflict rather than a second worker racing the same files.
+    """
+    job = await state.jobs.retry(principal, job_id)
     if job is None:
         raise NotFoundException(detail=f"unknown job {job_id!r}")
     return _job_status(job)

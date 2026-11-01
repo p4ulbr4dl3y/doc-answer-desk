@@ -12,7 +12,7 @@ import json
 import logging
 import os
 import secrets
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -21,7 +21,7 @@ from typing import Any
 
 import anyio
 from anyio.abc import TaskGroup
-from ocrrag_core import ConfigError, OcrRagError
+from ocrrag_core import ConfigError, OcrRagError, PermanentError
 from ocrrag_services import IngestReport, PipelineService, Principal, expand_paths
 
 log = logging.getLogger(__name__)
@@ -33,15 +33,26 @@ MAX_JOBS = 100
 MAX_ATTEMPTS = 3
 DEFAULT_JOBS_ROOT = Path("data/jobs")
 # The journal is a published local format: an unknown version is skipped, never guessed.
-JOURNAL_VERSION = 1
+# Version 2 adds the unit ledger; version 1 journals are migrated on read, never rewritten
+# in place until the next state change (ADR-0037).
+JOURNAL_VERSION = 2
 
 
 class JobState(StrEnum):
     queued = "queued"
     running = "running"
     done = "done"
+    # Some units finished, some failed permanently: the index moved, but not completely.
+    partial = "partial"
     failed = "failed"
     cancelled = "cancelled"
+
+
+class UnitState(StrEnum):
+    pending = "pending"
+    running = "running"
+    done = "done"
+    failed = "failed"
 
 
 class JobKind(StrEnum):
@@ -57,8 +68,45 @@ class JobNotCancellable(Exception):
     """The job reached a terminal state before the cancel arrived."""
 
 
+class JobNotRetryable(Exception):
+    """The job is not in a state whose unfinished work can be retried."""
+
+
+class JobRetryActive(Exception):
+    """A retry of the same job is already queued or running."""
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _describe(exc: BaseException) -> str:
+    """A failure belongs to the job, so keep the type that tells a client how to react."""
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _unit_error(exc: PermanentError) -> str:
+    """A missing upload blob has one useful instruction: send the file again."""
+    if str(exc).startswith("blob ") and str(exc).endswith(" is gone"):
+        return "Файл больше не хранится на сервере. Загрузите его заново."
+    return _describe(exc)
+
+
+@dataclass
+class JobUnit:
+    """One document's place in a job, durable across restarts.
+
+    A unit is the recovery boundary: OCR is not checkpointed page by page, because a
+    document write is atomic and idempotent. The ledger says which files still need work,
+    so a retry never pays for a successful OCR twice (ADR-0037).
+    """
+
+    key: str
+    label: str
+    state: UnitState = UnitState.pending
+    attempts: int = 0
+    error: str | None = None
+    document_id: str = ""
 
 
 @dataclass
@@ -72,11 +120,14 @@ class Job:
     upload_id: str = ""
     upload_name: str = ""
     upload_title: str = ""
+    # A retry is a new job: the failed parent stays honest history and every job id names
+    # the work that was actually attempted (ADR-0037).
+    retry_of: str = ""
     state: JobState = JobState.queued
     total: int | None = None
     processed: int = 0
-    # The entry being read right now: an upload name or a source uri. A page counter cannot
-    # be known before the OCR runs, but the file it is working on can.
+    # The entry being read right now: a file name or a source uri. A page counter cannot be
+    # known before the OCR runs, but the file it is working on can.
     current: str = ""
     # What the pipeline is doing with that entry. Empty is a normal value: a job restored
     # from an older journal has no stage, and a finished one has nothing left to do.
@@ -89,6 +140,7 @@ class Job:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     attempts: int = 0
+    units: list[JobUnit] = field(default_factory=list)
     documents: list[IngestReport] = field(default_factory=list)
 
     @property
@@ -115,6 +167,10 @@ class Job:
         if self.paths:
             return self.paths
         return ()
+
+    @property
+    def failures(self) -> tuple[JobUnit, ...]:
+        return tuple(unit for unit in self.units if unit.state is UnitState.failed)
 
 
 class JobRegistry:
@@ -193,7 +249,7 @@ class JobRegistry:
             return None
         if job.state is JobState.cancelled:
             return job
-        if job.state in (JobState.done, JobState.failed):
+        if job.state in (JobState.done, JobState.partial, JobState.failed):
             raise JobNotCancellable(f"job {job_id!r} already finished as {job.state.value}")
         job.cancel_requested = True
         scope = self._scopes.get(job.id)
@@ -204,6 +260,64 @@ class JobRegistry:
             job.finished_at = _now()
             await self._journal(job)
         return job
+
+    async def retry(self, principal: Principal, job_id: str) -> Job | None:
+        """Start a new job over the parent's unfinished units; the parent never mutates.
+
+        A failed or partial job is history, not a paused job: reopening it would erase the
+        difference between what was attempted and what the client sees now. The child has
+        `retry_of` and copies only failed and pending units, so successful OCR is not paid
+        for twice. An active retry is a conflict; a second click while it runs must not
+        start parallel work on the same files.
+        """
+        principal.require("ingest")
+        parent = self._jobs.get(job_id)
+        if parent is None or (
+            not principal.sees_every_session() and parent.subject != principal.subject
+        ):
+            return None
+        if parent.state not in (JobState.failed, JobState.partial):
+            raise JobNotRetryable(f"job {job_id!r} is {parent.state.value}, not retryable")
+        active = next(
+            (
+                job
+                for job in self._jobs.values()
+                if job.retry_of == parent.id and job.state in (JobState.queued, JobState.running)
+            ),
+            None,
+        )
+        if active is not None:
+            raise JobRetryActive(f"job {job_id!r} already has an active retry")
+        # An empty ledger means the parent failed before it could snapshot its work (an
+        # empty connector, for example). Retrying it re-plans from the current source, while
+        # a non-empty ledger is a snapshot and must not silently grow to include new files.
+        units = [
+            JobUnit(key=unit.key, label=unit.label)
+            for unit in parent.units
+            if unit.state in (UnitState.failed, UnitState.pending)
+        ]
+        if parent.units and not units:
+            raise JobNotRetryable(f"job {job_id!r} has nothing left to retry")
+        child = Job(
+            id=secrets.token_hex(6),
+            principal=parent.principal,
+            paths=parent.paths,
+            sources=parent.sources,
+            upload_id=parent.upload_id,
+            upload_name=parent.upload_name,
+            upload_title=parent.upload_title,
+            retry_of=parent.id,
+            total=len(units) if units else None,
+            units=units,
+        )
+        # Register before the first await so two simultaneous clicks cannot both pass the
+        # active check and create two children for one parent.
+        self._jobs[child.id] = child
+        await self._journal(child, strict=True)
+        await self._prune()
+        self._tasks.start_soon(self._run, child)
+        log.info("retrying ingest job %s as %s", parent.id, child.id)
+        return child
 
     def list(self, principal: Principal) -> tuple[Job, ...]:
         """Only this caller's jobs, newest first: an id is not the only secret."""
@@ -231,14 +345,16 @@ class JobRegistry:
                     try:
                         await self._ingest(job)
                     except OcrRagError as exc:
+                        job.error = _describe(exc)
+                        self._fail_running(job, job.error)
                         job.state = JobState.failed
-                        job.error = f"{type(exc).__name__}: {exc}"
                     except Exception as exc:  # boundary: fail the job, not the server
                         log.exception("ingest job %s crashed", job.id)
-                        job.state = JobState.failed
                         job.error = f"internal error: {type(exc).__name__}"
+                        self._fail_running(job, job.error)
+                        job.state = JobState.failed
                     else:
-                        job.state = JobState.done
+                        job.state = self._outcome(job)
                     finally:
                         # Reaching here through Cancelled means the scope was cancelled:
                         # a shutdown is not an intent to cancel, so only an explicit
@@ -247,12 +363,65 @@ class JobRegistry:
                             job.state = JobState.cancelled
                 finally:
                     self._scopes.pop(job.id, None)
-                    if job.state in (JobState.done, JobState.failed, JobState.cancelled):
+                    if job.state in (
+                        JobState.done,
+                        JobState.partial,
+                        JobState.failed,
+                        JobState.cancelled,
+                    ):
                         job.current = ""
                         job.stage = ""
                         job.finished_at = _now()
                         with anyio.CancelScope(shield=True):
                             await self._journal(job)
+
+    @staticmethod
+    def _fail_running(job: Job, error: str) -> None:
+        """A systemic failure belongs to the unit in flight as much as to the job."""
+        for unit in job.units:
+            if unit.state is UnitState.running:
+                unit.state = UnitState.failed
+                unit.error = error
+        _refresh_progress(job)
+
+    @staticmethod
+    def _outcome(job: Job) -> JobState:
+        """Finish honestly: all done, some done, or nothing done."""
+        if not job.units:
+            return JobState.failed
+        done = sum(1 for unit in job.units if unit.state is UnitState.done)
+        if done == len(job.units):
+            return JobState.done
+        return JobState.partial if done else JobState.failed
+
+    async def _prepare(self, job: Job) -> None:
+        """Snapshot the work once; a restart or a retry reads the same list.
+
+        `paths` is expanded here rather than at submission so a directory is read once,
+        in the worker, where its cost does not delay the 202. The snapshot is journaled
+        before the first document is touched, so the next process knows what was planned
+        even if it never got to finish the first file.
+        """
+        if job.units:
+            _refresh_progress(job)
+            return
+        if job.upload_id:
+            job.units = [
+                JobUnit(key=job.upload_id, label=job.upload_name or job.upload_id),
+            ]
+        elif job.paths:
+            files = await anyio.to_thread.run_sync(
+                expand_paths, tuple(Path(path) for path in job.paths)
+            )
+            job.units = [JobUnit(key=str(file.resolve()), label=file.name) for file in files]
+        elif job.sources:
+            job.units = [JobUnit(key=uri, label=uri) for uri in job.sources]
+        else:
+            view = await self._service.sources(job.principal)
+            if not view.sources:
+                raise ConfigError("connector found no sources")
+            job.units = [JobUnit(key=source.uri, label=source.uri) for source in view.sources]
+        _refresh_progress(job)
 
     async def _ingest(self, job: Job) -> None:
         # The pipeline owns the stage names; the job only remembers the last one it heard.
@@ -261,59 +430,51 @@ class JobRegistry:
         def progress(stage: str) -> None:
             job.stage = stage
 
+        await self._prepare(job)
+        await self._journal(job)
+        for unit in job.units:
+            # Done is done, and a permanent failure stays failed for this job: only a new
+            # retry job resets it. A unit left running by a crash is retried below.
+            if unit.state in (UnitState.done, UnitState.failed):
+                continue
+            job.current = unit.label
+            job.stage = ""
+            unit.state = UnitState.running
+            unit.attempts += 1
+            await self._journal(job)
+            try:
+                report = await self._ingest_unit(job, unit, progress)
+            except PermanentError as exc:
+                # One damaged file is not a broken pipeline: record it and keep going.
+                unit.state = UnitState.failed
+                unit.error = _unit_error(exc)
+                _refresh_progress(job)
+                await self._journal(job)
+                continue
+            unit.state = UnitState.done
+            unit.error = None
+            unit.document_id = report.document_id
+            job.documents.append(report)
+            _refresh_progress(job)
+            await self._journal(job)
+
+    async def _ingest_unit(
+        self,
+        job: Job,
+        unit: JobUnit,
+        progress: Callable[[str], None],
+    ) -> IngestReport:
         if job.upload_id:
-            job.total = 1
-            job.current = job.upload_name
-            job.stage = ""
-            await self._journal(job)
-            job.documents.append(
-                await self._service.ingest_upload(
-                    job.principal,
-                    job.upload_id,
-                    title=job.upload_title,
-                    name=job.upload_name,
-                    progress=progress,
-                )
+            return await self._service.ingest_upload(
+                job.principal,
+                job.upload_id,
+                title=job.upload_title,
+                name=job.upload_name,
+                progress=progress,
             )
-            job.processed += 1
-            return
         if job.paths:
-            files = await anyio.to_thread.run_sync(
-                expand_paths, tuple(Path(path) for path in job.paths)
-            )
-            job.total = len(files)
-            for file in files:
-                job.current = file.name
-                job.stage = ""
-                await self._journal(job)
-                job.documents.append(
-                    await self._service.ingest_file(job.principal, file, progress=progress)
-                )
-                job.processed += 1
-            return
-        if job.sources:
-            job.total = len(job.sources)
-            for uri in job.sources:
-                job.current = uri
-                job.stage = ""
-                await self._journal(job)
-                job.documents.append(
-                    await self._service.ingest_source(job.principal, uri, progress=progress)
-                )
-                job.processed += 1
-            return
-        view = await self._service.sources(job.principal)
-        if not view.sources:
-            raise ConfigError("connector found no sources")
-        job.total = len(view.sources)
-        for source in view.sources:
-            job.current = source.uri
-            job.stage = ""
-            await self._journal(job)
-            job.documents.append(
-                await self._service.ingest_source(job.principal, source.uri, progress=progress)
-            )
-            job.processed += 1
+            return await self._service.ingest_file(job.principal, Path(unit.key), progress=progress)
+        return await self._service.ingest_source(job.principal, unit.key, progress=progress)
 
     # --- journal -------------------------------------------------------------
 
@@ -341,13 +502,23 @@ class JobRegistry:
             job.finished_at = _now()
             await self._journal(job)
             return
+        # A unit that was in flight did not finish: its document write may or may not have
+        # landed, and re-running is idempotent. Successful and permanently failed units
+        # stay as they are; only pending work is attempted again.
+        for unit in job.units:
+            if unit.state is UnitState.running:
+                unit.state = UnitState.pending
         job.state = JobState.queued
         job.started_at = None
         job.finished_at = None
         job.error = None
+        job.current = ""
+        job.stage = ""
+        _refresh_progress(job)
         if job.attempts >= MAX_ATTEMPTS:
             job.state = JobState.failed
             job.error = f"interrupted {job.attempts} times, not retrying"
+            self._fail_running(job, job.error)
             job.finished_at = _now()
             await self._journal(job)
             return
@@ -405,7 +576,13 @@ class JobRegistry:
             (
                 job
                 for job in self._jobs.values()
-                if job.state in (JobState.done, JobState.failed, JobState.cancelled)
+                if job.state
+                in (
+                    JobState.done,
+                    JobState.partial,
+                    JobState.failed,
+                    JobState.cancelled,
+                )
             ),
             key=lambda job: (job.created_at, job.id),
             reverse=True,
@@ -423,6 +600,12 @@ class JobRegistry:
             (self._root / f"{job_id}.json").unlink(missing_ok=True)
 
 
+def _refresh_progress(job: Job) -> None:
+    """Progress is the ledger, not a second counter that can disagree with it."""
+    job.total = len(job.units)
+    job.processed = sum(1 for unit in job.units if unit.state in (UnitState.done, UnitState.failed))
+
+
 def _dump(job: Job) -> dict[str, Any]:
     return {
         "version": JOURNAL_VERSION,
@@ -433,6 +616,7 @@ def _dump(job: Job) -> dict[str, Any]:
         "upload_id": job.upload_id,
         "upload_name": job.upload_name,
         "upload_title": job.upload_title,
+        "retry_of": job.retry_of,
         "state": job.state.value,
         "total": job.total,
         "processed": job.processed,
@@ -444,13 +628,31 @@ def _dump(job: Job) -> dict[str, Any]:
         "started_at": job.started_at.isoformat() if job.started_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         "attempts": job.attempts,
+        "units": [
+            {
+                "key": unit.key,
+                "label": unit.label,
+                "state": unit.state.value,
+                "attempts": unit.attempts,
+                "error": unit.error,
+                "document_id": unit.document_id,
+            }
+            for unit in job.units
+        ],
         "documents": [report.model_dump(mode="json") for report in job.documents],
     }
 
 
 def _load(payload: dict[str, Any]) -> Job:
-    if payload.get("version") != JOURNAL_VERSION:
-        raise ValueError(f"unsupported journal version {payload.get('version')!r}")
+    version = payload.get("version")
+    if version not in (1, JOURNAL_VERSION):
+        raise ValueError(f"unsupported journal version {version!r}")
+    state = JobState(payload["state"])
+    units = (
+        [_load_unit(item) for item in payload.get("units", [])]
+        if version == JOURNAL_VERSION
+        else _legacy_units(payload, state)
+    )
     return Job(
         id=str(payload["id"]),
         principal=Principal.model_validate(payload["principal"]),
@@ -459,7 +661,8 @@ def _load(payload: dict[str, Any]) -> Job:
         upload_id=str(payload.get("upload_id") or ""),
         upload_name=str(payload.get("upload_name") or ""),
         upload_title=str(payload.get("upload_title") or ""),
-        state=JobState(payload["state"]),
+        retry_of=str(payload.get("retry_of") or ""),
+        state=state,
         total=None if payload.get("total") is None else int(payload["total"]),
         processed=int(payload.get("processed") or 0),
         current=str(payload.get("current") or ""),
@@ -470,8 +673,50 @@ def _load(payload: dict[str, Any]) -> Job:
         started_at=_time(payload["started_at"]) if payload.get("started_at") else None,
         finished_at=_time(payload["finished_at"]) if payload.get("finished_at") else None,
         attempts=int(payload.get("attempts") or 0),
+        units=units,
         documents=[IngestReport.model_validate(item) for item in payload.get("documents", [])],
     )
+
+
+def _load_unit(payload: dict[str, Any]) -> JobUnit:
+    return JobUnit(
+        key=str(payload["key"]),
+        label=str(payload.get("label") or payload["key"]),
+        state=UnitState(payload.get("state", UnitState.pending)),
+        attempts=int(payload.get("attempts") or 0),
+        error=None if payload.get("error") is None else str(payload["error"]),
+        document_id=str(payload.get("document_id") or ""),
+    )
+
+
+def _legacy_units(payload: dict[str, Any], state: JobState) -> list[JobUnit]:
+    """Version 1 knew only a count; infer a ledger without inventing success.
+
+    The old worker processed the list in order and stopped at the first failure, so the
+    first `processed` entries were successful. Other entries are pending while the job can
+    still move and failed once it cannot; retrying either a failed or an interrupted job
+    selects the same unfinished set.
+    """
+    upload_id = str(payload.get("upload_id") or "")
+    if upload_id:
+        targets = [(upload_id, str(payload.get("upload_name") or upload_id))]
+    elif payload.get("sources"):
+        targets = [(str(item), str(item)) for item in payload["sources"]]
+    else:
+        # A `paths` entry is the argument the client sent, not the files it expanded to:
+        # the old journal never recorded them. Leaving the ledger empty makes a retry
+        # re-expand the directory instead of treating it as one unreadable file.
+        targets = []
+    processed = int(payload.get("processed") or 0)
+    units: list[JobUnit] = []
+    for index, (key, label) in enumerate(targets):
+        if state is JobState.done or index < processed:
+            units.append(JobUnit(key=key, label=label, state=UnitState.done))
+        elif state in (JobState.failed, JobState.partial):
+            units.append(JobUnit(key=key, label=label, state=UnitState.failed))
+        else:
+            units.append(JobUnit(key=key, label=label))
+    return units
 
 
 def _time(value: object) -> datetime:
@@ -488,6 +733,10 @@ __all__ = [
     "Job",
     "JobKind",
     "JobNotCancellable",
+    "JobNotRetryable",
     "JobRegistry",
+    "JobRetryActive",
     "JobState",
+    "JobUnit",
+    "UnitState",
 ]

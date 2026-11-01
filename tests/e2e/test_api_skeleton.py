@@ -63,6 +63,9 @@ def test_http_corpus_to_answer_with_citation(tmp_path: Path) -> None:
     app = create_app(
         spec_path=spec,
         sessions_root=tmp_path / "sessions",
+        # A journal left by a previous run would appear in the history this test asserts
+        # on, so the job store is as private as the sessions.
+        jobs_root=tmp_path / "jobs",
         registry=_registry(docs),
     )
 
