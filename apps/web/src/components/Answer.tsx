@@ -60,6 +60,11 @@ function AnswerText({
   )
 }
 
+/**
+ * The copy action belongs to the answer, not to its sources: it sits in the answer's own
+ * header, where the reader looks for "what can I do with this". An icon keeps the row
+ * quiet; the check mark and the red caption are the feedback.
+ */
 function CopyButton({ text }: { text: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
@@ -69,17 +74,65 @@ function CopyButton({ text }: { text: string }) {
     window.setTimeout(() => setState('idle'), copied ? 1600 : 3200)
   }
 
+  const label =
+    state === 'copied'
+      ? 'Ответ скопирован'
+      : state === 'failed'
+        ? 'Не удалось скопировать'
+        : 'Скопировать ответ'
+
   return (
-    <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-      {/* A copy that did not happen must say so: a button that looks pressed and changes
-          nothing reads as a broken product. */}
-      <span aria-live="polite" className="text-caption text-ink-faint">
-        {state === 'failed' ? 'Не удалось скопировать — выделите текст вручную.' : ''}
+    <>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={label}
+        title={label}
+        className={`relative ml-auto flex shrink-0 items-center justify-center rounded-control transition-colors can-hover:bg-rule/60 can-hover:text-ink after:absolute after:-inset-1.5 after:content-[''] ${
+          state === 'failed'
+            ? 'h-8 gap-1 px-2 text-caption font-medium text-rust'
+            : 'size-8 text-ink-faint'
+        }`}
+      >
+        {state === 'failed' ? (
+          'Не скопировалось'
+        ) : state === 'copied' ? (
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="size-4 text-jade"
+          >
+            <path d="m5 12 4.5 4.5L19 7" />
+          </svg>
+        ) : (
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="size-4"
+          >
+            <rect x="9" y="9" width="11" height="11" rx="1.5" />
+            <path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15" />
+          </svg>
+        )}
+      </button>
+      {/* A copy that did not happen must say so to a reader who cannot see the icon. */}
+      <span role="status" className="sr-only">
+        {state === 'failed'
+          ? 'Не удалось скопировать. Выделите текст вручную.'
+          : state === 'copied'
+            ? 'Ответ скопирован.'
+            : ''}
       </span>
-      <Button variant="ghost" size="sm" onClick={() => void copy()}>
-        {state === 'copied' ? 'Скопировано' : 'Скопировать'}
-      </Button>
-    </span>
+    </>
   )
 }
 
@@ -198,7 +251,8 @@ function CitationRow({
         onPointerLeave={hide}
         onFocus={show}
         onBlur={hide}
-        className="flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick hover:bg-marker-soft/60"
+        className="flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60"
+        title={label}
       >
         {body}
         <span aria-hidden="true" className="text-ink-faint">
@@ -258,7 +312,10 @@ export function Answer({
   refused?: boolean
 }) {
   const parsed = useMemo(() => parseAnswer(text, citations), [text, citations])
-  const [showEvidence, setShowEvidence] = useState(parsed.body.length === 0)
+  // `null` means "nobody chose": the answer opens its quotes only when it has no summary
+  // to show instead. A choice the reader made survives the stream rerendering the body.
+  const [manual, setManual] = useState<boolean | null>(null)
+  const showEvidence = manual ?? parsed.body.length === 0
   const cut = truncated ?? parsed.truncated
 
   /** "" for a one-page document: the page number is the whole document there. */
@@ -285,12 +342,14 @@ export function Answer({
   return (
     // An answer is the page, not a card in a grid of cards: it sits on the paper with
     // only its own heading rule above it.
-    <article className="max-w-[68ch]">
-      <div className="flex items-baseline gap-2">
+    <article>
+      <div className="flex items-center gap-2">
         <h2 className="rule-label">Ответ</h2>
         {ts ? (
           <span className="numeric font-mono text-caption text-ink-faint">{formatTime(ts)}</span>
         ) : null}
+        {/* The action sits with the answer it copies, not under its sources. */}
+        <CopyButton text={copyText} />
       </div>
 
       <div className="mt-2 border-t border-rule pt-3">
@@ -328,7 +387,7 @@ export function Answer({
                 variant="ghost"
                 size="sm"
                 aria-expanded={showEvidence}
-                onClick={() => setShowEvidence((value) => !value)}
+                onClick={() => setManual(!showEvidence)}
               >
                 {showEvidence
                   ? 'Скрыть цитаты'
@@ -369,10 +428,6 @@ export function Answer({
             </ol>
           </div>
         ) : null}
-
-        <div className="mt-1 flex flex-wrap items-center justify-end">
-          <CopyButton text={copyText} />
-        </div>
       </div>
     </article>
   )

@@ -155,6 +155,16 @@ describe('parseAnswer', () => {
     const parsed = parseAnswer('В чанке 2 указан срок.', CITATIONS)
     expect(piecesText(parsed.body)).toBe('В фрагменте 2 указан срок.')
   })
+
+  it('renders OCR corner brackets as Russian quotes', () => {
+    const parsed = parseAnswer(
+      'Крылова Кристина Андреевна, именуемая в дальнейшем 《Покупатель》, заключила договор.',
+      [],
+    )
+    expect(piecesText(parsed.body)).toBe(
+      'Крылова Кристина Андреевна, именуемая в дальнейшем «Покупатель», заключила договор.',
+    )
+  })
 })
 
 describe('cleanSnippet', () => {
@@ -184,6 +194,12 @@ describe('cleanSnippet', () => {
 
   it('removes a truncation marker from the quote', () => {
     expect(cleanSnippet('Срок — бессрочно [обрезано]')).toBe('Срок — бессрочно')
+  })
+
+  it('renders OCR corner brackets as Russian quotes', () => {
+    expect(cleanSnippet('именуемая в дальнейшем 《Покупатель》, с другой стороны')).toBe(
+      'именуемая в дальнейшем «Покупатель», с другой стороны',
+    )
   })
 })
 

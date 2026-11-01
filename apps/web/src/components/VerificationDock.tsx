@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef } from 'react'
-import type { TouchEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 
 import { usePages } from '@/api/queries'
 import type { Citation } from '@/api/types'
@@ -69,27 +69,54 @@ export function VerificationDock({
     return () => document.removeEventListener('keydown', onKey)
   }, [open, activeTab, onActivate])
 
+  // The sheet follows the finger instead of jumping: a drag that ends past the threshold
+  // dismisses it, a short one relaxes back. Without the follow, a swipe feels like the
+  // sheet ignored it and then vanished.
+  const [drag, setDrag] = useState(0)
+  const gesture = useRef<{ startY: number; startedAt: number } | null>(null)
+
   if (!active) return null
 
   const key = citationKey(active)
 
-  function touchEnd(event: TouchEvent<HTMLDivElement>) {
-    const start = event.currentTarget.dataset.touchY
-    const end = event.changedTouches[0]?.clientY
-    if (start && end && end - Number(start) > 60) onClose(key)
+  function dragStart(event: ReactPointerEvent<HTMLDivElement>) {
+    // A mouse does not drag a bottom sheet; it clicks or scrolls.
+    if (event.pointerType === 'mouse') return
+    // A touch pointer is captured by its target implicitly, so the move and up events keep
+    // arriving at the handle after the finger has left it.
+    gesture.current = { startY: event.clientY, startedAt: event.timeStamp }
+  }
+
+  function dragMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!gesture.current) return
+    setDrag(Math.max(0, event.clientY - gesture.current.startY))
+  }
+
+  function dragEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = gesture.current
+    gesture.current = null
+    if (!start) return
+    const distance = event.clientY - start.startY
+    const elapsed = Math.max(event.timeStamp - start.startedAt, 1)
+    setDrag(0)
+    // A flick counts even when it is short: velocity is what the hand meant.
+    if (distance > 60 || (distance > 20 && distance / elapsed > 0.5)) onClose(key)
   }
 
   return (
     <aside
       aria-label="Проверка источников"
-      className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none"
+      style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
+      className={`fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none ${
+        drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'
+      }`}
     >
       <div
-        className="flex items-center justify-center py-1.5 lg:hidden"
-        onTouchStart={(event) =>
-          (event.currentTarget.dataset.touchY = String(event.touches[0]?.clientY ?? ''))
-        }
-        onTouchEnd={touchEnd}
+        className="flex touch-none items-center justify-center py-1.5 lg:hidden"
+        onPointerDown={dragStart}
+        onPointerMove={dragMove}
+        onPointerUp={dragEnd}
+        onPointerCancel={dragEnd}
       >
         <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
       </div>
@@ -117,7 +144,7 @@ export function VerificationDock({
                   aria-selected={tabKey === key}
                   onClick={() => onActivate(tabKey)}
                   className={`max-w-40 truncate py-2 pl-1.5 pr-1 ${
-                    tabKey === key ? 'font-medium text-ink' : 'text-ink-soft hover:text-ink'
+                    tabKey === key ? 'font-medium text-ink' : 'text-ink-soft can-hover:text-ink'
                   }`}
                   title={`${label}, ${pageLabel(citation.page_from, citation.page_to)}`}
                 >
@@ -127,7 +154,7 @@ export function VerificationDock({
                   type="button"
                   onClick={() => onClose(tabKey)}
                   aria-label={`Закрыть «${label}»`}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint hover:bg-paper hover:text-ink lg:size-8"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
                 >
                   ×
                 </button>
@@ -208,7 +235,7 @@ function CitationPanel({
               to="/corpus/$documentId"
               params={{ documentId: citation.document_id }}
               search={{ page_from: citation.page_from, page_to: citation.page_to }}
-              className="inline-flex min-h-11 shrink-0 items-center text-caption font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+              className="inline-flex min-h-11 shrink-0 items-center text-caption font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 can-hover:decoration-ink"
             >
               Открыть документ
             </Link>
@@ -224,7 +251,7 @@ function CitationPanel({
       </section>
 
       <details className="group border-t border-rule pt-2">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 text-caption font-medium text-ink-soft transition-colors hover:text-ink">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 text-caption font-medium text-ink-soft transition-colors can-hover:text-ink">
           <span>{gone ? 'Документ недоступен' : 'Страница целиком'}</span>
           <svg
             viewBox="0 0 24 24"

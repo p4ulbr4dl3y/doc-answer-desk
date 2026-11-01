@@ -34,7 +34,9 @@ function Elapsed() {
   }, [])
 
   return (
-    <span role="status" className="numeric font-mono text-caption text-ink-soft">
+    // A clock that ticks every second is not a status announcement: a live region here
+    // would read "1 second, 2 seconds" over the answer. `LiveSteps` announces the wait.
+    <span aria-hidden="true" className="numeric font-mono text-caption text-ink-soft">
       Ищу ответ… {seconds} с
     </span>
   )
@@ -69,19 +71,34 @@ export function Composer({
   const [focus] = useState(() => autoFocus && navigator.maxTouchPoints === 0)
   const [picker, setPicker] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // A popover belongs to its trigger, not to the edge of the form. The offset is measured
+  // when it opens, because the trigger's distance from the right edge depends on how many
+  // controls the row holds.
+  const [anchor, setAnchor] = useState({ picker: 0, settings: 0 })
   const pickerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const settingsTriggerRef = useRef<HTMLButtonElement>(null)
 
+  function offsetOf(node: HTMLButtonElement | null): number {
+    const form = node?.closest('form')
+    if (!node || !form) return 0
+    return Math.max(
+      0,
+      Math.round(form.getBoundingClientRect().right - node.getBoundingClientRect().right),
+    )
+  }
+
   // The field grows with the question instead of offering a drag handle: on a phone the
   // handle is unusable, and on a desktop it is the only piece of native chrome on screen.
+  // The cap lives in CSS (`max-h`), so a phone with the keyboard open does not lose half
+  // the screen to a long question.
   useLayoutEffect(() => {
     const node = inputRef.current
     if (!node) return
     node.style.height = 'auto'
-    node.style.height = `${Math.min(node.scrollHeight, 240)}px`
+    node.style.height = `${node.scrollHeight}px`
   }, [value])
 
   // A popover over the question, not a panel that pushes it down: attaching a document
@@ -134,6 +151,15 @@ export function Composer({
     inputRef.current?.focus()
   }
 
+  function send() {
+    if (blocked) return
+    // The request leaves with the settings it was sent with; a popover left open would
+    // describe a request that is already on its way.
+    setPicker(false)
+    setSettingsOpen(false)
+    onSubmit()
+  }
+
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Escape' && picker) {
       event.preventDefault()
@@ -142,7 +168,7 @@ export function Composer({
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      if (!blocked) onSubmit()
+      send()
     }
   }
 
@@ -153,7 +179,7 @@ export function Composer({
       className="relative rounded-panel border border-rule-strong bg-sheet shadow-sheet transition-colors duration-150 ease-out-quick focus-within:border-ink"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!blocked) onSubmit()
+        send()
       }}
     >
       {selected.length > 0 ? (
@@ -166,7 +192,7 @@ export function Composer({
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors hover:bg-rule hover:text-ink"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors can-hover:bg-rule can-hover:text-ink"
                 >
                   ×
                 </button>
@@ -181,7 +207,8 @@ export function Composer({
       {picker ? (
         <div
           ref={pickerRef}
-          className="border-b border-rule p-2 md:absolute md:bottom-full md:right-0 md:mb-2 md:w-80 md:border-0 md:p-0"
+          style={{ right: anchor.picker }}
+          className="border-b border-rule p-2 md:absolute md:bottom-full md:mb-2 md:w-80 md:border-0 md:p-0"
         >
           <DocumentPicker
             options={offered}
@@ -205,22 +232,24 @@ export function Composer({
         rows={2}
         disabled={disabled}
         aria-label="Вопрос"
-        className="block w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint"
+        className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
       />
 
-      <div className="flex flex-wrap items-center gap-2 px-2 pb-1.5">
-        {pending ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Elapsed />
-            {onCancel ? (
-              <Button variant="ghost" size="md" onClick={onCancel} aria-label="Остановить ответ">
-                Стоп
-              </Button>
-            ) : null}
-          </div>
-        ) : (
-          <span className="mr-auto" />
-        )}
+      <div className="flex items-center gap-2 px-2 pb-1.5">
+        {/* The left side keeps the row's growth, so the send button stays on the right
+            edge whether the turn is idle or running. */}
+        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
+          {pending ? (
+            <>
+              <Elapsed />
+              {onCancel ? (
+                <Button variant="ghost" size="md" onClick={onCancel} aria-label="Остановить ответ">
+                  Стоп
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+        </div>
 
         {offered.length > 0 && !pending ? (
           <Button
@@ -232,6 +261,7 @@ export function Composer({
             title="Прикрепить документ"
             onClick={() => {
               setSettingsOpen(false)
+              setAnchor((prev) => ({ ...prev, picker: offsetOf(triggerRef.current) }))
               setPicker((open) => !open)
             }}
           >
@@ -249,20 +279,23 @@ export function Composer({
                 strokeLinejoin="round"
               />
             </svg>
-            Документ
+            {/* A 320px phone cannot hold three labels in the row: the icon stands in,
+                and `aria-label` above keeps the name. */}
+            <span className="hidden min-[390px]:inline">Документ</span>
           </Button>
         ) : null}
 
-        {settings ? (
+        {settings && !pending ? (
           <button
             type="button"
             ref={settingsTriggerRef}
             aria-expanded={settingsOpen}
             onClick={() => {
               setPicker(false)
+              setAnchor((prev) => ({ ...prev, settings: offsetOf(settingsTriggerRef.current) }))
               setSettingsOpen((open) => !open)
             }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors hover:bg-rule/50 hover:text-ink md:min-h-9"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors can-hover:bg-rule/50 can-hover:text-ink md:min-h-9"
           >
             Настройки
             <svg
@@ -292,7 +325,8 @@ export function Composer({
       {settings && settingsOpen ? (
         <div
           ref={settingsRef}
-          className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:right-0 md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
+          style={{ right: anchor.settings }}
+          className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
         >
           <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
             <p className="text-small font-medium text-ink">Настройки</p>

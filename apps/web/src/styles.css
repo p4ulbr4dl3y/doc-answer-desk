@@ -73,6 +73,14 @@
   --color-azure: #2e4a86;
   --color-azure-soft: #e4e9f4;
 
+  /*
+   * One measure for the whole dialogue: the header, the questions, the answers and the
+   * composer share it, so the reader's eye moves down a single column instead of three
+   * different widths. In rem, not `ch`: `ch` would depend on the font of whichever
+   * element happens to carry it.
+   */
+  --container-measure: 36rem;
+
   --radius-control: 4px;
   --radius-panel: 8px;
 
@@ -119,6 +127,19 @@
      ordinary rule is too faint to carry that on a dark desk. */
   .page-sheet {
     border-color: var(--color-rule-strong);
+  }
+}
+
+/*
+ * Hover is a mouse idea: on a touch screen it fires on tap and stays painted until the
+ * next tap elsewhere. Movement and colour that answer a pointer are gated behind this
+ * variant, so a phone never shows a state it cannot leave.
+ */
+@custom-variant can-hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
   }
 }
 
@@ -178,14 +199,21 @@
     font-feature-settings: 'tnum' 1;
   }
 
+  /*
+   * Reduced motion means fewer and gentler animations, not none: colour still shows a
+   * state change, only movement and looping decorations are removed.
+   */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+      transition-property:
+        color, background-color, border-color, outline-color, fill, stroke, opacity, box-shadow !important;
+      transition-duration: 120ms !important;
+      transition-timing-function: ease-out !important;
     }
   }
 }
@@ -195,12 +223,21 @@
   .prose-text {
     @apply whitespace-pre-wrap font-serif text-read text-ink;
     max-width: 68ch;
+    /* A pasted URL or an OCR hash has no space to break at; it must break rather than
+       push the whole page sideways. */
+    overflow-wrap: anywhere;
   }
 
   .prose-doc {
     @apply whitespace-pre-wrap font-serif text-read text-ink;
     max-width: 68ch;
     line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+
+  /* For a container the reader types into: `w-fit` still breaks the unbreakable token. */
+  .wrap-anywhere {
+    overflow-wrap: anywhere;
   }
 
   /* A citation anchor looks like a marker stroke, because that is what it is. */

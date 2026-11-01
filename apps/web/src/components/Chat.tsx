@@ -6,11 +6,16 @@ import type { DocumentRef } from './Answer'
 import { LiveSteps } from './LiveSteps'
 import { EmptyState } from './ui'
 
-/** A question is a filed index card: ink on paper, aligned to the reader's own margin. */
+/**
+ * A question is a filed index card: ink on paper, aligned to the reader's own margin and
+ * to the same measure the answer keeps, so the dialogue has one right edge, not three.
+ */
 function Question({ text }: { text: string }) {
   return (
-    <div className="ml-auto w-fit max-w-2xl rounded-panel bg-ink px-3.5 py-2.5">
-      <p className="whitespace-pre-wrap font-serif text-read leading-6 text-sheet">{text}</p>
+    <div className="ml-auto w-fit max-w-full rounded-panel bg-ink px-3.5 py-2.5">
+      <p className="wrap-anywhere whitespace-pre-wrap font-serif text-read leading-6 text-sheet">
+        {text}
+      </p>
     </div>
   )
 }
@@ -28,8 +33,9 @@ export function ChatMessages({
     return <EmptyState title="Диалог пуст">Задайте первый вопрос в поле ниже.</EmptyState>
   }
   return (
-    // A screen reader hears a new answer when it arrives; the list is a log, not a table.
-    <ol className="space-y-8" aria-live="polite" aria-relevant="additions text">
+    // Not a live region: the turn that arrives while the reader waits is announced by
+    // `LiveAnswer`, and re-reading the whole log on every refetch only adds noise.
+    <ol className="space-y-8">
       {messages.map((message) => (
         <li key={message.seq}>
           {message.role === 'user' ? (
@@ -67,7 +73,7 @@ export function LiveAnswer({
   const answer = turn.answer?.answer
   const text = answer?.text ?? turn.text
   return (
-    <div className="space-y-3" aria-live="polite">
+    <div className="space-y-3">
       <Question text={turn.query} />
       <LiveSteps pending={turn.phase === 'streaming'} />
       {text ? (
@@ -80,6 +86,10 @@ export function LiveAnswer({
           refused={answer?.refused ?? undefined}
         />
       ) : null}
+      {/* One quiet announcement instead of streaming every token through a live region. */}
+      <p role="status" className="sr-only">
+        {turn.phase === 'done' ? 'Ответ готов.' : ''}
+      </p>
     </div>
   )
 }

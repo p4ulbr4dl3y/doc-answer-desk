@@ -58,6 +58,9 @@ export function SessionScreen() {
   const composerRef = useRef<HTMLDivElement | null>(null)
   const lastClosed = useRef<string | null>(null)
   const openCount = useRef(0)
+  // Follow the answer only while the reader is already at the end. Scrolling up to
+  // reread an earlier turn must not be undone by the next streamed token.
+  const stick = useRef(true)
 
   const pages = detail.data?.pages
   const messages = useMemo(
@@ -133,6 +136,8 @@ export function SessionScreen() {
     if (!node) return
     const main = node.closest('main')
     const measure = () => {
+      // Hidden behind an open source on a phone: keep the last gap for when it returns.
+      if (node.getBoundingClientRect().height === 0) return
       const reserved = main ? Number.parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0
       const covered = window.innerHeight - node.getBoundingClientRect().top
       setComposerGap(Math.max(0, Math.round(covered - reserved)))
@@ -249,15 +254,34 @@ export function SessionScreen() {
     narrow({ docs: rest.length > 0 ? rest : undefined })
   }
 
+  // "Near the end" is measured from the last pixel of the page, so a tall answer still
+  // counts as being read to the end, and a reader who scrolled up is left alone.
+  useEffect(() => {
+    const root = document.documentElement
+    function follow() {
+      stick.current = root.scrollHeight - window.scrollY - window.innerHeight < 160
+    }
+    window.addEventListener('scroll', follow, { passive: true })
+    return () => window.removeEventListener('scroll', follow)
+  }, [])
+
+  // A new dialogue opens at its first message, not wherever the old one was left.
+  useEffect(() => {
+    stick.current = true
+  }, [sessionId])
+
   // Follow new answers. Loading older pages does not change the last seq, so the reader
   // stays where they were instead of being thrown to the bottom.
   useEffect(() => {
+    if (!stick.current) return
     endRef.current?.scrollIntoView({ block: 'nearest' })
   }, [lastSeq, live?.text.length, live?.steps.length])
 
   async function submit() {
     const query = text.trim()
     if (!query || ask.pending || !allowed) return
+    // Sending is a deliberate jump to the answer that is about to arrive.
+    stick.current = true
     setText('')
     try {
       await ask.ask({
@@ -287,12 +311,8 @@ export function SessionScreen() {
         openCitations.length > 0 ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''
       }`}
     >
-      <div
-        className={`flex min-h-[70dvh] min-w-0 flex-col gap-6 lg:min-h-[calc(100dvh-8.5rem)] ${
-          openCitations.length > 0 ? '' : 'mx-auto w-full max-w-3xl'
-        }`}
-      >
-        <div className="max-w-[68ch] border-b border-rule pb-4">
+      <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 lg:min-h-[calc(100dvh-8.5rem)]">
+        <div className="border-b border-rule pb-4">
           <SessionHeader
             sessionId={sessionId}
             title={session?.title ?? 'Диалог'}
@@ -345,13 +365,21 @@ export function SessionScreen() {
         {/* The composer is pinned above the tab bar on a phone; the spacer lets the last
             answer scroll clear of it. On desktop it stays in the column flow. */}
         {allowed ? (
-          <div aria-hidden="true" className="md:hidden" style={{ height: composerGap }} />
+          <div
+            aria-hidden="true"
+            className={`md:hidden ${openCitations.length > 0 ? 'hidden' : ''}`}
+            style={{ height: composerGap }}
+          />
         ) : null}
 
         {allowed ? (
           <div
             ref={composerRef}
-            className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
+            className={`fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 ${
+              // The source sheet covers the lower half on a phone; an input hidden behind
+              // it is still focusable and reads as a broken control, so it leaves.
+              openCitations.length > 0 ? 'max-lg:hidden' : ''
+            }`}
           >
             <div className="mx-auto w-full max-w-7xl">
               {docs.length > 0 ? (

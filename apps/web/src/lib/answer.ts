@@ -151,9 +151,18 @@ function tokenize(
   return { pieces: tighten(merge(pieces)), unresolved }
 }
 
+/**
+ * OCR of a Russian contract sometimes keeps the Chinese corner brackets around a role
+ * name. They are the same quote, so they become «» — otherwise the page shows a glyph
+ * the reader has to decode, and the space after it reads as a typo.
+ */
+function normalizeQuotes(text: string): string {
+  return text.replace(/《/g, '«').replace(/》/g, '»')
+}
+
 function tidy(text: string): string {
   return (
-    dejargon(text)
+    normalizeQuotes(dejargon(text))
       .replace(/\r\n?/g, '\n')
       // The answerer sometimes emits markdown emphasis; the screen shows prose, so the
       // asterisks are noise rather than formatting.
@@ -195,7 +204,7 @@ const HAS_CONTENT = /[\p{L}\p{N}]/u
 export function cleanSnippet(text: string): string {
   const lines: string[] = []
   for (const raw of text.replace(TRUNCATED, ' ').replace(HTML_BREAK, '\n').split('\n')) {
-    const line = raw
+    const line = normalizeQuotes(raw)
       .replace(HTML_TAG, ' ')
       .replace(ESCAPED_PAREN, '')
       .replace(/\*\*/g, '')

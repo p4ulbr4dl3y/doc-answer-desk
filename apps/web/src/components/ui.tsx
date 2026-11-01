@@ -18,13 +18,13 @@ const VARIANTS: Record<ButtonVariant, string> = {
    * shape. A pale rectangle where a black button used to be reads as a broken screen.
    */
   primary:
-    'bg-ink text-sheet hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-faint disabled:active:translate-y-0',
+    'bg-ink text-sheet can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-faint disabled:active:translate-y-0',
   secondary:
-    'border border-rule-strong bg-sheet text-ink hover:border-ink-faint hover:bg-paper disabled:text-ink-faint disabled:hover:border-rule-strong disabled:hover:bg-sheet',
-  ghost: 'text-ink-soft hover:bg-rule/60 hover:text-ink disabled:text-ink-faint',
+    'border border-rule-strong bg-sheet text-ink can-hover:border-ink-faint can-hover:bg-paper disabled:text-ink-faint disabled:border-rule-strong disabled:bg-sheet',
+  ghost: 'text-ink-soft can-hover:bg-rule/60 can-hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.
-  quietDanger: 'text-rust hover:bg-rust-soft disabled:text-rust/40',
-  danger: 'bg-rust text-white hover:bg-rust/90 disabled:bg-rust/40',
+  quietDanger: 'text-rust can-hover:bg-rust-soft disabled:text-rust/40',
+  danger: 'bg-rust text-white can-hover:bg-rust/90 disabled:bg-rust/40',
 }
 
 const SIZES: Record<ButtonSize, string> = {
@@ -51,7 +51,7 @@ export function CloseButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink md:size-8 ${className}`}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8 ${className}`}
     >
       ×
     </button>
@@ -182,7 +182,7 @@ export function Select({
           setOpen(true)
         }}
         onKeyDown={onKeyDown}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-rule-strong bg-sheet px-2.5 text-left text-small text-ink transition-colors duration-150 ease-out-quick hover:border-ink-faint focus-visible:border-ink disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-9"
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-rule-strong bg-sheet px-2.5 text-left text-small text-ink transition-colors duration-150 ease-out-quick can-hover:border-ink-faint focus-visible:border-ink disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-9"
       >
         <span className="truncate">{options[selected]?.label ?? ''}</span>
         <svg

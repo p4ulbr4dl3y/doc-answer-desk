@@ -15,7 +15,7 @@ function navClass(isActive: boolean): string {
     'flex h-14 items-center px-3 text-small transition-colors duration-150 ease-out-quick'
   return isActive
     ? `${base} font-medium text-ink shadow-[inset_0_-2px_0_var(--color-ink)]`
-    : `${base} text-ink-soft hover:text-ink`
+    : `${base} text-ink-soft can-hover:text-ink`
 }
 
 function tabClass(isActive: boolean): string {
@@ -23,7 +23,7 @@ function tabClass(isActive: boolean): string {
     'flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium transition-colors duration-150 ease-out-quick'
   return isActive
     ? `${base} text-ink shadow-[inset_0_2px_0_var(--color-ink)]`
-    : `${base} text-ink-faint hover:text-ink`
+    : `${base} text-ink-faint can-hover:text-ink`
 }
 
 function IconChat() {
@@ -202,7 +202,7 @@ export function AppLayout() {
             <button
               type="button"
               onClick={openPalette}
-              className="flex min-h-8 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:text-ink"
+              className="flex min-h-8 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
             >
               <IconSearch />
               <span>Найти</span>
@@ -214,7 +214,7 @@ export function AppLayout() {
             {running.length > 0 ? (
               <Link
                 to="/queue"
-                className="numeric flex min-h-11 items-center gap-1.5 rounded-control border border-marker bg-marker-soft px-2 text-caption text-ink transition-colors hover:bg-marker/60 md:min-h-8"
+                className="numeric flex min-h-11 items-center gap-1.5 rounded-control border border-marker bg-marker-soft px-2 text-caption text-ink transition-colors can-hover:bg-marker/60 md:min-h-8"
                 title="Обработка документов идёт"
               >
                 <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-ink" />
@@ -237,7 +237,7 @@ export function AppLayout() {
 
       <nav
         aria-label="Основная навигация"
-        className="print-hide fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-sheet/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="print-hide fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-sheet pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <div className="mx-auto flex max-w-md">
           <Link to="/" className={tabClass(chat)} aria-current={chat ? 'page' : undefined}>
