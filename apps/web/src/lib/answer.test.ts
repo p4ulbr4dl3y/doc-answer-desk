@@ -55,6 +55,12 @@ describe('parseAnswer', () => {
     expect(parsed.truncated).toBe(false)
   })
 
+  it('does not leave a double space where a citation marker stood', () => {
+    expect(piecesText([{ text: 'Фрагмент ' }, { cite: 1 }, { text: ' содержит' }])).toBe(
+      'Фрагмент содержит',
+    )
+  })
+
   it('drops a run of citation markers after the final sentence', () => {
     const parsed = parseAnswer(
       'Они описаны в памятках. [4766b8ab3a1fc81b], [abf02d3a5f0bc700], [61a43cdd1f1307a2], [4766b8ab3a1fc81b].',

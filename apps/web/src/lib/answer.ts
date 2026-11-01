@@ -172,10 +172,14 @@ function tidy(text: string): string {
 }
 
 export function piecesText(pieces: AnswerPiece[]): string {
-  return pieces
-    .map((piece) => ('text' in piece ? piece.text : ''))
-    .join('')
-    .trim()
+  return (
+    pieces
+      .map((piece) => ('text' in piece ? piece.text : ''))
+      .join('')
+      // A citation marker is dropped here; the spaces on both sides of it must not double up.
+      .replace(/[ \t]{2,}/gu, ' ')
+      .trim()
+  )
 }
 
 const HTML_BREAK = /<br\s*\/?>/giu

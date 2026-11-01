@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import type { Citation } from '@/api/types'
 import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
-import { citationKey } from '@/lib/citation'
+import { citationKey, citationUrl } from '@/lib/citation'
 import { copyText } from '@/lib/clipboard'
 import { citedPageLabel, formatTime } from '@/lib/format'
 
@@ -126,15 +126,19 @@ function CitationRow({
   }, [])
 
   // The preview is measured once it is in the document, then pinned: above the row when
-  // there is room, below it when the row sits near the top, never past the side edges.
+  // there is room, below it when the row sits near the top, never past the side edges and
+  // never over the sticky header - a card that covers the navigation reads as a bug.
   useLayoutEffect(() => {
     const box = previewRef.current
     if (!anchor || !box) return
+    const header = document.querySelector<HTMLElement>('[data-app-header="true"]')
+    const headerBottom = header ? header.getBoundingClientRect().bottom : 0
+    const topLimit = Math.max(PREVIEW_GAP, headerBottom + PREVIEW_GAP)
     const width = Math.min(288, window.innerWidth - PREVIEW_GAP * 2)
     const height = box.offsetHeight
     const above = anchor.top - PREVIEW_GAP - height
     const top =
-      above >= PREVIEW_GAP
+      above >= topLimit
         ? above
         : Math.min(anchor.bottom + PREVIEW_GAP, window.innerHeight - PREVIEW_GAP - height)
     const left = Math.min(
@@ -261,10 +265,15 @@ export function Answer({
   const pageOf = (citation: Citation) =>
     citedPageLabel(citation, documents.get(citation.document_id)?.pages)
 
-  const sources = citations.map((citation, index) => {
+  const sources = citations.map((citation) => {
     const page = pageOf(citation)
     const name = documentLabel(documents, citation.document_id)
-    return `${index + 1}. ${page ? `${name}, ${page}` : name}`
+    const label = page ? `${name}, ${page}` : name
+    // A copied answer has to stay checkable: every source carries the address of the
+    // pages it was taken from, so the reader can open the fragment, not just its title.
+    return documents.get(citation.document_id)?.missing
+      ? label
+      : `${label} — ${citationUrl(citation, window.location.origin)}`
   })
   const copyText = answerAsText(parsed, sources)
 
