@@ -143,6 +143,7 @@ describe('jobStateLabel', () => {
     expect(jobStateLabel('queued')).toBe('в очереди')
     expect(jobStateLabel('running')).toBe('идёт')
     expect(jobStateLabel('done')).toBe('готово')
+    expect(jobStateLabel('partial')).toBe('частично')
     expect(jobStateLabel('failed')).toBe('ошибка')
     expect(jobStateLabel('cancelled')).toBe('отменено')
   })

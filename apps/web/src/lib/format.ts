@@ -61,6 +61,8 @@ export function jobStateLabel(state: string): string {
       return 'идёт'
     case 'done':
       return 'готово'
+    case 'partial':
+      return 'частично'
     case 'failed':
       return 'ошибка'
     case 'cancelled':

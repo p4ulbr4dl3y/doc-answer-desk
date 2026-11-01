@@ -235,6 +235,14 @@ export function cancelJob(jobId: string): Promise<JobStatus> {
   return send(client.POST('/jobs/{job_id}/cancel', { params: { path: { job_id: jobId } } }))
 }
 
+/**
+ * Retry only a failed or partial job's unfinished units. The answer is a new job; the
+ * parent stays terminal. A retry already queued or running answers 409.
+ */
+export function retryJob(jobId: string): Promise<JobStatus> {
+  return send(client.POST('/jobs/{job_id}/retry', { params: { path: { job_id: jobId } } }))
+}
+
 export function ingest(sourcesToIngest: string[]): Promise<IngestAccepted> {
   return send(
     client.POST('/ingest', {

@@ -11,10 +11,12 @@ import {
   useJob,
   useJobs,
   useMe,
+  useRetryJob,
   useScanSources,
   useSources,
 } from '@/api/queries'
 import type { JobState, JobStatus, ScanReport, SourceChange, SourceInfo } from '@/api/types'
+import { ApiError } from '@/lib/errors'
 import {
   Badge,
   Button,
@@ -49,6 +51,9 @@ function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
       return 'amber'
     case 'done':
       return 'green'
+    case 'partial':
+      // Some files are searchable, some are not: a warning, not an alarm.
+      return 'amber'
     case 'failed':
       return 'red'
     case 'cancelled':
@@ -59,7 +64,7 @@ function jobTone(state: JobState): 'neutral' | 'amber' | 'green' | 'red' {
 
 /** A terminal state: the corpus may have changed, and the job will not move again. */
 function isSettled(state: JobState | undefined): boolean {
-  return state === 'done' || state === 'failed' || state === 'cancelled'
+  return state === 'done' || state === 'partial' || state === 'failed' || state === 'cancelled'
 }
 
 /** "ещё около 2 минут" beats a spinner: the reader knows whether to wait. */
@@ -86,13 +91,19 @@ function JobCard({
   job,
   onCancel,
   cancelling,
+  onRetry,
+  retrying,
 }: {
   job: JobStatus
   onCancel: () => void
   cancelling: boolean
+  onRetry: () => void
+  retrying: boolean
 }) {
   const eta = etaLabel(job)
   const running = job.state === 'queued' || job.state === 'running'
+  const retryable = job.state === 'failed' || job.state === 'partial'
+  const retryLabel = job.failures.length > 0 ? 'Повторить неудавшиеся' : 'Повторить'
   return (
     <Card
       title={jobGoalLabel(job)}
@@ -102,6 +113,11 @@ function JobCard({
           {running ? (
             <Button variant="secondary" size="sm" onClick={onCancel} disabled={cancelling}>
               {cancelling ? 'Останавливаю…' : 'Остановить'}
+            </Button>
+          ) : null}
+          {retryable ? (
+            <Button variant="secondary" size="sm" onClick={onRetry} disabled={retrying}>
+              {retrying ? 'Запускаю…' : retryLabel}
             </Button>
           ) : null}
         </div>
@@ -136,6 +152,26 @@ function JobCard({
           <p className="border border-rust/30 bg-rust-soft px-3 py-2 text-small text-rust">
             {jobErrorLabel(job.error)}
           </p>
+        ) : null}
+
+        {job.failures.length > 0 ? (
+          <div className="border border-rust/25 bg-rust-soft px-3 py-2">
+            <p className="text-caption font-medium text-rust">
+              Не удалось обработать: {job.failures.length}
+            </p>
+            <ul className="mt-1 divide-y divide-rust/15">
+              {job.failures.map((failure) => (
+                <li key={failure.target} className="py-1.5 text-small">
+                  <p className="break-words font-medium text-ink" title={failure.target}>
+                    {fileName(failure.target) || failure.target}
+                  </p>
+                  <p className="break-words text-caption text-rust">
+                    {jobErrorLabel(failure.error)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
 
         {job.documents.length > 0 ? (
@@ -525,6 +561,7 @@ export function QueueScreen() {
   const jobs = useJobs(allowed)
   const selectedJob = useJob(search.job, allowed)
   const cancelJob = useCancelJob()
+  const retryJob = useRetryJob()
   const [visibleJobs, setVisibleJobs] = useState(8)
 
   // A settled job changed what the index holds - even a cancelled one may have written
@@ -539,9 +576,11 @@ export function QueueScreen() {
 
   // A conflict from the previous job must not follow the reader to the next one.
   const resetCancel = cancelJob.reset
+  const resetRetry = retryJob.reset
   useEffect(() => {
     resetCancel()
-  }, [search.job, resetCancel])
+    resetRetry()
+  }, [search.job, resetCancel, resetRetry])
 
   function openJob(jobId: string) {
     void navigate({ to: '/queue', search: { job: jobId } })
@@ -555,6 +594,21 @@ export function QueueScreen() {
       // Rendered under the card: the job may have finished a moment ago.
     }
   }
+
+  async function retryFailed() {
+    if (!selectedJob.data) return
+    try {
+      const child = await retryJob.mutateAsync(selectedJob.data.job_id)
+      openJob(child.job_id)
+    } catch {
+      // Rendered under the card. A 409 means another retry won the race.
+    }
+  }
+
+  const retryError =
+    retryJob.error instanceof ApiError && retryJob.error.status === 409
+      ? 'Повтор уже запущен. Обновите очередь.'
+      : retryJob.error
 
   if (!allowed) {
     return (
@@ -597,12 +651,21 @@ export function QueueScreen() {
               job={selectedJob.data}
               onCancel={() => void stopJob()}
               cancelling={cancelJob.isPending}
+              onRetry={() => void retryFailed()}
+              retrying={retryJob.isPending}
             />
             {cancelJob.isError ? (
               <ErrorNotice
                 error={cancelJob.error}
                 title="Не удалось остановить"
                 onRetry={() => void stopJob()}
+              />
+            ) : null}
+            {retryJob.isError ? (
+              <ErrorNotice
+                error={retryError}
+                title="Не удалось повторить"
+                onRetry={() => void retryFailed()}
               />
             ) : null}
           </>

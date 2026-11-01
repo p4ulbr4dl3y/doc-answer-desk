@@ -261,6 +261,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RetryJob */
+        post: operations["JobsJobIdRetryRetryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -579,6 +596,11 @@ export interface components {
             /** @default [] */
             sources: (string | unknown)[];
         };
+        /** JobFailure */
+        JobFailure: {
+            error: string;
+            target: string;
+        };
         /**
          * JobKind
          * @description What a job was asked to ingest; the client supplies the words for each kind.
@@ -589,7 +611,7 @@ export interface components {
          * JobState
          * @enum {string}
          */
-        JobState: "queued" | "running" | "done" | "failed" | "cancelled";
+        JobState: "queued" | "running" | "done" | "partial" | "failed" | "cancelled";
         /** JobStatus */
         JobStatus: {
             /** Format: date-time */
@@ -599,10 +621,14 @@ export interface components {
             /** @default [] */
             documents: components["schemas"]["IngestReport"][];
             error?: string | null;
+            /** @default [] */
+            failures: components["schemas"]["JobFailure"][];
             finished_at?: string | null;
             job_id: string;
             kind: components["schemas"]["JobKind"];
             processed: number;
+            /** @default  */
+            retry_of: string;
             /** @default  */
             stage: string;
             started_at?: string | null;
@@ -1380,6 +1406,43 @@ export interface operations {
         };
     };
     JobsJobIdCancelCancelJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    JobsJobIdRetryRetryJob: {
         parameters: {
             query?: never;
             header?: never;

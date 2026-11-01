@@ -428,6 +428,18 @@ export function useCancelJob() {
   })
 }
 
+/** A retry is a new job: the list grows, and the screen opens the child, not the parent. */
+export function useRetryJob() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: api.retryJob,
+    onSuccess: (job) => {
+      client.setQueryData(queryKeys.job(job.job_id), job)
+      void client.invalidateQueries({ queryKey: queryKeys.jobs })
+    },
+  })
+}
+
 /** Rename is an event, not a rewrite: the list and the open dialogue refresh. */
 export function useRenameSession(sessionId: string) {
   const client = useQueryClient()
