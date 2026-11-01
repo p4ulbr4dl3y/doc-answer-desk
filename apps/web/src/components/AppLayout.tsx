@@ -9,19 +9,21 @@ import { CommandPalette } from './CommandPalette'
 import { TokenScreen } from './TokenScreen'
 import { ErrorNotice, Spinner } from './ui'
 
+/** The active tab is underlined at the header's own rule, so the nav reads as a tab set. */
 function navClass(isActive: boolean): string {
-  const base = 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors'
+  const base =
+    'flex h-14 items-center px-2.5 text-[13px] transition-colors duration-150 ease-out-quick'
   return isActive
-    ? `${base} bg-neutral-900 text-white`
-    : `${base} text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900`
+    ? `${base} text-ink font-medium shadow-[inset_0_-2px_0_var(--color-ink)]`
+    : `${base} text-ink-soft hover:text-ink`
 }
 
 function tabClass(isActive: boolean): string {
   const base =
-    'flex min-h-14 flex-1 items-center justify-center border-t-2 text-xs font-medium transition-colors'
+    'flex min-h-14 flex-1 items-center justify-center text-[11px] font-medium tracking-wide transition-colors duration-150 ease-out-quick'
   return isActive
-    ? `${base} border-neutral-900 text-neutral-900`
-    : `${base} border-transparent text-neutral-500 hover:text-neutral-800`
+    ? `${base} text-ink shadow-[inset_0_2px_0_var(--color-ink)]`
+    : `${base} text-ink-faint hover:text-ink`
 }
 
 export function AppLayout() {
@@ -53,13 +55,13 @@ export function AppLayout() {
   if (me.isError) {
     if (isUnauthorized(me.error)) return <TokenScreen />
     return (
-      <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-10">
+      <main className="mx-auto w-full max-w-2xl space-y-4 px-5 py-12">
         <ErrorNotice
           error={me.error}
           title="Приложение недоступно"
           onRetry={() => void me.refetch()}
         />
-        <p className="text-sm text-neutral-600">
+        <p className="text-sm text-ink-soft">
           Проверьте, что оно запущено и доступно с этого устройства.
         </p>
       </main>
@@ -70,20 +72,22 @@ export function AppLayout() {
     <div className="min-h-dvh">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-neutral-900 focus:px-3 focus:py-2 focus:text-sm focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-sm focus:text-sheet"
       >
         Перейти к содержимому
       </a>
 
-      <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-2.5">
-          <Link to="/" className="mr-1 text-sm font-semibold tracking-tight">
-            ocrrag
-          </Link>
-          <nav
-            aria-label="Основная навигация"
-            className="hidden flex-wrap items-center gap-1 md:flex"
+      <header className="sticky top-0 z-20 border-b border-rule bg-paper/92 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-6xl items-center gap-1 px-4 sm:px-5">
+          <Link
+            to="/"
+            aria-label="ocrrag, на главную"
+            className="mr-3 flex min-h-11 shrink-0 items-center gap-1.5 font-mono text-[13px] font-semibold tracking-tight text-ink"
           >
+            ocrrag
+            <span aria-hidden="true" className="mb-1 block size-1.5 bg-marker" />
+          </Link>
+          <nav aria-label="Основная навигация" className="hidden items-center md:flex">
             <Link to="/" className={navClass(chat)}>
               Чат
             </Link>
@@ -97,41 +101,41 @@ export function AppLayout() {
               Загрузка
             </Link>
           </nav>
-          {running.length > 0 ? (
-            <Link
-              to="/queue"
-              className="ml-auto shrink-0 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-200"
-              title="Обработка документов идёт"
+          <div className="ml-auto flex shrink-0 items-center gap-2 py-2">
+            {running.length > 0 ? (
+              <Link
+                to="/queue"
+                className="numeric rounded-control border border-marker bg-marker-soft px-2 py-1 font-mono text-[11px] text-ink transition-colors hover:bg-marker/60"
+                title="Обработка документов идёт"
+              >
+                Обработка {total > 0 ? `${done}/${total}` : running.length}
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={openPalette}
+              aria-label="Быстрый переход"
+              className="flex min-h-11 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2.5 py-1 text-[11px] text-ink-soft transition-colors duration-150 ease-out-quick hover:border-ink-faint hover:text-ink md:min-h-0"
             >
-              Обработка {total > 0 ? `${done}/${total}` : running.length}
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            onClick={openPalette}
-            aria-label="Быстрый переход"
-            className={`${
-              running.length > 0 ? '' : 'ml-auto'
-            } shrink-0 rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900`}
-          >
-            <span aria-hidden="true">Найти</span>
-            <kbd
-              aria-hidden="true"
-              className="ml-1.5 hidden rounded border border-neutral-300 px-1 md:inline"
-            >
-              ⌘K
-            </kbd>
-          </button>
+              <span aria-hidden="true">Найти</span>
+              <kbd
+                aria-hidden="true"
+                className="hidden rounded-[2px] border border-rule px-1 font-mono text-[11px] text-ink-faint md:inline"
+              >
+                ⌘K
+              </kbd>
+            </button>
+          </div>
         </div>
       </header>
 
-      <main id="content" className="mx-auto w-full max-w-7xl px-4 pb-28 pt-5 md:pb-8">
+      <main id="content" className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-5 md:pb-14">
         <Outlet />
       </main>
 
       <nav
         aria-label="Основная навигация"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-sheet/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         <div className="mx-auto flex max-w-md">
           <Link to="/" className={tabClass(chat)} aria-current={chat ? 'page' : undefined}>

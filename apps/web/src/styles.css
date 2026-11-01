@@ -1,20 +1,190 @@
 @import 'tailwindcss';
 
+/*
+ * Reading desk, not a dashboard.
+ *
+ * The product has one job: put a person in front of a page and the sentence that answers
+ * their question. So the base is paper, the ink is warm black, structure is drawn with
+ * hairlines instead of shadows, and exactly one saturated colour exists: the highlighter
+ * yellow that marks a citation. It appears only where text is being marked - a citation
+ * anchor, a selected fragment, an active filter - never as decoration.
+ *
+ * Type carries the hierarchy: one sans for the interface, one serif for anything a person
+ * reads at length (answers, document pages, snippets), mono for ids, pages and counts.
+ */
 @theme {
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif:
+    'Charter', 'Iowan Old Style', 'Source Serif 4', 'Sitka Text', Cambria, Georgia,
+    'Times New Roman', serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Paper and ink. A cooled, slightly green sheet - ledger stock, not the warm cream
+     every generated dashboard reaches for. */
+  --color-paper: #e9eae3;
+  --color-sheet: #fbfcf7;
+  --color-ink: #191a14;
+  --color-ink-soft: #4e5047;
+  --color-ink-faint: #66685b;
+  --color-rule: #d6d8cc;
+  --color-rule-strong: #b7baab;
+
+  /* The one accent: a highlighter, because the product marks text on a page. */
+  --color-marker: #f2d64b;
+  --color-marker-soft: #f7f0c4;
+
+  /* Status colours stay muted: an error is not brighter than the answer. */
+  --color-jade: #2b6749;
+  --color-jade-soft: #e0ebe2;
+  --color-rust: #9e352b;
+  --color-rust-soft: #f6e4e0;
+  --color-azure: #2e4a86;
+  --color-azure-soft: #e4e9f4;
+
+  --radius-control: 4px;
+  --radius-panel: 8px;
+
+  --shadow-sheet: 0 1px 0 rgb(25 26 20 / 0.03), 0 18px 32px -28px rgb(25 26 20 / 0.45);
+  --shadow-pop: 0 10px 28px -16px rgb(25 26 20 / 0.35), 0 1px 0 rgb(25 26 20 / 0.05);
+
+  --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
 }
 
-html {
-  color-scheme: light;
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+    /* A tap paints a grey flash over the control on iOS; the design already shows state. */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    /* The paper grain is what keeps a flat background from reading as an empty div. */
+    background-image: radial-gradient(rgb(25 26 20 / 0.035) 0.5px, transparent 0.5px);
+    background-size: 3px 3px;
+  }
+
+  ::selection {
+    background: var(--color-marker-soft);
+    color: var(--color-ink);
+  }
+
+  /* One focus treatment for the whole app: an ink ring, never a browser default. */
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
-body {
-  @apply bg-neutral-100 font-sans text-neutral-900 antialiased;
-}
+@layer components {
+  /* Anything a person reads at length is serif. Answers and document pages share it. */
+  .prose-text {
+    @apply whitespace-pre-wrap font-serif text-[16.5px] leading-[1.72] text-ink;
+  }
 
-/* Citation snippets and document text are prose, not UI: keep them readable at length. */
-.prose-text {
-  @apply whitespace-pre-wrap text-[15px] leading-7 text-neutral-800;
+  .prose-doc {
+    @apply whitespace-pre-wrap font-serif text-[17px] leading-[1.8] text-ink;
+  }
+
+  /* A citation anchor looks like a marker stroke, because that is what it is. */
+  .marker {
+    background: var(--color-marker);
+    color: var(--color-ink);
+    border-radius: 2px;
+    padding: 0 0.2em;
+  }
+
+  .marker-soft {
+    background: var(--color-marker-soft);
+    color: var(--color-ink);
+    border-radius: 2px;
+  }
+
+  /* Small caps for labels that are structure, not content. */
+  .rule-label {
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ink-faint;
+  }
+
+  .numeric {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  /*
+   * A document page on the desk. Four crop marks in the corners tie the viewer to the
+   * scanner the pages came from; they are drawn with gradients so the frame stays one
+   * element and never shifts layout.
+   */
+  .page-sheet {
+    position: relative;
+    background-color: var(--color-sheet);
+    border: 1px solid var(--color-rule);
+  }
+
+  /*
+   * The crop marks live on a pseudo-element so the sheet's own background stays a flat
+   * colour: text over it is measured against one value, and the marks never sit behind a
+   * word even if padding shrinks.
+   */
+  .page-sheet::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong)),
+      linear-gradient(var(--color-rule-strong), var(--color-rule-strong));
+    background-size:
+      9px 1px,
+      1px 9px,
+      9px 1px,
+      1px 9px,
+      9px 1px,
+      1px 9px,
+      9px 1px,
+      1px 9px;
+    background-position:
+      5px 5px,
+      5px 5px,
+      calc(100% - 5px) 5px,
+      calc(100% - 5px) 5px,
+      5px calc(100% - 5px),
+      5px calc(100% - 5px),
+      calc(100% - 5px) calc(100% - 5px),
+      calc(100% - 5px) calc(100% - 5px);
+    background-repeat: no-repeat;
+  }
+
+  /* The highlighter sweep under a matched fragment in search results. */
+  .highlight {
+    background: linear-gradient(
+      180deg,
+      transparent 8%,
+      var(--color-marker-soft) 8%,
+      var(--color-marker-soft) 92%,
+      transparent 92%
+    );
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
 }
