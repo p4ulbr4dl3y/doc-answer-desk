@@ -1,25 +1,50 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { can, useAsk, useDocumentLookup, useDocuments, useMe, useSession } from '@/api/queries'
-import type { Citation } from '@/api/types'
+import { can, useDocumentLookup, useDocuments, useLiveAsk, useMe, useSession } from '@/api/queries'
+import type { LiveTurn } from '@/api/queries'
+import type { Citation, SessionMessage } from '@/api/types'
 import type { DocumentRef } from '@/components/Answer'
-import { ChatMessages } from '@/components/Chat'
+import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
+import { SessionHeader } from '@/components/SessionHeader'
 import { VerificationDock } from '@/components/VerificationDock'
 import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentNames, documentsLabel, formatDate } from '@/lib/format'
+import { documentName, documentNames, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
+
+/**
+ * While a finished turn is still on screen, the server copy of the same pair is hidden.
+ *
+ * The stream is invalidated into the session immediately after the last event, so the
+ * refetch carries the question and the answer that `LiveAnswer` already shows. The tail
+ * is matched by text, not by position: an older refetch cannot hide an unrelated pair.
+ */
+function withoutLivePair(messages: SessionMessage[], live: LiveTurn | null): SessionMessage[] {
+  if (!live || live.phase !== 'done') return messages
+  const answer = messages.at(-1)
+  const question = messages.at(-2)
+  if (answer?.role !== 'assistant' || question?.role !== 'user') return messages
+  if (question.text !== live.query) return messages
+  return messages.slice(0, -2)
+}
+
+/** Every fragment a live turn showed, so its citation numbers can open the source. */
+function liveCitations(live: LiveTurn | null): Citation[] {
+  if (!live) return []
+  const found = live.steps.flatMap((step) => step.hits)
+  return [...found, ...(live.answer?.answer.citations ?? [])]
+}
 
 export function SessionScreen() {
   const { sessionId } = useParams({ from: '/chat/$sessionId' })
   const params = useSearch({ from: '/chat/$sessionId' })
   const navigate = useNavigate()
   const me = useMe()
-  const ask = useAsk()
+  const ask = useLiveAsk()
   const detail = useSession(sessionId)
   // One corpus page is enough to name most citations; the rest are looked up by id below.
   const corpus = useDocuments(undefined, 200)
@@ -35,6 +60,10 @@ export function SessionScreen() {
   )
   const session = pages?.[0]?.session
   const lastSeq = messages.at(-1)?.seq
+  // The live turn takes the tail's place until the next question; see `withoutLivePair`.
+  const live = ask.live
+  const shown = useMemo(() => withoutLivePair(messages, live), [messages, live])
+  const fromLive = useMemo(() => liveCitations(live), [live])
 
   const known = useMemo(() => documentNames(corpus.data?.documents ?? []), [corpus.data?.documents])
   // A citation stores an id, not a name. Documents outside the loaded corpus page are
@@ -44,13 +73,16 @@ export function SessionScreen() {
     // a long dialogue fires a request per document before the names arrive.
     if (corpus.isPending) return []
     const ids = new Set<string>()
-    for (const message of messages) {
+    for (const message of shown) {
       for (const citation of message.citations) {
         if (!known.has(citation.document_id)) ids.add(citation.document_id)
       }
     }
+    for (const citation of fromLive) {
+      if (!known.has(citation.document_id)) ids.add(citation.document_id)
+    }
     return [...ids]
-  }, [messages, known, corpus.isPending])
+  }, [shown, fromLive, known, corpus.isPending])
   const lookups = useDocumentLookup(unknown)
   const documents = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
@@ -73,11 +105,12 @@ export function SessionScreen() {
   // Tabs are links: the same dialogue can be reopened with both sources on screen.
   const byKey = useMemo(() => {
     const map = new Map<string, Citation>()
-    for (const message of messages) {
+    for (const message of shown) {
       for (const citation of message.citations) map.set(citationKey(citation), citation)
     }
+    for (const citation of fromLive) map.set(citationKey(citation), citation)
     return map
-  }, [messages])
+  }, [shown, fromLive])
   const openKeys = params.open ?? []
   const openCitations = openKeys
     .map((key) => byKey.get(key))
@@ -174,13 +207,14 @@ export function SessionScreen() {
   // stays where they were instead of being thrown to the bottom.
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [lastSeq])
+  }, [lastSeq, live?.text.length, live?.steps.length])
 
   async function submit() {
     const query = text.trim()
-    if (!query || ask.isPending || !allowed) return
+    if (!query || ask.pending || !allowed) return
+    setText('')
     try {
-      await ask.mutateAsync({
+      await ask.ask({
         query,
         session: sessionId,
         documentIds: strict ? docs : [],
@@ -188,28 +222,36 @@ export function SessionScreen() {
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
       })
-      setText('')
     } catch {
-      // Rendered below; the draft stays so the question can be resent.
+      // The question stays available: a failure is not a delivered answer.
+      setText(query)
     }
+  }
+
+  /** Stopping is not a failure: the live turn goes away and the question comes back. */
+  function stop() {
+    const query = ask.live?.query
+    ask.cancel()
+    if (query && !text.trim()) setText(query)
   }
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-h-[70dvh] min-w-0 flex-col gap-5">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-lg font-semibold">{session?.title ?? 'Диалог'}</h1>
-            {session ? (
-              <p className="mt-1 text-xs text-neutral-500">{formatDate(session.started_at)}</p>
-            ) : null}
-          </div>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SessionHeader
+            sessionId={sessionId}
+            title={session?.title ?? 'Диалог'}
+            startedAt={session?.started_at}
+            canWrite={can(me.data, 'sessions:write')}
+            onDeleted={() => void navigate({ to: '/' })}
+          />
           <Link to="/" className="shrink-0">
             <Button variant="secondary" size="sm">
               Новый диалог
             </Button>
           </Link>
-        </header>
+        </div>
 
         {detail.isPending ? <Spinner label="Загружаю диалог…" /> : null}
 
@@ -235,11 +277,12 @@ export function SessionScreen() {
                 </Button>
               </div>
             ) : null}
-            <ChatMessages messages={messages} documents={documents} onSelect={openCitation} />
+            <ChatMessages messages={shown} documents={documents} onSelect={openCitation} />
+            {live ? <LiveAnswer turn={live} documents={documents} onSelect={openCitation} /> : null}
           </>
         ) : null}
 
-        {ask.isError && !isCancelled(ask.error) ? (
+        {ask.error && !isCancelled(ask.error) ? (
           <ErrorNotice error={ask.error} title="Вопрос не выполнен" />
         ) : null}
 
@@ -266,8 +309,8 @@ export function SessionScreen() {
                 value={text}
                 onChange={setText}
                 onSubmit={() => void submit()}
-                pending={ask.isPending}
-                onCancel={() => ask.cancel()}
+                pending={ask.pending}
+                onCancel={stop}
                 placeholder="Продолжить диалог…"
                 documents={options}
                 selected={chosen}

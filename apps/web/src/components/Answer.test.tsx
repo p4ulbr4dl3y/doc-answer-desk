@@ -51,6 +51,48 @@ describe('Answer', () => {
     expect(screen.getByText(/ответ может быть неполным/)).toBeInTheDocument()
   })
 
+  it('takes the answerer word for a cut answer instead of reading the text', () => {
+    render(
+      <Answer
+        text="Условия поставки"
+        citations={[]}
+        documents={new Map()}
+        onSelect={() => undefined}
+        truncated
+      />,
+    )
+
+    expect(screen.getByText(/ответ может быть неполным/)).toBeInTheDocument()
+  })
+
+  it('trusts a typed flag that says the answer was not cut', () => {
+    render(
+      <Answer
+        text="(обрезано) Условия поставки"
+        citations={[]}
+        documents={new Map()}
+        onSelect={() => undefined}
+        truncated={false}
+      />,
+    )
+
+    expect(screen.queryByText(/ответ может быть неполным/)).not.toBeInTheDocument()
+  })
+
+  it('says plainly when the documents do not answer the question', () => {
+    render(
+      <Answer
+        text="В документах нет сведений об этом."
+        citations={[]}
+        documents={new Map()}
+        onSelect={() => undefined}
+        refused
+      />,
+    )
+
+    expect(screen.getByText('По этим документам ответа на вопрос нет.')).toBeInTheDocument()
+  })
+
   it('does not open a document that is no longer in the corpus', () => {
     const onSelect = vi.fn()
     render(

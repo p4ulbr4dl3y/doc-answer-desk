@@ -143,8 +143,8 @@ export function Composer({
           <div className="flex flex-wrap items-center gap-3">
             <Elapsed />
             {onCancel ? (
-              <Button variant="ghost" size="sm" onClick={onCancel}>
-                Прекратить ожидание
+              <Button variant="ghost" size="sm" onClick={onCancel} aria-label="Остановить ответ">
+                Стоп
               </Button>
             ) : null}
           </div>

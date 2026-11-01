@@ -1,18 +1,21 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { can, useAsk, useDocuments, useMe, useSessions } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe, useSessions } from '@/api/queries'
+import type { DocumentRef } from '@/components/Answer'
+import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
+import { citationKey } from '@/lib/citation'
 import { documentName, documentsLabel, formatDate } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
 
 export function NewChatScreen() {
   const me = useMe()
-  const ask = useAsk()
+  const ask = useLiveAsk()
   const navigate = useNavigate()
   const sessions = useSessions(20)
   // The picker needs names, and one page covers a normal corpus; a document that is
@@ -36,6 +39,14 @@ export function NewChatScreen() {
   const selected = docs.map(
     (id) => options.find((option) => option.id === id) ?? { id, name: 'Документ' },
   )
+  // The live answer names the newest citations from the corpus page already loaded.
+  const documents = useMemo(() => {
+    const refs = new Map<string, DocumentRef>()
+    for (const doc of corpus.data?.documents ?? []) {
+      refs.set(doc.document_id, { title: documentName(doc), missing: false })
+    }
+    return refs
+  }, [corpus.data?.documents])
   const strict = docs.length > 0 && params.strict !== false
 
   function narrow(patch: ChatSearch) {
@@ -57,10 +68,11 @@ export function NewChatScreen() {
 
   async function submit() {
     const text = query.trim()
-    if (!text || ask.isPending || !allowed) return
+    if (!text || ask.pending || !allowed) return
     const sessionId = newSessionId()
+    setQuery('')
     try {
-      await ask.mutateAsync({
+      const answer = await ask.ask({
         query: text,
         session: sessionId,
         documentIds: strict ? docs : [],
@@ -68,11 +80,13 @@ export function NewChatScreen() {
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
       })
-      setQuery('')
-      await navigate({ to: '/chat/$sessionId', params: { sessionId } })
+      // A stopped turn never becomes a dialogue: nothing was recorded.
+      if (!answer) return
     } catch {
-      // `ask.error` is rendered next to the composer; the navigation must not happen.
+      setQuery(text)
+      return
     }
+    await navigate({ to: '/chat/$sessionId', params: { sessionId } })
   }
 
   return (
@@ -113,8 +127,12 @@ export function NewChatScreen() {
             value={query}
             onChange={setQuery}
             onSubmit={() => void submit()}
-            pending={ask.isPending}
-            onCancel={() => ask.cancel()}
+            pending={ask.pending}
+            onCancel={() => {
+              const asked = ask.live?.query
+              ask.cancel()
+              if (asked && !query.trim()) setQuery(asked)
+            }}
             autoFocus
             placeholder="Например: какие сроки оплаты указаны в договоре?"
             documents={options}
@@ -133,8 +151,23 @@ export function NewChatScreen() {
           </Card>
         )}
 
-        {ask.isError && !isCancelled(ask.error) ? (
+        {ask.error && !isCancelled(ask.error) ? (
           <ErrorNotice error={ask.error} title="Вопрос не выполнен" />
+        ) : null}
+
+        {ask.live ? (
+          <LiveAnswer
+            turn={ask.live}
+            documents={documents}
+            onSelect={(citation) => {
+              const open = params.open ?? []
+              const key = citationKey(citation)
+              narrow({
+                open: open.includes(key) ? open : [...open, key],
+                tab: key,
+              })
+            }}
+          />
         ) : null}
       </div>
 

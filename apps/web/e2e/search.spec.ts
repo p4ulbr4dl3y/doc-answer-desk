@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { routeAnswer } from './sse'
+
 /** Retrieval hands its question and its documents over to the chat, which asks `/ask`. */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = {
@@ -70,20 +72,8 @@ test('a search reaches the chat with its question and document filter', async ({
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
   await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
   await page.route('**/search', (route) => route.fulfill({ json: HITS }))
-  await page.route('**/ask', async (route) => {
-    asked = route.request().postDataJSON()
-    await route.fulfill({
-      json: {
-        namespace: 'default',
-        session: null,
-        answer: {
-          text: 'Оплата - 30 календарных дней.',
-          citations: [],
-          grounding: 'answerer',
-          attrs: {},
-        },
-      },
-    })
+  await routeAnswer(page, { text: 'Оплата - 30 календарных дней.' }, (body) => {
+    asked = body
   })
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
 

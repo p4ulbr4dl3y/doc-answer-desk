@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+import { routeAnswer } from './sse'
+
 /** A question narrowed to two documents keeps the filter in `/ask`, not in the answer. */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = {
@@ -71,15 +73,8 @@ async function fixtures(page: Page) {
 test('a question is sent only for the chosen documents', async ({ page }) => {
   let asked: unknown
   await fixtures(page)
-  await page.route('**/ask', async (route) => {
-    asked = route.request().postDataJSON()
-    await route.fulfill({
-      json: {
-        namespace: 'default',
-        session: 'session-1',
-        answer: { text: 'Оплата - 30 дней.', citations: [], grounding: 'answerer', attrs: {} },
-      },
-    })
+  await routeAnswer(page, { text: 'Оплата - 30 дней.' }, (body) => {
+    asked = body
   })
 
   await page.goto('/?docs=doc-1,doc-2&k=10')
@@ -98,15 +93,8 @@ test('a question is sent only for the chosen documents', async ({ page }) => {
 test('turning the strict filter off asks over the whole corpus', async ({ page }) => {
   let asked: unknown
   await fixtures(page)
-  await page.route('**/ask', async (route) => {
-    asked = route.request().postDataJSON()
-    await route.fulfill({
-      json: {
-        namespace: 'default',
-        session: 'session-1',
-        answer: { text: 'Оплата - 30 дней.', citations: [], grounding: 'answerer', attrs: {} },
-      },
-    })
+  await routeAnswer(page, { text: 'Оплата - 30 дней.' }, (body) => {
+    asked = body
   })
 
   await page.goto('/?docs=doc-1,doc-2')

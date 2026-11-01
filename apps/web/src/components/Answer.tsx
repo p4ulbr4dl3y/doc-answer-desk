@@ -77,15 +77,22 @@ export function Answer({
   ts,
   documents,
   onSelect,
+  truncated,
+  refused,
 }: {
   text: string
   citations: Citation[]
   ts?: string | null
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
+  /** The answerer's own claim; the text regex is only a fallback for old sessions. */
+  truncated?: boolean
+  /** The answerer says the documents do not answer the question. */
+  refused?: boolean
 }) {
   const parsed = useMemo(() => parseAnswer(text, citations), [text, citations])
   const [showEvidence, setShowEvidence] = useState(parsed.body.length === 0)
+  const cut = truncated ?? parsed.truncated
 
   const sources = citations.map(
     (citation, index) =>
@@ -109,9 +116,15 @@ export function Answer({
       </div>
 
       <div className="mt-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+        {refused ? (
+          <p className="mb-3 rounded-lg bg-neutral-100 px-3 py-2 text-xs text-neutral-700">
+            По этим документам ответа на вопрос нет.
+          </p>
+        ) : null}
+
         {parsed.body.length > 0 ? <AnswerText pieces={parsed.body} onCite={open} /> : null}
 
-        {parsed.truncated ? (
+        {cut ? (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
             Фрагмент документа был обрезан, поэтому ответ может быть неполным. Откройте источник,
             чтобы прочитать текст целиком.

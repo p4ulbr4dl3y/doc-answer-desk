@@ -13,7 +13,6 @@ import { getToken, setToken } from '@/lib/token'
 
 import type { paths } from './schema'
 import type {
-  AskResponse,
   DeleteReport,
   DocumentsResponse,
   IngestAccepted,
@@ -25,6 +24,7 @@ import type {
   ScanReport,
   SearchResponse,
   SessionDetail,
+  SessionInfo,
   SessionsResponse,
   SourcesResponse,
 } from './types'
@@ -71,6 +71,26 @@ async function send<T>(call: Promise<WireResult<T>>): Promise<T> {
   const { data, error, response } = result
   if (response.ok && data !== undefined) return data
   throw toApiError(response.status, error, response.headers.get('x-request-id'))
+}
+
+/**
+ * `send` treats "ok but no body" as a failure because every GET answers with JSON.
+ * A removal answers `204`, so it needs its own check instead of a parsed value.
+ */
+async function sendNoContent(call: Promise<WireResult<unknown>>): Promise<void> {
+  let result: WireResult<unknown>
+  try {
+    result = await call
+  } catch (cause) {
+    if (isAbort(cause)) throw new Cancelled()
+    throw toNetworkError(cause)
+  }
+  if (result.response.ok) return
+  throw toApiError(
+    result.response.status,
+    result.error,
+    result.response.headers.get('x-request-id'),
+  )
 }
 
 export function me(): Promise<MeResponse> {
@@ -130,32 +150,6 @@ export function documentPages(
   )
 }
 
-export function ask(
-  body: {
-    query: string
-    session?: string
-    documentIds?: string[]
-    k?: number
-    candidates?: number
-    maxPerDocument?: number
-  },
-  signal?: AbortSignal,
-): Promise<AskResponse> {
-  return send(
-    client.POST('/ask', {
-      body: {
-        query: body.query,
-        session: body.session ?? null,
-        document_ids: body.documentIds ?? [],
-        k: body.k ?? null,
-        candidates: body.candidates ?? null,
-        max_per_document: body.maxPerDocument ?? null,
-      },
-      signal,
-    }),
-  )
-}
-
 /**
  * Ranked chunks without the answerer: retrieval answers in milliseconds where `/ask`
  * spends the whole turn budget. `candidates` widens the pool a reranker sees before the
@@ -202,6 +196,23 @@ export function sessionDetail(
         path: { session_id: sessionId },
         query: { before: params.before ?? null, limit: params.limit },
       },
+    }),
+  )
+}
+
+export function renameSession(sessionId: string, title: string): Promise<SessionInfo> {
+  return send(
+    client.PATCH('/sessions/{session_id}', {
+      params: { path: { session_id: sessionId } },
+      body: { title },
+    }),
+  )
+}
+
+export function deleteSession(sessionId: string): Promise<void> {
+  return sendNoContent(
+    client.DELETE('/sessions/{session_id}', {
+      params: { path: { session_id: sessionId } },
     }),
   )
 }
