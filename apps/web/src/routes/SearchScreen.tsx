@@ -6,13 +6,39 @@ import { can, useChunkSearch, useDocumentNames, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
 import { Button, Card, EmptyState, ErrorNotice, PageHeader, Skeleton } from '@/components/ui'
+import { highlight } from '@/lib/document'
 import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
+/** The matched words, marked the way the product marks text: a highlighter sweep. */
+function Snippet({ text, query }: { text: string; query: string }) {
+  return (
+    <>
+      {highlight(text, query).map((segment, index) =>
+        segment.hit ? (
+          <mark key={index} className="highlight text-ink">
+            {segment.text}
+          </mark>
+        ) : (
+          <span key={index}>{segment.text}</span>
+        ),
+      )}
+    </>
+  )
+}
+
 /** One found place: which document, which page, and the words around the match. */
-function Hit({ hit, document }: { hit: SearchHit; document: DocumentRef | null | undefined }) {
+function Hit({
+  hit,
+  document,
+  query,
+}: {
+  hit: SearchHit
+  document: DocumentRef | null | undefined
+  query: string
+}) {
   const [expanded, setExpanded] = useState(false)
   const name = document?.name ?? 'Документ'
   // A page number means something only when there is more than one page to choose from.
@@ -34,15 +60,15 @@ function Hit({ hit, document }: { hit: SearchHit; document: DocumentRef | null |
           long && !expanded ? 'line-clamp-4' : ''
         }`}
       >
-        {hit.text}
+        <Snippet text={hit.text} query={query} />
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="mt-1 flex flex-wrap items-center gap-x-4">
         {long ? (
           <button
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
-            className="text-small font-medium text-ink-soft underline decoration-rule underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
+            className="inline-flex min-h-11 items-center text-small font-medium text-ink-soft underline decoration-rule underline-offset-4 transition-colors hover:text-ink hover:decoration-ink"
           >
             {expanded ? 'Свернуть' : 'Показать полностью'}
           </button>
@@ -51,7 +77,7 @@ function Hit({ hit, document }: { hit: SearchHit; document: DocumentRef | null |
           to="/corpus/$documentId"
           params={{ documentId: hit.document_id }}
           search={{ page_from: hit.page_from, page_to: hit.page_to }}
-          className="inline-flex text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+          className="inline-flex min-h-11 items-center text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
         >
           Открыть страницу
         </Link>
@@ -90,6 +116,11 @@ export function SearchScreen() {
     void navigate({ to: '/', search: { q, docs, k } })
   }
 
+  /** Nothing matched word for word; the assistant may still find it by meaning. */
+  function askInChat() {
+    void navigate({ to: '/', search: { q, k } })
+  }
+
   const hits = useMemo(() => results.data?.hits ?? [], [results.data])
   // `Hit.source` is the pipeline that produced the hit, not a document name; the name
   // comes from the corpus by id, the same lookup citations already use.
@@ -124,7 +155,7 @@ export function SearchScreen() {
       {!allowed && me.data ? (
         <Card>
           <EmptyState title="Нет доступа к поиску">
-            Ключ доступа не разрешает чтение документов. Обратитесь к тому, кто выдал ключ.
+            Ваш доступ не включает поиск по документам. Попросите администратора его расширить.
           </EmptyState>
         </Card>
       ) : null}
@@ -142,7 +173,9 @@ export function SearchScreen() {
           title={
             results.isPending
               ? 'Ищу…'
-              : `${hits.length} ${plural(hits.length, 'место', 'места', 'мест')} · ${documentsLabel(documents)}`
+              : results.isError
+                ? 'Поиск'
+                : `${hits.length} ${plural(hits.length, 'место', 'места', 'мест')} · ${documentsLabel(documents)}`
           }
           actions={
             hits.length > 0 ? (
@@ -169,14 +202,21 @@ export function SearchScreen() {
           ) : null}
 
           {results.data && hits.length === 0 ? (
-            <EmptyState title="Ничего не нашлось">
-              Попробуйте другие слова или расширьте поиск в параметрах.
+            <EmptyState
+              title="Ничего не нашлось"
+              action={
+                <Button variant="secondary" size="sm" onClick={askInChat}>
+                  Спросить в чате
+                </Button>
+              }
+            >
+              Попробуйте другие слова или задайте вопрос целиком — ассистент ответит по документам.
             </EmptyState>
           ) : null}
 
           <ul className="divide-y divide-rule">
             {hits.map((hit) => (
-              <Hit key={hit.chunk_id} hit={hit} document={names.get(hit.document_id)} />
+              <Hit key={hit.chunk_id} hit={hit} document={names.get(hit.document_id)} query={q} />
             ))}
           </ul>
         </Card>

@@ -101,6 +101,54 @@ describe('parseAnswer', () => {
     )
     expect(parsed.evidence).toHaveLength(1)
   })
+
+  it('reads the labelled marker the answerer sometimes writes', () => {
+    // Verbatim shape from a live answer: the space after the colon used to leave the
+    // whole marker in the sentence.
+    const parsed = parseAnswer('Оплата — 30 дней [chunk_id: 4766b8ab3a1fc81b].', CITATIONS)
+    expect(parsed.body).toContainEqual({ cite: 1 })
+    expect(piecesText(parsed.body)).not.toContain('chunk_id')
+    expect(parsed.unresolved).toBe(0)
+  })
+
+  it('does not leave a space where the removed marker stood', () => {
+    // Also verbatim: a live answer ends the sentence with a marker the index does not
+    // know, and the space that separated it must not sit before the full stop.
+    const parsed = parseAnswer('именуемая «Продавец» [chunk_id: 9999999999].', CITATIONS)
+    expect(piecesText(parsed.body)).toBe('именуемая «Продавец».')
+    expect(parsed.unresolved).toBe(1)
+  })
+
+  it('repairs the sentence when the marker led nowhere', () => {
+    const parsed = parseAnswer('Срок 30 дней [9999999999].', CITATIONS)
+    expect(piecesText(parsed.body)).toBe('Срок 30 дней.')
+    expect(parsed.unresolved).toBe(1)
+  })
+
+  it('reads a source marker and a labelled evidence line', () => {
+    const parsed = parseAnswer('[source=abf02d3a5f0bc700] — срок 30 дней', CITATIONS)
+    expect(parsed.evidence[0]?.pieces[0]).toEqual({ cite: 2 })
+    expect(parsed.unresolved).toBe(0)
+  })
+
+  it('does not eat an id that merely starts with the word chunk', () => {
+    const parsed = parseAnswer('Срок [chunk-1].', [{ chunk_id: 'chunk-1' }])
+    expect(parsed.body).toContainEqual({ cite: 1 })
+    expect(parsed.unresolved).toBe(0)
+  })
+
+  it('calls a chunk a fragment, in the reader vocabulary', () => {
+    const parsed = parseAnswer('Чанк [4766b8ab3a1fc81b] содержит срок оплаты.', CITATIONS)
+    const text = piecesText(parsed.body)
+    expect(text).toContain('Фрагмент')
+    expect(text).not.toMatch(/чанк/i)
+    expect(parsed.body).toContainEqual({ cite: 1 })
+  })
+
+  it('declines the word the way a person would', () => {
+    const parsed = parseAnswer('В чанке 2 указан срок.', CITATIONS)
+    expect(piecesText(parsed.body)).toBe('В фрагменте 2 указан срок.')
+  })
 })
 
 describe('cleanSnippet', () => {

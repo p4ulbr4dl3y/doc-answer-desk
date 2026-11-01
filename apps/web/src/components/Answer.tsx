@@ -4,12 +4,17 @@ import type { Citation } from '@/api/types'
 import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
-import { formatTime, pageLabel } from '@/lib/format'
+import { citedPageLabel, formatTime } from '@/lib/format'
 
 import { Button } from './ui'
 
 /** What a citation can say about its document without fetching the document itself. */
-export type DocumentRef = { title: string | null; missing: boolean }
+export type DocumentRef = {
+  title: string | null
+  missing: boolean
+  /** Page count, when the screen knows it; `1` means a page number adds nothing. */
+  pages?: number
+}
 
 const GONE = 'Документ больше недоступен'
 
@@ -27,23 +32,28 @@ function AnswerText({
 }) {
   return (
     <p className="prose-text">
-      {pieces.map((piece, index) =>
-        'text' in piece ? (
-          <span key={index}>{piece.text}</span>
-        ) : (
-          // The anchor looks like a marker stroke on the sentence it supports: that is
-          // what it is, and it is the only place the accent colour is allowed to appear.
+      {pieces.map((piece, index) => {
+        if ('text' in piece) return <span key={index}>{piece.text}</span>
+        // The anchor looks like a marker stroke on the sentence it supports: that is
+        // what it is, and it is the only place the accent colour is allowed to appear.
+        // The right margin yields to the sentence: a full stop after the badge must touch
+        // it rather than float away on a margin of its own.
+        const after = pieces[index + 1]
+        const tightAfter = after !== undefined && 'text' in after && /^[.,;:!?]/.test(after.text)
+        return (
           <button
             key={index}
             type="button"
             onClick={() => onCite(piece.cite)}
             aria-label={`Открыть источник ${piece.cite}`}
-            className="marker marker-button relative mx-0.5 inline-flex min-h-6 min-w-6 -translate-y-px items-center justify-center align-baseline font-mono text-caption font-medium after:absolute after:-inset-2 after:content-['']"
+            className={`marker marker-button relative ml-0.5 inline-flex min-h-7 min-w-7 -translate-y-px items-center justify-center align-baseline font-mono text-caption font-medium after:absolute after:-inset-2 after:content-[''] ${
+              tightAfter ? '' : 'mr-0.5'
+            }`}
           >
             {piece.cite}
           </button>
-        ),
-      )}
+        )
+      })}
     </p>
   )
 }
@@ -96,13 +106,15 @@ export function Answer({
   const [showEvidence, setShowEvidence] = useState(parsed.body.length === 0)
   const cut = truncated ?? parsed.truncated
 
-  const sources = citations.map(
-    (citation, index) =>
-      `${index + 1}. ${documentLabel(documents, citation.document_id)}, ${pageLabel(
-        citation.page_from,
-        citation.page_to,
-      )}`,
-  )
+  /** "" for a one-page document: the page number is the whole document there. */
+  const pageOf = (citation: Citation) =>
+    citedPageLabel(citation, documents.get(citation.document_id)?.pages)
+
+  const sources = citations.map((citation, index) => {
+    const page = pageOf(citation)
+    const name = documentLabel(documents, citation.document_id)
+    return `${index + 1}. ${page ? `${name}, ${page}` : name}`
+  })
   const copyText = answerAsText(parsed, sources)
 
   function open(number: number) {
@@ -183,6 +195,7 @@ export function Answer({
                 const ref = documents.get(citation.document_id)
                 const missing = ref?.missing === true
                 const label = ref?.title ?? (missing ? GONE : 'Документ')
+                const page = pageOf(citation)
                 const body = (
                   <>
                     <span
@@ -200,9 +213,11 @@ export function Answer({
                       >
                         {label}
                       </span>
-                      <span className="numeric block font-mono text-caption text-ink-faint">
-                        {pageLabel(citation.page_from, citation.page_to)}
-                      </span>
+                      {page ? (
+                        <span className="numeric block font-mono text-caption text-ink-faint">
+                          {page}
+                        </span>
+                      ) : null}
                     </span>
                   </>
                 )
@@ -227,9 +242,11 @@ export function Answer({
                           <span className="block truncate text-caption font-medium text-ink">
                             {label}
                           </span>
-                          <span className="numeric block font-mono text-caption text-ink-faint">
-                            {pageLabel(citation.page_from, citation.page_to)}
-                          </span>
+                          {page ? (
+                            <span className="numeric block font-mono text-caption text-ink-faint">
+                              {page}
+                            </span>
+                          ) : null}
                           <span className="mt-1 line-clamp-4 block whitespace-pre-wrap font-serif text-small leading-5 text-ink-soft">
                             {snippetText(citation.snippet)}
                           </span>

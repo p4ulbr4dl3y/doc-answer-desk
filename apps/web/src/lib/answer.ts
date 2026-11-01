@@ -27,9 +27,62 @@ export type ParsedAnswer = {
 }
 
 const TRUNCATED = /(?:\(|\[)\s*обрезано\s*(?:\)|\])/giu
-const LEADING_MARKER = /^\s*\[([^[\]\s]{3,80})\]\s*(?:[-–—:]\s*)?/u
-const ANY_MARKER = /\[([^[\]\s]{1,80})\]/gu
+const LEADING_MARKER = /^\s*\[([^[\]]{1,90})\]\s*(?:[-–—:]\s*)?/u
+// The answerer writes the marker in whatever shape it saw: `[4766b8ab]`,
+// `[chunk_id: 4766b8ab]`, `[source=4766b8ab]`. The brackets are the only stable part, so
+// the content is parsed rather than matched; whitespace inside them is legal.
+const MARKER = /\[([^[\]]{1,90})\]/gu
+const MARKER_PREFIX = /^(?:chunk[_\s-]?id|chunk|source|источник|фрагмент|документ)\s*[:=—–-]?\s*/iu
+// An id is hex, but a model may swap a letter for a Cyrillic lookalike ("д92dc991").
+// Any letter or digit counts; the length and the presence of a digit are the real signal.
+const MARKER_ID = /^[\p{L}\p{N}][\p{L}\p{N}_-]{5,79}$/u
 const ID_LIKE = /\d/
+
+/**
+ * A bracket holds a pointer when it looks like an id, or says outright that it is one.
+ * `null` means "this is prose": the brackets stay, because the reader wrote them.
+ */
+function readMarker(raw: string): string | null {
+  const text = raw.trim()
+  // The whole content wins over the label: `chunk-1` is an id that happens to start with
+  // the word, and eating the prefix would point at nothing.
+  if (MARKER_ID.test(text) && ID_LIKE.test(text)) return text
+  const stripped = text.replace(MARKER_PREFIX, '')
+  // `chunk_id: abc` is internal even when the id is short or mangled: leaving it on
+  // screen would show the word "chunk_id" to a reader. An empty id still counts as one,
+  // so the empty marker is dropped rather than printed.
+  if (stripped !== text) return stripped.trim()
+  return null
+}
+
+/**
+ * "Чанк" is the pipeline's word for the unit it retrieved; the interface already calls it
+ * "фрагмент" (see `chunksLabel`), and the source list is numbered the same way, so
+ * "Фрагмент 1" reads as a reference rather than as a leak.
+ */
+const CHUNK_WORD = /(^|[^а-яё])(чанк(?:ов|ам|ами|ах|а|у|ом|е|и)?)(?![а-яё])/giu
+const CHUNK_FORMS: Record<string, string> = {
+  '': 'фрагмент',
+  а: 'фрагмента',
+  у: 'фрагменту',
+  ом: 'фрагментом',
+  е: 'фрагменте',
+  и: 'фрагменты',
+  ов: 'фрагментов',
+  ам: 'фрагментам',
+  ами: 'фрагментами',
+  ах: 'фрагментах',
+}
+
+function dejargon(text: string): string {
+  return text.replace(CHUNK_WORD, (_match, before: string, word: string, offset: number) => {
+    const form = CHUNK_FORMS[word.slice(4).toLocaleLowerCase('ru-RU')] ?? 'фрагмент'
+    // A sentence opener keeps its capital: "Чанк содержит" -> "Фрагмент содержит".
+    const startsSentence = offset === 0 || /[.!?]/.test(before)
+    const capitalized = startsSentence || /^[А-ЯЁ]/.test(word)
+    return before + (capitalized ? form.charAt(0).toUpperCase() + form.slice(1) : form)
+  })
+}
 
 export function isTruncated(text: string): boolean {
   return new RegExp(TRUNCATED.source, TRUNCATED.flags).test(text)
@@ -43,6 +96,17 @@ function merge(pieces: AnswerPiece[]): AnswerPiece[] {
     else result.push(piece)
   }
   return result
+}
+
+/**
+ * Removing a marker leaves the space that used to separate it from the punctuation:
+ * "«Продавец» [chunk_id: …]." would read "«Продавец» .". A space never belongs before a
+ * comma or a full stop, so the sentence is repaired after the markers are gone.
+ */
+function tighten(pieces: AnswerPiece[]): AnswerPiece[] {
+  return pieces.map((piece) =>
+    'text' in piece ? { ...piece, text: piece.text.replace(/[ \t]+([.,;:!?])/g, '$1') } : piece,
+  )
 }
 
 function append(pieces: AnswerPiece[], text: string): void {
@@ -60,15 +124,15 @@ function tokenize(
   const pieces: AnswerPiece[] = []
   let unresolved = 0
   let last = 0
-  for (const match of text.matchAll(new RegExp(ANY_MARKER.source, ANY_MARKER.flags))) {
-    const marker = match[1] ?? ''
+  for (const match of text.matchAll(new RegExp(MARKER.source, MARKER.flags))) {
+    const id = readMarker(match[1] ?? '')
     const start = match.index ?? 0
     append(pieces, text.slice(last, start))
     last = start + match[0].length
-    const number = byChunk.get(marker)
+    const number = id === null ? undefined : byChunk.get(id)
     if (number !== undefined) {
       pieces.push({ cite: number })
-    } else if (ID_LIKE.test(marker) && marker.length >= 6) {
+    } else if (id !== null) {
       // A mangled or invented id: showing it would be a hash that leads nowhere. The
       // answerer usually follows it with a dash - remove that too, or the sentence starts
       // with a stray "—" once the id is gone.
@@ -79,16 +143,17 @@ function tokenize(
       const after = text.slice(last, last + 1)
       if (!/\s$/.test(before) && !/^\s$/.test(after)) append(pieces, ' ')
     } else {
+      // A bracketed word that is not an id - "[важно]" - is the answerer's own text.
       append(pieces, match[0])
     }
   }
   append(pieces, text.slice(last))
-  return { pieces: merge(pieces), unresolved }
+  return { pieces: tighten(merge(pieces)), unresolved }
 }
 
 function tidy(text: string): string {
   return (
-    text
+    dejargon(text)
       .replace(/\r\n?/g, '\n')
       // The answerer sometimes emits markdown emphasis; the screen shows prose, so the
       // asterisks are noise rather than formatting.
@@ -211,12 +276,15 @@ export function parseAnswer(
 
   for (const line of clean.split('\n')) {
     const marker = LEADING_MARKER.exec(line)
-    if (marker) {
-      const rest = tokenize(line.slice(marker[0].length), byChunk)
+    // Only a pointer starts an evidence line; "[важно] ..." is prose that happens to open
+    // with a bracket.
+    const id = marker ? readMarker(marker[1] ?? '') : null
+    if (marker && id !== null) {
+      const rest = tokenize(dejargon(line.slice(marker[0].length)), byChunk)
       unresolved += rest.unresolved
       const text = piecesText(rest.pieces)
       if (text) {
-        const number = byChunk.get(marker[1] ?? '')
+        const number = byChunk.get(id)
         if (number === undefined) unresolved += 1
         const pieces =
           number === undefined ? rest.pieces : merge([{ cite: number }, ...rest.pieces])

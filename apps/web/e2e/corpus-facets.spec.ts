@@ -90,10 +90,14 @@ test('a tag narrows the corpus and the question asks only about the tagged docum
   await expect(page.getByRole('link', { name: 'Договор аренды' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Акт приёма' })).toHaveCount(0)
 
-  await page.getByRole('checkbox', { name: 'Выбрать все на странице' }).check()
+  await page.getByRole('checkbox', { name: 'Выбрать все' }).check()
   await page.getByRole('button', { name: 'Спросить по выбранным' }).click()
   await expect(page).toHaveURL(/docs=doc-1/)
-  await expect(page.getByText('Договор аренды')).toBeVisible()
+  // The chat screen loads on demand, so the corpus stays until its chunk arrives: wait
+  // for the composer's scope list rather than for any text with the document name.
+  await expect(
+    page.getByRole('list', { name: 'Вопрос по документам' }).getByText('Договор аренды'),
+  ).toBeVisible()
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('сроки оплаты')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()

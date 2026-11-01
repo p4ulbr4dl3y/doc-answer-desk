@@ -178,7 +178,7 @@ function ViewSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewM
           type="button"
           aria-pressed={mode === option.value}
           onClick={() => onChange(option.value)}
-          className={`rounded-control px-2 py-1 transition-colors duration-150 ease-out-quick ${
+          className={`inline-flex min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
             mode === option.value
               ? 'bg-ink text-sheet'
               : 'text-ink-soft hover:bg-paper hover:text-ink'

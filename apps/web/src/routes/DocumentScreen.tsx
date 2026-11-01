@@ -249,7 +249,7 @@ export function DocumentScreen() {
             <Link
               to="/corpus"
               search={{ limit: CORPUS_PAGE_SIZE }}
-              className="inline-flex items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink"
+              className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
             >
               <span aria-hidden="true">←</span> Документы
             </Link>
@@ -439,7 +439,7 @@ export function DocumentScreen() {
                   />
                 ) : (
                   <p className="text-small text-ink-faint">
-                    На странице только изображения и колонтитулы.
+                    На этой странице нет распознанного текста — только изображение.
                   </p>
                 )}
               </li>

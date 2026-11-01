@@ -11,6 +11,18 @@ export function pageLabel(pageFrom: number, pageTo: number): string {
   return `стр. ${pageFrom + 1}–${pageTo + 1}`
 }
 
+/**
+ * The page a citation points at, or "" when the number says nothing. A one-page document
+ * has no pages to choose from: "стр. 1" is the whole document, not a place in it.
+ */
+export function citedPageLabel(
+  citation: { page_from: number; page_to: number },
+  pages: number | undefined,
+): string {
+  if (pages !== undefined && pages <= 1 && citation.page_from === citation.page_to) return ''
+  return pageLabel(citation.page_from, citation.page_to)
+}
+
 /** A page window is a range for people even when it is a single page. */
 export function pagesLabel(pageFrom: number, pageTo: number): string {
   if (pageFrom === pageTo) {
@@ -83,12 +95,13 @@ export const JOB_FAILURE = 'Не удалось обработать. Попро
 export function jobStageLabel(stage: string | undefined): string {
   switch (stage) {
     case 'ocr':
-      return 'Распознавание'
+      return 'Распознавание текста'
     case 'chunking':
-      return 'Разбиение на фрагменты'
+      return 'Разбиение на части'
     case 'contextualizer':
-      return 'Обогащение'
     case 'embedding':
+      // Two pipeline steps, one thing a person is waiting for: the document is being
+      // prepared for search.
       return 'Подготовка к поиску'
     case 'indexing':
       return 'Сохранение'

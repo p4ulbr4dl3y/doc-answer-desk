@@ -1,4 +1,10 @@
-import { createRootRoute, createRoute, createRouter, Link } from '@tanstack/react-router'
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Link,
+} from '@tanstack/react-router'
 
 import { AppLayout } from '@/components/AppLayout'
 import { EmptyState, ErrorNotice } from '@/components/ui'
@@ -10,12 +16,18 @@ import {
   searchSearch,
   stringifySearch,
 } from '@/lib/search'
-import { CorpusScreen } from '@/routes/CorpusScreen'
-import { DocumentScreen } from '@/routes/DocumentScreen'
-import { NewChatScreen } from '@/routes/NewChatScreen'
-import { QueueScreen } from '@/routes/QueueScreen'
-import { SearchScreen } from '@/routes/SearchScreen'
-import { SessionScreen } from '@/routes/SessionScreen'
+
+/*
+ * Screens load on demand: the chat is the only screen most readers ever open, and the
+ * document reader is the heaviest of them. The shell - header, nav, palette - stays in the
+ * first chunk, so navigating never shows an empty frame.
+ */
+const NewChatScreen = lazyRouteComponent(() => import('@/routes/NewChatScreen'), 'NewChatScreen')
+const SessionScreen = lazyRouteComponent(() => import('@/routes/SessionScreen'), 'SessionScreen')
+const SearchScreen = lazyRouteComponent(() => import('@/routes/SearchScreen'), 'SearchScreen')
+const CorpusScreen = lazyRouteComponent(() => import('@/routes/CorpusScreen'), 'CorpusScreen')
+const DocumentScreen = lazyRouteComponent(() => import('@/routes/DocumentScreen'), 'DocumentScreen')
+const QueueScreen = lazyRouteComponent(() => import('@/routes/QueueScreen'), 'QueueScreen')
 
 function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
   return (

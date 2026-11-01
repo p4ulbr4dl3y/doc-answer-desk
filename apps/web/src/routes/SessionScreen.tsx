@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { can, useDocumentLookup, useDocuments, useLiveAsk, useMe, useSession } from '@/api/queries'
 import type { LiveTurn } from '@/api/queries'
@@ -13,7 +13,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentNames, documentsLabel } from '@/lib/format'
+import { documentName, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
@@ -50,7 +50,12 @@ export function SessionScreen() {
   // One corpus page is enough to name most citations; the rest are looked up by id below.
   const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
+  // The composer floats over the conversation on a phone, so the page needs exactly as
+  // much room at the end as the composer covers. A fixed spacer cannot know that: a chip
+  // row makes the composer taller, and the last answer would hide behind it.
+  const [composerGap, setComposerGap] = useState(0)
   const endRef = useRef<HTMLDivElement | null>(null)
+  const composerRef = useRef<HTMLDivElement | null>(null)
   const lastClosed = useRef<string | null>(null)
   const openCount = useRef(0)
 
@@ -66,7 +71,18 @@ export function SessionScreen() {
   const shown = useMemo(() => withoutLivePair(messages, live), [messages, live])
   const fromLive = useMemo(() => liveCitations(live), [live])
 
-  const known = useMemo(() => documentNames(corpus.data?.documents ?? []), [corpus.data?.documents])
+  // Names and page counts together: a citation to a one-page document must not print
+  // "стр. 1", and the answer does not fetch the document to find that out.
+  const known = useMemo(() => {
+    const refs = new Map<string, { title: string; pages: number }>()
+    for (const document of corpus.data?.documents ?? []) {
+      refs.set(document.document_id, {
+        title: documentName(document),
+        pages: document.page_to - document.page_from + 1,
+      })
+    }
+    return refs
+  }, [corpus.data?.documents])
   // A citation stores an id, not a name. Documents outside the loaded corpus page are
   // looked up once each: an empty window is the honest "removed or reindexed" answer.
   const unknown = useMemo(() => {
@@ -87,7 +103,9 @@ export function SessionScreen() {
   const lookups = useDocumentLookup(unknown)
   const documents = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
-    for (const [documentId, title] of known) refs.set(documentId, { title, missing: false })
+    for (const [documentId, ref] of known) {
+      refs.set(documentId, { title: ref.title, missing: false, pages: ref.pages })
+    }
     unknown.forEach((documentId, index) => {
       const data = lookups[index]?.data
       if (!data) {
@@ -95,7 +113,11 @@ export function SessionScreen() {
       } else if (data.page_count === 0) {
         refs.set(documentId, { title: null, missing: true })
       } else {
-        refs.set(documentId, { title: documentName(data), missing: false })
+        refs.set(documentId, {
+          title: documentName(data),
+          missing: false,
+          pages: data.page_count,
+        })
       }
     })
     return refs
@@ -103,6 +125,27 @@ export function SessionScreen() {
 
   const allowed = can(me.data, 'ask')
   usePageTitle(session?.title ?? 'Диалог')
+
+  // The composer is fixed above the tab bar; `main` already reserves part of that space,
+  // so the spacer covers the rest and follows the composer when it grows.
+  useLayoutEffect(() => {
+    const node = composerRef.current
+    if (!node) return
+    const main = node.closest('main')
+    const measure = () => {
+      const reserved = main ? Number.parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0
+      const covered = window.innerHeight - node.getBoundingClientRect().top
+      setComposerGap(Math.max(0, Math.round(covered - reserved)))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [allowed])
 
   // Tabs are links: the same dialogue can be reopened with both sources on screen.
   const byKey = useMemo(() => {
@@ -302,14 +345,14 @@ export function SessionScreen() {
         {/* The composer is pinned above the tab bar on a phone; the spacer lets the last
             answer scroll clear of it. On desktop it stays in the column flow. */}
         {allowed ? (
-          <div
-            aria-hidden="true"
-            className="h-[calc(2.25rem+env(safe-area-inset-bottom))] md:hidden"
-          />
+          <div aria-hidden="true" className="md:hidden" style={{ height: composerGap }} />
         ) : null}
 
         {allowed ? (
-          <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+          <div
+            ref={composerRef}
+            className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper/95 px-4 pb-2 pt-2 backdrop-blur md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
+          >
             <div className="mx-auto w-full max-w-7xl">
               {docs.length > 0 ? (
                 <p className="mb-1 px-1 text-caption text-ink-soft">
@@ -342,7 +385,8 @@ export function SessionScreen() {
         ) : (
           <Card>
             <EmptyState title="Нельзя задавать вопросы">
-              У вас есть доступ к диалогу, но не к вопросам. Обратитесь к тому, кто выдал ключ.
+              Вы можете читать диалог, но не задавать вопросы. Попросите администратора расширить
+              доступ.
             </EmptyState>
           </Card>
         )}

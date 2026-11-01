@@ -162,12 +162,12 @@ function JobCard({
               return (
                 <li
                   key={report.document_id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-1"
                 >
                   <Link
                     to="/corpus/$documentId"
                     params={{ documentId: report.document_id }}
-                    className="min-w-0 truncate text-small font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2"
+                    className="inline-flex min-h-11 min-w-0 items-center truncate text-small font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2 md:min-h-8"
                     title={fileName(report.source)}
                   >
                     {name}
@@ -184,7 +184,7 @@ function JobCard({
         ) : null}
 
         <details className="border-t border-rule pt-2">
-          <summary className="cursor-pointer select-none text-caption text-ink-faint transition-colors hover:text-ink-soft">
+          <summary className="flex min-h-11 cursor-pointer select-none items-center text-caption text-ink-faint transition-colors hover:text-ink-soft md:min-h-6">
             Подробности обработки
           </summary>
           <dl className="mt-2 grid gap-1 text-caption sm:grid-cols-2">
@@ -302,20 +302,23 @@ function SourceRowItem({
     </span>
   )
   return (
-    <li className="flex items-start gap-3 px-3 py-2.5">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={onToggle}
-        aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
-        className="mt-0.5 size-5 shrink-0 rounded-control accent-ink"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {label}
-          {row.state === 'changed' ? <Badge tone="amber">изменился</Badge> : null}
-        </div>
-      </div>
+    <li>
+      {/* The whole row toggles: aiming at a 20px box while walking a folder is a chore. */}
+      <label className="flex min-h-12 cursor-pointer items-start gap-3 px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
+          className="mt-0.5 size-5 shrink-0 rounded-control accent-ink"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {label}
+            {row.state === 'changed' ? <Badge tone="amber">изменился</Badge> : null}
+          </span>
+        </span>
+      </label>
     </li>
   )
 }
@@ -572,6 +575,12 @@ export function QueueScreen() {
   const allowed = can(me.data, 'ingest')
 
   const jobs = useJobs(allowed)
+  // The folder card is optional: a deployment without a connector renders nothing, and a
+  // grid must not reserve a column for a card that is not there. The same query is shared
+  // with the card itself, so this costs no extra request.
+  const sources = useSources()
+  const hasFolder =
+    sources.isError || (sources.data !== undefined && sources.data.sources.length > 0)
   const selectedJob = useJob(search.job, allowed)
   const cancelJob = useCancelJob()
   const retryJob = useRetryJob()
@@ -629,8 +638,8 @@ export function QueueScreen() {
         <PageHeader title="Загрузка документов" />
         <Card>
           <EmptyState title="Загрузка недоступна">
-            У вашего ключа доступа нет этого права. Задать вопросы по уже загруженным документам
-            можно в чате.
+            Ваш доступ не включает загрузку документов. Задать вопросы по уже загруженным можно в
+            чате.
           </EmptyState>
         </Card>
       </div>
@@ -643,7 +652,9 @@ export function QueueScreen() {
   const shownJobs = jobRows.slice(0, visibleJobs)
 
   return (
-    <div className="space-y-5">
+    // Without a folder card the page is one column: a full-width dashed drop zone reads as
+    // an empty room, so the column keeps the width of its content.
+    <div className={hasFolder ? 'space-y-5' : 'mx-auto w-full max-w-3xl space-y-5'}>
       <PageHeader
         title="Загрузка документов"
         description="Добавьте файлы. После обработки ассистент сможет отвечать по ним."
@@ -685,13 +696,13 @@ export function QueueScreen() {
         ) : null
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+      <div className={`grid grid-cols-1 gap-4 lg:items-start ${hasFolder ? 'lg:grid-cols-2' : ''}`}>
         <div className="lg:col-start-1 lg:row-start-1">
           <UploadCard onAccepted={openJob} />
         </div>
 
         {showJobs ? (
-          <div className="order-3 lg:order-none lg:col-start-1 lg:row-start-2">
+          <div className="lg:col-start-1 lg:row-start-2">
             <Card title="Обработка">
               {jobs.isPending ? (
                 <div className="px-4 py-4">
@@ -762,12 +773,14 @@ export function QueueScreen() {
           </div>
         ) : null}
 
-        <div className="order-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2">
-          <SourceCard
-            onAccepted={openJob}
-            settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
-          />
-        </div>
+        {hasFolder ? (
+          <div className="lg:col-start-2 lg:row-start-1 lg:row-span-2">
+            <SourceCard
+              onAccepted={openJob}
+              settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   )

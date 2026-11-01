@@ -105,6 +105,7 @@ export function AppLayout() {
   const search = Boolean(matchRoute({ to: '/search' }))
   const corpus = Boolean(matchRoute({ to: '/corpus' }))
   const queue = Boolean(matchRoute({ to: '/queue' }))
+  const processing = running.length > 0 && !queue
 
   if (me.isPending) {
     return (
@@ -135,6 +136,35 @@ export function AppLayout() {
       >
         Перейти к содержимому
       </a>
+
+      {/*
+        The header is hidden on a phone, so without this strip a reader who started an
+        upload and moved to the chat had no sign that anything was happening. It stays
+        until the last file settles and leads to the queue.
+      */}
+      {processing ? (
+        <Link
+          to="/queue"
+          className="print-hide relative flex min-h-11 items-center gap-2 border-b border-marker bg-marker-soft px-4 pt-[env(safe-area-inset-top)] text-caption text-ink md:hidden"
+        >
+          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-ink" />
+          <span className="font-medium">Идёт обработка</span>
+          <span className="numeric ml-auto font-mono text-ink-soft">
+            {total > 0 ? `${processed} из ${total}` : `${running.length}`}
+          </span>
+          <span aria-hidden="true" className="text-ink-faint">
+            ›
+          </span>
+          {total > 0 ? (
+            <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-ink/10">
+              <span
+                className="block h-full bg-ink/60 transition-[width] duration-500 ease-out-quick"
+                style={{ width: `${Math.round((processed / total) * 100)}%` }}
+              />
+            </span>
+          ) : null}
+        </Link>
+      ) : null}
 
       <header className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper/92 backdrop-blur md:block">
         <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-4 sm:px-5">
@@ -180,7 +210,9 @@ export function AppLayout() {
 
       <main
         id="content"
-        className="mx-auto w-full max-w-6xl px-4 pb-28 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:px-5 md:pb-16 md:pt-8"
+        className={`mx-auto w-full max-w-6xl px-4 pb-28 sm:px-5 md:pb-16 md:pt-8 ${
+          processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'
+        }`}
       >
         <Outlet />
       </main>

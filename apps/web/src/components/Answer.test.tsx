@@ -93,6 +93,33 @@ describe('Answer', () => {
     expect(screen.getByText('По этим документам ответа на вопрос нет.')).toBeInTheDocument()
   })
 
+  it('does not print a page number for a one-page document', () => {
+    render(
+      <Answer
+        text="Ответ без ссылки."
+        citations={[CITATION]}
+        documents={new Map([['doc-1', { title: 'Счёт', missing: false, pages: 1 }]])}
+        onSelect={() => undefined}
+      />,
+    )
+
+    expect(screen.getAllByText('Счёт').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/стр\./)).not.toBeInTheDocument()
+  })
+
+  it('prints the page when the document has several', () => {
+    render(
+      <Answer
+        text="Ответ без ссылки."
+        citations={[CITATION]}
+        documents={new Map([['doc-1', { title: 'Счёт', missing: false, pages: 8 }]])}
+        onSelect={() => undefined}
+      />,
+    )
+
+    expect(screen.getAllByText('стр. 3').length).toBeGreaterThan(0)
+  })
+
   it('does not open a document that is no longer in the corpus', () => {
     const onSelect = vi.fn()
     render(

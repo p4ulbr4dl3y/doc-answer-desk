@@ -175,6 +175,12 @@ function CitationPanel({
     citation.page_from === citation.page_to
       ? `Страница ${citation.page_from + 1}`
       : `Страницы ${citation.page_from + 1}–${citation.page_to + 1}`
+  // A one-page document has no page to name: the heading is the document itself.
+  const onePage =
+    citation.page_from === citation.page_to &&
+    documentRef?.pages !== undefined &&
+    documentRef.pages <= 1
+  const heading = gone || onePage ? title : page
 
   const rendered = useMemo(
     () => (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
@@ -193,8 +199,8 @@ function CitationPanel({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             {/* The tab above already names the document; here the page is what is new. */}
-            <h2 className="truncate font-serif text-title-sm text-ink" title={gone ? title : page}>
-              {gone ? title : page}
+            <h2 className="truncate font-serif text-title-sm text-ink" title={heading}>
+              {heading}
             </h2>
           </div>
           {gone ? null : (
@@ -202,7 +208,7 @@ function CitationPanel({
               to="/corpus/$documentId"
               params={{ documentId: citation.document_id }}
               search={{ page_from: citation.page_from, page_to: citation.page_to }}
-              className="shrink-0 text-caption font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+              className="inline-flex min-h-11 shrink-0 items-center text-caption font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
             >
               Открыть документ
             </Link>

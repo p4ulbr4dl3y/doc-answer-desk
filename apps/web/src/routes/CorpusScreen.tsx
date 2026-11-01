@@ -238,26 +238,45 @@ export function CorpusScreen() {
         </div>
       ) : null}
 
+      {/*
+        Selection follows the reader: the bar sticks to the top of the viewport while the
+        list scrolls, so the action is reachable from a row far below the first one. On a
+        phone the bar sits at the very top, above the system inset.
+      */}
       {selectedIds.length > 0 ? (
-        <Card>
-          <div className="space-y-3 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="sticky top-[env(safe-area-inset-top)] z-20 -mx-1 rounded-panel border border-rule-strong bg-sheet/95 px-3 py-2 shadow-pop backdrop-blur md:top-16">
+          {/*
+            A phone gets two rows - what is selected and how to clear it, then the one
+            action and the rare destructive one - because four controls on one line shrink
+            the primary button into an unreadable stump. On a desktop they sit in a row.
+          */}
+          <div className="flex flex-col gap-1.5 md:flex-row md:flex-wrap md:items-center md:gap-x-2 md:gap-y-1">
+            <div className="flex items-center justify-between gap-2 md:contents">
               <p className="text-small font-medium text-ink">
                 Выбрано: {documentsLabel(selectedIds.length)}
               </p>
-              <Button size="sm" onClick={askSelected} disabled={busy}>
-                Спросить по выбранным
-              </Button>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setSelected(new Set())}
                 disabled={busy}
               >
-                Снять выделение
+                Снять выбор
+              </Button>
+            </div>
+            <div className="flex items-center gap-2 md:contents">
+              <Button
+                size="sm"
+                onClick={askSelected}
+                disabled={busy}
+                className="flex-1 md:flex-none"
+              >
+                Спросить по выбранным
               </Button>
               {canEdit ? (
-                <div className="ml-auto">
+                <span
+                  className={confirmDelete ? 'basis-full md:ml-auto md:basis-auto' : 'md:ml-auto'}
+                >
                   {confirmDelete ? (
                     <Button
                       variant="danger"
@@ -265,6 +284,7 @@ export function CorpusScreen() {
                       onClick={() => void deleteSelected()}
                       disabled={busy}
                       onBlur={() => setConfirmDelete(false)}
+                      className="w-full md:w-auto"
                     >
                       {busy ? 'Удаляю…' : `Точно удалить: ${selectedIds.length}? Ещё раз`}
                     </Button>
@@ -278,60 +298,60 @@ export function CorpusScreen() {
                       Удалить
                     </Button>
                   )}
-                </div>
+                </span>
               ) : null}
             </div>
-
-            {canEdit ? (
-              <details className="border-t border-rule pt-2">
-                <summary className="cursor-pointer select-none text-small text-ink-soft transition-colors hover:text-ink">
-                  Изменить теги
-                </summary>
-                <div className="mt-2 flex flex-wrap items-end gap-2">
-                  <label className="text-caption text-ink-soft">
-                    Тег
-                    <input
-                      value={tagKey}
-                      onChange={(event) => setTagKey(event.target.value)}
-                      placeholder="коллекция"
-                      maxLength={64}
-                      className="field mt-1 w-36"
-                    />
-                  </label>
-                  <label className="text-caption text-ink-soft">
-                    Значение
-                    <input
-                      value={tagValue}
-                      onChange={(event) => setTagValue(event.target.value)}
-                      placeholder="2026"
-                      maxLength={64}
-                      className="field mt-1 w-36"
-                    />
-                  </label>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void assignTag()}
-                    disabled={busy || !tagKey.trim()}
-                  >
-                    Назначить
-                  </Button>
-                </div>
-              </details>
-            ) : null}
-
-            {progress ? (
-              <p role="status" className="numeric font-mono text-caption text-ink-faint">
-                Обработка {progress.done} из {progress.total}
-              </p>
-            ) : null}
-            {actionError ? (
-              <p role="alert" className="text-caption text-rust">
-                {actionError}
-              </p>
-            ) : null}
           </div>
-        </Card>
+
+          {canEdit ? (
+            <details className="mt-1 border-t border-rule pt-1">
+              <summary className="flex min-h-11 cursor-pointer select-none items-center text-small text-ink-soft transition-colors hover:text-ink">
+                Изменить теги
+              </summary>
+              <div className="flex flex-wrap items-end gap-2 pb-1">
+                <label className="text-caption text-ink-soft">
+                  Тег
+                  <input
+                    value={tagKey}
+                    onChange={(event) => setTagKey(event.target.value)}
+                    placeholder="коллекция"
+                    maxLength={64}
+                    className="field mt-1 w-36"
+                  />
+                </label>
+                <label className="text-caption text-ink-soft">
+                  Значение
+                  <input
+                    value={tagValue}
+                    onChange={(event) => setTagValue(event.target.value)}
+                    placeholder="2026"
+                    maxLength={64}
+                    className="field mt-1 w-36"
+                  />
+                </label>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void assignTag()}
+                  disabled={busy || !tagKey.trim()}
+                >
+                  Назначить
+                </Button>
+              </div>
+            </details>
+          ) : null}
+
+          {progress ? (
+            <p role="status" className="numeric font-mono text-caption text-ink-faint">
+              Обработка {progress.done} из {progress.total}
+            </p>
+          ) : null}
+          {actionError ? (
+            <p role="alert" className="text-caption text-rust">
+              {actionError}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       <Card
@@ -344,14 +364,14 @@ export function CorpusScreen() {
         }
         actions={
           shown.length > 0 ? (
-            <label className="flex items-center gap-2 text-caption text-ink-soft">
+            <label className="flex min-h-11 items-center gap-2 text-caption text-ink-soft">
               <input
                 type="checkbox"
-                className="size-4 accent-ink"
+                className="size-5 accent-ink"
                 checked={allShownSelected}
                 onChange={toggleAll}
               />
-              Выбрать все на странице
+              Выбрать все
             </label>
           ) : null
         }
@@ -453,7 +473,7 @@ export function CorpusScreen() {
 }
 
 function chipClass(active: boolean): string {
-  return `min-h-9 rounded-control border px-2 py-1 font-mono text-caption transition-colors duration-150 ease-out-quick ${
+  return `min-h-11 rounded-control border px-2.5 py-1 font-mono text-caption transition-colors duration-150 ease-out-quick md:min-h-9 ${
     active
       ? 'border-ink bg-ink text-sheet'
       : 'border-rule bg-sheet text-ink-soft hover:border-ink-faint hover:text-ink'

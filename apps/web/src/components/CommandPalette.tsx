@@ -120,6 +120,7 @@ type DialogProps = {
 export function PaletteDialog({ documents, sessions, loading, onPick, onClose }: DialogProps) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   const ranked = useMemo(
     () => rankItems(query, paletteItems({ documents, sessions })),
@@ -135,6 +136,25 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
     if (!activeItem) return
     document.getElementById(optionId(activeItem))?.scrollIntoView({ block: 'nearest' })
   }, [activeItem])
+
+  /** Tab stays inside the dialog: a modal that lets focus wander behind it is a trap. */
+  function trapTab(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Tab') return
+    const nodes = dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+    )
+    if (!nodes || nodes.length === 0) return
+    const first = nodes[0]
+    const last = nodes[nodes.length - 1]
+    if (!first || !last) return
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    }
+  }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
@@ -159,6 +179,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
       onMouseDown={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Быстрый переход"
@@ -168,31 +189,53 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
           if (event.key === 'Escape') {
             event.preventDefault()
             onClose()
+            return
           }
+          trapTab(event)
         }}
       >
         <div className="flex items-center justify-between gap-2 px-4 pt-2.5">
-          <p className="text-small font-medium text-ink">Быстрый переход</p>
+          <p className="flex items-center gap-2 text-small font-medium text-ink">
+            Быстрый переход
+            <span className="hidden items-center gap-1 text-caption font-normal text-ink-faint sm:flex">
+              <Kbd>Ctrl</Kbd>
+              <Kbd>K</Kbd>
+            </span>
+          </p>
           <CloseButton label="Закрыть быстрый переход" onClick={onClose} />
         </div>
-        <label className="block border-b border-rule">
+        {/* A field, not a headline: the border and the icon say "type here". */}
+        <label className="block border-b border-rule px-4 py-2.5">
           <span className="sr-only">Найти документ, диалог или действие</span>
-          <input
-            autoFocus
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="palette-list"
-            aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
-            aria-autocomplete="list"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setActive(0)
-            }}
-            onKeyDown={onKeyDown}
-            placeholder="Документ, диалог или действие"
-            className="min-h-12 w-full border-0 bg-transparent px-4 font-serif text-body text-ink outline-none placeholder:text-ink-faint"
-          />
+          <span className="flex items-center gap-2 rounded-control border border-rule-strong bg-paper px-3 transition-colors focus-within:border-ink">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+              className="size-4 shrink-0 text-ink-faint"
+            >
+              <circle cx="10.5" cy="10.5" r="6" />
+              <path d="m15 15 4.5 4.5" strokeLinecap="round" />
+            </svg>
+            <input
+              autoFocus
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="palette-list"
+              aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
+              aria-autocomplete="list"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setActive(0)
+              }}
+              onKeyDown={onKeyDown}
+              placeholder="Документ, диалог или действие"
+              className="min-h-10 w-full border-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-faint"
+            />
+          </span>
         </label>
 
         {loading ? (

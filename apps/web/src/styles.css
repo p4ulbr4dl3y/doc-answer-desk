@@ -125,6 +125,12 @@
   body {
     @apply bg-paper font-sans text-body text-ink antialiased;
     /*
+     * A scroll that runs out of page must stop, not pull the whole app like a sheet of
+     * rubber and trigger a reload on a phone. `contain` keeps the document scrollable
+     * while forbidding the chained overscroll.
+     */
+    overscroll-behavior-y: contain;
+    /*
      * The grain is what keeps a flat background from reading as an empty div. It stays a
      * hairline pattern: on a 2x screen a half-pixel dot would alias into noise, so the
      * texture is drawn at a coarser pitch there.

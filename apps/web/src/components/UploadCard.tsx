@@ -21,6 +21,8 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [rejected, setRejected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // A batch is sent one file at a time; the count is the only honest progress there is.
+  const [sent, setSent] = useState<{ done: number; total: number } | null>(null)
 
   // Stable, so the paste listener is registered once; the queue itself is updated through
   // a functional setter, which always sees the current drafts rather than a stale render.
@@ -71,8 +73,9 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
     event.preventDefault()
     if (drafts.length === 0 || busy) return
     setBusy(true)
+    setSent({ done: 0, total: drafts.length })
     let firstJob: string | null = null
-    for (const draft of drafts) {
+    for (const [index, draft] of drafts.entries()) {
       try {
         const accepted = await upload.mutateAsync({ file: draft.file, title: draft.title })
         firstJob ??= accepted.job_id
@@ -86,7 +89,9 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
           ),
         )
       }
+      setSent({ done: index + 1, total: drafts.length })
     }
+    setSent(null)
     setBusy(false)
     form.current?.reset()
     if (firstJob) onAccepted(firstJob)
@@ -149,7 +154,7 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
                     type="button"
                     onClick={() => remove(draft.id)}
                     aria-label={`Убрать ${draft.file.name}`}
-                    className="rounded-control px-1.5 py-1 text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink"
+                    className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink md:size-8"
                   >
                     ×
                   </button>
@@ -177,8 +182,10 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
 
         <div className="flex flex-wrap items-center gap-3 border-t border-rule pt-1">
           <Button type="submit" disabled={drafts.length === 0 || busy}>
-            {busy
-              ? 'Загружаю…'
+            {sent
+              ? sent.total > 1
+                ? `Загружаю ${sent.done} из ${sent.total}`
+                : 'Загружаю…'
               : `Загрузить ${drafts.length > 0 ? `(${drafts.length})` : ''}`.trim()}
           </Button>
         </div>

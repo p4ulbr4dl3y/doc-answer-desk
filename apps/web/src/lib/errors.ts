@@ -109,7 +109,7 @@ export function isUnauthorized(error: unknown): boolean {
 const BY_CODE: Record<string, string> = {
   Unauthenticated: 'Нужен действующий ключ доступа.',
   Unauthorized: 'Нужен действующий ключ доступа.',
-  Forbidden: 'У ключа доступа нет прав на это действие.',
+  Forbidden: 'Ваш доступ не включает это действие.',
   NotFound: 'Не найдено: возможно, это уже удалили.',
   SourceGone: 'Изображение страницы больше недоступно.',
   JobConflict: 'Действие уже неактуально — обновите страницу.',

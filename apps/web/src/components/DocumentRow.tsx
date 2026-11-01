@@ -82,10 +82,11 @@ export function DocumentRow({
 
   return (
     <li className="group flex items-start gap-3 px-4 py-3.5 transition-colors duration-150 ease-out-quick hover:bg-paper/60">
-      <label className="flex min-h-11 items-start pt-0.5">
+      {/* A 16px box is the glyph, not the target: the label around it is 44x44. */}
+      <label className="flex size-11 shrink-0 items-start justify-center pt-1">
         <input
           type="checkbox"
-          className="size-4 accent-ink"
+          className="size-5 accent-ink"
           checked={selected}
           onChange={(event) => onSelect(document.document_id, event.target.checked)}
         />
@@ -139,7 +140,7 @@ export function DocumentRow({
         ) : null}
 
         {tags.length > 0 ? (
-          <ul className="mt-1.5 flex flex-wrap gap-1">
+          <ul className="mt-1 flex flex-wrap gap-1.5">
             {tags.map((tag) => {
               const active = hasTag(activeTags, tag)
               return (
@@ -148,7 +149,7 @@ export function DocumentRow({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onFilterTag(tag)}
-                    className={`rounded-control border px-1.5 py-0.5 font-mono text-caption transition-colors duration-150 ease-out-quick ${
+                    className={`inline-flex min-h-11 items-center rounded-control border px-2 font-mono text-caption transition-colors duration-150 ease-out-quick md:min-h-7 ${
                       active
                         ? 'border-ink bg-ink text-sheet'
                         : 'border-rule bg-paper text-ink-soft hover:border-ink-faint hover:text-ink'

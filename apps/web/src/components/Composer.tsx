@@ -151,13 +151,13 @@ export function Composer({
         <ul aria-label="Вопрос по документам" className="flex flex-wrap gap-1 px-2 pt-2">
           {selected.map((doc) => (
             <li key={doc.id}>
-              <span className="inline-flex max-w-full items-center gap-1 rounded-control border border-rule bg-paper py-0.5 pl-2 pr-0.5 text-caption text-ink-soft">
+              <span className="inline-flex min-h-10 max-w-full items-center gap-1 rounded-control border border-rule bg-paper pl-2 pr-0.5 text-caption text-ink-soft">
                 <span className="truncate">{doc.name}</span>
                 <button
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="rounded-control px-1.5 leading-none text-ink-faint transition-colors hover:bg-rule hover:text-ink"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors hover:bg-rule hover:text-ink"
                 >
                   ×
                 </button>

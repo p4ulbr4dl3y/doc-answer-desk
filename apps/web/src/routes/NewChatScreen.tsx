@@ -45,7 +45,11 @@ export function NewChatScreen() {
   const documents = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
     for (const doc of corpus.data?.documents ?? []) {
-      refs.set(doc.document_id, { title: documentName(doc), missing: false })
+      refs.set(doc.document_id, {
+        title: documentName(doc),
+        missing: false,
+        pages: doc.page_to - doc.page_from + 1,
+      })
     }
     return refs
   }, [corpus.data?.documents])
@@ -104,7 +108,7 @@ export function NewChatScreen() {
         </header>
 
         {corpusEmpty ? (
-          <p className="text-sm text-ink-soft">
+          <p className="text-body text-ink-soft">
             Документов пока нет.{' '}
             <Link
               to="/queue"
@@ -148,7 +152,7 @@ export function NewChatScreen() {
         ) : (
           <div className="rounded-panel border border-rule bg-sheet">
             <EmptyState title="Нельзя задавать вопросы">
-              У ключа доступа нет права на вопросы. Обратитесь к тому, кто выдал ключ.
+              Ваш доступ не включает вопросы к документам. Попросите администратора его расширить.
             </EmptyState>
           </div>
         )}

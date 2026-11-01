@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   JOB_FAILURE,
   chunksLabel,
+  citedPageLabel,
   documentName,
   documentNames,
   documentsLabel,
@@ -26,6 +27,25 @@ describe('pageLabel', () => {
 
   it('shows a range for a chunk that spans pages', () => {
     expect(pageLabel(6, 7)).toBe('стр. 7–8')
+  })
+})
+
+describe('citedPageLabel', () => {
+  it('says nothing about a one-page document', () => {
+    // "стр. 1" is the whole document, not a place in it.
+    expect(citedPageLabel({ page_from: 0, page_to: 0 }, 1)).toBe('')
+  })
+
+  it('keeps the page when the document has more than one', () => {
+    expect(citedPageLabel({ page_from: 0, page_to: 0 }, 12)).toBe('стр. 1')
+  })
+
+  it('keeps the page when the count is unknown', () => {
+    expect(citedPageLabel({ page_from: 4, page_to: 4 }, undefined)).toBe('стр. 5')
+  })
+
+  it('always shows a range that spans pages', () => {
+    expect(citedPageLabel({ page_from: 1, page_to: 2 }, 2)).toBe('стр. 2–3')
   })
 })
 
@@ -197,9 +217,10 @@ describe('formatBytes', () => {
 
 describe('jobStageLabel', () => {
   it('names the work without naming the machinery', () => {
-    expect(jobStageLabel('ocr')).toBe('Распознавание')
-    expect(jobStageLabel('chunking')).toBe('Разбиение на фрагменты')
-    expect(jobStageLabel('contextualizer')).toBe('Обогащение')
+    expect(jobStageLabel('ocr')).toBe('Распознавание текста')
+    expect(jobStageLabel('chunking')).toBe('Разбиение на части')
+    // Two pipeline steps, one thing the reader is waiting for.
+    expect(jobStageLabel('contextualizer')).toBe('Подготовка к поиску')
     expect(jobStageLabel('embedding')).toBe('Подготовка к поиску')
     expect(jobStageLabel('indexing')).toBe('Сохранение')
   })
