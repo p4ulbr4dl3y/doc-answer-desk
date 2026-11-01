@@ -1,6 +1,10 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 
 import { can, useDeleteDocument, useMe, usePages, useUpdateDocumentMeta } from '@/api/queries'
 import { ActionsMenu } from '@/components/ActionsMenu'
@@ -90,6 +94,132 @@ function PageWindowForm({
   )
 }
 
+/**
+ * The reading line is just under a pane's top edge. A block that crosses it is the block
+ * the reader is looking at, in both the text and the scan.
+ */
+const READING_LINE = 14
+const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
+const MIN_SPLIT = 0.3
+const MAX_SPLIT = 0.7
+
+type PaneName = 'text' | 'scan'
+// The scroll event that follows our own assignment is indistinguishable from a user's
+// scroll except by the position it carries, so the expected offset is what marks it.
+type ScrollGuard = { current: { pane: PaneName | null; top: number } }
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function readSplitRatio(): number {
+  try {
+    const value = Number(window.localStorage.getItem(SPLIT_RATIO_KEY))
+    if (Number.isFinite(value) && value >= MIN_SPLIT && value <= MAX_SPLIT) return value
+  } catch {
+    // Private mode or blocked storage: the default ratio still works for this tab.
+  }
+  return 0.6
+}
+
+function writeSplitRatio(value: number): void {
+  try {
+    window.localStorage.setItem(SPLIT_RATIO_KEY, String(value))
+  } catch {
+    // The ratio is a preference, not state the document depends on.
+  }
+}
+
+/** Block tops grow in document order, so the reading line can be found by bisection. */
+function topBlockIndex(blocks: Element[], line: number): number {
+  let low = 0
+  let high = blocks.length - 1
+  let found = 0
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    const block = blocks[middle]
+    if ((block?.getBoundingClientRect().top ?? line) <= line) {
+      found = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return found
+}
+
+/**
+ * Text and scan have different heights, so proportional scrolling would not keep the same
+ * passage together. The block id is the common coordinate: the text block under the
+ * reading line names the box on the scan, and the box's own height carries the rest.
+ */
+function alignPanes(
+  source: Element,
+  target: Element,
+  direction: 'back' | 'forward',
+  targetName: PaneName,
+  guard: ScrollGuard,
+): string | null {
+  const blocks = Array.from(source.querySelectorAll('[data-block-id]'))
+  if (blocks.length === 0) return null
+  const sourceLine = source.getBoundingClientRect().top + READING_LINE
+
+  // The top of a pane is the top of the page. Aligning the first block there would scroll
+  // the page's own margin away, so both panes simply start together.
+  if (source.scrollTop <= 1) {
+    if (target.scrollTop > 1) {
+      target.scrollTop = 0
+      guard.current = { pane: targetName, top: target.scrollTop }
+    }
+    return null
+  }
+
+  let index = topBlockIndex(blocks, sourceLine)
+  // A gap between blocks can put the reading line below the block the bisection found;
+  // the block that actually owns the line is the first one whose bottom is still ahead.
+  while (index < blocks.length - 1) {
+    const block = blocks[index]
+    if (block && block.getBoundingClientRect().bottom > sourceLine) break
+    index += 1
+  }
+  const order =
+    direction === 'back'
+      ? Array.from({ length: index + 1 }, (_, step) => index - step)
+      : Array.from({ length: blocks.length - index }, (_, step) => index + step)
+
+  const targetLine = target.getBoundingClientRect().top + READING_LINE
+  for (const position of order) {
+    const block = blocks[position]
+    if (!block) continue
+    const id = block.getAttribute('data-block-id')
+    if (!id) continue
+    // A text block can be a table or a line OCR kept without geometry; try the nearest
+    // block that exists on both sides instead of giving up on the scroll.
+    const match = target.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
+    if (!match) continue
+    const rect = block.getBoundingClientRect()
+    const fraction = rect.height > 0 ? clamp((sourceLine - rect.top) / rect.height, 0, 1) : 0
+    const matchRect = match.getBoundingClientRect()
+    const delta = matchRect.top + fraction * matchRect.height - targetLine
+    if (Math.abs(delta) > 1) {
+      target.scrollTop += delta
+      guard.current = { pane: targetName, top: target.scrollTop }
+    }
+    return id
+  }
+  return null
+}
+
+function visibleBlockId(container: Element | null, line: number): string | null {
+  if (!container) return null
+  for (const block of container.querySelectorAll('[data-block-id]')) {
+    if (block.getBoundingClientRect().bottom > line) {
+      return block.getAttribute('data-block-id')
+    }
+  }
+  return null
+}
+
 export function DocumentScreen() {
   const { documentId } = useParams({ from: '/corpus/$documentId' })
   const search = useSearch({ from: '/corpus/$documentId' })
@@ -103,6 +233,12 @@ export function DocumentScreen() {
 
   const pagesRef = useRef<HTMLDivElement>(null)
   const pagesButtonRef = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLOListElement | null>(null)
+  const textPaneRef = useRef<HTMLDivElement | null>(null)
+  const scanPaneRef = useRef<HTMLDivElement | null>(null)
+  const guardRef = useRef<{ pane: PaneName | null; top: number }>({ pane: null, top: 0 })
+  const activeBlockRef = useRef<string | null>(null)
+  const dragRef = useRef<{ startY: number; startRatio: number; height: number } | null>(null)
 
   const [query, setQuery] = useState('')
   const [hit, setHit] = useState(0)
@@ -115,7 +251,41 @@ export function DocumentScreen() {
   // A split needs the whole width it can get: two narrow columns read worse than one mode
   // at a time, and the outline would take another 14rem from both.
   const comparing = viewMode === 'split'
-  const setViewMode = (mode: ViewMode) => setView({ id: documentId, mode })
+  // Switching modes is not a jump to the top: keep the block the reader was on. The split
+  // text pane is its own scroll container, so its position is set directly; the single
+  // sheet scrolls with the page and can use scrollIntoView.
+  const setViewMode = (mode: ViewMode) => {
+    if (mode === viewMode) return
+    const fromSplit = viewMode === 'split'
+    const pane = textPaneRef.current
+    const line = fromSplit && pane ? pane.getBoundingClientRect().top + READING_LINE : 80
+    // At the top there is nothing to preserve, and scrolling the first block to the
+    // reading line would hide the page's own top margin.
+    const atTop = fromSplit ? (pane?.scrollTop ?? 0) <= 1 : window.scrollY <= 0
+    const id = atTop ? null : visibleBlockId(fromSplit ? pane : listRef.current, line)
+    setView({ id: documentId, mode })
+    if (!id) return
+    requestAnimationFrame(() => {
+      const next = textPaneRef.current
+      if (mode === 'split' && next) {
+        const block = next.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
+        if (block) {
+          next.scrollTop +=
+            block.getBoundingClientRect().top - next.getBoundingClientRect().top - READING_LINE
+          return
+        }
+      }
+      document.getElementById(`block-${id}`)?.scrollIntoView({ block: 'start' })
+    })
+  }
+  const [splitRatio, setSplitRatio] = useState(readSplitRatio)
+  const [activeBlock, setActiveBlock] = useState<string | null>(null)
+  const activeBlockIds = useMemo(() => (activeBlock ? [activeBlock] : []), [activeBlock])
+  const markActive = useCallback((id: string | null) => {
+    if (activeBlockRef.current === id) return
+    activeBlockRef.current = id
+    setActiveBlock(id)
+  }, [])
   const [pagesOpen, setPagesOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -123,6 +293,58 @@ export function DocumentScreen() {
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const rename = useUpdateDocumentMeta()
+
+  useEffect(() => {
+    writeSplitRatio(splitRatio)
+  }, [splitRatio])
+
+  /** Put the scan where the text is, after the pane heights change or the mode returns. */
+  function syncNow() {
+    const text = textPaneRef.current
+    const scan = scanPaneRef.current
+    if (!text || !scan) return
+    markActive(alignPanes(text, scan, 'back', 'scan', guardRef))
+  }
+
+  function resizeStart(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    const text = textPaneRef.current
+    const scan = scanPaneRef.current
+    const height = (text?.clientHeight ?? 0) + (scan?.clientHeight ?? 0)
+    if (height <= 0) return
+    dragRef.current = { startY: event.clientY, startRatio: splitRatio, height }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+
+  function resizeMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current
+    if (!drag) return
+    setSplitRatio(
+      clamp(drag.startRatio + (event.clientY - drag.startY) / drag.height, MIN_SPLIT, MAX_SPLIT),
+    )
+  }
+
+  function resizeEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!dragRef.current) return
+    dragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    // 50/50 is the one ratio worth snapping to; every other height is a deliberate drag.
+    setSplitRatio((value) => (Math.abs(value - 0.5) < 0.035 ? 0.5 : value))
+    requestAnimationFrame(syncNow)
+  }
+
+  function resizeKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    const step = event.shiftKey ? 0.1 : 0.05
+    setSplitRatio((value) =>
+      clamp(value + (event.key === 'ArrowUp' ? step : -step), MIN_SPLIT, MAX_SPLIT),
+    )
+    requestAnimationFrame(syncNow)
+  }
 
   const windowed = search.page_from !== undefined && search.page_to !== undefined
   const span = windowed ? (search.page_to ?? 0) - (search.page_from ?? 0) : 0
@@ -236,6 +458,53 @@ export function DocumentScreen() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [windowed, span, pageCount, search.page_from, search.page_to, documentId, navigate])
+
+  // The scan is a map of the text, not a second document to keep in sync by hand. Scrolling
+  // either pane moves the other to the same block; the guard stops the programmatic scroll
+  // from bouncing back as if the reader had done it.
+  useEffect(() => {
+    if (!comparing) return
+    const text = textPaneRef.current
+    const scan = scanPaneRef.current
+    if (!text || !scan) return
+    const textPane = text
+    const scanPane = scan
+    let frame = 0
+    let source: PaneName | null = null
+
+    function schedule(from: PaneName) {
+      const guard = guardRef.current
+      const pane = from === 'text' ? textPane : scanPane
+      if (guard.pane === from && Math.abs(pane.scrollTop - guard.top) < 1) return
+      source = from
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const current = source
+        source = null
+        if (!current) return
+        const id =
+          current === 'text'
+            ? alignPanes(textPane, scanPane, 'back', 'scan', guardRef)
+            : alignPanes(scanPane, textPane, 'forward', 'text', guardRef)
+        markActive(id)
+      })
+    }
+
+    const onText = () => schedule('text')
+    const onScan = () => schedule('scan')
+    textPane.addEventListener('scroll', onText, { passive: true })
+    scanPane.addEventListener('scroll', onScan, { passive: true })
+    const initial = requestAnimationFrame(() => {
+      markActive(alignPanes(textPane, scanPane, 'back', 'scan', guardRef))
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      cancelAnimationFrame(initial)
+      textPane.removeEventListener('scroll', onText)
+      scanPane.removeEventListener('scroll', onScan)
+    }
+  }, [comparing, canonical, markActive])
 
   // The heading the OCR read is the document's own name; the upload's title is usually a
   // file name and belongs in the subtitle, where provenance belongs.
@@ -703,7 +972,7 @@ export function DocumentScreen() {
                 aria-label="Сравнение текста и скана"
                 className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
               >
-                <div className="flex items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
+                <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
                   <p className="min-w-0 flex-1 truncate text-small font-medium text-ink">
                     {title}
                     <span className="text-ink-faint"> · сравнение</span>
@@ -713,8 +982,10 @@ export function DocumentScreen() {
                 {/* `none`, not `contain`: iOS still rubber-bands the pane itself, and the
                     bounce opens a gap between the sheet and the pane edge. */}
                 <div
+                  ref={textPaneRef}
                   data-pane="text"
-                  className="mb-2 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none border-b border-rule-strong p-3 lg:col-start-1 lg:mb-0 lg:h-[70dvh] lg:flex-none lg:border-b-0 lg:p-0 lg:pr-1"
+                  style={{ flexGrow: splitRatio }}
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pr-1"
                 >
                   {canonical.map(({ page, blocks: pageContent }, index) => (
                     <section
@@ -741,7 +1012,33 @@ export function DocumentScreen() {
                   ))}
                 </div>
                 <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Изменить высоту панелей"
+                  aria-valuemin={MIN_SPLIT * 100}
+                  aria-valuemax={MAX_SPLIT * 100}
+                  aria-valuenow={Math.round(splitRatio * 100)}
+                  tabIndex={0}
+                  onPointerDown={resizeStart}
+                  onPointerMove={resizeMove}
+                  onPointerUp={resizeEnd}
+                  onPointerCancel={resizeEnd}
+                  onKeyDown={resizeKey}
+                  onDoubleClick={() => {
+                    setSplitRatio(0.6)
+                    requestAnimationFrame(syncNow)
+                  }}
+                  className="group flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper outline-none focus-visible:ring-2 focus-visible:ring-ink/40 lg:hidden"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-0.5 w-9 rounded-full bg-rule-strong transition-colors duration-150 ease-out-quick group-hover:bg-ink-faint"
+                  />
+                </div>
+                <div
+                  ref={scanPaneRef}
                   data-pane="scan"
+                  style={{ flexGrow: 1 - splitRatio }}
                   className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pl-1"
                 >
                   {canonical.map(({ page }) => (
@@ -752,13 +1049,20 @@ export function DocumentScreen() {
                       className="page-sheet scroll-mt-16 px-3 py-4"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
-                      <ScanPage documentId={documentId} page={page} expandable flat />
+                      <ScanPage
+                        documentId={documentId}
+                        page={page}
+                        expandable
+                        flat
+                        activeBlockIds={activeBlockIds}
+                        scrollToActive={false}
+                      />
                     </section>
                   ))}
                 </div>
               </div>
             ) : (
-              <ol className="mx-auto w-full max-w-[52rem] space-y-5">
+              <ol ref={listRef} className="mx-auto w-full max-w-[52rem] space-y-5">
                 {canonical.map(({ page, blocks: pageContent }, index) => (
                   <li
                     key={page.index}

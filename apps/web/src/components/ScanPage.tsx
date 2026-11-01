@@ -23,6 +23,7 @@ export function ScanPage({
   activeBlockIds = [],
   expandable = false,
   flat = false,
+  scrollToActive = true,
 }: {
   documentId: string
   page: Page
@@ -31,6 +32,8 @@ export function ScanPage({
   expandable?: boolean
   /** Inside a page sheet the scan needs no frame of its own. */
   flat?: boolean
+  /** A split follows the text itself; scrolling to the active box would fight that. */
+  scrollToActive?: boolean
 }) {
   const image = usePageImage(documentId, page.index)
   const url = useBlobUrl(image.data)
@@ -56,12 +59,12 @@ export function ScanPage({
   // A page can be taller than the dock. Bring the cited line into view instead of making
   // the reader hunt for an amber frame somewhere below the fold.
   useEffect(() => {
-    if (!url || !firstActive) return
+    if (!scrollToActive || !url || !firstActive) return
     const frame = requestAnimationFrame(() =>
       activeRef.current?.scrollIntoView({ block: 'nearest' }),
     )
     return () => cancelAnimationFrame(frame)
-  }, [url, firstActive])
+  }, [scrollToActive, url, firstActive])
 
   return (
     <div className="space-y-2" data-scan-page={page.index}>

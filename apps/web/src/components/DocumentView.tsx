@@ -131,6 +131,7 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
             <h3
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
+              data-block-id={block.id}
               className="scroll-mt-24 pt-2 font-serif text-title leading-7 tracking-[-0.01em] text-ink"
             >
               <Text value={block.text} query={query} />
@@ -138,12 +139,21 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
           )
         }
         if (block.kind === 'table') {
-          return <Table key={index} rows={block.rows} query={query} />
+          return (
+            <div
+              key={index}
+              id={block.id ? `block-${block.id}` : undefined}
+              data-block-id={block.id}
+            >
+              <Table rows={block.rows} query={query} />
+            </div>
+          )
         }
         return (
           <p
             key={index}
             id={block.id ? `block-${block.id}` : undefined}
+            data-block-id={block.id}
             className="prose-text scroll-mt-24 break-words"
           >
             <Text value={block.text} query={query} />

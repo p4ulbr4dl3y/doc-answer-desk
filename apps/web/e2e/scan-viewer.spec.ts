@@ -125,8 +125,8 @@ test('a citation opens the page and highlights only the cited block', async ({ p
   const dock = page.getByRole('complementary', { name: 'Проверка источников' })
   await dock.getByText('Страница целиком').click()
   await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
-  await expect(dock.locator('[data-block-id="b1"]')).toHaveAttribute('data-active', 'true')
-  await expect(dock.locator('[data-block-id="b2"]')).not.toHaveAttribute('data-active', 'true')
+  await expect(dock.locator('rect[data-block-id="b1"]')).toHaveAttribute('data-active', 'true')
+  await expect(dock.locator('rect[data-block-id="b2"]')).not.toHaveAttribute('data-active', 'true')
 
   await dock.getByRole('button', { name: 'Текст', exact: true }).click()
   await expect(dock.getByAltText('Скан, стр. 1')).toBeHidden()
@@ -164,9 +164,11 @@ test('a one-page document has no page controls at all', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Позже →' })).toHaveCount(0)
 })
 
-test('the split scrolls text and scan on their own and closes on a phone', async ({ page }) => {
+test('the split keeps the text and the scan on the same block', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 })
   const longText = 'Оплата в течение 30 календарных дней. '.repeat(4)
+  // Every block gets its own band on the page, so the scan boxes are distinguishable and
+  // the reading line names exactly one of them.
   const tall = {
     ...PAGES,
     page_count: 2,
@@ -177,7 +179,7 @@ test('the split scrolls text and scan on their own and closes on a phone', async
         block_id: `b${index}-${block}`,
         type: 'text',
         text: longText,
-        bbox: [100, 200, 900, 300],
+        bbox: [100, 100 + block * 100, 900, 180 + block * 100],
         tables: [],
       })),
     })),
@@ -194,17 +196,56 @@ test('the split scrolls text and scan on their own and closes on a phone', async
   await expect(text).toHaveCSS('overscroll-behavior-y', 'none')
   await expect(scan).toHaveCSS('overscroll-behavior-y', 'none')
 
-  // Each pane owns its scroll: moving the text leaves the scan where it was.
+  /** The block under the reading line, and the box the scan highlights for it. */
+  const atLine = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector('[data-pane="text"]') as HTMLElement
+      const scanPane = document.querySelector('[data-pane="scan"]') as HTMLElement
+      const line = pane.getBoundingClientRect().top + 14
+      const scanLine = scanPane.getBoundingClientRect().top + 14
+      const block = Array.from(pane.querySelectorAll('[data-block-id]')).find(
+        (element) => element.getBoundingClientRect().bottom > line,
+      )
+      const id = block?.getAttribute('data-block-id') ?? null
+      const box = id
+        ? (scanPane.querySelector(`[data-block-id="${id}"]`) as SVGRectElement | null)
+        : null
+      const rect = box?.getBoundingClientRect()
+      return {
+        id,
+        textScroll: pane.scrollTop,
+        scanScroll: scanPane.scrollTop,
+        active:
+          scanPane.querySelector('[data-active="true"]')?.getAttribute('data-block-id') ?? null,
+        boxCoversLine: rect ? rect.top <= scanLine + 1 && rect.bottom >= scanLine - 1 : false,
+      }
+    })
+
+  // The text is the map's index: moving it puts the same block on the scan.
   await text.evaluate((el) => {
-    el.scrollTop = 300
+    el.scrollTop = 600
   })
-  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBe(300)
-  await expect.poll(() => scan.evaluate((el) => el.scrollTop)).toBe(0)
+  await expect.poll(async () => (await atLine()).scanScroll).toBeGreaterThan(0)
+  const fromText = await atLine()
+  expect(fromText.id).not.toBeNull()
+  expect(fromText.active).toBe(fromText.id)
+  expect(fromText.boxCoversLine).toBe(true)
+
+  // And the scan moves the text: both directions share one coordinate.
+  const textBeforeScan = fromText.textScroll
   await scan.evaluate((el) => {
-    el.scrollTop = 120
+    el.scrollTop = 150
   })
-  await expect.poll(() => scan.evaluate((el) => el.scrollTop)).toBe(120)
-  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBe(300)
+  await expect.poll(async () => (await atLine()).textScroll).not.toBe(textBeforeScan)
+  const fromScan = await atLine()
+  expect(fromScan.active).toBe(fromScan.id)
+  expect(fromScan.boxCoversLine).toBe(true)
+
+  // The top is the top: either pane returns both to the page's own margin.
+  await scan.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await expect.poll(() => text.evaluate((el) => el.scrollTop)).toBe(0)
   // The page behind the comparison stays put.
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 
@@ -214,6 +255,38 @@ test('the split scrolls text and scan on their own and closes on a phone', async
     'aria-pressed',
     'true',
   )
+})
+
+test('the separator resizes the panes and remembers the ratio', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.goto('/corpus/doc-1')
+  await page.getByRole('button', { name: 'Скан и текст', exact: true }).click()
+
+  const separator = page.getByRole('separator', { name: 'Изменить высоту панелей' })
+  await expect(separator).toHaveAttribute('aria-valuenow', '60')
+
+  await separator.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(separator).toHaveAttribute('aria-valuenow', '65')
+  await page.keyboard.press('Shift+ArrowDown')
+  await expect(separator).toHaveAttribute('aria-valuenow', '55')
+  expect(await page.evaluate(() => localStorage.getItem('ocrrag.split.ratio'))).toBe('0.55')
+
+  // The ratio survives a reload: it is a preference, not a per-visit accident.
+  await page.reload()
+  await page.getByRole('button', { name: 'Скан и текст', exact: true }).click()
+  await expect(page.getByRole('separator', { name: 'Изменить высоту панелей' })).toHaveAttribute(
+    'aria-valuenow',
+    '55',
+  )
+
+  // A double click is the way back to the default split.
+  await page.getByRole('separator', { name: 'Изменить высоту панелей' }).dblclick()
+  await expect(page.getByRole('separator', { name: 'Изменить высоту панелей' })).toHaveAttribute(
+    'aria-valuenow',
+    '60',
+  )
+  expect(await page.evaluate(() => localStorage.getItem('ocrrag.split.ratio'))).toBe('0.6')
 })
 
 test('the scan opens in a viewer that zooms and closes with Esc', async ({ page }) => {
