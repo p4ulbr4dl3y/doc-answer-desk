@@ -10,29 +10,34 @@ import {
   useUpdateDocumentMeta,
 } from '@/api/queries'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorNotice,
+  PageHeader,
+  Select,
+  Skeleton,
+} from '@/components/ui'
 import {
   encodeTag,
   filterDocuments,
   hasTag,
   isFiltering,
-  originFacets,
-  originLabel,
   parseTag,
   tagFacets,
   tagLabel,
-  toggleOrigin,
   toggleTag,
 } from '@/lib/corpus'
 import type { CorpusFilters, Origin, Tag } from '@/lib/corpus'
 import { documentsLabel } from '@/lib/format'
+import { usePageTitle } from '@/lib/title'
 
-type Sort = 'title' | 'pages' | 'chunks'
+type Sort = 'title' | 'pages'
 
 const SORTS: Record<Sort, string> = {
-  title: 'по названию',
-  pages: 'по числу страниц',
-  chunks: 'по числу фрагментов',
+  title: 'По названию',
+  pages: 'По числу страниц',
 }
 
 const PAGE_SIZE = 50
@@ -41,6 +46,7 @@ const PAGE_SIZE = 50
 type Progress = { done: number; total: number }
 
 export function CorpusScreen() {
+  usePageTitle('Документы')
   const me = useMe()
   const navigate = useNavigate()
   const search = useSearch({ from: '/corpus' })
@@ -75,7 +81,6 @@ export function CorpusScreen() {
   const filtering = isFiltering(filters)
 
   const shown = useMemo(() => filterDocuments(documents, filters), [documents, filters])
-  const originOptions = useMemo(() => originFacets(documents), [documents])
   const tagOptions = useMemo(() => tagFacets(documents), [documents])
   const selectedIds = useMemo(
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
@@ -98,11 +103,6 @@ export function CorpusScreen() {
       }),
       replace: true,
     })
-  }
-
-  function applyOrigin(origin: Origin) {
-    const next = toggleOrigin(origins, origin)
-    narrow({ origins: next.length > 0 ? next : undefined })
   }
 
   function applyTag(tag: Tag) {
@@ -185,14 +185,10 @@ export function CorpusScreen() {
 
   return (
     <div className="space-y-5">
-      <header className="border-b border-rule pb-5">
-        <h1 className="font-serif text-[26px] leading-8 tracking-[-0.01em] text-ink sm:text-[30px]">
-          Документы
-        </h1>
-        <p className="mt-1.5 max-w-lg text-[13.5px] leading-6 text-ink-soft">
-          Документы, по которым отвечает ассистент.
-        </p>
-      </header>
+      <PageHeader
+        title="Документы"
+        description="Всё, по чему ассистент может ответить. Откройте документ, чтобы прочитать страницы."
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="min-w-0 flex-1 basis-64">
@@ -202,65 +198,38 @@ export function CorpusScreen() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Название или файл"
-            className="min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-3 text-[16px] text-ink outline-none md:text-[14px] placeholder:text-ink-faint focus:border-ink"
+            className="field"
           />
         </label>
-        <label>
-          <span className="sr-only">Сортировка</span>
-          <select
-            value={sort}
-            onChange={(event) => setSort(event.target.value as Sort)}
-            className="min-h-11 rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none focus:border-ink md:text-[13px]"
-          >
-            {(Object.keys(SORTS) as Sort[]).map((key) => (
-              <option key={key} value={key}>
-                {SORTS[key]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          value={sort}
+          onChange={(value) => setSort(value as Sort)}
+          label="Сортировка"
+          className="min-w-40"
+          options={(Object.keys(SORTS) as Sort[]).map((key) => ({
+            value: key,
+            label: SORTS[key],
+          }))}
+        />
       </div>
 
-      {originOptions.length > 0 || tagOptions.length > 0 || filtering ? (
-        <div className="space-y-2" role="group" aria-label="Фильтры">
-          {originOptions.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rule-label">Откуда</span>
-              {originOptions.map((facet) => {
-                const active = origins.includes(facet.origin)
-                return (
-                  <button
-                    key={facet.origin}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => applyOrigin(facet.origin)}
-                    className={chipClass(active)}
-                  >
-                    {originLabel(facet.origin)} · {facet.count}
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-          {tagOptions.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rule-label">Теги</span>
-              {tagOptions.map((facet) => {
-                const active = hasTag(tags, facet)
-                return (
-                  <button
-                    key={`${facet.key}=${facet.value}`}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => applyTag(facet)}
-                    className={chipClass(active)}
-                  >
-                    {tagLabel(facet)} · {facet.count}
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
+      {tagOptions.length > 0 || filtering ? (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Фильтры">
+          {tagOptions.length > 0 ? <span className="rule-label">Теги</span> : null}
+          {tagOptions.map((facet) => {
+            const active = hasTag(tags, facet)
+            return (
+              <button
+                key={`${facet.key}=${facet.value}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => applyTag(facet)}
+                className={chipClass(active)}
+              >
+                {tagLabel(facet)}
+              </button>
+            )
+          })}
           {filtering ? (
             <Button variant="ghost" size="sm" onClick={clearFilters}>
               Сбросить фильтры
@@ -273,7 +242,7 @@ export function CorpusScreen() {
         <Card>
           <div className="space-y-3 px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-[13.5px] font-medium text-ink">
+              <p className="text-small font-medium text-ink">
                 Выбрано: {documentsLabel(selectedIds.length)}
               </p>
               <Button size="sm" onClick={askSelected} disabled={busy}>
@@ -287,68 +256,77 @@ export function CorpusScreen() {
               >
                 Снять выделение
               </Button>
+              {canEdit ? (
+                <div className="ml-auto">
+                  {confirmDelete ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => void deleteSelected()}
+                      disabled={busy}
+                      onBlur={() => setConfirmDelete(false)}
+                    >
+                      {busy ? 'Удаляю…' : `Точно удалить: ${selectedIds.length}? Ещё раз`}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="quietDanger"
+                      size="sm"
+                      onClick={() => setConfirmDelete(true)}
+                      disabled={busy}
+                    >
+                      Удалить
+                    </Button>
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {canEdit ? (
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="text-[12px] text-ink-soft">
-                  Тег
-                  <input
-                    value={tagKey}
-                    onChange={(event) => setTagKey(event.target.value)}
-                    placeholder="коллекция"
-                    maxLength={64}
-                    className="mt-1 block min-h-11 w-36 rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none md:text-[14px] focus:border-ink md:min-h-9"
-                  />
-                </label>
-                <label className="text-[12px] text-ink-soft">
-                  Значение
-                  <input
-                    value={tagValue}
-                    onChange={(event) => setTagValue(event.target.value)}
-                    placeholder="2026"
-                    maxLength={64}
-                    className="mt-1 block min-h-11 w-36 rounded-control border border-rule-strong bg-sheet px-2 text-[16px] text-ink outline-none md:text-[14px] focus:border-ink md:min-h-9"
-                  />
-                </label>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void assignTag()}
-                  disabled={busy || !tagKey.trim()}
-                >
-                  Назначить тег
-                </Button>
-                {confirmDelete ? (
+              <details className="border-t border-rule pt-2">
+                <summary className="cursor-pointer select-none text-small text-ink-soft transition-colors hover:text-ink">
+                  Изменить теги
+                </summary>
+                <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <label className="text-caption text-ink-soft">
+                    Тег
+                    <input
+                      value={tagKey}
+                      onChange={(event) => setTagKey(event.target.value)}
+                      placeholder="коллекция"
+                      maxLength={64}
+                      className="field mt-1 w-36"
+                    />
+                  </label>
+                  <label className="text-caption text-ink-soft">
+                    Значение
+                    <input
+                      value={tagValue}
+                      onChange={(event) => setTagValue(event.target.value)}
+                      placeholder="2026"
+                      maxLength={64}
+                      className="field mt-1 w-36"
+                    />
+                  </label>
                   <Button
-                    variant="danger"
+                    variant="secondary"
                     size="sm"
-                    onClick={() => void deleteSelected()}
-                    disabled={busy}
-                    onBlur={() => setConfirmDelete(false)}
+                    onClick={() => void assignTag()}
+                    disabled={busy || !tagKey.trim()}
                   >
-                    {busy ? 'Удаляю…' : `Точно удалить: ${selectedIds.length}? Ещё раз`}
+                    Назначить
                   </Button>
-                ) : (
-                  <Button
-                    variant="quietDanger"
-                    size="sm"
-                    onClick={() => setConfirmDelete(true)}
-                    disabled={busy}
-                  >
-                    Удалить
-                  </Button>
-                )}
-              </div>
+                </div>
+              </details>
             ) : null}
 
             {progress ? (
-              <p role="status" className="numeric font-mono text-[11px] text-ink-faint">
+              <p role="status" className="numeric font-mono text-caption text-ink-faint">
                 Обработка {progress.done} из {progress.total}
               </p>
             ) : null}
             {actionError ? (
-              <p role="alert" className="text-[12px] text-rust">
+              <p role="alert" className="text-caption text-rust">
                 {actionError}
               </p>
             ) : null}
@@ -366,7 +344,7 @@ export function CorpusScreen() {
         }
         actions={
           shown.length > 0 ? (
-            <label className="flex items-center gap-2 text-[12px] text-ink-soft">
+            <label className="flex items-center gap-2 text-caption text-ink-soft">
               <input
                 type="checkbox"
                 className="size-4 accent-ink"
@@ -379,8 +357,8 @@ export function CorpusScreen() {
         }
       >
         {index.isPending ? (
-          <div className="px-4 py-8">
-            <Spinner label="Загружаю документы…" />
+          <div className="px-4 py-4">
+            <Skeleton rows={5} />
           </div>
         ) : null}
 
@@ -404,7 +382,7 @@ export function CorpusScreen() {
                 </Button>
               }
             >
-              Попробуйте другой тег или источник.
+              Попробуйте другой тег или снимите фильтры.
             </EmptyState>
           ) : needle ? (
             <EmptyState
@@ -423,7 +401,7 @@ export function CorpusScreen() {
               action={
                 <Link
                   to="/queue"
-                  className="text-[13px] font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+                  className="text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
                 >
                   Перейти к загрузке
                 </Link>
@@ -463,7 +441,7 @@ export function CorpusScreen() {
                 ? 'Загружаю…'
                 : `Показать ещё (${total - documents.length})`}
             </Button>
-            <span className="numeric font-mono text-[11px] text-ink-faint">
+            <span className="numeric font-mono text-caption text-ink-faint">
               Показано {documents.length} из {total}
               {filtering ? ` · под фильтр: ${shown.length}` : ''}
             </span>
@@ -475,7 +453,7 @@ export function CorpusScreen() {
 }
 
 function chipClass(active: boolean): string {
-  return `min-h-9 rounded-[3px] border px-2 py-1 font-mono text-[11px] transition-colors duration-150 ease-out-quick ${
+  return `min-h-9 rounded-control border px-2 py-1 font-mono text-caption transition-colors duration-150 ease-out-quick ${
     active
       ? 'border-ink bg-ink text-sheet'
       : 'border-rule bg-sheet text-ink-soft hover:border-ink-faint hover:text-ink'
