@@ -26,10 +26,10 @@ from ocrrag_core import (
     Page,
     RawDoc,
 )
+from ocrrag_lib_pdf import RenderedPage, iter_pages
 from ocrrag_lib_uocr_format import parser
 from pydantic import BaseModel, ValidationError
 
-from . import render
 from .cache import DocumentCache, NullCache, PgDocumentCache, engine_fingerprint
 from .client import LlamaServerClient, ParseClient
 from .settings import UnlimitedSettings
@@ -111,7 +111,7 @@ class UnlimitedOcr:
                 return cached
             return cached.model_copy(update={"source": raw.uri})
         client = self._require_client()
-        rendered = render.iter_pages(
+        rendered = iter_pages(
             raw.data,
             media_type=raw.media_type,
             dpi=settings.dpi,
@@ -166,16 +166,16 @@ class UnlimitedOcr:
 
 
 async def _window(
-    pages: Iterator[render.RenderedPage],
+    pages: Iterator[RenderedPage],
     size: int,
-) -> list[render.RenderedPage]:
+) -> list[RenderedPage]:
     """Rasterise the next `size` pages off the event loop; `[]` means the PDF is done."""
     return await anyio.to_thread.run_sync(lambda: list(itertools.islice(pages, size)))
 
 
 async def _ocr_window(
     client: ParseClient,
-    window: list[render.RenderedPage],
+    window: list[RenderedPage],
     settings: UnlimitedSettings,
     sha: str,
     recovery: _Recovery,
@@ -236,7 +236,7 @@ class _Recovery:
         return {name: str(value) for name, value in counts.items() if value}
 
 
-def _page(sha: str, rendered: render.RenderedPage, parsed: parser.ParsedPage) -> Page:
+def _page(sha: str, rendered: RenderedPage, parsed: parser.ParsedPage) -> Page:
     blocks: list[Block] = []
     for position, item in enumerate(parsed.blocks):
         bbox = (
@@ -286,7 +286,7 @@ def _clamp(value: int, side: int) -> float:
     return round(min(max(scaled, 0.0), float(side)), COORD_DIGITS)
 
 
-def _span(window: list[render.RenderedPage]) -> str:
+def _span(window: list[RenderedPage]) -> str:
     first, last = window[0].index + 1, window[-1].index + 1
     return f"page {first}" if first == last else f"pages {first}-{last}"
 

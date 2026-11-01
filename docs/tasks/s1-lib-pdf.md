@@ -10,7 +10,7 @@ scope:
   - uv.lock
   - docs/tasks/s1-lib-pdf.md
 depends_on: [s1-web-transport-adr]
-status: planned
+status: done
 dod:
   - package-created
   - plugin-uses-lib
@@ -50,6 +50,6 @@ dod:
 |---|---|
 | `package-created` | `packages/lib-pdf/pyproject.toml`, `src/ocrrag_lib_pdf/{__init__,render}.py` |
 | `plugin-uses-lib` | `engine.py` импортирует `ocrrag_lib_pdf`, `render.py` удалён, зависимость в `pyproject.toml` |
-| `page-count` | `page_count(data, media_type)` + unit на PDF 2 стр. и на PNG |
-| `golden-render-parity` | тест: те же `width/height` и хэш пикселей, что у прежнего рендера |
-| `arch-green` | `make arch` (`ARCH022`, `ARCH028`, `ARCH029`), `uv.lock` обновлён |
+| `page-count` | `page_count(data, media_type)` в `render.py`; `packages/lib-pdf/tests/test_render.py`: PDF 1/2 стр., PNG, sniff по `%PDF-` |
+| `golden-render-parity` | `test_render.py`: `240x160` и sha256 `d44ae0f…` для `tests/fixtures/single.pdf` при `dpi=72`, `max_side=1000` |
+| `arch-green` | `make check` (`ARCH022`, `ARCH028`, `ARCH029`), `uv.lock` обновлён |
