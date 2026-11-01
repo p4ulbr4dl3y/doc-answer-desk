@@ -146,6 +146,7 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
         job_stream = client.get("/jobs/stream", headers=_bearer(ALICE))
         renamed = client.patch("/sessions/s1", json={"title": "Новое"}, headers=_bearer(ALICE))
         deleted = client.delete("/sessions/s1", headers=_bearer(ALICE))
+        retitled = client.patch("/documents/x", json={"title": "Новое"}, headers=_bearer(ALICE))
         me = client.get("/me", headers=_bearer(ALICE))
 
     assert search.status_code == 403
@@ -164,6 +165,8 @@ def test_missing_scope_is_403_not_401(tmp_path: Path) -> None:
     assert job_stream.status_code == 403
     assert renamed.status_code == 403
     assert deleted.status_code == 403
+    assert retitled.status_code == 403
+    assert retitled.json()["error"]["code"] == "Forbidden"
     # The one screen every token needs: what it is allowed to show.
     assert me.status_code == 200
     assert me.json()["scopes"] == ["ask"]
@@ -253,6 +256,7 @@ def test_an_unknown_mode_is_a_config_error() -> None:
         ("post", "/ingest"),
         ("get", "/documents"),
         ("get", "/documents/x/chunks"),
+        ("patch", "/documents/x"),
         ("get", "/documents/x/pages"),
         ("get", "/sources"),
         ("get", "/me"),

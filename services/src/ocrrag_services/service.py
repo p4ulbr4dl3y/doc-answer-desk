@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
@@ -41,10 +41,12 @@ from ocrrag_core import (
     UnsupportedFormat,
     dedupe_by_document,
     load_spec,
+    normalize_title,
 )
+from ocrrag_core.titles import MAX_TITLE_LENGTH
 from ocrrag_lib_pdf import iter_pages, page_count
 from PIL import Image
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from .documents import expand_paths, read_raw
 from .models import PageImage, ServiceModel, SourceBytes
@@ -89,6 +91,11 @@ MAX_PAGE_DPI = 200
 MAX_PAGE_SIZE = 200
 # A corpus filter is a substring typed by a person, not a query language.
 MAX_CORPUS_QUERY_CHARS = 200
+# Document metadata (store@7): a name is one visible line, and tags are short labels. Both
+# bounds exist because an unbounded map becomes an unbounded row and an unbounded filter.
+MAX_DOCUMENT_TITLE_CHARS = MAX_TITLE_LENGTH
+MAX_DOCUMENT_ATTRS = 32
+MAX_DOCUMENT_ATTR_CHARS = 64
 CorpusSort = Literal["id", "title", "pages", "chunks"]
 
 
@@ -288,7 +295,8 @@ class DocumentInfo(ServiceModel):
 
     `title` is what a client shows, `source_name` is the file it came from, and
     `title_source` says who chose the name. `heading` keeps the OCR heading even when the
-    uploader overrode it, and `origin` says how the bytes entered the index (store@6).
+    uploader overrode it, `origin` says how the bytes entered the index (store@6), and
+    `attrs` are the tags a reader can filter by (store@7).
     """
 
     document_id: str
@@ -302,6 +310,7 @@ class DocumentInfo(ServiceModel):
     title_source: TitleSource = ""
     heading: str = ""
     origin: SourceKind = ""
+    attrs: dict[str, str] = Field(default_factory=dict)
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -317,6 +326,7 @@ class DocumentInfo(ServiceModel):
             title_source=stat.title_source,
             heading=stat.heading,
             origin=stat.origin,
+            attrs=dict(stat.attrs),
         )
 
 
@@ -724,6 +734,36 @@ class PipelineService:
             raise DocumentNotFound(f"document {document_id!r} not found")
         chunks = await self._pipeline.delete_document(document_id)
         return DeleteReport(namespace=self.namespace, document_id=document_id, chunks=chunks)
+
+    async def update_document_meta(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        title: str | None = None,
+        attrs: Mapping[str, str] | None = None,
+    ) -> DocumentInfo:
+        """Rename a document and set or remove its tags, without a re-ingest.
+
+        `ingest` is the write scope: metadata is part of the indexed corpus, so a token
+        that may only search must not rename what other callers cite (ADR-0036). An empty
+        title is refused rather than silently reverted to the OCR heading: a cleared name
+        would otherwise look like a successful save.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if title is not None:
+            clean = normalize_title(title)
+            if not clean:
+                raise ConfigError("title must be a visible line of text")
+            title = clean
+        if attrs is not None:
+            _check_document_attrs(attrs)
+        stat = await self._pipeline.update_document_meta(document_id, title=title, attrs=attrs)
+        if stat is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        return DocumentInfo.from_stat(stat)
 
     async def scan_sources(self, principal: Principal) -> ScanReport:
         """Compare what the connector offers with what the index holds; change nothing.
@@ -1145,6 +1185,19 @@ def check_window(k: int | None, candidates: int | None) -> None:
 def _check_ingest_items(name: str, items: Sequence[object]) -> None:
     if len(items) > MAX_INGEST_ITEMS:
         raise ConfigError(f"at most {MAX_INGEST_ITEMS} {name} per ingest")
+
+
+def _check_document_attrs(attrs: Mapping[str, str]) -> None:
+    """Tags are a short label set, not a document store: bound the count and each string."""
+    if len(attrs) > MAX_DOCUMENT_ATTRS:
+        raise ConfigError(f"at most {MAX_DOCUMENT_ATTRS} tags per document")
+    for key, value in attrs.items():
+        if not key.strip():
+            raise ConfigError("a tag key must not be blank")
+        if len(key) > MAX_DOCUMENT_ATTR_CHARS or len(value) > MAX_DOCUMENT_ATTR_CHARS:
+            raise ConfigError(
+                f"a tag key and value must be at most {MAX_DOCUMENT_ATTR_CHARS} characters"
+            )
 
 
 def _check_range(name: str, value: int, low: int, high: int) -> None:

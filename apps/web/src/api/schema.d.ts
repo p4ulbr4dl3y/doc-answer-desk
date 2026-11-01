@@ -70,7 +70,8 @@ export interface paths {
         delete: operations["DocumentsDocumentIdDeleteDocument"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** UpdateDocumentMeta */
+        patch: operations["DocumentsDocumentIdUpdateDocumentMeta"];
         trace?: never;
     };
     "/documents/{document_id}/chunks": {
@@ -500,6 +501,9 @@ export interface components {
         };
         /** DocumentInfo */
         DocumentInfo: {
+            attrs?: {
+                [key: string]: string;
+            };
             chunks: number;
             /** @default  */
             content_hash: string;
@@ -524,6 +528,13 @@ export interface components {
              * @enum {string}
              */
             title_source: "" | "uploader" | "ocr";
+        };
+        /** DocumentMetaRequest */
+        DocumentMetaRequest: {
+            attrs?: {
+                [key: string]: string;
+            } | null;
+            title?: string | null;
         };
         /** DocumentsResponse */
         DocumentsResponse: {
@@ -976,6 +987,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeleteReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdUpdateDocumentMeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentMetaRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentInfo"];
                 };
             };
             /** @description Bad request syntax or unsupported method */

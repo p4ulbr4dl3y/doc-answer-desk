@@ -277,6 +277,61 @@ def test_documents_lists_what_ingest_indexed(tmp_path: Path) -> None:
     assert payload["next_after"] is None
 
 
+def test_a_document_is_renamed_and_tagged_without_a_reingest(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        document = client.get("/documents").json()["documents"][0]["document_id"]
+
+        renamed = client.patch(f"/documents/{document}", json={"title": "  Договор   аренды "})
+        tagged = client.patch(
+            f"/documents/{document}",
+            json={"attrs": {"collection": "2026", "source": "архив"}},
+        )
+        cleared = client.patch(f"/documents/{document}", json={"attrs": {"source": ""}})
+        listed = next(
+            item
+            for item in client.get("/documents").json()["documents"]
+            if item["document_id"] == document
+        )
+
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "Договор аренды", "a name is one visible line"
+    assert renamed.json()["title_source"] == "uploader"
+    assert tagged.status_code == 200
+    assert tagged.json()["attrs"] == {"collection": "2026", "source": "архив"}
+    assert cleared.status_code == 200
+    assert cleared.json()["attrs"] == {"collection": "2026"}
+    assert (listed["title"], listed["title_source"], listed["attrs"]) == (
+        "Договор аренды",
+        "uploader",
+        {"collection": "2026"},
+    )
+
+
+def test_document_metadata_inputs_are_bounded(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        before = client.get("/documents").json()["documents"][0]
+        route = f"/documents/{before['document_id']}"
+
+        blank = client.patch(route, json={"title": "   "})
+        too_many = client.patch(route, json={"attrs": {f"tag{i}": "v" for i in range(33)}})
+        long_key = client.patch(route, json={"attrs": {"k" * 65: "v"}})
+        long_value = client.patch(route, json={"attrs": {"tag": "v" * 65}})
+        unknown = client.patch("/documents/missing", json={"title": "Нет"})
+        after = client.get("/documents").json()["documents"][0]
+
+    assert blank.status_code == 400
+    assert blank.json()["error"]["code"] == "ConfigError"
+    for response in (too_many, long_key, long_value):
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "ValidationError"
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "NotFound"
+    assert after["title"] == before["title"], "a rejected edit must not rename"
+    assert after["attrs"] == {}, "a rejected edit must not tag"
+
+
 def test_sources_lists_what_the_connector_can_ingest(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         before = client.get("/sources").json()

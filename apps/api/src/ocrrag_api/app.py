@@ -59,6 +59,7 @@ from ocrrag_services import (
     BlockView,
     ChatService,
     DeleteReport,
+    DocumentInfo,
     DocumentNotFound,
     DocumentPages,
     Forbidden,
@@ -87,6 +88,7 @@ from .schemas import (
     BlockResponse,
     CellResponse,
     ChunksResponse,
+    DocumentMetaRequest,
     DocumentsResponse,
     IngestAccepted,
     IngestRequest,
@@ -159,6 +161,7 @@ def create_app(
             me,
             documents,
             upload_document,
+            update_document_meta,
             delete_document,
             document_chunks,
             document_pages,
@@ -456,6 +459,25 @@ async def upload_document(
         upload_title=data.title,
     )
     return IngestAccepted(job_id=job.id, state=job.state)
+
+
+@patch("/documents/{document_id:str}", status_code=200)
+async def update_document_meta(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    data: JSONBody[DocumentMetaRequest],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> DocumentInfo:
+    """Rename a document and set or remove its tags, without re-ingesting it.
+
+    `attrs` is a merge: only the named keys change, and an empty value removes a tag. The
+    response is the fresh corpus row, so a client updates its list without a refetch. A
+    stale id is a 404, like delete: a metadata edit that silently applied to nothing would
+    look like a save.
+    """
+    return await state.service.update_document_meta(
+        principal, document_id, title=data.title, attrs=data.attrs
+    )
 
 
 @delete("/documents/{document_id:str}", status_code=200)

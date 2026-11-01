@@ -10,6 +10,9 @@ from litestar.datastructures import UploadFile
 from ocrrag_core import Answer, SourceKind, TitleSource
 from ocrrag_services import (
     DEFAULT_SEARCH_K,
+    MAX_DOCUMENT_ATTR_CHARS,
+    MAX_DOCUMENT_ATTRS,
+    MAX_DOCUMENT_TITLE_CHARS,
     MAX_FILTER_DOCUMENTS,
     MAX_INGEST_ITEMS,
     MAX_QUERY_CHARS,
@@ -82,6 +85,24 @@ class RenameRequest(ApiModel):
     """A name a person chose for a dialogue; the journal keeps the original header."""
 
     title: str = Field(min_length=1, max_length=TITLE_CHARS)
+
+
+class DocumentMetaRequest(ApiModel):
+    """What a reader may change about an indexed document (store@7).
+
+    Both fields are optional: an absent or `null` field leaves that part alone. `attrs` is
+    a merge, so only the named keys change, and an empty value removes a tag. The bounds
+    are the published half of the policy; the use case repeats them for every adapter.
+    """
+
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_DOCUMENT_TITLE_CHARS)
+    attrs: (
+        dict[
+            Annotated[str, Field(max_length=MAX_DOCUMENT_ATTR_CHARS)],
+            Annotated[str, Field(max_length=MAX_DOCUMENT_ATTR_CHARS)],
+        ]
+        | None
+    ) = Field(default=None, max_length=MAX_DOCUMENT_ATTRS)
 
 
 class SearchRequest(ApiModel):
@@ -252,6 +273,7 @@ __all__ = [
     "AskRequest",
     "AskResponse",
     "ChunksResponse",
+    "DocumentMetaRequest",
     "DocumentsResponse",
     "IngestAccepted",
     "IngestRequest",

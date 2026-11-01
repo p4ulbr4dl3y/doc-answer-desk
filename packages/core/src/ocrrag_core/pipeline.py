@@ -313,6 +313,31 @@ class Pipeline:
                 lambda: store.document_by_hash(self.namespace, content_hash),
             )
 
+    async def update_document_meta(
+        self,
+        document_id: str,
+        *,
+        title: str | None = None,
+        attrs: Mapping[str, str] | None = None,
+    ) -> DocumentStat | None:
+        """Rename and tag one document without re-reading its bytes (store@7).
+
+        The namespace is the pipeline's own, so a caller cannot edit another corpus by
+        guessing an id. `None` means this namespace does not hold the document; the
+        store contract spells out the rename and tag rules (ADR-0036).
+        """
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        store = self._need("store")
+        with self._tracer.span("pipeline.update_document_meta", {"namespace": self.namespace}):
+            return await self._stage(
+                "store",
+                "update_document_meta",
+                lambda: store.update_document_meta(
+                    self.namespace, document_id, title=title, attrs=attrs
+                ),
+            )
+
     async def delete_document(self, document_id: str) -> int:
         """Remove a document from the index and from the canonical store.
 

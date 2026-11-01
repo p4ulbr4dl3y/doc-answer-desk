@@ -7,9 +7,12 @@ scope:
   - apps/api/tests/
   - apps/web/src/api/schema.d.ts
   - apps/web/src/api/types.ts
+  - packages/core/src/ocrrag_core/pipeline.py
+  - services/src/ocrrag_services/__init__.py
+  - services/src/ocrrag_services/service.py
   - docs/tasks/s1-api-document-meta.md
 depends_on: [contract-store-meta-v7]
-status: planned
+status: done
 dod:
   - patch-route
   - attrs-in-list
