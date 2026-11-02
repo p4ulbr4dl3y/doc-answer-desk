@@ -15,16 +15,14 @@ function navClass(isActive: boolean): string {
   const base =
     'flex h-14 items-center px-3 text-small transition-colors duration-150 ease-out-quick'
   return isActive
-    ? `${base} font-medium text-ink shadow-[inset_0_-2px_0_var(--color-ink)]`
+    ? `${base} tab-current font-medium text-ink`
     : `${base} text-ink-soft can-hover:text-ink`
 }
 
 function tabClass(isActive: boolean): string {
   const base =
     'flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium transition-colors duration-150 ease-out-quick'
-  return isActive
-    ? `${base} text-ink shadow-[inset_0_2px_0_var(--color-ink)]`
-    : `${base} text-ink-faint can-hover:text-ink`
+  return isActive ? `${base} tab-current-up text-ink` : `${base} text-ink-faint can-hover:text-ink`
 }
 
 function IconChat() {

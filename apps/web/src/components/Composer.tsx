@@ -222,7 +222,7 @@ export function Composer({
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors can-hover:bg-rule can-hover:text-ink"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule can-hover:text-ink"
                 >
                   ×
                 </button>

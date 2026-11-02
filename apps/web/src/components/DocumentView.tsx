@@ -102,7 +102,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
           long && !expanded ? 'max-h-80 overflow-y-hidden' : ''
         }`}
       >
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="w-full border-collapse text-left text-body">
           {header ? (
             <thead className="bg-paper">
               <tr>

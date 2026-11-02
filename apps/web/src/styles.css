@@ -62,6 +62,19 @@
   --color-rule-strong: #8b8e7f;
 
   /* The one accent: a highlighter, because the product marks text on a page. */
+  /* Chrome that floats over a scanned page: the bitmap is paper in both themes, so these
+     mixings are not theme colours, they are what a highlight does to a photograph of ink.
+     Named here so no component invents a shade of its own. */
+  --color-lift: rgb(255 255 255 / 0.15);
+  /* Ink on the zoomed scan: the overlay is dark in both themes, so its text is white. */
+  --color-on-dark: #ffffff;
+  /* The scan viewer is a dark room in both themes: a page shown at zoom is the only light in it. */
+  --color-scrim: #0b0c07;
+  --color-scan-hover: rgb(25 26 20 / 0.06);
+  --color-scan-active: rgb(242 214 75 / 0.38);
+  --color-scan-edge: rgb(168 144 31);
+  --color-scan-hint: rgb(80 78 68 / 0.55);
+
   --color-marker: #f2d64b;
   --color-marker-soft: #f7f0c4;
 
@@ -149,6 +162,18 @@
 
   /* The sheet's edge is the only thing that says where a document starts and ends; the
      ordinary rule is too faint to carry that on a dark desk. */
+  /*
+ * The active tab is underlined at the header's own rule, which a border would push aside:
+ * the line is drawn inside the tab's own box.
+ */
+  .tab-current {
+    box-shadow: inset 0 -2px 0 var(--color-ink);
+  }
+
+  .tab-current-up {
+    box-shadow: inset 0 2px 0 var(--color-ink);
+  }
+
   .page-sheet {
     border-color: var(--color-rule-strong);
   }

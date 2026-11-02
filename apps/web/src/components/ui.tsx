@@ -26,7 +26,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost: 'text-ink-soft can-hover:bg-rule/60 can-hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust can-hover:bg-rust-soft disabled:text-rust/40',
-  danger: 'bg-rust text-white can-hover:bg-rust/90 disabled:bg-rust/40',
+  danger: 'bg-rust text-sheet can-hover:bg-rust/90 disabled:bg-rust/40',
 }
 
 const SIZES: Record<ButtonSize, string> = {
@@ -53,7 +53,7 @@ export function CloseButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8 ${className}`}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8 ${className}`}
     >
       ×
     </button>
@@ -348,7 +348,7 @@ export function Card({
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
           <div className="min-w-0">
             {title ? (
-              <h2 className="text-small font-semibold tracking-tight text-ink">{title}</h2>
+              <h2 className="text-small font-medium tracking-tight text-ink">{title}</h2>
             ) : (
               <span />
             )}

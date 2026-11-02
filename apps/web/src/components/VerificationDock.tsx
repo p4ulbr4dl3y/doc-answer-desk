@@ -153,7 +153,7 @@ export function VerificationDock({
           type="button"
           onClick={() => onClose(key)}
           aria-label="Закрыть источник"
-          className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-xl leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
+          className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-title leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
         >
           ×
         </button>
@@ -166,7 +166,7 @@ export function VerificationDock({
               type="button"
               onClick={() => step(-1)}
               aria-label="Предыдущий источник"
-              className="flex size-11 items-center justify-center rounded-control text-base leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-paper can-hover:text-ink lg:size-8"
+              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-paper can-hover:text-ink lg:size-8"
             >
               ‹
             </button>
@@ -174,7 +174,7 @@ export function VerificationDock({
               type="button"
               onClick={() => step(1)}
               aria-label="Следующий источник"
-              className="flex size-11 items-center justify-center rounded-control text-base leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-paper can-hover:text-ink lg:size-8"
+              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-paper can-hover:text-ink lg:size-8"
             >
               ›
             </button>
@@ -221,7 +221,7 @@ function CitationPanel({
         <blockquote className="border-l-2 border-marker pl-3">
           {/* The sheet is as wide as the phone and, on a tablet, as wide as the viewport:
               the quote keeps the reading measure it shares with the answer. */}
-          <p className="max-w-measure whitespace-pre-wrap break-words font-serif text-[15px] leading-[1.6] text-ink [hyphens:auto]">
+          <p className="max-w-measure whitespace-pre-wrap break-words font-serif text-read text-ink [hyphens:auto]">
             {snippetText(citation.snippet)}
           </p>
         </blockquote>

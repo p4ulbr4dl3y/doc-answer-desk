@@ -486,7 +486,7 @@ export function CorpusScreen() {
               <span className="sr-only">Выбрать все на этой странице</span>
             </label>
           ) : null}
-          <h2 className="min-w-0 flex-1 truncate text-small font-semibold tracking-tight text-ink">
+          <h2 className="min-w-0 flex-1 truncate text-small font-medium tracking-tight text-ink">
             {heading}
           </h2>
           {pages ? (

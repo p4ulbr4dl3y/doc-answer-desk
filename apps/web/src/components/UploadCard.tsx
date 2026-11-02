@@ -212,7 +212,7 @@ export function UploadCard({ onAccepted }: { onAccepted: (jobId: string) => void
                   onClick={() => remove(draft.id)}
                   disabled={busy}
                   aria-label={`Убрать ${draft.file.name}`}
-                  className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink disabled:opacity-40 md:size-8"
+                  className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink disabled:opacity-40 md:size-8"
                 >
                   ×
                 </button>

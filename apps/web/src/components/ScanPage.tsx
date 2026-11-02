@@ -144,16 +144,16 @@ export function ScanPage({
                     data-active={highlighted ? 'true' : undefined}
                     fill={
                       highlighted
-                        ? 'rgba(242, 214, 75, 0.38)'
+                        ? 'var(--color-scan-active)'
                         : underCursor
-                          ? 'rgba(25, 24, 16, 0.06)'
+                          ? 'var(--color-scan-hover)'
                           : 'transparent'
                     }
                     stroke={
                       highlighted
-                        ? 'rgb(168, 144, 31)'
+                        ? 'var(--color-scan-edge)'
                         : underCursor
-                          ? 'rgba(80, 78, 68, 0.55)'
+                          ? 'var(--color-scan-hint)'
                           : 'transparent'
                     }
                     strokeWidth={highlighted ? 2 : 1}
