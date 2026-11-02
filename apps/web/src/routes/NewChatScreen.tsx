@@ -216,7 +216,13 @@ export function NewChatScreen() {
           </div>
         ) : null}
         {sessions.data ? (
-          sessions.data.pages[0]?.sessions.length === 0 ? null : (
+          sessions.data.pages[0]?.sessions.length === 0 ? (
+            /* A heading over nothing is indistinguishable from a load that failed. The
+               empty state states the fact and the next step in the length of one row. */
+            <p className="py-3 text-small leading-5 text-ink-faint">
+              Пока ни одного диалога. Первый вопрос появится здесь.
+            </p>
+          ) : (
             <>
               <ul className="divide-y divide-rule">
                 {sessions.data.pages.flatMap((page) =>
