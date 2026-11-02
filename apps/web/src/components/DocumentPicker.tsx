@@ -16,8 +16,13 @@ export type DocumentOption = {
   meta?: string
 }
 
-/** Past this many rows the query, not the list, is the way through the corpus. */
-const LIMIT = 20
+/**
+ * How many rows are worth painting. This is a rendering guard, not a search policy: the
+ * screens that open the picker hand it one corpus page (`CORPUS_PAGE_SIZE`), so a normal
+ * corpus never reaches it and nothing is hidden. Above it the query, not the scroll, is the
+ * way through, and the row count says so out loud.
+ */
+const LIMIT = 200
 
 /**
  * The picker filters the corpus the chat already loaded. It is a list of names, not
@@ -183,11 +188,12 @@ export function DocumentPicker({
               )
             })}
           </ul>
-          {/* A silent cut says the corpus is smaller than it is. The line appears only
-              when it is true, and it says what to do rather than how many there are. */}
+          {/* A silent cut says the corpus is smaller than it is. The count is the point of
+              the line — it turns "narrow it down" from advice into a requirement — and the
+              line exists only when the cut is real. */}
           {matches.length > visible.length ? (
             <p className="mt-1 shrink-0 px-1 text-caption text-ink-faint">
-              Показаны первые {visible.length} — уточните название.
+              Первые {visible.length} из {matches.length} — уточните название.
             </p>
           ) : null}
         </>

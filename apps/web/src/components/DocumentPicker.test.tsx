@@ -81,14 +81,27 @@ describe('DocumentPicker', () => {
     expect(screen.getByText('«ПРИКАЗЫВАЮ:» уже в вопросе.')).toBeInTheDocument()
   })
 
-  it('says what to do when the list is only the first slice of the corpus', () => {
-    const many = Array.from({ length: 25 }, (_, index) => ({
+  it('shows a whole corpus page without hiding anything', () => {
+    const page = Array.from({ length: 200 }, (_, index) => ({
+      id: `doc-${index}`,
+      name: `Документ ${index}`,
+    }))
+    picker({ options: page })
+
+    expect(screen.getAllByRole('option')).toHaveLength(200)
+    // Nothing was cut, so the line that explains a cut is not printed.
+    expect(screen.queryByText(/уточните название/)).not.toBeInTheDocument()
+  })
+
+  it('counts what it hid once the corpus outgrows a page', () => {
+    const many = Array.from({ length: 250 }, (_, index) => ({
       id: `doc-${index}`,
       name: `Документ ${index}`,
     }))
     picker({ options: many })
 
-    expect(screen.getByText('Показаны первые 20 — уточните название.')).toBeInTheDocument()
-    expect(screen.getAllByRole('option')).toHaveLength(20)
+    // The number is the point: it turns "narrow it down" into a requirement.
+    expect(screen.getByText('Первые 200 из 250 — уточните название.')).toBeInTheDocument()
+    expect(screen.getAllByRole('option')).toHaveLength(200)
   })
 })
