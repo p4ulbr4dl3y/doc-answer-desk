@@ -2,6 +2,7 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
+import { chord } from '@/lib/keys'
 import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
@@ -210,18 +211,25 @@ export function AppLayout() {
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
-            {/* The palette is only worth having if a reader can find it: the shortcut is
-                written on the button, so the keyboard path and the mouse path meet here. */}
+            {/* The palette is only worth having if a reader can find it. The chord is not
+                printed here: a shortcut worn permanently in the chrome is a manual page, and
+                it doubles the width of a control that is already the loudest thing in the
+                strip. It appears on the one moment that matters — pointer or focus on the
+                button — and lives inside the palette for the rest of the time. */}
             <button
               type="button"
               onClick={openPalette}
               aria-label="Перейти к документу, диалогу или экрану"
-              className="flex min-h-8 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
+              aria-keyshortcuts="Meta+K Control+K"
+              title={`Перейти (${chord('K')})`}
+              className="group flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
             >
               <span>Перейти</span>
-              <span aria-hidden="true" className="ml-1 hidden items-center gap-1 lg:flex">
-                <Kbd>Ctrl</Kbd>
-                <Kbd>K</Kbd>
+              <span
+                aria-hidden="true"
+                className="hidden items-center gap-0.5 group-hover:flex group-focus-visible:flex"
+              >
+                <Kbd>{chord('K')}</Kbd>
               </span>
             </button>
           </div>

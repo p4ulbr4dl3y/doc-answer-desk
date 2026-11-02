@@ -3,10 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDocuments, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
-import { CloseButton, Kbd, Spinner } from '@/components/ui'
+import { chord } from '@/lib/keys'
 import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
+
+import { CloseButton, Kbd, Spinner } from '@/components/ui'
 
 function optionId(item: PaletteItem): string {
   return `palette-option-${item.id}`
@@ -198,8 +200,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
           <p className="flex items-center gap-2 text-small font-medium text-ink">
             Быстрый переход
             <span className="hidden items-center gap-1 text-caption font-normal text-ink-faint sm:flex">
-              <Kbd>Ctrl</Kbd>
-              <Kbd>K</Kbd>
+              <Kbd>{chord('K')}</Kbd>
             </span>
           </p>
           <CloseButton label="Закрыть быстрый переход" onClick={onClose} />
