@@ -4,15 +4,15 @@ import type { KeyView } from '@/api/types'
 
 import {
   ALL_SCOPES,
-  actorLabel,
-  auditLine,
   DEFAULT_SCOPES,
   expiryFrom,
+  createdLabel,
   lastUsedLabel,
   rightsLabel,
   sortKeys,
   staleLine,
   stateLabel,
+  summaryLine,
   usageLine,
 } from './access'
 
@@ -37,8 +37,8 @@ function key(overrides: Partial<KeyView> = {}): KeyView {
 const NOW = new Date(2026, 10, 2, 12, 0, 0)
 
 describe('rightsLabel', () => {
-  it('names the whole set in one word', () => {
-    expect(rightsLabel([...ALL_SCOPES])).toBe('всё')
+  it('names the whole set in one statement of breadth, not a shrug', () => {
+    expect(rightsLabel([...ALL_SCOPES])).toBe('полный доступ')
     expect(rightsLabel(['ask', 'search'])).toBe('вопросы, поиск')
     expect(rightsLabel([])).toBe('ничего')
   })
@@ -59,6 +59,12 @@ describe('usageLine', () => {
   it('counts only the work a person recognises, in the right plural', () => {
     expect(usageLine({ requests: 30, questions: 21, searches: 2, uploads: 1, refusals: 0 })).toBe(
       '21 вопрос · 2 поиска · 1 загрузка',
+    )
+  })
+
+  it('reports a refusal, because a key asking for what it may not do is news', () => {
+    expect(usageLine({ requests: 3, questions: 0, searches: 0, uploads: 0, refusals: 2 })).toBe(
+      '2 отказа',
     )
   })
 })
@@ -125,30 +131,26 @@ describe('defaults', () => {
   })
 })
 
-describe('auditLine', () => {
-  const anna = key({ id: 'a1b2c3d4e5f60708', name: 'Анна П.' })
+describe('createdLabel', () => {
+  it('gives "ни разу" a starting point, and names the year only when it is not this one', () => {
+    expect(createdLabel(key({ created_at: '2026-09-01T10:00:00' }), NOW)).toBe('1 сентября')
+    expect(createdLabel(key({ created_at: '2025-09-01T10:00:00' }), NOW)).toBe('1 сентября 2025 г.')
+  })
+})
 
-  it('names the key that acted, not its id', () => {
-    expect(
-      auditLine(
-        { at: '2026-11-02T09:40:00', action: 'rotate', name: 'Анна П.', actor: `key:${anna.id}` },
-        [anna],
-        NOW,
-      ),
-    ).toBe('сегодня, 09:40 · секрет сменён · «Анна П.» · Анна П.')
+describe('summaryLine', () => {
+  const anna = key({ id: 'a1b2c3d4e5f60708', status: 'active' })
+  const boris = key({ id: 'b1b2c3d4e5f60708', status: 'revoked' })
+
+  it('says nothing about an empty list: the empty state is the sentence', () => {
+    expect(summaryLine([], 0)).toBeNull()
   })
 
-  it('calls the deployment file what an administrator can open', () => {
-    expect(
-      auditLine(
-        { at: '2026-11-01T09:40:00', action: 'create', name: 'Борис', actor: 'token:deadbeef' },
-        [anna],
-        NOW,
-      ),
-    ).toBe('вчера, 09:40 · создан · «Борис» · файл ключей')
-  })
-
-  it('does not invent a name for a key the list no longer has', () => {
-    expect(actorLabel('key:gone', [anna])).toBe('ключ')
+  it('counts what is on screen, and keeps the ageing clause last', () => {
+    expect(summaryLine([anna], 0)).toBe('1 ключ')
+    expect(summaryLine([anna, boris], 0)).toBe('2 ключа · 1 отозван')
+    expect(summaryLine([anna, boris], 1)).toBe(
+      '2 ключа · 1 отозван · 1 ключ не использовался больше 30 дней — такой можно отозвать',
+    )
   })
 })

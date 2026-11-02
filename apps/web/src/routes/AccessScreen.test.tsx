@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { CreatedKey, KeyAudit, KeysResponse, KeyView, MeResponse } from '@/api/types'
+import type { CreatedKey, KeysResponse, KeyView, MeResponse } from '@/api/types'
 import { AccessScreen } from '@/routes/AccessScreen'
 
 const hooks = vi.hoisted(() => ({
   useMe: vi.fn(),
   useKeys: vi.fn(),
-  useKeyAudit: vi.fn(),
   useCreateKey: vi.fn(),
   useUpdateKey: vi.fn(),
   useRotateKey: vi.fn(),
@@ -21,7 +20,6 @@ vi.mock('@/api/queries', () => ({
     Boolean(me?.scopes.some((value) => value === '*' || value === scope)),
   useMe: hooks.useMe,
   useKeys: hooks.useKeys,
-  useKeyAudit: hooks.useKeyAudit,
   useCreateKey: hooks.useCreateKey,
   useUpdateKey: hooks.useUpdateKey,
   useRotateKey: hooks.useRotateKey,
@@ -48,8 +46,6 @@ function keyView(overrides: Partial<KeyView> = {}): KeyView {
   }
 }
 
-const EMPTY_AUDIT: KeyAudit = { events: [] }
-
 function mutation(overrides: Record<string, unknown> = {}) {
   return { mutate: vi.fn(), isPending: false, error: null, ...overrides }
 }
@@ -57,7 +53,6 @@ function mutation(overrides: Record<string, unknown> = {}) {
 function given(options: {
   me?: MeResponse
   keys?: KeysResponse
-  audit?: KeyAudit
   create?: Record<string, unknown>
   revoke?: Record<string, unknown>
 }): void {
@@ -74,7 +69,6 @@ function given(options: {
     error: null,
     refetch: vi.fn(),
   })
-  hooks.useKeyAudit.mockReturnValue({ data: options.audit ?? EMPTY_AUDIT, isError: false })
   hooks.useCreateKey.mockReturnValue(mutation(options.create))
   hooks.useUpdateKey.mockReturnValue(mutation())
   hooks.useRotateKey.mockReturnValue(mutation())
@@ -133,12 +127,20 @@ describe('the list', () => {
     expect(screen.getByText('21 вопрос')).toBeDefined()
   })
 
-  it('prints the stale count the server confirmed, and nothing when it is zero', () => {
+  it('opens with the count the server confirmed, and the one thing to do about it', () => {
     given({ keys: { keys: [keyView()], stale: 2 } })
     render(<AccessScreen />)
+    // One sentence, and the ageing clause keeps its own words: the threshold is the fact.
     expect(
-      screen.getByText('2 ключа не использовались больше 30 дней — такие можно отозвать'),
+      screen.getByText('1 ключ · 2 ключа не использовались больше 30 дней — такие можно отозвать'),
     ).toBeDefined()
+  })
+
+  it('says nothing about ageing when the server counted none', () => {
+    given({ keys: { keys: [keyView()], stale: 0 } })
+    render(<AccessScreen />)
+    expect(screen.getByText('1 ключ')).toBeDefined()
+    expect(screen.queryByText(/не использовал/)).toBeNull()
   })
 
   it('offers no actions on a revoked key', () => {
@@ -162,6 +164,7 @@ describe('creating a key', () => {
     given({ keys: { keys: [], stale: 0 }, create })
 
     render(<AccessScreen />)
+    await user.click(screen.getByRole('button', { name: 'Новый ключ' }))
     await user.type(screen.getByLabelText('Имя'), 'Борис')
     await user.click(screen.getByRole('button', { name: 'Создать ключ' }))
 
@@ -185,7 +188,9 @@ describe('creating a key', () => {
 
     await user.click(screen.getByRole('button', { name: 'Готово' }))
     expect(screen.queryByText('ocr_secret_once')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Создать ключ' })).toBeDefined()
+    // Back to the list, with the form closed: the reader came for the list, not the form.
+    expect(screen.getByRole('button', { name: 'Новый ключ' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Создать ключ' })).toBeNull()
   })
 
   it('does not offer to create a key with no rights', async () => {
@@ -193,6 +198,7 @@ describe('creating a key', () => {
     given({})
     render(<AccessScreen />)
 
+    await user.click(screen.getByRole('button', { name: 'Новый ключ' }))
     await user.type(screen.getByLabelText('Имя'), 'Борис')
     for (const label of ['Вопросы', 'Поиск', 'История', 'Правка диалогов']) {
       await user.click(screen.getByRole('checkbox', { name: new RegExp(label) }))
@@ -230,25 +236,13 @@ describe('destructive actions', () => {
   })
 })
 
-describe('the journal', () => {
-  it('names the actor of each change, not its token digest', () => {
-    given({
-      keys: { keys: [keyView()], stale: 0 },
-      audit: {
-        events: [
-          {
-            at: '2026-11-01T09:40:00',
-            actor: 'token:deadbeef',
-            action: 'create',
-            key_id: 'a1b2c3d4e5f60708',
-            name: 'Анна П.',
-            detail: '',
-          },
-        ],
-      },
-    })
+describe('what the screen does not show', () => {
+  it('has no journal: the audit trail is the API file, not a tail on this page', () => {
+    given({ keys: { keys: [keyView()], stale: 0 } })
     render(<AccessScreen />)
-    const journal = screen.getByRole('heading', { name: 'Журнал' }).parentElement as HTMLElement
-    expect(within(journal).getByText(/создан · «Анна П.» · файл ключей/)).toBeDefined()
+    expect(screen.queryByRole('heading', { name: 'Журнал' })).toBeNull()
+    // The facts the row carries are the ones an administrator needs about a key.
+    expect(screen.getByText('ни разу')).toBeDefined()
+    expect(screen.getByText('1 сентября')).toBeDefined()
   })
 })

@@ -9,19 +9,21 @@
 
 import type { KeyUsage, KeyView } from '@/api/types'
 
-import { formatWhen, plural } from './format'
+import { plural } from './format'
 
 export type Scope = 'ask' | 'search' | 'ingest' | 'sessions:read' | 'sessions:write' | 'keys:admin'
 
 export type ScopeChoice = {
   value: Scope
   label: string
-  detail: string
+  /** Only where the label alone would not say what the right lets a person do. */
+  detail?: string
 }
 
 /** Ordered the way a key grows: what it can do, then what it administers. */
 export const SCOPE_CHOICES: readonly ScopeChoice[] = [
-  { value: 'ask', label: 'Вопросы', detail: 'Задавать вопросы по корпусу' },
+  // No detail: "Вопросы" on this screen can only mean asking the corpus.
+  { value: 'ask', label: 'Вопросы' },
   { value: 'search', label: 'Поиск', detail: 'Искать фрагменты без ответа' },
   { value: 'ingest', label: 'Загрузка', detail: 'Добавлять документы и запускать обработку' },
   { value: 'sessions:read', label: 'История', detail: 'Читать свои диалоги' },
@@ -55,7 +57,7 @@ export function scopeLabel(scope: string): string {
 /** The rights cell: the whole set reads as one word, anything narrower as a short list. */
 export function rightsLabel(scopes: readonly string[]): string {
   if (scopes.length === 0) return 'ничего'
-  if (ALL_SCOPES.every((scope) => scopes.includes(scope))) return 'всё'
+  if (ALL_SCOPES.every((scope) => scopes.includes(scope))) return 'полный доступ'
   return scopes.map((scope) => WORDS[scope as Scope] ?? scope).join(', ')
 }
 
@@ -75,6 +77,11 @@ export function usageLine(usage: KeyUsage | undefined): string | null {
   if (usage.uploads > 0) {
     parts.push(`${usage.uploads} ${plural(usage.uploads, 'загрузка', 'загрузки', 'загрузок')}`)
   }
+  // A refusal is either a key with the wrong rights or a client that asks too much: both are
+  // the administrator's business, and neither is visible anywhere else on the screen.
+  if (usage.refusals > 0) {
+    parts.push(`${usage.refusals} ${plural(usage.refusals, 'отказ', 'отказа', 'отказов')}`)
+  }
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
@@ -84,6 +91,16 @@ function dayMonth(date: Date, now: Date): string {
     month: 'long',
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   }).format(date)
+}
+
+/**
+ * The day a key was issued. A column, not a caption: "ни разу" needs a starting point, and
+ * five rows that were all issued on the same day should say so once each, not five times in
+ * five different wordings.
+ */
+export function createdLabel(key: KeyView, now = new Date()): string {
+  const created = new Date(key.created_at)
+  return Number.isNaN(created.getTime()) ? '' : dayMonth(created, now)
 }
 
 /**
@@ -146,35 +163,17 @@ export function sortKeys(keys: readonly KeyView[]): KeyView[] {
   return [...keys].sort((left, right) => right.created_at.localeCompare(left.created_at))
 }
 
-const ACTIONS: Record<string, string> = {
-  create: 'создан',
-  update: 'изменён',
-  rotate: 'секрет сменён',
-  revoke: 'отозван',
-}
-
 /**
- * Who did it, in the words the screen already uses: a key is its name, and the deployment
- * file is "файл ключей" because that is what an administrator can actually open.
+ * The one sentence the screen opens with: how many keys there are, how many no longer work,
+ * and the one thing worth doing about them. Every count is taken from the rows on screen, so
+ * a half-loaded list cannot make it claim more than it shows.
  */
-export function actorLabel(actor: string, keys: readonly KeyView[]): string {
-  if (actor.startsWith('key:')) {
-    const id = actor.slice('key:'.length)
-    return keys.find((key) => key.id === id)?.name ?? 'ключ'
-  }
-  if (actor.startsWith('token:') || actor === 'local' || actor === '') return 'файл ключей'
-  return actor
-}
-
-/**
- * One line of the journal: when, what, which key, by whom. Reading like a log is honest -
- * it is a log - and the order is the order a person reads a change.
- */
-export function auditLine(
-  event: { at: string; action: string; name: string; actor: string },
-  keys: readonly KeyView[],
-  now = new Date(),
-): string {
-  const action = ACTIONS[event.action] ?? event.action
-  return `${formatWhen(event.at, now)} · ${action} · «${event.name}» · ${actorLabel(event.actor, keys)}`
+export function summaryLine(keys: readonly KeyView[], stale: number): string | null {
+  if (keys.length === 0) return null
+  const parts = [`${keys.length} ${plural(keys.length, 'ключ', 'ключа', 'ключей')}`]
+  const revoked = keys.filter((key) => key.status === 'revoked').length
+  if (revoked > 0) parts.push(`${revoked} ${plural(revoked, 'отозван', 'отозваны', 'отозваны')}`)
+  const idle = staleLine(stale)
+  if (idle) parts.push(idle)
+  return parts.join(' · ')
 }

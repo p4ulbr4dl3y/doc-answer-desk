@@ -38,7 +38,6 @@ export const queryKeys = {
   pageImage: (documentId: string, index: number, maxSide: number) =>
     ['documents', documentId, 'page-image', index, maxSide] as const,
   keys: ['keys'] as const,
-  keyAudit: ['keys', 'audit'] as const,
   sessions: ['sessions'] as const,
   session: (sessionId: string) => ['sessions', sessionId] as const,
   search: (params: {
@@ -566,10 +565,10 @@ export function useDeleteSession(sessionId: string) {
 
 // --- access -----------------------------------------------------------------
 //
-// Every key mutation invalidates the list and the log together: a rename shows up in both,
-// and an administrator who renames twice should never see the first name in the second
-// place. The secret itself is not cached anywhere - it exists in the mutation result and
-// dies with the component that showed it.
+// Every key mutation invalidates the list: a rename shows up in it at once, and an
+// administrator who renames twice should never see the first name in the second place. The
+// secret itself is not cached anywhere - it exists in the mutation result and dies with the
+// component that showed it.
 
 export function useKeys(enabled = true) {
   return useQuery({
@@ -579,19 +578,10 @@ export function useKeys(enabled = true) {
   })
 }
 
-export function useKeyAudit(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.keyAudit,
-    queryFn: api.keyAudit,
-    enabled,
-  })
-}
-
 function useInvalidateAccess() {
   const client = useQueryClient()
   return () => {
     void client.invalidateQueries({ queryKey: queryKeys.keys })
-    void client.invalidateQueries({ queryKey: queryKeys.keyAudit })
   }
 }
 
