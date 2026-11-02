@@ -7,7 +7,7 @@ import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { CommandPalette } from './CommandPalette'
-import { ThemeMenu } from './ThemeMenu'
+import { AccountMenu, AccountTab } from './AccountMenu'
 import { TokenScreen } from './TokenScreen'
 import { ErrorNotice, Kbd, Spinner } from './ui'
 
@@ -231,7 +231,7 @@ export function AppLayout() {
                 <Kbd>{chord('K')}</Kbd>
               </span>
             </button>
-            <ThemeMenu />
+            <AccountMenu />
           </div>
         </div>
       </header>
@@ -275,6 +275,7 @@ export function AppLayout() {
             <IconUpload />
             Загрузка
           </Link>
+          <AccountTab />
         </div>
       </nav>
 
