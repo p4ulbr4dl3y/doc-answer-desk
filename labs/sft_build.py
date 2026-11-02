@@ -403,7 +403,9 @@ def _resume_dir(value: str | None) -> Any:
 async def build(args: argparse.Namespace) -> int:
     sft_cache.install()
     spec = load_spec(sft_rig.render_spec())
-    chunks = sft_rig.pick_chunks(args.plain, args.table, args.per_document)
+    chunks = sft_rig.pick_chunks(
+        args.plain, args.table, args.per_document, (args.min_chars, args.max_chars)
+    )
     if not chunks:
         print("no chunks: check OCRRAG_NS_SUFFIX and the table name")
         return 1
@@ -533,6 +535,12 @@ def main() -> int:
         default=1,
         dest="per_document",
         help="chunks taken from one document before moving to the next round",
+    )
+    parser.add_argument(
+        "--min-chars", type=int, default=400, dest="min_chars", help="shortest fragment taken"
+    )
+    parser.add_argument(
+        "--max-chars", type=int, default=3200, dest="max_chars", help="longest fragment taken"
     )
     parser.add_argument(
         "--resume",

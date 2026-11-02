@@ -91,11 +91,19 @@ def topic_overlap(first: str, second: str) -> int:
     return len(words(first) & words(second))
 
 
-def pick_chunks(plain: int, table: int, per_document: int = 1) -> list[dict[str, Any]]:
+def pick_chunks(
+    plain: int,
+    table: int,
+    per_document: int = 1,
+    chars: tuple[int, int] = (400, 3200),
+) -> list[dict[str, Any]]:
     """Stratified by document, round-robin: every document contributes before any repeats.
 
     Splits are made by `document_id`, so several chunks of one document are legal and stay
     in one split. Round-robin matters anyway: a run of 750 chunks must not be 7 documents.
+
+    `chars` bounds the fragment: the chunker emits up to ~3200, and a narrow window
+    (400-1400) leaves only 42 plain chunks in the whole corpus - not enough for a run.
     """
     out: list[dict[str, Any]] = []
     with psycopg.connect(DSN) as connection, connection.cursor() as cursor:
@@ -103,12 +111,14 @@ def pick_chunks(plain: int, table: int, per_document: int = 1) -> list[dict[str,
             (
                 "plain",
                 plain,
-                "position('<table>' in text) = 0 and length(text) between 400 and 1400",
+                "position('<table>' in text) = 0 and length(text)"
+                f" between {chars[0]} and {chars[1]}",
             ),
             (
                 "table",
                 table,
-                "position('<table>' in text) > 0 and length(text) between 200 and 1600",
+                "position('<table>' in text) > 0 and length(text)"
+                f" between {min(200, chars[0])} and {chars[1]}",
             ),
         ):
             if limit <= 0:
