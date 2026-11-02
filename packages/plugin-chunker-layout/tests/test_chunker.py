@@ -732,3 +732,87 @@ async def test_ids_are_stable_and_ordered() -> None:
 
     renamed = await chunker.chunk(doc.model_copy(update={"id": "another"}), opts)
     assert [chunk.id for chunk in renamed] != [chunk.id for chunk in first]
+
+
+# --- what counts as boilerplate -------------------------------------------
+
+
+def _header(page: int, text: str, *, kind: BlockType = "header") -> Page:
+    return Page(index=page, blocks=(Block(id=f"p{page}-h", type=kind, text=text),))
+
+
+def _two_pages(first: str, second: str, *, kind: BlockType = "header") -> Document:
+    return Document(
+        id="doc-boiler",
+        source="synthetic",
+        content_hash="0",
+        pages=(_header(0, first, kind=kind), _header(1, second, kind=kind)),
+    )
+
+
+async def test_a_header_that_never_repeats_is_not_boilerplate() -> None:
+    # A letterhead typed as `header` is not boilerplate: it says who issued the document.
+    doc = _two_pages("Министерство образования и науки", "Приказ о скидках на обучение")
+    default = await (await _chunker()).chunk(doc, ChunkOptions())
+    assert _blocks_of(default) == set()
+
+    chunker = await _chunker(drop_once_only=True)
+    kept = await chunker.chunk(doc, ChunkOptions())
+    assert _blocks_of(kept) == {"p0-h", "p1-h"}
+
+
+async def test_a_running_foot_is_still_dropped() -> None:
+    doc = _two_pages("Стр. 1", "Стр. 2", kind="footer")
+    chunker = await _chunker(drop_once_only=True)
+    assert await chunker.chunk(doc, ChunkOptions()) == []
+
+
+async def test_a_long_repeated_header_survives_the_length_ceiling() -> None:
+    # Repeats on both pages, but 200 characters is a block, not a running head.
+    text = "Федеральное государственное автономное образовательное учреждение " * 3
+    doc = _two_pages(text, text)
+    chunker = await _chunker(drop_once_only=True)
+    assert _blocks_of(await chunker.chunk(doc, ChunkOptions())) == {"p0-h", "p1-h"}
+
+    shorter = text[:100]
+    narrow = _two_pages(shorter, shorter)
+    assert await (await _chunker(drop_once_only=True)).chunk(narrow, ChunkOptions()) == []
+
+
+async def test_cut_without_boilerplate_orders_the_columns() -> None:
+    """The banner is dropped anyway; keeping it out of the cut decides the order of the rest."""
+    page = Page(
+        index=0,
+        blocks=(
+            Block(id="L0", type="text", text="left top", bbox=BBox(x0=100, y0=100, x1=480, y1=300)),
+            Block(
+                id="R0", type="text", text="right top", bbox=BBox(x0=520, y0=120, x1=900, y1=320)
+            ),
+            Block(
+                id="L1", type="text", text="left bottom", bbox=BBox(x0=100, y0=320, x1=480, y1=520)
+            ),
+            Block(
+                id="R1", type="text", text="right bottom", bbox=BBox(x0=520, y0=340, x1=900, y1=540)
+            ),
+            Block(id="H", type="header", text="шапка", bbox=BBox(x0=100, y0=250, x1=900, y1=360)),
+        ),
+    )
+    doc = Document(id="doc-cols", source="synthetic", content_hash="0", pages=(page,))
+
+    default = await (await _chunker()).chunk(doc, ChunkOptions(max_tokens=200))
+    assert [block_id for chunk in default for block_id in chunk.block_ids] == [
+        "L0",
+        "R0",
+        "L1",
+        "R1",
+    ]
+
+    wide = await (await _chunker(cut_without_boilerplate=True)).chunk(
+        doc, ChunkOptions(max_tokens=200)
+    )
+    assert [block_id for chunk in wide for block_id in chunk.block_ids] == [
+        "L0",
+        "L1",
+        "R0",
+        "R1",
+    ]

@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 import anyio
 from ocrrag_core.ports import Chunker
-from ocrrag_core.types import Capabilities, Chunk, ChunkOptions, Document
+from ocrrag_core.types import Block, Capabilities, Chunk, ChunkOptions, Document
 from pydantic import BaseModel, ConfigDict, Field
 from tokenizers import Tokenizer
 
@@ -60,6 +60,19 @@ class LayoutSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     drop_types: tuple[str, ...] = DEFAULT_DROP_TYPES
+    # A type is a guess about a block, and a guess can be wrong: OCR types a ministry
+    # letterhead as `header` and the chunker then hides 350 characters of the document. With
+    # `drop_once_only` a dropped type survives unless the same text repeats on another page,
+    # which is what boilerplate actually is. Off by default: it changes what search sees.
+    drop_once_only: bool = False
+    # Boilerplate is short. Above this length a repeated block is a real block that happens to
+    # repeat (a letterhead on every page), and hiding it loses content on every page.
+    dropped_max_chars: int = Field(default=120, ge=0)
+    # Keep dropped types and figures out of the gutter search: a banner or a picture crossing
+    # both columns removes the cut and the whole page falls back to a y-sort.
+    cut_without_boilerplate: bool = False
+    # Second attempt for pages whose gutter is thinner than `gap_ratio`; 0 disables it.
+    fallback_gap_ratio: float = Field(default=0.0, ge=0, lt=1)
     tokenizer_path: str = ""
     chars_per_token: float = Field(default=4.0, gt=0)
     # OCR emission order is not guaranteed to be reading order; geometry is the only
@@ -110,6 +123,14 @@ class _Counter:
         if self._tokenizer is not None:
             return max(1, len(self._tokenizer.encode(text, add_special_tokens=False).ids))
         return max(1, math.ceil(len(text) / self._chars_per_token))
+
+
+DIGITS_RE = re.compile(r"\d+")
+
+
+def _normalised(text: str) -> str:
+    """Boilerplate identity: case, spacing and the current page number do not matter."""
+    return DIGITS_RE.sub("#", " ".join(text.lower().split()))
 
 
 def _chunk_id(document_id: str, order: int) -> str:
@@ -603,6 +624,18 @@ def _merge_short_tail(
     return groups
 
 
+def _page_counts(doc: Document, blocked: set[str]) -> dict[str, int]:
+    """On how many pages each boilerplate text appears: the evidence for `drop_once_only`."""
+    seen: dict[str, set[int]] = {}
+    for page in doc.pages:
+        for block in page.blocks:
+            if block.type in blocked:
+                text = _normalised(block.text)
+                if text:
+                    seen.setdefault(text, set()).add(page.index)
+    return {text: len(pages) for text, pages in seen.items()}
+
+
 class LayoutChunker(Chunker):
     """Packs consecutive blocks up to `max_tokens`, drops boilerplate by type."""
 
@@ -639,14 +672,25 @@ class LayoutChunker(Chunker):
 
     def _units(self, doc: Document, max_tokens: int) -> list[_Unit]:
         blocked = set(self._settings.drop_types)
+        repeats = _page_counts(doc, blocked) if self._settings.drop_once_only else None
+        keep_out = (
+            frozenset(blocked | {"figure"})
+            if self._settings.cut_without_boilerplate
+            else frozenset()
+        )
         units: list[_Unit] = []
         for page in doc.pages:
             blocks = page.blocks
             if self._settings.reading_order == "geometry":
-                blocks = geometric_order(blocks, gap_ratio=self._settings.gap_ratio)
+                blocks = geometric_order(
+                    blocks,
+                    gap_ratio=self._settings.gap_ratio,
+                    keep_out=keep_out,
+                    fallback_gap_ratio=self._settings.fallback_gap_ratio,
+                )
             for block in blocks:
                 text = block.text.strip()
-                if not text or block.type in blocked:
+                if not text or self._drops(block, blocked, repeats):
                     continue
                 unit = _Unit(
                     page=page.index,
@@ -662,6 +706,19 @@ class LayoutChunker(Chunker):
                 else:
                     units.append(unit)
         return units
+
+    def _drops(self, block: Block, blocked: set[str], repeats: Mapping[str, int] | None) -> bool:
+        """Whether this block never reaches the index."""
+        if block.type not in blocked:
+            return False
+        if repeats is None:
+            return True
+        text = _normalised(block.text)
+        if not text:
+            return True
+        repeats_on_other_pages = repeats.get(text, 0) >= 2
+        short = len(block.text.strip()) <= self._settings.dropped_max_chars
+        return repeats_on_other_pages and short
 
     def _size(self, units: Sequence[_Unit]) -> int:
         """Tokens of the chunk as it will be rendered, separators included."""

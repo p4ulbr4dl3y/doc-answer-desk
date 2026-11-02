@@ -11,6 +11,11 @@ depend on dpi, page size or document type. When geometry is missing or boxes ove
 that no band exists, the function falls back to a stable position sort, and when any
 block has no box at all it returns the emission order untouched: guessing there would
 be worse than trusting the model.
+
+A page-wide band can also be *removed* by a block that has nothing to do with the text
+flow: a figure, a banner, a running head stretched across both columns. `keep_out` retries
+the cut over the remaining blocks and puts the excluded ones back by vertical position, so
+one picture in the middle of a two-column page stops poisoning the whole page.
 """
 
 from __future__ import annotations
@@ -26,12 +31,51 @@ Box = tuple[float, float, float, float]
 
 
 def reading_order(
-    blocks: Sequence[Block], *, gap_ratio: float = DEFAULT_GAP_RATIO
+    blocks: Sequence[Block],
+    *,
+    gap_ratio: float = DEFAULT_GAP_RATIO,
+    keep_out: frozenset[str] = frozenset(),
+    fallback_gap_ratio: float = 0.0,
 ) -> tuple[Block, ...]:
-    """Blocks in geometric reading order, or unchanged when geometry is incomplete."""
+    """Blocks in geometric reading order, or unchanged when geometry is incomplete.
+
+    `keep_out` block types do not take part in the cut; they are merged back by position
+    with the order found for the rest. `fallback_gap_ratio` is a second, narrower attempt
+    for pages whose gutter is thinner than `gap_ratio`; zero means one attempt.
+    """
     if len(blocks) < 2 or any(block.bbox is None for block in blocks):
         return tuple(blocks)
-    return tuple(_xy_cut(list(blocks), gap_ratio))
+    source = list(blocks)
+    floor = fallback_gap_ratio if fallback_gap_ratio > 0 else 0.0
+    if _finds_a_cut(source, gap_ratio, floor):
+        return tuple(_xy_cut(source, gap_ratio, floor))
+    held = [block for block in source if block.type in keep_out]
+    body = [block for block in source if block.type not in keep_out]
+    if held and len(body) > 1 and _finds_a_cut(body, gap_ratio, floor):
+        return tuple(_merge_by_position(_xy_cut(body, gap_ratio, floor), held))
+    return tuple(_xy_cut(source, gap_ratio, floor))
+
+
+def _finds_a_cut(blocks: list[Block], gap_ratio: float, floor: float = 0.0) -> bool:
+    """Whether the top level of the cut separates anything at all."""
+    return _column_cut(blocks, gap_ratio, floor) is not None or (
+        _best_cut(blocks, 1, 3, gap_ratio) is not None
+    )
+
+
+def _column_cut(
+    blocks: list[Block], gap_ratio: float, floor: float
+) -> tuple[float, list[Block], list[Block]] | None:
+    """The gutter, or a thinner one when a page's columns are closer than `gap_ratio`.
+
+    Columns are tried before rows at every level, so a narrower second attempt must be
+    tried here too: otherwise a page whose gutter is 1% wide is cut into rows and reads
+    across both columns, which is the interleaving the cut exists to prevent.
+    """
+    cut = _best_cut(blocks, 0, 2, gap_ratio)
+    if cut is None and floor > 0:
+        cut = _best_cut(blocks, 0, 2, floor)
+    return cut
 
 
 def _box(block: Block) -> Box:
@@ -67,21 +111,34 @@ def _best_cut(
     return best_gap / extent, ordered[:best_index], ordered[best_index:]
 
 
-def _xy_cut(blocks: list[Block], gap_ratio: float) -> list[Block]:
+def _xy_cut(blocks: list[Block], gap_ratio: float, floor: float = 0.0) -> list[Block]:
     if len(blocks) <= 1:
         return blocks
     # Columns first: a full-height gutter is the strongest reading-order signal, and any
     # block spanning the gutter (header, banner, table) removes the cut, which then falls
     # back to rows. This is the classic XY-cut priority, not a corpus-tuned rule.
-    columns = _best_cut(blocks, 0, 2, gap_ratio)
+    columns = _column_cut(blocks, gap_ratio, floor)
     if columns is not None:
         _, first, second = columns
-        return _xy_cut(first, gap_ratio) + _xy_cut(second, gap_ratio)
+        return _xy_cut(first, gap_ratio, floor) + _xy_cut(second, gap_ratio, floor)
     rows = _best_cut(blocks, 1, 3, gap_ratio)
     if rows is not None:
         _, first, second = rows
-        return _xy_cut(first, gap_ratio) + _xy_cut(second, gap_ratio)
+        return _xy_cut(first, gap_ratio, floor) + _xy_cut(second, gap_ratio, floor)
     return sorted(blocks, key=_position)
+
+
+def _merge_by_position(body: list[Block], held: list[Block]) -> list[Block]:
+    """Put excluded blocks back by their top edge: before the first block that starts below it."""
+    merged = list(body)
+    for block in sorted(held, key=_position):
+        top = _box(block)[1]
+        index = next(
+            (position for position, other in enumerate(merged) if _box(other)[1] >= top),
+            len(merged),
+        )
+        merged.insert(index, block)
+    return merged
 
 
 __all__ = ["DEFAULT_GAP_RATIO", "reading_order"]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from ocrrag_core.types import BBox, Block, ChunkOptions, Document, Page
+from ocrrag_core.types import BBox, Block, BlockType, ChunkOptions, Document, Page
 from ocrrag_plugin_chunker_layout import LayoutChunker, LayoutSettings, reading_order
 from pydantic import ValidationError
 
@@ -99,3 +99,71 @@ def test_gap_ratio_is_a_share_of_the_region() -> None:
         LayoutSettings(gap_ratio=0)
     with pytest.raises(ValidationError):
         LayoutSettings(gap_ratio=1)
+
+
+# --- a narrower gutter, and blocks that do not belong to the flow ------------
+
+
+def _typed(
+    block_id: str, box: tuple[float, float, float, float], kind: BlockType = "text"
+) -> Block:
+    x0, y0, x1, y1 = box
+    return Block(id=block_id, type=kind, text=block_id, bbox=BBox(x0=x0, y0=y0, x1=x1, y1=y1))
+
+
+def _tight_columns() -> list[Block]:
+    """Two columns with a 1.2% gutter: below `gap_ratio`, so rows win and the order interleaves."""
+    return [
+        _typed("A0", (100, 100, 490, 300)),
+        _typed("B0", (500, 120, 900, 320)),
+        _typed("A1", (100, 340, 490, 540)),
+        _typed("B1", (500, 360, 900, 560)),
+    ]
+
+
+def test_a_narrower_gutter_is_tried_before_rows() -> None:
+    assert [block.id for block in reading_order(_tight_columns())] == ["A0", "B0", "A1", "B1"]
+    ordered = reading_order(_tight_columns(), fallback_gap_ratio=0.005)
+    assert [block.id for block in ordered] == ["A0", "A1", "B0", "B1"]
+
+
+def test_a_figure_crossing_the_gutter_does_not_mix_the_columns() -> None:
+    """A picture over both columns kills every band, so the page falls back to a y-sort."""
+    page = [
+        _typed("L0", (100, 100, 480, 300)),
+        _typed("R0", (520, 120, 900, 320)),
+        _typed("L1", (100, 320, 480, 520)),
+        _typed("R1", (520, 340, 900, 540)),
+        _typed("F", (100, 250, 900, 360), "figure"),
+    ]
+    assert [block.id for block in reading_order(page)] == ["L0", "R0", "F", "L1", "R1"]
+
+    ordered = reading_order(page, keep_out=frozenset({"figure"}))
+    assert [block.id for block in ordered] == ["L0", "F", "L1", "R0", "R1"]
+
+
+def test_excluded_blocks_keep_their_vertical_place() -> None:
+    columns = _two_columns()
+    head = _typed("H", (100, 20, 900, 60), "header")
+    foot = _typed("T", (100, 1000, 900, 1040), "footer")
+    ordered = reading_order([head, *columns, foot], keep_out=frozenset({"header", "footer"}))
+    assert [block.id for block in ordered] == [
+        "H",
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "T",
+    ]
+
+
+def test_keep_out_does_not_disturb_a_page_that_already_cuts() -> None:
+    columns = _two_columns()
+    head = _typed("H", (100, 20, 900, 60), "header")
+    with_kept = reading_order([head, *columns], keep_out=frozenset({"header"}))
+    without = reading_order([head, *columns])
+    assert [block.id for block in with_kept] == [block.id for block in without]
