@@ -483,6 +483,27 @@ async def build(args: argparse.Namespace) -> int:
         lock = asyncio.Lock()
         semaphore = asyncio.Semaphore(args.concurrency)
 
+        def describe(made: list[dict[str, Any]]) -> str:
+            positive = next((r for r in made if r["meta"]["variant"] == "positive"), None)
+            negative = next(
+                (r for r in made if r["meta"]["variant"] not in ("positive", "rejected-question")),
+                None,
+            )
+            if positive is None:
+                return f"question rejected: {made[0]['question'][:60]!r}"
+            head = (
+                f"pos: refused={positive['target']['refused']!s:5} "
+                f"cited={positive['checks']['source_in_window']!s:5} "
+                f"fact={positive['checks']['fact_in_answer']!s:5}"
+            )
+            if negative is None:
+                return head
+            return (
+                head + f" | neg: {negative['meta']['variant']:9} "
+                f"judge={negative['meta'].get('judge_answerable')!s:5} "
+                f"refused={negative['target']['refused']!s:5}"
+            )
+
         async def one(index: int, chunk: dict[str, Any]) -> None:
             try:
                 made = await builder.sample(chunk)
@@ -493,25 +514,28 @@ async def build(args: argparse.Namespace) -> int:
                     f"{type(exc).__name__}: {exc}"
                 )
                 return
-            positive, negative = made
+            # `sample` returns one record when the question guard throws the chunk away and
+            # two when the chunk produced a positive and a negative: the caller must not
+            # assume the shape, because an unpacking error kills the whole run (it did).
             async with lock:
                 records.extend(made)
                 for record in made:
                     run.record(record)
                 print(
                     f"[{index}/{len(chunks)}] {time.time() - started:6.0f}s "
-                    f"{chunk['kind']:5} {chunk['chunk_id'][:8]} "
-                    f"pos: refused={positive['target']['refused']!s:5} "
-                    f"cited={positive['checks']['source_cited']!s:5} "
-                    f"fact={positive['checks']['fact_in_answer']!s:5} | "
-                    f"neg: {negative['meta']['variant']:9} "
-                    f"judge={negative['meta'].get('judge_answerable')!s:5} "
-                    f"refused={negative['target']['refused']!s:5}"
+                    f"{chunk['kind']:5} {chunk['chunk_id'][:8]} " + describe(made)
                 )
 
         async def guarded(index: int, chunk: dict[str, Any]) -> None:
             async with semaphore:
-                await one(index, chunk)
+                try:
+                    await one(index, chunk)
+                except Exception as exc:  # last resort: one chunk, one lost chunk
+                    run.error(f"unwrap:{chunk['chunk_id']}", exc)
+                    print(
+                        f"[{index}/{len(chunks)}] {chunk['chunk_id'][:8]} "
+                        f"FAILED after the sample: {type(exc).__name__}: {exc}"
+                    )
 
         await asyncio.gather(*(guarded(i, c) for i, c in enumerate(chunks, 1)))
         await builder.teacher.aclose()
