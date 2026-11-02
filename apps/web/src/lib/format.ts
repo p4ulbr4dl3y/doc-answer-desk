@@ -212,6 +212,58 @@ export function collidingNames(names: readonly string[]): ReadonlySet<string> {
 }
 
 /** One lookup for screens that render citations by document id. */
+/** How much of the shared part survives: the tail of its last word, and no more. */
+const SHARED_CONTEXT = 4
+/** Below this many shared characters the shared part is not what makes a file unreadable. */
+const SHARED_MIN = 6
+
+/** Where a file name separates its parts: the tail after the last one is worth keeping. */
+const SEPARATORS = ['-', '_', ' ', '/', '.'] as const
+
+/**
+ * What the eye needs from a file name that six identical titles share: the part that differs.
+ *
+ * Six rows called "ПРИКАЗЫВАЮ:" can only be told apart by `prikaz-41.pdf` and `prikaz-42.pdf`,
+ * and the segment they share is printed — and truncated — six times. Dropping it leaves
+ * `…41.pdf` and `…42.pdf`: the one character that answers the choice, in the width of a word.
+ * The rest of the name is untouched, and a label with nothing shared with its twins comes back
+ * as it went in.
+ */
+export function elideShared(labels: readonly string[]): Map<string, string> {
+  const shown = new Map(labels.map((label) => [label, label]))
+  const unique = [...shown.keys()]
+  const first = unique[0]
+  if (unique.length < 2 || first === undefined) return shown
+
+  const shortest = Math.min(...unique.map((label) => label.length))
+  let prefix = 0
+  while (prefix < shortest && unique.every((label) => label[prefix] === first[prefix])) prefix += 1
+  let suffix = 0
+  while (
+    suffix < shortest - prefix &&
+    unique.every((label) => label[label.length - 1 - suffix] === first[first.length - 1 - suffix])
+  ) {
+    suffix += 1
+  }
+  if (prefix + suffix < SHARED_MIN) return shown
+
+  // The tail of the shared part after its last separator: `prikaz-4` keeps its `4`, because
+  // `…41.pdf` still reads as the number a person is looking for.
+  const shared = first.slice(0, prefix)
+  const cut = Math.max(...SEPARATORS.map((mark) => shared.lastIndexOf(mark)))
+  const context = (shared.slice(cut + 1) || shared).slice(-SHARED_CONTEXT)
+  const keep = first.slice(first.length - suffix)
+
+  for (const label of unique) {
+    const differ = label.slice(prefix, label.length - suffix)
+    const candidate = `…${context}${differ}${keep}`
+    // Eliding is only worth it when it buys room: `a-1.pdf` shared almost everything with
+    // `a-2.pdf` and eliding it made the name longer.
+    if (candidate.length < label.length) shown.set(label, candidate)
+  }
+  return shown
+}
+
 /**
  * One row of a document list: what it is called, and the file it came from. The picker, the
  * chips and the rows the index answers with share the shape, so a document is named the same

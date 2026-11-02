@@ -62,6 +62,17 @@ describe('DocumentPicker', () => {
     expect(onPick).toHaveBeenCalledWith('d3')
   })
 
+  it('leaves the file whole when its twin is not on screen to share it with', async () => {
+    const user = userEvent.setup()
+    picker()
+
+    await user.type(screen.getByRole('combobox'), 'prikaz-41')
+
+    // One row, nothing to compare against: the `…` would promise a shared part that is not
+    // on screen, and the reader still wants the whole name.
+    expect(screen.getByRole('option')).toHaveTextContent('prikaz-41.pdf')
+  })
+
   it('finds a document by its file name and shows that file name', async () => {
     const user = userEvent.setup()
     picker()
@@ -110,7 +121,10 @@ describe('DocumentPicker', () => {
   it('prints the file only where two documents share a name', () => {
     picker()
 
-    expect(screen.getByText('prikaz-41.pdf')).toBeInTheDocument()
+    // The two twins differ in two characters; the rest of the file name is the same key
+    // printed twice, so only the difference is printed.
+    expect(screen.getByText('…41.pdf')).toBeInTheDocument()
+    expect(screen.getByText('…42.pdf')).toBeInTheDocument()
     // "ЗАКЛЮЧЕНИЕ" is unique, so its source would be the ingest key repeated.
     expect(screen.queryByText('zakl.pdf')).not.toBeInTheDocument()
     expect(screen.getByRole('option', { name: /ЗАКЛЮЧЕНИЕ/ })).toHaveAttribute(

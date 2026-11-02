@@ -8,6 +8,7 @@ import {
   documentName,
   documentNames,
   documentOption,
+  elideShared,
   documentsDative,
   documentsLabel,
   fileLabel,
@@ -426,5 +427,33 @@ describe('documentOption', () => {
     })
     expect(row.name).toBe('prikaz-41.pdf')
     expect(row.meta).toBe('prikaz-41.pdf')
+  })
+})
+
+describe('elideShared', () => {
+  it('prints only the part twins do not share', () => {
+    const shown = elideShared(['prikaz-41.pdf', 'prikaz-42.pdf'])
+    expect(shown.get('prikaz-41.pdf')).toBe('…41.pdf')
+    expect(shown.get('prikaz-42.pdf')).toBe('…42.pdf')
+  })
+
+  it('keeps the tail of the shared part, so the number still reads', () => {
+    const shown = elideShared(['uploads/alpha__prikaz-41.pdf', 'uploads/alpha__prikaz-42.pdf'])
+    expect(shown.get('uploads/alpha__prikaz-41.pdf')).toBe('…41.pdf')
+  })
+
+  it('leaves a name alone when it has no twin to share anything with', () => {
+    expect(elideShared(['zakl.pdf']).get('zakl.pdf')).toBe('zakl.pdf')
+  })
+
+  it('leaves a pair alone when what they share is too short to be the problem', () => {
+    const shown = elideShared(['a-1.pdf', 'a-2.pdf'])
+    expect(shown.get('a-1.pdf')).toBe('a-1.pdf')
+    expect(shown.get('a-2.pdf')).toBe('a-2.pdf')
+  })
+
+  it('never eats the characters that tell the two apart', () => {
+    const shown = elideShared(['prikaz-41.pdf', 'prikaz-41a.pdf'])
+    expect(new Set(shown.values()).size).toBe(2)
   })
 })
