@@ -22,16 +22,13 @@ def delta(
     content: str | None = None,
     *,
     finish: str | None = None,
-    usage: dict[str, int] | None = None,
+    usage: dict[str, Any] | None = None,
+    reasoning: str | None = None,
 ) -> bytes:
-    body: dict[str, Any] = {
-        "choices": [
-            {
-                "delta": {} if content is None else {"content": content},
-                "finish_reason": finish,
-            }
-        ]
-    }
+    payload: dict[str, Any] = {} if content is None else {"content": content}
+    if reasoning is not None:
+        payload["reasoning_content"] = reasoning
+    body: dict[str, Any] = {"choices": [{"delta": payload, "finish_reason": finish}]}
     if usage is not None:
         body["usage"] = usage
     return event(body)
@@ -323,3 +320,30 @@ async def test_accumulate_stream_rebuilds_the_reply_and_reports_each_fragment():
     assert reply.usage is not None
     assert reply.usage.total_tokens == 10
     assert seen == ["Оплата ", "30 дней"]
+
+
+async def test_streamed_reasoning_is_folded_apart_from_the_answer():
+    """A thinking model streams its thoughts in the same deltas; the answer is `content`.
+
+    The fold must keep both: a caller that shows only `content` gets the answer, and a
+    caller that audits cost gets the thinking it paid for.
+    """
+    body = b"".join(
+        [
+            delta(reasoning="сначала посчитаю"),
+            delta(reasoning="; потом проверю"),
+            delta("Ответ: 42"),
+            delta(finish="stop"),
+            event({"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 9}}),
+            DONE,
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return sse(body)
+
+    async with client(handler) as chat:
+        items = await collect(chat)
+
+    assert "".join(item.text for item in items) == "Ответ: 42"
+    assert "".join(item.reasoning for item in items) == "сначала посчитаю; потом проверю"

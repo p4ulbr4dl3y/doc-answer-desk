@@ -372,3 +372,85 @@ async def test_time_budget_stops_retries_instead_of_sleeping():
             await chat.complete([{"role": "user", "content": "x"}], timeout_s=0.001)
 
     assert len(calls) == 1, "a 10s backoff cannot fit a 1ms budget"
+
+
+async def test_reasoning_is_kept_out_of_content():
+    """Thinking must be reachable for a log and invisible to a caller that reads text.
+
+    DeepSeek-compatible servers put it in `reasoning_content`, gateways in `reasoning`;
+    both are the same fact and neither may leak into `content`.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=reply("ответ", reasoning_content="думал так"))
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert result.content == "ответ"
+    assert result.reasoning == "думал так"
+
+
+async def test_reasoning_falls_back_to_the_gateway_field_name():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=reply("ответ", reasoning="размышление"))
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert (result.content, result.reasoning) == ("ответ", "размышление")
+
+
+@pytest.mark.parametrize("thinking", [None, 42, ["x"]])
+async def test_non_string_reasoning_is_ignored(thinking: Any):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=reply("ответ", reasoning_content=thinking))
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert (result.content, result.reasoning) == ("ответ", "")
+
+
+async def test_usage_keeps_cache_reasoning_and_money():
+    """A bill cannot be audited from three counters: cache and thinking are the two ways
+    a request gets quietly expensive, and the provider names its own price."""
+
+    body = {
+        **reply("ok"),
+        "usage": {
+            "prompt_tokens": 8015,
+            "completion_tokens": 120,
+            "total_tokens": 8135,
+            "prompt_tokens_details": {"cached_tokens": 7936},
+            "completion_tokens_details": {"reasoning_tokens": 100},
+            "cost": 0,
+            "opencode": {"billing_source": "go", "list_cost": 0.00042},
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert result.usage is not None
+    assert result.usage.cached_tokens == 7936
+    assert result.usage.reasoning_tokens == 100
+    assert result.usage.cost_usd == 0.0
+    assert result.usage.list_cost_usd == pytest.approx(0.00042)
+
+
+async def test_usage_without_price_reports_no_money():
+    body = {**reply("ok"), "usage": {"prompt_tokens": 10, "completion_tokens": 2}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    async with client(handler) as chat:
+        result = await chat.complete([{"role": "user", "content": "x"}])
+
+    assert result.usage is not None
+    assert (result.usage.cost_usd, result.usage.list_cost_usd) == (None, None)
+    assert (result.usage.cached_tokens, result.usage.reasoning_tokens) == (0, 0)

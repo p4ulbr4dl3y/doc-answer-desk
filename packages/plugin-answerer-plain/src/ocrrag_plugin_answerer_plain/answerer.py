@@ -67,6 +67,12 @@ class _Stats:
     llm_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    reasoning_chars: int = 0
+    cost_usd: float = 0.0
+    list_cost_usd: float = 0.0
+    priced: bool = False
     context_overflow: bool = False
 
 
@@ -211,6 +217,13 @@ class PlainAnswerer(Answerer):
         if reply.usage is not None:
             stats.prompt_tokens += reply.usage.prompt_tokens
             stats.completion_tokens += reply.usage.completion_tokens
+            stats.cached_tokens += reply.usage.cached_tokens
+            stats.reasoning_tokens += reply.usage.reasoning_tokens
+            stats.reasoning_chars += len(reply.reasoning)
+            if reply.usage.list_cost_usd is not None:
+                stats.priced = True
+                stats.cost_usd += reply.usage.cost_usd or 0.0
+                stats.list_cost_usd += reply.usage.list_cost_usd
         return reply
 
     async def _repair(
@@ -286,6 +299,11 @@ class PlainAnswerer(Answerer):
                 "context_overflow": "true" if stats.context_overflow else "false",
                 "prompt_tokens": str(stats.prompt_tokens),
                 "completion_tokens": str(stats.completion_tokens),
+                "cached_tokens": str(stats.cached_tokens),
+                "reasoning_tokens": str(stats.reasoning_tokens),
+                "reasoning_chars": str(stats.reasoning_chars),
+                "cost_usd": f"{stats.cost_usd:.8f}" if stats.priced else "",
+                "list_cost_usd": f"{stats.list_cost_usd:.8f}" if stats.priced else "",
                 "model": self._settings.model,
             },
         )
