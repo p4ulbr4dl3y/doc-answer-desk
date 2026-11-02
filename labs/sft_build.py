@@ -1,0 +1,505 @@
+"""SFT/eval dataset builder: chunk -> question -> real window -> real answerer -> record.
+
+Every record is produced by the pipeline that answers production traffic, not by a prompt
+retyped in the script: the window comes from `pipeline.retrieve`, the prompt from the same
+`select_hits`/`user_message` helpers the `plain` answerer calls, the target from
+`pipeline.ask`. A dataset built any other way measures the script, not the system.
+
+Two records per chunk:
+
+  positive - the real retrieval window, the source chunk is in it;
+  refusal  - the same question against a window built from *other* documents, where the
+             fact cannot be, and a judge confirmed the fact is absent.
+
+Refusals are built by substitution, not by cutting the source chunk out: the corpus keeps
+several editions of the same report, so the fact usually survives the cut (measured: 16 of
+30 cut-outs were still answerable). Two more variants are recorded without a model call:
+`duplicate` (another chunk in the window states the fact) and `ambiguous` (the judge said
+the substituted window still answers).
+
+    uv run python labs/sft_build.py --plain 24 --table 6 --concurrency 6
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import re
+import time
+from typing import Any
+
+import sft_cache
+import sft_rig
+import sft_runs
+from ocrrag_core import load_spec, pack
+from ocrrag_core.pipeline import Pipeline
+from ocrrag_lib_answer import JSON_INSTRUCTION, user_message
+from ocrrag_lib_llm import ChatClient
+from ocrrag_plugin_answerer_plain.answerer import select_hits
+
+PRICES = sft_runs.PRICES_USD_PER_TOKEN
+PRICE_IN, PRICE_OUT = PRICES["input"], PRICES["output"]
+
+QUESTION_PROMPT = """Ты готовишь данные для проверки ассистента по документам.
+
+Ниже один фрагмент документа. Придумай ОДИН вопрос по-русски, на который этот фрагмент
+отвечает полностью и точно: ответ - конкретный факт из текста (число, дата, название,
+перечень), а не общие рассуждения.
+
+Требования:
+- вопрос звучит как вопрос пользователя, а не как задание по тексту;
+- ответ нельзя дать, не прочитав фрагмент;
+- нельзя упоминать сам фрагмент ("в этом фрагменте", "в тексте выше");
+- без подсказок о том, где искать.
+
+Запрещено спрашивать про:
+- разметку и вёрстку: rowspan, colspan, <tr>, <td>, "сколько столбцов объединяет";
+- сноски и примечания ("о чём говорится в сноске 52");
+- номера страниц и оглавление ("на какой странице", "в каком разделе оглавления");
+- сам фрагмент ("в этом фрагменте", "в тексте выше", "что сказано в абзаце").
+
+Ответ должен укладываться в одну строку и не быть перечнем длиннее пяти пунктов.
+
+Верни JSON: {"question": "...", "answer": "точная строка из фрагмента, где лежит факт"}.
+"""
+
+JUDGE_PROMPT = """Ты проверяешь, можно ли ответить на вопрос по фрагментам.
+
+Ответь строго JSON {"answerable": true|false}:
+- true, если хотя бы в одном фрагменте есть факт, которым вопрос закрывается полностью;
+- false, если факта нет, он относится к другому периоду/документу/категории или фрагменты
+  отвечают на другую тему.
+
+Вопрос: %s
+"""
+
+
+def norm(text: str) -> str:
+    return re.sub(
+        r"\s+", " ", re.sub(r"[«»\"'`*_]", "", text.casefold().replace("\u00a0", " "))
+    ).strip()
+
+
+def digits(text: str) -> str:
+    return re.sub(r"[^0-9a-zа-я]+", "", text)
+
+
+def fact_in(haystack: str, needle: str) -> bool:
+    """The reference is a sentence, the answer rephrases it: match on the fact inside."""
+    digits_needle = digits(needle)
+    if len(digits_needle) >= 4 and digits_needle in digits(haystack):
+        return True
+    words = [w for w in norm(needle).split() if len(w) > 3]
+    if not words:
+        return False
+    return sum(1 for w in words if w in norm(haystack)) / len(words) >= 0.7
+
+
+def contains(haystack: str, needle: str) -> bool:
+    """The reference string, or the same digits/letters with punctuation and spaces gone."""
+    needle_n, haystack_n = norm(needle), norm(haystack)
+    return bool(needle_n) and (needle_n in haystack_n or digits(needle_n) in digits(haystack_n))
+
+
+def split_of(document_id: str) -> str:
+    """Split by document, never by question: one document must not straddle train and test."""
+    bucket = int(hashlib.sha256(document_id.encode()).hexdigest()[:8], 16) % 100
+    return "train" if bucket < 80 else "val" if bucket < 90 else "test"
+
+
+def extract_json(text: str) -> dict[str, Any]:
+    body = text.strip()
+    if body.startswith("```"):
+        body = re.sub(r"^```[a-z]*\s*|\s*```$", "", body)
+    match = re.search(r"\{.*\}", body, re.S)
+    if not match:
+        raise ValueError(f"no json in {text[:120]!r}")
+    return json.loads(match.group(0))
+
+
+class Builder:
+    """One chunk at a time: question, window, positive, substitution, judge, refusal."""
+
+    def __init__(self, spec: Any, pipeline: Pipeline) -> None:
+        config = spec.primary_answerer().config
+        self.config = config
+        body = {k: v for k, v in (config.get("extra_body") or {}).items() if k != "response_format"}
+        self.teacher = ChatClient(
+            config["base_url"],
+            model=config["model"],
+            api_key=config.get("api_key", ""),
+            headers=config.get("headers", {}),
+            extra_body=body,
+            timeout_s=120.0,
+        )
+        self.pipeline = pipeline
+        self.run: sft_runs.Run | None = None
+        self.cost = {"prompt": 0, "completion": 0, "calls": 0}
+        self.titles: dict[str, str] = {}
+
+    def messages(self, question: str, hits: Any) -> tuple[list[dict[str, str]], list[str]]:
+        """Exactly the prompt production sends, rebuilt from the same helpers."""
+        shown_text, shown = select_hits(
+            hits,
+            max_hits=self.config.get("max_hits", 8),
+            max_hit_chars=self.config.get("max_hit_chars", 1200),
+            max_chars=self.config.get("max_context_chars", 12000),
+        )
+        system = self.config.get("system_prompt") or ""
+        if self.config.get("json_verdict"):
+            system += JSON_INSTRUCTION
+        return (
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_message(question, shown_text)},
+            ],
+            [hit.chunk.id for hit in shown],
+        )
+
+    def shown_text(self, hits: Any) -> str:
+        text, _ = select_hits(
+            hits,
+            max_hits=self.config.get("max_hits", 8),
+            max_hit_chars=self.config.get("max_hit_chars", 1200),
+            max_chars=self.config.get("max_context_chars", 12000),
+        )
+        return text
+
+    def meter(self, prompt: int, completion: int) -> float:
+        self.cost["prompt"] += prompt
+        self.cost["completion"] += completion
+        self.cost["calls"] += 1
+        return prompt * PRICE_IN + completion * PRICE_OUT
+
+    def usage_of(self, attrs: dict[str, str]) -> dict[str, Any]:
+        return {
+            "prompt": attrs.get("prompt_tokens"),
+            "completion": attrs.get("completion_tokens"),
+            "cached": attrs.get("cached_tokens"),
+            "reasoning": attrs.get("reasoning_tokens"),
+            "cost_usd": attrs.get("cost_usd"),
+            "list_cost_usd": attrs.get("list_cost_usd"),
+        }
+
+    async def question(self, chunk: dict[str, Any]) -> tuple[str, str]:
+        with sft_runs.tag(f"question:{chunk['chunk_id']}"):
+            reply = await self.teacher.complete(
+                [{"role": "user", "content": f"{QUESTION_PROMPT}\n\nФрагмент:\n{chunk['text']}"}],
+                max_tokens=400,
+            )
+        usage = reply.usage
+        self.meter(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
+        made = extract_json(reply.content)
+        return made["question"], made["answer"]
+
+    async def answerable(self, question: str, hits: Any, chunk_id: str = "") -> bool | None:
+        """The judge is the negative's only gate: it must be sure the fact is absent."""
+        try:
+            with sft_runs.tag(f"judge:{chunk_id}"):
+                reply = await self.teacher.complete(
+                    [
+                        {"role": "system", "content": "Ты - строгий проверяющий."},
+                        {
+                            "role": "user",
+                            "content": JUDGE_PROMPT % question
+                            + f"\nФрагменты:\n{self.shown_text(hits)}",
+                        },
+                    ],
+                    max_tokens=40,
+                )
+            verdict = extract_json(reply.content).get("answerable")
+        except (ValueError, KeyError, json.JSONDecodeError):
+            return None  # a judge failure must not lose the sample, it only blocks the negative
+        usage = reply.usage
+        self.meter(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
+        return bool(verdict) if verdict is not None else None
+
+    async def window(self, question: str, chunk_id: str, ns: str = "") -> list[Any]:
+        started = time.time()
+        hits = await self.pipeline.retrieve(question, k=self.pipeline.spec.options.retrieve.k)
+        seconds_retrieve = time.time() - started
+        context = self.pipeline.spec.options.answer.context
+        packed = pack(hits, max_per_document=context.max_per_document, reorder=context.reorder)
+        if self.run is not None:
+            retrieved = [hit.chunk.id for hit in hits]
+            packed_ids = [hit.chunk.id for hit in packed]
+            self.run.window(
+                {
+                    "chunk_id": chunk_id,
+                    "question": question,
+                    "ns": ns,
+                    "k": self.pipeline.spec.options.retrieve.k,
+                    "retrieved": len(hits),
+                    "packed": len(packed),
+                    "seconds_retrieve": round(seconds_retrieve, 3),
+                    "source_rank_retrieve": (
+                        retrieved.index(chunk_id) if chunk_id in retrieved else None
+                    ),
+                    "source_rank_packed": (
+                        packed_ids.index(chunk_id) if chunk_id in packed_ids else None
+                    ),
+                    "hits": [
+                        {
+                            "chunk_id": hit.chunk.id,
+                            "document_id": hit.chunk.document_id,
+                            "score": hit.score,
+                            "score_kind": hit.score_kind,
+                            "page_from": hit.chunk.page_from,
+                            "page_to": hit.chunk.page_to,
+                            "chars": len(hit.chunk.text),
+                            "text": hit.chunk.text,
+                        }
+                        for hit in packed
+                    ],
+                }
+            )
+        return packed
+
+    async def sample(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
+        question, reference = await self.question(chunk)
+        window = await self.window(question, chunk["chunk_id"], chunk["ns"])
+        records: list[dict[str, Any]] = []
+        meta = {
+            "chunk_id": chunk["chunk_id"],
+            "document_id": chunk["document_id"],
+            "kind": chunk["kind"],
+            "split": split_of(chunk["document_id"]),
+            "source": "synthetic",
+            "pipeline_ns": chunk["ns"],
+        }
+
+        with sft_runs.tag(f"answer:positive:{chunk['chunk_id']}"):
+            answer = await self.pipeline.ask(question, hits=window)
+        messages, shown_ids = self.messages(question, window)
+        attrs = answer.attrs or {}
+        cost = self.meter(
+            int(attrs.get("prompt_tokens") or 0), int(attrs.get("completion_tokens") or 0)
+        )
+        records.append(
+            {
+                "meta": meta | {"variant": "positive"},
+                "question": question,
+                "reference": reference,
+                "messages": messages,
+                "target": {
+                    "text": answer.text,
+                    "refused": answer.refused,
+                    "citations": [c.chunk_id for c in answer.citations],
+                },
+                "checks": {
+                    "ref_in_chunk": contains(chunk["text"], reference),
+                    "source_in_window": chunk["chunk_id"] in shown_ids,
+                    "source_cited": chunk["chunk_id"] in {c.chunk_id for c in answer.citations},
+                    "fact_in_answer": fact_in(answer.text, reference),
+                },
+                "usage": self.usage_of(attrs),
+                "usd": round(cost, 8),
+                "reasoning": None,
+            }
+        )
+
+        # The same question against a window where the fact cannot be: other documents of
+        # the same kind, ranked by title overlap so the substitute stays plausible.
+        source_title = self.titles.get(chunk["document_id"], "")
+        substitutes = sorted(
+            (
+                hit
+                for hit in window
+                if hit.chunk.document_id != chunk["document_id"]
+                and not contains(hit.chunk.text, reference)
+            ),
+            key=lambda hit: sft_rig.topic_overlap(
+                source_title, self.titles.get(hit.chunk.document_id, "")
+            ),
+            reverse=True,
+        )
+        elsewhere = [
+            hit.chunk.id
+            for hit in window
+            if hit.chunk.id != chunk["chunk_id"] and contains(hit.chunk.text, reference)
+        ]
+        variant = "duplicate" if elsewhere else None
+        answerable = (
+            await self.answerable(question, substitutes, chunk["chunk_id"]) if substitutes else None
+        )
+        if answerable is not False:
+            records.append(
+                {
+                    "meta": meta
+                    | {
+                        "variant": variant or "ambiguous",
+                        "fact_elsewhere": elsewhere,
+                        "judge_answerable": answerable,
+                        "asked": False,
+                    },
+                    "question": question,
+                    "reference": reference,
+                    "messages": [],
+                    "target": {"text": "", "refused": None, "citations": []},
+                    "checks": {"negative_clean": False},
+                    "usage": {},
+                    "usd": 0.0,
+                    "reasoning": None,
+                }
+            )
+            return records
+
+        with sft_runs.tag(f"answer:refusal:{chunk['chunk_id']}"):
+            answer = await self.pipeline.ask(question, hits=substitutes)
+        messages, shown_ids = self.messages(question, substitutes)
+        attrs = answer.attrs or {}
+        cost = self.meter(
+            int(attrs.get("prompt_tokens") or 0), int(attrs.get("completion_tokens") or 0)
+        )
+        records.append(
+            {
+                "meta": meta
+                | {
+                    "variant": "refusal",
+                    "fact_elsewhere": elsewhere,
+                    "judge_answerable": answerable,
+                    "asked": True,
+                    "substituted": [hit.chunk.id for hit in substitutes],
+                },
+                "question": question,
+                "reference": reference,
+                "messages": messages,
+                "target": {
+                    "text": answer.text,
+                    "refused": answer.refused,
+                    "citations": [c.chunk_id for c in answer.citations],
+                },
+                "checks": {
+                    "negative_clean": True,
+                    "refused_as_expected": answer.refused,
+                    "source_in_window": chunk["chunk_id"] in shown_ids,
+                },
+                "usage": self.usage_of(attrs),
+                "usd": round(cost, 8),
+                "reasoning": None,
+            }
+        )
+        return records
+
+
+async def build(args: argparse.Namespace) -> int:
+    sft_cache.install()
+    spec = load_spec(sft_rig.render_spec())
+    chunks = sft_rig.pick_chunks(args.plain, args.table)
+    if not chunks:
+        print("no chunks: check OCRRAG_NS_SUFFIX and the table name")
+        return 1
+    print(
+        f"chunks: {len(chunks)} (plain {args.plain}, table {args.table}), "
+        f"documents: {len({c['document_id'] for c in chunks})}, concurrency: {args.concurrency}"
+    )
+    records: list[dict[str, Any]] = []
+    started = time.time()
+    async with await Pipeline.build(spec, sft_rig.registry()) as pipeline:
+        run = sft_runs.Run(
+            "sft",
+            spec,
+            vars(args),
+            model=spec.primary_answerer().config["model"],
+            ns=chunks[0]["ns"],
+        )
+        sft_cache.set_sink(run.call)
+        print(f"run dir: {run.dir}")
+        builder = Builder(spec, pipeline)
+        builder.run = run
+        builder.titles = sft_rig.document_titles(chunks[0]["ns"])
+        print(f"titles loaded: {len(builder.titles)}")
+        lock = asyncio.Lock()
+        semaphore = asyncio.Semaphore(args.concurrency)
+
+        async def one(index: int, chunk: dict[str, Any]) -> None:
+            try:
+                made = await builder.sample(chunk)
+            except Exception as exc:  # a failed chunk must not kill the run
+                run.error(f"chunk:{chunk['chunk_id']}", exc)
+                print(
+                    f"[{index}/{len(chunks)}] {chunk['chunk_id']} FAILED "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                return
+            positive, negative = made
+            async with lock:
+                records.extend(made)
+                for record in made:
+                    run.record(record)
+                print(
+                    f"[{index}/{len(chunks)}] {time.time() - started:6.0f}s "
+                    f"{chunk['kind']:5} {chunk['chunk_id'][:8]} "
+                    f"pos: refused={positive['target']['refused']!s:5} "
+                    f"cited={positive['checks']['source_cited']!s:5} "
+                    f"fact={positive['checks']['fact_in_answer']!s:5} | "
+                    f"neg: {negative['meta']['variant']:9} "
+                    f"judge={negative['meta'].get('judge_answerable')!s:5} "
+                    f"refused={negative['target']['refused']!s:5}"
+                )
+
+        async def guarded(index: int, chunk: dict[str, Any]) -> None:
+            async with semaphore:
+                await one(index, chunk)
+
+        await asyncio.gather(*(guarded(i, c) for i, c in enumerate(chunks, 1)))
+        await builder.teacher.aclose()
+
+    elapsed = time.time() - started
+    positives = [r for r in records if r["meta"]["variant"] == "positive"]
+    asked = [r for r in records if r["meta"].get("asked")]
+    variants: dict[str, int] = {}
+    for record in records:
+        name = record["meta"]["variant"]
+        variants[name] = variants.get(name, 0) + 1
+    splits = {
+        s: sum(1 for r in records if r["meta"]["split"] == s) for s in ("train", "val", "test")
+    }
+    print(
+        f"\n=== {len(records)} records in {elapsed:.0f}s "
+        f"({elapsed / max(1, len(chunks)):.1f}s per chunk at concurrency {args.concurrency})"
+    )
+    print(
+        f"positive: {len(positives)}, "
+        f"source cited {sum(r['checks']['source_cited'] for r in positives)}/{len(positives)}, "
+        f"fact recovered {sum(r['checks']['fact_in_answer'] for r in positives)}/"
+        f"{len(positives)}, refused {sum(r['target']['refused'] for r in positives)}"
+    )
+    print(
+        f"negatives: {json.dumps(variants)}; refused as expected "
+        f"{sum(1 for r in asked if r['checks'].get('refused_as_expected'))}/{len(asked)}"
+    )
+    print(f"split: {json.dumps(splits)}")
+    cached = sft_cache.stats()
+    avoided = cached["saved_prompt"] * PRICE_IN + cached["saved_completion"] * PRICE_OUT
+    print(f"cache: hits {cached['hit']:.0f}, misses {cached['miss']:.0f}, avoided ${avoided:.5f}")
+    total = sum(r["usd"] for r in records)
+    print(
+        f"cost: prompt {builder.cost['prompt']}, completion {builder.cost['completion']}, "
+        f"calls {builder.cost['calls']} -> ${total:.5f} ({len(records)} records)"
+    )
+    run.finish(
+        {
+            "records": len(records),
+            "chunks": len(chunks),
+            "variants": variants,
+            "splits": splits,
+            "cost_usd": round(total, 6),
+            "cache": cached,
+        }
+    )
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="sft_build", description=__doc__.splitlines()[0])
+    parser.add_argument("--plain", type=int, default=2, help="chunks without <table> markup")
+    parser.add_argument("--table", type=int, default=1, help="chunks with <table> markup")
+    parser.add_argument("--concurrency", type=int, default=1, help="chunks in flight")
+    return asyncio.run(build(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

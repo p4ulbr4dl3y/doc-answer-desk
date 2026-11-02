@@ -1,0 +1,172 @@
+"""The local Metal rig an SFT run stands on: spec, registry, corpus chunks.
+
+Nothing here is production code. It wires the same plugins the HTTP API serves (Giga
+embeddings on :8098, ru-reranker-edge-150m on :8090, `plain` over opencode-go) into one
+process so a dataset can be built without a server in the middle. The replay OCR plugin
+ships with `ocrrag_eval`, not with the plugins, so it is registered here instead of
+being discovered as an entry point.
+
+Every knob that differs between machines is an environment variable, because the values
+below name one particular rig:
+
+    OCRRAG_DSN         postgres DSN                  (postgresql://yegor@127.0.0.1:5432/ocrrag)
+    OCRRAG_NS_SUFFIX   last 8 chars of the namespace (539ccb02)
+    OCRRAG_NS_TABLE    chunk table                   (metal_chunks)
+    OCRRAG_AUTH        auth.json with the provider key (~/.pi/agent/auth.json)
+    SFT_STATE          where the rendered spec lives  (~/.cache/ocrrag/sft)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from ocrrag_core import Registry
+from ocrrag_eval.replay import REPLAY_MEDIA_TYPE, ReplayOcr
+
+HERE = Path(__file__).resolve().parent
+TEMPLATE = HERE / "sft_spec.tmpl.yaml"
+
+DSN = os.environ.get("OCRRAG_DSN", "postgresql://yegor@127.0.0.1:5432/ocrrag")
+NS_SUFFIX = os.environ.get("OCRRAG_NS_SUFFIX", "539ccb02")
+TABLE = os.environ.get("OCRRAG_NS_TABLE", "metal_chunks")
+AUTH = Path(os.environ.get("OCRRAG_AUTH", "~/.pi/agent/auth.json")).expanduser()
+STATE = Path(os.environ.get("SFT_STATE", "~/.cache/ocrrag/sft")).expanduser()
+
+# Reused across runs so a rerun keeps the same session bucket on the provider.
+SESSION_FILE = STATE / "opencode-session.txt"
+
+
+def _session() -> str:
+    STATE.mkdir(parents=True, exist_ok=True)
+    if SESSION_FILE.exists():
+        return SESSION_FILE.read_text().strip()
+    value = str(uuid.uuid4())
+    SESSION_FILE.write_text(value)
+    return value
+
+
+def render_spec(prompt_file: Path | None = None) -> Path:
+    """Materialise the spec with the key inside; the file is private and never committed."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    text = TEMPLATE.read_text()
+    key = json.loads(AUTH.read_text())["opencode-go"]["key"]
+    text = (
+        text.replace("__OPENCODE_KEY__", key)
+        .replace("__OPENCODE_SESSION__", _session())
+        .replace("__DSN__", DSN)
+        .replace("__NS_TABLE__", TABLE)
+    )
+    if prompt_file is not None:
+        # Block scalar keeps newlines intact; the prompt is a plain string in the spec.
+        body = "\n".join("        " + line for line in prompt_file.read_text().splitlines())
+        text = text.replace("      # __SYSTEM_PROMPT_BLOCK__", "      system_prompt: |\n" + body)
+    path = STATE / "spec.generated.yaml"
+    path.write_text(text)
+    path.chmod(0o600)
+    return path
+
+
+def registry() -> Registry:
+    registry = Registry()
+    registry.load()
+    registry.register("ocr", "replay", ReplayOcr)
+    return registry
+
+
+def document_titles(ns: str) -> dict[str, str]:
+    with psycopg.connect(DSN) as connection, connection.cursor() as cursor:
+        cursor.execute(f"select document_id, title from {TABLE}_documents where ns = %s", (ns,))
+        return dict(cursor.fetchall())
+
+
+def topic_overlap(first: str, second: str) -> int:
+    """Cheap same-topic signal: a hard negative must come from a comparable document."""
+    words = lambda t: set(re.findall(r"[а-яёa-z]{4,}", t.casefold()))  # noqa: E731
+    return len(words(first) & words(second))
+
+
+def pick_chunks(plain: int, table: int) -> list[dict[str, Any]]:
+    """Stratified by document: one chunk per document first, so splits do not collapse."""
+    out: list[dict[str, Any]] = []
+    with psycopg.connect(DSN) as connection, connection.cursor() as cursor:
+        for kind, limit, where in (
+            (
+                "plain",
+                plain,
+                "position('<table>' in text) = 0 and length(text) between 400 and 1400",
+            ),
+            (
+                "table",
+                table,
+                "position('<table>' in text) > 0 and length(text) between 200 and 1600",
+            ),
+        ):
+            if limit <= 0:
+                continue
+            cursor.execute(
+                f"""select chunk_id, document_id, text, page_from, page_to, ns from (
+                        select distinct on (document_id) chunk_id, document_id, text,
+                               page_from, page_to, ns
+                        from {TABLE}
+                        where {where} and right(ns, 8) = %s
+                        order by document_id, md5(chunk_id)
+                    ) q order by md5(chunk_id) limit %s""",
+                (NS_SUFFIX, limit),
+            )
+            for chunk_id, document_id, text, page_from, page_to, ns in cursor.fetchall():
+                out.append(
+                    {
+                        "kind": kind,
+                        "chunk_id": chunk_id,
+                        "document_id": document_id,
+                        "text": text,
+                        "page_from": page_from,
+                        "page_to": page_to,
+                        "ns": ns,
+                    }
+                )
+    return out
+
+
+def chunk_row(chunk_id: str | None, kind: str) -> dict[str, Any]:
+    """One chunk by id, or one pseudo-random chunk of the asked kind."""
+    where = {
+        "plain": "position('<table>' in text) = 0 and length(text) between 400 and 1400",
+        "table": "position('<table>' in text) > 0",
+    }[kind]
+    sql = f"select ns, chunk_id, document_id, text, page_from, page_to from {TABLE} "
+    if chunk_id:
+        sql += "where chunk_id = %s limit 1"
+        params: tuple[Any, ...] = (chunk_id,)
+    else:
+        sql += "where right(ns, 8) = %s and " + where + " order by md5(chunk_id) limit 1"
+        params = (NS_SUFFIX,)
+    with psycopg.connect(DSN) as connection, connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        ns, cid, doc, text, page_from, page_to = cursor.fetchone()
+    return {
+        "ns": ns,
+        "chunk_id": cid,
+        "document_id": doc,
+        "kind": kind,
+        "text": text,
+        "page_from": page_from,
+        "page_to": page_to,
+    }
+
+
+__all__ = [
+    "REPLAY_MEDIA_TYPE",
+    "chunk_row",
+    "document_titles",
+    "pick_chunks",
+    "registry",
+    "render_spec",
+    "topic_overlap",
+]
