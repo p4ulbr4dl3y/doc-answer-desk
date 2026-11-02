@@ -36,9 +36,10 @@ import sft_rig
 import sft_runs
 from ocrrag_core import LlmFailed, load_spec, pack
 from ocrrag_core.pipeline import Pipeline
-from ocrrag_lib_answer import JSON_INSTRUCTION, user_message
+from ocrrag_lib_answer import user_message
 from ocrrag_lib_llm import ChatClient
 from ocrrag_plugin_answerer_plain.answerer import select_hits
+from ocrrag_plugin_answerer_plain.settings import PlainSettings, served_system_prompt
 
 PRICES = sft_runs.PRICES_USD_PER_TOKEN
 PRICE_IN, PRICE_OUT = PRICES["input"], PRICES["output"]
@@ -127,6 +128,12 @@ def split_of(document_id: str) -> str:
     return "train" if bucket < 80 else "val" if bucket < 90 else "test"
 
 
+def _list_usd(attrs: dict[str, str]) -> float | None:
+    """List price of the call behind this answer, from the live reply or the cache record."""
+    value = attrs.get("list_cost_usd")
+    return round(float(value), 8) if value else None
+
+
 def extract_json(text: str) -> dict[str, Any]:
     body = text.strip()
     if body.startswith("```"):
@@ -152,6 +159,11 @@ class Builder:
             extra_body=body,
             timeout_s=120.0,
         )
+        known = set(PlainSettings.model_fields)
+        extra = set(config) - known
+        if extra:
+            raise ValueError(f"answerer config has keys PlainSettings rejects: {sorted(extra)}")
+        self.settings = PlainSettings(**{k: v for k, v in config.items() if k in known})
         self.pipeline = pipeline
         self.run: sft_runs.Run | None = None
         self.cost = {"prompt": 0, "completion": 0, "calls": 0}
@@ -165,9 +177,10 @@ class Builder:
             max_hit_chars=self.config.get("max_hit_chars", 1200),
             max_chars=self.config.get("max_context_chars", 12000),
         )
-        system = self.config.get("system_prompt") or ""
-        if self.config.get("json_verdict"):
-            system += JSON_INSTRUCTION
+        # The prompt comes from the plugin, not from this file. It used to be rebuilt here from a
+        # spec key, and a spec without that key sent "" to the provider: 1356 paid answers were
+        # produced without the rules production sends. Now the builder cannot differ from serving.
+        system = served_system_prompt(self.settings)
         return (
             [
                 {"role": "system", "content": system},
@@ -359,6 +372,9 @@ class Builder:
                 },
                 "usage": self.usage_of(attrs),
                 "usd": round(cost, 8),
+                # What the call cost when it was generated, even if this build replayed the cache:
+                # otherwise a rebuilt dataset reports 0 everywhere and the spend is unauditable.
+                "list_usd": _list_usd(attrs),
                 "reasoning": None,
             }
         )
@@ -441,6 +457,9 @@ class Builder:
                 },
                 "usage": self.usage_of(attrs),
                 "usd": round(cost, 8),
+                # What the call cost when it was generated, even if this build replayed the cache:
+                # otherwise a rebuilt dataset reports 0 everywhere and the spend is unauditable.
+                "list_usd": _list_usd(attrs),
                 "reasoning": None,
             }
         )

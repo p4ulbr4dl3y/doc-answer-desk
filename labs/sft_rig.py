@@ -26,8 +26,10 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+import yaml
 from ocrrag_core import Registry
 from ocrrag_eval.replay import REPLAY_MEDIA_TYPE, ReplayOcr
+from ocrrag_plugin_answerer_plain.settings import default_system_prompt
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "sft_spec.tmpl.yaml"
@@ -62,10 +64,27 @@ def render_spec(prompt_file: Path | None = None) -> Path:
         .replace("__DSN__", DSN)
         .replace("__NS_TABLE__", TABLE)
     )
-    if prompt_file is not None:
-        # Block scalar keeps newlines intact; the prompt is a plain string in the spec.
-        body = "\n".join("        " + line for line in prompt_file.read_text().splitlines())
-        text = text.replace("      # __SYSTEM_PROMPT_BLOCK__", "      system_prompt: |\n" + body)
+    # The prompt is not optional. It used to be: without `prompt_file` the placeholder line stayed a
+    # comment, the spec simply had no `system_prompt`, and the builder sent "" to the provider - so
+    # 1356 answers were paid for without the rules production sends. Leaving a placeholder in the
+    # generated spec is now an error, never a default.
+    if prompt_file is None:
+        # Ask the template which verdict mode it serves, so the default prompt matches the mode.
+        stages = yaml.safe_load(text).get("stages") or []
+        plain = next(
+            st for st in stages if st.get("port") == "answerer" and st.get("plugin") == "plain"
+        )
+        json_verdict = bool((plain.get("config") or {}).get("json_verdict"))
+    prompt = (
+        prompt_file.read_text() if prompt_file is not None else default_system_prompt(json_verdict)
+    )
+    if not prompt.strip():
+        raise ValueError(f"system prompt is empty: {prompt_file or 'plugin default'}")
+    body = "\n".join("        " + line for line in prompt.splitlines())
+    text = text.replace("      # __SYSTEM_PROMPT_BLOCK__", "      system_prompt: |\n" + body)
+    leftover = re.findall(r"__[A-Z_]+__", text)
+    if leftover:
+        raise ValueError(f"spec placeholders left unfilled: {sorted(set(leftover))}")
     path = STATE / "spec.generated.yaml"
     path.write_text(text)
     path.chmod(0o600)

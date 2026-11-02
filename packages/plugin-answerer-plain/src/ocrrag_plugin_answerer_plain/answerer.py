@@ -34,7 +34,6 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import Answerer
 from ocrrag_lib_answer import (
-    JSON_INSTRUCTION,
     append_history,
     citation_markers,
     history_citations,
@@ -48,7 +47,7 @@ from ocrrag_lib_answer import (
 from ocrrag_lib_llm import ChatClient, Reply, accumulate_stream
 from pydantic import BaseModel
 
-from .settings import PlainSettings, default_system_prompt
+from .settings import PlainSettings, served_system_prompt
 
 log = logging.getLogger(__name__)
 
@@ -156,9 +155,7 @@ class PlainAnswerer(Answerer):
         )
         seen = {hit.chunk.id: hit for hit in shown}
         earlier = history_citations(opts.history)
-        system = self._settings.system_prompt or default_system_prompt(self._settings.json_verdict)
-        if self._settings.json_verdict:
-            system += JSON_INSTRUCTION
+        system = served_system_prompt(self._settings)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1

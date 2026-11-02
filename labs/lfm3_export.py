@@ -16,9 +16,12 @@ import collections
 import hashlib
 import json
 import pathlib
+import re
 from typing import Any
 
 from lfm3_compact import BUDGETS, compact_to_budget, compact_window
+
+CITATION = re.compile(r"\s*\[[0-9a-f]{16}\]")
 
 # The answerer serves in non-reasoning mode: teaching thinking traces we never send would be
 # teaching a model we do not run. TRL passes this column to `apply_chat_template`.
@@ -54,6 +57,11 @@ def main() -> int:
         "--system-prompt-file",
         default="",
         help="replace the system message with this text: train on the prompt we serve",
+    )
+    parser.add_argument(
+        "--strip-refusal-citations",
+        action="store_true",
+        help="refusals must not carry [id]; the served prompt forbids it (18/408 rows broke it)",
     )
     parser.add_argument(
         "--json-target",
@@ -116,6 +124,7 @@ def main() -> int:
     if args.keep_thinking:
         kwargs = {"enable_thinking": True}
 
+    repaired = 0
     by_split: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
     used: collections.Counter[str] = collections.Counter()
     stats: dict[str, dict[str, float]] = collections.defaultdict(
@@ -130,6 +139,13 @@ def main() -> int:
         # The refusal flag is the typed fact the served schema carries, so it has to be in the
         # target the model learns: `refusal` true, not a phrase the schema ignores.
         completion_text = row["target"]["text"]
+        if args.strip_refusal_citations and row["meta"]["variant"] == "refusal":
+            # The plugin drops citations from a refused answer, so serving is clean either way, but
+            # a target that violates the rule teaches the model to violate it.
+            stripped = CITATION.sub("", completion_text).replace("  ", " ").strip()
+            if stripped != completion_text:
+                repaired += 1
+            completion_text = stripped
         if args.json_target:
             completion_text = json.dumps(
                 {"answer": completion_text, "refusal": row["meta"]["variant"] == "refusal"},
@@ -237,6 +253,8 @@ def main() -> int:
         )
     if used:
         print(f"budgets used: {dict(used)}")
+    if args.strip_refusal_citations:
+        print(f"refusal targets with citations stripped: {repaired}")
     print(f"written to {out}")
     return 0
 

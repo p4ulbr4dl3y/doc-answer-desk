@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ocrrag_core import Spec
+from ocrrag_lib_answer import JSON_INSTRUCTION
 from pydantic import Field, model_validator
 
 DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по документам. Отвечай на языке вопроса.
@@ -119,6 +120,20 @@ def default_system_prompt(json_verdict: bool) -> str:
     prompt = DEFAULT_SYSTEM_PROMPT
     for old, new in _JSON_SWAPS:
         prompt = prompt.replace(old, new)
+    return prompt
+
+
+def served_system_prompt(settings: PlainSettings) -> str:
+    """The exact system message this mode sends, so nothing else can reconstruct it differently.
+
+    The dataset builder used to rebuild the prompt from a spec key of its own and, when the key was
+    absent, silently sent "" - 1356 paid answers were produced without the rules that production
+    sends. A single function that owns the decision makes that class of drift impossible: whoever
+    needs the prompt asks for it with the same settings the answerer uses.
+    """
+    prompt = settings.system_prompt or default_system_prompt(settings.json_verdict)
+    if settings.json_verdict:
+        return prompt + JSON_INSTRUCTION
     return prompt
 
 

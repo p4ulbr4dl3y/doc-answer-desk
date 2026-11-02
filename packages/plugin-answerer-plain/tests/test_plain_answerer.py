@@ -9,11 +9,13 @@ import httpx
 import pytest
 from ocrrag_core import AnswerDelta, AnswerOptions, Citation, Hit, PermanentError, Turn
 from ocrrag_core.types import Chunk
+from ocrrag_lib_answer import JSON_INSTRUCTION
 from ocrrag_plugin_answerer_plain import (
     DEFAULT_SYSTEM_PROMPT,
     PlainAnswerer,
     PlainSettings,
     default_system_prompt,
+    served_system_prompt,
 )
 from ocrrag_plugin_answerer_plain.answerer import (
     EMPTY_ANSWER,
@@ -636,3 +638,19 @@ def test_text_mode_prompt_keeps_the_marker_and_json_mode_drops_it():
 def test_empty_system_prompt_means_the_default_for_the_served_mode():
     assert PlainSettings().system_prompt == ""
     assert PlainSettings(json_verdict=True).system_prompt == ""
+
+
+def test_served_system_prompt_is_what_the_builder_asks_for():
+    """One function owns the decision, so a dataset cannot be built on a prompt we do not send.
+
+    The regression that motivated this: the builder rebuilt the system message from its own spec
+    key, the key was missing, and 1356 paid answers were produced with no rules at all. Whoever
+    needs the prompt now asks the plugin, and the answer is non-empty by construction.
+    """
+    text_mode = served_system_prompt(PlainSettings())
+    structured = served_system_prompt(PlainSettings(json_verdict=True))
+
+    assert text_mode == DEFAULT_SYSTEM_PROMPT
+    assert structured.startswith(default_system_prompt(json_verdict=True))
+    assert structured.endswith(JSON_INSTRUCTION)
+    assert "ОТКАЗ" not in structured

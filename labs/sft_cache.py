@@ -179,12 +179,22 @@ def install(path: Path = PATH) -> Cache:
                     },
                 }
             )
-            return Reply(
-                content=hit["content"],
-                reasoning=hit["reasoning"],
-                finish_reason="stop",
-                usage=Usage(prompt_tokens=0, completion_tokens=0),
+            # A hit bills nothing, but it is not free: the tokens were paid on the run that filled
+            # the cache. Reporting 0 across the board put `cost_usd: ""` on all 1356 dataset rows
+            # while $6.25 had been spent - the spend existed only in this sqlite file. So the
+            # provider's numbers ride along in the cost fields, while prompt/completion stay 0 so
+            # a build total still means "spent by this build".
+            usage = (
+                Usage(
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    cached_tokens=hit["cached_tokens"],
+                    reasoning_tokens=hit["reasoning_tokens"],
+                    cost_usd=hit["cost_usd"],
+                    list_cost_usd=hit["list_cost_usd"],
+                ),
             )
+
         reply = await original(self, messages, **kwargs)
         usage = reply.usage
         _stats["miss"] += 1
