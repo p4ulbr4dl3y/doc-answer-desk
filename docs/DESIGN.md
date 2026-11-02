@@ -200,6 +200,9 @@ apps/web/src/lib/popover.ts    позиционирование всплываю
 apps/web/src/lib/theme.ts      тема и лампа: единственное место, где решается свет
 apps/web/src/lib/account.ts    что можно сказать о ключе, что такое сессия, как выйти
 apps/web/src/lib/access.ts     слова экрана доступа: права, состояние, давность, счётчики
+apps/web/src/lib/review.ts   какие страницы стоит проверить и почему — правила словами
+apps/web/src/components/ReviewPanel.tsx  отчёт о разметке внутри документа (ADR-0044)
+apps/web/src/components/PageDoubt.tsx   причина сомнения одной строкой на самой странице
 apps/web/src/lib/dismiss.ts один уход по клику вне — для всех всплывающих
 apps/web/src/lib/useCopy.ts    одна обратная связь копирования (галочка 1.6s, отказ 3.2s)
 apps/web/src/routes/AccessScreen.tsx  список ключей, форма под раскрытием, одноразовый секрет

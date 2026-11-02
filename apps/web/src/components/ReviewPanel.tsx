@@ -1,17 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 
-import type { Page } from '@/api/types'
 import { pageLabel } from '@/lib/format'
-import { DOUBT_ORDER, DOUBT_WORD, doubtsOf, type Doubt, type PageDoubt } from '@/lib/review'
+import { DOUBT_NOTE, DOUBT_ORDER, DOUBT_WORD, type Doubt, type PageDoubt } from '@/lib/review'
 
 import { Button } from './ui'
-
-const LEGEND: Record<Doubt, string> = {
-  empty: 'ничего не распознано',
-  order: 'разрез не нашёлся, строки могут читаться поперёк колонок',
-  text: 'шапка или колонтитул несёт смысл и будет выброшен',
-  boxes: 'у блока нет координат, страницу нечем разметить',
-}
 
 /** A reason and the pages that carry it: the reason is the fact, a page is an instance. */
 function groups(doubts: PageDoubt[]): { reason: Doubt; pages: number[] }[] {
@@ -33,20 +25,20 @@ function groups(doubts: PageDoubt[]): { reason: Doubt; pages: number[] }[] {
  * corpus' text with it, and nothing on the page says so.
  */
 export function ReviewPanel({
-  pages,
+  doubts,
   onGoToPage,
 }: {
-  pages: readonly Page[]
+  /** What `doubtsOf` found, computed once by the screen: the pages and the page notes agree. */
+  doubts: readonly PageDoubt[]
   /** A page is a place inside the document, so the list only moves the reader there. */
   onGoToPage: (index: number) => void
 }) {
-  const doubts = useMemo(() => doubtsOf(pages), [pages])
   const [open, setOpen] = useState(false)
 
   // A document whose reading is clean says nothing: a zero here would be a badge, not news.
   if (doubts.length === 0) return null
 
-  const sorted = groups(doubts)
+  const sorted = groups([...doubts])
 
   return (
     <section
@@ -97,7 +89,7 @@ export function ReviewPanel({
             {sorted.map((group) => (
               <p key={group.reason} className="max-w-measure">
                 <span className="text-ink-soft">{DOUBT_WORD[group.reason]}</span> —{' '}
-                {LEGEND[group.reason]}.
+                {DOUBT_NOTE[group.reason]}.
               </p>
             ))}
           </div>

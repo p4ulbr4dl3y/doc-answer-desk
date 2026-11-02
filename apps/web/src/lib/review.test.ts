@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Page, PageBlock } from '@/api/types'
 
-import { doubtsOf, pageDoubts } from './review'
+import { DOUBT_NOTE, DOUBT_ORDER, doubtWords, doubtsOf, pageDoubts } from './review'
 
 const SIZE = 1000
 
@@ -51,6 +51,17 @@ describe('pageDoubts', () => {
       block({ bbox: [100, 250, 900, 360], type: 'figure', text: '' }),
     ])
     expect(pageDoubts(mixed)).toEqual(['order'])
+  })
+
+  it('leaves a dense single column alone: no band, and nothing to mix', () => {
+    // Paragraphs 30px apart leave no 2% band, but every line spans the same width, so a
+    // y-sort reads them in order. Flagging this page is the noise the report exists to avoid.
+    const dense = page(
+      Array.from({ length: 4 }, (_, index) =>
+        block({ block_id: `d${index}`, bbox: [100, 100 + index * 190, 900, 260 + index * 190] }),
+      ),
+    )
+    expect(pageDoubts(dense)).toEqual([])
   })
 
   it('leaves a sparse page alone: with two lines no order can be wrong', () => {
@@ -106,5 +117,16 @@ describe('doubtsOf', () => {
       { index: 3, reasons: ['text'] },
       { index: 2, reasons: ['boxes'] },
     ])
+  })
+})
+
+describe('doubtWords', () => {
+  it('reads in the order the report uses, not the order it was asked', () => {
+    expect(doubtWords(['boxes', 'order'])).toBe('порядок · рамки')
+  })
+
+  it('has one sentence per reason', () => {
+    expect(Object.keys(DOUBT_NOTE).sort()).toEqual([...DOUBT_ORDER].sort())
+    expect(new Set(Object.values(DOUBT_NOTE)).size).toBe(DOUBT_ORDER.length)
   })
 })

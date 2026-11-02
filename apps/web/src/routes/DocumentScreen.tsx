@@ -17,6 +17,7 @@ import {
 } from '@/api/queries'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
+import { PageDoubt } from '@/components/PageDoubt'
 import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
@@ -28,6 +29,7 @@ import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { panelAnchor, roomAround } from '@/lib/popover'
+import { doubtsOf } from '@/lib/review'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -496,6 +498,17 @@ export function DocumentScreen() {
   const blocks = useMemo<Block[]>(() => canonical.flatMap((item) => item.blocks), [canonical])
 
   const hits = useMemo(() => countHits(blocks, query), [blocks, query])
+
+  /**
+   * One computation, two readers: the report above the document and the note on each page.
+   * If the two were computed apart they could disagree, and a page would be flagged by a
+   * rule the list does not know about.
+   */
+  const doubts = useMemo(() => doubtsOf(pages.data?.pages ?? []), [pages.data])
+  const reasonsByPage = useMemo(
+    () => new Map(doubts.map((doubt) => [doubt.index, doubt.reasons])),
+    [doubts],
+  )
 
   function open(next: DocumentSearch) {
     // A page is a place *inside* the document, not a place of its own: the move replaces the
@@ -1204,7 +1217,7 @@ export function DocumentScreen() {
       {/* The whole document only: a window of it would understate the count it prints. */}
       {!windowed && pages.data && pages.data.pages.length > 0 ? (
         <div className="mx-auto w-full max-w-sheet">
-          <ReviewPanel pages={pages.data.pages} onGoToPage={goToPage} />
+          <ReviewPanel doubts={doubts} onGoToPage={goToPage} />
         </div>
       ) : null}
 
@@ -1314,6 +1327,7 @@ export function DocumentScreen() {
                       className="page-sheet page-sheet-tight scroll-mt-16"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
+                      <PageDoubt reasons={reasonsByPage.get(page.index) ?? []} />
                       <ScanPage
                         documentId={documentId}
                         page={page}
@@ -1339,6 +1353,7 @@ export function DocumentScreen() {
                     className="page-sheet scroll-mt-16 md:scroll-mt-28"
                   >
                     {multiPage ? <PageMark index={page.index} /> : null}
+                    <PageDoubt reasons={reasonsByPage.get(page.index) ?? []} />
                     {pageContent.length > 0 ? (
                       <DocumentView
                         blocks={pageContent}
