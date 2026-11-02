@@ -316,9 +316,15 @@ class Builder:
         cost = self.meter(
             int(attrs.get("prompt_tokens") or 0), int(attrs.get("completion_tokens") or 0)
         )
+        # A refusal on an answerable question is the cheapest verifier there is: measured on
+        # 463 records, 38 of the 42 refusals had a reference that was absent from the chunk
+        # and from the window - the teacher made the question up, not the answerer.
+        # `ref_in_window` separates that from the rarer refusal caused by a truncated window.
+        ref_in_window = any(contains(hit.chunk.text, reference) for hit in window)
+        variant = "positive" if not answer.refused or ref_in_window else "positive-refused"
         records.append(
             {
-                "meta": meta | {"variant": "positive"},
+                "meta": meta | {"variant": variant, "ref_in_window": ref_in_window},
                 "question": question,
                 "reference": reference,
                 "messages": messages,
