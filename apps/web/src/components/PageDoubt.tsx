@@ -28,7 +28,9 @@ export function PageDoubt({
       {words === '' ? null : <span>{words}</span>}
       {revision > 0 ? (
         <span data-page-corrected>
-          исправлена человеком · ревизия <span className="numeric">{revision}</span>
+          {/* A comma, not a middot: the revision is part of the same fact «исправлена
+              человеком», not a second, unrelated measurement. */}
+          исправлена человеком, ревизия <span className="numeric">{revision}</span>
         </span>
       ) : null}
     </p>

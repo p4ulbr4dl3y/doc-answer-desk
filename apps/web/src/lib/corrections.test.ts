@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Page, PageBlock } from '@/api/types'
 
 import {
+  addBlock,
   isDirty,
   moveBlock,
   removeBlock,
@@ -64,5 +65,15 @@ describe('page drafts', () => {
   it('survives an emptied page: nothing left is a version too', () => {
     const source = page([block('a', 'мусор')])
     expect(toLayoutBody(removeBlock(toDraft(source, 0), 'a')).page.blocks).toEqual([])
+  })
+
+  it('adds a block back to a page somebody emptied', () => {
+    const emptied = removeBlock(toDraft(page(), 0), 'a')
+    const draft = addBlock(emptied, 'new-1', 'вернули')
+
+    expect(draft.blocks.map((item) => [item.id, item.type, item.text])).toEqual([
+      ['b', 'text', 'второй'],
+      ['new-1', 'text', 'вернули'],
+    ])
   })
 })

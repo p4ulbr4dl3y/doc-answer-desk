@@ -75,6 +75,7 @@ from ocrrag_services import (
     PipelineInfo,
     PipelineService,
     Principal,
+    ReindexReport,
     ScanReport,
     SessionDetail,
     SessionInfo,
@@ -218,6 +219,7 @@ def create_app(
             update_document_meta,
             delete_document,
             document_chunks,
+            reindex_document,
             document_pages,
             document_review,
             page_layout,
@@ -745,6 +747,22 @@ async def delete_document(
     return await state.service.delete_document(principal, document_id)
 
 
+@post("/documents/{document_id:str}/reindex", status_code=200)
+async def reindex_document(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> ReindexReport:
+    """Rebuild one document's chunks from its stored pages, corrections included.
+
+    A correction edits the page and every citation at once; the chunk rows are the part of
+    the document that has to be rebuilt. Re-reading the source would not help an upload —
+    the same bytes hash to the document that is already indexed — so this reads the pages
+    the store holds and writes the chunks again. `ingest` is the right, like any write.
+    """
+    return await state.service.reindex_document(principal, document_id)
+
+
 @get("/documents/{document_id:str}/chunks")
 async def document_chunks(
     document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
@@ -845,7 +863,6 @@ async def put_page_layout(
         index,
         data.page,
         expected_revision=data.expected_revision,
-        machine_hash=data.machine_hash,
     )
 
 

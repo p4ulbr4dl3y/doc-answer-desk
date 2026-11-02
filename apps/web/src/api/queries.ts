@@ -140,7 +140,10 @@ export function usePutPageLayout(documentId: string) {
   return useMutation({
     mutationFn: (input: { index: number; body: PageLayoutBody }) =>
       api.putPageLayout(documentId, input.index, input.body),
-    onSuccess: () => {
+    // A refused save (409, 400, a lost connection) has also moved nothing on screen while
+    // the server may have moved the page: refetch on both outcomes, so reopening the editor
+    // reads the revision that actually exists instead of the one this screen remembers.
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
       void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
     },
@@ -153,8 +156,26 @@ export function useDeletePageLayout(documentId: string) {
   return useMutation({
     mutationFn: (input: { index: number; expectedRevision: number }) =>
       api.deletePageLayout(documentId, input.index, input.expectedRevision),
-    onSuccess: () => {
+    // Same reason as the save: a refused undo also means this screen's copy is old.
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+    },
+  })
+}
+
+/**
+ * Rebuild the chunks of one document after a page was corrected.
+ *
+ * A write, so it invalidates what a write changes: every search result built from the old
+ * chunks. The page and its citations already showed the correction.
+ */
+export function useReindexDocument(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.reindexDocument(documentId),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['search'] })
       void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
     },
   })

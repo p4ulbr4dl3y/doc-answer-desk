@@ -4,6 +4,7 @@ import type { CorrectionPage, Page, PageLayoutBody } from '@/api/types'
 import {
   BLOCK_TYPES,
   BLOCK_TYPE_WORD,
+  addBlock,
   isDirty,
   moveBlock,
   removeBlock,
@@ -13,7 +14,8 @@ import {
   toLayoutBody,
   type PageDraft,
 } from '@/lib/corrections'
-import { ApiError } from '@/lib/errors'
+import { ApiError, describeError } from '@/lib/errors'
+import { plural } from '@/lib/format'
 
 import { Button, Select } from './ui'
 
@@ -39,6 +41,7 @@ export function PageEditor({
   onSave,
   onCancel,
   onRestore,
+  onReload,
   restoring = false,
 }: {
   page: Page
@@ -49,12 +52,16 @@ export function PageEditor({
   onSave: (body: PageLayoutBody) => Promise<CorrectionResult>
   onCancel: () => void
   /** Ask the server to forget the human page; only offered when there is one. */
-  onRestore?: () => void
+  onRestore?: () => Promise<void> | void
+  /** Fetch the page and its revision again — the only way out of a stale revision. */
+  onReload?: () => void
   restoring?: boolean
 }) {
   const revision = doubt?.revision ?? 0
   const [draft, setDraft] = useState<PageDraft>(() => toDraft(page, revision))
   const [conflict, setConflict] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const [saved, setSaved] = useState<number | null>(null)
   const dirty = useMemo(() => isDirty(draft, page), [draft, page])
 
@@ -71,11 +78,16 @@ export function PageEditor({
 
   async function save() {
     setConflict(false)
+    setFailure(null)
     const result = await onSave(toLayoutBody(draft))
     if (!result.saved) {
       if (result.error instanceof ApiError && result.error.code === 'LayoutConflict') {
         setConflict(true)
+        return
       }
+      // A refused or failed save that says nothing is a button that does not work: the
+      // reader gets the same sentence the rest of the app uses for this kind of failure.
+      setFailure(describeError(result.error))
       return
     }
     // The draft becomes the revision the server just wrote: the page on screen and the
@@ -88,12 +100,14 @@ export function PageEditor({
     <div data-page-editor className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-rule pb-2">
         <p className="rule-label">
-          Правка · <span className="numeric">{draft.blocks.length}</span> блоков
+          Правка · <span className="numeric">{draft.blocks.length}</span>{' '}
+          {plural(draft.blocks.length, 'блок', 'блока', 'блоков')}
+          {/* The page's own line steps aside while it is open, so the reason it was worth a
+              look travels here instead of stacking a second row of capitals above this one.
+              It sits on the left, with the page's own facts; the right side is the state. */}
+          {doubt?.words ? <span className="text-ink-faint"> · {doubt.words}</span> : null}
         </p>
         <p className="text-caption text-ink-faint">
-          {/* The page's own line steps aside while it is open, so the reason it was worth a
-              look travels here instead of stacking a second row of capitals above this one. */}
-          {doubt && doubt.words ? `${doubt.words} · ` : ''}
           {revision === 0 ? 'машинная разметка' : `ревизия ${revision}`}
         </p>
       </div>
@@ -162,24 +176,48 @@ export function PageEditor({
       </ol>
 
       {draft.blocks.length === 0 ? (
-        <p className="text-caption text-ink-faint">
-          На странице не осталось блоков: это честный способ убрать мусор, но текст страницы
-          исчезнет из поиска после переиндексации.
-        </p>
+        <div className="space-y-2">
+          <p className="max-w-measure text-caption text-ink-faint">
+            На странице не осталось блоков. Пустую страницу сервер не сохранит: текст страницы исчез
+            бы из документа целиком. Добавьте блок или закройте правку.
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setDraft((current) => addBlock(current, crypto.randomUUID(), ''))}
+            data-layout-add
+          >
+            Добавить блок
+          </Button>
+        </div>
       ) : null}
 
       <p className="max-w-measure text-caption text-ink-faint">
-        Поиск увидит правку после переиндексации страницы: страница и цитаты — сразу, чанки — на
-        следующем ингесте.
+        Страница и цитаты видны сразу; чанки пересоберутся при следующей индексации. Повторная
+        загрузка того же файла индексацию не запускает.
       </p>
 
       {conflict ? (
-        <p className="max-w-measure space-y-1" data-layout-conflict>
+        <div className="max-w-measure space-y-2" data-layout-conflict>
+          <p className="space-y-1">
+            <span className="rule-label block">Не сохранено</span>
+            <span className="block text-caption text-ink">
+              Страницу уже поправили — этот вариант не отправлен, чтобы не затереть чужой. Перечитав
+              страницу, вы увидите её нынешний вид; написанное здесь будет потеряно.
+            </span>
+          </p>
+          {onReload ? (
+            <Button variant="secondary" size="sm" onClick={onReload} data-layout-reload>
+              Перечитать страницу
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {failure ? (
+        <p className="max-w-measure space-y-1" data-layout-failure>
           <span className="rule-label block">Не сохранено</span>
-          <span className="block text-caption text-ink">
-            Страницу уже поправили — этот вариант не отправлен, чтобы не затереть чужой. Закройте
-            правку и откройте страницу заново.
-          </span>
+          <span className="block text-caption text-ink">{failure}</span>
         </p>
       ) : null}
 
@@ -201,10 +239,10 @@ export function PageEditor({
         <Button variant="ghost" onClick={onCancel} disabled={saving} data-layout-cancel>
           {dirty ? 'Отменить правку' : 'Закрыть'}
         </Button>
-        {revision > 0 && onRestore ? (
+        {revision > 0 && onRestore && !confirming ? (
           <Button
             variant="ghost"
-            onClick={onRestore}
+            onClick={() => setConfirming(true)}
             disabled={restoring}
             data-layout-restore
             // Away from the primary: undoing a person's page is not the neighbour of «Сохранить».
@@ -212,6 +250,37 @@ export function PageEditor({
           >
             Вернуть машинную разметку
           </Button>
+        ) : null}
+        {confirming ? (
+          // Two taps for an irreversible thing, in place: no dialog, no undo stack — the
+          // sentence says what is lost, and the second button is the one that does it.
+          <span
+            className="ml-auto flex flex-wrap items-baseline gap-x-2 gap-y-1"
+            data-layout-restore-confirm
+          >
+            <span className="text-caption text-ink">Правка страницы исчезнет.</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={restoring}
+              onClick={async () => {
+                setFailure(null)
+                try {
+                  await onRestore?.()
+                  setConfirming(false)
+                  onCancel()
+                } catch (error) {
+                  setConfirming(false)
+                  setFailure(describeError(error))
+                }
+              }}
+            >
+              {restoring ? 'Возвращаю…' : 'Вернуть'}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+              Оставить
+            </Button>
+          </span>
         ) : null}
       </div>
     </div>

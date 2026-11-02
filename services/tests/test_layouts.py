@@ -111,9 +111,43 @@ def test_every_write_leaves_one_audit_line(tmp_path: Path) -> None:
 def test_a_broken_versions_file_stops_the_store(tmp_path: Path) -> None:
     path = tmp_path / "layouts.json"
     path.write_text("{ not json", encoding="utf-8")
+    store = LayoutStore(path)
 
     with pytest.raises(LayoutInvalid):
-        LayoutStore(path).versions("doc-1")
+        store.versions("doc-1")
+    # A failed read is not a read: the second caller gets the same refusal, not an empty
+    # store that would quietly serve the machine's pages as if nobody had corrected them.
+    with pytest.raises(LayoutInvalid):
+        store.versions("doc-1")
+
+
+def test_a_write_that_never_reached_the_disk_did_not_happen(
+    store: LayoutStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken_flush() -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(store, "_flush", broken_flush)
+
+    with pytest.raises(LayoutInvalid):
+        store.put("doc-1", _page(0, "правка"), expected_revision=0, author="key:k1")
+
+    # Nothing was stored, so the page is still at revision 0 and the next writer's echo of
+    # «0» is accepted instead of being told it is stale.
+    assert store.revision("doc-1", 0) == 0
+    assert store.versions("doc-1") == ()
+
+
+def test_forgetting_a_document_drops_its_versions(store: LayoutStore) -> None:
+    store.put("doc-1", _page(0, "правка"), expected_revision=0, author="key:k1")
+    store.put("doc-2", _page(0, "другая"), expected_revision=0, author="key:k1")
+
+    dropped = store.forget("doc-1")
+
+    assert dropped == 1
+    assert store.versions("doc-1") == ()
+    assert len(store.versions("doc-2")) == 1
+    assert [event.action for event in store.history(limit=2)] == ["forget", "put"]
 
 
 def test_a_page_index_the_document_does_not_have_is_not_invented(store: LayoutStore) -> None:

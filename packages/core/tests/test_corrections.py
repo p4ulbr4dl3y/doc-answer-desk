@@ -6,6 +6,8 @@ from ocrrag_core.corrections import (
     PageVersion,
     apply_page_versions,
     corrected_pages,
+    page_fingerprint,
+    stale_pages,
     versions_by_page,
 )
 from ocrrag_core.types import Block, Document, Page
@@ -88,3 +90,57 @@ def test_a_version_keeps_the_geometry_a_person_re_cropped() -> None:
     result = apply_page_versions(document, [cropped])
 
     assert (result.pages[0].width, result.pages[0].height) == (900, 1200)
+
+
+def test_a_correction_lands_only_on_the_reading_it_was_written_over() -> None:
+    document = _doc(_page(0, "машинный"), _page(1, "второй"))
+    version = _version(0, "исправленный").model_copy(
+        update={"machine_hash": page_fingerprint(_page(0, "машинный"))}
+    )
+
+    applied = apply_page_versions(document, [version])
+
+    assert [block.text for block in applied.pages[0].blocks] == ["исправленный"]
+    assert stale_pages(document, [version]) == frozenset()
+
+
+def test_a_page_re_read_into_something_else_keeps_the_machine_text() -> None:
+    document = _doc(_page(0, "совсем другой текст"))
+    stale = _version(0, "исправленный").model_copy(
+        update={"machine_hash": page_fingerprint(_page(0, "машинный"))}
+    )
+
+    applied = apply_page_versions(document, [stale])
+
+    # Index 0 is not an identity: putting the correction here would print one page's text
+    # over another's, so the machine reading stays and the caller can count the skip.
+    assert [block.text for block in applied.pages[0].blocks] == ["совсем другой текст"]
+    assert stale_pages(document, [stale]) == frozenset({0})
+
+
+def test_a_version_without_a_fingerprint_is_trusted() -> None:
+    document = _doc(_page(0, "машинный"))
+
+    applied = apply_page_versions(document, [_version(0, "исправленный")])
+
+    assert [block.text for block in applied.pages[0].blocks] == ["исправленный"]
+
+
+def test_the_fingerprint_ignores_the_block_ids_but_not_the_text() -> None:
+    left = Page(index=0, blocks=(Block(id="1:a", text="строка"),))
+    same = Page(index=0, blocks=(Block(id="9:z", text=" строка "),))
+    other = Page(index=0, blocks=(Block(id="1:a", text="другая строка"),))
+
+    assert page_fingerprint(left) == page_fingerprint(same)
+    assert page_fingerprint(left) != page_fingerprint(other)
+
+
+def test_a_corrected_page_is_read_in_the_order_the_person_left_it() -> None:
+    document = _doc(_page(0, "третья", "первая"))
+
+    applied = apply_page_versions(document, [_version(0, "первая", "третья")])
+
+    # The chunker sorts the machine's blocks by geometry; doing that to a page somebody just
+    # reordered would silently undo the whole point of the correction.
+    assert applied.pages[0].ordered is True
+    assert document.pages[0].ordered is False

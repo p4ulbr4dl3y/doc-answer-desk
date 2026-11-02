@@ -29,6 +29,8 @@ export function ReviewPanel({
   pages,
   corrected,
   onGoToPage,
+  onReindex,
+  reindexed,
 }: {
   /** The server's report: one row per page that needs a reader. */
   pages: readonly CorrectionPage[]
@@ -36,13 +38,22 @@ export function ReviewPanel({
   corrected: number
   /** A page is a place inside the document, so the list only moves the reader there. */
   onGoToPage: (index: number) => void
+  /** Rebuild the chunks from the corrected pages: the half of a correction search needs. */
+  onReindex?: () => void
+  /** How many chunks the last rebuild wrote; absent until one ran. */
+  reindexed?: number | null
 }) {
   const [open, setOpen] = useState(false)
 
-  // A document whose reading is clean says nothing: a zero here would be a badge, not news.
-  if (pages.length === 0) return null
+  // A corrected page stays in the payload so its revision can be reached, but it is not a
+  // page «стоит проверить»: counting it would tell the reader there is work where a person
+  // already finished it.
+  const doubtful = pages.filter((page) => page.reasons.length > 0)
 
-  const sorted = groups(pages)
+  // A document whose reading is clean says nothing: a zero here would be a badge, not news.
+  if (doubtful.length === 0 && corrected === 0) return null
+
+  const sorted = groups(doubtful)
 
   return (
     <section
@@ -52,8 +63,14 @@ export function ReviewPanel({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p id="review-heading" className="text-caption text-ink-soft">
-          Разметка: <span className="numeric">{pages.length}</span>{' '}
-          {pages.length === 1 ? 'страница' : 'страниц'} стоит проверить
+          {doubtful.length === 0 ? (
+            'Разметка: правок нет, все страницы прочитаны человеком'
+          ) : (
+            <>
+              Разметка: <span className="numeric">{doubtful.length}</span>{' '}
+              {doubtful.length === 1 ? 'страница' : 'страниц'} стоит проверить
+            </>
+          )}
           {corrected > 0 ? (
             <>
               {' · '}
@@ -63,15 +80,30 @@ export function ReviewPanel({
             </>
           ) : null}
         </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-expanded={open}
-          aria-controls="review-list"
-          onClick={() => setOpen((current) => !current)}
-        >
-          {open ? 'Скрыть' : 'Показать'}
-        </Button>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          {/* A correction changes the page and its citations at once; the chunks stay behind
+              until they are written again, and this is the only place that says so — next to
+              the number of pages it would rebuild from. */}
+          {corrected > 0 && onReindex ? (
+            <Button variant="ghost" size="sm" onClick={onReindex} data-review-reindex>
+              Пересобрать чанки
+            </Button>
+          ) : null}
+          {reindexed != null ? (
+            <span className="text-caption text-ink-faint" data-review-reindexed>
+              чанков: <span className="numeric">{reindexed}</span>
+            </span>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={open}
+            aria-controls="review-list"
+            onClick={() => setOpen((current) => !current)}
+          >
+            {open ? 'Скрыть' : 'Показать'}
+          </Button>
+        </div>
       </div>
 
       {open ? (

@@ -13,6 +13,7 @@ their own would disagree within a month.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -68,6 +69,43 @@ def corrected_pages(versions: tuple[PageVersion, ...] | list[PageVersion]) -> fr
     return frozenset(versions_by_page(versions))
 
 
+def page_fingerprint(page: Page) -> str:
+    """What the machine read on this page, as one short id.
+
+    A version is anchored to `document_id` + `page_index`, and a page index is not an
+    identity: re-recognition may return a different number of pages, and then index 7 of the
+    new document is not the page a person corrected. The fingerprint is how a version says
+    «I was written over *this* reading» instead of «over whatever is at index 7 now».
+    """
+    digest = hashlib.sha256()
+    for block in page.blocks:
+        digest.update(block.type.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(block.text.strip().encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(repr(block.bbox).encode("utf-8"))
+        digest.update(b"\x01")
+    return digest.hexdigest()[:16]
+
+
+def stale_pages(
+    document: Document, versions: list[PageVersion] | tuple[PageVersion, ...]
+) -> frozenset[int]:
+    """Corrected pages whose machine reading is no longer the one they were written over.
+
+    Empty machine hash means the version predates fingerprinting: trust it, because refusing
+    it would throw away a person's work over a field that did not exist.
+    """
+    replacements = versions_by_page(list(versions))
+    return frozenset(
+        page.index
+        for page in document.pages
+        if (replacement := replacements.get(page.index))
+        and replacement.machine_hash
+        and replacement.machine_hash != page_fingerprint(page)
+    )
+
+
 def apply_page_versions(
     document: Document, versions: list[PageVersion] | tuple[PageVersion, ...]
 ) -> Document:
@@ -76,12 +114,21 @@ def apply_page_versions(
     `Document.pages` may be empty (some resources carry only `page_count`), in which case
     there is nothing to replace and nothing to invent: the caller gets its document back.
     Geometry travels with the version, because a person may have re-cropped the page.
+
+    A version whose machine reading has changed is not applied: attaching it would put one
+    page's text on another page, which is worse than the correction being out of date.
+    `stale_pages` says which ones, so the caller can count them out loud.
     """
     replacements = versions_by_page(list(versions))
     if not replacements or not document.pages:
         return document
+    stale = stale_pages(document, versions)
     pages = tuple(
-        replacement.page if (replacement := replacements.get(page.index)) else page
+        # The human's order is the order: the chunker sorts the machine's blocks by
+        # geometry, and doing that to a page somebody just reordered would undo the edit.
+        replacement.page.model_copy(update={"ordered": True})
+        if (replacement := replacements.get(page.index)) and page.index not in stale
+        else page
         for page in document.pages
     )
     return document.model_copy(update={"pages": pages})
@@ -92,5 +139,7 @@ __all__ = [
     "PageVersion",
     "apply_page_versions",
     "corrected_pages",
+    "page_fingerprint",
+    "stale_pages",
     "versions_by_page",
 ]

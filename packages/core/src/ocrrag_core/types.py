@@ -113,6 +113,11 @@ class Page(Spec):
     width: int = 0
     height: int = 0
     blocks: tuple[Block, ...] = ()
+    # Whether `blocks` is already the reading order. The machine emits blocks in whatever
+    # order its model produced them, so a chunker has to rebuild the order from geometry;
+    # a page a person read is not a guess to be rebuilt (ADR-0044). A page that says
+    # `ordered=True` is read as it stands, and moving a line up actually moves it.
+    ordered: bool = False
 
     @property
     def text(self) -> str:

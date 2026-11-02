@@ -17,7 +17,7 @@ from urllib.parse import unquote
 
 import anyio
 
-from .corrections import PageVersion, apply_page_versions, corrected_pages
+from .corrections import PageVersion, apply_page_versions, corrected_pages, stale_pages
 from .errors import (
     CapabilityMismatch,
     ConfigError,
@@ -240,6 +240,12 @@ class Pipeline:
                 skipped = sorted(corrected_pages(versions) & {page.index for page in doc.pages})
                 if skipped:
                     report(f"ocr: {len(skipped)} страниц исправлены человеком")
+                # A page that has been re-recognised into something else is not the page a
+                # person corrected: say how many corrections were left out instead of
+                # pasting them over text they were never written for.
+                stale = stale_pages(doc, versions)
+                if stale:
+                    report(f"ocr: {len(stale)} правок не применены — страница изменилась")
                 doc = apply_page_versions(doc, versions)
             chosen, title_source, heading = resolve_title(doc.pages, title)
             if not chosen and doc.title:
@@ -256,50 +262,86 @@ class Pipeline:
                     }
                 )
 
-            opts = self.spec.options
-            chunker = self._need("chunker")
-            report("chunking")
-            chunks = await self._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
-
-            contextualizer = self._parts.get("contextualizer")
-            if contextualizer is not None:
-                if not isinstance(contextualizer, Contextualizer):
-                    raise ConfigError("contextualizer stage does not implement Contextualizer")
-                report("contextualizer")
-                enriched = await self._stage(
-                    "contextualizer",
-                    "contextualize",
-                    lambda: contextualizer.contextualize(doc, chunks),
-                )
-                _require_same_chunks(chunks, enriched)
-                chunks = enriched
-
-            embedder = self._need("embedder")
-            report("embedding")
-            vectors = await self._stage(
-                "embedder",
-                "embed",
-                lambda: embedder.embed([c.text for c in chunks], opts.embed, kind="document"),
-            )
-            if len(vectors) != len(chunks):
-                raise EmbedFailed(
-                    f"embedder returned {len(vectors)} vectors for {len(chunks)} chunks"
-                )
-
-            items = [
-                ChunkVec(chunk=chunk, embedding=vec)
-                for chunk, vec in zip(chunks, vectors, strict=True)
-            ]
-            store = self._need("store")
-            report("indexing")
-            await self._stage(
-                "store",
-                "replace_document",
-                lambda: store.replace_document(
-                    self.namespace, doc.id, items, source=doc.source, document=doc
-                ),
-            )
+            chunks = await self._index(doc, report)
             return IngestResult(document=doc, chunks=tuple(chunks), namespace=self.namespace)
+
+    async def _index(self, doc: Document, report: Callable[[str], None]) -> list[Chunk]:
+        """Chunk, embed and replace one document's chunks: the tail every write shares."""
+        opts = self.spec.options
+        chunker = self._need("chunker")
+        report("chunking")
+        chunks = await self._stage("chunker", "chunk", lambda: chunker.chunk(doc, opts.chunk))
+
+        contextualizer = self._parts.get("contextualizer")
+        if contextualizer is not None:
+            if not isinstance(contextualizer, Contextualizer):
+                raise ConfigError("contextualizer stage does not implement Contextualizer")
+            report("contextualizer")
+            enriched = await self._stage(
+                "contextualizer",
+                "contextualize",
+                lambda: contextualizer.contextualize(doc, chunks),
+            )
+            _require_same_chunks(chunks, enriched)
+            chunks = enriched
+
+        embedder = self._need("embedder")
+        report("embedding")
+        vectors = await self._stage(
+            "embedder",
+            "embed",
+            lambda: embedder.embed([c.text for c in chunks], opts.embed, kind="document"),
+        )
+        if len(vectors) != len(chunks):
+            raise EmbedFailed(f"embedder returned {len(vectors)} vectors for {len(chunks)} chunks")
+
+        items = [
+            ChunkVec(chunk=chunk, embedding=vec) for chunk, vec in zip(chunks, vectors, strict=True)
+        ]
+        store = self._need("store")
+        report("indexing")
+        await self._stage(
+            "store",
+            "replace_document",
+            lambda: store.replace_document(
+                self.namespace, doc.id, items, source=doc.source, document=doc
+            ),
+        )
+        return chunks
+
+    async def reindex_document(
+        self,
+        document_id: str,
+        *,
+        versions_for: Callable[[str], Sequence[PageVersion]] | None = None,
+        progress: Callable[[str], None] | None = None,
+    ) -> int:
+        """Rebuild one stored document's chunks without re-reading its bytes.
+
+        A correction edits the page, and the page is already the document the store holds;
+        what lags behind is the chunk rows. Re-running OCR to fix a line would be absurd —
+        and for an upload impossible, because the same file hashes to a document that is
+        already indexed and the upload short-circuits. So the page is chunked again from
+        what the store has, with the human pages replaced by `versions_for` the same way an
+        ingest does it, and the chunks are replaced atomically.
+
+        Returns the number of chunks written. A document that is not in the store is
+        `ConfigError`: there is nothing to rebuild from.
+        """
+
+        def report(stage: str) -> None:
+            if progress is not None:
+                progress(stage)
+
+        document = await self.document(document_id)
+        if document is None:
+            raise ConfigError(f"document {document_id!r} is not in the store")
+        versions = () if versions_for is None else tuple(versions_for(document.id))
+        if versions:
+            document = apply_page_versions(document, versions)
+        with self._tracer.span("pipeline.reindex", {"namespace": self.namespace}):
+            chunks = await self._index(document, report)
+        return len(chunks)
 
     async def document_stats(self) -> tuple[DocumentStat, ...]:
         """What this pipeline's namespace currently holds, one entry per document.

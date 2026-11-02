@@ -131,4 +131,97 @@ describe('PageEditor', () => {
     )
     expect(screen.getByRole('button', { name: 'Вернуть машинную разметку' })).toBeInTheDocument()
   })
+
+  it('says why a save failed when the reason is not a conflict', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => ({
+      saved: false as const,
+      error: new ApiError('страница пустая', { code: 'LayoutInvalid', status: 400 }),
+    }))
+    render(
+      <PageEditor page={PAGE} doubt={doubt()} saving={false} onSave={onSave} onCancel={() => {}} />,
+    )
+
+    await user.type(screen.getByRole('textbox', { name: 'Текст блока 1' }), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    // A button that does nothing when the server refuses is a button that does not work:
+    // every outcome has a sentence, and it is the app's own sentence for this kind of error.
+    expect(await screen.findByText('Не сохранено')).toBeInTheDocument()
+    expect(screen.getByText(/Не удалось выполнить действие/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled()
+  })
+
+  it('lets a stale page be read again instead of closing into the same refusal', async () => {
+    const user = userEvent.setup()
+    const onReload = vi.fn()
+    const onSave = vi.fn(async () => ({
+      saved: false as const,
+      error: new ApiError('ревизия ушла', { code: 'LayoutConflict', status: 409 }),
+    }))
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt()}
+        saving={false}
+        onSave={onSave}
+        onCancel={() => {}}
+        onReload={onReload}
+      />,
+    )
+
+    await user.type(screen.getByRole('textbox', { name: 'Текст блока 1' }), '!')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await user.click(await screen.findByRole('button', { name: 'Перечитать страницу' }))
+
+    expect(onReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks before throwing a person’s page away', async () => {
+    const user = userEvent.setup()
+    const onRestore = vi.fn()
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt(2)}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 3 })}
+        onCancel={() => {}}
+        onRestore={onRestore}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Вернуть машинную разметку' }))
+    // One tap asks, it does not undo: the page was a person's work.
+    expect(onRestore).not.toHaveBeenCalled()
+    expect(screen.getByText('Правка страницы исчезнет.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Вернуть' }))
+    expect(onRestore).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets an emptied page get a block back', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (body: PageLayoutBody) => {
+      void body
+      return { saved: true as const, revision: 1 }
+    })
+    render(
+      <PageEditor
+        page={{ ...PAGE, blocks: [] }}
+        doubt={doubt()}
+        saving={false}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/не осталось блоков/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Добавить блок' }))
+    await user.type(screen.getByRole('textbox', { name: 'Текст блока 1' }), 'вернули строку')
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    const sent = onSave.mock.calls[0]![0]!
+    expect(sent.page.blocks.map((item) => item.text)).toEqual(['вернули строку'])
+  })
 })

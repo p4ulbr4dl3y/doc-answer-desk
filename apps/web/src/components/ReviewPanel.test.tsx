@@ -52,4 +52,62 @@ describe('ReviewPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Страница 5' }))
     expect(onGoToPage).toHaveBeenCalledWith(4)
   })
+
+  it('does not offer a corrected page as work still to do', () => {
+    const pages = [correction(4, ['empty']), correction(7, [], 2)]
+    render(<ReviewPanel pages={pages} corrected={1} onGoToPage={() => {}} />)
+
+    // The corrected page is in the payload so its revision can be reached; it is not a
+    // reason to open the list, and it must not inflate «страниц стоит проверить».
+    expect(screen.getByText(/страница стоит проверить/)).toBeInTheDocument()
+    expect(screen.queryByText(/страниц стоит проверить/)).not.toBeInTheDocument()
+  })
+
+  it('says «правок нет» instead of vanishing when every doubtful page is done', () => {
+    render(<ReviewPanel pages={[correction(7, [], 1)]} corrected={1} onGoToPage={() => {}} />)
+
+    expect(screen.getByText(/правок нет/)).toBeInTheDocument()
+    expect(screen.getByText('исправлено', { exact: false })).toBeInTheDocument()
+  })
+
+  it('offers to rebuild the chunks of a corrected document, and says what it wrote', async () => {
+    const user = userEvent.setup()
+    const onReindex = vi.fn()
+    const { rerender } = render(
+      <ReviewPanel
+        pages={[correction(4, [])]}
+        corrected={1}
+        onGoToPage={() => {}}
+        onReindex={onReindex}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Пересобрать чанки' }))
+    expect(onReindex).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ReviewPanel
+        pages={[correction(4, [])]}
+        corrected={1}
+        onGoToPage={() => {}}
+        onReindex={onReindex}
+        reindexed={24}
+      />,
+    )
+    // A count the server confirmed, not an optimistic «готово».
+    expect(screen.getByText('24')).toBeInTheDocument()
+  })
+
+  it('does not offer to rebuild chunks of a document nobody corrected', () => {
+    render(
+      <ReviewPanel
+        pages={[correction(4, ['empty'])]}
+        corrected={0}
+        onGoToPage={() => {}}
+        onReindex={() => {}}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Пересобрать чанки' })).not.toBeInTheDocument()
+  })
 })

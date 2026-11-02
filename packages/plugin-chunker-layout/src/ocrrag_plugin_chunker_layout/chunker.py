@@ -681,7 +681,9 @@ class LayoutChunker(Chunker):
         units: list[_Unit] = []
         for page in doc.pages:
             blocks = page.blocks
-            if self._settings.reading_order == "geometry":
+            # A page a person reordered says so: sorting it by geometry would undo the edit
+            # that put it in this order (ADR-0044).
+            if self._settings.reading_order == "geometry" and not page.ordered:
                 blocks = geometric_order(
                     blocks,
                     gap_ratio=self._settings.gap_ratio,

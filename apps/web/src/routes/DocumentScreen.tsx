@@ -15,6 +15,7 @@ import {
   usePageRaster,
   usePages,
   usePutPageLayout,
+  useReindexDocument,
   useReview,
   useUpdateDocumentMeta,
 } from '@/api/queries'
@@ -333,6 +334,7 @@ export function DocumentScreen() {
   // second copy of the rule on the screen that exists to catch the first one's mistakes.
   const review = useReview(documentId)
   const putLayout = usePutPageLayout(documentId)
+  const reindex = useReindexDocument(documentId)
   const restoreLayout = useDeletePageLayout(documentId)
   const remove = useDeleteDocument()
 
@@ -1232,6 +1234,8 @@ export function DocumentScreen() {
             pages={corrections}
             corrected={review.data?.corrected ?? 0}
             onGoToPage={goToPage}
+            onReindex={() => reindex.mutate()}
+            reindexed={reindex.data?.chunks ?? null}
           />
         </div>
       ) : null}
@@ -1378,12 +1382,17 @@ export function DocumentScreen() {
                           revision={correctionsByPage.get(page.index)?.revision ?? 0}
                         />
                       )}
-                      {allowed && editing !== page.index && correctionsByPage.has(page.index) ? (
+                      {/* The report is the entry point, plus the one page the report cannot
+                          mention: a page with no text at all — a scan the OCR read as empty,
+                          where there is nothing to flag but something to type. */}
+                      {allowed &&
+                      editing !== page.index &&
+                      (correctionsByPage.has(page.index) || pageContent.length === 0) ? (
                         <Button
                           variant="secondary"
                           size="sm"
                           onClick={() => setEditing(page.index)}
-                          aria-label={`Править страницу ${page.index + 1}`}
+                          aria-label={`Правка страницы ${page.index + 1}`}
                         >
                           Правка
                         </Button>
@@ -1391,6 +1400,10 @@ export function DocumentScreen() {
                     </div>
                     {editing === page.index ? (
                       <PageEditor
+                        /* Keyed by the revision the server reports: when a refetch brings a
+                           new one, the editor remounts on the fresh page instead of holding
+                           a draft that can only ever be refused again. */
+                        key={`${page.index}:${correctionsByPage.get(page.index)?.revision ?? 0}`}
                         page={page}
                         doubt={correctionsByPage.get(page.index)}
                         saving={putLayout.isPending}
@@ -1407,13 +1420,19 @@ export function DocumentScreen() {
                           }
                         }}
                         onCancel={() => setEditing(null)}
+                        onReload={() => {
+                          setEditing(null)
+                          void review.refetch()
+                        }}
                         onRestore={
                           (correctionsByPage.get(page.index)?.revision ?? 0) > 0
-                            ? () =>
-                                void restoreLayout.mutateAsync({
+                            ? async () => {
+                                await restoreLayout.mutateAsync({
                                   index: page.index,
                                   expectedRevision: correctionsByPage.get(page.index)!.revision,
                                 })
+                                setEditing(null)
+                              }
                             : undefined
                         }
                       />

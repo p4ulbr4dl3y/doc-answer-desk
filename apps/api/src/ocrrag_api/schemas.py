@@ -269,14 +269,13 @@ class PageLayoutRequest(ApiModel):
     """A corrected page and the revision the writer saw.
 
     The page travels in the shape a reader already received (`PageResponse`), so an editor
-    has nothing to translate and a version is read, not diffed. `machine_hash` names the
-    machine page being replaced; empty means the client did not know it, which is allowed —
-    it is evidence for «return to the machine», not a condition for writing.
+    has nothing to translate and a version is read, not diffed. The machine page a version
+    replaces is fingerprinted by the server, from the page it already holds: a client cannot
+    be the witness of what it is overwriting.
     """
 
     page: PageView
     expected_revision: int = 0
-    machine_hash: str = ""
 
 
 class MeResponse(ApiModel):

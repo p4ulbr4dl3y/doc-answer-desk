@@ -1649,3 +1649,86 @@ def test_a_page_index_that_does_not_match_the_path_is_refused(tmp_path: Path) ->
         response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
 
     assert response.status_code == 400, response.text
+
+
+def test_a_corrected_page_stays_in_the_report_so_it_can_be_undone(tmp_path: Path) -> None:
+    """A page a person read carries no doubts any more — and must not vanish from the report.
+
+    The report is where a client learns a page's revision. Dropping a corrected page with
+    the doubt that brought it there would leave the label «исправлена человеком», the button
+    that reopens it and the way back to the machine without anything to hang on.
+    """
+    with _client(tmp_path, ocr=_BoilerplateOcr()) as client:
+        document_id, pages = _first_document(client)
+        before = client.get(f"/documents/{document_id}/review").json()
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(pages["pages"][0], "шапку убрали"),
+        )
+        after = client.get(f"/documents/{document_id}/review").json()
+
+    assert [page["index"] for page in before["pages"]] == [0]
+    assert [page["index"] for page in after["pages"]] == [0], "the corrected page is still there"
+    corrected = after["pages"][0]
+    assert corrected["revision"] == 1
+    assert corrected["reasons"] == [], "a page a person read has no machine doubts"
+    assert corrected["words"] == ""
+    assert after["corrected"] == 1
+
+
+def test_a_correction_of_a_page_the_document_does_not_have_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "фантом")
+        body["page"]["index"] = 99
+        response = client.put(f"/documents/{document_id}/pages/99/layout", json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ConfigError"
+
+
+def test_undoing_a_correction_names_the_page_that_came_back(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        client.put(f"/documents/{document_id}/pages/0/layout", json=_corrected(machine, "правка"))
+        undone = client.delete(
+            f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 1}
+        ).json()
+
+    # The page on screen is the machine's again, so the count is the machine's count and
+    # nobody signed it: «0 blocks» and «author rev 1» were claims about a page that is gone.
+    assert undone["blocks"] == len(machine["blocks"])
+    assert undone["author"] == ""
+    assert undone["revision"] == 0
+
+
+def test_a_correction_reaches_search_when_the_chunks_are_rebuilt(tmp_path: Path) -> None:
+    """The half of ADR-0044 that a save cannot do alone, and the one an upload needs.
+
+    Saving edits the page; the chunk rows are a write over the whole document and lag behind.
+    Rebuilding them reads the pages the store holds — not the source, which for an upload
+    would only hash back to the document that is already indexed.
+    """
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        before = client.get(f"/documents/{document_id}/chunks").json()
+        rebuilt = client.post(f"/documents/{document_id}/reindex")
+        after = client.get(f"/documents/{document_id}/chunks").json()
+
+    assert "исправленная строка" not in str(before), "the chunks lag behind the page"
+    assert rebuilt.status_code == 200, rebuilt.text
+    assert rebuilt.json()["chunks"] == len(after["chunks"]) > 0
+    assert "исправленная строка" in str(after), "the page a reader corrected is what is indexed"
+
+
+def test_rebuilding_a_document_that_is_not_indexed_is_not_found(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/documents/missing/reindex")
+
+    assert response.status_code == 404, response.text

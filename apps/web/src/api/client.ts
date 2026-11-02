@@ -31,6 +31,7 @@ import type {
   PageLayoutBody,
   PagesResponse,
   PipelineInfo,
+  ReindexReport,
   ScanReport,
   SearchResponse,
   SessionDetail,
@@ -381,6 +382,17 @@ export function deletePageLayout(
   return raw(`/documents/${encodeURIComponent(documentId)}/pages/${index}/layout?${query}`, {
     method: 'DELETE',
   })
+}
+
+/**
+ * Rebuild one document's chunks from the pages the store holds.
+ *
+ * The other half of a correction: saving a page changes the page and its citations at once
+ * and leaves the chunk rows behind, because re-chunking is a write over the whole document.
+ * This is that write, and it is a separate call for the same reason.
+ */
+export function reindexDocument(documentId: string): Promise<ReindexReport> {
+  return raw(`/documents/${encodeURIComponent(documentId)}/reindex`, { method: 'POST' })
 }
 
 /** Compare the connector with the index; nothing is ingested by this call. */

@@ -111,6 +111,17 @@ export function setType(draft: PageDraft, id: string, type: string): PageDraft {
   }
 }
 
+/**
+ * Put a line back on a page.
+ *
+ * An emptied page is not a dead end: the editor let the person remove every block, so it
+ * must let them add one. The id is minted here because the server keeps the ids a version
+ * brings and only invents them for text it has never seen.
+ */
+export function addBlock(draft: PageDraft, id: string, text = ''): PageDraft {
+  return { ...draft, blocks: [...draft.blocks, { id, type: 'text', text, bbox: null, tables: [] }] }
+}
+
 /** Removing a block removes its text: a page without a block says less, in the open. */
 export function removeBlock(draft: PageDraft, id: string): PageDraft {
   return { ...draft, blocks: draft.blocks.filter((block) => block.id !== id) }

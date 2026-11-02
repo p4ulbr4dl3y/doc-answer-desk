@@ -47,7 +47,13 @@ from ocrrag_core import (
     load_spec,
     normalize_title,
 )
-from ocrrag_core.corrections import apply_page_versions, corrected_pages, versions_by_page
+from ocrrag_core.corrections import (
+    apply_page_versions,
+    corrected_pages,
+    page_fingerprint,
+    stale_pages,
+    versions_by_page,
+)
 from ocrrag_core.review import Doubt, doubts_of
 from ocrrag_core.titles import MAX_TITLE_LENGTH
 from ocrrag_lib_pdf import iter_pages, page_count
@@ -223,6 +229,14 @@ class IngestReport(ServiceModel):
 
 class DeleteReport(ServiceModel):
     """What a hard delete removed; 0 chunks means the id was not indexed."""
+
+    namespace: str
+    document_id: str
+    chunks: int
+
+
+class ReindexReport(ServiceModel):
+    """What re-chunking one document wrote: the count is the confirmation, not the promise."""
 
     namespace: str
     document_id: str
@@ -842,6 +856,9 @@ class PipelineService:
         if await self._pipeline.document(document_id) is None:
             raise DocumentNotFound(f"document {document_id!r} not found")
         chunks = await self._pipeline.delete_document(document_id)
+        # An id is a content hash, so the same bytes come back as the same document. Its
+        # corrections must not: they belong to the document that was deleted.
+        self._layouts.forget(document_id)
         return DeleteReport(namespace=self.namespace, document_id=document_id, chunks=chunks)
 
     async def update_document_meta(
@@ -1025,21 +1042,37 @@ class PipelineService:
         if document is None:
             return DocumentReview(namespace=self.namespace, document_id=document_id)
         versions = self._layouts.versions(document_id)
+        stale = stale_pages(document, versions)
         document = apply_page_versions(document, versions)
         revisions = {
             page: version.revision for page, version in versions_by_page(list(versions)).items()
         }
-        found = doubts_of(list(document.pages))
-        reviewed = tuple(
-            PageReviewView(
-                index=review.index,
-                reasons=review.reasons,
-                words=review.words,
-                note=review.note,
-                revision=revisions.get(review.index, 0),
+        found = {review.index: review for review in doubts_of(list(document.pages))}
+        reviewed = []
+        for page in document.pages:
+            revision = revisions.get(page.index, 0)
+            review = found.get(page.index)
+            if page.index in stale:
+                # The page was re-recognised into something else: its correction is not
+                # shown and must not be presented as applied. It stays stored, and the
+                # report says the page is doubtful again — which is the truth of the screen.
+                revision = 0
+            if revision == 0 and review is None:
+                continue
+            # A doubt describes the machine's reading, and a page a person has read has no
+            # machine reading on screen any more. Keeping its doubts would leave the report
+            # shouting «порядок» at a page somebody already fixed, which is how a report
+            # stops being read. Such a page is here to be labelled, reopened and returned —
+            # hence `revision`, not `reasons`.
+            reviewed.append(
+                PageReviewView(
+                    index=page.index,
+                    reasons=() if revision else (review.reasons if review else ()),
+                    words="" if revision or review is None else review.words,
+                    note="" if revision or review is None else review.note,
+                    revision=revision,
+                )
             )
-            for review in found
-        )
         return DocumentReview(
             namespace=self.namespace,
             document_id=document.id,
@@ -1092,7 +1125,6 @@ class PipelineService:
         page: PageView,
         *,
         expected_revision: int,
-        machine_hash: str = "",
     ) -> PageLayout:
         """Store a corrected page (ADR-0044): `ingest` is the right, a version is the unit.
 
@@ -1107,12 +1139,18 @@ class PipelineService:
             raise DocumentNotFound(document_id)
         if page.index != index:
             raise ConfigError(f"page index {page.index} does not match the path {index}")
+        if not 0 <= index < len(document.pages):
+            # A version for a page that does not exist would be accepted, counted in the
+            # revision, and never applied: a correction that silently is not one.
+            raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
         stored = self._layouts.put(
             document_id,
             page.to_page(),
             expected_revision=expected_revision,
             author=principal.subject,
-            machine_hash=machine_hash,
+            # The reading this version was written over, so a later re-recognition can tell
+            # «this page was corrected» from «index 7 is now a different page».
+            machine_hash=page_fingerprint(document.pages[index]),
         )
         return PageLayout(
             index=stored.page_index,
@@ -1121,6 +1159,22 @@ class PipelineService:
             reindex_required=True,
             author=stored.author,
         )
+
+    async def reindex_document(self, principal: Principal, document_id: str) -> ReindexReport:
+        """Rebuild one document's chunks from the pages the store already holds (ADR-0044).
+
+        The other half of a correction: the page and every citation change at once, and this
+        is what makes the chunk rows say the same thing. It does not re-read the source, so
+        it works for an upload whose bytes would only hash back to the document they came
+        from, and it applies the human pages exactly as an ingest does.
+        """
+        principal.require("ingest")
+        if await self._pipeline.document(document_id) is None:
+            raise DocumentNotFound(document_id)
+        chunks = await self._pipeline.reindex_document(
+            document_id, versions_for=lambda _id: self._layouts.versions(document_id)
+        )
+        return ReindexReport(namespace=self.namespace, document_id=document_id, chunks=chunks)
 
     async def delete_page_layout(
         self,
@@ -1135,13 +1189,15 @@ class PipelineService:
         document = await self._pipeline.document(document_id)
         if document is None:
             raise DocumentNotFound(document_id)
-        revision = self._layouts.delete(document_id, index, expected_revision=expected_revision)
+        self._layouts.delete(document_id, index, expected_revision=expected_revision)
+        # The page on screen is the machine's again, so counting it is the machine's answer:
+        # «0 blocks» and «author rev 3» were both claims about a page that no longer exists.
+        blocks = len(document.pages[index].blocks) if 0 <= index < len(document.pages) else 0
         return PageLayout(
             index=index,
             revision=0,
-            blocks=0,
+            blocks=blocks,
             reindex_required=True,
-            author=f"rev {revision}",
         )
 
     async def document_chunks(

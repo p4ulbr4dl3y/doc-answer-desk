@@ -816,3 +816,24 @@ async def test_cut_without_boilerplate_orders_the_columns() -> None:
         "R0",
         "R1",
     ]
+
+
+async def test_a_page_a_person_reordered_is_not_sorted_again() -> None:
+    """The geometry rule rebuilds the order of a guess, not of somebody's edit (ADR-0044)."""
+    # The list says «первая, вторая»; the geometry says the opposite, as a model's emission
+    # order often does.
+    blocks = (
+        Block(id="a", type="text", text="первая строка", bbox=BBox(x0=0, y0=20, x1=10, y1=30)),
+        Block(id="b", type="text", text="вторая строка", bbox=BBox(x0=0, y0=0, x1=10, y1=10)),
+    )
+    machine = Document(id="d", source="s", content_hash="h", pages=(Page(index=0, blocks=blocks),))
+    human = Document(
+        id="d", source="s", content_hash="h", pages=(Page(index=0, blocks=blocks, ordered=True),)
+    )
+    chunker = await _chunker()
+
+    machine_text = " ".join(chunk.text for chunk in await chunker.chunk(machine, ChunkOptions()))
+    human_text = " ".join(chunk.text for chunk in await chunker.chunk(human, ChunkOptions()))
+
+    assert machine_text.index("вторая") < machine_text.index("первая"), "geometry wins by default"
+    assert human_text.index("первая") < human_text.index("вторая"), "a person's order stands"

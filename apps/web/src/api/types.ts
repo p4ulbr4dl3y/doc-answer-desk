@@ -59,6 +59,9 @@ export type Doubt = 'empty' | 'order' | 'text' | 'boxes'
  * `revision` 0 is the machine's reading; anything higher is a person's, which is why there is
  * no separate `corrected` flag — one fact, one field.
  */
+/** What re-chunking one document wrote: the count is a confirmation, not a promise. */
+export type ReindexReport = { namespace: string; document_id: string; chunks: number }
+
 export type CorrectionPage = {
   index: number
   reasons: Doubt[]

@@ -145,7 +145,13 @@ class LayoutStore:
             machine_hash=machine_hash,
         )
         self._versions.append(version)
-        self._flush()
+        try:
+            self._flush()
+        except OSError as exc:
+            # A write that never reached the disk did not happen: leaving the version in
+            # memory would answer the next writer with a 409 for a revision nobody can read.
+            self._versions.pop()
+            raise LayoutInvalid(f"cannot write {self._path}: {exc}") from exc
         self._audit("put", version)
         return version
 
@@ -159,36 +165,70 @@ class LayoutStore:
             raise LayoutConflict(
                 f"page {page_index} is at revision {current}, not {expected_revision}"
             )
+        previous = self._versions
         self._versions = [
             version
             for version in self._versions
             if not (version.document_id == document_id and version.page_index == page_index)
         ]
-        self._flush()
+        try:
+            self._flush()
+        except OSError as exc:
+            self._versions = previous
+            raise LayoutInvalid(f"cannot write {self._path}: {exc}") from exc
         self._audit(
             "delete",
             PageVersion(document_id=document_id, page=Page(index=page_index), revision=current),
         )
         return current
 
+    def forget(self, document_id: str) -> int:
+        """Drop every version of a document, for when the document itself is gone.
+
+        A document id is a content hash, so re-uploading the same bytes gives the same id
+        back. Keeping its corrections would bring a person's page back into a document
+        nobody corrected — the versions belong to the document, not to the bytes.
+        """
+        self._load()
+        dropped = [version for version in self._versions if version.document_id == document_id]
+        if not dropped:
+            return 0
+        previous = self._versions
+        self._versions = [
+            version for version in self._versions if version.document_id != document_id
+        ]
+        try:
+            self._flush()
+        except OSError as exc:
+            self._versions = previous
+            raise LayoutInvalid(f"cannot write {self._path}: {exc}") from exc
+        self._audit(
+            "forget",
+            PageVersion(document_id=document_id, page=Page(index=0), revision=len(dropped)),
+        )
+        return len(dropped)
+
     # Disk ------------------------------------------------------------------------------
 
     def _load(self) -> None:
         if self._loaded:
             return
-        self._loaded = True
         if not self._path.exists():
+            self._loaded = True
             return
         try:
             payload = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             # A broken versions file must stop the API like a broken keys file does: serving
             # the machine's reading as if nobody had corrected it is the silent lie here.
+            # `_loaded` stays false on purpose: a failed read is not a read, so the second
+            # caller gets the same refusal instead of an empty store.
             raise LayoutInvalid(f"cannot read {self._path}: {exc}") from exc
         rows = payload.get("versions") if isinstance(payload, dict) else None
         if not isinstance(rows, list):
             raise LayoutInvalid(f"{self._path} has no versions list")
         self._versions = [PageVersion.model_validate(row) for row in rows]
+        self._loaded = True
 
     def _flush(self) -> None:
         payload = {
