@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { ApiError, describeError, isUnauthorized, toApiError, toNetworkError } from './errors'
+import {
+  ApiError,
+  describeError,
+  isConfigError,
+  isUnauthorized,
+  toApiError,
+  toNetworkError,
+} from './errors'
 
 const ENVELOPE = {
   error: {
@@ -56,6 +63,19 @@ describe('isUnauthorized', () => {
     expect(isUnauthorized(toApiError(401, ENVELOPE, null))).toBe(true)
     expect(isUnauthorized(toApiError(403, ENVELOPE, null))).toBe(false)
     expect(isUnauthorized(new Error('nope'))).toBe(false)
+  })
+})
+
+describe('isConfigError', () => {
+  it('separates "this pipeline has no such stage" from a failure', () => {
+    const missing = toApiError(
+      400,
+      { error: { code: 'ConfigError', message: "pipeline has no 'connector' stage" } },
+      null,
+    )
+    expect(isConfigError(missing)).toBe(true)
+    expect(isConfigError(toApiError(400, ENVELOPE, null))).toBe(false)
+    expect(isConfigError(new Error('nope'))).toBe(false)
   })
 })
 

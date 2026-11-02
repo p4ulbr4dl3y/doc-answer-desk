@@ -38,6 +38,35 @@ describe('Answer', () => {
     expect(onSelect).toHaveBeenCalledWith(CITATION)
   })
 
+  it('keeps two adjacent markers apart instead of merging them into one', () => {
+    const second: Citation = {
+      ...CITATION,
+      chunk_id: 'chunk-2',
+      page_from: 5,
+      page_to: 5,
+      snippet: 'момент',
+    }
+
+    render(
+      <Answer
+        text="аннулируется [chunk-1][chunk-2]."
+        citations={[CITATION, second]}
+        documents={DOCUMENTS}
+        onSelect={() => undefined}
+      />,
+    )
+
+    const [first, next] = screen.getAllByRole('button', { name: /Открыть источник/ })
+    // "1 2" is a pair of sources: two chips, one uninterruptible run, the full stop last.
+    expect(first).toHaveTextContent('1')
+    expect(next).toHaveTextContent('2')
+    expect(first?.parentElement).toBe(next?.parentElement)
+    expect(first?.parentElement).toHaveClass('cite-run')
+    // The gap is a margin, not a space: the pair is one box holding "12." and the
+    // full stop stays attached to the second chip.
+    expect(first?.parentElement).toHaveTextContent('12.')
+  })
+
   it('says the answer may be incomplete when the answerer saw a cut fragment', () => {
     render(
       <Answer

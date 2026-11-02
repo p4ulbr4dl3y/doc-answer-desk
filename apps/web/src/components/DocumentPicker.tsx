@@ -61,7 +61,9 @@ export function DocumentPicker({
     <div
       role="dialog"
       aria-label="Прикрепить документ"
-      className={className}
+      // A column, so the field stays where it is while the list below it scrolls. Without
+      // this the whole panel grows with the corpus and its top leaves the screen.
+      className={`flex min-h-0 flex-col ${className}`}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -87,7 +89,7 @@ export function DocumentPicker({
         onKeyDown={keyDown}
         placeholder="Название документа"
         aria-label="Название документа"
-        className="field min-h-11 bg-sheet px-2 md:min-h-9"
+        className="field min-h-11 shrink-0 bg-sheet px-2 md:min-h-9"
       />
       {visible.length === 0 ? (
         <p className="px-1 py-2 text-caption text-ink-faint">Такого документа нет.</p>
@@ -96,7 +98,7 @@ export function DocumentPicker({
           id={`${id}-list`}
           role="listbox"
           aria-label="Документы"
-          className="mt-1 max-h-56 overflow-y-auto"
+          className="mt-1 min-h-0 max-h-56 flex-1 overflow-y-auto md:max-h-none"
         >
           {visible.map((option, index) => (
             <li key={option.id}>

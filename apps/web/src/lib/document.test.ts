@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import type { Page } from '@/api/types'
 import type { Block, TableCell, TableRow } from './document'
-import { countHits, highlight, pageBlocks, withoutLeadingTitle } from './document'
+import {
+  countHits,
+  highlight,
+  pageBlocks,
+  stripLeadingTitle,
+  withoutLeadingTitle,
+} from './document'
 
 function tableOf(block: Block | undefined): { rows: TableRow[] } {
   if (!block || block.kind !== 'table') throw new Error('expected a table')
@@ -41,6 +47,35 @@ describe('pageBlocks', () => {
     expect(blocks).toEqual([
       { kind: 'heading', text: 'Акт обследования', id: 'title-1' },
       { kind: 'paragraph', text: 'Лесных насаждений парка.', id: 'text-1' },
+    ])
+  })
+
+  it('keeps consecutive lines on one line pitch, and paragraphs apart', () => {
+    // Real geometry from a signature block: three lines 49px apart on a 2338px page, then
+    // a blank line before the next paragraph.
+    const blocks = pageBlocks(
+      page([
+        block('text', { text: 'Директор Департамента', bbox: [976, 293, 1327, 330] }),
+        block('text', { text: 'государственной политики и', bbox: [974, 342, 1394, 379] }),
+        block('text', { text: 'ООПТ Минприроды России', bbox: [978, 442, 1382, 476] }),
+      ]),
+    )
+    expect(blocks.map((item) => item.tight ?? false)).toEqual([false, true, false])
+  })
+
+  it('joins nothing when the page has no geometry', () => {
+    const blocks = pageBlocks(
+      page([block('text', { text: 'первая строка' }), block('text', { text: 'вторая строка' })]),
+    )
+    expect(blocks.every((item) => item.tight === undefined)).toBe(true)
+  })
+
+  it('drops the markdown marker a heading arrives with', () => {
+    const blocks = pageBlocks(
+      page([block('title', { text: 'Обращение к акционерам\n## Председателя Совета' })]),
+    )
+    expect(blocks).toEqual([
+      { kind: 'heading', text: 'Обращение к акционерам\nПредседателя Совета', id: 'title-1' },
     ])
   })
 
@@ -142,6 +177,36 @@ describe('highlight', () => {
   it('ignores a one-letter query', () => {
     expect(highlight('текст', 'т')).toEqual([{ text: 'текст', hit: false }])
   })
+
+  it('marks every word of a phrase, not the phrase itself', () => {
+    // "сроки оплаты" appears with the words apart; the reader is looking for both.
+    expect(highlight('Срок действия и оплата услуг', 'сроки оплаты')).toEqual([
+      { text: 'Срок', hit: true },
+      { text: ' действия и ', hit: false },
+      // The stem is grown back to the whole word, so the mark is never a fragment.
+      { text: 'оплата', hit: true },
+      { text: ' услуг', hit: false },
+    ])
+  })
+
+  it('reads punctuation in the query as a separator, not as a word', () => {
+    expect(highlight('цена (руб.) 300', '(руб.)')).toEqual([
+      { text: 'цена (', hit: false },
+      { text: 'руб', hit: true },
+      { text: '.) 300', hit: false },
+    ])
+  })
+})
+
+describe('short words', () => {
+  it('does not mark an acronym inside a longer word', () => {
+    const segments = highlight('Конденсат и НДС в отчёте', 'НДС')
+    expect(segments.filter((part) => part.hit).map((part) => part.text)).toEqual(['НДС'])
+  })
+
+  it('marks an acronym where it is a word of its own', () => {
+    expect(countHits([{ kind: 'paragraph', text: 'Ставка НДС 20 %' }], 'ндс')).toBe(1)
+  })
 })
 
 describe('countHits', () => {
@@ -160,6 +225,11 @@ describe('countHits', () => {
     ]
     expect(countHits(blocks, 'наклон')).toBe(2)
   })
+
+  it('counts each word of a phrase once per occurrence', () => {
+    const blocks: Block[] = [{ kind: 'paragraph', text: 'наклон и наклон' }]
+    expect(countHits(blocks, 'наклон слом')).toBe(2)
+  })
 })
 
 describe('withoutLeadingTitle', () => {
@@ -176,5 +246,47 @@ describe('withoutLeadingTitle', () => {
   it('keeps a heading that adds information', () => {
     const blocks: Block[] = [{ kind: 'heading', text: 'Раздел 1' }]
     expect(withoutLeadingTitle(blocks, 'Памятка')).toEqual(blocks)
+  })
+})
+
+describe('stripLeadingTitle', () => {
+  const blocks = (texts: ['heading' | 'paragraph', string][]): Block[] =>
+    texts.map(([kind, text]) => ({ kind, text }))
+
+  it('drops the copy on the first page that has it, not on page one', () => {
+    // A cover read as headers and a figure leaves the real title on the next page.
+    const pages = [
+      { page: 0, blocks: blocks([['paragraph', 'Обложка']]) },
+      {
+        page: 1,
+        blocks: blocks([
+          ['heading', 'Памятка'],
+          ['paragraph', 'Текст'],
+        ]),
+      },
+    ]
+    expect(stripLeadingTitle(pages, 'Памятка')).toEqual([
+      { page: 0, blocks: [{ kind: 'paragraph', text: 'Обложка' }] },
+      { page: 1, blocks: [{ kind: 'paragraph', text: 'Текст' }] },
+    ])
+  })
+
+  it('leaves a page whose first heading is its own', () => {
+    const pages = [
+      {
+        page: 0,
+        blocks: blocks([
+          ['heading', 'Раздел 1'],
+          ['paragraph', 'Текст'],
+        ]),
+      },
+      { page: 1, blocks: blocks([['heading', 'Раздел 2']]) },
+    ]
+    expect(stripLeadingTitle(pages, 'Памятка')).toEqual(pages)
+  })
+
+  it('returns a copy, never the array it was given', () => {
+    const pages = [{ page: 0, blocks: blocks([['paragraph', 'Текст']]) }]
+    expect(stripLeadingTitle(pages, '')).not.toBe(pages)
   })
 })

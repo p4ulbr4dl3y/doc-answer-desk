@@ -42,3 +42,6 @@ data/jobs/
 # playwright
 apps/web/test-results/
 apps/web/playwright-report/
+
+# design skills work dir (taste-skill inspector)
+.taste-skill/

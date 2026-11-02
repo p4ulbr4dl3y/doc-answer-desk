@@ -12,10 +12,10 @@ describe('Composer', () => {
 
     const stop = screen.getByRole('button', { name: 'Остановить ответ' })
     expect(stop).toHaveTextContent('Стоп')
-    // The wait has one timer and one action; a disabled "Отвечаю…" said the same thing
-    // and left the reader with nothing to press.
+    // The wait has one action and no second progress line: the stage list above the answer
+    // says what is happening, and a clock here counted the same seconds again.
     expect(screen.queryByText('Отвечаю…')).not.toBeInTheDocument()
-    expect(screen.getByText(/Ищу ответ…/)).toBeInTheDocument()
+    expect(screen.queryByText(/Ищу ответ…/)).not.toBeInTheDocument()
   })
 
   it('sends when idle', () => {

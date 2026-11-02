@@ -12,15 +12,30 @@ import type { DocumentInfo } from '@/api/types'
 export const ORIGINS = ['upload', 'connector', 'path'] as const
 export type Origin = (typeof ORIGINS)[number]
 
-const ORIGIN_LABELS: Record<Origin, string> = {
+/**
+ * `origin` is empty on everything indexed before the pipeline recorded provenance, and the
+ * wire is free to add a token. A row with no origin is still a bucket: a filter that drops
+ * it silently would hide most of the list behind one click.
+ */
+export const UNKNOWN_ORIGIN = 'unknown'
+export type OriginKey = Origin | typeof UNKNOWN_ORIGIN
+
+const ORIGIN_KEYS: OriginKey[] = [...ORIGINS, UNKNOWN_ORIGIN]
+
+export function originKey(origin: string): OriginKey {
+  return ORIGINS.includes(origin as Origin) ? (origin as Origin) : UNKNOWN_ORIGIN
+}
+
+const ORIGIN_LABELS: Record<OriginKey, string> = {
   upload: 'Загруженные',
   connector: 'Из источников',
   path: 'С диска',
+  unknown: 'Без источника',
 }
 
 /** A storage value a reader never sees: an unknown one becomes a neutral word. */
 export function originLabel(origin: string): string {
-  return ORIGIN_LABELS[origin as Origin] ?? 'Другие'
+  return ORIGIN_LABELS[originKey(origin)]
 }
 
 /** One tag is a key and a value; both are shown, because the key says what it means. */
@@ -56,7 +71,7 @@ export function readerTags(attrs: Record<string, string> | undefined): Tag[] {
 }
 
 export type CorpusFilters = {
-  origins: Origin[]
+  origins: OriginKey[]
   tags: Tag[]
 }
 
@@ -102,13 +117,13 @@ export function toggleTag(tags: readonly Tag[], tag: Tag): Tag[] {
   return hasTag(tags, tag) ? tags.filter((item) => !sameTag(item, tag)) : [...tags, tag]
 }
 
-export function toggleOrigin(origins: readonly Origin[], origin: Origin): Origin[] {
+export function toggleOrigin(origins: readonly OriginKey[], origin: OriginKey): OriginKey[] {
   return origins.includes(origin) ? origins.filter((item) => item !== origin) : [...origins, origin]
 }
 
 /** Every named tag must match: two chips mean "both", not "either". */
 export function matchesFilters(document: DocumentInfo, filters: CorpusFilters): boolean {
-  if (filters.origins.length > 0 && !filters.origins.includes(document.origin as Origin)) {
+  if (filters.origins.length > 0 && !filters.origins.includes(originKey(document.origin))) {
     return false
   }
   const attrs = document.attrs ?? {}
@@ -129,14 +144,13 @@ export function isFiltering(filters: CorpusFilters): boolean {
 export type Facet<T> = T & { count: number }
 
 /** Only origins that exist, with how many documents each would leave. */
-export function originFacets(documents: readonly DocumentInfo[]): Facet<{ origin: Origin }>[] {
-  const counts = new Map<Origin, number>()
+export function originFacets(documents: readonly DocumentInfo[]): Facet<{ origin: OriginKey }>[] {
+  const counts = new Map<OriginKey, number>()
   for (const document of documents) {
-    const origin = document.origin as Origin
-    if (!ORIGINS.includes(origin)) continue
-    counts.set(origin, (counts.get(origin) ?? 0) + 1)
+    const key = originKey(document.origin)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  return ORIGINS.filter((origin) => counts.has(origin)).map((origin) => ({
+  return ORIGIN_KEYS.filter((key) => counts.has(key)).map((origin) => ({
     origin,
     count: counts.get(origin) ?? 0,
   }))

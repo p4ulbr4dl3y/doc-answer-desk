@@ -9,7 +9,13 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
-import { documentName, documentsDative, documentsLabel, formatDate } from '@/lib/format'
+import {
+  corpusPages,
+  documentName,
+  documentsDative,
+  documentsLabel,
+  formatDate,
+} from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -54,7 +60,7 @@ export function NewChatScreen() {
     return refs
   }, [corpus.data?.documents])
   const strict = docs.length > 0 && params.strict !== false
-
+  const pagesInCorpus = corpusPages(corpus.data?.documents, corpus.data?.total)
   function narrow(patch: ChatSearch) {
     void navigate({
       to: '/',
@@ -96,15 +102,35 @@ export function NewChatScreen() {
   }
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-14">
-      <div className="min-w-0 space-y-7">
-        <header className="space-y-3 border-b border-rule pb-6">
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
+      {/* The left margin carries what the question is asked against: the corpus. It is a
+          fact, not a prompt suggestion, and it sits where the dialogue's index sits, so
+          the text keeps one place on the screen from the first visit onward. */}
+      <aside className="hidden 2xl:order-1 2xl:block">
+        <div className="sticky top-20 space-y-2.5">
+          <h2 className="rule-label">Корпус</h2>
+          {corpus.data ? (
+            <p className="numeric font-mono text-caption leading-5 text-ink-soft">
+              {documentsLabel(corpus.data.total)}
+              {pagesInCorpus ? (
+                <>
+                  <br />
+                  {pagesInCorpus}
+                </>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+      </aside>
+
+      <div className="min-w-0 space-y-7 2xl:order-2">
+        {/* No line under the question. It said what the screen below it does and repeated
+            the word "документы" the heading had just used; the answer and the page it came
+            from are what the next screen shows, not a promise the first screen makes. */}
+        <header className="border-b border-rule pb-6">
           <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">
             Что найти в документах?
           </h1>
-          <p className="max-w-md text-body leading-6 text-ink-soft">
-            Ассистент ответит по документам и покажет страницу, откуда взял ответ.
-          </p>
         </header>
 
         {corpusEmpty ? (
@@ -177,7 +203,7 @@ export function NewChatScreen() {
         ) : null}
       </div>
 
-      <aside className="min-w-0 lg:sticky lg:top-20">
+      <aside className="min-w-0 lg:sticky lg:top-20 2xl:order-3">
         <h2 className="rule-label border-b border-rule pb-2">Недавние диалоги</h2>
         {sessions.isPending ? <Skeleton rows={3} className="py-3" /> : null}
         {sessions.isError ? (
@@ -190,11 +216,7 @@ export function NewChatScreen() {
           </div>
         ) : null}
         {sessions.data ? (
-          sessions.data.pages[0]?.sessions.length === 0 ? (
-            <p className="py-4 text-small leading-5 text-ink-faint">
-              Здесь появятся вопросы, которые вы задавали.
-            </p>
-          ) : (
+          sessions.data.pages[0]?.sessions.length === 0 ? null : (
             <>
               <ul className="divide-y divide-rule">
                 {sessions.data.pages.flatMap((page) =>

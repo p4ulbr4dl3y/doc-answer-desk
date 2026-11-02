@@ -81,13 +81,37 @@
    */
   --container-measure: 36rem;
 
-  --radius-control: 4px;
-  --radius-panel: 8px;
+  /*
+   * The sheet is a page of paper, and a page has one column of ink. Its width is the
+   * measure plus the margins, so the folio, a heading, a paragraph, a table and a scan all
+   * begin on the same x at every width — instead of a 576px column centring itself inside
+   * a 832px card and leaving 128px of paper on each side that nothing uses.
+   */
+  --container-sheet: 45rem;
+  --pad-sheet: 4.5rem;
 
-  --shadow-sheet: 0 1px 0 rgb(25 26 20 / 0.03), 0 18px 32px -28px rgb(25 26 20 / 0.45);
-  --shadow-pop: 0 10px 28px -16px rgb(25 26 20 / 0.35), 0 1px 0 rgb(25 26 20 / 0.05);
+  /*
+   * Square corners, on purpose. The interface is built from hairlines, mono labels and one
+   * marker highlight; a rounded corner is a second, softer drawing language sitting on top
+   * of it. A sheet of paper has no radius either — and the document is the object here.
+   * Kept in tokens so a single decision stays a single line, not a sweep through screens.
+   */
+  --radius-control: 0px;
+  --radius-panel: 0px;
 
+  /*
+   * Square corners need tight shadows. A wide blur under a hard corner is the one pairing
+   * that reads as a rendering mistake: the edge says "cut paper", the shadow says "pillow".
+   * Short offsets keep the lift and leave the corner sharp.
+   */
+  --shadow-sheet: 0 1px 0 rgb(25 26 20 / 0.05), 0 6px 14px -12px rgb(25 26 20 / 0.5);
+  --shadow-pop: 0 4px 12px -8px rgb(25 26 20 / 0.45), 0 1px 0 rgb(25 26 20 / 0.06);
+
+  /* Colour answers a pointer instantly: this curve starts at once and settles fast. */
   --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
+  /* Anything that enters, leaves or moves: the built-in `ease-out` is too soft to read as
+     deliberate, so entrance and press keep this stronger curve instead. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /*
@@ -119,8 +143,8 @@
     --color-azure: #a3b5e2;
     --color-azure-soft: #1c2333;
 
-    --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.2), 0 18px 32px -28px rgb(0 0 0 / 0.8);
-    --shadow-pop: 0 10px 28px -16px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.3);
+    --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.35), 0 6px 14px -12px rgb(0 0 0 / 0.8);
+    --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
   }
 
   /* The sheet's edge is the only thing that says where a document starts and ends; the
@@ -241,17 +265,78 @@
   }
 
   /* A citation anchor looks like a marker stroke, because that is what it is. */
+  /* A highlighter stroke has square ends; so does every surface in this interface. */
   .marker {
     background: var(--color-marker);
     color: #191a14;
-    border-radius: 2px;
     padding: 0 0.2em;
   }
 
   .marker-soft {
     background: var(--color-marker-soft);
     color: var(--color-ink);
-    border-radius: 2px;
+  }
+
+  /*
+   * The citation anchor inside a sentence. It is sized in `em`, not in pixels: a chip that
+   * is 28px tall inside 16.5px text lifts every line it sits on and turns the paragraph's
+   * rhythm into a staircase. At 1.15em it is shorter than the 1.72 line-height, so the
+   * measure never moves, and it still grows with the text it belongs to (print, zoom).
+   */
+  /*
+ * A pinned composer is the end of the reading surface, so what scrolls under it has to
+ * disappear somewhere: text passing behind the field fades into the page instead of being
+ * sliced by the dock's edge. The gradient runs from the page's own paper, so over empty
+ * paper it is not a band — there is nothing for it to dim.
+ */
+  .composer-dock::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    height: 2.5rem;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--color-paper), transparent);
+  }
+
+  .cite {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35em;
+    height: 1.15em;
+    padding: 0 0.14em;
+    background: var(--color-marker);
+    color: #191a14;
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    /* The chip sits on the text's own baseline, a hair above it: a marker stroke is drawn
+       over the line, not dropped under it. */
+    vertical-align: 0.1em;
+    line-height: 1;
+    transition: box-shadow 150ms var(--ease-out-quick);
+  }
+
+  /* Two markers in a row are two sources, so they keep a hair of air between them: butted
+     together they read as one wide marker with a seam, and the reader counts one source. */
+  .cite + .cite {
+    margin-inline-start: 0.14em;
+  }
+
+  /* A tap target larger than the stroke, without moving the text around it. */
+  .cite::after {
+    content: '';
+    position: absolute;
+    inset: -0.55em;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .cite:hover {
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-ink) 22%, transparent);
+    }
   }
 
   /* Small caps for labels that are structure, not content. */
@@ -265,8 +350,53 @@
    */
   .page-sheet {
     position: relative;
+    width: 100%;
+    max-width: var(--container-sheet);
+    margin-inline: auto;
+    padding: 1.5rem;
     background-color: var(--color-sheet);
     border: 1px solid var(--color-rule);
+  }
+
+  @media (width >= 48rem) {
+    .page-sheet {
+      padding: 2.5rem var(--pad-sheet);
+    }
+  }
+
+  /*
+   * Two sheets side by side are a spread, not two pages on a desk: the column is half as
+   * wide, so the margin follows it. Without this the text in the left pane started 48px in
+   * while the scan in the right pane started 16px in, and the split read as two different
+   * layouts found in one screen.
+   */
+  .page-sheet-tight {
+    padding-inline: 1.25rem;
+  }
+
+  /*
+   * A table wider than the sheet scrolls sideways, and the reader has to see that it does.
+   * The two local gradients sit above the two shadows and scroll with the content, so each
+   * shadow disappears at the end it belongs to — no script, no measuring, no stale state.
+   */
+  .scroll-x {
+    background:
+      linear-gradient(to right, var(--color-sheet), var(--color-sheet) 40%, transparent) left
+        center / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--color-sheet), var(--color-sheet) 40%, transparent) right
+        center / 2.5rem 100% no-repeat local,
+      radial-gradient(
+          farthest-side at 0 50%,
+          color-mix(in oklab, var(--color-ink) 20%, transparent),
+          transparent
+        )
+        left center / 2.25rem 100% no-repeat scroll,
+      radial-gradient(
+          farthest-side at 100% 50%,
+          color-mix(in oklab, var(--color-ink) 20%, transparent),
+          transparent
+        )
+        right center / 2.25rem 100% no-repeat scroll;
   }
 
   /* The highlighter sweep under a matched fragment in search results. */

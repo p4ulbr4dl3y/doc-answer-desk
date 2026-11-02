@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Citation } from '@/api/types'
@@ -20,6 +20,9 @@ export type DocumentRef = {
 
 const GONE = 'Документ больше недоступен'
 
+/** A full stop or a comma that must not float away from the citation it follows. */
+const PUNCTUATION = /^[.,;:!?…]+/
+
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)
   return ref?.title ?? (ref?.missing ? GONE : 'Документ')
@@ -32,28 +35,67 @@ function AnswerText({
   pieces: AnswerPiece[]
   onCite: (number: number) => void
 }) {
+  // A full stop after a citation belongs to the sentence, not to the margin. It is drawn
+  // inside the anchor's own nowrap box, so it can never start a line alone and a reader
+  // never meets "на странице 5 ⟦1⟧ ." with a stranded full stop underneath it.
+  const { marks, trimmed } = useMemo(() => {
+    const marks = new Map<number, string>()
+    const trimmed = new Map<number, number>()
+    pieces.forEach((piece, index) => {
+      if ('text' in piece) return
+      const next = pieces[index + 1]
+      if (!next || !('text' in next)) return
+      const match = next.text.match(PUNCTUATION)
+      if (!match) return
+      marks.set(index, match[0])
+      trimmed.set(index + 1, match[0].length)
+    })
+    return { marks, trimmed }
+  }, [pieces])
+
+  // Citations that sit next to each other are one gesture, not two: "1 2" reads as a
+  // pair, and two chips touching edge to edge read as one wide marker with a seam in it.
+  const runs = useMemo(() => {
+    const out: { at: number; cites: { cite: number; mark: string }[] }[] = []
+    pieces.forEach((piece, index) => {
+      if ('text' in piece) return
+      const last = out.at(-1)
+      const cite = { cite: piece.cite, mark: marks.get(index) ?? '' }
+      if (last && last.at + last.cites.length === index) last.cites.push(cite)
+      else out.push({ at: index, cites: [cite] })
+    })
+    return out
+  }, [pieces, marks])
+
+  const runAt = new Map(runs.map((run) => [run.at, run]))
+
   return (
     <p className="prose-text">
       {pieces.map((piece, index) => {
-        if ('text' in piece) return <span key={index}>{piece.text}</span>
+        if ('text' in piece) {
+          const cut = trimmed.get(index) ?? 0
+          return <span key={index}>{piece.text.slice(cut)}</span>
+        }
+        const run = runAt.get(index)
+        if (!run) return null
         // The anchor looks like a marker stroke on the sentence it supports: that is
         // what it is, and it is the only place the accent colour is allowed to appear.
-        // The right margin yields to the sentence: a full stop after the badge must touch
-        // it rather than float away on a margin of its own.
-        const after = pieces[index + 1]
-        const tightAfter = after !== undefined && 'text' in after && /^[.,;:!?]/.test(after.text)
         return (
-          <button
-            key={index}
-            type="button"
-            onClick={() => onCite(piece.cite)}
-            aria-label={`Открыть источник ${piece.cite}`}
-            className={`marker marker-button relative ml-0.5 inline-flex min-h-7 min-w-7 -translate-y-px items-center justify-center align-baseline font-mono text-caption font-medium after:absolute after:-inset-2 after:content-[''] ${
-              tightAfter ? '' : 'mr-0.5'
-            }`}
-          >
-            {piece.cite}
-          </button>
+          <span key={index} className="cite-run whitespace-nowrap">
+            {run.cites.map((item, position) => (
+              <Fragment key={`${item.cite}-${position}`}>
+                <button
+                  type="button"
+                  onClick={() => onCite(item.cite)}
+                  aria-label={`Открыть источник ${item.cite}`}
+                  className="cite"
+                >
+                  {item.cite}
+                </button>
+                {item.mark}
+              </Fragment>
+            ))}
+          </span>
         )
       })}
     </p>
@@ -88,7 +130,7 @@ function CopyButton({ text }: { text: string }) {
         onClick={() => void copy()}
         aria-label={label}
         title={label}
-        className={`relative ml-auto flex shrink-0 items-center justify-center rounded-control transition-colors can-hover:bg-rule/60 can-hover:text-ink after:absolute after:-inset-1.5 after:content-[''] ${
+        className={`relative ml-auto flex shrink-0 items-center justify-center rounded-control transition-colors can-hover:bg-rule/60 can-hover:text-ink after:absolute after:-inset-2 after:content-[''] ${
           state === 'failed'
             ? 'h-8 gap-1 px-2 text-caption font-medium text-rust'
             : 'size-8 text-ink-faint'

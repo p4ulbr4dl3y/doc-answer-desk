@@ -18,9 +18,11 @@ const VARIANTS: Record<ButtonVariant, string> = {
    * shape. A pale rectangle where a black button used to be reads as a broken screen.
    */
   primary:
-    'bg-ink text-sheet can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-faint disabled:active:translate-y-0',
+    // Disabled keeps a legible label: a word nobody can read is not a calmer action, it is
+    // a missing one. The tone drops below `ink`, not under `ink-soft`.
+    'bg-ink text-sheet can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-soft disabled:active:translate-y-0',
   secondary:
-    'border border-rule-strong bg-sheet text-ink can-hover:border-ink-faint can-hover:bg-paper disabled:text-ink-faint disabled:border-rule-strong disabled:bg-sheet',
+    'border border-rule-strong bg-sheet text-ink can-hover:border-ink-faint can-hover:bg-paper disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet',
   ghost: 'text-ink-soft can-hover:bg-rule/60 can-hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust can-hover:bg-rust-soft disabled:text-rust/40',
@@ -70,7 +72,7 @@ export function Button({
     <button
       ref={ref}
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick disabled:cursor-not-allowed ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick disabled:cursor-not-allowed motion-safe:active:scale-[0.97] disabled:active:scale-100 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
       {...rest}
     />
   )
@@ -341,7 +343,7 @@ export function Card({
 }) {
   return (
     <section className={`rounded-panel border border-rule bg-sheet ${className}`}>
-      {title || actions ? (
+      {title || subtitle || actions ? (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
           <div className="min-w-0">
             {title ? (
@@ -380,18 +382,24 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
   )
 }
 
+/**
+ * A block with nothing in it: one sentence and the way out.
+ *
+ * `title` is optional because the card that holds an empty state already has a header:
+ * two headings saying "nothing here" is one too many.
+ */
 export function EmptyState({
   title,
   children,
   action,
 }: {
-  title: string
+  title?: string
   children?: ReactNode
   action?: ReactNode
 }) {
   return (
     <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
-      <p className="font-serif text-title-sm text-ink">{title}</p>
+      {title ? <p className="font-serif text-title-sm text-ink">{title}</p> : null}
       {children ? <p className="max-w-sm text-small leading-5 text-ink-soft">{children}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>

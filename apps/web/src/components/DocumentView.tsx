@@ -1,13 +1,15 @@
 import { Fragment, useState } from 'react'
+import type { ReactElement } from 'react'
 
+import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
 import { copyText } from '@/lib/clipboard'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
 import { toCsv, toTsv } from '@/lib/table'
 
+import { ActionsMenu } from './ActionsMenu'
 import { ScanPage } from './ScanPage'
-import { Button } from './ui'
 
 function Text({ value, query }: { value: string; query: string }) {
   const segments = highlight(value, query)
@@ -24,6 +26,22 @@ function Text({ value, query }: { value: string; query: string }) {
       )}
     </>
   )
+}
+
+/** A cell short enough to be a label or a number, and not prose. */
+const SHORT_CELL = 24
+
+/**
+ * A table on a phone has one honest choice: keep the columns whole and let the box scroll,
+ * or squeeze them until words are cut in half. Six columns in 322px is never readable, so
+ * short cells hold their line, the table takes the width it needs, and `.scroll-x` says
+ * there is more. Long cells are prose and still wrap — hyphenated, not chopped.
+ */
+function cellText(text: string): string {
+  const wraps = 'whitespace-pre-line break-words hyphens-auto'
+  // Only a narrow screen needs the trade: a phone cannot fit six columns, and a label cut
+  // in half reads worse than a scroll. On a sheet there is room, and wrapping is right.
+  return text.trim().length <= SHORT_CELL ? `${wraps} max-md:whitespace-pre` : wraps
 }
 
 function Table({ rows, query }: { rows: TableRow[]; query: string }) {
@@ -52,27 +70,35 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
   }
 
   return (
+    // One control per table instead of a row of them: a document with ninety-nine tables
+    // used to put three buttons above each, inside the text the reader came for. The menu
+    // keeps the same actions one click away and out of the reading flow.
     <div className="my-3" data-table="true">
-      <div className="mb-2 flex flex-wrap items-center gap-1">
-        <Button variant="secondary" size="sm" onClick={() => void copy(toTsv(rows))}>
-          Копировать
-        </Button>
-        <Button variant="ghost" size="sm" onClick={downloadCsv}>
-          Скачать
-        </Button>
-        {long ? (
-          <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)}>
-            {expanded ? 'Свернуть' : 'Развернуть'}
-          </Button>
-        ) : null}
+      <div className="mb-1 flex items-center justify-end gap-2">
         {notice ? (
-          <span role="status" className="px-1 font-mono text-caption text-ink-faint">
+          <span role="status" className="mr-auto pl-1 font-mono text-caption text-ink-faint">
             {notice}
           </span>
         ) : null}
+        <ActionsMenu
+          label="Действия с таблицей"
+          items={[
+            { label: 'Копировать как текст', onSelect: () => void copy(toTsv(rows)) },
+            { label: 'Скачать CSV', onSelect: downloadCsv },
+            ...(long
+              ? [
+                  {
+                    label: expanded ? 'Свернуть таблицу' : 'Показать всю таблицу',
+                    onSelect: () => setExpanded((value) => !value),
+                  },
+                ]
+              : []),
+          ]}
+        />
       </div>
+      {/* `.scroll-x` fades the edge that still hides columns; the sheet is the backdrop. */}
       <div
-        className={`overflow-x-auto border border-rule ${
+        className={`scroll-x overflow-x-auto border border-rule ${
           long && !expanded ? 'max-h-80 overflow-y-hidden' : ''
         }`}
       >
@@ -88,7 +114,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     rowSpan={cell.rowspan}
                     className="border-b border-rule px-3 py-2 align-top font-mono text-caption uppercase tracking-[0.1em] text-ink-faint"
                   >
-                    <span className="whitespace-pre-line break-words">
+                    <span className={cellText(cell.text)}>
                       <Text value={cell.text} query={query} />
                     </span>
                   </th>
@@ -106,7 +132,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     rowSpan={cell.rowspan}
                     className="border-r border-rule/70 px-3 py-2 last:border-r-0"
                   >
-                    <span className="whitespace-pre-line break-words">
+                    <span className={cellText(cell.text)}>
                       <Text value={cell.text} query={query} />
                     </span>
                   </td>
@@ -124,15 +150,18 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
 function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
   return (
     // The sheet is wider than a comfortable line; the text sits in its own measure.
-    <div className="mx-auto w-full max-w-[68ch] space-y-3">
+    // Spacing is per block because a wrapped line is not a new paragraph: the page's own
+    // whitespace said which blocks are consecutive lines, and those keep their line pitch.
+    <div className="mx-auto w-full max-w-measure">
       {blocks.map((block, index) => {
+        const gap = index === 0 || block.tight ? 'mt-0' : 'mt-3'
         if (block.kind === 'heading') {
           return (
             <h3
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
-              className="scroll-mt-24 pt-2 font-serif text-title leading-7 tracking-[-0.01em] text-ink"
+              className="mt-5 scroll-mt-24 font-serif text-title leading-7 tracking-[-0.01em] text-ink first:mt-0"
             >
               <Text value={block.text} query={query} />
             </h3>
@@ -144,6 +173,7 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
+              className={`mt-4 first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''}`}
             >
               <Table rows={block.rows} query={query} />
             </div>
@@ -154,7 +184,7 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
             key={index}
             id={block.id ? `block-${block.id}` : undefined}
             data-block-id={block.id}
-            className="prose-text scroll-mt-24 break-words"
+            className={`prose-text scroll-mt-24 break-words ${gap}`}
           >
             <Text value={block.text} query={query} />
           </p>
@@ -230,7 +260,7 @@ export function DocumentView({
   blocks,
   query,
   scan,
-  mode: controlled,
+  mode,
   onModeChange,
 }: {
   blocks: Block[]
@@ -239,20 +269,48 @@ export function DocumentView({
   mode?: ViewMode
   onModeChange?: (mode: ViewMode) => void
 }) {
-  const [own, setOwn] = useState<ViewMode>(scan?.defaultMode ?? 'text')
+  const text = <TextBlocks blocks={blocks} query={query} />
+  // A page with nothing to switch to does not mount the switch's machinery: the text
+  // path stays hook-free, so a screen that shows fifty pages asks one question about one
+  // of them, not fifty.
+  if (!scan) return text
+  return <PagedText text={text} scan={scan} controlled={mode} onModeChange={onModeChange} />
+}
+
+/**
+ * The page with its switch. The raster is asked about before anything is drawn: a page
+ * added as text has no image, and "Скан" would only report its own absence.
+ */
+function PagedText({
+  text,
+  scan,
+  controlled,
+  onModeChange,
+}: {
+  text: ReactElement
+  scan: PageScan
+  controlled: ViewMode | undefined
+  onModeChange: ((mode: ViewMode) => void) | undefined
+}) {
+  const [own, setOwn] = useState<ViewMode>(scan.defaultMode ?? 'text')
+  const raster = usePageRaster(scan.documentId, scan.page.index)
+  if (raster.isError && pageHasNoRaster(raster.error)) return text
+
   const mode = controlled ?? own
   const setMode = onModeChange ?? setOwn
-  const text = <TextBlocks blocks={blocks} query={query} />
-
-  if (!scan) return text
+  // Until the raster is known to exist the page stays text: a split that resolves into
+  // one column is a jump the reader did not ask for.
+  const shown: ViewMode = raster.isSuccess ? mode : 'text'
 
   return (
     // The layout follows the column the page is in, not the window: a 352px dock must
     // stack text and scan even on a 1440px screen.
     <div className="@container">
-      {onModeChange === undefined ? <ViewSwitch mode={mode} onChange={setMode} /> : null}
-      {mode === 'text' ? text : null}
-      {mode === 'scan' ? (
+      {onModeChange === undefined && raster.isSuccess ? (
+        <ViewSwitch mode={mode} onChange={setMode} />
+      ) : null}
+      {shown === 'text' ? text : null}
+      {shown === 'scan' ? (
         <ScanPage
           documentId={scan.documentId}
           page={scan.page}
@@ -261,7 +319,7 @@ export function DocumentView({
           flat={scan.flat}
         />
       ) : null}
-      {mode === 'split' ? (
+      {shown === 'split' ? (
         <div className="grid gap-3 @min-[26rem]:grid-cols-2">
           <div className="min-w-0 @max-[26rem]:order-2">{text}</div>
           <div className="@max-[26rem]:order-1">

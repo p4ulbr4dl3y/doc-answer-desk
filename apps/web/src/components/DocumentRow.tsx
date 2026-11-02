@@ -5,7 +5,7 @@ import type { DocumentInfo } from '@/api/types'
 import { Button } from '@/components/ui'
 import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
-import { documentName, fileName, pagesLabel } from '@/lib/format'
+import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
 
 type Props = {
   document: DocumentInfo
@@ -15,6 +15,8 @@ type Props = {
   onFilterTag: (tag: Tag) => void
   activeTags: readonly Tag[]
   canRename: boolean
+  /** Set when another row in this list carries the same name, so the file is the difference. */
+  showSource?: boolean
 }
 
 /**
@@ -32,8 +34,11 @@ export function DocumentRow({
   onFilterTag,
   activeTags,
   canRename,
+  showSource = false,
 }: Props) {
   const name = documentName(document)
+  // The document's own words, or ours: `documentName` falls back to the stored file name.
+  const fromFile = !document.title?.trim() && !document.heading?.trim()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const [busy, setBusy] = useState(false)
@@ -44,7 +49,15 @@ export function DocumentRow({
   // A one-page document has no page range to choose from: the number is the whole document.
   const pages =
     document.page_to > document.page_from ? pagesLabel(document.page_from, document.page_to) : ''
-  const meta = [file && file !== name ? file : '', pages].filter(Boolean).join(' · ')
+  // The name is the identity and the file is the provenance: both at once under a row that
+  // is already labelled is one line of a key the reader did not ask for. The file appears
+  // only where it does work - when the name cannot tell two rows apart.
+  const meta = [
+    showSource && file && file !== name ? fileLabel(document.source_name || document.source) : '',
+    pages,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   function startEditing() {
     setDraft(name)
@@ -81,9 +94,16 @@ export function DocumentRow({
   }
 
   return (
-    <li className="group flex items-start gap-3 px-4 py-3.5 transition-colors duration-150 ease-out-quick hover:bg-paper/60">
+    <li
+      // The overlay link below covers the whole row, so the row is the target, not the
+      // twelve characters of its name. Selected rows take one tone step off the sheet
+      // instead of a second colour: the checkbox is 20px on a 1200px row.
+      className={`group relative flex items-start gap-3 px-4 py-3.5 transition-colors duration-150 ease-out-quick ${
+        selected ? 'bg-paper' : 'hover:bg-paper/60'
+      }`}
+    >
       {/* A 16px box is the glyph, not the target: the label around it is 44x44. */}
-      <label className="flex size-11 shrink-0 items-start justify-center pt-1">
+      <label className="relative z-10 flex size-11 shrink-0 items-start justify-center pt-1">
         <input
           type="checkbox"
           className="size-5 accent-ink"
@@ -123,20 +143,31 @@ export function DocumentRow({
             </Button>
           </form>
         ) : (
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <Link
-              to="/corpus/$documentId"
-              params={{ documentId: document.document_id }}
-              className="block min-w-0 truncate text-body font-medium tracking-[-0.005em] text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2 max-md:-my-3 max-md:py-3"
-              title={name}
-            >
-              {name}
-            </Link>
-          </div>
+          <Link
+            to="/corpus/$documentId"
+            params={{ documentId: document.document_id }}
+            // Stretched: the `::after` is the rest of the row, and it is positioned
+            // against the row, not the link — so the link itself stays unpositioned. It
+            // sits under the checkbox, the tag chips and the rename button, which lift
+            // themselves to `z-10`, so every control keeps its own click.
+            // A row whose name is the stored file has no title of its own: its name is a
+            // key, so it is set as one - mono, a step smaller - instead of dressing a
+            // machine string up as the document's own words.
+            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] hover:underline hover:decoration-marker hover:decoration-2 md:line-clamp-1 ${
+              fromFile ? 'font-mono text-caption' : 'text-body font-medium tracking-[-0.005em]'
+            }`}
+            title={name}
+          >
+            {name}
+          </Link>
         )}
 
         {meta ? (
-          <p className="numeric mt-0.5 break-words font-mono text-caption text-ink-faint">{meta}</p>
+          // One line: a file name is an identifier, and a mono one wraps inside the word —
+          // three lines of it made the rows 99, 99 and 115px tall on a phone.
+          <p title={meta} className="numeric mt-0.5 truncate font-mono text-caption text-ink-faint">
+            {meta}
+          </p>
         ) : null}
 
         {tags.length > 0 ? (
@@ -144,7 +175,7 @@ export function DocumentRow({
             {tags.map((tag) => {
               const active = hasTag(activeTags, tag)
               return (
-                <li key={`${tag.key}=${tag.value}`}>
+                <li key={`${tag.key}=${tag.value}`} className="relative z-10">
                   <button
                     type="button"
                     aria-pressed={active}
@@ -176,7 +207,7 @@ export function DocumentRow({
           onClick={startEditing}
           aria-label={`Переименовать «${name}»`}
           title="Переименовать"
-          className="flex size-11 shrink-0 items-center justify-center rounded-control text-ink-faint transition-opacity duration-150 ease-out-quick hover:bg-paper hover:text-ink focus-visible:opacity-100 md:size-8 md:opacity-50 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          className="relative z-10 hidden shrink-0 items-center justify-center rounded-control text-ink-faint transition-opacity duration-150 ease-out-quick hover:bg-paper hover:text-ink focus-visible:opacity-100 md:flex md:size-8 md:opacity-50 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
         >
           <svg
             viewBox="0 0 24 24"

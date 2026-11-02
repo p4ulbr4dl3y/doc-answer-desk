@@ -65,6 +65,19 @@ export function documentsLabel(count: number): string {
   return `${count} ${plural(count, 'документ', 'документа', 'документов')}`
 }
 
+/**
+ * «2 569 страниц» for the corpus. Only true when every document is listed: a partial page
+ * says nothing about the sizes it did not see, so it returns null rather than a guess.
+ */
+export function corpusPages(
+  documents: readonly { page_from: number; page_to: number }[] | undefined,
+  total: number | undefined,
+): string | null {
+  if (!documents || documents.length !== total) return null
+  const count = documents.reduce((sum, doc) => sum + (doc.page_to - doc.page_from + 1), 0)
+  return count > 0 ? `${count} ${plural(count, 'страница', 'страницы', 'страниц')}` : null
+}
+
 /** «по 1 документу», «по 3 документам»: the preposition governs the dative, not the nominative. */
 export function documentsDative(count: number): string {
   return `${count} ${plural(count, 'документу', 'документам', 'документам')}`
@@ -124,6 +137,49 @@ export function fileName(source: string): string {
 }
 
 /**
+ * The content hash our ingest appends to every stored name: `-2bbc1a2a`, `_e408e9e9e2`.
+ * It is an address inside our storage, not part of the document's name, and a reader has
+ * no use for it — the full recorded name stays available where it matters.
+ */
+const INGEST_HASH = /(?:^|[-_])([0-9a-f]{8,16})$/
+
+/** A run of eight digits that is a real calendar date, not a hash. `01122025` is a date. */
+function looksLikeDate(run: string): boolean {
+  if (!/^\d{8}$/.test(run)) return false
+  const valid = (day: number, month: number, year: number) =>
+    day >= 1 && day <= 31 && month >= 1 && month <= 12 && year >= 1900 && year <= 2199
+  return (
+    valid(+run.slice(0, 2), +run.slice(2, 4), +run.slice(4)) ||
+    valid(+run.slice(6, 8), +run.slice(4, 6), +run.slice(0, 4))
+  )
+}
+
+/** A name without the hashes the ingest appended, extension kept. */
+function withoutHash(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot) : ''
+  let stem = dot > 0 ? name.slice(0, dot) : name
+  // Two hashes can stack (`Constitution_e408e9e9e2-7d71dc6d`): strip until nothing moves.
+  for (let previous = ''; previous !== stem;) {
+    previous = stem
+    const found = INGEST_HASH.exec(stem)
+    if (!found || found.index === 0 || looksLikeDate(found[1] ?? '')) break
+    stem = stem.slice(0, found.index)
+  }
+  return stem + ext
+}
+
+/**
+ * A connector stores its files as `pipeline__host__name-hash.pdf`: the file is the last
+ * segment, and only that segment tells one document from another when titles collide.
+ */
+export function fileLabel(source: string): string {
+  const segments = fileName(source).split('__')
+  const file = segments.at(-1)?.trim()
+  return file ? withoutHash(file) : source
+}
+
+/**
  * How a document is named on screen: its own title when the OCR found one, else the source
  * name the ingest recorded, else an honest "Документ без названия". A client must not
  * invent a name from a slug, a hash or the first line of text (ADR-0032).
@@ -138,8 +194,8 @@ export function documentName(doc: {
   return (
     doc.title ||
     doc.heading ||
-    fileName(doc.source_name ?? '') ||
-    fileName(doc.source ?? '') ||
+    fileLabel(doc.source_name ?? '') ||
+    fileLabel(doc.source ?? '') ||
     'Документ без названия'
   )
 }
@@ -184,11 +240,106 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
+ * When something happened, placed in time: a clock alone cannot date a row, and a history
+ * lives for weeks. "сегодня"/"вчера" spare the reader of today's work the arithmetic; the
+ * year appears only when it is not this one.
+ */
+export function formatWhen(value: string | null | undefined, now = new Date()): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const clock = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' }).format(date)
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((midnight(now) - midnight(date)) / 86_400_000)
+  if (days === 0) return `сегодня, ${clock}`
+  if (days === 1) return `вчера, ${clock}`
+  const sameYear = date.getFullYear() === now.getFullYear()
+  const day = new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(date)
+  return `${day}, ${clock}`
+}
+
+/**
+ * An end time that stays honest across midnight: the clock alone when the job started and
+ * finished on one day, the date too when it did not.
+ */
+export function formatMoment(
+  started: string | null | undefined,
+  ended: string | null | undefined,
+): string {
+  if (!ended) return ''
+  const end = new Date(ended)
+  if (Number.isNaN(end.getTime())) return ''
+  const start = started ? new Date(started) : null
+  const sameDay =
+    start !== null &&
+    !Number.isNaN(start.getTime()) &&
+    start.getFullYear() === end.getFullYear() &&
+    start.getMonth() === end.getMonth() &&
+    start.getDate() === end.getDate()
+  return sameDay ? formatTime(ended) : formatDate(ended)
+}
+
+/**
+ * How long a job took. The details say when it started and when it ended, which leaves the
+ * subtraction to the reader; the interesting number is the answer, not the two ends.
+ */
+export function formatDuration(
+  started: string | null | undefined,
+  ended: string | null | undefined,
+): string {
+  if (!started || !ended) return ''
+  const start = new Date(started).getTime()
+  const end = new Date(ended).getTime()
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return ''
+  const seconds = Math.round((end - start) / 1000)
+  if (seconds < 60) return `${seconds} с`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) {
+    const rest = seconds % 60
+    return rest === 0 ? `${minutes} мин` : `${minutes} мин ${rest} с`
+  }
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest === 0 ? `${hours} ч` : `${hours} ч ${rest} мин`
+}
+
+/**
+ * What a finished job left in the index. "готово" repeated down a column says nothing;
+ * the reader's question after a job ends is what came out of it.
+ */
+export function jobResultLabel(job: {
+  documents: readonly { pages: number; chunks: number }[]
+}): string {
+  const documents = job.documents
+  if (documents.length === 0) return ''
+  const chunks = documents.reduce((sum, report) => sum + report.chunks, 0)
+  if (documents.length > 1)
+    return [documentsLabel(documents.length), chunksLabel(chunks)].join(' · ')
+  const pages = documents[0]?.pages ?? 0
+  // `стр. 1–14` rather than "14 страниц": the corpus rows label a document the same way.
+  return [pages > 0 ? pageLabel(0, pages - 1) : '', chunks > 0 ? chunksLabel(chunks) : '']
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/**
+ * The file a job works on, as a key: the connector's folder, host and ingest hash are an
+ * address, so one file must read the same here and in the corpus list.
+ */
+function jobNames(job: { targets: readonly string[] }): string[] {
+  return job.targets.map(fileLabel).filter(Boolean)
+}
+
+/**
  * What a job was asked to do, in words. `kind` and `targets` are data; the sentence is the
  * client's, so the same job can be named differently without a wire change.
  */
 export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] }): string {
-  const names = job.targets.map(fileName).filter(Boolean)
+  const names = jobNames(job)
   switch (job.kind) {
     case 'upload':
       return names[0] ? `Загрузка: ${names[0]}` : 'Загрузка документа'
@@ -202,6 +353,28 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
       return names.length === 0
         ? 'Источник: все файлы'
         : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
+    case 'corpus':
+      return 'Все документы'
+  }
+}
+
+/**
+ * The same job where the row already says where it came from: a list of rows all labelled
+ * "Загрузка:" leaves the name less room and repeats the section's own title.
+ */
+export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] }): string {
+  const names = jobNames(job)
+  const only = names[0]
+  const many = (count: number) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`
+  switch (job.kind) {
+    case 'upload':
+      return only ?? 'Документ с устройства'
+    case 'paths':
+      if (only) return names.length === 1 ? only : many(names.length)
+      return 'Файлы на устройстве'
+    case 'sources':
+      if (only) return names.length === 1 ? only : many(names.length)
+      return 'Все файлы из папки'
     case 'corpus':
       return 'Все документы'
   }

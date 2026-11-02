@@ -6,91 +6,93 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react'
 
-import { can, useDeleteDocument, useMe, usePages, useUpdateDocumentMeta } from '@/api/queries'
+import {
+  can,
+  useDeleteDocument,
+  useMe,
+  usePageRaster,
+  usePages,
+  useUpdateDocumentMeta,
+} from '@/api/queries'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
 import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { Block } from '@/lib/document'
-import { countHits, pageBlocks, withoutLeadingTitle } from '@/lib/document'
+import { countHits, pageBlocks, stripLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
-function humanPage(value: FormDataEntryValue | null): number | undefined {
-  const page = intValue(value, { min: 1 })
-  return page === undefined ? undefined : page - 1
+function PageJumpForm({
+  current,
+  pageCount,
+  onSubmit,
+}: {
+  current?: number
+  pageCount: number
+  onSubmit: (index: number) => void
+}) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const page = intValue(new FormData(event.currentTarget).get('page'), { min: 1 })
+    // An empty or past-the-end box is not a place in this document: the form stays open
+    // rather than sending the reader to a page that does not exist.
+    if (page === undefined || page > pageCount) return
+    onSubmit(page - 1)
+  }
+
+  return (
+    <form onSubmit={submit} className="flex items-end gap-2">
+      <label className="min-w-0 flex-1 text-caption text-ink-soft">
+        Страница
+        <input
+          name="page"
+          type="number"
+          min={1}
+          max={pageCount}
+          inputMode="numeric"
+          autoFocus
+          defaultValue={current === undefined ? '' : current + 1}
+          placeholder="1"
+          className="field numeric mt-1 w-full font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        />
+      </label>
+      <span className="numeric pb-2 font-mono text-caption text-ink-faint">из {pageCount}</span>
+      <Button type="submit" variant="secondary" size="sm">
+        Перейти
+      </Button>
+    </form>
+  )
 }
 
+/**
+ * The folio sits on the text's axis, not on the sheet's: a page number pinned to the paper
+ * edge while the column is centred reads as a mistake, and the rule under it is the
+ * column's rule, not the sheet's.
+ */
 function PageMark({ index }: { index: number }) {
   return (
-    <p className="numeric mb-4 border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
+    <p className="numeric mx-auto mb-4 w-full max-w-measure border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
       {pageLabel(index, index)}
     </p>
   )
 }
 
-function PageWindowForm({
-  from,
-  to,
-  pageCount,
-  onSubmit,
-}: {
-  from?: number
-  to?: number
-  pageCount: number
-  onSubmit: (window: { page_from?: number; page_to?: number }) => void
-}) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const startPage = humanPage(data.get('from'))
-    const endPage = humanPage(data.get('to'))
-    if (startPage === undefined && endPage === undefined) {
-      onSubmit({})
-      return
-    }
-    // A range past the last page is not a range the document has: it would open an empty
-    // screen and read as a broken document, so the form stops at the last page.
-    const last = Math.max(0, pageCount - 1)
-    const start = Math.min(startPage ?? endPage ?? 0, last)
-    const end = Math.min(endPage ?? startPage ?? 0, last)
-    onSubmit({ page_from: Math.min(start, end), page_to: Math.max(start, end) })
-  }
-
+/**
+ * An empty page says what it is, not what it could be: promising an image on a corpus that
+ * has no rasters is the one sentence a reader would check and find false.
+ */
+function EmptyPageText({ scan }: { scan: boolean }) {
   return (
-    <form onSubmit={submit} className="grid w-full grid-cols-2 gap-2">
-      <label className="text-caption text-ink-soft">
-        со страницы
-        <input
-          name="from"
-          type="number"
-          min={1}
-          max={pageCount}
-          inputMode="numeric"
-          defaultValue={from === undefined ? '' : from + 1}
-          className="field numeric mt-1 w-full font-mono"
-        />
-      </label>
-      <label className="text-caption text-ink-soft">
-        по страницу
-        <input
-          name="to"
-          type="number"
-          min={1}
-          max={pageCount}
-          inputMode="numeric"
-          defaultValue={to === undefined ? '' : to + 1}
-          className="field numeric mt-1 w-full font-mono"
-        />
-      </label>
-      <Button type="submit" size="sm" className="col-span-2 w-full">
-        Показать
-      </Button>
-    </form>
+    <p className="mx-auto w-full max-w-measure text-small text-ink-faint">
+      {scan
+        ? 'На этой странице нет распознанного текста — только изображение.'
+        : 'На этой странице нет распознанного текста.'}
+    </p>
   )
 }
 
@@ -99,6 +101,18 @@ function PageWindowForm({
  * the reader is looking at, in both the text and the scan.
  */
 const READING_LINE = 14
+
+/** Below this many sheets, scrolling reaches every page and a jump form is furniture. */
+const PAGE_JUMP_MIN = 4
+/**
+ * Where the rail's "you are here" sits: a third of the window down, not just under the
+ * header. At the header line a section whose heading is already in front of the reader
+ * still belongs to the previous one, and the rail lags a page behind the text.
+ */
+const OUTLINE_LINE_RATIO = 0.4
+const OUTLINE_LINE_MAX = 380
+/** Below this a list of headings fits under the eye; above it, it needs its own filter. */
+const OUTLINE_FILTER_AFTER = 25
 const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
 const MIN_SPLIT = 0.3
 const MAX_SPLIT = 0.7
@@ -291,6 +305,14 @@ export function DocumentScreen() {
   const [renaming, setRenaming] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
+  const [outlineFilter, setOutlineFilter] = useState('')
+  // A rail of three hundred headings is one control, not three hundred tab stops: the list
+  // takes a single stop and the arrows move inside it, like every other list widget.
+  const [outlineActive, setOutlineActive] = useState(0)
+  // Which heading the reading line is under. A rail of 366 entries that never says where
+  // you are is a list of links, not a map.
+  const [outlineCurrent, setOutlineCurrent] = useState<string | null>(null)
+  const outlineRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [draft, setDraft] = useState('')
   const rename = useUpdateDocumentMeta()
 
@@ -352,15 +374,39 @@ export function DocumentScreen() {
   // A one-page document has nothing to page through: the window form, the "whole document"
   // reset and the page arrows would all be controls without a job.
   const multiPage = pageCount > 1
+  /*
+    A jump form earns its place only when the document is longer than the screen can show
+    at once. Under that, the reader is one flick away from any page and the popover has
+    exactly one place it could send them — with the count printed above the text anyway.
+  */
+  const jumpable = pageCount > PAGE_JUMP_MIN
 
-  /** The canonical pages are the document; the reader renders them as they were OCR'd. */
+  // The heading the OCR read is the document's own name; the upload's title is usually a
+  // file name and belongs in the subtitle, where provenance belongs.
+  const name = documentName(
+    pages.data ?? {
+      document_id: documentId,
+      title: '',
+      source_name: '',
+      source: '',
+    },
+  )
+  const heading = pages.data?.heading?.trim() ?? ''
+  const title = heading || name
+
+  /**
+   * The canonical pages are the document; the reader renders them as they were OCR'd.
+   * The copy of the title the OCR left as the first heading is dropped here, in the page
+   * list, not in the render: a page emptied by that copy has to be told apart from a page
+   * that never had text, or it renders as a bare sheet with a page number and nothing else.
+   */
   const canonical = useMemo(
     () =>
-      (pages.data?.pages ?? []).map((page) => ({
-        page,
-        blocks: pageBlocks(page),
-      })),
-    [pages.data],
+      stripLeadingTitle(
+        (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
+        title,
+      ),
+    [pages.data, title],
   )
 
   const blocks = useMemo<Block[]>(() => canonical.flatMap((item) => item.blocks), [canonical])
@@ -376,6 +422,21 @@ export function DocumentScreen() {
     const last = Math.max(0, pageCount - 1)
     const start = Math.min(Math.max(0, (search.page_from ?? 0) + delta), last)
     open({ page_from: start, page_to: Math.min(start + span, last) })
+  }
+
+  /**
+   * A page is a place in the document. When the whole document is loaded that place is a
+   * scroll; when only a window of it is (a citation link, or a document too big to load),
+   * it is the window that moves.
+   */
+  function goToPage(index: number) {
+    const last = Math.max(0, pageCount - 1)
+    const target = Math.min(Math.max(0, index), last)
+    if (!windowed && !pages.isError) {
+      scrollToPage(target)
+      return
+    }
+    open({ page_from: target, page_to: Math.min(target + span, last) })
   }
 
   function jump(index: number) {
@@ -507,33 +568,34 @@ export function DocumentScreen() {
   }, [comparing, canonical, markActive])
 
   // The heading the OCR read is the document's own name; the upload's title is usually a
-  // file name and belongs in the subtitle, where provenance belongs.
-  const name = documentName(
-    pages.data ?? {
-      document_id: documentId,
-      title: '',
-      source_name: '',
-      source: '',
-    },
-  )
-  const heading = pages.data?.heading?.trim() ?? ''
-  const title = heading || name
-
   // A page number is a way to move through a document, not a fact about a one-page one.
+  // The stored file name is not a subtitle: the reader is already inside the document, and
+  // `ecology__mnr-gov-ru__2026-04-006189c2.pdf` under the heading says nothing they can use.
+  // It stays reachable through the actions, where it is a copy, not a caption.
   const source = pages.data?.source_name?.trim() ?? ''
-  const subtitle = [
-    source && source !== title ? source : '',
-    multiPage ? pagesLabel(0, pageCount - 1) : '',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const subtitle = multiPage ? pagesLabel(0, pageCount - 1) : ''
+  // No heading, no title, only a stored file: the name on screen is a key, so it is set
+  // in mono. Serif is the document's own words; mono is ours.
+  const fromFile = !heading && Boolean(source) && name !== 'Документ без названия'
 
-  /** The headings the OCR kept: a way into a long document that is not a page number. */
+  /**
+   * The headings the OCR kept: a way into a long document that is not a page number.
+   * Nothing is dropped or reordered — a repeated section name is the document repeating
+   * itself, and a rail that silently edited the list would be lying about the file. The
+   * filter is what makes three hundred entries usable.
+   */
   const outline = useMemo(() => {
-    const items = canonical.flatMap(({ blocks: pageContent }) =>
+    const items = canonical.flatMap(({ page, blocks: pageContent }) =>
       pageContent.flatMap((block) =>
         block.kind === 'heading' && block.id && block.text.trim().length > 0
-          ? [{ id: block.id, text: block.text.trim() }]
+          ? [
+              {
+                id: block.id,
+                text: block.text.replace(/\s+/g, ' ').trim(),
+                // The page is what makes an entry a distance, not just a phrase.
+                page: page.index,
+              },
+            ]
           : [],
       ),
     )
@@ -544,6 +606,72 @@ export function DocumentScreen() {
       : items
   }, [canonical, title])
 
+  // A wall of entries without a filter is not navigation, it is a scrollbar.
+  const showOutlineFilter = outline.length > OUTLINE_FILTER_AFTER
+  const outlineQuery = outlineFilter.trim().toLocaleLowerCase('ru-RU')
+  const shownOutline = useMemo(
+    () =>
+      outlineQuery
+        ? outline.filter((item) => item.text.toLocaleLowerCase('ru-RU').includes(outlineQuery))
+        : outline,
+    [outline, outlineQuery],
+  )
+
+  // The rail follows the reading line in the single-column view; in the split the text pane
+  // is its own scroller and the rail is hidden, so window scroll is the only source.
+  useEffect(() => {
+    if (comparing) return
+    const root = listRef.current
+    if (!root) return
+    if (outline.length === 0) return
+    const ids = new Set(outline.map((item) => item.id))
+    let frame = 0
+    function update() {
+      frame = 0
+      const nodes = Array.from(root?.querySelectorAll('[data-block-id]') ?? [])
+      if (nodes.length === 0) return
+      const line = Math.min(OUTLINE_LINE_MAX, Math.round(window.innerHeight * OUTLINE_LINE_RATIO))
+      // Blocks are in document order, so the reading line is a binary search, not a walk
+      // over 600 rectangles on every frame.
+      let low = 0
+      let high = nodes.length - 1
+      let found = -1
+      while (low <= high) {
+        const middle = (low + high) >> 1
+        const top = nodes[middle]?.getBoundingClientRect().top ?? 0
+        if (top <= line) {
+          found = middle
+          low = middle + 1
+        } else {
+          high = middle - 1
+        }
+      }
+      // The nearest heading above the line: a paragraph between two sections belongs to
+      // the section it follows, not to nothing.
+      let id: string | null = null
+      for (let index = found; index >= 0; index -= 1) {
+        const candidate = nodes[index]?.getAttribute('data-block-id') ?? null
+        if (candidate && ids.has(candidate)) {
+          id = candidate
+          break
+        }
+      }
+      setOutlineCurrent(id)
+    }
+    function schedule() {
+      if (frame) return
+      frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [comparing, outline])
+
   function jumpToBlock(id: string) {
     // The outline closes in the same click; scrolling after that commit lands on the heading
     // instead of where the open panel used to push it.
@@ -553,7 +681,20 @@ export function DocumentScreen() {
   }
 
   const mediaType = pages.data?.media_type ?? ''
-  const scanAvailable = mediaType === 'application/pdf' || mediaType.startsWith('image/')
+  // A format that can hold a scan is not the same as a document that has one: a text
+  // import of a PDF has pages and blocks and no raster. One cheap render settles it, and
+  // the answer hides the switch rather than leaving a mode that only reports its absence.
+  // Nothing is offered before that answer: while the probe is pending every page would ask
+  // for its own raster, so a corpus without scans paid one 410 per page. One question per
+  // document is the whole point.
+  const rasterProbe = usePageRaster(documentId, canonical[0]?.page.index ?? -1)
+  const canHoldScan = mediaType === 'application/pdf' || mediaType.startsWith('image/')
+  const scanAvailable = canHoldScan && rasterProbe.isSuccess
+  const mode: ViewMode = scanAvailable ? viewMode : 'text'
+
+  // The stored mode is a preference; a page that cannot be shown as a scan overrides it
+  // at render time, so a bookmarked split on a text document opens as text and the
+  // preference survives for the next document that does have scans.
 
   usePageTitle(title || 'Документ')
 
@@ -603,6 +744,16 @@ export function DocumentScreen() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
+      {/*
+        A 168-page document is 600 tab stops of page furniture; the first thing a keyboard
+        meets should be the text, not the header, the outline and the page toolbars.
+      */}
+      <a
+        href="#doc-start"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-0 focus:top-0 focus:z-30 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-small focus:text-sheet"
+      >
+        К документу
+      </a>
       <header className="relative space-y-3 border-b border-rule pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
@@ -612,12 +763,13 @@ export function DocumentScreen() {
           >
             <span aria-hidden="true">←</span> Документы
           </Link>
-          <div className="flex items-center gap-1">
+          {/* `relative` here, so the popovers below hang from this row and not from the masthead. */}
+          <div className="relative flex items-center gap-1">
             <Button
               variant="ghost"
               size="sm"
               aria-expanded={searchOpen}
-              aria-label="Найти в документе"
+              aria-label="Найти в тексте документа"
               onClick={() => {
                 setSearchOpen((open) => !open)
                 if (searchOpen) setQuery('')
@@ -635,7 +787,7 @@ export function DocumentScreen() {
                 <circle cx="11" cy="11" r="6.5" />
                 <path d="m16 16 4.5 4.5" />
               </svg>
-              <span className="hidden sm:inline">Найти</span>
+              <span className="hidden sm:inline">В тексте</span>
             </Button>
             {outline.length > 1 ? (
               <Button
@@ -663,7 +815,7 @@ export function DocumentScreen() {
                 <span className="hidden sm:inline">Содержание</span>
               </Button>
             ) : null}
-            {multiPage ? (
+            {jumpable ? (
               <Button
                 ref={pagesButtonRef}
                 variant="ghost"
@@ -713,50 +865,49 @@ export function DocumentScreen() {
                   : []),
               ]}
             />
+            {pagesOpen && jumpable ? (
+              <div
+                ref={pagesRef}
+                className="max-h-[70dvh] w-full overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
+              >
+                <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
+                  <p className="text-small font-medium text-ink">Страницы</p>
+                  <CloseButton
+                    label="Закрыть страницы"
+                    onClick={() => {
+                      setPagesOpen(false)
+                      pagesButtonRef.current?.focus()
+                    }}
+                  />
+                </div>
+                <PageJumpForm
+                  current={search.page_from}
+                  pageCount={pageCount}
+                  onSubmit={(index) => {
+                    setPagesOpen(false)
+                    goToPage(index)
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
 
         <div className="min-w-0">
-          <h1 className="break-words font-serif text-heading tracking-[-0.01em] text-ink sm:text-display">
+          <h1
+            className={`break-words tracking-[-0.01em] text-ink ${
+              fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading sm:text-display'
+            }`}
+            title={source && source !== title ? source : undefined}
+          >
             {title}
           </h1>
           {subtitle ? (
-            <p className="mt-1 truncate text-caption text-ink-faint" title={subtitle}>
+            <p className="numeric mt-1 truncate text-caption text-ink-faint" title={subtitle}>
               {subtitle}
             </p>
           ) : null}
         </div>
-
-        {pagesOpen && multiPage ? (
-          <div
-            ref={pagesRef}
-            className="max-h-[70dvh] overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
-          >
-            <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
-              <p className="text-small font-medium text-ink">Страницы</p>
-              <CloseButton
-                label="Закрыть страницы"
-                onClick={() => {
-                  setPagesOpen(false)
-                  pagesButtonRef.current?.focus()
-                }}
-              />
-            </div>
-            <PageWindowForm
-              key={`${search.page_from ?? 'all'}-${search.page_to ?? 'all'}`}
-              from={search.page_from}
-              to={search.page_to}
-              pageCount={pageCount}
-              onSubmit={(next) => {
-                setPagesOpen(false)
-                open(next)
-              }}
-            />
-            <p className="mt-2 text-caption leading-5 text-ink-faint">
-              Оставьте поля пустыми, чтобы увидеть весь документ.
-            </p>
-          </div>
-        ) : null}
 
         {outlineOpen && outline.length > 1 ? (
           <>
@@ -773,22 +924,38 @@ export function DocumentScreen() {
               <p className="mb-1 px-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
                 Содержание
               </p>
-              <ul>
-                {outline.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOutlineOpen(false)
-                        jumpToBlock(item.id)
-                      }}
-                      className="flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors hover:bg-paper md:min-h-9"
-                    >
-                      <span className="truncate">{item.text}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {showOutlineFilter ? (
+                <label className="mb-1 block px-1">
+                  <span className="sr-only">Найти раздел</span>
+                  <input
+                    type="search"
+                    value={outlineFilter}
+                    onChange={(event) => setOutlineFilter(event.target.value)}
+                    placeholder="Найти раздел"
+                    className="field min-h-11 px-2 text-small md:min-h-9"
+                  />
+                </label>
+              ) : null}
+              {shownOutline.length === 0 ? (
+                <p className="px-2 py-1 text-caption text-ink-faint">Ничего не нашлось.</p>
+              ) : (
+                <ul>
+                  {shownOutline.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOutlineOpen(false)
+                          jumpToBlock(item.id)
+                        }}
+                        className="flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors hover:bg-paper md:min-h-9"
+                      >
+                        <span className="truncate">{item.text}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </>
         ) : null}
@@ -853,7 +1020,7 @@ export function DocumentScreen() {
         <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14">
           <div className="flex flex-wrap items-center gap-2">
             <label className="min-w-0 flex-1">
-              <span className="sr-only">Найти в документе</span>
+              <span className="sr-only">Найти в тексте документа</span>
               <input
                 autoFocus
                 type="search"
@@ -868,7 +1035,7 @@ export function DocumentScreen() {
                     setQuery('')
                   }
                 }}
-                placeholder="Найти в документе"
+                placeholder="Найти в тексте"
                 className="field"
               />
             </label>
@@ -925,11 +1092,16 @@ export function DocumentScreen() {
           >
             Позже →
           </Button>
+          <Button variant="ghost" size="sm" onClick={() => open({})}>
+            Весь документ
+          </Button>
         </div>
       ) : null}
 
       {scanAvailable && canonical.length > 0 ? (
-        <ViewSwitch mode={viewMode} onChange={setViewMode} />
+        <div className={comparing ? 'w-full' : 'mx-auto w-full max-w-sheet'}>
+          <ViewSwitch mode={mode} onChange={setViewMode} />
+        </div>
       ) : null}
 
       <div className="flex items-start gap-8">
@@ -943,9 +1115,6 @@ export function DocumentScreen() {
                 title="Документ не загрузился"
                 onRetry={() => void pages.refetch()}
               />
-              <p className="text-small text-ink-soft">
-                Если документ большой, откройте его частями через «Страницы».
-              </p>
             </div>
           ) : null}
 
@@ -985,28 +1154,20 @@ export function DocumentScreen() {
                   ref={textPaneRef}
                   data-pane="text"
                   style={{ flexGrow: splitRatio }}
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pr-1"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0"
                 >
-                  {canonical.map(({ page, blocks: pageContent }, index) => (
+                  {canonical.map(({ page, blocks: pageContent }) => (
                     <section
                       key={page.index}
                       id={`text-page-${page.index}`}
                       data-page-index={page.index}
-                      className="page-sheet scroll-mt-16 px-4 py-5 sm:px-6 sm:py-7"
+                      className="page-sheet page-sheet-tight scroll-mt-16"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
                       {pageContent.length > 0 ? (
-                        <DocumentView
-                          blocks={
-                            index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent
-                          }
-                          query={query}
-                          mode="text"
-                        />
+                        <DocumentView blocks={pageContent} query={query} mode="text" />
                       ) : (
-                        <p className="text-small text-ink-faint">
-                          На этой странице нет распознанного текста — только изображение.
-                        </p>
+                        <EmptyPageText scan={scanAvailable} />
                       )}
                     </section>
                   ))}
@@ -1039,14 +1200,14 @@ export function DocumentScreen() {
                   ref={scanPaneRef}
                   data-pane="scan"
                   style={{ flexGrow: 1 - splitRatio }}
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 lg:pl-1"
+                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0"
                 >
                   {canonical.map(({ page }) => (
                     <section
                       key={page.index}
                       id={`scan-page-${page.index}`}
                       data-page-index={page.index}
-                      className="page-sheet scroll-mt-16 px-3 py-4"
+                      className="page-sheet page-sheet-tight scroll-mt-16"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
                       <ScanPage
@@ -1062,20 +1223,23 @@ export function DocumentScreen() {
                 </div>
               </div>
             ) : (
-              <ol ref={listRef} className="mx-auto w-full max-w-[52rem] space-y-5">
-                {canonical.map(({ page, blocks: pageContent }, index) => (
+              <ol ref={listRef} id="doc-start" tabIndex={-1} className="w-full space-y-5">
+                {canonical.map(({ page, blocks: pageContent }) => (
                   <li
                     key={page.index}
                     id={`page-${page.index}`}
                     data-page-index={page.index}
-                    className="page-sheet scroll-mt-16 px-4 py-5 sm:px-8 sm:py-8 md:scroll-mt-28 md:px-12"
+                    /* A page range is not a reading surface for a side rail: nothing to
+                       tab into, but a skip link can land here. */
+                    tabIndex={-1}
+                    className="page-sheet scroll-mt-16 md:scroll-mt-28"
                   >
                     {multiPage ? <PageMark index={page.index} /> : null}
                     {pageContent.length > 0 ? (
                       <DocumentView
-                        blocks={index === 0 ? withoutLeadingTitle(pageContent, title) : pageContent}
+                        blocks={pageContent}
                         query={query}
-                        mode={viewMode}
+                        mode={mode}
                         onModeChange={setViewMode}
                         scan={
                           scanAvailable
@@ -1091,9 +1255,7 @@ export function DocumentScreen() {
                         }
                       />
                     ) : (
-                      <p className="text-small text-ink-faint">
-                        На этой странице нет распознанного текста — только изображение.
-                      </p>
+                      <EmptyPageText scan={scanAvailable} />
                     )}
                   </li>
                 ))}
@@ -1103,23 +1265,76 @@ export function DocumentScreen() {
         </div>
 
         {outline.length > 1 && !comparing ? (
-          <nav aria-label="Содержание" className="sticky top-24 hidden w-56 shrink-0 xl:block">
+          <nav
+            aria-label="Содержание"
+            className="sticky top-24 hidden w-56 shrink-0 self-start xl:block"
+          >
             <p className="mb-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
               Содержание
             </p>
-            <ul className="space-y-0.5 border-l border-rule">
-              {outline.map((item) => (
+            {showOutlineFilter ? (
+              <label className="mb-2 block">
+                <span className="sr-only">Найти раздел</span>
+                <input
+                  type="search"
+                  value={outlineFilter}
+                  onChange={(event) => setOutlineFilter(event.target.value)}
+                  placeholder="Найти раздел"
+                  className="field min-h-9 px-2 text-caption"
+                />
+              </label>
+            ) : null}
+            {/*
+              The rail scrolls on its own. A sticky column taller than the window cannot
+              be read past its own height, and a 366-entry outline is 19 000px.
+            */}
+            <ul
+              className="max-h-[calc(100dvh-11rem)] space-y-0.5 overflow-y-auto border-l border-rule"
+              onKeyDown={(event) => {
+                const last = shownOutline.length - 1
+                if (last < 0) return
+                const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+                if (step === 0 && event.key !== 'Home' && event.key !== 'End') return
+                event.preventDefault()
+                const next =
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? last
+                      : Math.min(last, Math.max(0, outlineActive + step))
+                setOutlineActive(next)
+                const node = outlineRefs.current[next]
+                node?.focus()
+                node?.scrollIntoView({ block: 'nearest' })
+              }}
+            >
+              {shownOutline.map((item, index) => (
                 <li key={item.id}>
                   <button
                     type="button"
+                    ref={(node) => {
+                      outlineRefs.current[index] = node
+                    }}
+                    tabIndex={index === Math.min(outlineActive, shownOutline.length - 1) ? 0 : -1}
                     onClick={() => jumpToBlock(item.id)}
-                    className="-ml-px block w-full border-l border-transparent py-1 pl-3 pr-1 text-left text-caption leading-5 text-ink-soft transition-colors hover:border-ink hover:text-ink"
+                    aria-current={item.id === outlineCurrent ? 'true' : undefined}
+                    className={`-ml-px flex w-full items-baseline gap-2 border-l py-1 pl-3 pr-1 text-left text-caption leading-5 transition-colors ${
+                      item.id === outlineCurrent
+                        ? 'border-ink font-medium text-ink'
+                        : 'border-transparent text-ink-soft hover:border-ink-faint hover:text-ink'
+                    }`}
                   >
-                    {item.text}
+                    <span className="line-clamp-2 min-w-0 flex-1">{item.text}</span>
+                    <span className="numeric shrink-0 font-mono text-micro text-ink-faint">
+                      {item.page + 1}
+                    </span>
                   </button>
                 </li>
               ))}
             </ul>
+            {shownOutline.length === 0 ? (
+              <p className="pl-3 text-caption text-ink-faint">Ничего не нашлось.</p>
+            ) : null}
           </nav>
         ) : null}
       </div>

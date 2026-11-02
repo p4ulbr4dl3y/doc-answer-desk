@@ -8,6 +8,8 @@
 
 import type { Page, PageTable } from '@/api/types'
 
+import { bboxFraction, type FractionRect } from './bbox'
+
 export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
 export type TableRow = { cells: TableCell[]; header: boolean }
 export type Block = (
@@ -17,6 +19,8 @@ export type Block = (
 ) & {
   /** The OCR's own id: an anchor for the outline, never shown to the reader. */
   id?: string
+  /** This block is the next line of the block above, not a new paragraph. */
+  tight?: boolean
 }
 
 const BR = /<br\s*\/?>/gi
@@ -59,7 +63,14 @@ function decodeEntities(text: string): string {
  * are decoded because OCR writes them.
  */
 function blockText(text: string): string {
-  return decodeEntities(text.replace(BR, '\n').replace(TAG, '')).replaceAll('\u00a0', ' ').trim()
+  const flat = decodeEntities(text.replace(BR, '\n').replace(TAG, '')).replaceAll('\u00a0', ' ')
+  // A heading sometimes arrives with its markdown marker still attached — `## Обращение к
+  // акционерам`. The page shows words, not notation, so the marker goes before layout.
+  // A space before a comma is an artefact of the layout, not of the language.
+  return flat
+    .replace(/(^|\n)#{1,6}\s+/g, '$1')
+    .replace(/[ \t\n]+([,.;:!?])/g, '$1')
+    .trim()
 }
 
 /**
@@ -69,12 +80,25 @@ function blockText(text: string): string {
  */
 const DECORATION = new Set(['header', 'footer', 'page_number', 'figure'])
 
+/**
+ * A cell is a line of the document, so it carries the same layout artefacts: a space before
+ * a comma is the column boundary, not the language. Every line is tidied on its own — the
+ * newline the core keeps for `<br/>` is the cell's own structure.
+ */
+function cellLine(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+([,.;:!?])/g, '$1').trimEnd())
+    .join('\n')
+    .trim()
+}
+
 /** Cell text arrives normalized from the core: unescaped, tag-free, one line per `<br/>`. */
 function pageTable(table: PageTable): TableRow[] {
   const rows: TableRow[] = []
   for (const row of table.rows) {
     const cells = row.cells.map((cell) => ({
-      text: cell.text,
+      text: cellLine(cell.text),
       colspan: cell.colspan,
       rowspan: cell.rowspan,
       header: cell.header,
@@ -92,24 +116,48 @@ function pageTable(table: PageTable): TableRow[] {
  */
 export function pageBlocks(page: Page): Block[] {
   const blocks: Block[] = []
+  let last: FractionRect | null = null
+  let lastKind: Block['kind'] | undefined
   for (const block of page.blocks) {
     if (DECORATION.has(block.type)) continue
     if (block.tables.length > 0) {
       for (const table of block.tables) {
         const rows = pageTable(table)
-        if (rows.length > 0) blocks.push({ kind: 'table', rows, id: block.block_id })
+        if (rows.length > 0) {
+          blocks.push({ kind: 'table', rows, id: block.block_id })
+          last = null
+          lastKind = 'table'
+        }
       }
       continue
     }
     const text = blockText(block.text)
     if (!text) continue
-    blocks.push({
-      kind: block.type === 'title' ? 'heading' : 'paragraph',
-      text,
-      id: block.block_id,
-    })
+    const kind = block.type === 'title' ? 'heading' : 'paragraph'
+    const rect = bboxFraction(block.bbox, page)
+    const tight =
+      kind === 'paragraph' && lastKind === 'paragraph' && rect !== null && isNextLine(last, rect)
+    blocks.push({ kind, text, id: block.block_id, ...(tight ? { tight } : {}) })
+    last = rect
+    lastKind = kind
   }
   return blocks
+}
+
+/**
+ * Two blocks are consecutive lines when the page left less than half a line between them.
+ * The OCR cuts a ragged block - a signature, an address, a caption - into one block per
+ * line, and rendering each as its own paragraph turned a page into a poem: every line a
+ * stanza, every gap the height of a paragraph break. The whitespace on the page is the
+ * only honest signal, so it decides, and the text never has to be guessed at.
+ *
+ * A page without geometry says nothing and nothing is joined: unmeasured is not the same
+ * as touching.
+ */
+function isNextLine(previous: FractionRect | null, block: FractionRect): boolean {
+  if (!previous) return false
+  const gap = block.y - (previous.y + previous.height)
+  return gap >= 0 && gap < 0.55 * block.height
 }
 
 /**
@@ -120,48 +168,134 @@ export function pageBlocks(page: Page): Block[] {
 export function withoutLeadingTitle(blocks: Block[], title: string): Block[] {
   const first = blocks[0]
   if (first?.kind !== 'heading') return blocks
-  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru-RU')
-  if (normalize(first.text) !== normalize(title)) return blocks
+  if (normalizeText(first.text) !== normalizeText(title)) return blocks
   return blocks.slice(1)
+}
+
+function normalizeText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLocaleLowerCase('ru-RU')
+}
+
+/**
+ * The OCR usually repeats the document's own name as the first heading, and that name is
+ * already the page's H1. The copy is dropped on the first page that actually carries it —
+ * not on page one: a cover read as headers and a figure only leaves the real title on the
+ * third page, and stripping a page that has no heading strips nothing and fixes nothing.
+ */
+export function stripLeadingTitle<P extends { blocks: Block[] }>(
+  pages: readonly P[],
+  title: string,
+): P[] {
+  if (!title.trim()) return [...pages]
+  const index = pages.findIndex((page) => withoutLeadingTitle(page.blocks, title) !== page.blocks)
+  if (index < 0) return [...pages]
+  const page = pages[index]
+  if (!page) return [...pages]
+  const next = [...pages]
+  next[index] = { ...page, blocks: withoutLeadingTitle(page.blocks, title) }
+  return next
 }
 
 export type Segment = { text: string; hit: boolean }
 
-/** Case-insensitive split for the in-document search; no regex, so OCR symbols are safe. */
+/**
+ * Russian inflects the end of a word, so a query word is matched by its stem: "сроки
+ * оплаты" must mark "Срок ... оплата", or a search marks nothing on the very pages it
+ * found. The stem is the word with the inflection cut off, not a dictionary lemma.
+ */
+function stem(token: string): string {
+  if (token.length >= 7) return token.slice(0, -2)
+  if (token.length >= 5) return token.slice(0, -1)
+  return token
+}
+
+/**
+ * The words a query is made of. A person typing "сроки оплаты" expects both words marked,
+ * not the phrase: a marked fragment is where the words are, and the words are separate.
+ * Punctuation is not a word, two-letter floor, no duplicates, longest first so a longer
+ * stem wins over a shorter one at the same position.
+ */
+export function queryTokens(query: string): string[] {
+  const words = query.toLocaleLowerCase('ru-RU').split(/[^\p{L}\p{N}]+/u)
+  const stems = new Set(words.filter((word) => word.length >= 2).map((word) => stem(word)))
+  return [...stems]
+    .filter((value) => value.length >= 2)
+    .sort((left, right) => right.length - left.length)
+}
+
+function escapePattern(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * One pattern for every word, so the text is walked once and no mark nests in another.
+ * A stem may only start where a word starts: "ндс" is inside "конденсат", and a search
+ * for a three-letter acronym must not report a bank's report on condensate as a place
+ * where it appears. Russian inflects the end of a word, not the beginning, so anchoring
+ * the start costs nothing the stem was there for.
+ */
+export function queryPattern(query: string): RegExp | null {
+  const tokens = queryTokens(query)
+  if (tokens.length === 0) return null
+  return new RegExp(`(?<![\\p{L}\\p{N}])(${tokens.map(escapePattern).join('|')})`, 'giu')
+}
+
+const WORD = /[\p{L}\p{N}]/u
+
+/**
+ * A stem matches inside a word, so the match is grown back to the whole word on both
+ * sides: marking "Опасн" in "Опасный" is a fragment of a highlight, not a highlight.
+ */
+function wholeWord(text: string, start: number, end: number): [number, number] {
+  let from = start
+  let to = end
+  while (from > 0 && WORD.test(text[from - 1] ?? '')) from -= 1
+  while (to < text.length && WORD.test(text[to] ?? '')) to += 1
+  return [from, to]
+}
+
+/** Case-insensitive split for the in-document search; OCR symbols are escaped, not trusted. */
 export function highlight(text: string, query: string): Segment[] {
-  const needle = query.trim().toLocaleLowerCase('ru-RU')
-  if (needle.length < 2) return text ? [{ text, hit: false }] : []
-  const haystack = text.toLocaleLowerCase('ru-RU')
+  const pattern = queryPattern(query)
+  if (!pattern) return text ? [{ text, hit: false }] : []
   const segments: Segment[] = []
   let last = 0
-  let index = haystack.indexOf(needle)
-  while (index !== -1) {
-    if (index > last) segments.push({ text: text.slice(last, index), hit: false })
-    segments.push({ text: text.slice(index, index + needle.length), hit: true })
-    last = index + needle.length
-    index = haystack.indexOf(needle, last)
+  for (const match of text.matchAll(pattern)) {
+    const [from, to] = wholeWord(text, match.index, match.index + match[0].length)
+    if (from < last) continue
+    if (from > last) segments.push({ text: text.slice(last, from), hit: false })
+    segments.push({ text: text.slice(from, to), hit: true })
+    last = to
   }
   if (last < text.length) segments.push({ text: text.slice(last), hit: false })
   return segments
 }
 
+/** How many times the words of the query are found in one text. */
+export function matchCount(text: string, pattern: RegExp): number {
+  let total = 0
+  let match = pattern.exec(text)
+  while (match) {
+    total += 1
+    // A zero-length match would loop forever; the pattern never produces one, but a
+    // caller may pass its own.
+    pattern.lastIndex = match.index + Math.max(match[0].length, 1)
+    match = pattern.exec(text)
+  }
+  pattern.lastIndex = 0
+  return total
+}
+
 export function countHits(blocks: Block[], query: string): number {
-  const needle = query.trim().toLocaleLowerCase('ru-RU')
-  if (needle.length < 2) return 0
+  const pattern = queryPattern(query)
+  if (!pattern) return 0
   let total = 0
   for (const block of blocks) {
     const texts =
       block.kind === 'table'
         ? block.rows.flatMap((row) => row.cells.map((cell) => cell.text))
         : [block.text]
-    for (const value of texts) {
-      const haystack = value.toLocaleLowerCase('ru-RU')
-      let index = haystack.indexOf(needle)
-      while (index !== -1) {
-        total += 1
-        index = haystack.indexOf(needle, index + needle.length)
-      }
-    }
+    for (const value of texts) total += matchCount(value, pattern)
   }
   return total
 }

@@ -7,8 +7,8 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { isCancelled } from '@/lib/errors'
-import { documentName } from '@/lib/format'
+import { ApiError, isCancelled } from '@/lib/errors'
+import { documentName, fileLabel } from '@/lib/format'
 
 import * as api from './client'
 import type { CorpusSort } from './client'
@@ -106,6 +106,34 @@ export function usePages(documentId: string, from?: number, to?: number) {
   })
 }
 
+/** The smallest render the API allows: enough to learn whether a raster exists. */
+const SCAN_PROBE_SIDE = 64
+
+/**
+ * Whether a page has a raster behind it at all.
+ *
+ * A document added as text has pages and blocks but no image: the API answers 410/415.
+ * A switch that offers "Скан" on such a page only announces its own absence, so the
+ * screens ask this one cheap question first — a 64px render, cached under its own key so
+ * the real viewer still fetches the size it needs.
+ */
+export function usePageRaster(documentId: string, index: number) {
+  return useQuery({
+    queryKey: ['page-raster', documentId, index],
+    queryFn: () => api.pageImage(documentId, index, SCAN_PROBE_SIDE),
+    enabled: documentId.length > 0 && index >= 0,
+    // A negative answer is an answer: retrying it only repeats the same 410.
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 10 * 60_000,
+  })
+}
+
+/** A page that has no image and never will: the document was added as text. */
+export function pageHasNoRaster(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 410 || error.status === 415)
+}
+
 /** One page as a raster, cached by document, index and long side. */
 export function usePageImage(documentId: string, index: number, maxSide = 1600) {
   return useQuery({
@@ -138,6 +166,11 @@ export type DocumentRef = {
   name: string
   /** How many pages the document has; `1` means a page number adds nothing. */
   pages: number
+  /**
+   * The file it came from. Two documents may share a title ("ПУБЛИЧНАЯ ОФЕРТА" three
+   * times) and only the file tells them apart, so a screen showing both can say which.
+   */
+  file?: string
 }
 
 /**
@@ -152,6 +185,7 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
       refs.set(document.document_id, {
         name: documentName(document),
         pages: document.page_to - document.page_from + 1,
+        file: fileLabel(document.source_name ?? document.source ?? '') || undefined,
       })
     }
     return refs
@@ -174,7 +208,13 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
       const data = lookups[index]?.data
       refs.set(
         documentId,
-        data && data.page_count > 0 ? { name: documentName(data), pages: data.page_count } : null,
+        data && data.page_count > 0
+          ? {
+              name: documentName(data),
+              pages: data.page_count,
+              file: fileLabel(data.source_name ?? data.source ?? '') || undefined,
+            }
+          : null,
       )
     })
     return refs
@@ -248,6 +288,8 @@ export type LiveTurn = {
   text: string
   phase: 'streaming' | 'done'
   answer: AskResponse | null
+  /** Epoch ms the turn started: the live line counts its own wait, not the page's. */
+  startedAt: number
 }
 
 function withStep(steps: LiveStep[], event: Extract<AskStreamEvent, { type: 'step' }>): LiveStep[] {
@@ -313,6 +355,7 @@ export function useLiveAsk() {
         text: '',
         phase: 'streaming',
         answer: null,
+        startedAt: Date.now(),
       })
       // A superseded turn must not write into the turn that replaced it. The check runs
       // now, not inside the updater: React may defer updaters past `finally`.
