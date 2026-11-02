@@ -1,3 +1,5 @@
+import type { Ref } from 'react'
+
 import { useCopy } from '@/lib/useCopy'
 
 /**
@@ -13,6 +15,8 @@ export function CopyButton({
   idle,
   done,
   failed = 'Не удалось скопировать',
+  shortcut,
+  buttonRef,
 }: {
   text: string
   /** What the button says before it is pressed. */
@@ -21,6 +25,10 @@ export function CopyButton({
   done: string
   /** What the status says when the clipboard refused. */
   failed?: string
+  /** The key that presses it, for a surface that listens for one on the panel itself. */
+  shortcut?: string
+  /** The element itself, so the panel's own key handler can press the same button. */
+  buttonRef?: Ref<HTMLButtonElement>
 }) {
   const { state, copy } = useCopy()
 
@@ -29,9 +37,11 @@ export function CopyButton({
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => void copy(text)}
         aria-label={label}
+        aria-keyshortcuts={shortcut}
         title={label}
         className={`relative flex shrink-0 items-center justify-center rounded-control transition-colors can-hover:bg-rule/60 can-hover:text-ink after:absolute after:-inset-2 after:content-[''] ${
           state === 'failed'

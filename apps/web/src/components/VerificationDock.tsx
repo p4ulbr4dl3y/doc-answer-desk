@@ -1,11 +1,12 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
 
 import type { Citation } from '@/api/types'
 import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
 import { highlight } from '@/lib/document'
+import { evidenceOverlap } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 
@@ -16,8 +17,10 @@ import { CopyButton } from './CopyButton'
 export type SourceMeta = {
   /** The number the answer printed next to this citation, `[n]`. */
   number: number
-  /** The question that found it, so the passage can mark the words it answered. */
+  /** The question that found it: the fallback for a source the answer never cited. */
   question: string
+  /** The sentence that cited it, so the panel shows what is being checked. */
+  claim?: string
 }
 
 /** The name the document screen shows: the OCR heading, else the stored title. */
@@ -75,6 +78,36 @@ export function VerificationDock({
     return () => document.removeEventListener('keydown', onKey)
   }, [open.length])
 
+  // Enter and C are what a reader reaches for once they have read: the page, and the text.
+  // They answer only when the panel itself holds focus; the buttons inside it press their
+  // own keys, and the composer keeps its letters.
+  const panelRef = useRef<HTMLElement>(null)
+  const navigate = useNavigate()
+  const copyRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (open.length === 0 || !active) return
+    const citation = { ...active }
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (document.activeElement !== panelRef.current) return
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        void navigate({
+          to: '/corpus/$documentId',
+          params: { documentId: citation.document_id },
+          search: { page_from: citation.page_from, page_to: citation.page_to },
+        })
+        return
+      }
+      if (event.key === 'c' || event.key === 'с' || event.key === 'C' || event.key === 'С') {
+        event.preventDefault()
+        copyRef.current?.click()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [active, open.length, navigate])
+
   // J/K and the arrows walk the open sources, so a citation can be read without aiming.
   useEffect(() => {
     if (open.length < 2) return
@@ -99,7 +132,6 @@ export function VerificationDock({
   // The panel is a region that appears: focus follows it, the way it follows a dialog,
   // so a reader on a keyboard is where they are looking and `J`/`K` answer at once.
   // `preventScroll` keeps the window where the reader left it.
-  const panelRef = useRef<HTMLElement>(null)
   const activeTabKey = active ? citationKey(active) : null
   useEffect(() => {
     if (!activeTabKey) return
@@ -245,6 +277,8 @@ export function VerificationDock({
           citation={active}
           document={documents.get(active.document_id)}
           question={meta?.question ?? ''}
+          claim={meta?.claim}
+          copyRef={copyRef}
         />
       </div>
     </aside>
@@ -261,18 +295,35 @@ function CitationPanel({
   citation,
   document: documentRef,
   question,
+  claim,
+  copyRef,
 }: {
   citation: Citation
   document: DocumentRef | undefined
   question: string
+  claim: string | undefined
+  copyRef: RefObject<HTMLButtonElement | null>
 }) {
   const gone = documentRef?.missing === true
   const pageRange = pageLabel(citation.page_from, citation.page_to)
   const name = documentTitleOf(documentRef)
-  const passage = useMemo(
-    () => highlight(stripLeadingName(snippetText(citation.snippet), name), question),
-    [citation.snippet, question, name],
+  const text = useMemo(
+    () => stripLeadingName(snippetText(citation.snippet), name),
+    [citation.snippet, name],
   )
+  // The claim and the fragment are the two texts the reader is comparing, so the words
+  // they share are what the answer actually leaned on. A source the answer never cited
+  // (a live turn still streaming) has no claim to compare and keeps the question.
+  const overlap = useMemo(() => (claim ? evidenceOverlap(claim, text) : null), [claim, text])
+  const passage = useMemo(() => {
+    // No claim (a hit the answer never cited): the question is the only thing to mark.
+    if (!overlap) return highlight(text, question)
+    // A claim that copied the page, or one that shares nothing with it, leaves the
+    // fragment plain: one sweep covers everything and the other covers nothing, and both
+    // say less than the text itself.
+    if (overlap.trivial || overlap.empty) return [{ text, hit: false }]
+    return overlap.segments
+  }, [overlap, text, question])
   // The store keeps a fragment, not the page: a quote that stops mid-sentence is not the
   // source running out, and a reader who thinks it is will not go looking for the rest.
   // `snippetText` finishes every such quote with `…`, so the test is on what the server kept.
@@ -282,9 +333,17 @@ function CitationPanel({
   return (
     <div className="space-y-4">
       <section>
-        {/* The quoted passage is the evidence, so it comes first: the source is already
-            named above, and a row of controls over the quote only delayed it. The marker
-            stays a rule on the left, never a coloured box. */}
+        {/* What was said, above what the page says. Two left rules, two voices: the grey
+            one is the answer's own sentence, the amber one is the document. A reader
+            compares them here instead of scrolling up to find the claim again. */}
+        {claim ? (
+          <blockquote className="mb-3 border-l-2 border-rule pl-3">
+            <p className="text-small leading-5 text-ink-soft">{claim}</p>
+          </blockquote>
+        ) : null}
+
+        {/* The quoted passage is the evidence, so it carries the accent: the source is
+            already named above, and a row of controls over the quote only delayed it. */}
         <blockquote className="border-l-2 border-marker pl-3">
           {/* The sheet is as wide as the phone and, on a tablet, as wide as the viewport:
               the quote keeps the reading measure it shares with the answer. */}
@@ -303,6 +362,13 @@ function CitationPanel({
           </p>
         </blockquote>
 
+        {/* Silence would read as a broken highlighter; the panel says what it found. */}
+        {overlap?.empty && claim ? (
+          <p className="mt-2 text-caption leading-5 text-ink-faint">
+            Совпадений по словам нет — сверьте по смыслу.
+          </p>
+        ) : null}
+
         {gone ? (
           <p className="mt-2 text-caption leading-5 text-ink-faint">
             Документа больше нет ({pageRange}) — фрагмент сохранён вместе с ответом.
@@ -320,16 +386,22 @@ function CitationPanel({
         {/* The actions wrap: a refused copy grows into a word, and the way to the document
             must not be pushed out of the panel by it. */}
         <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-rule pt-1">
+          {/* A fragment without a source is a quotation, not evidence: what lands on the
+              clipboard keeps the document and the pages it has to be checked against. */}
           <CopyButton
-            text={snippetText(citation.snippet)}
-            idle="Скопировать фрагмент"
-            done="Фрагмент скопирован"
+            text={gone ? text : `«${text}» — ${name}, ${pageRange}`}
+            idle="Скопировать фрагмент с источником"
+            done="Фрагмент с источником скопирован"
+            shortcut="C"
+            buttonRef={copyRef}
           />
           {gone ? null : (
             <Link
               to="/corpus/$documentId"
               params={{ documentId: citation.document_id }}
               search={{ page_from: citation.page_from, page_to: citation.page_to }}
+              aria-keyshortcuts="Enter"
+              title="Открыть документ (Enter)"
               className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-ink-soft underline decoration-rule underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink-faint lg:min-h-8"
             >
               Открыть документ

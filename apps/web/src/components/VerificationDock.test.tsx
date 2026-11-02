@@ -10,7 +10,9 @@ import type { DocumentRef } from './Answer'
 import { VerificationDock } from './VerificationDock'
 import type { SourceMeta } from './VerificationDock'
 
+const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigate,
   Link: ({ children, ...rest }: { children: React.ReactNode }) => (
     <a href="/corpus" {...rest}>
       {children}
@@ -39,8 +41,14 @@ const DOCUMENTS = new Map<string, DocumentRef>([
   ['doc-1', { title: 'КОНСТИТУЦИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ', missing: false, pages: 20 }],
 ])
 
-function meta(number = 2, question = 'что сказано про объединения'): Map<string, SourceMeta> {
-  return new Map([[citationKey(citation()), { number, question }]])
+function meta(
+  number = 2,
+  question = 'что сказано про объединения',
+  claim?: string,
+): Map<string, SourceMeta> {
+  return new Map([
+    [citationKey(citation()), claim ? { number, question, claim } : { number, question }],
+  ])
 }
 
 function dock(props: Partial<Parameters<typeof VerificationDock>[0]> = {}) {
@@ -64,6 +72,7 @@ function dock(props: Partial<Parameters<typeof VerificationDock>[0]> = {}) {
 
 beforeEach(() => {
   copyText.mockClear()
+  navigate.mockClear()
 })
 
 describe('VerificationDock', () => {
@@ -78,10 +87,39 @@ describe('VerificationDock', () => {
     expect(screen.getByRole('complementary', { name: 'Проверка источников' })).toHaveFocus()
   })
 
-  it('marks the words of the question inside the passage', () => {
-    dock({ sources: meta(1, 'про общественные объединения') })
+  it('marks the words the answer took from the page, not the words of the question', () => {
+    dock({
+      sources: meta(
+        1,
+        'о чём конституция',
+        'Никто не может быть принуждён к вступлению в объединение против своей воли',
+      ),
+    })
     const marks = screen.getAllByText(/объединени/i).filter((node) => node.tagName === 'MARK')
     expect(marks.length).toBeGreaterThan(0)
+  })
+
+  it('says so when the claim and the fragment share no word', () => {
+    dock({
+      sources: meta(1, 'о чём конституция', 'Государство обязано платить налоги немедленно'),
+    })
+    expect(screen.getByText(/Совпадений по словам нет/)).toBeInTheDocument()
+    // The passage is still there to be read - unmarked, because nothing in it was borrowed.
+    expect(document.querySelectorAll('blockquote mark')).toHaveLength(0)
+  })
+
+  it('does not paint the whole passage when the claim is the passage', () => {
+    // An answer that copied the page marks nothing: a sweep over half the fragment says
+    // "everything here", which is the same as saying nothing.
+    dock({ sources: meta(1, 'объединения', citation().snippet) })
+    expect(document.querySelectorAll('blockquote mark')).toHaveLength(0)
+    expect(screen.queryByText(/Совпадений по словам нет/)).not.toBeInTheDocument()
+  })
+
+  it('shows the sentence that cited the source above the passage', () => {
+    dock({ sources: meta(2, 'что сказано про объединения', 'Объединения равны перед законом') })
+    const claim = screen.getByText('Объединения равны перед законом')
+    expect(claim.closest('blockquote')).toHaveClass('border-rule')
   })
 
   it('says the quote is a stored fragment instead of letting it stop mid-sentence', () => {
@@ -99,11 +137,41 @@ describe('VerificationDock', () => {
     expect(screen.queryByText(/Цитата сохранена обрывком/)).not.toBeInTheDocument()
   })
 
-  it('copies the passage, and says what it copied', async () => {
+  it('copies the passage with the source it has to be checked against', async () => {
     dock()
-    await userEvent.click(screen.getByRole('button', { name: 'Скопировать фрагмент' }))
-    expect(copyText).toHaveBeenCalledWith(expect.stringContaining('Общественные объединения'))
-    expect(await screen.findByRole('button', { name: 'Фрагмент скопирован' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Скопировать фрагмент с источником' }))
+    expect(copyText).toHaveBeenCalledWith(
+      expect.stringContaining('Общественные объединения равны перед законом'),
+    )
+    expect(copyText).toHaveBeenCalledWith(
+      expect.stringContaining('КОНСТИТУЦИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ, стр. 5–7'),
+    )
+    expect(
+      await screen.findByRole('button', { name: 'Фрагмент с источником скопирован' }),
+    ).toBeInTheDocument()
+  })
+
+  it('opens the page on Enter and copies it on C, but only while the panel has focus', async () => {
+    dock()
+    const panel = screen.getByRole('complementary', { name: 'Проверка источников' })
+    expect(panel).toHaveFocus()
+
+    // The reader went back to the answer: the panel no longer holds the keys.
+    panel.blur()
+    await userEvent.keyboard('{Enter}c')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(copyText).not.toHaveBeenCalled()
+
+    panel.focus()
+    await userEvent.keyboard('c')
+    expect(copyText).toHaveBeenCalledTimes(1)
+
+    await userEvent.keyboard('{Enter}')
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/corpus/$documentId',
+      params: { documentId: 'doc-1' },
+      search: { page_from: 4, page_to: 6 },
+    })
   })
 
   it('walks the open sources with J and K and with the arrows', async () => {

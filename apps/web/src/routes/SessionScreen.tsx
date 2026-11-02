@@ -5,6 +5,7 @@ import { can, useDocumentLookup, useDocuments, useLiveAsk, useMe, useSession } f
 import type { LiveTurn } from '@/api/queries'
 import type { Citation, SessionMessage } from '@/api/types'
 import type { DocumentRef } from '@/components/Answer'
+import { claimsOf, parseAnswer } from '@/lib/answer'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { SessionHeader } from '@/components/SessionHeader'
@@ -176,15 +177,20 @@ export function SessionScreen() {
     for (const citation of fromLive) map.set(citationKey(citation), citation)
     return map
   }, [shown, fromLive])
-  // The number the answer printed (`[1]`) and the question that found the fragment: the
-  // panel says which source this is in the numbering on screen, and marks the words that
-  // made it a source. Numbering is the answer's own list, so it matches the sources below
-  // the answer even when several answers are open.
+  // The number the answer printed (`[1]`), the question that found the fragment and the
+  // sentence that cited it: the panel says which source this is in the numbering on
+  // screen, and shows the claim the fragment has to answer. Numbering is the answer's own
+  // list, so it matches the sources below the answer even when several answers are open.
   const sourceMeta = useMemo(() => {
     const meta = new Map<string, SourceMeta>()
-    const number = (citations: readonly Citation[], question: string) => {
+    const number = (citations: readonly Citation[], question: string, text: string) => {
+      const claims = claimsOf(parseAnswer(text, citations))
       citations.forEach((citation, index) => {
-        meta.set(citationKey(citation), { number: index + 1, question })
+        const claim = claims.get(index + 1)
+        meta.set(
+          citationKey(citation),
+          claim ? { number: index + 1, question, claim } : { number: index + 1, question },
+        )
       })
     }
     let question = ''
@@ -193,16 +199,41 @@ export function SessionScreen() {
         question = message.text
         continue
       }
-      number(message.citations, question)
+      number(message.citations, question, message.text)
     }
-    number(live?.answer?.answer.citations ?? [], live?.query ?? '')
     // Hits a live turn showed but its answer did not cite have no number in the answer:
     // they are still readable, and the panel says only what it knows.
     return meta
-  }, [shown, live?.answer?.answer.citations, live?.query])
+  }, [shown])
+
+  // The same, for the turn still arriving: it is one message, so it is cheap to redo on
+  // every token, and the settled log above is not walked again for it.
+  const liveMeta = useMemo(() => {
+    const meta = new Map<string, SourceMeta>()
+    const answer = live?.answer?.answer
+    if (!answer) return meta
+    const claims = claimsOf(parseAnswer(answer.text, answer.citations))
+    answer.citations.forEach((citation, index) => {
+      const claim = claims.get(index + 1)
+      const question = live?.query ?? ''
+      meta.set(
+        citationKey(citation),
+        claim ? { number: index + 1, question, claim } : { number: index + 1, question },
+      )
+    })
+    return meta
+  }, [live?.answer?.answer, live?.query])
+
+  const panelMeta = useMemo(() => new Map([...sourceMeta, ...liveMeta]), [sourceMeta, liveMeta])
 
   // A hand-edited link can spell `open` as a single string; only the list form opens tabs.
   const openKeys = Array.isArray(params.open) ? params.open : []
+  // The list below each answer marks the rows the panel is showing: the panel counts from
+  // the answer, and the list has to agree with it without the reader counting.
+  const openKeySet = useMemo(
+    () => new Set(Array.isArray(params.open) ? params.open : []),
+    [params.open],
+  )
   const openCitations = openKeys
     .map((key) => byKey.get(key))
     .filter((citation): citation is Citation => citation !== undefined)
@@ -387,8 +418,20 @@ export function SessionScreen() {
                 </Button>
               </div>
             ) : null}
-            <ChatMessages messages={shown} documents={documents} onSelect={openCitation} />
-            {live ? <LiveAnswer turn={live} documents={documents} onSelect={openCitation} /> : null}
+            <ChatMessages
+              messages={shown}
+              documents={documents}
+              onSelect={openCitation}
+              activeKeys={openKeySet}
+            />
+            {live ? (
+              <LiveAnswer
+                turn={live}
+                documents={documents}
+                onSelect={openCitation}
+                activeKeys={openKeySet}
+              />
+            ) : null}
           </>
         ) : null}
 
@@ -500,7 +543,7 @@ export function SessionScreen() {
           open={openCitations}
           activeKey={activeKey}
           documents={documents}
-          sources={sourceMeta}
+          sources={panelMeta}
           onActivate={(key) =>
             void navigate({
               to: '/chat/$sessionId',

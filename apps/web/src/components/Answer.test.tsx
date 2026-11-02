@@ -38,6 +38,35 @@ describe('Answer', () => {
     expect(onSelect).toHaveBeenCalledWith(CITATION)
   })
 
+  it('keeps two adjacent markers apart instead of merging them into one', () => {
+    const second: Citation = {
+      ...CITATION,
+      chunk_id: 'chunk-2',
+      page_from: 5,
+      page_to: 5,
+      snippet: 'момент',
+    }
+
+    render(
+      <Answer
+        text="аннулируется [chunk-1][chunk-2]."
+        citations={[CITATION, second]}
+        documents={DOCUMENTS}
+        onSelect={() => undefined}
+      />,
+    )
+
+    const [first, next] = screen.getAllByRole('button', { name: /Открыть источник/ })
+    // "1 2" is a pair of sources: two chips, one uninterruptible run, the full stop last.
+    expect(first).toHaveTextContent('1')
+    expect(next).toHaveTextContent('2')
+    expect(first?.parentElement).toBe(next?.parentElement)
+    expect(first?.parentElement).toHaveClass('cite-run')
+    // The gap is a margin, not a space: the pair is one box holding "12." and the
+    // full stop stays attached to the second chip.
+    expect(first?.parentElement).toHaveTextContent('12.')
+  })
+
   it('says the answer may be incomplete when the answerer saw a cut fragment', () => {
     render(
       <Answer
@@ -134,5 +163,21 @@ describe('Answer', () => {
     expect(screen.getByText('Документ больше недоступен')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Счёт/ })).not.toBeInTheDocument()
     expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('marks the source the panel is showing as the current row', () => {
+    const second: Citation = { ...CITATION, chunk_id: 'chunk-2', page_from: 5 }
+    render(
+      <Answer
+        text="Оплата в течение 30 дней [chunk-1]. Отсрочка даётся на месяц [chunk-2]."
+        citations={[CITATION, second]}
+        documents={DOCUMENTS}
+        onSelect={vi.fn()}
+        activeKeys={new Set(['doc-1:5:2'])}
+      />,
+    )
+    const rows = screen.getAllByRole('button', { name: /Счёт/ })
+    expect(rows[1]).toHaveAttribute('aria-current', 'true')
+    expect(rows[0]).not.toHaveAttribute('aria-current')
   })
 })

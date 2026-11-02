@@ -502,6 +502,59 @@ function dedupeEvidence(items: EvidenceItem[]): EvidenceItem[] {
   })
 }
 
+/** A claim longer than this stops being a line to compare and becomes another page. */
+const CLAIM_LIMIT = 240
+
+const SENTENCE_BREAK = /[.!?…]+[»)"']?\s+/gu
+
+/**
+ * The sentence an answer used to cite each source, by the number it printed.
+ *
+ * A fragment on its own is checked against the reader's memory of the paragraph above, and
+ * a panel two screens down asks them to hold that in their head. The claim is the other
+ * half of the comparison: the reader sees what was said and what the page says, in one
+ * place. Only the first citation of a source counts - that is the sentence the source was
+ * fetched for; later ones repeat it.
+ */
+export function claimsOf(parsed: ParsedAnswer): Map<number, string> {
+  const claims = new Map<number, string>()
+  const blocks = [parsed.body, ...parsed.evidence.map((item) => item.pieces)]
+  for (const pieces of blocks) {
+    let buffer = ''
+    for (const piece of pieces) {
+      if ('text' in piece) {
+        buffer += piece.text
+        continue
+      }
+      if (claims.has(piece.cite)) continue
+      const claim = clipClaim(lastSentence(buffer))
+      if (claim) claims.set(piece.cite, claim)
+    }
+  }
+  return claims
+}
+
+/** The sentence the marker closes, not the paragraph it sits in. */
+function lastSentence(buffer: string): string {
+  let start = 0
+  for (const boundary of buffer.matchAll(SENTENCE_BREAK)) {
+    start = (boundary.index ?? 0) + boundary[0].length
+  }
+  return buffer.slice(start)
+}
+
+function clipClaim(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (clean.length > CLAIM_LIMIT) {
+    const cut = clean.slice(0, CLAIM_LIMIT)
+    const room = cut.lastIndexOf(' ')
+    return `${(room > 40 ? cut.slice(0, room) : cut).trimEnd()}…`
+  }
+  // The marker swallows the full stop that closed its sentence, and a claim shown above a
+  // quote without one reads as a line that was cut off.
+  return /[\p{L}\p{N}»)"']$/u.test(clean) ? `${clean}.` : clean
+}
+
 /** Copy puts the answer and its sources on the clipboard, not the wire format. */
 export function answerAsText(parsed: ParsedAnswer, sources: readonly string[]): string {
   const body = piecesText(parsed.body)

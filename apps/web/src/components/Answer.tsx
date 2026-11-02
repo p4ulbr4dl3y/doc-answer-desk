@@ -1,8 +1,7 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Fragment, useMemo, useState } from 'react'
 
 import type { Citation } from '@/api/types'
-import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
+import { answerAsText, parseAnswer } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
 import { citedPageLabel, formatTime } from '@/lib/format'
@@ -19,6 +18,9 @@ export type DocumentRef = {
 }
 
 const GONE = 'Документ больше недоступен'
+
+/** The one way this app says "this is the one you are looking at". */
+const ACTIVE_ROW = 'bg-marker-soft/60'
 
 /** A full stop or a comma that must not float away from the citation it follows. */
 const PUNCTUATION = /^[.,;:!?…]+/
@@ -102,14 +104,14 @@ function AnswerText({
   )
 }
 
-/** The clear space a preview keeps between itself and the edge of the screen. */
-const PREVIEW_GAP = 8
-
 /**
- * One source in the list. Its preview floats against the viewport rather than the row: a
- * row near the top of the screen used to push its own preview off the screen, and the chat
- * column clipped whatever left its box. A touch screen gets no preview at all, because a
- * tap there means "open the source", not "peek at it".
+ * One source in the list. The row is the source's number, its name and the page it came
+ * from, and it says when it is the one the panel is showing: the panel counts from the
+ * answer, and a list that never admits to being open leaves the reader counting rows.
+ *
+ * The fragment itself is not previewed here. It lives in the panel, which is on the screen
+ * at the same widths, keeps the reader's place and can be walked with a keyboard; a second
+ * copy under the pointer was the same text, cut mid-word, only reachable by a mouse.
  */
 function CitationRow({
   citation,
@@ -117,6 +119,7 @@ function CitationRow({
   label,
   page,
   missing,
+  active,
   onSelect,
 }: {
   citation: Citation
@@ -124,60 +127,9 @@ function CitationRow({
   label: string
   page: string
   missing: boolean
+  active: boolean
   onSelect: (citation: Citation) => void
 }) {
-  const [anchor, setAnchor] = useState<{ top: number; bottom: number; left: number } | null>(null)
-  const [placed, setPlaced] = useState<{ top: number; left: number; width: number } | null>(null)
-  const rowRef = useRef<HTMLButtonElement>(null)
-  const previewRef = useRef<HTMLDivElement>(null)
-
-  const hide = useCallback(() => {
-    setAnchor(null)
-    setPlaced(null)
-  }, [])
-
-  const show = useCallback(() => {
-    const row = rowRef.current
-    if (!row || !window.matchMedia('(hover: hover) and (min-width: 64rem)').matches) return
-    const rect = row.getBoundingClientRect()
-    setPlaced(null)
-    setAnchor({ top: rect.top, bottom: rect.bottom, left: rect.left })
-  }, [])
-
-  // The preview is measured once it is in the document, then pinned: above the row when
-  // there is room, below it when the row sits near the top, never past the side edges and
-  // never over the sticky header - a card that covers the navigation reads as a bug.
-  useLayoutEffect(() => {
-    const box = previewRef.current
-    if (!anchor || !box) return
-    const header = document.querySelector<HTMLElement>('[data-app-header="true"]')
-    const headerBottom = header ? header.getBoundingClientRect().bottom : 0
-    const topLimit = Math.max(PREVIEW_GAP, headerBottom + PREVIEW_GAP)
-    const width = Math.min(288, window.innerWidth - PREVIEW_GAP * 2)
-    const height = box.offsetHeight
-    const above = anchor.top - PREVIEW_GAP - height
-    const top =
-      above >= topLimit
-        ? above
-        : Math.min(anchor.bottom + PREVIEW_GAP, window.innerHeight - PREVIEW_GAP - height)
-    const left = Math.min(
-      Math.max(PREVIEW_GAP, anchor.left),
-      window.innerWidth - width - PREVIEW_GAP,
-    )
-    setPlaced({ top, left, width })
-  }, [anchor])
-
-  // A preview pinned to the viewport cannot follow its row, so any scroll dismisses it.
-  useEffect(() => {
-    if (!anchor) return
-    window.addEventListener('scroll', hide, { capture: true, passive: true })
-    window.addEventListener('resize', hide)
-    return () => {
-      window.removeEventListener('scroll', hide, { capture: true })
-      window.removeEventListener('resize', hide)
-    }
-  }, [anchor, hide])
-
   const body = (
     <>
       <span
@@ -201,7 +153,9 @@ function CitationRow({
   if (missing) {
     return (
       <li>
-        <div className="flex min-h-11 w-full items-center gap-3 px-1 py-1.5">{body}</div>
+        <div className={`flex min-h-11 w-full items-center gap-3 px-1 py-1.5 ${ACTIVE_ROW}`}>
+          {body}
+        </div>
       </li>
     )
   }
@@ -209,15 +163,13 @@ function CitationRow({
   return (
     <li>
       <button
-        ref={rowRef}
         type="button"
         data-citation-key={citationKey(citation)}
+        aria-current={active ? 'true' : undefined}
         onClick={() => onSelect(citation)}
-        onPointerEnter={show}
-        onPointerLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        className="flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60"
+        className={`flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 ${
+          active ? ACTIVE_ROW : ''
+        }`}
         title={label}
       >
         {body}
@@ -225,30 +177,6 @@ function CitationRow({
           ›
         </span>
       </button>
-      {anchor
-        ? createPortal(
-            <div
-              ref={previewRef}
-              aria-hidden="true"
-              className="pointer-events-none fixed z-50 rounded-panel border border-rule-strong bg-sheet p-2 text-left shadow-pop"
-              style={{
-                top: placed?.top ?? 0,
-                left: placed?.left ?? 0,
-                width: placed?.width ?? 288,
-                visibility: placed ? 'visible' : 'hidden',
-              }}
-            >
-              <span className="block truncate text-caption font-medium text-ink">{label}</span>
-              {page ? (
-                <span className="numeric block font-mono text-caption text-ink-faint">{page}</span>
-              ) : null}
-              <span className="mt-1 line-clamp-4 whitespace-normal font-serif text-small leading-5 text-ink-soft">
-                {snippetText(citation.snippet)}
-              </span>
-            </div>,
-            document.body,
-          )
-        : null}
     </li>
   )
 }
@@ -264,6 +192,7 @@ export function Answer({
   ts,
   documents,
   onSelect,
+  activeKeys,
   truncated,
   refused,
 }: {
@@ -272,6 +201,8 @@ export function Answer({
   ts?: string | null
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
+  /** The sources the panel is showing, so the list can say which row it is. */
+  activeKeys?: ReadonlySet<string>
   /** The answerer's own claim; the text regex is only a fallback for old sessions. */
   truncated?: boolean
   /** The answerer says the documents do not answer the question. */
@@ -392,6 +323,7 @@ export function Answer({
                     label={ref?.title ?? (missing ? GONE : 'Документ')}
                     page={pageOf(citation)}
                     missing={missing}
+                    active={activeKeys?.has(citationKey(citation)) ?? false}
                     onSelect={onSelect}
                   />
                 )
