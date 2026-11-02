@@ -91,8 +91,12 @@ def topic_overlap(first: str, second: str) -> int:
     return len(words(first) & words(second))
 
 
-def pick_chunks(plain: int, table: int) -> list[dict[str, Any]]:
-    """Stratified by document: one chunk per document first, so splits do not collapse."""
+def pick_chunks(plain: int, table: int, per_document: int = 1) -> list[dict[str, Any]]:
+    """Stratified by document, round-robin: every document contributes before any repeats.
+
+    Splits are made by `document_id`, so several chunks of one document are legal and stay
+    in one split. Round-robin matters anyway: a run of 750 chunks must not be 7 documents.
+    """
     out: list[dict[str, Any]] = []
     with psycopg.connect(DSN) as connection, connection.cursor() as cursor:
         for kind, limit, where in (
@@ -111,13 +115,14 @@ def pick_chunks(plain: int, table: int) -> list[dict[str, Any]]:
                 continue
             cursor.execute(
                 f"""select chunk_id, document_id, text, page_from, page_to, ns from (
-                        select distinct on (document_id) chunk_id, document_id, text,
-                               page_from, page_to, ns
+                        select chunk_id, document_id, text, page_from, page_to, ns,
+                               row_number() over (
+                                   partition by document_id order by md5(chunk_id)
+                               ) as rn
                         from {TABLE}
                         where {where} and right(ns, 8) = %s
-                        order by document_id, md5(chunk_id)
-                    ) q order by md5(chunk_id) limit %s""",
-                (NS_SUFFIX, limit),
+                    ) q where rn <= %s order by rn, md5(document_id) limit %s""",
+                (NS_SUFFIX, per_document, limit),
             )
             for chunk_id, document_id, text, page_from, page_to, ns in cursor.fetchall():
                 out.append(

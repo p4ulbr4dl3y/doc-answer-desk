@@ -387,7 +387,7 @@ class Builder:
 async def build(args: argparse.Namespace) -> int:
     sft_cache.install()
     spec = load_spec(sft_rig.render_spec())
-    chunks = sft_rig.pick_chunks(args.plain, args.table)
+    chunks = sft_rig.pick_chunks(args.plain, args.table, args.per_document)
     if not chunks:
         print("no chunks: check OCRRAG_NS_SUFFIX and the table name")
         return 1
@@ -498,6 +498,13 @@ def main() -> int:
     parser.add_argument("--plain", type=int, default=2, help="chunks without <table> markup")
     parser.add_argument("--table", type=int, default=1, help="chunks with <table> markup")
     parser.add_argument("--concurrency", type=int, default=1, help="chunks in flight")
+    parser.add_argument(
+        "--per-document",
+        type=int,
+        default=1,
+        dest="per_document",
+        help="chunks taken from one document before moving to the next round",
+    )
     return asyncio.run(build(parser.parse_args()))
 
 
