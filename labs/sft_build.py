@@ -77,6 +77,20 @@ JUDGE_PROMPT = """Ты проверяешь, можно ли ответить н
 """
 
 
+# The prompt forbids these, and a 1-in-20 chunk still slips through: a table chunk gets
+# asked "how many cells are merged", which no answerer can generalise from. Prompt guards
+# are advisory, so the pattern is checked after generation - before the judge call.
+BAD_QUESTION = re.compile(
+    r"colspan|rowspan|<t[rd]>|ячеек объедин|объедин\w* по горизонтали|объедин\w* по вертикали"
+    r"|в сноск|на какой странице|оглавлен|в этом фрагменте|в тексте выше",
+    re.IGNORECASE,
+)
+
+
+def bad_question(question: str) -> bool:
+    return bool(BAD_QUESTION.search(question))
+
+
 def norm(text: str) -> str:
     return re.sub(
         r"\s+", " ", re.sub(r"[«»\"'`*_]", "", text.casefold().replace("\u00a0", " "))
@@ -260,6 +274,30 @@ class Builder:
 
     async def sample(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
         question, reference = await self.question(chunk)
+        meta = {
+            "chunk_id": chunk["chunk_id"],
+            "document_id": chunk["document_id"],
+            "kind": chunk["kind"],
+            "split": split_of(chunk["document_id"]),
+            "source": "synthetic",
+            "pipeline_ns": chunk["ns"],
+        }
+        if bad_question(question):
+            # Keep the chunk and the question as a label: a rejected question is data about
+            # the generator, and a requeue is a new call, not a loss.
+            return [
+                {
+                    "meta": meta | {"variant": "rejected-question", "asked": False},
+                    "question": question,
+                    "reference": reference,
+                    "messages": [],
+                    "target": {"text": "", "refused": None, "citations": []},
+                    "checks": {"question_guard": True},
+                    "usage": {},
+                    "usd": 0.0,
+                    "reasoning": None,
+                }
+            ]
         window = await self.window(question, chunk["chunk_id"], chunk["ns"])
         records: list[dict[str, Any]] = []
         meta = {

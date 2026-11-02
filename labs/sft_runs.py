@@ -66,8 +66,15 @@ def git_sha() -> str:
         return "nogit"
 
 
+DONE_VARIANTS = {"positive", "rejected-question"}
+
+
 def _finished_chunks(directory: Path) -> set[str]:
-    """Chunks with a written positive record: a failed chunk is not done and is retried."""
+    """Chunks that were decided: answered, or a question the guard threw away.
+
+    A failed chunk is not done and is retried. A chunk whose question was rejected *is*
+    done: the generator is deterministic enough that a resume would only reject it again.
+    """
     path = directory / "records.jsonl"
     if not path.exists():
         return set()
@@ -78,7 +85,7 @@ def _finished_chunks(directory: Path) -> set[str]:
         except json.JSONDecodeError:
             continue  # a line cut by a kill is not a record
         meta = record.get("meta") or {}
-        if meta.get("variant") == "positive" and meta.get("chunk_id"):
+        if meta.get("variant") in DONE_VARIANTS and meta.get("chunk_id"):
             done.add(str(meta["chunk_id"]))
     return done
 
