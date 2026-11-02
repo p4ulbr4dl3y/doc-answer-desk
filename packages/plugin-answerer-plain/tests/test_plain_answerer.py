@@ -550,6 +550,40 @@ async def test_json_verdict_falls_back_to_the_marker_when_the_provider_ignores_t
     assert answer.citations == ()
 
 
+async def test_a_provider_that_withdraws_the_schema_still_answers_as_text():
+    """The provider answered "This response_format type is unavailable now" for ~1 in 30.
+
+    Every such request was a failed answer with no fallback: the schema lives in
+    `extra_body`, so the retry needs a second client, and the marker path does the rest.
+    """
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if "response_format" in bodies[-1]:
+            return httpx.Response(
+                400, json={"error": {"message": "This response_format type is unavailable now"}}
+            )
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+
+    plugin = await make_plugin(
+        handler, json_verdict=True, extra_body={"response_format": {"type": "json_schema"}}
+    )
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2, "one rejected call, one retry"
+    assert "response_format" in bodies[0]
+    assert "response_format" not in bodies[1], "the retry must not repeat the rejected field"
+    assert answer.refused is True
+    assert answer.citations == ()
+    assert answer.attrs["verdict"] == "text-fallback"
+
+
 async def test_json_verdict_mode_does_not_stream_raw_json():
     seen: list[Any] = []
 

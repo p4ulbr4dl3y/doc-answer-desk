@@ -73,6 +73,7 @@ class _Stats:
     cost_usd: float = 0.0
     list_cost_usd: float = 0.0
     priced: bool = False
+    verdict_fallback: bool = False
     context_overflow: bool = False
 
 
@@ -95,6 +96,7 @@ class PlainAnswerer(Answerer):
         self._settings = PlainSettings()
         self._transport = transport
         self._client: ChatClient | None = None
+        self._textual: ChatClient | None = None
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         # `deps` is deliberately unread: the plain mode has nothing to search with, so a
@@ -111,11 +113,30 @@ class PlainAnswerer(Answerer):
             retry_backoff_s=self._settings.retry_backoff_s,
             transport=self._transport,
         )
+        # The provider can withdraw `response_format` mid-flight ("this response_format
+        # type is unavailable now"), and the schema travels in `extra_body`, so the way
+        # back to a text marker is a second client without it.
+        body = dict(self._settings.extra_body)
+        if self._settings.json_verdict and "response_format" in body:
+            body.pop("response_format")
+            self._textual = ChatClient(
+                self._settings.base_url,
+                model=self._settings.model,
+                api_key=self._settings.api_key,
+                headers=self._settings.headers,
+                extra_body=body,
+                timeout_s=self._settings.timeout_s,
+                retry_attempts=self._settings.retry_attempts,
+                retry_backoff_s=self._settings.retry_backoff_s,
+                transport=self._transport,
+            )
 
     async def aclose(self) -> None:
         client, self._client = self._client, None
-        if client is not None:
-            await client.aclose()
+        textual, self._textual = self._textual, None
+        for open_client in (client, textual):
+            if open_client is not None:
+                await open_client.aclose()
 
     async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
         if self._client is None:
@@ -183,6 +204,21 @@ class PlainAnswerer(Answerer):
             del messages[1 : 1 + history_count]
             stats.context_overflow = True
             return await self._chat(messages, stats=stats, progress=progress)
+        except PermanentError as exc:
+            if not (self._settings.json_verdict and self._textual is not None):
+                raise
+            if "response_format" not in str(exc).lower():
+                raise
+            # Measured on the provider: about one answer in thirty hit this 400, and every
+            # one of them would have been a failed request. The marker path is already the
+            # fallback for a provider that ignores the schema; here it is the fallback for
+            # a provider that rejects it. Streaming stays off: the client is the textual one,
+            # and `parse_verdict` turns the marker into `refused`.
+            log.warning(
+                "%s: provider rejected the JSON schema, retrying as text: %s", self.name, exc
+            )
+            stats.verdict_fallback = True
+            return await self._chat(messages, stats=stats, progress=None, textual=True)
 
     async def _chat(
         self,
@@ -191,8 +227,9 @@ class PlainAnswerer(Answerer):
         stats: _Stats,
         max_tokens: int | None = None,
         progress: ProgressSink | None = None,
+        textual: bool = False,
     ) -> Reply:
-        client = self._client
+        client = self._textual if textual else self._client
         if client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
         stats.llm_calls += 1
@@ -297,6 +334,13 @@ class PlainAnswerer(Answerer):
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "context_overflow": "true" if stats.context_overflow else "false",
+                "verdict": (
+                    "text-fallback"
+                    if stats.verdict_fallback
+                    else "json"
+                    if self._settings.json_verdict
+                    else "marker"
+                ),
                 "prompt_tokens": str(stats.prompt_tokens),
                 "completion_tokens": str(stats.completion_tokens),
                 "cached_tokens": str(stats.cached_tokens),
