@@ -254,6 +254,7 @@ async def main() -> int:
     parser.add_argument(
         "--adjudicate", action="store_true", help="quote-check the negatives the model answered"
     )
+    parser.add_argument("--limit", type=int, default=0, help="read only the first N records")
     args = parser.parse_args()
 
     run_dir = Path(args.run).expanduser()
