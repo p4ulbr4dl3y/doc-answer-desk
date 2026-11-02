@@ -91,6 +91,7 @@ def make_callback(
     tokenizer: Any,
     probes: list[dict[str, Any]],
     push: Any = None,
+    holder: dict[str, Any] | None = None,
 ) -> Any:
     """Write progress to disk as it happens: metrics every log step, answers every eval."""
     import torch
@@ -127,9 +128,11 @@ def make_callback(
         )
 
     class Progress(TrainerCallback):
-        def __init__(self, push: Any = None) -> None:
+        def __init__(self, push: Any = None, holder: dict[str, Any] | None = None) -> None:
             self.started = time.time()
             self.push = push
+            # not `holder or {}`: an empty dict is falsy, and the copy would never be filled.
+            self.holder = holder if holder is not None else {}
 
         def on_save(self, cfg: Any, state: Any, control: Any, **kw: Any) -> None:
             if self.push is None:
@@ -180,8 +183,10 @@ def make_callback(
             **kw: Any,
         ) -> None:
             """Loss says the model fits; samples say it behaves."""
-            # transformers 5 dropped `control.model`; the handler attaches the live model.
-            model = getattr(self, "model", None)
+            # transformers 5 dropped `control.model` and the callback no longer carries the
+            # model, so the trainer is handed in through the holder right after construction.
+            trainer = self.holder.get("trainer")
+            model = getattr(trainer, "model", None)
             if model is None:
                 print("sample skipped: callback has no model handle", flush=True)
                 return
@@ -197,7 +202,7 @@ def make_callback(
                     print(f"sample failed: {type(exc).__name__}: {exc}", flush=True)
             model.train()
 
-    return Progress(push)
+    return Progress(push, holder)
 
 
 def hub_pusher(repo: str, out: pathlib.Path) -> Any:
@@ -264,9 +269,14 @@ def sliced_trainer_class() -> Any:
         ) -> Any:
             inputs = dict(inputs)
             labels = inputs.pop("labels")
-            keep = max(int((labels != -100).sum(dim=1).max()), 1)
-            outputs = model(**inputs, logits_to_keep=keep)
-            logits = outputs.logits[:, -keep:].float()
+            length = inputs["input_ids"].shape[1]
+            keep = int((labels != -100).sum(dim=1).max())
+            keep = max(min(keep, length - 1), 1)
+            # Causal shift: the logits at position p score the label at p + 1. Ask for one extra
+            # position and drop the last, otherwise the model is trained to copy the token it is
+            # looking at - a solution that reaches loss 0 on train *and* val and answers nothing.
+            outputs = model(**inputs, logits_to_keep=keep + 1)
+            logits = outputs.logits[:, -(keep + 1) : -1].float()
             target = labels[:, -keep:]
             loss = F.cross_entropy(
                 logits.reshape(-1, logits.size(-1)), target.reshape(-1), ignore_index=-100
@@ -276,6 +286,49 @@ def sliced_trainer_class() -> Any:
             return (loss, outputs) if return_outputs else loss
 
     return SlicedSFT
+
+
+def self_check_loss() -> None:
+    """Pin the shift with two synthetic models before any GPU hour is spent.
+
+    `copy` returns the token it is looking at, `next` returns the following token. Under a
+    correct shift the copy model must score terribly and the next-token model must score ~0;
+    under the same-position bug it is the other way round. There is no unit-test runner on the
+    training box, so the invariant travels with the trainer.
+    """
+    import types
+
+    import torch
+    import torch.nn.functional as F
+
+    share = sliced_trainer_class()
+
+    class Stub:
+        """offset 0 predicts the token it sees, offset 1 predicts the following token."""
+
+        def __init__(self, offset: int) -> None:
+            self.offset = offset
+
+        def __call__(self, **kw: Any) -> Any:
+            ids = kw["input_ids"]
+            keep = int(kw["logits_to_keep"])
+            seen = ids[:, -keep:]
+            src = seen.roll(-1, dims=1) if self.offset else seen
+            hot = F.one_hot(src.clamp(min=0), 64).float() * 40.0
+            return types.SimpleNamespace(logits=hot)
+
+    ids = torch.tensor([[1, 2, 3, 4]])
+    labels = torch.tensor([[-100, -100, 3, 4]])
+    common = {"input_ids": ids, "labels": labels}
+
+    runner: Any = None  # compute_loss does not touch self; call it unbound
+    copy_loss = float(share.compute_loss(runner, Stub(0), dict(common)))
+    next_loss = float(share.compute_loss(runner, Stub(1), dict(common)))
+    print(
+        f"self-check: copy-model loss {copy_loss:.2f}, next-token loss {next_loss:.4f}", flush=True
+    )
+    assert next_loss < 0.01, f"shift is wrong: a perfect predictor scores {next_loss:.3f}"
+    assert copy_loss > 5.0, f"shift is missing: a copy model scores {copy_loss:.3f}"
 
 
 def main() -> int:
@@ -338,7 +391,14 @@ def main() -> int:
         args.model, trust_remote_code=True, padding_side="left"
     )
     model = AutoModelForCausalLM.from_pretrained(
-        args.model, dtype=dtype, device_map="auto", trust_remote_code=True
+        # No device_map="auto": accelerate then decides to "offload to the cpu" by leaving
+        # parameters on the meta device, and the first backward dies with
+        # `MmBackward0 returned an invalid gradient ... expected device meta but got cuda:0`.
+        # One GPU, everything on it or nowhere.
+        args.model,
+        dtype=dtype,
+        device_map={"": 0},
+        trust_remote_code=True,
     )
     print(f"parameters: {model.num_parameters():,}")
 
@@ -412,12 +472,15 @@ def main() -> int:
         report_to=["tensorboard"],
         run_name=out.name,
     )
+    self_check_loss()
+
     push = join = None
     if args.push_to_hub:
         push, join = hub_pusher(args.push_to_hub, out)
         print(f"checkpoints push to https://huggingface.co/{args.push_to_hub}", flush=True)
 
-    callbacks = [make_callback(out, metrics_path, samples_path, tokenizer, probes, push)]
+    holder: dict[str, Any] = {}
+    callbacks = [make_callback(out, metrics_path, samples_path, tokenizer, probes, push, holder)]
     if args.patience > 0:
         callbacks.append(EarlyStoppingCallback(early_stopping_patience=args.patience))
 
@@ -430,6 +493,7 @@ def main() -> int:
         peft_config=peft_config,
         callbacks=callbacks,
     )
+    holder["trainer"] = trainer
     trainer.model.print_trainable_parameters()
 
     (out / "run.json").write_text(
@@ -453,9 +517,21 @@ def main() -> int:
 
     resume = args.resume
     if resume == "hub" and args.push_to_hub:
-        from huggingface_hub import snapshot_download
+        from huggingface_hub import hf_hub_download, snapshot_download
 
-        pulled = pathlib.Path(snapshot_download(args.push_to_hub, local_dir=str(out / "hub")))
+        try:
+            pulled = pathlib.Path(snapshot_download(args.push_to_hub, local_dir=str(out / "hub")))
+        except Exception as exc:  # a fresh repo is a fresh start, not a crash
+            print(f"hub: no checkpoint to resume ({type(exc).__name__})", flush=True)
+            pulled = out / "hub"
+        for name in ("metrics.jsonl", "samples.jsonl"):
+            try:
+                local = hf_hub_download(
+                    args.push_to_hub, f"logs/{name}", local_dir=str(out / "hub")
+                )
+                (out / name).write_text(pathlib.Path(local).read_text())
+            except Exception:
+                pass
         found = sorted(pulled.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
         resume = str(found[-1]) if found else None
         print(f"pulled {len(found)} checkpoints from the hub", flush=True)
