@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { MeResponse } from '@/api/types'
-import { canSignOut, clearSession, describeKey } from '@/lib/account'
+import { canManageAccess, canSignOut, clearSession, describeKey } from '@/lib/account'
 import { SCAN_TONE_KEY, THEME_KEY } from '@/lib/theme'
 import { getToken, setToken } from '@/lib/token'
 
@@ -17,9 +17,31 @@ describe('describeKey', () => {
     expect(describeKey(undefined)).toBeNull()
   })
 
-  it('explains the two states the menu cannot show on its own', () => {
+  it('explains the states the menu cannot show on its own', () => {
     expect(describeKey(local)).toBe('Локальный доступ без ключа')
     expect(describeKey({ kind: 'token', scopes: [] } as MeResponse)).toBe('Ключ доступа без прав')
+  })
+
+  // A name is identity: with several keys in circulation, "which one am I" is a question
+  // the reader cannot answer from the screen. A deployment-file token has no name, and one
+  // is not invented for it.
+  it('names the key the browser is holding, and only then', () => {
+    expect(describeKey({ kind: 'token', scopes: ['ask'], name: 'Анна П.' } as MeResponse)).toBe(
+      'Ключ «Анна П.»',
+    )
+    expect(describeKey({ kind: 'token', scopes: ['ask'] } as MeResponse)).toBeNull()
+  })
+})
+
+describe('canManageAccess', () => {
+  it('is the local process or a key with the admin scope', () => {
+    expect(canManageAccess(local)).toBe(true)
+    expect(canManageAccess({ kind: 'token', scopes: ['*'] } as MeResponse)).toBe(true)
+    expect(canManageAccess({ kind: 'token', scopes: ['ask', 'keys:admin'] } as MeResponse)).toBe(
+      true,
+    )
+    expect(canManageAccess({ kind: 'token', scopes: ['ask'] } as MeResponse)).toBe(false)
+    expect(canManageAccess(undefined)).toBe(false)
   })
 })
 

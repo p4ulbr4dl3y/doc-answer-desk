@@ -14,7 +14,15 @@ import * as api from './client'
 import type { CorpusSort } from './client'
 import { askStream } from './stream'
 import type { AskStreamBody, AskStreamEvent, StepKind } from './stream'
-import type { AskResponse, Citation, DocumentsResponse, DocumentInfo, MeResponse } from './types'
+import type {
+  AskResponse,
+  Citation,
+  CreateKeyRequest,
+  DocumentsResponse,
+  DocumentInfo,
+  MeResponse,
+  UpdateKeyRequest,
+} from './types'
 
 export const queryKeys = {
   me: ['me'] as const,
@@ -29,6 +37,8 @@ export const queryKeys = {
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
   pageImage: (documentId: string, index: number, maxSide: number) =>
     ['documents', documentId, 'page-image', index, maxSide] as const,
+  keys: ['keys'] as const,
+  keyAudit: ['keys', 'audit'] as const,
   sessions: ['sessions'] as const,
   session: (sessionId: string) => ['sessions', sessionId] as const,
   search: (params: {
@@ -551,5 +561,69 @@ export function useDeleteSession(sessionId: string) {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: queryKeys.sessions })
     },
+  })
+}
+
+// --- access -----------------------------------------------------------------
+//
+// Every key mutation invalidates the list and the log together: a rename shows up in both,
+// and an administrator who renames twice should never see the first name in the second
+// place. The secret itself is not cached anywhere - it exists in the mutation result and
+// dies with the component that showed it.
+
+export function useKeys(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.keys,
+    queryFn: api.listKeys,
+    enabled,
+  })
+}
+
+export function useKeyAudit(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.keyAudit,
+    queryFn: api.keyAudit,
+    enabled,
+  })
+}
+
+function useInvalidateAccess() {
+  const client = useQueryClient()
+  return () => {
+    void client.invalidateQueries({ queryKey: queryKeys.keys })
+    void client.invalidateQueries({ queryKey: queryKeys.keyAudit })
+  }
+}
+
+export function useCreateKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (body: CreateKeyRequest) => api.createKey(body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUpdateKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (input: { keyId: string; body: UpdateKeyRequest }) =>
+      api.updateKey(input.keyId, input.body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRotateKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (keyId: string) => api.rotateKey(keyId),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRevokeKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (keyId: string) => api.revokeKey(keyId),
+    onSuccess: invalidate,
   })
 }

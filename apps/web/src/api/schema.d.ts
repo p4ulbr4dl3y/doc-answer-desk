@@ -278,6 +278,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListKeys */
+        get: operations["KeysListKeys"];
+        put?: never;
+        /** CreateKey */
+        post: operations["KeysCreateKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keys/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** KeyAudit */
+        get: operations["KeysAuditKeyAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetKey */
+        get: operations["KeysKeyIdGetKey"];
+        put?: never;
+        post?: never;
+        /** RevokeKey */
+        delete: operations["KeysKeyIdRevokeKey"];
+        options?: never;
+        head?: never;
+        /** UpdateKey */
+        patch: operations["KeysKeyIdUpdateKey"];
+        trace?: never;
+    };
+    "/keys/{key_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RotateKey */
+        post: operations["KeysKeyIdRotateRotateKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -461,6 +532,18 @@ export interface components {
             namespace: string;
             session?: string | null;
         };
+        /** AuditEventResponse */
+        AuditEventResponse: {
+            /** @enum {string} */
+            action: "create" | "update" | "rotate" | "revoke";
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** @default  */
+            detail: string;
+            key_id: string;
+            name: string;
+        };
         /** BlockResponse */
         BlockResponse: {
             bbox?: number[] | null;
@@ -501,6 +584,17 @@ export interface components {
             snippet: string;
             /** @default  */
             source: string;
+        };
+        /** CreateKeyRequest */
+        CreateKeyRequest: {
+            expires_at?: string | null;
+            name: string;
+            scopes: (string | unknown)[];
+        };
+        /** CreatedKeyResponse */
+        CreatedKeyResponse: {
+            key: components["schemas"]["KeyView"];
+            secret: string;
         };
         /** DeleteReport */
         DeleteReport: {
@@ -641,10 +735,50 @@ export interface components {
         JobsResponse: {
             jobs: components["schemas"]["JobStatus"][];
         };
+        /** KeyAuditResponse */
+        KeyAuditResponse: {
+            events: components["schemas"]["AuditEventResponse"][];
+        };
+        /** KeyUsageResponse */
+        KeyUsageResponse: {
+            /** @default 0 */
+            questions: number;
+            /** @default 0 */
+            refusals: number;
+            /** @default 0 */
+            requests: number;
+            /** @default 0 */
+            searches: number;
+            /** @default 0 */
+            uploads: number;
+        };
+        /** KeyView */
+        KeyView: {
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            expires_at?: string | null;
+            hint: string;
+            id: string;
+            last_used_at?: string | null;
+            name: string;
+            revoked_at?: string | null;
+            scopes: string[];
+            /** @enum {string} */
+            status: "active" | "expired" | "revoked";
+            usage?: components["schemas"]["KeyUsageResponse"];
+        };
+        /** KeysResponse */
+        KeysResponse: {
+            keys: components["schemas"]["KeyView"][];
+            /** @default 0 */
+            stale: number;
+        };
         /** MeResponse */
         MeResponse: {
             /** @enum {string} */
             kind: "local" | "token";
+            name?: string | null;
             scopes: string[];
         };
         /** PageResponse */
@@ -821,6 +955,12 @@ export interface components {
         TableResponse: {
             /** @default [] */
             rows: components["schemas"]["RowResponse"][];
+        };
+        /** UpdateKeyRequest */
+        UpdateKeyRequest: {
+            expires_at?: string | null;
+            name?: string | null;
+            scopes?: string[] | null;
         };
         /** UploadForm */
         UploadForm: {
@@ -1460,6 +1600,235 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysListKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeysResponse"];
+                };
+            };
+        };
+    };
+    KeysCreateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedKeyResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysAuditKeyAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyAuditResponse"];
+                };
+            };
+        };
+    };
+    KeysKeyIdGetKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyView"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysKeyIdRevokeKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysKeyIdUpdateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyView"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysKeyIdRotateRotateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedKeyResponse"];
                 };
             };
             /** @description Bad request syntax or unsupported method */

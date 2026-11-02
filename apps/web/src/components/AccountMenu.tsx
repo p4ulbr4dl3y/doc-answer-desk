@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 
 import { useMe } from '@/api/queries'
@@ -31,6 +32,7 @@ function IconMore() {
  */
 export function AccountMenu() {
   const me = useMe()
+  const navigate = useNavigate()
   const { pref } = useThemeState()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -38,6 +40,11 @@ export function AccountMenu() {
   function close() {
     setOpen(false)
     buttonRef.current?.focus()
+  }
+
+  function goAccess() {
+    close()
+    void navigate({ to: '/access' })
   }
 
   return (
@@ -63,6 +70,7 @@ export function AccountMenu() {
               pref={pref}
               onTheme={setTheme}
               onSignOut={signOut}
+              onAccess={goAccess}
               onClose={close}
             />
           </div>
@@ -79,6 +87,7 @@ export function AccountMenu() {
  */
 export function AccountTab() {
   const me = useMe()
+  const navigate = useNavigate()
   const { pref } = useThemeState()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -86,6 +95,11 @@ export function AccountTab() {
   function close() {
     setOpen(false)
     buttonRef.current?.focus()
+  }
+
+  function goAccess() {
+    close()
+    void navigate({ to: '/access' })
   }
 
   return (
@@ -119,6 +133,7 @@ export function AccountTab() {
               pref={pref}
               onTheme={setTheme}
               onSignOut={signOut}
+              onAccess={goAccess}
               onClose={close}
             />
           </div>

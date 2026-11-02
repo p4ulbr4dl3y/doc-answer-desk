@@ -12,6 +12,7 @@ import math
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
@@ -89,12 +90,24 @@ from .jobs import (
     JobRegistry,
     JobRetryActive,
 )
+from .keys import (
+    ADMIN_SCOPE,
+    Bucket,
+    KeyConflict,
+    KeyInvalid,
+    KeyNotFound,
+    KeyRecord,
+    KeyStore,
+)
 from .schemas import (
     AskRequest,
     AskResponse,
+    AuditEventResponse,
     BlockResponse,
     CellResponse,
     ChunksResponse,
+    CreatedKeyResponse,
+    CreateKeyRequest,
     DocumentMetaRequest,
     DocumentsResponse,
     IngestAccepted,
@@ -102,6 +115,10 @@ from .schemas import (
     JobFailure,
     JobsResponse,
     JobStatus,
+    KeyAuditResponse,
+    KeysResponse,
+    KeyUsageResponse,
+    KeyView,
     MeResponse,
     PageResponse,
     PagesResponse,
@@ -112,10 +129,13 @@ from .schemas import (
     SessionsResponse,
     SourcesResponse,
     TableResponse,
+    UpdateKeyRequest,
     UploadForm,
 )
 
 PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
+# A key id is minted here (`token_hex(8)`), so the path only has to reject what cannot be one.
+KeyId = Annotated[str, FromPath[str], Parameter(min_length=8, max_length=64)]
 
 
 def create_app(
@@ -127,6 +147,7 @@ def create_app(
     jobs_root: str | Path | None = DEFAULT_JOBS_ROOT,
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
+    keys_path: str | Path | None = None,
     host: str = "127.0.0.1",
 ) -> Litestar:
     """Build the ASGI app; `registry` is a test seam, production resolves entry points.
@@ -136,11 +157,15 @@ def create_app(
     `host` is the bind address the caller is about to serve on: this factory cannot see
     the socket, so an embedder that serves the app elsewhere must pass the real address.
     `uploads_root` and `jobs_root` are durable state: they must survive a restart, so a
-    deployment points them at a real directory, not a temporary one.
+    deployment points them at a real directory, not a temporary one. `keys_path` holds the
+    managed keys and their audit log: it is the one file an administrator cares about, and
+    losing it revokes every key it describes (ADR-0041); by default it comes from
+    `OCRAG_KEYS_FILE`, so a deployment chooses where credentials are kept.
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
-    authenticator = build_authenticator(settings)
+    keys = KeyStore.open(keys_path or settings.keys_file)
+    authenticator = build_authenticator(settings, keys)
 
     @asynccontextmanager
     async def lifespan(app: Litestar) -> AsyncIterator[None]:
@@ -152,6 +177,7 @@ def create_app(
         )
         try:
             async with anyio.create_task_group() as tasks:
+                app.state.keyring = keys
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
                 app.state.sessions_root = Path(sessions_root)
@@ -159,6 +185,7 @@ def create_app(
                 yield
                 tasks.cancel_scope.cancel()
         finally:
+            keys.close()
             await service.aclose()
 
     return Litestar(
@@ -167,6 +194,13 @@ def create_app(
             readyz,
             info,
             me,
+            list_keys,
+            get_key,
+            create_key,
+            update_key,
+            rotate_key,
+            revoke_key,
+            key_audit,
             documents,
             upload_document,
             update_document_meta,
@@ -191,7 +225,8 @@ def create_app(
             rename_recorded_session,
             delete_recorded_session,
         ],
-        before_request=_guard(authenticator),
+        before_request=_guard(authenticator, keys),
+        after_response=_count_usage(keys),
         middleware=[request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
@@ -212,6 +247,9 @@ def create_app(
             JobRetryActive: _job_conflict,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
+            KeyNotFound: _key_not_found,
+            KeyConflict: _key_conflict,
+            KeyInvalid: _key_invalid,
         },
     )
 
@@ -245,19 +283,66 @@ def request_id_middleware(app: ASGIApp) -> ASGIApp:
     return middleware
 
 
-def _guard(authenticator: Authenticator) -> Callable[[Request], Awaitable[None]]:
+KEY_SUBJECT_PREFIX: Final[str] = "key:"
+# Which counter a route feeds. A key's usefulness is measured in questions asked, searches
+# run and documents added, not in a single total nobody can interpret.
+_USAGE_BUCKETS: Final[dict[str, Bucket]] = {
+    "/ask": "questions",
+    "/ask/stream": "questions",
+    "/search": "searches",
+    "/ingest": "uploads",
+    "/sources/scan": "uploads",
+}
+
+
+def _key_id_of(principal: Principal) -> str | None:
+    if not principal.subject.startswith(KEY_SUBJECT_PREFIX):
+        return None
+    return principal.subject[len(KEY_SUBJECT_PREFIX) :]
+
+
+def _usage_bucket(request: Request) -> Bucket | None:
+    if request.method == "POST" and request.url.path == "/documents":
+        return "uploads"
+    return _USAGE_BUCKETS.get(request.url.path)
+
+
+def _guard(authenticator: Authenticator, keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
     """Authenticate every request except the public paths.
 
     Fail-closed by construction: a new route is closed unless it is added to
     `PUBLIC_PATHS`, so a forgotten guard is not a possible mistake.
+
+    Counting happens after the response (`_count_usage`): a call that was refused is not
+    an upload, and the status is the only place that distinction exists.
     """
 
     async def authenticate(request: Request) -> None:
         if request.url.path in PUBLIC_PATHS:
             return
-        request.state.principal = await authenticator.authenticate(request)
+        principal = await authenticator.authenticate(request)
+        request.state.principal = principal
+        key_id = _key_id_of(principal)
+        if key_id is not None:
+            request.state.key_id = key_id
 
     return authenticate
+
+
+def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
+    """Count what a key did. This hook runs after a response was sent, so only work counts.
+
+    A refusal never reaches it: the exception path returns through the error handlers, and
+    `_forbidden` counts those separately. One hook instead of six handler calls, so a new
+    route cannot forget to report itself.
+    """
+
+    async def count(request: Request) -> None:
+        key_id: str | None = getattr(request.state, "key_id", None)
+        if key_id is not None:
+            keys.touch(key_id, _usage_bucket(request))
+
+    return count
 
 
 def _request_id(scope: Scope) -> str:
@@ -408,13 +493,138 @@ async def info(state: State) -> PipelineInfo:
 
 
 @get("/me")
-async def me(principal: NamedDependency[Principal]) -> MeResponse:
+async def me(request: Request, principal: NamedDependency[Principal], state: State) -> MeResponse:
     """Who may do what, so a client hides actions its token cannot exercise.
 
     A UI that draws the Search button and then eats a 403 is showing a permission model
     it was never told about; one call fixes that without a second round trip per screen.
     """
-    return MeResponse(kind=principal.kind, scopes=tuple(sorted(principal.scopes)))
+    name: str | None = None
+    key_id: str | None = getattr(request.state, "key_id", None)
+    if key_id is not None:
+        with suppress(KeyNotFound):
+            name = state.keyring.get(key_id).name
+    return MeResponse(kind=principal.kind, scopes=tuple(sorted(principal.scopes)), name=name)
+
+
+# --- keys -------------------------------------------------------------------
+#
+# Keys are an administrator's objects, not the caller's own credential: every route below
+# needs `keys:admin`, and a key without it does not learn that these routes exist
+# (ADR-0041). The one thing the API never does is hand a secret back: it is returned by the
+# call that mints it and by nothing else.
+
+
+def _key_view(record: KeyRecord, now: datetime) -> KeyView:
+    return KeyView(
+        id=record.id,
+        name=record.name,
+        hint=record.hint,
+        scopes=record.scopes,
+        status=record.status_at(now),
+        created_at=record.created_at,
+        created_by=record.created_by,
+        expires_at=record.expires_at,
+        revoked_at=record.revoked_at,
+        last_used_at=record.last_used_at,
+        usage=KeyUsageResponse(**record.usage.model_dump()),
+    )
+
+
+@get("/keys")
+async def list_keys(state: State, principal: NamedDependency[Principal]) -> KeysResponse:
+    """Every key, and the count an administrator acts on: live and unused for a month."""
+    principal.require(ADMIN_SCOPE)
+    now = datetime.now(UTC)
+    return KeysResponse(
+        keys=tuple(_key_view(record, now) for record in state.keyring.list()),
+        stale=len(state.keyring.stale()),
+    )
+
+
+@get("/keys/{key_id:str}")
+async def get_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> KeyView:
+    """One key. Still no secret: the caller may be looking at a colleague's key."""
+    principal.require(ADMIN_SCOPE)
+    return _key_view(state.keyring.get(key_id), datetime.now(UTC))
+
+
+@post("/keys", status_code=201)
+async def create_key(
+    data: JSONBody[CreateKeyRequest], state: State, principal: NamedDependency[Principal]
+) -> CreatedKeyResponse:
+    """Mint a key. The secret is generated here, shown once, and never stored in readable form."""
+    principal.require(ADMIN_SCOPE)
+    created = state.keyring.create(
+        name=data.name,
+        scopes=data.scopes,
+        expires_at=data.expires_at,
+        actor=principal.subject,
+    )
+    return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
+
+
+@patch("/keys/{key_id:str}")
+async def update_key(
+    key_id: KeyId,
+    data: JSONBody[UpdateKeyRequest],
+    state: State,
+    principal: NamedDependency[Principal],
+) -> KeyView:
+    """Rename, re-scope or re-date a key. The secret and the id are not part of the request."""
+    principal.require(ADMIN_SCOPE)
+    sent = data.model_fields_set
+    if "name" in sent and not data.name:
+        raise KeyInvalid("a key needs a name")
+    if "scopes" in sent and not data.scopes:
+        raise KeyInvalid("a key needs at least one scope")
+    record = state.keyring.update(
+        key_id,
+        actor=principal.subject,
+        name=data.name,
+        scopes=data.scopes,
+        expires_at=data.expires_at,
+        # `"expires_at": null` is an answer ("never"), an absent field is a question not asked.
+        clear_expiry="expires_at" in sent and data.expires_at is None,
+    )
+    return _key_view(record, datetime.now(UTC))
+
+
+@post("/keys/{key_id:str}/rotate", status_code=201)
+async def rotate_key(
+    key_id: KeyId, state: State, principal: NamedDependency[Principal]
+) -> CreatedKeyResponse:
+    """A new secret for the same key: same id, so the dialogues it started stay put."""
+    principal.require(ADMIN_SCOPE)
+    created = state.keyring.rotate(key_id, actor=principal.subject)
+    return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
+
+
+@delete("/keys/{key_id:str}", status_code=204)
+async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> None:
+    """Revoke, not delete: the audit log and the dialogues keep naming a key that existed."""
+    principal.require(ADMIN_SCOPE)
+    state.keyring.revoke(key_id, actor=principal.subject)
+    return None
+
+
+@get("/keys/audit")
+async def key_audit(state: State, principal: NamedDependency[Principal]) -> KeyAuditResponse:
+    """Who did what to which key, newest first, append-only: no endpoint empties it."""
+    principal.require(ADMIN_SCOPE)
+    return KeyAuditResponse(
+        events=tuple(
+            AuditEventResponse(
+                at=event.at,
+                actor=event.actor,
+                action=event.action,
+                key_id=event.key_id,
+                name=event.name,
+                detail=event.detail,
+            )
+            for event in state.keyring.audit()
+        )
+    )
 
 
 @get("/documents")
@@ -1009,6 +1219,28 @@ def _job_conflict(request: Request, exc: JobNotCancellable) -> Response[dict[str
     )
 
 
+def _key_not_found(request: Request, exc: KeyNotFound) -> Response[dict[str, object]]:
+    return Response(
+        {"error": {"code": "NotFound", "message": str(exc)}},
+        status_code=404,
+    )
+
+
+def _key_conflict(request: Request, exc: KeyConflict) -> Response[dict[str, object]]:
+    """A refusal the administrator must understand: the message names the lock, not the key."""
+    return Response(
+        {"error": {"code": "KeyConflict", "message": str(exc)}},
+        status_code=409,
+    )
+
+
+def _key_invalid(request: Request, exc: KeyInvalid) -> Response[dict[str, object]]:
+    return Response(
+        {"error": {"code": "KeyInvalid", "message": str(exc)}},
+        status_code=400,
+    )
+
+
 def _unauthorized(request: Request, exc: Unauthenticated) -> Response[dict[str, object]]:
     return Response(
         {"error": {"code": type(exc).__name__, "message": str(exc)}},
@@ -1017,12 +1249,21 @@ def _unauthorized(request: Request, exc: Unauthenticated) -> Response[dict[str, 
     )
 
 
+def _count_refusal(request: Request) -> None:
+    """A key that keeps hitting the wrong door is a misconfiguration someone should see."""
+    key_id: str | None = getattr(request.state, "key_id", None)
+    keys = getattr(request.app.state, "keyring", None)
+    if key_id is not None and isinstance(keys, KeyStore):
+        keys.count_refusal(key_id)
+
+
 def _forbidden(request: Request, exc: Forbidden) -> Response[dict[str, object]]:
     """A constant message: neither the missing scope nor the subject leaves the adapter.
 
     The detailed reason stays on the exception for logs; a caller must not be able to map
     the permission model or recover a token-derived subject from a 403 (ADR-0021 §7).
     """
+    _count_refusal(request)
     return Response(
         {"error": {"code": type(exc).__name__, "message": "not allowed"}},
         status_code=403,

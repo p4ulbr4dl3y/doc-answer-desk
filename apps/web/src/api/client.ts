@@ -13,12 +13,17 @@ import { getToken, setToken } from '@/lib/token'
 
 import type { paths } from './schema'
 import type {
+  CreateKeyRequest,
+  CreatedKey,
   DeleteReport,
   DocumentInfo,
   DocumentMetaRequest,
   DocumentsResponse,
   IngestAccepted,
   JobStatus,
+  KeyAudit,
+  KeysResponse,
+  KeyView,
   JobsResponse,
   MeResponse,
   PagesResponse,
@@ -29,6 +34,7 @@ import type {
   SessionInfo,
   SessionsResponse,
   SourcesResponse,
+  UpdateKeyRequest,
 } from './types'
 
 type WireResult<T> = {
@@ -317,4 +323,34 @@ export function deleteDocument(documentId: string): Promise<DeleteReport> {
 /** Compare the connector with the index; nothing is ingested by this call. */
 export function scanSources(): Promise<ScanReport> {
   return send(client.POST('/sources/scan'))
+}
+
+// --- access -----------------------------------------------------------------
+//
+// Keys are an administrator's objects. The list, the create call and the two calls that
+// destroy a credential are the whole surface; a secret returned by `createKey`/`rotateKey`
+// exists only in that response, and there is deliberately no call that reads one back.
+
+export function listKeys(): Promise<KeysResponse> {
+  return send(client.GET('/keys'))
+}
+
+export function createKey(body: CreateKeyRequest): Promise<CreatedKey> {
+  return send(client.POST('/keys', { body }))
+}
+
+export function updateKey(keyId: string, body: UpdateKeyRequest): Promise<KeyView> {
+  return send(client.PATCH('/keys/{key_id}', { params: { path: { key_id: keyId } }, body }))
+}
+
+export function rotateKey(keyId: string): Promise<CreatedKey> {
+  return send(client.POST('/keys/{key_id}/rotate', { params: { path: { key_id: keyId } } }))
+}
+
+export function revokeKey(keyId: string): Promise<void> {
+  return sendNoContent(client.DELETE('/keys/{key_id}', { params: { path: { key_id: keyId } } }))
+}
+
+export function keyAudit(): Promise<KeyAudit> {
+  return send(client.GET('/keys/audit'))
 }

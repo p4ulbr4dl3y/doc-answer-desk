@@ -326,3 +326,16 @@ def test_a_write_scope_without_read_cannot_rename(tmp_path: Path) -> None:
     assert created.status_code == 200
     assert listed.status_code == 403
     assert renamed.status_code == 200
+
+
+def test_the_keys_file_location_is_deployment_config(tmp_path: Path) -> None:
+    """The keys file holds credentials: a deployment decides where it lives (ADR-0041)."""
+    settings = AuthSettings.from_env(
+        {
+            "OCRAG_AUTH": "token",
+            "OCRAG_AUTH_TOKENS_FILE": "tokens.txt",
+            "OCRAG_KEYS_FILE": "~/k.json",
+        }
+    )
+    assert settings.keys_file == Path("~/k.json").expanduser()
+    assert AuthSettings.from_env({"OCRAG_AUTH": "token"}).keys_file.name == "keys.json"

@@ -390,7 +390,7 @@ def test_me_reports_the_actions_the_caller_may_take(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         me = client.get("/me").json()
 
-    assert me == {"kind": "local", "scopes": ["*"]}
+    assert me == {"kind": "local", "scopes": ["*"], "name": None}
 
 
 def test_documents_paginate_with_a_keyset_cursor(tmp_path: Path) -> None:

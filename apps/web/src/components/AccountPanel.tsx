@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 
 import type { MeResponse } from '@/api/types'
-import { canSignOut, describeKey } from '@/lib/account'
+import { canManageAccess, canSignOut, describeKey } from '@/lib/account'
 import { THEME_LABELS } from '@/lib/theme'
 import type { Theme } from '@/lib/theme'
 
@@ -10,6 +10,7 @@ type Props = {
   pref: Theme
   onTheme: (theme: Theme) => void
   onSignOut: () => void
+  onAccess: () => void
   onClose: () => void
 }
 
@@ -21,7 +22,7 @@ type Props = {
  * It is a plain list of rows with no chrome of its own: the desktop popover and the phone
  * sheet are the same body in two containers, which is why they cannot drift apart.
  */
-export function AccountPanel({ me, pref, onTheme, onSignOut, onClose }: Props) {
+export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }: Props) {
   const facts = describeKey(me)
   const [confirming, setConfirming] = useState(false)
   const keepRef = useRef<HTMLButtonElement>(null)
@@ -56,6 +57,25 @@ export function AccountPanel({ me, pref, onTheme, onSignOut, onClose }: Props) {
         <div className="px-4 pb-1.5 pt-2 md:px-2.5">
           <p className="text-caption text-ink-faint">{facts}</p>
         </div>
+      ) : null}
+
+      {/*
+        Access is administration, not a destination: it earns a row here rather than a fifth
+        word in the masthead next to «Загрузка», where it would claim to be the same kind of
+        thing (ADR-0042). A key without `keys:admin` does not see the row at all.
+      */}
+      {canManageAccess(me) ? (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onAccess}
+            className="flex min-h-11 w-full items-center rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-paper focus-visible:bg-paper md:min-h-0"
+          >
+            Доступ
+          </button>
+          <div aria-hidden="true" className="my-1 border-t border-rule" />
+        </>
       ) : null}
 
       <p className="rule-label px-4 pb-1 pt-1 md:px-2.5">Тема</p>

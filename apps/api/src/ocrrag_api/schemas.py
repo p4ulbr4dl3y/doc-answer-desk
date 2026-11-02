@@ -31,6 +31,7 @@ from ocrrag_services import (
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .jobs import JobKind, JobState
+from .keys import MAX_KEY_NAME
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
@@ -268,10 +269,92 @@ class MeResponse(ApiModel):
 
     No subject: a token's identity is a digest prefix, and the caller does not need it to
     render a screen. Scopes are their own permission model, not a leak of anyone else's.
+
+    `name` is the key's own name - "Дмитрий К.", not a username. A deployment-file token has
+    none: it belongs to whoever runs the process, and inventing a name for it would put a
+    person on a screen where there is no person.
     """
 
     kind: Literal["local", "token"]
     scopes: tuple[str, ...]
+    name: str | None = None
+
+
+class KeyUsageResponse(ApiModel):
+    """Aggregates only: what a key did, never which documents or questions it touched."""
+
+    requests: int = 0
+    questions: int = 0
+    searches: int = 0
+    uploads: int = 0
+    refusals: int = 0
+
+
+class KeyView(ApiModel):
+    """One key as an administrator sees it: no secret, and no way to ask for one."""
+
+    id: str
+    name: str
+    hint: str
+    scopes: tuple[str, ...]
+    status: Literal["active", "expired", "revoked"]
+    created_at: datetime
+    created_by: str
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    last_used_at: datetime | None = None
+    usage: KeyUsageResponse = Field(default_factory=KeyUsageResponse)
+
+
+class KeysResponse(ApiModel):
+    keys: tuple[KeyView, ...]
+    # The one number an administrator acts on: live keys nobody used in a month.
+    stale: int = 0
+
+
+class CreateKeyRequest(ApiModel):
+    name: Annotated[str, Field(min_length=1, max_length=MAX_KEY_NAME)]
+    scopes: Annotated[tuple[str, ...], Field(min_length=1)]
+    expires_at: datetime | None = None
+
+
+class UpdateKeyRequest(ApiModel):
+    """Every field is optional, and the two absences differ.
+
+    A field that is not in the body means "leave it"; `"expires_at": null` means "never
+    expires". A single nullable field cannot carry both answers, so the set of sent fields
+    is part of the request.
+    """
+
+    name: Annotated[str, Field(min_length=1, max_length=MAX_KEY_NAME)] | None = None
+    scopes: Annotated[tuple[str, ...], Field(min_length=1)] | None = None
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> Self:
+        if not ({"name", "scopes", "expires_at"} & self.model_fields_set):
+            raise ValueError("nothing to change")
+        return self
+
+
+class CreatedKeyResponse(ApiModel):
+    """The only response that ever carries a secret: shown once, then unrecoverable."""
+
+    key: KeyView
+    secret: str
+
+
+class AuditEventResponse(ApiModel):
+    at: datetime
+    actor: str
+    action: Literal["create", "update", "rotate", "revoke"]
+    key_id: str
+    name: str
+    detail: str = ""
+
+
+class KeyAuditResponse(ApiModel):
+    events: tuple[AuditEventResponse, ...]
 
 
 class SessionsResponse(ApiModel):
@@ -282,13 +365,20 @@ class SessionsResponse(ApiModel):
 __all__ = [
     "AskRequest",
     "AskResponse",
+    "AuditEventResponse",
     "ChunksResponse",
+    "CreateKeyRequest",
+    "CreatedKeyResponse",
     "DocumentMetaRequest",
     "DocumentsResponse",
     "IngestAccepted",
     "IngestRequest",
     "JobStatus",
     "JobsResponse",
+    "KeyAuditResponse",
+    "KeyUsageResponse",
+    "KeyView",
+    "KeysResponse",
     "MeResponse",
     "RenameRequest",
     "SearchRequest",

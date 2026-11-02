@@ -20,17 +20,29 @@ import { setToken } from '@/lib/token'
  *
  * The rule is the panel's: a line survives only if it says something the menu does not
  * already show. A reader holding a working key opened this menu for the theme and the way
- * out; "Ключ доступа" over a key button that they pressed themselves was pure restatement,
- * and the scopes under it were API vocabulary for a question nobody asked. Two states do
- * explain something the menu cannot show on its own:
+ * out; "Ключ доступа" over a button they pressed themselves was pure restatement, and the
+ * scopes under it were API vocabulary for a question nobody asked.
+ *
+ * Three states do explain something the menu cannot show on its own:
  *
  * - `local`: there is no key to give up, which is why the exit row is missing.
+ * - `token` with a name: which of several keys this browser is holding. Since keys became
+ *   named objects (ADR-0041) this is identity, not bookkeeping.
  * - `token` with no scopes: the key is real, but it will not do anything.
  */
 export function describeKey(me: MeResponse | undefined): string | null {
   if (!me) return null
   if (me.kind === 'local') return 'Локальный доступ без ключа'
-  return me.scopes.length > 0 ? null : 'Ключ доступа без прав'
+  if (me.scopes.length === 0) return 'Ключ доступа без прав'
+  return me.name ? `Ключ «${me.name}»` : null
+}
+
+/** Who may manage keys: the local process, or a key carrying `keys:admin`. */
+export function canManageAccess(me: MeResponse | undefined): boolean {
+  if (!me) return false
+  // The local process is the machine's owner: it needs no scope to administer itself.
+  if (me.kind === 'local') return true
+  return me.scopes.some((scope) => scope === '*' || scope === 'keys:admin')
 }
 
 /** A local server has nothing to leave: the row would be a button that does nothing. */

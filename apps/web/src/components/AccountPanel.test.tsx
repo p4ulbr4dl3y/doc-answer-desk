@@ -10,16 +10,18 @@ const token = { kind: 'token', scopes: ['ask', 'search'] } as MeResponse
 const local = { kind: 'local', scopes: [] } as MeResponse
 
 function panel(me: MeResponse | undefined, onSignOut = vi.fn(), onTheme = vi.fn()) {
+  const onAccess = vi.fn()
   render(
     <AccountPanel
       me={me}
       pref="system"
       onTheme={onTheme}
       onSignOut={onSignOut}
+      onAccess={onAccess}
       onClose={vi.fn()}
     />,
   )
-  return { onSignOut, onTheme }
+  return { onSignOut, onTheme, onAccess }
 }
 
 describe('the global panel', () => {
@@ -55,6 +57,23 @@ describe('the global panel', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Выйти из сессии' }))
     await user.click(screen.getByRole('button', { name: 'Выйти' }))
     expect(onSignOut).toHaveBeenCalledTimes(1)
+  })
+
+  // Access is administration. A key that cannot change it does not see the row, and the
+  // row leads out of the panel instead of promising a settings world (ADR-0042).
+  it('shows the way to access only to a key that may manage it', async () => {
+    const user = userEvent.setup()
+    panel({ kind: 'token', scopes: ['ask'] } as MeResponse)
+    expect(screen.queryByRole('menuitem', { name: 'Доступ' })).toBeNull()
+
+    const admin = panel({ kind: 'token', scopes: ['keys:admin'] } as MeResponse)
+    await user.click(screen.getByRole('menuitem', { name: 'Доступ' }))
+    expect(admin.onAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('names the key this browser is holding', () => {
+    panel({ kind: 'token', scopes: ['ask'], name: 'Анна П.' } as MeResponse)
+    expect(screen.getByText('Ключ «Анна П.»')).toBeDefined()
   })
 
   it('changes the room', async () => {

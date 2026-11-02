@@ -1,0 +1,432 @@
+"""Keys as objects: minted servable secrets, their rights, their life, and the audit log.
+
+The rules under test are the ones the feature exists for, not the shapes of the JSON:
+a secret is shown once, a key carries its own scopes, revoking takes effect on the next
+request, rotating does not orphan a person's history, and the last administrator cannot
+lock the deployment out (ADR-0041).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import anyio
+import pytest
+from litestar.testing import TestClient
+from ocrrag_api import AuthSettings, create_app
+from ocrrag_api.auth import KeyAuthenticator
+from ocrrag_api.keys import KeyConflict, KeyInvalid, KeyStore
+from ocrrag_core import Registry
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeChunker,
+    FakeConnector,
+    FakeEmbedder,
+    FakeOcr,
+    FakeStore,
+)
+
+SPEC = """
+version: "2"
+corpus: keys
+corpus_version: v1
+options:
+  chunk: {min_tokens: 1}
+stages:
+  - {port: connector, plugin: fake}
+  - {port: ocr, plugin: fake}
+  - {port: chunker, plugin: fake}
+  - {port: embedder, plugin: fake}
+  - {port: store, plugin: fake}
+  - {port: answerer, plugin: fake}
+"""
+
+DOCS = {"act.txt": "Акт подписан директором Ивановым.".encode()}
+ROOT = "root-token"
+ADMIN_SCOPES = ("ask", "search", "ingest", "sessions:read", "sessions:write", "keys:admin")
+
+
+def _registry() -> Registry:
+    registry = Registry()
+    registry.register_instance("connector", FakeConnector(DOCS))
+    registry.register_instance("ocr", FakeOcr())
+    registry.register_instance("chunker", FakeChunker())
+    registry.register_instance("embedder", FakeEmbedder())
+    registry.register_instance("store", FakeStore())
+    registry.register_instance("answerer", FakeAnswerer())
+    return registry
+
+
+def _client(tmp_path: Path, *, root_scopes: tuple[str, ...] = ADMIN_SCOPES) -> TestClient:
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    tokens = tmp_path / "tokens.txt"
+    tokens.write_text(ROOT + "\n", encoding="utf-8")
+    return TestClient(
+        create_app(
+            spec_path=spec,
+            sessions_root=tmp_path / "sessions",
+            uploads_root=tmp_path / "uploads",
+            jobs_root=tmp_path / "jobs",
+            keys_path=tmp_path / "keys.json",
+            registry=_registry(),
+            auth=AuthSettings(mode="token", tokens_file=tokens, scopes=root_scopes),
+        )
+    )
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _mint(
+    client: TestClient,
+    *,
+    name: str = "Анна П.",
+    scopes: tuple[str, ...] = ("search",),
+    expires_at: str | None = None,
+    token: str = ROOT,
+) -> tuple[dict, str]:
+    body: dict[str, object] = {"name": name, "scopes": list(scopes)}
+    if expires_at is not None:
+        body["expires_at"] = expires_at
+    response = client.post("/keys", json=body, headers=_bearer(token))
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    return payload["key"], payload["secret"]
+
+
+# --- who may manage keys ----------------------------------------------------
+
+
+def test_a_key_without_the_admin_scope_cannot_see_the_list(tmp_path: Path) -> None:
+    with _client(tmp_path, root_scopes=("ask", "search")) as client:
+        assert client.get("/keys", headers=_bearer(ROOT)).status_code == 403
+        assert (
+            client.post(
+                "/keys", json={"name": "x", "scopes": ["ask"]}, headers=_bearer(ROOT)
+            ).status_code
+            == 403
+        )
+
+
+def test_the_list_starts_empty(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.get("/keys", headers=_bearer(ROOT))
+    assert response.status_code == 200
+    assert response.json() == {"keys": [], "stale": 0}
+
+
+def test_anonymous_callers_get_401_not_a_permission_model(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.get("/keys").status_code == 401
+
+
+# --- the secret -------------------------------------------------------------
+
+
+def test_the_secret_is_returned_once_and_never_again(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client)
+        assert secret.startswith("ocr_")
+        assert secret not in json.dumps(key)
+        assert key["hint"] == f"{secret[:8]}…{secret[-4:]}"
+
+        listing = client.get("/keys", headers=_bearer(ROOT)).text
+        assert secret not in listing
+        assert "secret" not in listing
+        detail = client.get(f"/keys/{key['id']}", headers=_bearer(ROOT))
+        assert detail.status_code == 200
+        assert secret not in detail.text
+        # There is no endpoint that reads a secret back, not even for an administrator.
+        assert client.get(f"/keys/{key['id']}/secret", headers=_bearer(ROOT)).status_code == 404
+
+
+def test_the_secret_is_never_written_in_readable_form(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client)
+    raw = (tmp_path / "keys.json").read_text(encoding="utf-8")
+    assert secret not in raw
+    assert key["id"] in raw
+    # The digest of the secret is what a lookup compares, and it is what a leak reveals.
+    from hashlib import sha256
+
+    assert sha256(secret.encode()).hexdigest() in raw
+
+
+def test_a_minted_key_authenticates_as_itself(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client, scopes=("ask", "search"))
+        me = client.get("/me", headers=_bearer(secret)).json()
+
+    assert me["kind"] == "token"
+    assert me["name"] == "Анна П."
+    assert me["scopes"] == ["ask", "search"]
+    assert key["scopes"] == ["ask", "search"]
+
+
+def test_a_deployment_file_token_has_no_name(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        assert client.get("/me", headers=_bearer(ROOT)).json()["name"] is None
+
+
+# --- rights -----------------------------------------------------------------
+
+
+def test_a_key_may_only_do_what_its_scopes_say(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _, secret = _mint(client, scopes=("search",))
+        assert (
+            client.post("/search", json={"query": "акт"}, headers=_bearer(secret)).status_code
+            == 200
+        )
+        refused = client.post("/ask", json={"query": "кто подписал"}, headers=_bearer(secret))
+        assert refused.status_code == 403
+        assert refused.json()["error"]["code"] == "Forbidden"
+        assert client.post("/ingest", headers=_bearer(secret)).status_code == 403
+
+
+def test_unknown_scopes_are_refused_rather_than_ignored(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/keys", json={"name": "x", "scopes": ["ask", "root"]}, headers=_bearer(ROOT)
+        )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "KeyInvalid"
+
+
+def test_narrowing_the_last_administrator_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client, scopes=("ask", "keys:admin"))
+        response = client.patch(
+            f"/keys/{key['id']}", json={"scopes": ["ask"]}, headers=_bearer(secret)
+        )
+    assert response.status_code == 409
+    assert "keys:admin" in response.json()["error"]["message"]
+
+
+def test_the_last_administrator_cannot_revoke_itself(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client, scopes=("ask", "keys:admin"))
+        response = client.delete(f"/keys/{key['id']}", headers=_bearer(secret))
+        assert response.status_code == 409
+        assert client.get("/keys", headers=_bearer(secret)).status_code == 200
+
+
+def test_a_second_administrator_unlocks_both(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        first, first_secret = _mint(client, name="Анна", scopes=("keys:admin",))
+        _second, _ = _mint(client, name="Борис", scopes=("keys:admin",))
+        assert (
+            client.delete(f"/keys/{first['id']}", headers=_bearer(first_secret)).status_code == 204
+        )
+        assert client.get("/keys", headers=_bearer(first_secret)).status_code == 401
+        assert len(client.get("/keys", headers=_bearer(ROOT)).json()["keys"]) == 2
+
+
+# --- life -------------------------------------------------------------------
+
+
+def test_revoking_stops_the_next_request(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client)
+        assert client.get("/me", headers=_bearer(secret)).status_code == 200
+        assert client.delete(f"/keys/{key['id']}", headers=_bearer(ROOT)).status_code == 204
+        refused = client.get("/me", headers=_bearer(secret))
+        assert refused.status_code == 401
+        assert client.get("/me", headers=_bearer(ROOT)).status_code == 200
+        revoked = client.get("/keys", headers=_bearer(ROOT)).json()["keys"][0]
+        assert revoked["status"] == "revoked"
+        assert revoked["revoked_at"] is not None
+
+
+def test_rotating_replaces_the_secret_and_keeps_the_key(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, old_secret = _mint(client, scopes=("ask",))
+        response = client.post(f"/keys/{key['id']}/rotate", headers=_bearer(ROOT))
+        assert response.status_code == 201
+        new_secret = response.json()["secret"]
+        assert new_secret != old_secret
+        assert response.json()["key"]["id"] == key["id"]
+        assert client.get("/me", headers=_bearer(old_secret)).status_code == 401
+        assert client.get("/me", headers=_bearer(new_secret)).status_code == 200
+
+
+def test_an_expired_key_is_refused_and_says_so_by_status(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client, expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat())
+        assert client.get("/me", headers=_bearer(secret)).status_code == 200
+        status = client.get("/keys", headers=_bearer(ROOT)).json()["keys"][0]
+        assert status["status"] == "active"
+        assert status["expires_at"] is not None
+        assert key["id"] == status["id"]
+
+    # Age the record the way a month of production would, then reopen the store.
+    payload = json.loads((tmp_path / "keys.json").read_text(encoding="utf-8"))
+    payload["keys"][0]["expires_at"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    (tmp_path / "keys.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    with _client(tmp_path) as client:
+        assert client.get("/me", headers=_bearer(secret)).status_code == 401
+        aged = client.get("/keys", headers=_bearer(ROOT)).json()["keys"][0]
+        assert aged["status"] == "expired"
+
+
+def test_expiry_in_the_past_is_a_refusal(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/keys",
+            json={
+                "name": "вчера",
+                "scopes": ["ask"],
+                "expires_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+            },
+            headers=_bearer(ROOT),
+        )
+    assert response.status_code == 400
+    assert "past" in response.json()["error"]["message"]
+
+
+def test_expiry_can_be_cleared_and_names_can_change(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, _ = _mint(client, expires_at=(datetime.now(UTC) + timedelta(days=3)).isoformat())
+        renamed = client.patch(
+            f"/keys/{key['id']}", json={"name": "  Анна   Петрова "}, headers=_bearer(ROOT)
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "Анна Петрова"
+        cleared = client.patch(
+            f"/keys/{key['id']}", json={"expires_at": None}, headers=_bearer(ROOT)
+        )
+        assert cleared.json()["expires_at"] is None
+        empty = client.patch(f"/keys/{key['id']}", json={}, headers=_bearer(ROOT))
+        assert empty.status_code in {400, 422}
+
+
+def test_a_blank_name_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/keys", json={"name": "   ", "scopes": ["ask"]}, headers=_bearer(ROOT)
+        )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "KeyInvalid"
+
+
+# --- counting and the log ---------------------------------------------------
+
+
+def test_use_is_counted_where_the_key_is_proven(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _, secret = _mint(client, scopes=("search", "ask"))
+        client.post("/search", json={"query": "акт"}, headers=_bearer(secret))
+        client.post("/search", json={"query": "акт"}, headers=_bearer(secret))
+        client.post("/ask", json={"query": "кто подписал"}, headers=_bearer(secret))
+        client.post("/ingest", headers=_bearer(secret))  # refused: no ingest scope
+        usage = client.get("/keys", headers=_bearer(ROOT)).json()["keys"][0]["usage"]
+
+    assert usage["searches"] == 2
+    assert usage["questions"] == 1
+    assert usage["uploads"] == 0
+    assert usage["refusals"] == 1
+    assert usage["requests"] == 3
+
+
+def test_the_audit_log_names_the_actor_and_the_key(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, _ = _mint(client, name="Анна")
+        client.patch(f"/keys/{key['id']}", json={"name": "Анна П."}, headers=_bearer(ROOT))
+        client.post(f"/keys/{key['id']}/rotate", headers=_bearer(ROOT))
+        client.delete(f"/keys/{key['id']}", headers=_bearer(ROOT))
+        events = client.get("/keys/audit", headers=_bearer(ROOT)).json()["events"]
+
+    assert [event["action"] for event in events] == ["revoke", "rotate", "update", "create"]
+    assert {event["key_id"] for event in events} == {key["id"]}
+    assert all(event["actor"] for event in events)
+
+
+def test_an_unknown_key_is_404(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        missing = "0" * 16
+        assert client.delete(f"/keys/{missing}", headers=_bearer(ROOT)).status_code == 404
+        assert (
+            client.patch(f"/keys/{missing}", json={"name": "x"}, headers=_bearer(ROOT)).status_code
+            == 404
+        )
+        assert client.get(f"/keys/{missing}", headers=_bearer(ROOT)).status_code == 404
+
+
+def test_a_key_that_was_never_used_ages_from_the_day_it_was_issued(tmp_path: Path) -> None:
+    """A secret handed out this morning is not "unused for thirty days" (data honesty)."""
+    with _client(tmp_path) as client:
+        _mint(client, name="новая")
+        assert client.get("/keys", headers=_bearer(ROOT)).json()["stale"] == 0
+
+    payload = json.loads((tmp_path / "keys.json").read_text(encoding="utf-8"))
+    payload["keys"][0]["created_at"] = (datetime.now(UTC) - timedelta(days=40)).isoformat()
+    (tmp_path / "keys.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    with _client(tmp_path) as client:
+        assert client.get("/keys", headers=_bearer(ROOT)).json()["stale"] == 1
+
+
+# --- durability -------------------------------------------------------------
+
+
+def test_keys_survive_a_restart(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, secret = _mint(client, scopes=("search",))
+    with _client(tmp_path) as client:
+        listed = client.get("/keys", headers=_bearer(ROOT)).json()["keys"]
+        assert [item["id"] for item in listed] == [key["id"]]
+        assert (
+            client.post("/search", json={"query": "акт"}, headers=_bearer(secret)).status_code
+            == 200
+        )
+
+
+def test_a_broken_keys_file_stops_the_app_instead_of_starting_empty(tmp_path: Path) -> None:
+    (tmp_path / "keys.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(KeyInvalid):
+        _client(tmp_path)
+
+
+# --- store-level rules ------------------------------------------------------
+
+
+def test_the_store_refuses_the_last_administrator_on_its_own(tmp_path: Path) -> None:
+    store = KeyStore.open(tmp_path / "keys.json")
+    created = store.create(name="Анна", scopes=("keys:admin",), expires_at=None, actor="root")
+    with pytest.raises(KeyConflict):
+        store.revoke(created.key.id, actor="root")
+    with pytest.raises(KeyConflict):
+        store.update(created.key.id, scopes=("ask",), actor="root")
+
+
+def test_a_revoked_key_cannot_be_rotated(tmp_path: Path) -> None:
+    store = KeyStore.open(tmp_path / "keys.json")
+    first = store.create(name="Анна", scopes=("keys:admin",), expires_at=None, actor="root")
+    second = store.create(name="Борис", scopes=("ask",), expires_at=None, actor="root")
+    store.revoke(second.key.id, actor="root")
+    with pytest.raises(KeyConflict):
+        store.rotate(second.key.id, actor="root")
+    assert first.key.id != second.key.id
+
+
+def test_an_expired_key_fails_authentication_directly(tmp_path: Path) -> None:
+    store = KeyStore.open(tmp_path / "keys.json")
+    created = store.create(name="вчера", scopes=("ask",), expires_at=None, actor="root")
+    payload = json.loads((tmp_path / "keys.json").read_text(encoding="utf-8"))
+    payload["keys"][0]["expires_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    (tmp_path / "keys.json").write_text(json.dumps(payload), encoding="utf-8")
+    authenticator = KeyAuthenticator(KeyStore.open(tmp_path / "keys.json"))
+
+    class Request:
+        def __init__(self) -> None:
+            self.headers = {"authorization": f"Bearer {created.secret}"}
+
+    from ocrrag_services import Unauthenticated
+
+    with pytest.raises(Unauthenticated):
+        anyio.run(authenticator.authenticate, Request())
