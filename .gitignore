@@ -18,6 +18,7 @@ apps/web/openapi.json
 
 # data / models (не коммитим)
 data/corpus/
+data/doc2seek/
 data/models/
 data/sessions/
 data/uploads/

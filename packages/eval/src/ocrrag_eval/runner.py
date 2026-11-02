@@ -29,7 +29,7 @@ from ocrrag_core import (
 from ocrrag_core.spec import load_spec
 from ocrrag_core.testing import FakeStore
 
-from .corpus import CorpusDoc, load_corpus
+from .corpus import RECORDING_PATTERN, CorpusDoc, load_corpus
 from .dataset import (
     AnswerRecord,
     Dataset,
@@ -49,7 +49,7 @@ from .metrics import (
     per_answer_scores,
     per_question_scores,
 )
-from .replay import REPLAY_MEDIA_TYPE, ReplayOcr
+from .replay import ReplayOcr
 from .smoke import DIM, SmokeEmbedder
 from .snapshot import Snapshot, make_snapshot
 
@@ -83,7 +83,7 @@ async def ingest_corpus(
     documents: list[Document] = []
     chunks: list[Chunk] = []
     for item in corpus:
-        raw = RawDoc(uri=item.uri, data=item.data, media_type=REPLAY_MEDIA_TYPE)
+        raw = RawDoc(uri=item.uri, data=item.data, media_type=item.media_type)
         result = await pipeline.ingest_document(raw)
         documents.append(result.document)
         chunks.extend(result.chunks)
@@ -184,6 +184,7 @@ async def run_eval(
     split: str = "",
     answers: bool = False,
     trace_out: str | Path | None = None,
+    corpus_pattern: str = RECORDING_PATTERN,
 ) -> EvalRun:
     """Build the pipeline from a spec, ingest the corpus, retrieve, score, snapshot.
 
@@ -213,7 +214,7 @@ async def run_eval(
     pipeline = await Pipeline.build(spec, registry)
     cache: EmbeddingCache | None = caching.cache if caching is not None else None
     try:
-        corpus = load_corpus(corpus_dir, limit=limit)
+        corpus = load_corpus(corpus_dir, limit=limit, pattern=corpus_pattern)
         documents, chunks = await ingest_corpus(pipeline, corpus)
         if dataset_path is not None:
             dataset = load_dataset(_as_path(dataset_path))

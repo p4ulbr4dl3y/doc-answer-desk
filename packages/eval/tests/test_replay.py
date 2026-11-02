@@ -146,3 +146,42 @@ def test_corpus_loader_reports_a_missing_directory(tmp_path: Path) -> None:
 def test_corpus_loader_rejects_a_non_positive_limit() -> None:
     with pytest.raises(ConfigError, match="limit must be >= 1"):
         load_corpus(DATA, limit=0)
+
+
+async def test_markup_beside_the_bytes_makes_the_file_the_document(tmp_path: Path) -> None:
+    """A recording can describe real bytes: then the PDF is the document and the raster exists."""
+    markup = tmp_path / "markup"
+    markup.mkdir()
+    (markup / "ecology__mnr-gov-ru__1-26-63c1f480.jsonl").write_bytes(
+        (DATA / "ecology__mnr-gov-ru__1-26-63c1f480.jsonl").read_bytes()
+    )
+    pdf = b"%PDF-1.7\n" + bytes(range(256)) * 4
+    raw = RawDoc(
+        uri="ecology__mnr-gov-ru__1-26-63c1f480.pdf", data=pdf, media_type="application/pdf"
+    )
+
+    doc = await (await _engine(markup_dir=str(markup))).to_document(raw)
+
+    digest = hashlib.sha256(pdf).hexdigest()
+    assert doc.id == digest[:16]
+    assert doc.content_hash == digest, "the identity is the bytes a reader can open"
+    assert doc.source == raw.uri
+    assert doc.media_type == "application/pdf", "a client decides it is looking at a scan by this"
+    assert doc.source_name.endswith(".pdf")
+    assert doc.pages
+    assert doc.pages[0].blocks
+    assert set(doc.attrs) == {"ocr"}
+
+
+async def test_a_missing_recording_names_the_path(tmp_path: Path) -> None:
+    raw = RawDoc(uri="orphan.pdf", data=b"%PDF-1.7", media_type="application/pdf")
+
+    with pytest.raises(OcrFailed, match="no recording at"):
+        await (await _engine(markup_dir=str(tmp_path))).to_document(raw)
+
+
+async def test_real_bytes_without_a_markup_dir_are_refused(tmp_path: Path) -> None:
+    raw = RawDoc(uri="x.pdf", data=b"%PDF-1.7", media_type="application/pdf")
+
+    with pytest.raises(OcrFailed, match="set markup_dir"):
+        await (await _engine()).to_document(raw)

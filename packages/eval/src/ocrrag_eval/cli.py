@@ -19,6 +19,7 @@ from pathlib import Path
 import anyio
 from ocrrag_core import ConfigError, Spec
 
+from .corpus import RECORDING_PATTERN
 from .dataset import load_dataset, load_predictions, write_dataset, write_predictions
 from .metrics import (
     ANSWER_METRICS,
@@ -58,7 +59,15 @@ def _parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser("run", help="ingest a corpus, score a dataset, write a snapshot")
     run.add_argument("--spec", required=True, help="pipeline spec (yaml)")
-    run.add_argument("--corpus", required=True, help="directory of recorded *.jsonl pages")
+    run.add_argument("--corpus", required=True, help="directory of corpus documents")
+    run.add_argument(
+        "--corpus-pattern",
+        default=RECORDING_PATTERN,
+        help=(
+            "glob of the corpus files: '*.jsonl' is a recording (the bytes are the pages), "
+            "'*.pdf' are real documents whose pages the replay engine finds via markup_dir"
+        ),
+    )
     run.add_argument("--out", required=True, help="snapshot path to write")
     run.add_argument("--dataset", default="", help="JSONL dataset; default: build spans")
     run.add_argument("--dataset-out", default="", help="write the generated dataset here")
@@ -179,6 +188,7 @@ async def _run(args: argparse.Namespace) -> int:
         split=args.split,
         answers=args.answers,
         trace_out=args.trace_out,
+        corpus_pattern=args.corpus_pattern,
     )
     if args.dataset_out:
         write_dataset(args.dataset_out, result.dataset)
