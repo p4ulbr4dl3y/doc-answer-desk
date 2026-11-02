@@ -25,6 +25,7 @@ from ocrrag_core import (
     HitsFound,
     Page,
     PermanentError,
+    RawDoc,
     Registry,
     StepStarted,
 )
@@ -194,6 +195,7 @@ def _client(
     page_cache_root: Path | None = None,
     jobs_root: Path | None = None,
     answerer: FakeAnswerer | None = None,
+    layouts_path: Path | None = None,
 ) -> TestClient:
     path = tmp_path / "pipeline.yaml"
     path.write_text(spec, encoding="utf-8")
@@ -204,6 +206,7 @@ def _client(
             uploads_root=uploads_root or tmp_path / "uploads",
             page_cache_root=page_cache_root or tmp_path / "pages",
             jobs_root=jobs_root or tmp_path / "jobs",
+            layouts_path=layouts_path or tmp_path / "layouts.json",
             registry=_registry(
                 docs, reranker=reranker, embedder=embedder, ocr=ocr, answerer=answerer
             ),
@@ -1451,3 +1454,180 @@ def test_a_blank_title_is_rejected_without_touching_the_session(tmp_path: Path) 
     assert blank.status_code == 400
     assert blank.json()["error"]["code"] == "ConfigError"
     assert title == "кто подписал"
+
+
+def _first_document(client: TestClient) -> tuple[str, dict]:
+    _ingest_all(client)
+    document = client.get("/documents").json()["documents"][0]
+    pages = client.get(f"/documents/{document['document_id']}/pages").json()
+    return document["document_id"], pages
+
+
+def _corrected(page: dict, text: str) -> dict:
+    """The page the reader saw, with one line rewritten: a version, not a patch."""
+    return {
+        "page": {
+            "index": page["index"],
+            "width": page["width"],
+            "height": page["height"],
+            "blocks": [
+                {**page["blocks"][0], "text": text},
+                *page["blocks"][1:],
+            ],
+        },
+        "expected_revision": 0,
+    }
+
+
+class _BoilerplateOcr(FakeOcr):
+    """The fake corpus plus one running head that carries a whole sentence.
+
+    The chunker drops a `header` by type, so a long one is text lost without a trace: the
+    only defect the fake corpus can produce that the report is meant to name.
+    """
+
+    async def to_document(self, raw: RawDoc) -> Document:
+        document = await super().to_document(raw)
+        first = document.pages[0]
+        head = Block(
+            id="head-0",
+            type="header",
+            text=(
+                "Федеральное государственное автономное образовательное учреждение высшего "
+                "образования, его филиалы и представительства в субъектах Российской Федерации"
+            ),
+            bbox=BBox(x0=0.0, y0=-40.0, x1=800.0, y1=-20.0),
+        )
+        pages = (first.model_copy(update={"blocks": (head, *first.blocks)}), *document.pages[1:])
+        return document.model_copy(update={"pages": pages})
+
+
+def test_review_names_the_pages_worth_a_check(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_BoilerplateOcr()) as client:
+        document_id, pages = _first_document(client)
+        review = client.get(f"/documents/{document_id}/review").json()
+        unknown = client.get("/documents/missing/review").json()
+
+    assert review["document_id"] == document_id
+    assert review["checked"] == len(pages["pages"])
+    assert review["corrected"] == 0
+    assert [page["index"] for page in review["pages"]] == [0], "only the page with the head"
+    flagged = review["pages"][0]
+    assert flagged["revision"] == 0, "an uncorrected page echoes revision 0"
+    assert flagged["reasons"] == ["text"]
+    assert flagged["words"] == "текст"
+    assert "будет выброшен" in flagged["note"]
+    assert unknown["pages"] == [], "an unknown id is an empty review, not an error"
+
+
+def test_a_clean_document_is_a_short_review_not_a_page_list(tmp_path: Path) -> None:
+    """The fake corpus reads fine: the report must say nothing rather than list every page."""
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        review = client.get(f"/documents/{document_id}/review").json()
+
+    assert review["checked"] == len(pages["pages"])
+    assert review["pages"] == []
+
+
+def test_a_corrected_page_is_what_the_reader_gets(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        written = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+        review = client.get(f"/documents/{document_id}/review").json()
+
+    assert written.status_code == 200, written.text
+    assert written.json()["revision"] == 1
+    assert written.json()["reindex_required"] is True
+    assert after["pages"][0]["blocks"][0]["text"] == "исправленная строка"
+    assert review["corrected"] == 1
+
+
+def test_a_stale_revision_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        first = client.put(
+            f"/documents/{document_id}/pages/0/layout", json=_corrected(machine, "первая правка")
+        )
+        stale = client.put(
+            f"/documents/{document_id}/pages/0/layout", json=_corrected(machine, "вторая правка")
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert first.status_code == 200
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "LayoutConflict"
+    assert after["pages"][0]["blocks"][0]["text"] == "первая правка"
+
+
+def test_delete_returns_the_page_to_the_machine(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        original = machine["blocks"][0]["text"]
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        undone = client.delete(
+            f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 1}
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+        again = client.delete(
+            f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 0}
+        )
+
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["revision"] == 0
+    assert after["pages"][0]["blocks"][0]["text"] == original
+    assert again.status_code == 404, again.text
+    assert again.json()["error"]["code"] == "NotFound"
+
+
+def test_a_correction_of_an_unknown_document_is_not_found(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        page = client.get("/documents/missing/pages").json()
+        response = client.put(
+            "/documents/missing/pages/0/layout",
+            json={"page": {"index": 0, "blocks": []}, "expected_revision": 0},
+        )
+
+    assert page["pages"] == []
+    assert response.status_code == 422 or response.status_code == 404, response.text
+
+
+def test_an_empty_page_is_not_a_correction(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        response = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json={
+                "page": {
+                    "index": machine["index"],
+                    "width": machine["width"],
+                    "height": machine["height"],
+                    "blocks": [],
+                },
+                "expected_revision": 0,
+            },
+        )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "LayoutInvalid"
+
+
+def test_a_page_index_that_does_not_match_the_path_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "смещённая правка")
+        body["page"]["index"] = 5
+        response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
+
+    assert response.status_code == 400, response.text

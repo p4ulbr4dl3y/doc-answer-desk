@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal
 
 import anyio
-from litestar import Litestar, Request, Response, delete, get, patch, post
+from litestar import Litestar, Request, Response, delete, get, patch, post, put
 from litestar.datastructures import State
 from litestar.di import NamedDependency, Provide
 from litestar.enums import RequestEncodingType
@@ -47,6 +48,7 @@ from ocrrag_core import (
     UnsupportedFormat,
 )
 from ocrrag_services import (
+    DEFAULT_LAYOUTS_PATH,
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_PAGE_MAX_SIDE,
     DEFAULT_PAGE_SIZE,
@@ -63,7 +65,12 @@ from ocrrag_services import (
     DocumentInfo,
     DocumentNotFound,
     DocumentPages,
+    DocumentReview,
     Forbidden,
+    LayoutConflict,
+    LayoutInvalid,
+    LayoutNotFound,
+    PageLayout,
     PageView,
     PipelineInfo,
     PipelineService,
@@ -120,6 +127,7 @@ from .schemas import (
     KeyUsageResponse,
     KeyView,
     MeResponse,
+    PageLayoutRequest,
     PageResponse,
     PagesResponse,
     RenameRequest,
@@ -148,6 +156,7 @@ def create_app(
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
     keys_path: str | Path | None = None,
+    layouts_path: str | Path | None = None,
     host: str = "127.0.0.1",
 ) -> Litestar:
     """Build the ASGI app; `registry` is a test seam, production resolves entry points.
@@ -160,7 +169,9 @@ def create_app(
     deployment points them at a real directory, not a temporary one. `keys_path` holds the
     managed keys and their audit log: it is the one file an administrator cares about, and
     losing it revokes every key it describes (ADR-0041); by default it comes from
-    `OCRAG_KEYS_FILE`, so a deployment chooses where credentials are kept.
+    `OCRAG_KEYS_FILE`, so a deployment chooses where credentials are kept. `layouts_path`
+    holds the corrected pages (ADR-0044): the same kind of durable state, taken from
+    `OCRAG_LAYOUTS_FILE` unless the caller says otherwise.
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
@@ -174,6 +185,7 @@ def create_app(
             registry=registry,
             uploads_root=uploads_root,
             page_cache_root=page_cache_root,
+            layouts_path=layouts_path or _layouts_path(),
         )
         try:
             async with anyio.create_task_group() as tasks:
@@ -207,6 +219,9 @@ def create_app(
             delete_document,
             document_chunks,
             document_pages,
+            document_review,
+            put_page_layout,
+            delete_page_layout,
             document_page_image,
             document_raw,
             sources,
@@ -250,8 +265,21 @@ def create_app(
             KeyNotFound: _key_not_found,
             KeyConflict: _key_conflict,
             KeyInvalid: _key_invalid,
+            LayoutConflict: _layout_conflict,
+            LayoutNotFound: _layout_not_found,
+            LayoutInvalid: _layout_invalid,
         },
     )
+
+
+def _layouts_path() -> Path:
+    """Where corrected pages live: `OCRAG_LAYOUTS_FILE`, else the service default.
+
+    A deployment that keeps its keys somewhere specific keeps its corrections next to them,
+    so the variable exists; a laptop needs to set nothing.
+    """
+    configured = os.environ.get("OCRAG_LAYOUTS_FILE", "").strip()
+    return Path(configured).expanduser() if configured else DEFAULT_LAYOUTS_PATH
 
 
 def request_id_middleware(app: ASGIApp) -> ASGIApp:
@@ -762,6 +790,63 @@ async def document_pages(
     return _pages_response(view)
 
 
+@get("/documents/{document_id:str}/review")
+async def document_review(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> DocumentReview:
+    """The pages of this document a person should check, with the reason and the revision.
+
+    A queue, not a report of everything: the rule predicts the harm a fallback reading does,
+    so «no band» on a dense single column is not listed. `revision` is what a `PUT` must echo
+    back — 0 while the page is still the machine's.
+    """
+    return await state.service.document_review(principal, document_id)
+
+
+@put("/documents/{document_id:str}/pages/{index:int}/layout")
+async def put_page_layout(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    index: Annotated[int, FromPath[int], Parameter(ge=0)],
+    data: Annotated[
+        PageLayoutRequest,
+        Body(description="The page as the reader left it, and the revision they saw"),
+    ],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> PageLayout:
+    """Store a corrected page: the interpretation layer, never a chunk (ADR-0044).
+
+    The page is a whole version, not a patch, because re-recognition renumbers blocks. A
+    stale `expected_revision` is `409`: two people correcting one page is exactly where the
+    last write silently wins. Chunks are rebuilt on the next ingest; `reindex_required` says
+    so instead of pretending search already knows.
+    """
+    return await state.service.put_page_layout(
+        principal,
+        document_id,
+        index,
+        data.page,
+        expected_revision=data.expected_revision,
+        machine_hash=data.machine_hash,
+    )
+
+
+@delete("/documents/{document_id:str}/pages/{index:int}/layout", status_code=200)
+async def delete_page_layout(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    index: Annotated[int, FromPath[int], Parameter(ge=0)],
+    principal: NamedDependency[Principal],
+    state: State,
+    expected_revision: Annotated[int, Parameter(ge=0)],
+) -> PageLayout:
+    """Return the page to the machine's reading; the audit line stays."""
+    return await state.service.delete_page_layout(
+        principal, document_id, index, expected_revision=expected_revision
+    )
+
+
 @get("/documents/{document_id:str}/pages/{index:int}/image")
 async def document_page_image(
     document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
@@ -1231,6 +1316,30 @@ def _key_conflict(request: Request, exc: KeyConflict) -> Response[dict[str, obje
     return Response(
         {"error": {"code": "KeyConflict", "message": str(exc)}},
         status_code=409,
+    )
+
+
+def _layout_conflict(request: Request, exc: LayoutConflict) -> Response[dict[str, object]]:
+    """A stale revision is a refusal with a reason: someone else got to this page first."""
+    return Response(
+        {"error": {"code": "LayoutConflict", "message": str(exc)}},
+        status_code=409,
+    )
+
+
+def _layout_not_found(request: Request, exc: LayoutNotFound) -> Response[dict[str, object]]:
+    """There is no correction to undo: the page is already the machine's."""
+    return Response(
+        {"error": {"code": "NotFound", "message": str(exc)}},
+        status_code=404,
+    )
+
+
+def _layout_invalid(request: Request, exc: LayoutInvalid) -> Response[dict[str, object]]:
+    """An unusable correction: an empty page, a negative index, a versions file that is not."""
+    return Response(
+        {"error": {"code": "LayoutInvalid", "message": str(exc)}},
+        status_code=400,
     )
 
 

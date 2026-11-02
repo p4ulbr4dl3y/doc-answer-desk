@@ -18,6 +18,7 @@ import anyio
 import yaml
 from ocrrag_core import (
     Answer,
+    BBox,
     Block,
     Chunk,
     ConfigError,
@@ -36,6 +37,9 @@ from ocrrag_core import (
     SourceKind,
     SourceRef,
     StoreFilter,
+    TableCell,
+    TableData,
+    TableRow,
     TitleSource,
     Turn,
     UnsupportedFormat,
@@ -43,12 +47,18 @@ from ocrrag_core import (
     load_spec,
     normalize_title,
 )
+from ocrrag_core.corrections import apply_page_versions, corrected_pages, versions_by_page
+from ocrrag_core.review import Doubt, doubts_of
 from ocrrag_core.titles import MAX_TITLE_LENGTH
 from ocrrag_lib_pdf import iter_pages, page_count
 from PIL import Image
 from pydantic import Field, ValidationError
 
 from .documents import expand_paths, read_raw
+from .layouts import (
+    DEFAULT_LAYOUTS_PATH,
+    LayoutStore,
+)
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import Principal
 from .uploads import (
@@ -465,6 +475,46 @@ class PageView(ServiceModel):
             blocks=tuple(BlockView.from_block(block) for block in page.blocks),
         )
 
+    def to_page(self) -> Page:
+        """The correction travels in the shape the reader saw, so it is not a second format.
+
+        Block ids are kept when the client sent them and minted when it did not: a version
+        is read, not diffed, so an id only has to be unique inside the page.
+        """
+        blocks = tuple(
+            Block(
+                id=view.block_id or f"{self.index}:{position}",
+                type=view.type,  # type: ignore[arg-type]
+                text=view.text,
+                bbox=(
+                    BBox(x0=view.bbox[0], y0=view.bbox[1], x1=view.bbox[2], y1=view.bbox[3])
+                    if view.bbox is not None
+                    else None
+                ),
+                tables=tuple(
+                    TableData(
+                        rows=tuple(
+                            TableRow(
+                                cells=tuple(
+                                    TableCell(
+                                        text=cell.text,
+                                        rowspan=cell.rowspan,
+                                        colspan=cell.colspan,
+                                        header=cell.header,
+                                    )
+                                    for cell in row.cells
+                                )
+                            )
+                            for row in table.rows
+                        )
+                    )
+                    for table in view.tables
+                ),
+            )
+            for position, view in enumerate(self.blocks)
+        )
+        return Page(index=self.index, width=self.width, height=self.height, blocks=blocks)
+
 
 class DocumentPages(ServiceModel):
     """The canonical document: pages, blocks and its own title, untouched by chunking.
@@ -504,6 +554,50 @@ class DocumentPages(ServiceModel):
         )
 
 
+class PageReviewView(ServiceModel):
+    """One page a reader should check, and the revision a correction must echo back.
+
+    `revision` is 0 while the page is still the machine's: a client that writes without it
+    is writing over whatever it did not see, which is the one mistake `409` exists for.
+    """
+
+    index: int
+    reasons: tuple[Doubt, ...] = ()
+    words: str = ""
+    note: str = ""
+    revision: int = 0
+
+    @property
+    def corrected(self) -> bool:
+        return self.revision > 0
+
+
+class DocumentReview(ServiceModel):
+    """The doubt report for one document: a queue a person can act on, not every page."""
+
+    namespace: str
+    document_id: str
+    pages: tuple[PageReviewView, ...] = ()
+    checked: int = 0
+    corrected: int = 0
+
+
+class PageLayout(ServiceModel):
+    """The result of a correction: what the page is now, and what it costs the search.
+
+    `reindex_required` is not a warning to swallow: the page and every citation to it show
+    the correction immediately, but the chunks were built from the old reading, so search
+    will keep returning the old text until the document is ingested again. Saying it is the
+    difference between a correction and a correction the reader believes is indexed.
+    """
+
+    index: int
+    revision: int = 0
+    blocks: int = 0
+    reindex_required: bool = True
+    author: str = ""
+
+
 class PipelineService:
     """One spec, one pipeline, one lifecycle. Close it or use it as a context manager."""
 
@@ -513,10 +607,12 @@ class PipelineService:
         *,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
         page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
+        layouts_path: str | Path = DEFAULT_LAYOUTS_PATH,
     ) -> None:
         self._pipeline = pipeline
         self._blobs = BlobStore(uploads_root)
         self._pages = PageCache(page_cache_root)
+        self._layouts = LayoutStore(Path(layouts_path))
 
     @classmethod
     async def open(
@@ -526,6 +622,7 @@ class PipelineService:
         registry: Registry | None = None,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
         page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
+        layouts_path: str | Path = DEFAULT_LAYOUTS_PATH,
     ) -> Self:
         """Load the spec and build the pipeline; a registry is injectable for tests."""
         path = await anyio.to_thread.run_sync(_expand, Path(spec_path))
@@ -537,7 +634,12 @@ class PipelineService:
             registry if registry is not None else await anyio.to_thread.run_sync(_load_registry)
         )
         pipeline = await Pipeline.build(spec, active)
-        return cls(pipeline, uploads_root=uploads_root, page_cache_root=page_cache_root)
+        return cls(
+            pipeline,
+            uploads_root=uploads_root,
+            page_cache_root=page_cache_root,
+            layouts_path=layouts_path,
+        )
 
     async def __aenter__(self) -> Self:
         return self
@@ -899,6 +1001,106 @@ class PipelineService:
             next_after=page[-1].document_id if len(stats) > len(page) else None,
         )
 
+    async def document_review(self, principal: Principal, document_id: str) -> DocumentReview:
+        """The pages of one document a person should check, worst first.
+
+        The rule is `ocrrag_core.review`: it mirrors the chunker and predicts the harm, so a
+        dense single column is not listed. `checked` is every page the report looked at, so a
+        client can say «6 из 168» without counting a second time.
+
+        A correction is reflected here before it reaches search: the report is built from the
+        pages a reader would see, not from the chunks.
+        """
+        principal.require("search")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            return DocumentReview(namespace=self.namespace, document_id=document_id)
+        versions = self._layouts.versions(document_id)
+        document = apply_page_versions(document, versions)
+        revisions = {
+            page: version.revision for page, version in versions_by_page(list(versions)).items()
+        }
+        found = doubts_of(list(document.pages))
+        reviewed = tuple(
+            PageReviewView(
+                index=review.index,
+                reasons=review.reasons,
+                words=review.words,
+                note=review.note,
+                revision=revisions.get(review.index, 0),
+            )
+            for review in found
+        )
+        return DocumentReview(
+            namespace=self.namespace,
+            document_id=document.id,
+            pages=reviewed,
+            checked=len(document.pages),
+            corrected=len(corrected_pages(versions) & {page.index for page in document.pages}),
+        )
+
+    async def put_page_layout(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        page: PageView,
+        *,
+        expected_revision: int,
+        machine_hash: str = "",
+    ) -> PageLayout:
+        """Store a corrected page (ADR-0044): `ingest` is the right, a version is the unit.
+
+        A stale revision is a conflict, not an overwrite: two people correcting the same page
+        is exactly the case where silently keeping the last write loses work. Nothing is
+        re-chunked here — the page and every citation show the correction at once, and the
+        chunks catch up on the next ingest, which `reindex_required` says out loud.
+        """
+        principal.require("ingest")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        if page.index != index:
+            raise ConfigError(f"page index {page.index} does not match the path {index}")
+        stored = self._layouts.put(
+            document_id,
+            page.to_page(),
+            expected_revision=expected_revision,
+            author=principal.subject,
+            machine_hash=machine_hash,
+        )
+        return PageLayout(
+            index=stored.page_index,
+            revision=stored.revision,
+            blocks=len(stored.page.blocks),
+            reindex_required=True,
+            author=stored.author,
+        )
+
+    async def delete_page_layout(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        *,
+        expected_revision: int,
+    ) -> PageLayout:
+        """Return a page to the machine's reading: the version goes, the audit line stays."""
+        principal.require("ingest")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        revision = self._layouts.delete(document_id, index, expected_revision=expected_revision)
+        return PageLayout(
+            index=index,
+            revision=0,
+            blocks=0,
+            reindex_required=True,
+            author=f"rev {revision}",
+        )
+
     async def document_chunks(
         self,
         principal: Principal,
@@ -961,6 +1163,10 @@ class PipelineService:
         document = await self._pipeline.document(document_id)
         if document is None:
             return DocumentPages(namespace=self.namespace, document_id=document_id)
+        # The correction is applied on the way out, before a window is cut: a reader sees the
+        # page as a person left it, and a citation opened after the edit does not show text
+        # the document no longer says. Chunks catch up on the next ingest (ADR-0044).
+        document = apply_page_versions(document, self._layouts.versions(document_id))
         pages = tuple(
             PageView.from_page(page)
             for page in document.pages

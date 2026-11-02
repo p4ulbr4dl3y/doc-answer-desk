@@ -17,6 +17,7 @@ from urllib.parse import unquote
 
 import anyio
 
+from .corrections import PageVersion, apply_page_versions, corrected_pages
 from .errors import (
     CapabilityMismatch,
     ConfigError,
@@ -174,6 +175,7 @@ class Pipeline:
         source_name: str = "",
         origin: SourceKind = "",
         progress: Callable[[str], None] | None = None,
+        versions: Sequence[PageVersion] = (),
     ) -> IngestResult:
         """Fetch (if needed), OCR, chunk, embed, atomically index. Idempotent per doc id.
 
@@ -225,6 +227,11 @@ class Pipeline:
             if updates:
                 doc = doc.model_copy(update=updates)
             doc = attach_tables(doc)
+            if versions:
+                skipped = sorted(corrected_pages(versions) & {page.index for page in doc.pages})
+                if skipped:
+                    report(f"ocr: {len(skipped)} страниц исправлены человеком")
+                doc = apply_page_versions(doc, versions)
             chosen, title_source, heading = resolve_title(doc.pages, title)
             if not chosen and doc.title:
                 # An engine may name the document directly instead of emitting a `title`

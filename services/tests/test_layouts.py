@@ -1,0 +1,147 @@
+"""Page versions: a revision is checked, a delete returns the page to the machine."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from ocrrag_core.corrections import apply_page_versions
+from ocrrag_core.types import Block, Document, Page
+from ocrrag_services.layouts import (
+    LayoutConflict,
+    LayoutInvalid,
+    LayoutNotFound,
+    LayoutStore,
+    versions_for_pages,
+)
+
+
+def _page(index: int = 0, *texts: str) -> Page:
+    return Page(
+        index=index,
+        width=1000,
+        height=1000,
+        blocks=tuple(Block(id=f"{index}:{i}", text=text) for i, text in enumerate(texts)),
+    )
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> LayoutStore:
+    return LayoutStore(tmp_path / "layouts.json")
+
+
+def test_a_correction_survives_a_reload(tmp_path: Path) -> None:
+    store = LayoutStore(tmp_path / "layouts.json")
+    stored = store.put("doc-1", _page(0, "исправленный"), expected_revision=0, author="key:k1")
+
+    reopened = LayoutStore(tmp_path / "layouts.json")
+
+    assert reopened.versions("doc-1") == (stored,)
+    assert reopened.revision("doc-1", 0) == 1
+
+
+def test_a_stale_revision_is_refused_not_overwritten(store: LayoutStore) -> None:
+    store.put("doc-1", _page(0, "первый"), expected_revision=0, author="key:k1")
+
+    with pytest.raises(LayoutConflict):
+        store.put("doc-1", _page(0, "второй"), expected_revision=0, author="key:k2")
+
+    assert store.revision("doc-1", 0) == 1
+    assert store.versions("doc-1")[0].page.blocks[0].text == "первый"
+
+
+def test_the_second_writer_wins_only_with_the_revision_it_saw(store: LayoutStore) -> None:
+    store.put("doc-1", _page(0, "первый"), expected_revision=0, author="key:k1")
+
+    second = store.put("doc-1", _page(0, "второй"), expected_revision=1, author="key:k2")
+
+    assert second.revision == 2
+    assert store.revision("doc-1", 0) == 2
+    applied = apply_page_versions(
+        Document(id="doc-1", source="s", content_hash="h", pages=(_page(0, "машинный"),)),
+        list(store.versions("doc-1")),
+    )
+    assert applied.pages[0].blocks[0].text == "второй"
+
+
+def test_delete_returns_the_page_to_the_machine(store: LayoutStore) -> None:
+    store.put("doc-1", _page(0, "исправленный"), expected_revision=0, author="key:k1")
+
+    revision = store.delete("doc-1", 0, expected_revision=1)
+
+    assert revision == 1
+    assert store.versions("doc-1") == ()
+    assert store.revision("doc-1", 0) == 0
+
+
+def test_delete_of_an_uncorrected_page_is_not_found(store: LayoutStore) -> None:
+    with pytest.raises(LayoutNotFound):
+        store.delete("doc-1", 0, expected_revision=0)
+
+
+def test_delete_with_a_stale_revision_is_a_conflict(store: LayoutStore) -> None:
+    store.put("doc-1", _page(0, "исправленный"), expected_revision=0, author="key:k1")
+
+    with pytest.raises(LayoutConflict):
+        store.delete("doc-1", 0, expected_revision=0)
+
+    assert store.revision("doc-1", 0) == 1
+
+
+def test_an_empty_page_is_not_a_correction(store: LayoutStore) -> None:
+    with pytest.raises(LayoutInvalid):
+        store.put("doc-1", _page(0), expected_revision=0, author="key:k1")
+
+
+def test_every_write_leaves_one_audit_line(tmp_path: Path) -> None:
+    store = LayoutStore(tmp_path / "layouts.json")
+    store.put("doc-1", _page(0, "правка"), expected_revision=0, author="key:k1")
+    store.delete("doc-1", 0, expected_revision=1)
+
+    events = store.history()
+
+    assert [(event.action, event.page, event.revision) for event in events] == [
+        ("delete", 0, 1),
+        ("put", 0, 1),
+    ]
+    assert events[1].actor == "key:k1"
+
+
+def test_a_broken_versions_file_stops_the_store(tmp_path: Path) -> None:
+    path = tmp_path / "layouts.json"
+    path.write_text("{ not json", encoding="utf-8")
+
+    with pytest.raises(LayoutInvalid):
+        LayoutStore(path).versions("doc-1")
+
+
+def test_a_page_index_the_document_does_not_have_is_not_invented(store: LayoutStore) -> None:
+    store.put("doc-1", _page(9, "фантом"), expected_revision=0, author="key:k1")
+
+    applied = apply_page_versions(
+        Document(id="doc-1", source="s", content_hash="h", pages=(_page(0, "машинный"),)),
+        list(store.versions("doc-1")),
+    )
+
+    assert [page.index for page in applied.pages] == [0]
+    assert applied.pages[0].blocks[0].text == "машинный"
+
+
+def test_versions_for_pages_keeps_only_the_pages_in_hand(store: LayoutStore) -> None:
+    store.put("doc-1", _page(0, "ноль"), expected_revision=0, author="key:k1")
+    store.put("doc-1", _page(5, "пять"), expected_revision=0, author="key:k1")
+
+    wanted = versions_for_pages(store, "doc-1", [_page(5, "машинный")])
+
+    assert [version.page_index for version in wanted] == [5]
+
+
+def test_the_file_on_disk_names_its_format(tmp_path: Path) -> None:
+    path = tmp_path / "layouts.json"
+    LayoutStore(path).put("doc-1", _page(0, "правка"), expected_revision=0, author="key:k1")
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    assert payload["version"] == 1
+    assert payload["versions"][0]["page"]["index"] == 0
