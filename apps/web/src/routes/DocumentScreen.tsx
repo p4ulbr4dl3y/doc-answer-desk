@@ -11,13 +11,17 @@ import {
   can,
   useDeleteDocument,
   useMe,
+  useDeletePageLayout,
   usePageRaster,
   usePages,
+  usePutPageLayout,
+  useReview,
   useUpdateDocumentMeta,
 } from '@/api/queries'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import { PageDoubt } from '@/components/PageDoubt'
+import { PageEditor } from '@/components/PageEditor'
 import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
@@ -29,7 +33,6 @@ import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { panelAnchor, roomAround } from '@/lib/popover'
-import { doubtsOf } from '@/lib/review'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -325,6 +328,12 @@ export function DocumentScreen() {
   const allowed = can(me.data, 'ingest')
 
   const pages = usePages(documentId, search.page_from, search.page_to)
+  // The report is the server's: its rule lives next to the chunker, and its rows carry the
+  // revision a correction must echo back. Asking the browser to compute it would put a
+  // second copy of the rule on the screen that exists to catch the first one's mistakes.
+  const review = useReview(documentId)
+  const putLayout = usePutPageLayout(documentId)
+  const restoreLayout = useDeletePageLayout(documentId)
   const remove = useDeleteDocument()
 
   const pagesRef = useRef<HTMLDivElement>(null)
@@ -338,6 +347,8 @@ export function DocumentScreen() {
   const dragRef = useRef<{ startY: number; startRatio: number; height: number } | null>(null)
 
   const [query, setQuery] = useState('')
+  /** One page at a time: a page is the unit a person corrects (ADR-0044). */
+  const [editing, setEditing] = useState<number | null>(null)
   const [hit, setHit] = useState(0)
   // One view mode for the whole document: switching it once should show every page the
   // same way, not leave the reader flipping a switch on each sheet. The mode is tagged
@@ -504,10 +515,10 @@ export function DocumentScreen() {
    * If the two were computed apart they could disagree, and a page would be flagged by a
    * rule the list does not know about.
    */
-  const doubts = useMemo(() => doubtsOf(pages.data?.pages ?? []), [pages.data])
-  const reasonsByPage = useMemo(
-    () => new Map(doubts.map((doubt) => [doubt.index, doubt.reasons])),
-    [doubts],
+  const corrections = useMemo(() => review.data?.pages ?? [], [review.data])
+  const correctionsByPage = useMemo(
+    () => new Map(corrections.map((page) => [page.index, page])),
+    [corrections],
   )
 
   function open(next: DocumentSearch) {
@@ -1217,7 +1228,11 @@ export function DocumentScreen() {
       {/* The whole document only: a window of it would understate the count it prints. */}
       {!windowed && pages.data && pages.data.pages.length > 0 ? (
         <div className="mx-auto w-full max-w-sheet">
-          <ReviewPanel doubts={doubts} onGoToPage={goToPage} />
+          <ReviewPanel
+            pages={corrections}
+            corrected={review.data?.corrected ?? 0}
+            onGoToPage={goToPage}
+          />
         </div>
       ) : null}
 
@@ -1327,7 +1342,10 @@ export function DocumentScreen() {
                       className="page-sheet page-sheet-tight scroll-mt-16"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
-                      <PageDoubt reasons={reasonsByPage.get(page.index) ?? []} />
+                      <PageDoubt
+                        reasons={correctionsByPage.get(page.index)?.reasons ?? []}
+                        revision={correctionsByPage.get(page.index)?.revision ?? 0}
+                      />
                       <ScanPage
                         documentId={documentId}
                         page={page}
@@ -1353,8 +1371,53 @@ export function DocumentScreen() {
                     className="page-sheet scroll-mt-16 md:scroll-mt-28"
                   >
                     {multiPage ? <PageMark index={page.index} /> : null}
-                    <PageDoubt reasons={reasonsByPage.get(page.index) ?? []} />
-                    {pageContent.length > 0 ? (
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      {editing === page.index ? null : (
+                        <PageDoubt
+                          reasons={correctionsByPage.get(page.index)?.reasons ?? []}
+                          revision={correctionsByPage.get(page.index)?.revision ?? 0}
+                        />
+                      )}
+                      {allowed && editing !== page.index && correctionsByPage.has(page.index) ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEditing(page.index)}
+                          aria-label={`Править страницу ${page.index + 1}`}
+                        >
+                          Правка
+                        </Button>
+                      ) : null}
+                    </div>
+                    {editing === page.index ? (
+                      <PageEditor
+                        page={page}
+                        doubt={correctionsByPage.get(page.index)}
+                        saving={putLayout.isPending}
+                        restoring={restoreLayout.isPending}
+                        onSave={async (body) => {
+                          try {
+                            const layout = await putLayout.mutateAsync({
+                              index: page.index,
+                              body,
+                            })
+                            return { saved: true, revision: layout.revision }
+                          } catch (error) {
+                            return { saved: false, error }
+                          }
+                        }}
+                        onCancel={() => setEditing(null)}
+                        onRestore={
+                          (correctionsByPage.get(page.index)?.revision ?? 0) > 0
+                            ? () =>
+                                void restoreLayout.mutateAsync({
+                                  index: page.index,
+                                  expectedRevision: correctionsByPage.get(page.index)!.revision,
+                                })
+                            : undefined
+                        }
+                      />
+                    ) : pageContent.length > 0 ? (
                       <DocumentView
                         blocks={pageContent}
                         query={query}

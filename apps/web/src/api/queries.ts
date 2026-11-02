@@ -21,6 +21,7 @@ import type {
   DocumentsResponse,
   DocumentInfo,
   MeResponse,
+  PageLayoutBody,
   UpdateKeyRequest,
 } from './types'
 
@@ -35,6 +36,7 @@ export const queryKeys = {
     ['documents', 'index', q, sort, limit] as const,
   pages: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
+  review: (documentId: string) => ['documents', documentId, 'review'] as const,
   pageImage: (documentId: string, index: number, maxSide: number) =>
     ['documents', documentId, 'page-image', index, maxSide] as const,
   keys: ['keys'] as const,
@@ -112,6 +114,49 @@ export function usePages(documentId: string, from?: number, to?: number) {
     queryKey: queryKeys.pages(documentId, from, to),
     queryFn: () => api.documentPages(documentId, { from, to }),
     enabled: documentId.length > 0,
+  })
+}
+
+/**
+ * The server's report of which pages deserve a reader (ADR-0044).
+ *
+ * It comes from the server, not from a copy of the rule in the browser: the chunker's policy
+ * lives in one place, and a page flagged here is flagged by the code that will chunk it.
+ */
+export function useReview(documentId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.review(documentId),
+    queryFn: () => api.documentReview(documentId),
+    enabled: documentId.length > 0 && enabled,
+  })
+}
+
+/**
+ * Save a corrected page. Both the reader and the report are invalidated: the page the
+ * reader sees *is* the correction, and the report carries its revision, which has moved.
+ */
+export function usePutPageLayout(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { index: number; body: PageLayoutBody }) =>
+      api.putPageLayout(documentId, input.index, input.body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+    },
+  })
+}
+
+/** Return a page to the machine's reading; the audit line stays on the server. */
+export function useDeletePageLayout(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { index: number; expectedRevision: number }) =>
+      api.deletePageLayout(documentId, input.index, input.expectedRevision),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+    },
   })
 }
 

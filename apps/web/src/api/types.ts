@@ -44,3 +44,49 @@ export type SessionMessage = components['schemas']['SessionMessage']
 export type SessionsResponse = components['schemas']['SessionsResponse']
 export type SourceInfo = components['schemas']['SourceInfo']
 export type SourcesResponse = components['schemas']['SourcesResponse']
+
+/**
+ * The correction routes, hand-written until `make ui-types` regenerates `schema.d.ts`.
+ *
+ * They are described here rather than guessed at the call site, so the day the schema
+ * catches up is a day of deleting this block and pointing the names at `components`.
+ */
+export type Doubt = 'empty' | 'order' | 'text' | 'boxes'
+
+/**
+ * One page the server says is worth a reader, with the revision a write must echo.
+ *
+ * `revision` 0 is the machine's reading; anything higher is a person's, which is why there is
+ * no separate `corrected` flag — one fact, one field.
+ */
+export type CorrectionPage = {
+  index: number
+  reasons: Doubt[]
+  words: string
+  note: string
+  revision: number
+}
+
+export type DocumentReview = {
+  namespace: string
+  document_id: string
+  pages: CorrectionPage[]
+  checked: number
+  corrected: number
+}
+
+/** What the server says a page is now; `reindex_required` is the cost of the write. */
+export type PageLayout = {
+  index: number
+  revision: number
+  blocks: number
+  reindex_required: boolean
+  author: string
+}
+
+/** A whole page, not a patch: re-recognition renumbers blocks, so a diff would not apply. */
+export type PageLayoutBody = {
+  page: Page
+  expected_revision: number
+  machine_hash?: string
+}

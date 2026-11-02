@@ -1,44 +1,48 @@
 import { useState } from 'react'
 
+import type { CorrectionPage } from '@/api/types'
 import { pageLabel } from '@/lib/format'
-import { DOUBT_NOTE, DOUBT_ORDER, DOUBT_WORD, type Doubt, type PageDoubt } from '@/lib/review'
+import { DOUBT_NOTE, DOUBT_ORDER, DOUBT_WORD, type Doubt } from '@/lib/review'
 
 import { Button } from './ui'
 
 /** A reason and the pages that carry it: the reason is the fact, a page is an instance. */
-function groups(doubts: PageDoubt[]): { reason: Doubt; pages: number[] }[] {
+function groups(pages: readonly CorrectionPage[]): { reason: Doubt; pages: number[] }[] {
   return DOUBT_ORDER.map((reason) => ({
     reason,
-    pages: doubts.filter((doubt) => doubt.reasons.includes(reason)).map((doubt) => doubt.index),
+    pages: pages.filter((page) => page.reasons.includes(reason)).map((page) => page.index),
   })).filter((group) => group.pages.length > 0)
 }
 
 /**
  * The pages whose reading the machine got wrong or cannot decide, in its own words.
  *
- * It is a report, not a workbench: a reader sees how many pages are worth a look, opens
- * the list, lands on the page. Editing the layout is a later step — a page version needs
- * a server that keeps it (ADR-0044), and a screen that pretends to save is worse than one
- * that only points.
+ * A report, not a workbench: a reader sees how many pages are worth a look, opens the list,
+ * lands on the page and corrects it there. The reasons and the revisions come from the
+ * server (`/documents/{id}/review`), which is also the code that will chunk the page — the
+ * list cannot promise a check the chunker does not perform.
  *
  * Silent loss is why this exists at all: a dropped header takes two per cent of the
  * corpus' text with it, and nothing on the page says so.
  */
 export function ReviewPanel({
-  doubts,
+  pages,
+  corrected,
   onGoToPage,
 }: {
-  /** What `doubtsOf` found, computed once by the screen: the pages and the page notes agree. */
-  doubts: readonly PageDoubt[]
+  /** The server's report: one row per page that needs a reader. */
+  pages: readonly CorrectionPage[]
+  /** How many pages of this document are already a person's; zero says nothing. */
+  corrected: number
   /** A page is a place inside the document, so the list only moves the reader there. */
   onGoToPage: (index: number) => void
 }) {
   const [open, setOpen] = useState(false)
 
   // A document whose reading is clean says nothing: a zero here would be a badge, not news.
-  if (doubts.length === 0) return null
+  if (pages.length === 0) return null
 
-  const sorted = groups([...doubts])
+  const sorted = groups(pages)
 
   return (
     <section
@@ -48,8 +52,16 @@ export function ReviewPanel({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p id="review-heading" className="text-caption text-ink-soft">
-          Разметка: <span className="numeric">{doubts.length}</span>{' '}
-          {doubts.length === 1 ? 'страница' : 'страниц'} стоит проверить
+          Разметка: <span className="numeric">{pages.length}</span>{' '}
+          {pages.length === 1 ? 'страница' : 'страниц'} стоит проверить
+          {corrected > 0 ? (
+            <>
+              {' · '}
+              {/* One form for every count: «исправлено 1» needs no agreement, «1 исправлена»
+                  makes a reader stop at a line that is only reporting a number. */}
+              исправлено <span className="numeric">{corrected}</span>
+            </>
+          ) : null}
         </p>
         <Button
           variant="ghost"

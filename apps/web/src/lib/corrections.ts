@@ -1,0 +1,157 @@
+import type { Page, PageBlock, PageLayoutBody } from '@/api/types'
+
+/**
+ * A page being corrected, as an editor holds it.
+ *
+ * The unit is the whole page, not a diff (ADR-0044): re-recognition renumbers blocks, so a
+ * patch would be applied to ids that no longer exist. Everything here is a pure function on
+ * a draft, which is what makes the editor testable without a browser and the save a single
+ * `PUT` rather than a queue of small writes.
+ *
+ * `revision` travels with the draft: it is the page the editor opened, and the server
+ * refuses the write if someone else has moved it since. That refusal is the feature.
+ */
+
+/** Types the OCR emits and the chunker treats differently; anything else keeps its own name. */
+export const BLOCK_TYPES = [
+  'text',
+  'title',
+  'list',
+  'table',
+  'figure',
+  'formula',
+  'header',
+  'footer',
+  'page_number',
+] as const
+
+export type BlockType = (typeof BLOCK_TYPES)[number]
+
+/**
+ * What each type is called on screen.
+ *
+ * The values are the machine's names and stay English — a select that renames them would
+ * send a word the chunker has never heard of. A person reads «рисунок», not `figure`.
+ */
+export const BLOCK_TYPE_WORD: Record<string, string> = {
+  text: 'текст',
+  title: 'заголовок',
+  list: 'список',
+  table: 'таблица',
+  figure: 'рисунок',
+  formula: 'формула',
+  header: 'шапка',
+  footer: 'колонтитул',
+  page_number: 'номер страницы',
+}
+
+/** A block as the editor sees it: the reading, plus what the reader must not lose. */
+export type DraftBlock = {
+  id: string
+  type: string
+  text: string
+  /** Geometry is carried, not edited: this screen corrects the reading, not the page. */
+  bbox: number[] | null
+  tables: PageBlock['tables']
+}
+
+export type PageDraft = {
+  index: number
+  width: number
+  height: number
+  revision: number
+  blocks: DraftBlock[]
+}
+
+export function toDraft(page: Page, revision: number): PageDraft {
+  return {
+    index: page.index,
+    width: page.width,
+    height: page.height,
+    revision,
+    blocks: page.blocks.map((block) => ({
+      id: block.block_id,
+      type: block.type,
+      text: block.text,
+      bbox: block.bbox ?? null,
+      tables: block.tables,
+    })),
+  }
+}
+
+/**
+ * Move one block to another position, clamped to the page.
+ *
+ * Order is the one thing a person can fix that the machine cannot see at all: two columns
+ * read as one line look like a sentence. Position, not direction, keeps the editor's two
+ * arrow buttons from needing an undo stack of their own.
+ */
+export function moveBlock(draft: PageDraft, id: string, to: number): PageDraft {
+  const from = draft.blocks.findIndex((block) => block.id === id)
+  if (from < 0) return draft
+  const target = Math.min(Math.max(to, 0), draft.blocks.length - 1)
+  if (target === from) return draft
+  const blocks = [...draft.blocks]
+  const [block] = blocks.splice(from, 1)
+  blocks.splice(target, 0, block!)
+  return { ...draft, blocks }
+}
+
+export function setText(draft: PageDraft, id: string, text: string): PageDraft {
+  return {
+    ...draft,
+    blocks: draft.blocks.map((block) => (block.id === id ? { ...block, text } : block)),
+  }
+}
+
+export function setType(draft: PageDraft, id: string, type: string): PageDraft {
+  return {
+    ...draft,
+    blocks: draft.blocks.map((block) => (block.id === id ? { ...block, type } : block)),
+  }
+}
+
+/** Removing a block removes its text: a page without a block says less, in the open. */
+export function removeBlock(draft: PageDraft, id: string): PageDraft {
+  return { ...draft, blocks: draft.blocks.filter((block) => block.id !== id) }
+}
+
+/**
+ * Whether the draft would change the page.
+ *
+ * A type is compared with the page's own type list, not with a label: changing `header` to
+ * `text` is what makes a running head survive the chunker, and a save that did nothing must
+ * not claim a revision.
+ */
+export function isDirty(draft: PageDraft, page: Page): boolean {
+  if (draft.blocks.length !== page.blocks.length) return true
+  return draft.blocks.some((block, position) => {
+    const original = page.blocks[position]
+    if (!original) return true
+    return original.text !== block.text || original.type !== block.type
+  })
+}
+
+/**
+ * The body a `PUT` sends: the page as it should be read, and the revision it was read at.
+ *
+ * Block ids are kept when they exist, so a corrected page still points at the same blocks a
+ * citation resolved; the server mints ids only for text it has never seen.
+ */
+export function toLayoutBody(draft: PageDraft): PageLayoutBody {
+  return {
+    page: {
+      index: draft.index,
+      width: draft.width,
+      height: draft.height,
+      blocks: draft.blocks.map((block) => ({
+        block_id: block.id,
+        type: block.type,
+        text: block.text,
+        bbox: block.bbox,
+        tables: block.tables,
+      })),
+    },
+    expected_revision: draft.revision,
+  }
+}

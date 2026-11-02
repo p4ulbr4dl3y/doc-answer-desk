@@ -20,4 +20,10 @@ describe('PageDoubt', () => {
     render(<PageDoubt reasons={['boxes', 'order']} />)
     expect(screen.getByText('порядок · рамки')).toBeInTheDocument()
   })
+
+  it('marks a corrected page on a page the machine read fine', () => {
+    render(<PageDoubt reasons={[]} revision={2} />)
+    expect(screen.getByText(/исправлена человеком/)).toBeInTheDocument()
+    expect(screen.getByText('2')).toBeInTheDocument()
+  })
 })
