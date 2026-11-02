@@ -102,7 +102,7 @@ export function NewChatScreen() {
   }
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
       {/* The left margin carries what the question is asked against: the corpus. It is a
           fact, not a prompt suggestion, and it sits where the dialogue's index sits, so
           the text keeps one place on the screen from the first visit onward. */}

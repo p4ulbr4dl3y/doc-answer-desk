@@ -350,7 +350,7 @@ export function SessionScreen() {
       // in the middle of reading.
       // `md:flex-1` lets the column take the rest of the window, so the composer can rest on
       // the bottom edge instead of guessing that edge from the header's height.
-      className="grid gap-8 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12"
+      className="grid gap-8 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12"
     >
       <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
         <div className="border-b border-rule pb-4">
