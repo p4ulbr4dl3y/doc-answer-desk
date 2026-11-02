@@ -30,7 +30,7 @@ import {
   corpusPages,
   documentName,
   documentsLabel,
-  elideShared,
+  elideUnderNames,
   fileLabel,
 } from '@/lib/format'
 import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
@@ -95,24 +95,20 @@ export function CorpusScreen() {
   // The file name is the difference between twins, and the part they share is printed — and
   // cut — once per twin. The list is the only place that sees both, so it hands each row the
   // part that differs and nothing else.
-  const sourceLabels = useMemo(() => {
-    const groups = new Map<string, { id: string; file: string }[]>()
-    for (const document of shown) {
-      const name = documentName(document)
-      if (!colliding.has(name)) continue
-      const file = fileLabel(document.source_name || document.source)
-      if (!file || file === name) continue
-      const group = groups.get(name) ?? []
-      group.push({ id: document.document_id, file })
-      groups.set(name, group)
-    }
-    const shownFiles = new Map<string, string>()
-    for (const group of groups.values()) {
-      const elided = elideShared(group.map((row) => row.file))
-      for (const row of group) shownFiles.set(row.id, elided.get(row.file) ?? row.file)
-    }
-    return shownFiles
-  }, [colliding, shown])
+  const sourceLabels = useMemo(
+    () =>
+      elideUnderNames(
+        shown
+          .filter((document) => colliding.has(documentName(document)))
+          .map((document) => {
+            const name = documentName(document)
+            const file = fileLabel(document.source_name || document.source)
+            return { id: document.document_id, name, label: file === name ? '' : file }
+          })
+          .filter((row) => row.label.length > 0),
+      ),
+    [colliding, shown],
+  )
   const tagOptions = useMemo(() => tagFacets(documents), [documents])
   // One origin is not a choice. The chips appear the day a corpus mixes uploads with a
   // connector or a folder, and never before — a filter that cannot change the list is noise.

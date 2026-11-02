@@ -216,6 +216,8 @@ export function collidingNames(names: readonly string[]): ReadonlySet<string> {
 const SHARED_CONTEXT = 4
 /** Below this many shared characters the shared part is not what makes a file unreadable. */
 const SHARED_MIN = 6
+/** And below this much saved room, a leading `…` costs more than it buys. */
+const SAVED_MIN = 6
 
 /** Where a file name separates its parts: the tail after the last one is worth keeping. */
 const SEPARATORS = ['-', '_', ' ', '/', '.'] as const
@@ -248,18 +250,43 @@ export function elideShared(labels: readonly string[]): Map<string, string> {
   if (prefix + suffix < SHARED_MIN) return shown
 
   // The tail of the shared part after its last separator: `prikaz-4` keeps its `4`, because
-  // `…41.pdf` still reads as the number a person is looking for.
+  // `…41.pdf` still reads as the number a person is looking for. When the shared part *ends*
+  // at a separator there is no such tail, and a fragment of the previous word would only
+  // invent one (`…ort-6mnth-2026.pdf`).
   const shared = first.slice(0, prefix)
   const cut = Math.max(...SEPARATORS.map((mark) => shared.lastIndexOf(mark)))
-  const context = (shared.slice(cut + 1) || shared).slice(-SHARED_CONTEXT)
+  const context = shared.slice(cut + 1).slice(-SHARED_CONTEXT)
   const keep = first.slice(first.length - suffix)
 
   for (const label of unique) {
     const differ = label.slice(prefix, label.length - suffix)
     const candidate = `…${context}${differ}${keep}`
-    // Eliding is only worth it when it buys room: `a-1.pdf` shared almost everything with
-    // `a-2.pdf` and eliding it made the name longer.
-    if (candidate.length < label.length) shown.set(label, candidate)
+    // Eliding has to buy room worth a leading `…`: three characters of a forty-character
+    // name are not worth saying "part of this name is elsewhere".
+    if (label.length - candidate.length >= SAVED_MIN) shown.set(label, candidate)
+  }
+  return shown
+}
+
+/**
+ * What to print as the second line of each row: the label, minus the part it shares with the
+ * rows that carry the same name. A list is the only place that sees both twins, so it is the
+ * only place that can decide what distinguishes them — the picker, the corpus table and the
+ * palette all ask this one question.
+ */
+export function elideUnderNames(
+  rows: readonly { id: string; name: string; label: string }[],
+): Map<string, string> {
+  const groups = new Map<string, { id: string; label: string }[]>()
+  for (const row of rows) {
+    const group = groups.get(row.name) ?? []
+    group.push({ id: row.id, label: row.label })
+    groups.set(row.name, group)
+  }
+  const shown = new Map<string, string>()
+  for (const group of groups.values()) {
+    const elided = elideShared(group.map((row) => row.label))
+    for (const row of group) shown.set(row.id, elided.get(row.label) ?? row.label)
   }
   return shown
 }

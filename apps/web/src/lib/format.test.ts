@@ -452,6 +452,33 @@ describe('elideShared', () => {
     expect(shown.get('a-2.pdf')).toBe('a-2.pdf')
   })
 
+  it('does not invent a word out of the shared part', () => {
+    // `gazprom-accounting-report-` ends at a separator: keeping its last four characters
+    // printed `…ort-6mnth-2026.pdf`, a fragment of a word that the two names share.
+    const shown = elideShared([
+      'gazprom-accounting-report-6mnth-2026.pdf',
+      'gazprom-accounting-report-3mnth-2026.pdf',
+    ])
+    expect(shown.get('gazprom-accounting-report-6mnth-2026.pdf')).toBe('…6mnth-2026.pdf')
+  })
+
+  it('never spends an ellipsis on a few characters, and never makes a name longer', () => {
+    const pairs = [
+      ['prikaz-41.pdf', 'prikaz-42.pdf'],
+      ['gazprom-accounting-report-6mnth-2026.pdf', 'gazprom-accounting-report-3mnth-2026.pdf'],
+      ['a-1.pdf', 'a-2.pdf'],
+      ['report-3mnth.pdf', 'report-6mnth.pdf'],
+      ['D0-9F-D0-BE-AAA.pdf', 'D0-9F-D0-BE-BBB.pdf'],
+    ]
+    for (const labels of pairs) {
+      for (const [full, shown] of elideShared(labels)) {
+        if (shown === full) continue
+        expect(shown.startsWith('…')).toBe(true)
+        expect(full.length - shown.length).toBeGreaterThanOrEqual(6)
+      }
+    }
+  })
+
   it('never eats the characters that tell the two apart', () => {
     const shown = elideShared(['prikaz-41.pdf', 'prikaz-41a.pdf'])
     expect(new Set(shown.values()).size).toBe(2)

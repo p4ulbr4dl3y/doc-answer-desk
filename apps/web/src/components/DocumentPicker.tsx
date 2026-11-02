@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
 import { useDocumentSearch } from '@/api/queries'
-import { collidingNames, documentOption, elideShared } from '@/lib/format'
+import { collidingNames, documentOption, elideUnderNames } from '@/lib/format'
 import type { DocumentOption } from '@/lib/format'
 import { OPTION_BASE, nextIndex, optionTone, revealOption } from '@/lib/listbox'
 import { matchesQuery, rankBy } from '@/lib/rank'
@@ -111,23 +111,20 @@ export function DocumentPicker({
   // What goes under each name: the file when it is the difference, and — when twins sit side
   // by side — only the part of it that differs. `…` claims the shared part is elsewhere on
   // screen, so it is only printed for rows that share the screen.
-  const sourceOf = useMemo(() => {
-    const shown = new Map<string, string>()
-    const groups = new Map<string, { id: string; file: string }[]>()
-    for (const option of visible) {
-      const file = option.meta && option.meta !== option.name ? option.meta : ''
-      if (!file) continue
-      if (!colliding.has(option.name) && !explainedByFile.has(option.id)) continue
-      const group = groups.get(option.name) ?? []
-      group.push({ id: option.id, file })
-      groups.set(option.name, group)
-    }
-    for (const group of groups.values()) {
-      const elided = elideShared(group.map((row) => row.file))
-      for (const row of group) shown.set(row.id, elided.get(row.file) ?? row.file)
-    }
-    return shown
-  }, [colliding, explainedByFile, visible])
+  const sourceOf = useMemo(
+    () =>
+      elideUnderNames(
+        visible
+          .filter((option) => colliding.has(option.name) || explainedByFile.has(option.id))
+          .map((option) => ({
+            id: option.id,
+            name: option.name,
+            label: option.meta && option.meta !== option.name ? option.meta : '',
+          }))
+          .filter((row) => row.label.length > 0),
+      ),
+    [colliding, explainedByFile, visible],
+  )
 
   const optionId = (index: number) => `${id}-option-${index}`
 
