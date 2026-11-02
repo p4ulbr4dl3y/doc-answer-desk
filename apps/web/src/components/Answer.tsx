@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { Citation } from '@/api/types'
 import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
-import { copyText } from '@/lib/clipboard'
 import { citedPageLabel, formatTime } from '@/lib/format'
 
+import { CopyButton } from './CopyButton'
 import { Button } from './ui'
 
 /** What a citation can say about its document without fetching the document itself. */
@@ -19,6 +19,9 @@ export type DocumentRef = {
 }
 
 const GONE = 'Документ больше недоступен'
+
+/** A full stop or a comma that must not float away from the citation it follows. */
+const PUNCTUATION = /^[.,;:!?…]+/
 
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)
@@ -32,107 +35,70 @@ function AnswerText({
   pieces: AnswerPiece[]
   onCite: (number: number) => void
 }) {
+  // A full stop after a citation belongs to the sentence, not to the margin. It is drawn
+  // inside the anchor's own nowrap box, so it can never start a line alone and a reader
+  // never meets "на странице 5 ⟦1⟧ ." with a stranded full stop underneath it.
+  const { marks, trimmed } = useMemo(() => {
+    const marks = new Map<number, string>()
+    const trimmed = new Map<number, number>()
+    pieces.forEach((piece, index) => {
+      if ('text' in piece) return
+      const next = pieces[index + 1]
+      if (!next || !('text' in next)) return
+      const match = next.text.match(PUNCTUATION)
+      if (!match) return
+      marks.set(index, match[0])
+      trimmed.set(index + 1, match[0].length)
+    })
+    return { marks, trimmed }
+  }, [pieces])
+
+  // Citations that sit next to each other are one gesture, not two: "1 2" reads as a
+  // pair, and two chips touching edge to edge read as one wide marker with a seam in it.
+  const runs = useMemo(() => {
+    const out: { at: number; cites: { cite: number; mark: string }[] }[] = []
+    pieces.forEach((piece, index) => {
+      if ('text' in piece) return
+      const last = out.at(-1)
+      const cite = { cite: piece.cite, mark: marks.get(index) ?? '' }
+      if (last && last.at + last.cites.length === index) last.cites.push(cite)
+      else out.push({ at: index, cites: [cite] })
+    })
+    return out
+  }, [pieces, marks])
+
+  const runAt = new Map(runs.map((run) => [run.at, run]))
+
   return (
     <p className="prose-text">
       {pieces.map((piece, index) => {
-        if ('text' in piece) return <span key={index}>{piece.text}</span>
+        if ('text' in piece) {
+          const cut = trimmed.get(index) ?? 0
+          return <span key={index}>{piece.text.slice(cut)}</span>
+        }
+        const run = runAt.get(index)
+        if (!run) return null
         // The anchor looks like a marker stroke on the sentence it supports: that is
         // what it is, and it is the only place the accent colour is allowed to appear.
-        // The right margin yields to the sentence: a full stop after the badge must touch
-        // it rather than float away on a margin of its own.
-        const after = pieces[index + 1]
-        const tightAfter = after !== undefined && 'text' in after && /^[.,;:!?]/.test(after.text)
         return (
-          <button
-            key={index}
-            type="button"
-            onClick={() => onCite(piece.cite)}
-            aria-label={`Открыть источник ${piece.cite}`}
-            className={`marker marker-button relative ml-0.5 inline-flex min-h-7 min-w-7 -translate-y-px items-center justify-center align-baseline font-mono text-caption font-medium after:absolute after:-inset-2 after:content-[''] ${
-              tightAfter ? '' : 'mr-0.5'
-            }`}
-          >
-            {piece.cite}
-          </button>
+          <span key={index} className="cite-run whitespace-nowrap">
+            {run.cites.map((item, position) => (
+              <Fragment key={`${item.cite}-${position}`}>
+                <button
+                  type="button"
+                  onClick={() => onCite(item.cite)}
+                  aria-label={`Открыть источник ${item.cite}`}
+                  className="cite"
+                >
+                  {item.cite}
+                </button>
+                {item.mark}
+              </Fragment>
+            ))}
+          </span>
         )
       })}
     </p>
-  )
-}
-
-/**
- * The copy action belongs to the answer, not to its sources: it sits in the answer's own
- * header, where the reader looks for "what can I do with this". An icon keeps the row
- * quiet; the check mark and the red caption are the feedback.
- */
-function CopyButton({ text }: { text: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
-
-  async function copy() {
-    const copied = await copyText(text)
-    setState(copied ? 'copied' : 'failed')
-    window.setTimeout(() => setState('idle'), copied ? 1600 : 3200)
-  }
-
-  const label =
-    state === 'copied'
-      ? 'Ответ скопирован'
-      : state === 'failed'
-        ? 'Не удалось скопировать'
-        : 'Скопировать ответ'
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={label}
-        title={label}
-        className={`relative ml-auto flex shrink-0 items-center justify-center rounded-control transition-colors can-hover:bg-rule/60 can-hover:text-ink after:absolute after:-inset-1.5 after:content-[''] ${
-          state === 'failed'
-            ? 'h-8 gap-1 px-2 text-caption font-medium text-rust'
-            : 'size-8 text-ink-faint'
-        }`}
-      >
-        {state === 'failed' ? (
-          'Не скопировалось'
-        ) : state === 'copied' ? (
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="size-4 text-jade"
-          >
-            <path d="m5 12 4.5 4.5L19 7" />
-          </svg>
-        ) : (
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="size-4"
-          >
-            <rect x="9" y="9" width="11" height="11" rx="1.5" />
-            <path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15" />
-          </svg>
-        )}
-      </button>
-      {/* A copy that did not happen must say so to a reader who cannot see the icon. */}
-      <span role="status" className="sr-only">
-        {state === 'failed'
-          ? 'Не удалось скопировать. Выделите текст вручную.'
-          : state === 'copied'
-            ? 'Ответ скопирован.'
-            : ''}
-      </span>
-    </>
   )
 }
 
@@ -349,7 +315,12 @@ export function Answer({
           <span className="numeric font-mono text-caption text-ink-faint">{formatTime(ts)}</span>
         ) : null}
         {/* The action sits with the answer it copies, not under its sources. */}
-        <CopyButton text={copyText} />
+        <CopyButton
+          text={copyText}
+          idle="Скопировать ответ"
+          done="Ответ скопирован"
+          failed="Не удалось скопировать"
+        />
       </div>
 
       <div className="mt-2 border-t border-rule pt-3">
