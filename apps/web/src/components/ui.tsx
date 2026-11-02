@@ -7,6 +7,7 @@ import type {
   Ref,
 } from 'react'
 
+import { useDismiss } from '@/lib/dismiss'
 import { describeError } from '@/lib/errors'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'quietDanger' | 'danger'
@@ -118,14 +119,7 @@ export function Select({
   const [active, setActive] = useState(selected)
   const optionId = (index: number) => `${id}-option-${index}`
 
-  useEffect(() => {
-    if (!open) return
-    function onPointerDown(event: PointerEvent) {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
+  useDismiss(open, () => setOpen(false), [root])
 
   useEffect(() => {
     if (!open) return

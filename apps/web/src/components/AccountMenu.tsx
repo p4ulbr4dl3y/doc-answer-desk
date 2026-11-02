@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 
 import { useMe } from '@/api/queries'
 import { signOut } from '@/lib/account'
+import { useDismiss } from '@/lib/dismiss'
 import { setTheme } from '@/lib/theme'
 import { useThemeState } from '@/lib/useTheme'
 
@@ -36,6 +37,8 @@ export function AccountMenu() {
   const { pref } = useThemeState()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useDismiss(open, () => setOpen(false), [panelRef, buttonRef])
 
   function close() {
     setOpen(false)
@@ -63,8 +66,10 @@ export function AccountMenu() {
       </button>
       {open ? (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-10" onClick={close} />
-          <div className="absolute right-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet py-1 shadow-pop">
+          <div
+            ref={panelRef}
+            className="absolute right-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet py-1 shadow-pop"
+          >
             <AccountPanel
               me={me.data}
               pref={pref}

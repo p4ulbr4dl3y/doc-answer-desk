@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 
 import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
-import { copyText } from '@/lib/clipboard'
+import { useCopy } from '@/lib/useCopy'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight } from '@/lib/document'
 import { toCsv, toTsv } from '@/lib/table'
@@ -46,17 +46,16 @@ function cellText(text: string): string {
 
 function Table({ rows, query }: { rows: TableRow[]; query: string }) {
   const [expanded, setExpanded] = useState(false)
-  const [notice, setNotice] = useState('')
+  const { state, copy } = useCopy()
+  // The table speaks about itself in the same words an answer does: one act, one feedback.
+  const notice =
+    state === 'failed' ? 'Не удалось скопировать' : state === 'copied' ? 'Скопировано' : ''
   const head = rows[0]
   if (!head) return null
   const body = rows.slice(1)
   // The core parsed the table and kept the declared header flags; nothing to infer.
   const header = rows.length > 1 && head.header
   const long = rows.length > 6
-
-  async function copy(text: string) {
-    setNotice((await copyText(text)) ? 'Скопировано' : 'Не удалось скопировать')
-  }
 
   function downloadCsv() {
     const blob = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' })

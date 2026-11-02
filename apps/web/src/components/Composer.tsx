@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
+import { useDismiss } from '@/lib/dismiss'
 import type { Panel } from '@/lib/popover'
 import { anchorOffset, roomAround } from '@/lib/popover'
 
@@ -118,38 +119,19 @@ export function Composer({
 
   // A popover over the question, not a panel that pushes it down: attaching a document
   // is a detour, and the words already typed must stay where the reader left them.
-  useEffect(() => {
-    if (!picker) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node
-      if (pickerRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-      setPicker(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [picker])
+  useDismiss(!!picker, () => setPicker(false), [pickerRef, triggerRef])
+  useDismiss(settingsOpen, () => setSettingsOpen(false), [settingsRef, settingsTriggerRef])
 
   useEffect(() => {
     if (!settingsOpen) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node
-      if (settingsRef.current?.contains(target) || settingsTriggerRef.current?.contains(target)) {
-        return
-      }
-      setSettingsOpen(false)
-    }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       // An open Select owns Escape first; only then does the panel close.
       if (event.key !== 'Escape' || event.defaultPrevented) return
       setSettingsOpen(false)
       settingsTriggerRef.current?.focus()
     }
-    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [settingsOpen])
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))

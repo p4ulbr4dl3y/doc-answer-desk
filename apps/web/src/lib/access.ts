@@ -9,7 +9,7 @@
 
 import type { KeyUsage, KeyView } from '@/api/types'
 
-import { plural } from './format'
+import { daysBetween, formatDay, plural } from './format'
 
 export type Scope = 'ask' | 'search' | 'ingest' | 'sessions:read' | 'sessions:write' | 'keys:admin'
 
@@ -85,14 +85,6 @@ export function usageLine(usage: KeyUsage | undefined): string | null {
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-function dayMonth(date: Date, now: Date): string {
-  return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'long',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  }).format(date)
-}
-
 /**
  * The day a key was issued. A column, not a caption: "ни разу" needs a starting point, and
  * five rows that were all issued on the same day should say so once each, not five times in
@@ -100,7 +92,7 @@ function dayMonth(date: Date, now: Date): string {
  */
 export function createdLabel(key: KeyView, now = new Date()): string {
   const created = new Date(key.created_at)
-  return Number.isNaN(created.getTime()) ? '' : dayMonth(created, now)
+  return Number.isNaN(created.getTime()) ? '' : formatDay(created, now)
 }
 
 /**
@@ -111,13 +103,11 @@ export function lastUsedLabel(value: string | null | undefined, now = new Date()
   if (!value) return 'ни разу'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'ни разу'
-  const midnight = (moment: Date) =>
-    new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime()
-  const days = Math.round((midnight(now) - midnight(date)) / 86_400_000)
+  const days = daysBetween(date, now)
   if (days <= 0) return 'сегодня'
   if (days === 1) return 'вчера'
   if (days < 7) return `${days} ${plural(days, 'день', 'дня', 'дней')} назад`
-  return dayMonth(date, now)
+  return formatDay(date, now)
 }
 
 /** Whether the key still works, in the same cell as its end date. */
@@ -126,7 +116,7 @@ export function stateLabel(key: KeyView, now = new Date()): string {
   if (key.expires_at) {
     const date = new Date(key.expires_at)
     if (Number.isNaN(date.getTime())) return 'бессрочно'
-    return key.status === 'expired' ? `истёк ${dayMonth(date, now)}` : `до ${dayMonth(date, now)}`
+    return key.status === 'expired' ? `истёк ${formatDay(date, now)}` : `до ${formatDay(date, now)}`
   }
   return 'бессрочно'
 }

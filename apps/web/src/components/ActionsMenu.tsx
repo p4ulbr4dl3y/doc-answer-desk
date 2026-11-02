@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 
+import { useDismiss } from '@/lib/dismiss'
+
 export type MenuItem = {
   label: string
   onSelect: () => void
@@ -18,6 +20,10 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
   // opens to the right, one on the right half opens to the left.
   const [align, setAlign] = useState<'left' | 'right'>('right')
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  // A click away closes the menu and still does what it was aimed at: an invisible sheet
+  // over the page would cost the reader that click.
+  useDismiss(open, () => setOpen(false), [menuRef, buttonRef])
 
   function close() {
     setOpen(false)
@@ -49,8 +55,8 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
       </button>
       {open ? (
         <>
-          <div aria-hidden="true" className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
           <div
+            ref={menuRef}
             role="menu"
             aria-label={label}
             className={`absolute top-full z-20 mt-1 w-max min-w-44 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop ${

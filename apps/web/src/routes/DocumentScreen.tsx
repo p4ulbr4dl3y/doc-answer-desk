@@ -20,6 +20,7 @@ import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
 import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { useDismiss } from '@/lib/dismiss'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, stripLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
@@ -392,6 +393,7 @@ export function DocumentScreen() {
   // you are is a list of links, not a map.
   const [outlineCurrent, setOutlineCurrent] = useState<string | null>(null)
   const outlineRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const outlinePanelRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState('')
   const rename = useUpdateDocumentMeta()
 
@@ -787,24 +789,18 @@ export function DocumentScreen() {
 
   usePageTitle(title || 'Документ')
 
+  useDismiss(pagesOpen, () => setPagesOpen(false), [pagesRef, pagesButtonRef])
+  useDismiss(outlineOpen, () => setOutlineOpen(false), [outlinePanelRef, outlineButtonRef])
+
   useEffect(() => {
     if (!pagesOpen) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node
-      if (pagesRef.current?.contains(target) || pagesButtonRef.current?.contains(target)) return
-      setPagesOpen(false)
-    }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       setPagesOpen(false)
       pagesButtonRef.current?.focus()
     }
-    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [pagesOpen])
 
   /**
@@ -1011,11 +1007,7 @@ export function DocumentScreen() {
         {outlineOpen && outline.length > 1 ? (
           <>
             <div
-              aria-hidden="true"
-              className="fixed inset-0 z-10"
-              onClick={() => setOutlineOpen(false)}
-            />
-            <div
+              ref={outlinePanelRef}
               style={{
                 right: outlineAnchor.offset,
                 width: outlineAnchor.width,
@@ -1373,9 +1365,7 @@ export function DocumentScreen() {
             aria-label="Содержание"
             className="sticky top-24 hidden w-56 shrink-0 self-start xl:block"
           >
-            <p className="mb-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
-              Содержание
-            </p>
+            <p className="rule-label mb-2">Содержание</p>
             {showOutlineFilter ? (
               <label className="mb-2 block">
                 <span className="sr-only">Найти раздел</span>

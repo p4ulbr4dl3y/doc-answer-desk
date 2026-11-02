@@ -239,6 +239,26 @@ export function formatBytes(bytes: number): string {
   return `${text} ${BYTE_UNITS[unit]}`
 }
 
+/** The day as words: "1 сентября", and the year only when it is not this one. */
+export function formatDay(date: Date, now = new Date()): string {
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'long',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  }).format(date)
+}
+
+/**
+ * Whole days from one moment to another, counted from midnight: 23:50 yesterday is one
+ * day ago, not two hours ago. Everything that says "сегодня"/"вчера"/"N дней назад"
+ * asks this, so the answer cannot differ between two screens.
+ */
+export function daysBetween(from: Date, to: Date): number {
+  const midnight = (moment: Date) =>
+    new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime()
+  return Math.round((midnight(to) - midnight(from)) / 86_400_000)
+}
+
 /**
  * When something happened, placed in time: a clock alone cannot date a row, and a history
  * lives for weeks. "сегодня"/"вчера" spare the reader of today's work the arithmetic; the
@@ -249,17 +269,10 @@ export function formatWhen(value: string | null | undefined, now = new Date()): 
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   const clock = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' }).format(date)
-  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((midnight(now) - midnight(date)) / 86_400_000)
+  const days = daysBetween(date, now)
   if (days === 0) return `сегодня, ${clock}`
   if (days === 1) return `вчера, ${clock}`
-  const sameYear = date.getFullYear() === now.getFullYear()
-  const day = new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric',
-    month: 'long',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  }).format(date)
-  return `${day}, ${clock}`
+  return `${formatDay(date, now)}, ${clock}`
 }
 
 /**

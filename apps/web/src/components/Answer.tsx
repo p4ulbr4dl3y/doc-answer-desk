@@ -5,7 +5,7 @@ import type { Citation } from '@/api/types'
 import { answerAsText, parseAnswer, snippetText } from '@/lib/answer'
 import type { AnswerPiece } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
-import { copyText } from '@/lib/clipboard'
+import { useCopy } from '@/lib/useCopy'
 import { citedPageLabel, formatTime } from '@/lib/format'
 
 import { Button } from './ui'
@@ -108,13 +108,7 @@ function AnswerText({
  * quiet; the check mark and the red caption are the feedback.
  */
 function CopyButton({ text }: { text: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
-
-  async function copy() {
-    const copied = await copyText(text)
-    setState(copied ? 'copied' : 'failed')
-    window.setTimeout(() => setState('idle'), copied ? 1600 : 3200)
-  }
+  const { state, copy } = useCopy()
 
   const label =
     state === 'copied'
@@ -127,7 +121,7 @@ function CopyButton({ text }: { text: string }) {
     <>
       <button
         type="button"
-        onClick={() => void copy()}
+        onClick={() => void copy(text)}
         aria-label={label}
         title={label}
         className={`relative ml-auto flex shrink-0 items-center justify-center rounded-control transition-colors can-hover:bg-rule/60 can-hover:text-ink after:absolute after:-inset-2 after:content-[''] ${

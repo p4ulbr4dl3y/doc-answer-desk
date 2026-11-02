@@ -34,7 +34,7 @@ import {
   usageLine,
 } from '@/lib/access'
 import type { ExpiryChoice, Scope } from '@/lib/access'
-import { copyText } from '@/lib/clipboard'
+import { useCopy } from '@/lib/useCopy'
 import { usePageTitle } from '@/lib/title'
 
 /**
@@ -70,7 +70,7 @@ export function AccessScreen() {
   const [scopes, setScopes] = useState<readonly Scope[]>(DEFAULT_SCOPES)
   const [expiry, setExpiry] = useState<ExpiryChoice>('never')
   const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
-  const [copied, setCopied] = useState(false)
+  const { state: copyState, copy } = useCopy()
   const [creating, setCreating] = useState(false)
   const [confirm, setConfirm] = useState<{ kind: 'rotate' | 'revoke'; key: KeyView } | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
@@ -336,27 +336,25 @@ export function AccessScreen() {
               <div className="flex flex-wrap items-center gap-2">
                 {/* Filled, because copying the secret is the act this screen exists for;
                     dismissing it is the quieter of the two. */}
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    void copyText(secret.value).then((ok) => setCopied(ok))
-                  }}
-                >
-                  {copied ? 'Скопировано' : 'Скопировать'}
+                <Button size="sm" onClick={() => void copy(secret.value)}>
+                  {copyState === 'copied'
+                    ? 'Скопировано'
+                    : copyState === 'failed'
+                      ? 'Не скопировалось'
+                      : 'Скопировать'}
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     setSecret(null)
-                    setCopied(false)
                     setCreating(false)
                   }}
                 >
                   Готово
                 </Button>
                 <span aria-live="polite" className="sr-only">
-                  {copied ? 'Секрет скопирован' : ''}
+                  {copyState === 'copied' ? 'Секрет скопирован' : ''}
                 </span>
               </div>
             </section>
