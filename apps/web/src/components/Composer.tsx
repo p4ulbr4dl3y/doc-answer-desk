@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
 import { useDismiss } from '@/lib/dismiss'
-import type { Panel } from '@/lib/popover'
-import { anchorOffset, roomAround } from '@/lib/popover'
+import type { Panel, PanelSide } from '@/lib/popover'
+import { anchorOffset, coverOwnCard, roomAround } from '@/lib/popover'
 
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
@@ -20,8 +20,21 @@ function offsetOf(node: HTMLButtonElement | null): number {
 
 /** Which way a popover leaves the composer, and how much room it has there. */
 function roomAt(node: Element | null): Panel {
-  const form = node?.closest('form')
-  return roomAround(form?.getBoundingClientRect())
+  const box = node?.closest('form')?.getBoundingClientRect()
+  if (!box) return roomAround(null)
+  // A chooser that cannot fit beside a tall card takes the card's place instead of half
+  // leaving the window.
+  return coverOwnCard(box, roomAround(box))
+}
+
+/**
+ * Where a panel sits relative to the card: above it, below it, or in its place. `over`
+ * follows the card's own bottom edge, so the panel grows upwards over the composer.
+ */
+const PANEL_PLACE: Record<PanelSide, string> = {
+  up: 'md:bottom-full md:mb-2',
+  down: 'md:top-full md:mt-2',
+  over: 'md:bottom-0',
 }
 
 type ComposerProps = {
@@ -136,6 +149,11 @@ export function Composer({
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))
 
+  // The settings arrow points where the panel will open, and the other way once it is open
+  // (that is a way back). `over` grows upwards over the card, so it reads as `up`.
+  const settingsUp = room.settings.side !== 'down'
+  const chevron = settingsOpen !== settingsUp ? 'md:rotate-180' : 'md:rotate-0'
+
   function change(next: string) {
     onChange(next)
     const typing = offered.length > 0 && next.endsWith('@')
@@ -220,9 +238,7 @@ export function Composer({
         <div
           ref={pickerRef}
           style={{ right: anchor.picker, maxHeight: room.picker.size || undefined }}
-          className={`flex min-h-0 flex-col border-b border-rule p-2 md:absolute md:w-80 md:border-0 md:p-0 ${
-            room.picker.side === 'up' ? 'md:bottom-full md:mb-2' : 'md:top-full md:mt-2'
-          }`}
+          className={`flex min-h-0 flex-col border-b border-rule p-2 md:absolute md:w-80 md:border-0 md:p-0 ${PANEL_PLACE[room.picker.side]}`}
         >
           <DocumentPicker
             options={offered}
@@ -257,9 +273,7 @@ export function Composer({
         <div
           ref={settingsRef}
           style={{ right: anchor.settings, maxHeight: room.settings.size || undefined }}
-          className={`overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:z-20 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop ${
-            room.settings.side === 'up' ? 'md:bottom-full md:mb-2' : 'md:top-full md:mt-2'
-          }`}
+          className={`overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:z-20 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop ${PANEL_PLACE[room.settings.side]}`}
         >
           {settings}
         </div>
@@ -335,15 +349,7 @@ export function Composer({
               // arrow pointing up over a panel that dropped down is worse than none.
               className={`size-3 transition-transform duration-150 ease-out-quick ${
                 settingsOpen ? 'rotate-0' : 'rotate-180'
-              } ${
-                settingsOpen
-                  ? room.settings.side === 'down'
-                    ? 'md:rotate-180'
-                    : 'md:rotate-0'
-                  : room.settings.side === 'up'
-                    ? 'md:rotate-180'
-                    : 'md:rotate-0'
-              }`}
+              } ${chevron}`}
             >
               <path d="M1 1.5 6 6.5l5-5" />
             </svg>
