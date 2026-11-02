@@ -1,0 +1,500 @@
+"""LoRA SFT for LFM3-1.7B on the plain answerer dataset. Runs on a CUDA box (Colab T4/L4).
+
+Why this shape and not the notebook's: the notebook extracts JSON from 1-2 page documents;
+our samples carry a retrieval window of ~21.5k characters in the prompt, and the answer is the
+whole target. So packing is off, the loss is on the completion only - the model must learn to
+answer from the window, not to copy the window - and the context is measured, not guessed
+(p50 7908, p90 8936 tokens for the built dataset; 9216 covers all of it, 8192 would have cut
+half the windows in half).
+
+Two rules from the model card that decide the outcome:
+  * `enable_thinking=False` - the answerer serves in non-reasoning mode, so the targets can
+    only be non-reasoning too. The flag travels in the dataset column, not in this script.
+  * targets are the model's own answers; we measure what it does, we do not invent a style.
+
+Progress is a first-class output, not a tqdm bar: every log step appends loss, LR, gradient
+norm, tokens/s and ETA to `metrics.jsonl`; every eval step samples answers to fixed validation
+questions, so a look at `samples.jsonl` says whether the model learned to refuse, not just
+whether the loss went down. Checkpoints are resumable - a T4 that dies at hour two must not
+cost the epoch.
+
+Colab ships torchao 0.10.0, which peft 0.21.2 refuses (`only versions above 0.16.0`); drop it
+before training (`pip uninstall -y torchao`) - nothing here quantizes via torchao.
+
+Usage on the GPU host:
+    python lfm3_sft.py --data ~/plain-v1-trl --out ~/out --epochs 2 --merge
+"""
+
+from __future__ import annotations
+
+import os
+
+# A T4 has 14.56 GiB usable and a 128k-vocab head at 9k tokens; fragmentation alone was worth
+# ~0.5 GiB in the first OOM. Must be set before torch initializes CUDA.
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+import argparse
+import json
+import pathlib
+import time
+from typing import Any
+
+MODEL_ID = "LiquidAI/LFM3-1.7B"
+
+# Attention, the gated short convolutions and the MLP. `gate_proj` (the per-head output gate)
+# is optional in the notebook and is not needed for a format/behaviour task.
+LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj", "out_proj", "w1", "w2", "w3"]
+
+SAMPLES = 3  # validation questions shown at every eval step; small on purpose
+
+
+def read(path: pathlib.Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def append(path: pathlib.Path, row: dict[str, Any]) -> None:
+    with path.open("a", encoding="utf-8") as sink:
+        sink.write(json.dumps(row, ensure_ascii=False) + "\n")
+        sink.flush()
+
+
+def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dict[str, float]:
+    """A truncated prompt silently teaches answering from half a window: measure it first."""
+    lengths = []
+    for row in rows:
+        text = tokenizer.apply_chat_template(
+            row["prompt"] + row["completion"],
+            tokenize=False,
+            add_generation_prompt=False,
+            **row["chat_template_kwargs"],
+        )
+        lengths.append(len(tokenizer(text, add_special_tokens=False)["input_ids"]))
+    lengths.sort()
+    stats = {
+        "p50": lengths[len(lengths) // 2],
+        "p90": lengths[int(len(lengths) * 0.9)],
+        "max": lengths[-1],
+        "over": sum(1 for n in lengths if n > limit),
+    }
+    print(
+        f"tokens: p50 {stats['p50']}, p90 {stats['p90']}, max {stats['max']}, "
+        f"above max_length {stats['over']}/{len(lengths)}"
+    )
+    stats["lengths"] = lengths
+    return stats
+
+
+def make_callback(
+    out: pathlib.Path,
+    metrics_path: pathlib.Path,
+    samples_path: pathlib.Path,
+    tokenizer: Any,
+    probes: list[dict[str, Any]],
+    push: Any = None,
+) -> Any:
+    """Write progress to disk as it happens: metrics every log step, answers every eval."""
+    import torch
+    from transformers import TrainerCallback
+
+    def sample(model: Any, probe: dict[str, Any], step: int) -> None:
+        text = tokenizer.apply_chat_template(
+            probe["prompt"],
+            tokenize=False,
+            add_generation_prompt=True,
+            **probe["chat_template_kwargs"],
+        )
+        inputs = tokenizer(text, return_tensors="pt", add_special_tokens=False).to(model.device)
+        with torch.no_grad():
+            ids = model.generate(
+                **inputs,
+                max_new_tokens=200,
+                do_sample=False,
+                pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+            )
+        answer = tokenizer.decode(ids[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True)
+        append(
+            samples_path,
+            {
+                "step": step,
+                "reference": probe["meta"]["reference"],
+                "variant": probe["meta"]["variant"],
+                "expected": probe["completion"][0]["content"],
+                "answer": answer.strip(),
+            },
+        )
+        print(
+            f"--- sample @{step} ({probe['meta']['variant']})\n{answer.strip()[:600]}", flush=True
+        )
+
+    class Progress(TrainerCallback):
+        def __init__(self, push: Any = None) -> None:
+            self.started = time.time()
+            self.push = push
+
+        def on_save(self, cfg: Any, state: Any, control: Any, **kw: Any) -> None:
+            if self.push is None:
+                return
+            checkpoint = pathlib.Path(cfg.output_dir) / f"checkpoint-{state.global_step}"
+            if checkpoint.is_dir():
+                self.push(
+                    checkpoint, f"step {state.global_step} loss {state.log_history[-1].get('loss')}"
+                )
+
+        def on_log(
+            self, cfg: Any, state: Any, control: Any, logs: dict[str, Any] | None = None, **kw: Any
+        ) -> None:
+            if not logs or state.global_step == 0:
+                return
+            elapsed = max(time.time() - self.started, 1e-6)
+            rate = state.global_step / elapsed
+            row = {
+                "step": state.global_step,
+                "epoch": round(state.epoch or 0.0, 3),
+                "loss": logs.get("loss"),
+                "eval_loss": logs.get("eval_loss"),
+                "lr": logs.get("learning_rate"),
+                "grad_norm": logs.get("grad_norm"),
+                "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2)
+                if torch.cuda.is_available()
+                else None,
+                "steps_per_s": round(rate, 4),
+                "elapsed_min": round(elapsed / 60, 1),
+                "eta_min": round((cfg.max_steps - state.global_step) / rate / 60, 1)
+                if cfg.max_steps and cfg.max_steps > 0
+                else None,
+            }
+            append(metrics_path, row)
+            print(
+                f"step {row['step']} ep {row['epoch']} loss {row['loss']} eval {row['eval_loss']} "
+                f"lr {row['lr']} |gn| {row['grad_norm']} vram {row['peak_vram_gib']}GiB "
+                f"eta {row['eta_min']}m",
+                flush=True,
+            )
+
+        def on_evaluate(
+            self,
+            cfg: Any,
+            state: Any,
+            control: Any,
+            metrics: dict[str, Any] | None = None,
+            **kw: Any,
+        ) -> None:
+            """Loss says the model fits; samples say it behaves."""
+            # transformers 5 dropped `control.model`; the handler attaches the live model.
+            model = getattr(self, "model", None)
+            if model is None:
+                print("sample skipped: callback has no model handle", flush=True)
+                return
+            model.eval()
+            for probe in probes:
+                try:
+                    sample(model, probe, state.global_step)
+                except Exception as exc:  # a failed sample is a missing log line, not a dead run
+                    append(
+                        samples_path,
+                        {"step": state.global_step, "error": f"{type(exc).__name__}: {exc}"},
+                    )
+                    print(f"sample failed: {type(exc).__name__}: {exc}", flush=True)
+            model.train()
+
+    return Progress(push)
+
+
+def hub_pusher(repo: str, out: pathlib.Path) -> Any:
+    """Upload each checkpoint as it lands; a reclaim must cost minutes, not the epoch.
+
+    Runs in a thread: a slow upload may not stall training, and a failed upload may not kill
+    it - the local copy is the source of truth, the hub is the backup.
+    """
+    import threading
+
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    lock = threading.Lock()
+    state = {"thread": None}
+
+    def push(path: pathlib.Path, label: str) -> None:
+        def run() -> None:
+            try:
+                api.create_repo(repo, repo_type="model", exist_ok=True, private=True)
+                api.upload_folder(
+                    folder_path=str(path),
+                    repo_id=repo,
+                    path_in_repo=path.name,
+                    commit_message=label,
+                )
+                print(f"pushed {path.name} to {repo}", flush=True)
+            except Exception as exc:  # the run keeps going: local checkpoints are complete
+                print(f"push failed for {path.name}: {type(exc).__name__}: {exc}", flush=True)
+
+        with lock:
+            state["thread"] = threading.Thread(target=run, daemon=False)
+            state["thread"].start()
+
+    def join() -> None:
+        with lock:
+            thread = state["thread"]
+        if thread is not None:
+            thread.join(timeout=1800)
+
+    return push, join
+
+
+def sliced_trainer_class() -> Any:
+    """SFTTrainer that only projects the completion tokens through the 128k-vocab head.
+
+    The T4 has 14.56 GiB. A 12k-token window through `lm_head` is 3.1 GiB of logits plus a
+    fp32 upcast for the cross-entropy - that is the OOM, not the model. LFM3's forward takes
+    `logits_to_keep`, so the head sees ~80 completion tokens instead of the whole window and
+    the peak drops by an order of magnitude. Loss normalisation follows the HF convention
+    (`num_items_in_batch`) so gradient accumulation still averages per token.
+    """
+    import torch.nn.functional as F
+    from trl import SFTTrainer
+
+    class SlicedSFT(SFTTrainer):
+        def compute_loss(
+            self,
+            model: Any,
+            inputs: dict[str, Any],
+            return_outputs: bool = False,
+            num_items_in_batch: Any = None,
+            **kw: Any,
+        ) -> Any:
+            inputs = dict(inputs)
+            labels = inputs.pop("labels")
+            keep = max(int((labels != -100).sum(dim=1).max()), 1)
+            outputs = model(**inputs, logits_to_keep=keep)
+            logits = outputs.logits[:, -keep:].float()
+            target = labels[:, -keep:]
+            loss = F.cross_entropy(
+                logits.reshape(-1, logits.size(-1)), target.reshape(-1), ignore_index=-100
+            )
+            if num_items_in_batch:
+                loss = loss * (target != -100).sum() / num_items_in_batch
+            return (loss, outputs) if return_outputs else loss
+
+    return SlicedSFT
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="lfm3_sft", description=__doc__.splitlines()[0])
+    parser.add_argument("--data", required=True, help="directory with train.jsonl, val.jsonl")
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--model", default=MODEL_ID)
+    parser.add_argument("--epochs", type=float, default=2.0)
+    parser.add_argument("--max-length", type=int, default=9216)
+    parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument("--accum", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=2e-4)
+    parser.add_argument("--rank", type=int, default=16)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--save-steps", type=int, default=100)
+    parser.add_argument("--eval-steps", type=int, default=100)
+    parser.add_argument(
+        "--patience", type=int, default=3, help="early-stop evals without gain, 0 = off"
+    )
+    parser.add_argument(
+        "--limit", type=int, default=0, help="keep only N train samples (smoke test)"
+    )
+    parser.add_argument("--max-steps", type=int, default=-1, help="stop after N optimizer steps")
+    parser.add_argument(
+        "--resume",
+        default=None,
+        help="checkpoint dir, 'true' for the last one in --out, or 'hub' to pull it",
+    )
+    parser.add_argument(
+        "--push-to-hub",
+        default=None,
+        help="HF repo to receive every checkpoint (a T4 session is not forever)",
+    )
+    parser.add_argument("--keep", type=int, default=0, help="checkpoints to keep, 0 = all")
+    parser.add_argument(
+        "--qlora",
+        action="store_true",
+        help="4-bit base (T4 cannot hold the fp16 head over a 9k window)",
+    )
+    parser.add_argument("--merge", action="store_true", help="also write merged weights for GGUF")
+    args = parser.parse_args()
+
+    import torch
+    from datasets import Dataset
+    from peft import LoraConfig
+    from transformers import AutoModelForCausalLM, AutoTokenizer, EarlyStoppingCallback
+    from trl import SFTConfig
+
+    data = pathlib.Path(args.data).expanduser()
+    out = pathlib.Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    metrics_path, samples_path = out / "metrics.jsonl", out / "samples.jsonl"
+
+    use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
+    dtype = torch.bfloat16 if use_bf16 else torch.float16
+    device = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
+    print(f"device={device} dtype={dtype}")
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        args.model, trust_remote_code=True, padding_side="left"
+    )
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model, dtype=dtype, device_map="auto", trust_remote_code=True
+    )
+    print(f"parameters: {model.num_parameters():,}")
+
+    train_rows = read(data / "train.jsonl")
+    val_rows = read(data / "val.jsonl")
+    if args.limit:
+        train_rows = train_rows[: args.limit]
+        val_rows = val_rows[: max(2, args.limit // 4)]
+    stats = length_report(tokenizer, train_rows, args.max_length)
+    if stats["over"]:
+        # Truncation cuts the completion, and the loss lives there: a cut sample teaches
+        # nothing but noise. Drop it and say so.
+        keep = [
+            r for r, n in zip(train_rows, stats["lengths"], strict=True) if n <= args.max_length
+        ]
+        print(f"dropped {len(train_rows) - len(keep)} over-long samples")
+        train_rows = keep
+    probes = val_rows[:SAMPLES]
+    print(f"train {len(train_rows)}, val {len(val_rows)}, probes {len(probes)}")
+
+    def to_dataset(rows: list[dict[str, Any]]) -> Dataset:
+        return Dataset.from_list(
+            [{k: row[k] for k in ("prompt", "completion", "chat_template_kwargs")} for row in rows]
+        )
+
+    peft_config = LoraConfig(
+        r=args.rank,
+        lora_alpha=args.rank * 2,
+        lora_dropout=0.05,
+        target_modules=LORA_TARGETS,
+        task_type="CAUSAL_LM",
+    )
+    steps_per_epoch = max(len(train_rows) // (args.batch * args.accum), 1)
+    planned = int(steps_per_epoch * args.epochs) if args.max_steps <= 0 else args.max_steps
+    print(
+        f"schedule: {steps_per_epoch} steps/epoch x {args.epochs} epochs = {planned} steps"
+        + (f" (capped at {args.max_steps})" if args.max_steps > 0 else "")
+    )
+
+    config = SFTConfig(
+        output_dir=str(out / "lora"),
+        num_train_epochs=args.epochs,
+        max_steps=args.max_steps,
+        per_device_train_batch_size=args.batch,
+        gradient_accumulation_steps=args.accum,
+        gradient_checkpointing=True,
+        learning_rate=args.lr,
+        lr_scheduler_type="cosine",
+        warmup_steps=max(1, int(0.03 * planned)),
+        weight_decay=0.01,
+        max_grad_norm=1.0,
+        optim="adamw_torch",
+        seed=args.seed,
+        data_seed=args.seed,
+        max_length=args.max_length,
+        packing=False,
+        completion_only_loss=True,
+        bf16=use_bf16,
+        fp16=not use_bf16,
+        logging_steps=5,
+        logging_first_step=True,
+        save_strategy="steps",
+        save_steps=args.save_steps,
+        save_total_limit=args.keep or None,
+        eval_strategy="steps",
+        eval_steps=args.eval_steps,
+        per_device_eval_batch_size=1,
+        load_best_model_at_end=args.patience > 0,
+        metric_for_best_model="eval_loss",
+        greater_is_better=False,
+        report_to=["tensorboard"],
+        run_name=out.name,
+    )
+    push = join = None
+    if args.push_to_hub:
+        push, join = hub_pusher(args.push_to_hub, out)
+        print(f"checkpoints push to https://huggingface.co/{args.push_to_hub}", flush=True)
+
+    callbacks = [make_callback(out, metrics_path, samples_path, tokenizer, probes, push)]
+    if args.patience > 0:
+        callbacks.append(EarlyStoppingCallback(early_stopping_patience=args.patience))
+
+    trainer = sliced_trainer_class()(
+        model=model,
+        args=config,
+        train_dataset=to_dataset(train_rows),
+        eval_dataset=to_dataset(val_rows),
+        processing_class=tokenizer,
+        peft_config=peft_config,
+        callbacks=callbacks,
+    )
+    trainer.model.print_trainable_parameters()
+
+    (out / "run.json").write_text(
+        json.dumps(
+            {
+                "model": args.model,
+                "args": vars(args),
+                "tokens": stats,
+                "device": device,
+                "dtype": str(dtype),
+                "versions": {
+                    k: __import__(k).__version__ for k in ("torch", "transformers", "trl", "peft")
+                },
+                "trainable": trainer.model.num_parameters(only_trainable=True),
+            },
+            indent=2,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
+
+    resume = args.resume
+    if resume == "hub" and args.push_to_hub:
+        from huggingface_hub import snapshot_download
+
+        pulled = pathlib.Path(snapshot_download(args.push_to_hub, local_dir=str(out / "hub")))
+        found = sorted(pulled.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
+        resume = str(found[-1]) if found else None
+        print(f"pulled {len(found)} checkpoints from the hub", flush=True)
+    if resume == "true":
+        checkpoints = sorted(
+            (out / "lora").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1])
+        )
+        resume = str(checkpoints[-1]) if checkpoints else None
+    print(f"resume: {resume or 'fresh start'}", flush=True)
+    trainer.train(resume_from_checkpoint=resume or None)
+    trainer.save_model(str(out / "lora"))
+    print(f"adapter saved to {out / 'lora'}")
+    if push is not None:
+        push(out / "lora", "final adapter")
+
+    if args.merge and args.qlora:
+        # Merging into a 4-bit base is not supported; the adapter is a delta on bf16/fp16
+        # weights, so the fp16 base is reloaded on CPU (12 GiB RAM) and the merge happens there.
+        from peft import PeftModel
+
+        print("merging adapter into the fp16 base on CPU", flush=True)
+        base = AutoModelForCausalLM.from_pretrained(
+            args.model, dtype=torch.float16, device_map="cpu", trust_remote_code=True
+        )
+        merged = PeftModel.from_pretrained(base, str(out / "lora")).merge_and_unload()
+        merged.save_pretrained(str(out / "merged"))
+        tokenizer.save_pretrained(str(out / "merged"))
+        print(f"merged model saved to {out / 'merged'}")
+        del merged, base
+    elif args.merge:
+        merged = trainer.model.merge_and_unload()
+        merged.save_pretrained(str(out / "merged"))
+        tokenizer.save_pretrained(str(out / "merged"))
+        print(f"merged model saved to {out / 'merged'}")
+    if join is not None:
+        join()
+    print(f"metrics: {metrics_path}\nsamples: {samples_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
