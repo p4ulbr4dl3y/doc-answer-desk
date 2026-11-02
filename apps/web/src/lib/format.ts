@@ -212,6 +212,40 @@ export function collidingNames(names: readonly string[]): ReadonlySet<string> {
 }
 
 /** One lookup for screens that render citations by document id. */
+/**
+ * One row of a document list: what it is called, and the file it came from. The picker, the
+ * chips and the rows the index answers with share the shape, so a document is named the same
+ * everywhere it appears.
+ */
+export type DocumentOption = {
+  id: string
+  name: string
+  /**
+   * The file the document came from. Printed when two documents share a name — six rows
+   * called "ПРИКАЗЫВАЮ:" — and when the file is the line the query found.
+   */
+  meta?: string
+}
+
+/**
+ * An indexed document as a list row. The name is the one the rest of the app uses
+ * (`documentName`), and the file is the ingest key without its folder and hash, so a row
+ * never shows a path where a file name belongs.
+ */
+export function documentOption(doc: {
+  document_id: string
+  title?: string | undefined
+  heading?: string | undefined
+  source_name?: string | undefined
+  source?: string | undefined
+}): DocumentOption {
+  return {
+    id: doc.document_id,
+    name: documentName(doc),
+    meta: fileLabel(doc.source_name || doc.source || '') || undefined,
+  }
+}
+
 export function documentNames(
   documents: readonly {
     document_id: string

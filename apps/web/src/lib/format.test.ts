@@ -7,6 +7,7 @@ import {
   collidingNames,
   documentName,
   documentNames,
+  documentOption,
   documentsDative,
   documentsLabel,
   fileLabel,
@@ -409,5 +410,21 @@ describe('fileLabel', () => {
 
   it('never returns nothing', () => {
     expect(fileLabel('')).toBe('')
+  })
+})
+
+describe('documentOption', () => {
+  it('names the row the way the rest of the app names the document', () => {
+    const row = documentOption({ document_id: 'd1', title: 'Акт приёма', source: '/in/act.pdf' })
+    expect(row).toEqual({ id: 'd1', name: 'Акт приёма', meta: 'act.pdf' })
+  })
+
+  it('shows the file name, never the folder the ingest read it from', () => {
+    const row = documentOption({
+      document_id: 'd2',
+      source_name: 'uploads/inbox/hash__prikaz-41.pdf',
+    })
+    expect(row.name).toBe('prikaz-41.pdf')
+    expect(row.meta).toBe('prikaz-41.pdf')
   })
 })

@@ -244,6 +244,9 @@ export function Composer({
           <DocumentPicker
             options={offered}
             attached={selected}
+            // The composer sits on a corpus it only partly holds: the index is asked once
+            // the loaded rows stop answering.
+            searchable
             onPick={pick}
             onClose={() => {
               setPicker(false)

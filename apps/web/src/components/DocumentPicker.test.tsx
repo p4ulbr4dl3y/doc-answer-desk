@@ -6,6 +6,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
 
+/** What the index answered: the picker only reads this, so a test can hand it any state. */
+const { searchState } = vi.hoisted(() => ({
+  searchState: {
+    current: {} as {
+      data?: { documents: unknown[]; total: number }
+      isPending?: boolean
+      isFetching?: boolean
+      isError?: boolean
+    },
+  },
+}))
+vi.mock('@/api/queries', () => ({ useDocumentSearch: () => searchState.current }))
+
 const OPTIONS: DocumentOption[] = [
   { id: 'd1', name: 'ПРИКАЗЫВАЮ:', meta: 'prikaz-41.pdf' },
   { id: 'd2', name: 'ПРИКАЗЫВАЮ:', meta: 'prikaz-42.pdf' },
@@ -22,6 +35,7 @@ function picker(props: Partial<Parameters<typeof DocumentPicker>[0]> = {}) {
 beforeEach(() => {
   // jsdom has no layout, so there is nothing to scroll into view.
   Element.prototype.scrollIntoView = vi.fn()
+  searchState.current = { isPending: false, isFetching: false, isError: false }
 })
 
 describe('DocumentPicker', () => {
@@ -136,5 +150,67 @@ describe('DocumentPicker', () => {
     // The number is the point: it turns "narrow it down" into a requirement.
     expect(screen.getByText('Первые 200 из 250 — уточните название.')).toBeInTheDocument()
     expect(screen.getAllByRole('option')).toHaveLength(200)
+  })
+})
+
+describe('DocumentPicker over the index', () => {
+  it('finds a document the loaded page never held', async () => {
+    const user = userEvent.setup()
+    searchState.current = {
+      data: { documents: [{ document_id: 'far', title: 'ДАЛЁКИЙ ДОКУМЕНТ' }], total: 1 },
+      isPending: false,
+      isFetching: false,
+    }
+    picker({ options: [], searchable: true })
+
+    await user.type(screen.getByRole('combobox'), 'далёк')
+
+    expect(screen.getByRole('option')).toHaveTextContent('ДАЛЁКИЙ ДОКУМЕНТ')
+  })
+
+  it('asks the corpus instead of denying a document that is on its way', async () => {
+    const user = userEvent.setup()
+    searchState.current = { isPending: true, isFetching: true }
+    picker({ options: [], searchable: true })
+
+    await user.type(screen.getByRole('combobox'), 'прик')
+
+    expect(screen.getByText('Ищем по всему корпусу…')).toBeInTheDocument()
+  })
+
+  it('says when the index did not answer instead of calling the corpus empty', async () => {
+    const user = userEvent.setup()
+    searchState.current = { isError: true, isPending: false, isFetching: false }
+    picker({ options: [], searchable: true })
+
+    await user.type(screen.getByRole('combobox'), 'прик')
+
+    expect(
+      screen.getByText('Индекс не ответил. Видны только загруженные документы.'),
+    ).toBeInTheDocument()
+  })
+
+  it('counts the whole corpus, not the page it holds', async () => {
+    const user = userEvent.setup()
+    searchState.current = {
+      data: { documents: [], total: 12 },
+      isPending: false,
+      isFetching: false,
+    }
+    picker({ options: [{ id: 'd3', name: 'ЗАКЛЮЧЕНИЕ' }], searchable: true })
+
+    await user.type(screen.getByRole('combobox'), 'закл')
+
+    expect(screen.getByText('Первые 1 из 12 — уточните название.')).toBeInTheDocument()
+  })
+
+  it('never asks the index for a picker that already holds the whole corpus', async () => {
+    const user = userEvent.setup()
+    picker({ options: [{ id: 'd3', name: 'ЗАКЛЮЧЕНИЕ' }] })
+
+    await user.type(screen.getByRole('combobox'), 'закл')
+
+    expect(screen.getByRole('option')).toHaveTextContent('ЗАКЛЮЧЕНИЕ')
+    expect(screen.queryByText(/корпусу|Индекс/)).not.toBeInTheDocument()
   })
 })

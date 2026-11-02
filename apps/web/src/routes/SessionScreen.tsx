@@ -13,7 +13,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentsDative, documentsLabel, fileLabel } from '@/lib/format'
+import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
@@ -236,14 +236,10 @@ export function SessionScreen() {
   }
 
   const docs = params.docs ?? []
+  // One mapping for every document row: the picker, the chips and the index all name a
+  // document the same way (`lib/format`).
   const options = useMemo(
-    () =>
-      (corpus.data?.documents ?? []).map((doc) => ({
-        id: doc.document_id,
-        name: documentName(doc),
-        // The picker decides when to print it: only where two names are the same.
-        meta: fileLabel(doc.source_name || doc.source || '') || undefined,
-      })),
+    () => (corpus.data?.documents ?? []).map(documentOption),
     [corpus.data?.documents],
   )
   const chosen = docs.map(

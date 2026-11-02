@@ -13,8 +13,8 @@ import {
   corpusPages,
   documentName,
   documentsDative,
+  documentOption,
   documentsLabel,
-  fileLabel,
   formatDate,
 } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
@@ -37,14 +37,10 @@ export function NewChatScreen() {
 
   const allowed = can(me.data, 'ask')
   const corpusEmpty = corpus.data?.total === 0
+  // One mapping for every document row: the picker, the chips and the index all name a
+  // document the same way (`lib/format`).
   const options = useMemo(
-    () =>
-      (corpus.data?.documents ?? []).map((doc) => ({
-        id: doc.document_id,
-        name: documentName(doc),
-        // The picker decides when to print it: only where two names are the same.
-        meta: fileLabel(doc.source_name || doc.source || '') || undefined,
-      })),
+    () => (corpus.data?.documents ?? []).map(documentOption),
     [corpus.data?.documents],
   )
   const selected = docs.map(

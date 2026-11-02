@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -7,14 +8,24 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { isCancelled } from '@/lib/errors'
-import { documentName } from '@/lib/format'
+import { ApiError, isCancelled } from '@/lib/errors'
+import { CORPUS_PAGE_SIZE } from '@/lib/search'
+import { documentName, fileLabel } from '@/lib/format'
 
 import * as api from './client'
 import type { CorpusSort } from './client'
 import { askStream } from './stream'
 import type { AskStreamBody, AskStreamEvent, StepKind } from './stream'
-import type { AskResponse, Citation, DocumentsResponse, DocumentInfo, MeResponse } from './types'
+import type {
+  AskResponse,
+  Citation,
+  CreateKeyRequest,
+  DocumentsResponse,
+  DocumentInfo,
+  MeResponse,
+  PageLayoutBody,
+  UpdateKeyRequest,
+} from './types'
 
 export const queryKeys = {
   me: ['me'] as const,
@@ -27,8 +38,10 @@ export const queryKeys = {
     ['documents', 'index', q, sort, limit] as const,
   pages: (documentId: string, from?: number, to?: number) =>
     ['documents', documentId, 'pages', from ?? null, to ?? null] as const,
+  review: (documentId: string) => ['documents', documentId, 'review'] as const,
   pageImage: (documentId: string, index: number, maxSide: number) =>
     ['documents', documentId, 'page-image', index, maxSide] as const,
+  keys: ['keys'] as const,
   sessions: ['sessions'] as const,
   session: (sessionId: string) => ['sessions', sessionId] as const,
   search: (params: {
@@ -79,6 +92,26 @@ export function useDocuments(after?: string, limit?: number, enabled = true) {
 }
 
 /**
+ * One page of the corpus that matches a typed query, searched on the server before the
+ * cursor — so a document past the page a screen already loaded is still found, and `total`
+ * counts the whole corpus rather than what happened to be in memory.
+ *
+ * One page is enough for a picker: the row that lists the cut says to narrow the query. The
+ * previous answer stays on screen while the next one travels (`placeholderData`), because a
+ * list that blanks on every letter reads as a list that lost the corpus.
+ */
+export function useDocumentSearch(q: string, limit = CORPUS_PAGE_SIZE, enabled = true) {
+  const needle = q.trim()
+  return useQuery({
+    queryKey: queryKeys.corpus(needle, 'id', limit),
+    queryFn: () => api.listDocuments({ limit, q: needle, sort: 'id' }),
+    enabled: enabled && needle.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  })
+}
+
+/**
  * One filtered corpus, page by page. Search and order run on the server, before the
  * cursor, so `total` and `next_after` describe the same set the reader is looking at.
  * There is no hidden ceiling: `fetchNextPage` is the only thing that loads more.
@@ -104,6 +137,77 @@ export function usePages(documentId: string, from?: number, to?: number) {
     queryFn: () => api.documentPages(documentId, { from, to }),
     enabled: documentId.length > 0,
   })
+}
+
+/**
+ * The server's report of which pages deserve a reader (ADR-0044).
+ *
+ * It comes from the server, not from a copy of the rule in the browser: the chunker's policy
+ * lives in one place, and a page flagged here is flagged by the code that will chunk it.
+ */
+export function useReview(documentId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.review(documentId),
+    queryFn: () => api.documentReview(documentId),
+    enabled: documentId.length > 0 && enabled,
+  })
+}
+
+/**
+ * Save a corrected page. Both the reader and the report are invalidated: the page the
+ * reader sees *is* the correction, and the report carries its revision, which has moved.
+ */
+export function usePutPageLayout(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { index: number; body: PageLayoutBody }) =>
+      api.putPageLayout(documentId, input.index, input.body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+    },
+  })
+}
+
+/** Return a page to the machine's reading; the audit line stays on the server. */
+export function useDeletePageLayout(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { index: number; expectedRevision: number }) =>
+      api.deletePageLayout(documentId, input.index, input.expectedRevision),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+    },
+  })
+}
+
+/** The smallest render the API allows: enough to learn whether a raster exists. */
+const SCAN_PROBE_SIDE = 64
+
+/**
+ * Whether a page has a raster behind it at all.
+ *
+ * A document added as text has pages and blocks but no image: the API answers 410/415.
+ * A switch that offers "Скан" on such a page only announces its own absence, so the
+ * screens ask this one cheap question first — a 64px render, cached under its own key so
+ * the real viewer still fetches the size it needs.
+ */
+export function usePageRaster(documentId: string, index: number) {
+  return useQuery({
+    queryKey: ['page-raster', documentId, index],
+    queryFn: () => api.pageImage(documentId, index, SCAN_PROBE_SIDE),
+    enabled: documentId.length > 0 && index >= 0,
+    // A negative answer is an answer: retrying it only repeats the same 410.
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 10 * 60_000,
+  })
+}
+
+/** A page that has no image and never will: the document was added as text. */
+export function pageHasNoRaster(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 410 || error.status === 415)
 }
 
 /** One page as a raster, cached by document, index and long side. */
@@ -138,6 +242,11 @@ export type DocumentRef = {
   name: string
   /** How many pages the document has; `1` means a page number adds nothing. */
   pages: number
+  /**
+   * The file it came from. Two documents may share a title ("ПУБЛИЧНАЯ ОФЕРТА" three
+   * times) and only the file tells them apart, so a screen showing both can say which.
+   */
+  file?: string
 }
 
 /**
@@ -152,6 +261,7 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
       refs.set(document.document_id, {
         name: documentName(document),
         pages: document.page_to - document.page_from + 1,
+        file: fileLabel(document.source_name ?? document.source ?? '') || undefined,
       })
     }
     return refs
@@ -174,7 +284,13 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
       const data = lookups[index]?.data
       refs.set(
         documentId,
-        data && data.page_count > 0 ? { name: documentName(data), pages: data.page_count } : null,
+        data && data.page_count > 0
+          ? {
+              name: documentName(data),
+              pages: data.page_count,
+              file: fileLabel(data.source_name ?? data.source ?? '') || undefined,
+            }
+          : null,
       )
     })
     return refs
@@ -248,6 +364,8 @@ export type LiveTurn = {
   text: string
   phase: 'streaming' | 'done'
   answer: AskResponse | null
+  /** Epoch ms the turn started: the live line counts its own wait, not the page's. */
+  startedAt: number
 }
 
 function withStep(steps: LiveStep[], event: Extract<AskStreamEvent, { type: 'step' }>): LiveStep[] {
@@ -313,6 +431,7 @@ export function useLiveAsk() {
         text: '',
         phase: 'streaming',
         answer: null,
+        startedAt: Date.now(),
       })
       // A superseded turn must not write into the turn that replaced it. The check runs
       // now, not inside the updater: React may defer updaters past `finally`.
@@ -508,5 +627,60 @@ export function useDeleteSession(sessionId: string) {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: queryKeys.sessions })
     },
+  })
+}
+
+// --- access -----------------------------------------------------------------
+//
+// Every key mutation invalidates the list: a rename shows up in it at once, and an
+// administrator who renames twice should never see the first name in the second place. The
+// secret itself is not cached anywhere - it exists in the mutation result and dies with the
+// component that showed it.
+
+export function useKeys(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.keys,
+    queryFn: api.listKeys,
+    enabled,
+  })
+}
+
+function useInvalidateAccess() {
+  const client = useQueryClient()
+  return () => {
+    void client.invalidateQueries({ queryKey: queryKeys.keys })
+  }
+}
+
+export function useCreateKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (body: CreateKeyRequest) => api.createKey(body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUpdateKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (input: { keyId: string; body: UpdateKeyRequest }) =>
+      api.updateKey(input.keyId, input.body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRotateKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (keyId: string) => api.rotateKey(keyId),
+    onSuccess: invalidate,
+  })
+}
+
+export function useRevokeKey() {
+  const invalidate = useInvalidateAccess()
+  return useMutation({
+    mutationFn: (keyId: string) => api.revokeKey(keyId),
+    onSuccess: invalidate,
   })
 }

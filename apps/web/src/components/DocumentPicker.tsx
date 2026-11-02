@@ -1,21 +1,13 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
-import { collidingNames } from '@/lib/format'
+import { useDocumentSearch } from '@/api/queries'
+import { collidingNames, documentOption } from '@/lib/format'
+import type { DocumentOption } from '@/lib/format'
 import { OPTION_BASE, nextIndex, optionTone, revealOption } from '@/lib/listbox'
 import { matchesQuery, rankBy } from '@/lib/rank'
 
-export type DocumentOption = {
-  id: string
-  name: string
-  /**
-   * The file the document came from. Printed when two documents share a name — the corpus
-   * can hold six rows called "ПРИКАЗЫВАЮ:", and there the file is the only thing that tells
-   * one from another — and when the file is the line the query found, because a row that
-   * matches a name it does not show reads as a mistake.
-   */
-  meta?: string
-}
+export type { DocumentOption }
 
 /**
  * How many rows are worth painting. This is a rendering guard, not a search policy: the
@@ -26,8 +18,13 @@ export type DocumentOption = {
 const LIMIT = 200
 
 /**
- * The picker filters the corpus the chat already loaded. It is a list of names, not
- * ids: a person chooses a document they recognise, and the id stays in the link.
+ * The picker answers from two places: the corpus page the chat already loaded, which is
+ * instant, and the index, which knows the documents that page never held. Typing shows the
+ * loaded rows on the same keystroke and lets the index answer behind them — so a large
+ * corpus is reachable without a network round trip standing between a letter and a row.
+ *
+ * It is a list of names, not ids: a person chooses a document they recognise, and the id
+ * stays in the link.
  *
  * Nothing is active when the panel opens, and Enter takes the first match only once a
  * query has narrowed the list — so typing three letters and pressing Enter stays one
@@ -36,6 +33,7 @@ const LIMIT = 200
 export function DocumentPicker({
   options,
   attached = [],
+  searchable = false,
   onPick,
   onClose,
   className = '',
@@ -44,6 +42,11 @@ export function DocumentPicker({
   options: readonly DocumentOption[]
   /** What is already in the question, so an absent name can say why it is absent. */
   attached?: readonly DocumentOption[]
+  /**
+   * Whether a query may ask the index for documents this page does not hold. Off by
+   * default: a picker over a list that is already complete owes nobody a request.
+   */
+  searchable?: boolean
   onPick: (id: string) => void
   onClose: () => void
   /** The frame: the caller decides whether this is a sheet, a popover or part of a card. */
@@ -54,18 +57,36 @@ export function DocumentPicker({
   const [active, setActive] = useState(-1)
 
   const query = needle.trim().toLocaleLowerCase('ru')
+  // The index is asked for what the reader has typed so far, not for every keystroke: the
+  // deferred value is the query itself, delayed, so the request follows the typing instead
+  // of racing it.
+  const asked = useDeferredValue(query)
+  const index = useDocumentSearch(asked, undefined, searchable && query.length > 0)
+  const answered = useMemo(() => (index.data?.documents ?? []).map(documentOption), [index.data])
+
+  // One pool, one ranking: a row the index returns and a row already loaded are the same
+  // document, and printing it twice would offer the same document twice.
+  const pool = useMemo(() => {
+    if (!query) return options
+    const known = new Set(options.map((option) => option.id))
+    return [...options, ...answered.filter((option) => !known.has(option.id))]
+  }, [answered, options, query])
+
   // The same ranking the command palette uses: a prefix beats a word prefix beats a
   // substring, so the row Enter would take is the row the eye expects.
   const matches = useMemo(
-    () => rankBy(query, options, (option) => [option.name, option.meta ?? '']),
-    [query, options],
+    () => rankBy(query, pool, (option) => [option.name, option.meta ?? '']),
+    [query, pool],
   )
   const visible = matches.slice(0, LIMIT)
+  // What the whole corpus holds, not what this page holds. The index counts; the page the
+  // screen loaded is only an answer to the same question over part of it.
+  const total = Math.max(matches.length, asked === query ? (index.data?.total ?? 0) : 0)
   const current = active >= 0 && visible.length > 0 ? Math.min(active, visible.length - 1) : -1
 
   // Names, not the filtered rows: a query that leaves one of six twins on screen still
   // has to say which of the six it is.
-  const colliding = useMemo(() => collidingNames(options.map((option) => option.name)), [options])
+  const colliding = useMemo(() => collidingNames(pool.map((option) => option.name)), [pool])
 
   // A row answered by its file name has to show that file name: the query is nowhere in
   // the title, and an unexplained match looks like a bug in the search.
@@ -121,6 +142,14 @@ export function DocumentPicker({
     }
     if (options.length === 0 && attached.length > 0) {
       return 'Все документы уже в вопросе.'
+    }
+    if (query && index.isError) {
+      return 'Индекс не ответил. Видны только загруженные документы.'
+    }
+    // Nothing loaded matches yet, and the index is still being asked: saying "нет" now
+    // would deny a document that is on its way.
+    if (query && (asked !== query || index.isPending || index.isFetching)) {
+      return 'Ищем по всему корпусу…'
     }
     return 'Такого документа нет. Ищите по фрагменту названия или файла.'
   }
@@ -211,10 +240,10 @@ export function DocumentPicker({
           </ul>
           {/* A silent cut says the corpus is smaller than it is. The count is the point of
               the line — it turns "narrow it down" from advice into a requirement — and the
-              line exists only when the cut is real. */}
-          {matches.length > visible.length ? (
+              line exists only when something is really missing from the list. */}
+          {total > visible.length ? (
             <p className="mt-1 shrink-0 px-1 text-caption text-ink-faint">
-              Первые {visible.length} из {matches.length} — уточните название.
+              Первые {visible.length} из {total} — уточните название.
             </p>
           ) : null}
         </>
