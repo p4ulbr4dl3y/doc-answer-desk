@@ -28,6 +28,7 @@ import hashlib
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import sft_cache
@@ -384,6 +385,21 @@ class Builder:
         return records
 
 
+def _resume_dir(value: str | None) -> Any:
+    """`--resume latest` picks the newest run; a path picks that one; nothing starts fresh."""
+    if not value:
+        return None
+    if value == "latest":
+        candidates = sorted(p for p in sft_runs.ROOT.glob("*") if p.is_dir())
+        if not candidates:
+            raise SystemExit(f"no run to resume under {sft_runs.ROOT}")
+        return candidates[-1]
+    path = Path(value).expanduser()
+    if not path.is_dir():
+        raise SystemExit(f"not a run directory: {path}")
+    return path
+
+
 async def build(args: argparse.Namespace) -> int:
     sft_cache.install()
     spec = load_spec(sft_rig.render_spec())
@@ -397,6 +413,7 @@ async def build(args: argparse.Namespace) -> int:
     )
     records: list[dict[str, Any]] = []
     started = time.time()
+    resume = _resume_dir(args.resume)
     async with await Pipeline.build(spec, sft_rig.registry()) as pipeline:
         run = sft_runs.Run(
             "sft",
@@ -404,7 +421,19 @@ async def build(args: argparse.Namespace) -> int:
             vars(args),
             model=spec.primary_answerer().config["model"],
             ns=chunks[0]["ns"],
+            resume=resume,
         )
+        if run.done:
+            before = len(chunks)
+            chunks = [c for c in chunks if c["chunk_id"] not in run.done]
+            print(
+                f"resume: {before - len(chunks)} chunks already done, {len(chunks)} left, "
+                f"{len(run.done)} chunks in the run dir"
+            )
+        if not chunks:
+            print("nothing left to do")
+            run.finish({"records": 0, "chunks": 0, "resumed": True})
+            return 0
         sft_cache.set_sink(run.call)
         print(f"run dir: {run.dir}")
         builder = Builder(spec, pipeline)
@@ -504,6 +533,12 @@ def main() -> int:
         default=1,
         dest="per_document",
         help="chunks taken from one document before moving to the next round",
+    )
+    parser.add_argument(
+        "--resume",
+        default=None,
+        metavar="DIR|latest",
+        help="append to an existing run and skip the chunks it already has",
     )
     return asyncio.run(build(parser.parse_args()))
 

@@ -66,6 +66,23 @@ def git_sha() -> str:
         return "nogit"
 
 
+def _finished_chunks(directory: Path) -> set[str]:
+    """Chunks with a written positive record: a failed chunk is not done and is retried."""
+    path = directory / "records.jsonl"
+    if not path.exists():
+        return set()
+    done: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # a line cut by a kill is not a record
+        meta = record.get("meta") or {}
+        if meta.get("variant") == "positive" and meta.get("chunk_id"):
+            done.add(str(meta["chunk_id"]))
+    return done
+
+
 def sanitize(value: Any) -> Any:
     """Keep the spec reproducible without writing credentials to disk."""
     if isinstance(value, dict):
@@ -78,13 +95,27 @@ def sanitize(value: Any) -> Any:
 
 
 class Run:
-    """One run directory. Created before the first paid call, finished after the last."""
+    """One run directory. Created before the first paid call, finished after the last.
 
-    def __init__(self, name: str, spec: Any, args: dict[str, Any], model: str, ns: str) -> None:
+    `resume` points at an existing directory: the new lines are appended to it, `meta.json`
+    is kept and the new arguments land in `meta.resume-<stamp>.json`. Nothing already paid
+    for is rewritten, and `done` tells the builder which chunks it does not need again.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        spec: Any,
+        args: dict[str, Any],
+        model: str,
+        ns: str,
+        resume: Path | None = None,
+    ) -> None:
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-        self.dir = ROOT / f"{stamp}-{name}"
+        self.dir = resume if resume is not None else ROOT / f"{stamp}-{name}"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.started = time.time()
+        self.done: set[str] = _finished_chunks(self.dir)
         self._files = {
             name: (self.dir / name).open("a", encoding="utf-8")
             for name in ("records.jsonl", "windows.jsonl", "calls.jsonl", "errors.jsonl")
