@@ -9,6 +9,7 @@ import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { SessionHeader } from '@/components/SessionHeader'
 import { VerificationDock } from '@/components/VerificationDock'
+import type { SourceMeta } from '@/components/VerificationDock'
 import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
@@ -175,6 +176,31 @@ export function SessionScreen() {
     for (const citation of fromLive) map.set(citationKey(citation), citation)
     return map
   }, [shown, fromLive])
+  // The number the answer printed (`[1]`) and the question that found the fragment: the
+  // panel says which source this is in the numbering on screen, and marks the words that
+  // made it a source. Numbering is the answer's own list, so it matches the sources below
+  // the answer even when several answers are open.
+  const sourceMeta = useMemo(() => {
+    const meta = new Map<string, SourceMeta>()
+    const number = (citations: readonly Citation[], question: string) => {
+      citations.forEach((citation, index) => {
+        meta.set(citationKey(citation), { number: index + 1, question })
+      })
+    }
+    let question = ''
+    for (const message of shown) {
+      if (message.role === 'user') {
+        question = message.text
+        continue
+      }
+      number(message.citations, question)
+    }
+    number(live?.answer?.answer.citations ?? [], live?.query ?? '')
+    // Hits a live turn showed but its answer did not cite have no number in the answer:
+    // they are still readable, and the panel says only what it knows.
+    return meta
+  }, [shown, live?.answer?.answer.citations, live?.query])
+
   // A hand-edited link can spell `open` as a single string; only the list form opens tabs.
   const openKeys = Array.isArray(params.open) ? params.open : []
   const openCitations = openKeys
@@ -474,6 +500,7 @@ export function SessionScreen() {
           open={openCitations}
           activeKey={activeKey}
           documents={documents}
+          sources={sourceMeta}
           onActivate={(key) =>
             void navigate({
               to: '/chat/$sessionId',
