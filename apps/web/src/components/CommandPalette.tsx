@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDocuments, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
 import { chord } from '@/lib/keys'
+import { OPTION_BASE, optionTone, revealOption } from '@/lib/listbox'
 import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
+import { setTheme } from '@/lib/theme'
 
 import { CloseButton, Kbd, Spinner } from '@/components/ui'
 
@@ -64,6 +66,12 @@ export function CommandPalette() {
   function pick(item: PaletteItem) {
     close()
     const target = item.target
+    if ('run' in target) {
+      // A command, not a destination: it changes the room and leaves the reader where they
+      // were, which is the whole reason it can sit in a palette about navigation.
+      setTheme(target.value)
+      return
+    }
     switch (target.to) {
       case '/':
         void navigate({ to: '/' })
@@ -136,7 +144,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
 
   useEffect(() => {
     if (!activeItem) return
-    document.getElementById(optionId(activeItem))?.scrollIntoView({ block: 'nearest' })
+    revealOption(optionId(activeItem))
   }, [activeItem])
 
   /** Tab stays inside the dialog: a modal that lets focus wander behind it is a trap. */
@@ -267,11 +275,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                     id={optionId(item)}
                     role="option"
                     aria-selected={selected}
-                    className={`flex min-h-11 cursor-pointer items-center gap-3 border-l border-transparent px-4 py-2 text-small transition-colors ${
-                      selected
-                        ? 'border-ink bg-marker-soft/60 text-ink'
-                        : 'text-ink-soft hover:text-ink'
-                    }`}
+                    className={`${OPTION_BASE} ${optionTone(selected)} min-h-11 cursor-pointer px-4 py-2 text-small`}
                     onMouseEnter={() => setActive(matches.indexOf(item))}
                     onMouseDown={(event) => {
                       // Keep the caret in the input until the route changes.

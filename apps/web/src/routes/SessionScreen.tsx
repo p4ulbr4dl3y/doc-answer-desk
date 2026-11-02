@@ -1,4 +1,4 @@
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { can, useDocumentLookup, useDocuments, useLiveAsk, useMe, useSession } from '@/api/queries'
@@ -13,7 +13,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentsDative, documentsLabel } from '@/lib/format'
+import { documentName, documentsDative, documentsLabel, fileLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
@@ -73,6 +73,17 @@ export function SessionScreen() {
   const live = ask.live
   const shown = useMemo(() => withoutLivePair(messages, live), [messages, live])
   const fromLive = useMemo(() => liveCitations(live), [live])
+
+  // The dialogue's own index. A long session is a stack of questions, and the only way
+  // back to one of them was to scroll. Empty space beside the measure earns its keep
+  // better as a table of contents than as margin.
+  const outline = useMemo(
+    () =>
+      shown
+        .filter((message) => message.role === 'user')
+        .map((message) => ({ seq: message.seq, text: message.text })),
+    [shown],
+  )
 
   // Names and page counts together: a citation to a one-page document must not print
   // "стр. 1", and the answer does not fetch the document to find that out.
@@ -230,6 +241,8 @@ export function SessionScreen() {
       (corpus.data?.documents ?? []).map((doc) => ({
         id: doc.document_id,
         name: documentName(doc),
+        // The picker decides when to print it: only where two names are the same.
+        meta: fileLabel(doc.source_name || doc.source || '') || undefined,
       })),
     [corpus.data?.documents],
   )
@@ -309,11 +322,14 @@ export function SessionScreen() {
 
   return (
     <div
-      className={`grid gap-8 ${
-        openCitations.length > 0 ? 'lg:grid-cols-[minmax(0,1fr)_22rem]' : ''
-      }`}
+      // The rail is reserved whether or not it has anything in it: a column that appears
+      // with the first question and widens when sources open moves the text the reader is
+      // in the middle of reading.
+      // `md:flex-1` lets the column take the rest of the window, so the composer can rest on
+      // the bottom edge instead of guessing that edge from the header's height.
+      className="grid gap-8 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12"
     >
-      <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 lg:min-h-[calc(100dvh-8.5rem)]">
+      <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
         <div className="border-b border-rule pb-4">
           <SessionHeader
             sessionId={sessionId}
@@ -321,13 +337,6 @@ export function SessionScreen() {
             startedAt={session?.started_at}
             canWrite={can(me.data, 'sessions:write')}
             onDeleted={() => void navigate({ to: '/' })}
-            actions={
-              <Link to="/">
-                <Button variant="ghost" size="sm">
-                  Новый диалог
-                </Button>
-              </Link>
-            }
           />
         </div>
 
@@ -365,7 +374,9 @@ export function SessionScreen() {
         ) : null}
 
         {/* The composer is pinned above the tab bar on a phone; the spacer lets the last
-            answer scroll clear of it. On desktop it stays in the column flow. */}
+            answer scroll clear of it. On a wide screen it is pinned to the bottom edge the
+            same way: reading back through a long answer must not put the field out of reach,
+            and scrolling down to type is a tax on every follow-up question. */}
         {allowed ? (
           <div
             aria-hidden="true"
@@ -377,7 +388,7 @@ export function SessionScreen() {
         {allowed ? (
           <div
             ref={composerRef}
-            className={`fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:static md:mt-auto md:border-0 md:bg-transparent md:p-0 ${
+            className={`composer-dock fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:sticky md:bottom-0 md:mt-auto md:border-0 md:px-0 md:pb-3 md:pt-3 ${
               // The source sheet covers the lower half on a phone; an input hidden behind
               // it is still focusable and reads as a broken control, so it leaves.
               openCitations.length > 0 ? 'max-lg:hidden' : ''
@@ -421,15 +432,48 @@ export function SessionScreen() {
           </Card>
         )}
 
-        {/* The last answer scrolls clear of the phone composer, not under it. */}
+        {/* The last answer scrolls clear of the phone composer, not under it. On a wide
+            screen this anchor sits behind the dock, and the column's gap would otherwise
+            leave a strip of empty paper under the field. */}
         <div
           ref={endRef}
-          className="scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:scroll-mb-0"
+          className="scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:-mt-6 md:scroll-mb-0"
         />
       </div>
 
+      {/* The index stays on the left once there is room for two margins, and holding it
+          there is what keeps the two side columns from trading places when a source
+          opens: the text never moves, only the right margin changes its content. */}
+      <aside
+        className={
+          openCitations.length === 0
+            ? 'hidden lg:block 2xl:order-1'
+            : 'hidden 2xl:order-1 2xl:block'
+        }
+      >
+        <nav aria-label="Вопросы диалога" className="sticky top-[7.5rem] space-y-2.5">
+          <p className="rule-label">Вопросы</p>
+          <ol className="space-y-2">
+            {outline.map((item, index) => (
+              <li key={item.seq} className="flex gap-2">
+                <span className="numeric mt-[0.15em] shrink-0 font-mono text-micro text-ink-faint">
+                  {index + 1}
+                </span>
+                <a
+                  href={`#turn-${item.seq}`}
+                  className="line-clamp-2 text-caption leading-4 text-ink-soft transition-colors duration-150 ease-out-quick can-hover:text-ink"
+                >
+                  {item.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      </aside>
+
       {openCitations.length > 0 ? (
         <VerificationDock
+          className="2xl:order-3"
           open={openCitations}
           activeKey={activeKey}
           documents={documents}

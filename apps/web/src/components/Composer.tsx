@@ -1,9 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
+import { useDismiss } from '@/lib/dismiss'
+import type { Panel } from '@/lib/popover'
+import { anchorOffset, roomAround } from '@/lib/popover'
+
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
 import { Button } from './ui'
+
+/**
+ * The distance from the composer's right edge to the trigger, so a popover lines up with the
+ * control that opened it rather than with the edge of the card.
+ */
+function offsetOf(node: HTMLButtonElement | null): number {
+  const form = node?.closest('form')
+  return anchorOffset(node, form ?? null)
+}
+
+/** Which way a popover leaves the composer, and how much room it has there. */
+function roomAt(node: Element | null): Panel {
+  const form = node?.closest('form')
+  return roomAround(form?.getBoundingClientRect())
+}
 
 type ComposerProps = {
   value: string
@@ -22,24 +41,6 @@ type ComposerProps = {
   onRemoveDocument?: (id: string) => void
   /** Extra request controls, rendered inside the settings popover. */
   settings?: ReactNode
-}
-
-/** The wait is long enough to need a clock, so the screen is not dead. */
-function Elapsed() {
-  const [seconds, setSeconds] = useState(0)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  return (
-    // A clock that ticks every second is not a status announcement: a live region here
-    // would read "1 second, 2 seconds" over the answer. `LiveSteps` announces the wait.
-    <span aria-hidden="true" className="numeric font-mono text-caption text-ink-soft">
-      Ищу ответ… {seconds} с
-    </span>
-  )
 }
 
 /**
@@ -75,20 +76,35 @@ export function Composer({
   // when it opens, because the trigger's distance from the right edge depends on how many
   // controls the row holds.
   const [anchor, setAnchor] = useState({ picker: 0, settings: 0 })
+  // Which way a popover opens, and how tall it may be there. A panel that always opened
+  // upwards left the screen on the home screen, where the composer sits high and the room
+  // is below it; in a chat the composer sits at the bottom and the room is above. The side
+  // is measured, not chosen by screen: whatever space the trigger has, the panel uses it.
+  const [room, setRoom] = useState<{ picker: Panel; settings: Panel }>({
+    picker: { side: 'up', size: 0 },
+    settings: { side: 'up', size: 0 },
+  })
   const pickerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const settingsTriggerRef = useRef<HTMLButtonElement>(null)
 
-  function offsetOf(node: HTMLButtonElement | null): number {
-    const form = node?.closest('form')
-    if (!node || !form) return 0
-    return Math.max(
-      0,
-      Math.round(form.getBoundingClientRect().right - node.getBoundingClientRect().right),
-    )
-  }
+  // The arrow on the settings trigger has to know its side before the panel is opened: a
+  // chevron pointing up over a panel that drops down is worse than no chevron at all.
+  // Measured once after paint, and again whenever the window changes size.
+  useEffect(() => {
+    const measure = () => {
+      const panel = roomAt(settingsTriggerRef.current ?? triggerRef.current)
+      setRoom({ picker: panel, settings: panel })
+    }
+    const frame = requestAnimationFrame(measure)
+    window.addEventListener('resize', measure)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
 
   // The field grows with the question instead of offering a drag handle: on a phone the
   // handle is unusable, and on a desktop it is the only piece of native chrome on screen.
@@ -103,45 +119,34 @@ export function Composer({
 
   // A popover over the question, not a panel that pushes it down: attaching a document
   // is a detour, and the words already typed must stay where the reader left them.
-  useEffect(() => {
-    if (!picker) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node
-      if (pickerRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-      setPicker(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [picker])
+  useDismiss(!!picker, () => setPicker(false), [pickerRef, triggerRef])
+  useDismiss(settingsOpen, () => setSettingsOpen(false), [settingsRef, settingsTriggerRef])
 
   useEffect(() => {
     if (!settingsOpen) return
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node
-      if (settingsRef.current?.contains(target) || settingsTriggerRef.current?.contains(target)) {
-        return
-      }
-      setSettingsOpen(false)
-    }
     function onKeyDown(event: globalThis.KeyboardEvent) {
       // An open Select owns Escape first; only then does the panel close.
       if (event.key !== 'Escape' || event.defaultPrevented) return
       setSettingsOpen(false)
       settingsTriggerRef.current?.focus()
     }
-    document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
+    return () => document.removeEventListener('keydown', onKeyDown)
   }, [settingsOpen])
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))
 
   function change(next: string) {
     onChange(next)
-    setPicker(offered.length > 0 && next.endsWith('@'))
+    const typing = offered.length > 0 && next.endsWith('@')
+    // Every way in — the button and the trailing `@` — places the panel the same way.
+    if (typing && !picker) openPicker(triggerRef.current)
+    setPicker(typing)
+  }
+
+  function openPicker(node: HTMLButtonElement | null) {
+    setAnchor((prev) => ({ ...prev, picker: offsetOf(node) }))
+    setRoom((prev) => ({ ...prev, picker: roomAt(node) }))
   }
 
   function pick(id: string) {
@@ -185,14 +190,21 @@ export function Composer({
       {selected.length > 0 ? (
         <ul aria-label="Вопрос по документам" className="flex flex-wrap gap-1 px-2 pt-2">
           {selected.map((doc) => (
-            <li key={doc.id}>
-              <span className="inline-flex min-h-10 max-w-full items-center gap-1 rounded-control border border-rule bg-paper pl-2 pr-0.5 text-caption text-ink-soft">
-                <span className="truncate">{doc.name}</span>
+            // A chip is one long document title wide unless it is allowed to shrink: a flex
+            // item's automatic minimum is its content, so `truncate` inside never had a
+            // width to truncate to and the chip hung past the composer's edge.
+            <li key={doc.id} className="min-w-0">
+              <span className="inline-flex min-h-10 max-w-full min-w-0 items-center gap-1 rounded-control border border-rule bg-paper pl-2 pr-0.5 text-caption text-ink-soft">
+                {/* The full title stays reachable where the chip cuts it, and the remove
+                    button already names it for a screen reader. */}
+                <span className="truncate" title={doc.name}>
+                  {doc.name}
+                </span>
                 <button
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors can-hover:bg-rule can-hover:text-ink"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule can-hover:text-ink"
                 >
                   ×
                 </button>
@@ -207,17 +219,20 @@ export function Composer({
       {picker ? (
         <div
           ref={pickerRef}
-          style={{ right: anchor.picker }}
-          className="border-b border-rule p-2 md:absolute md:bottom-full md:mb-2 md:w-80 md:border-0 md:p-0"
+          style={{ right: anchor.picker, maxHeight: room.picker.size || undefined }}
+          className={`flex min-h-0 flex-col border-b border-rule p-2 md:absolute md:w-80 md:border-0 md:p-0 ${
+            room.picker.side === 'up' ? 'md:bottom-full md:mb-2' : 'md:top-full md:mt-2'
+          }`}
         >
           <DocumentPicker
             options={offered}
+            attached={selected}
             onPick={pick}
             onClose={() => {
               setPicker(false)
               triggerRef.current?.focus()
             }}
-            className="md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
+            className="flex min-h-0 flex-col md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
           />
         </div>
       ) : null}
@@ -241,8 +256,10 @@ export function Composer({
       {settings && settingsOpen ? (
         <div
           ref={settingsRef}
-          style={{ right: anchor.settings }}
-          className="max-h-[70dvh] overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:bottom-full md:z-20 md:mb-2 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
+          style={{ right: anchor.settings, maxHeight: room.settings.size || undefined }}
+          className={`overflow-y-auto border-t border-rule px-3 py-3 md:absolute md:z-20 md:w-72 md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop ${
+            room.settings.side === 'up' ? 'md:bottom-full md:mb-2' : 'md:top-full md:mt-2'
+          }`}
         >
           {settings}
         </div>
@@ -252,9 +269,9 @@ export function Composer({
         {/* The left side keeps the row's growth, so the action stays on the right edge
             whether the turn is idle or running. While the turn runs the right edge is
             "Стоп": the one thing a wait offers is a way out of it. */}
-        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
-          {pending ? <Elapsed /> : null}
-        </div>
+        {/* The wait itself is described by `LiveSteps`, above the answer: a second clock
+            in the composer counted the same seconds and read as a second process. */}
+        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2" />
 
         {offered.length > 0 && !pending ? (
           <Button
@@ -266,7 +283,7 @@ export function Composer({
             title="Прикрепить документ"
             onClick={() => {
               setSettingsOpen(false)
-              setAnchor((prev) => ({ ...prev, picker: offsetOf(triggerRef.current) }))
+              openPicker(triggerRef.current)
               setPicker((open) => !open)
             }}
           >
@@ -298,6 +315,7 @@ export function Composer({
             onClick={() => {
               setPicker(false)
               setAnchor((prev) => ({ ...prev, settings: offsetOf(settingsTriggerRef.current) }))
+              setRoom((prev) => ({ ...prev, settings: roomAt(settingsTriggerRef.current) }))
               setSettingsOpen((open) => !open)
             }}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors can-hover:bg-rule/50 can-hover:text-ink md:min-h-9"
@@ -311,10 +329,20 @@ export function Composer({
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
+              // On a phone the panel is part of the card and always sits above this row, so
+              // the arrow points up there and turns back when the panel is open. On a wide
+              // screen the edge is measured, and the arrow follows the side it found: an
+              // arrow pointing up over a panel that dropped down is worse than none.
               className={`size-3 transition-transform duration-150 ease-out-quick ${
-                // The panel opens upwards in both layouts, so the closed arrow points at
-                // the edge it comes from and flips when the panel is open.
-                settingsOpen ? '' : 'rotate-180'
+                settingsOpen ? 'rotate-0' : 'rotate-180'
+              } ${
+                settingsOpen
+                  ? room.settings.side === 'down'
+                    ? 'md:rotate-180'
+                    : 'md:rotate-0'
+                  : room.settings.side === 'up'
+                    ? 'md:rotate-180'
+                    : 'md:rotate-0'
               }`}
             >
               <path d="M1 1.5 6 6.5l5-5" />

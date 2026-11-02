@@ -4,15 +4,22 @@ import {
   JOB_FAILURE,
   chunksLabel,
   citedPageLabel,
+  collidingNames,
   documentName,
   documentNames,
   documentsDative,
   documentsLabel,
+  fileLabel,
   fileName,
   formatBytes,
   formatDate,
+  formatDuration,
+  formatMoment,
   formatTime,
+  formatWhen,
   jobGoalLabel,
+  jobNameLabel,
+  jobResultLabel,
   jobStageLabel,
   jobStateLabel,
   pageLabel,
@@ -142,6 +149,16 @@ describe('documentName', () => {
   })
 })
 
+describe('collidingNames', () => {
+  it('names only the documents whose name is not unique', () => {
+    expect([...collidingNames(['ПРИКАЗЫВАЮ:', 'Акт', 'ПРИКАЗЫВАЮ:'])]).toEqual(['ПРИКАЗЫВАЮ:'])
+  })
+
+  it('is empty when every name is its own', () => {
+    expect(collidingNames(['Акт', 'Счёт']).size).toBe(0)
+  })
+})
+
 describe('documentNames', () => {
   it('indexes names by document id', () => {
     const names = documentNames([
@@ -260,5 +277,137 @@ describe('jobGoalLabel', () => {
 
   it('names the corpus when no entry was chosen', () => {
     expect(jobGoalLabel({ kind: 'corpus', targets: [] })).toBe('Все документы')
+  })
+
+  it('shows a connector entry by its name, not by its address', () => {
+    expect(
+      jobGoalLabel({ kind: 'sources', targets: ['ecology__mnr-gov-ru__1-26-63c1f480.pdf'] }),
+    ).toBe('Источник: 1-26.pdf')
+  })
+})
+
+describe('jobNameLabel', () => {
+  it('drops the prefix a list row does not need', () => {
+    expect(jobNameLabel({ kind: 'upload', targets: ['scan.pdf'] })).toBe('scan.pdf')
+    expect(jobNameLabel({ kind: 'sources', targets: ['docs/a.pdf'] })).toBe('a.pdf')
+  })
+
+  it('still says what happened when the name is not one file', () => {
+    expect(jobNameLabel({ kind: 'sources', targets: ['a.pdf', 'b.pdf'] })).toBe('2 файла')
+    expect(jobNameLabel({ kind: 'sources', targets: [] })).toBe('Все файлы из папки')
+    expect(jobNameLabel({ kind: 'paths', targets: [] })).toBe('Файлы на устройстве')
+    expect(jobNameLabel({ kind: 'upload', targets: [] })).toBe('Документ с устройства')
+    expect(jobNameLabel({ kind: 'corpus', targets: [] })).toBe('Все документы')
+  })
+})
+
+describe('jobResultLabel', () => {
+  it('says what a finished job left in the index', () => {
+    expect(jobResultLabel({ documents: [{ pages: 14, chunks: 3 }] })).toBe(
+      'стр. 1–14 · 3 фрагмента',
+    )
+    expect(jobResultLabel({ documents: [{ pages: 1, chunks: 1 }] })).toBe('стр. 1 · 1 фрагмент')
+  })
+
+  it('counts documents when the job produced more than one', () => {
+    expect(
+      jobResultLabel({
+        documents: [
+          { pages: 2, chunks: 4 },
+          { pages: 3, chunks: 6 },
+        ],
+      }),
+    ).toBe('2 документа · 10 фрагментов')
+  })
+
+  it('says nothing rather than nothing-in-particular', () => {
+    expect(jobResultLabel({ documents: [] })).toBe('')
+  })
+})
+
+describe('formatDuration', () => {
+  it('answers how long instead of making the reader subtract', () => {
+    expect(formatDuration('2026-11-02T10:19:00Z', '2026-11-02T10:20:00Z')).toBe('1 мин')
+    expect(formatDuration('2026-11-02T10:19:04Z', '2026-11-02T10:19:56Z')).toBe('52 с')
+    expect(formatDuration('2026-11-02T10:19:00Z', '2026-11-02T11:31:30Z')).toBe('1 ч 12 мин')
+    expect(formatDuration('2026-11-02T10:19:30Z', '2026-11-02T12:20:00Z')).toBe('2 ч')
+  })
+
+  it('says nothing when an end is missing or impossible', () => {
+    expect(formatDuration('2026-11-02T10:19:00Z', null)).toBe('')
+    expect(formatDuration(null, '2026-11-02T10:20:00Z')).toBe('')
+    expect(formatDuration('2026-11-02T10:20:00Z', '2026-11-02T10:19:00Z')).toBe('')
+  })
+})
+
+describe('formatMoment', () => {
+  it('repeats the date only when the job crossed midnight', () => {
+    // Local wall-clock dates: the same-day check is about the reader's day, not UTC.
+    const lateEvening = new Date(2026, 10, 2, 23, 58).toISOString()
+    const afterMidnight = new Date(2026, 10, 3, 0, 4).toISOString()
+    expect(formatMoment(lateEvening, new Date(2026, 10, 2, 23, 59).toISOString())).toMatch(
+      /^\d{1,2}:\d{2}$/,
+    )
+    expect(formatMoment(lateEvening, afterMidnight)).toMatch(/^0?3\.11\.2026, \d{1,2}:\d{2}$/)
+  })
+
+  it('says nothing without an end', () => {
+    expect(formatMoment('2026-11-02T10:19:00Z', null)).toBe('')
+  })
+})
+
+describe('formatWhen', () => {
+  const now = new Date('2026-11-02T12:00:00Z')
+
+  it('places a row in time, not just on a clock', () => {
+    expect(formatWhen('2026-11-02T07:19:00Z', now)).toMatch(/^сегодня, \d{1,2}:\d{2}$/)
+    expect(formatWhen('2026-11-01T09:00:00Z', now)).toMatch(/^вчера, \d{1,2}:\d{2}$/)
+  })
+
+  it('names the day for anything older, and the year when it is another one', () => {
+    expect(formatWhen('2026-06-14T09:00:00Z', now)).toMatch(/^14 июня, \d{1,2}:\d{2}$/)
+    expect(formatWhen('2025-06-14T09:00:00Z', now)).toMatch(/^14 июня 2025 г\., \d{1,2}:\d{2}$/)
+  })
+
+  it('returns nothing for a value it cannot read', () => {
+    expect(formatWhen('nope', now)).toBe('')
+    expect(formatWhen(null, now)).toBe('')
+  })
+})
+
+describe('fileLabel', () => {
+  it('drops the connector prefix and our hash so the name alone tells documents apart', () => {
+    expect(fileLabel('procurement__www-roseltorg-ru__oferta_ua_01122025-7066a881.pdf')).toBe(
+      'oferta_ua_01122025.pdf',
+    )
+  })
+
+  it('drops a second hash stacked on the first', () => {
+    expect(fileLabel('sport__storage-minsport-gov-ru__Constitution_e408e9e9e2-7d71dc6d.pdf')).toBe(
+      'Constitution.pdf',
+    )
+  })
+
+  it('drops a hash made of digits only', () => {
+    expect(
+      fileLabel('procurement__www-roseltorg-ru__oferta_uslugi_eis_01122025-73918260.pdf'),
+    ).toBe('oferta_uslugi_eis_01122025.pdf')
+  })
+
+  it('keeps a date that only looks like a hash', () => {
+    expect(fileLabel('ecology__mnr-gov-ru__2026-04.pdf')).toBe('2026-04.pdf')
+    expect(fileLabel('scans__local__акт-01122025.pdf')).toBe('акт-01122025.pdf')
+  })
+
+  it('keeps a name that has no hash at all', () => {
+    expect(fileLabel('health__static-0-minzdrav-gov-ru__инструкция.pdf')).toBe('инструкция.pdf')
+  })
+
+  it('keeps an ordinary path as its file name', () => {
+    expect(fileLabel('/tmp/scans/scan.pdf')).toBe('scan.pdf')
+  })
+
+  it('never returns nothing', () => {
+    expect(fileLabel('')).toBe('')
   })
 })

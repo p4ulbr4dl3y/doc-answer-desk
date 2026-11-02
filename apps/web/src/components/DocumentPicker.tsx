@@ -1,25 +1,43 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
+
+import { collidingNames } from '@/lib/format'
+import { OPTION_BASE, nextIndex, optionTone, revealOption } from '@/lib/listbox'
+import { rankBy } from '@/lib/rank'
 
 export type DocumentOption = {
   id: string
   name: string
+  /**
+   * The file the document came from. Printed only when two documents share a name: the
+   * corpus can hold six rows called "ПРИКАЗЫВАЮ:", and there the file is the only thing
+   * that tells one from another.
+   */
+  meta?: string
 }
+
+/** Past this many rows the query, not the list, is the way through the corpus. */
+const LIMIT = 20
 
 /**
  * The picker filters the corpus the chat already loaded. It is a list of names, not
  * ids: a person chooses a document they recognise, and the id stays in the link.
  *
- * Enter takes the first match, so the common case (type three letters, press Enter) is
- * one gesture; arrows move through the list for anyone who prefers to look.
+ * Nothing is active when the panel opens, and Enter takes the first match only once a
+ * query has narrowed the list — so typing three letters and pressing Enter stays one
+ * gesture, while opening the picker to look around cannot attach a document.
  */
 export function DocumentPicker({
   options,
+  attached = [],
   onPick,
   onClose,
   className = '',
 }: {
+  /** The documents still on offer: the ones already in the question are not here. */
   options: readonly DocumentOption[]
+  /** What is already in the question, so an absent name can say why it is absent. */
+  attached?: readonly DocumentOption[]
   onPick: (id: string) => void
   onClose: () => void
   /** The frame: the caller decides whether this is a sheet, a popover or part of a card. */
@@ -27,41 +45,68 @@ export function DocumentPicker({
 }) {
   const id = useId()
   const [needle, setNeedle] = useState('')
-  const [active, setActive] = useState(0)
-  const visible = useMemo(() => {
-    const text = needle.trim().toLowerCase()
-    const matches = text
-      ? options.filter((option) => option.name.toLowerCase().includes(text))
-      : options
-    return matches.slice(0, 20)
-  }, [needle, options])
+  const [active, setActive] = useState(-1)
 
-  const current = Math.min(active, Math.max(visible.length - 1, 0))
+  const query = needle.trim().toLocaleLowerCase('ru')
+  // The same ranking the command palette uses: a prefix beats a word prefix beats a
+  // substring, so the row Enter would take is the row the eye expects.
+  const matches = useMemo(() => rankBy(query, options, (option) => option.name), [query, options])
+  const visible = matches.slice(0, LIMIT)
+  const current = active >= 0 && visible.length > 0 ? Math.min(active, visible.length - 1) : -1
+
+  // Names, not the filtered rows: a query that leaves one of six twins on screen still
+  // has to say which of the six it is.
+  const colliding = useMemo(() => collidingNames(options.map((option) => option.name)), [options])
+
+  // An attached document is not in the list, so a reader searching for it would read
+  // "Такого документа нет" about a document that is in the question right above.
+  const alreadyAttached = query
+    ? attached.filter((option) => option.name.toLocaleLowerCase('ru').includes(query))
+    : attached
+
   const optionId = (index: number) => `${id}-option-${index}`
+
+  useEffect(() => {
+    revealOption(current >= 0 ? optionId(current) : undefined)
+    // `optionId` is derived from `id`, which does not change for the life of the panel.
+  }, [current, id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      if (visible.length === 0) return
       event.preventDefault()
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      setActive(
-        (index) => (Math.min(index, visible.length - 1) + step + visible.length) % visible.length,
-      )
+      setActive(nextIndex(current, event.key === 'ArrowDown' ? 1 : -1, visible.length))
       return
     }
     if (event.key === 'Enter') {
       // Enter belongs to the picker while it is open, not to the question form.
       event.preventDefault()
-      const option = visible[current]
+      // A query that matched one thing is a choice already made; an untouched list is not.
+      const index = current >= 0 ? current : query ? 0 : -1
+      const option = index >= 0 ? visible[index] : undefined
       if (option) onPick(option.id)
     }
+  }
+
+  function emptyState() {
+    if (options.length === 0 && attached.length > 0) {
+      return 'Все документы уже в вопросе.'
+    }
+    if (alreadyAttached.length > 0) {
+      const [first] = alreadyAttached
+      return alreadyAttached.length === 1
+        ? `«${first?.name}» уже в вопросе.`
+        : `Уже в вопросе: ${alreadyAttached.length}.`
+    }
+    return 'Такого документа нет. Ищите по фрагменту названия.'
   }
 
   return (
     <div
       role="dialog"
       aria-label="Прикрепить документ"
-      className={className}
+      // A column, so the field stays where it is while the list below it scrolls. Without
+      // this the whole panel grows with the corpus and its top leaves the screen.
+      className={`flex min-h-0 flex-col ${className}`}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -77,7 +122,7 @@ export function DocumentPicker({
         role="combobox"
         aria-expanded="true"
         aria-controls={`${id}-list`}
-        aria-activedescendant={visible.length > 0 ? optionId(current) : undefined}
+        aria-activedescendant={current >= 0 ? optionId(current) : undefined}
         aria-autocomplete="list"
         value={needle}
         onChange={(event) => {
@@ -87,37 +132,65 @@ export function DocumentPicker({
         onKeyDown={keyDown}
         placeholder="Название документа"
         aria-label="Название документа"
-        className="field min-h-11 bg-sheet px-2 md:min-h-9"
+        className="field min-h-11 shrink-0 bg-sheet px-2 md:min-h-9"
       />
       {visible.length === 0 ? (
-        <p className="px-1 py-2 text-caption text-ink-faint">Такого документа нет.</p>
+        <p className="px-1 py-2 text-caption text-ink-faint">{emptyState()}</p>
       ) : (
-        <ul
-          id={`${id}-list`}
-          role="listbox"
-          aria-label="Документы"
-          className="mt-1 max-h-56 overflow-y-auto"
-        >
-          {visible.map((option, index) => (
-            <li key={option.id}>
-              <button
-                type="button"
-                id={optionId(index)}
-                role="option"
-                aria-selected={index === current}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => onPick(option.id)}
-                className={`flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors md:min-h-9 ${
-                  // The keyboard cursor is a tint, not an inverted block: `bg-ink` would
-                  // read as a hole on the dark sheet.
-                  index === current ? 'bg-rule/60' : 'can-hover:bg-rule/40'
-                }`}
-              >
-                <span className="truncate">{option.name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul
+            id={`${id}-list`}
+            role="listbox"
+            aria-label="Документы"
+            className="mt-1 min-h-0 max-h-56 flex-1 overflow-y-auto md:max-h-none"
+          >
+            {visible.map((option, index) => {
+              // A title reaches the eye twice: two lines in the row, and the whole of it
+              // on hover where the row cuts it. A cut name that cannot be read anywhere is
+              // a row a reader cannot choose.
+              const source =
+                colliding.has(option.name) && option.meta && option.meta !== option.name
+                  ? option.meta
+                  : null
+              return (
+                <li key={option.id}>
+                  <button
+                    type="button"
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={index === current}
+                    // `mouseenter` also fires when the panel opens under a still pointer
+                    // (the composer grows and the row lands where the trigger was), which
+                    // put a cursor on a row nobody pointed at and let Enter take it. Only
+                    // real movement moves the cursor.
+                    onMouseMove={() => {
+                      if (index !== current) setActive(index)
+                    }}
+                    onClick={() => onPick(option.id)}
+                    title={option.name}
+                    className={`${OPTION_BASE} ${optionTone(index === current)} min-h-11 px-2 py-1 md:min-h-9`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block line-clamp-2 text-small text-ink">{option.name}</span>
+                      {source ? (
+                        <span className="numeric mt-0.5 block truncate font-mono text-caption text-ink-faint">
+                          {source}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          {/* A silent cut says the corpus is smaller than it is. The line appears only
+              when it is true, and it says what to do rather than how many there are. */}
+          {matches.length > visible.length ? (
+            <p className="mt-1 shrink-0 px-1 text-caption text-ink-faint">
+              Показаны первые {visible.length} — уточните название.
+            </p>
+          ) : null}
+        </>
       )}
     </div>
   )
