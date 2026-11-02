@@ -17,6 +17,7 @@ import {
 } from '@/api/queries'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
+import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
 import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
@@ -1197,6 +1198,13 @@ export function DocumentScreen() {
         >
           <ViewSwitch mode={mode} onChange={setViewMode} />
           {mode === 'text' ? null : <ScanLampToggle />}
+        </div>
+      ) : null}
+
+      {/* The whole document only: a window of it would understate the count it prints. */}
+      {!windowed && pages.data && pages.data.pages.length > 0 ? (
+        <div className="mx-auto w-full max-w-sheet">
+          <ReviewPanel pages={pages.data.pages} onGoToPage={goToPage} />
         </div>
       ) : null}
 
