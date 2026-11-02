@@ -246,7 +246,12 @@ class Pipeline:
                 stale = stale_pages(doc, versions)
                 if stale:
                     report(f"ocr: {len(stale)} правок не применены — страница изменилась")
-                doc = apply_page_versions(doc, versions)
+            # `machine` is what OCR read, `doc` is what a reader should see. The store keeps
+            # the machine's reading and the correction lives beside it as a version: writing
+            # the human pages into the store would make them the document's own text, and
+            # «вернуть машинную разметку» would then have nothing to return to.
+            machine = doc
+            doc = apply_page_versions(doc, versions) if versions else doc
             chosen, title_source, heading = resolve_title(doc.pages, title)
             if not chosen and doc.title:
                 # An engine may name the document directly instead of emitting a `title`
@@ -254,19 +259,30 @@ class Pipeline:
                 chosen, title_source = doc.title, "ocr"
                 heading = heading or doc.heading or doc.title
             if chosen:
-                doc = doc.model_copy(
-                    update={
-                        "title": chosen,
-                        "title_source": title_source,
-                        "heading": heading or doc.heading,
-                    }
-                )
+                update = {
+                    "title": chosen,
+                    "title_source": title_source,
+                    "heading": heading or doc.heading,
+                }
+                doc, machine = doc.model_copy(update=update), machine.model_copy(update=update)
 
-            chunks = await self._index(doc, report)
+            chunks = await self._index(doc, report, persist=machine)
             return IngestResult(document=doc, chunks=tuple(chunks), namespace=self.namespace)
 
-    async def _index(self, doc: Document, report: Callable[[str], None]) -> list[Chunk]:
-        """Chunk, embed and replace one document's chunks: the tail every write shares."""
+    async def _index(
+        self,
+        doc: Document,
+        report: Callable[[str], None],
+        *,
+        persist: Document | None = None,
+    ) -> list[Chunk]:
+        """Chunk, embed and replace one document's chunks: the tail every write shares.
+
+        `doc` is read; `persist` is remembered. They differ exactly when a person corrected a
+        page: the chunks are built from the corrected text, and the document the store keeps
+        is the machine's reading, because a correction must stay reversible.
+        """
+        document = doc if persist is None else persist
         opts = self.spec.options
         chunker = self._need("chunker")
         report("chunking")
@@ -304,7 +320,7 @@ class Pipeline:
             "store",
             "replace_document",
             lambda: store.replace_document(
-                self.namespace, doc.id, items, source=doc.source, document=doc
+                self.namespace, doc.id, items, source=doc.source, document=document
             ),
         )
         return chunks
@@ -337,10 +353,12 @@ class Pipeline:
         if document is None:
             raise ConfigError(f"document {document_id!r} is not in the store")
         versions = () if versions_for is None else tuple(versions_for(document.id))
-        if versions:
-            document = apply_page_versions(document, versions)
+        corrected = apply_page_versions(document, versions) if versions else document
         with self._tracer.span("pipeline.reindex", {"namespace": self.namespace}):
-            chunks = await self._index(document, report)
+            # `document` is what the store keeps — the machine's reading — and `corrected` is
+            # what the chunks are built from. Writing the human page back into the document
+            # would make the correction irreversible, which is the one thing it must not be.
+            chunks = await self._index(corrected, report, persist=document)
         return len(chunks)
 
     async def document_stats(self) -> tuple[DocumentStat, ...]:

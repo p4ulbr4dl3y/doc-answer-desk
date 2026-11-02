@@ -29,6 +29,9 @@ export type JobsResponse = components['schemas']['JobsResponse']
 export type MeResponse = components['schemas']['MeResponse']
 export type PagesResponse = components['schemas']['PagesResponse']
 export type Page = components['schemas']['PageResponse']
+
+/** The same page as it goes back: a save sends a rectangle for geometry, not a loose list. */
+export type PageView = components['schemas']['PageView']
 export type PageBlock = components['schemas']['BlockResponse']
 export type PageTable = components['schemas']['TableResponse']
 export type PageRow = components['schemas']['RowResponse']
@@ -46,50 +49,23 @@ export type SourceInfo = components['schemas']['SourceInfo']
 export type SourcesResponse = components['schemas']['SourcesResponse']
 
 /**
- * The correction routes, hand-written until `make ui-types` regenerates `schema.d.ts`.
- *
- * They are described here rather than guessed at the call site, so the day the schema
- * catches up is a day of deleting this block and pointing the names at `components`.
- */
-export type Doubt = 'empty' | 'order' | 'text' | 'boxes'
-
-/**
- * One page the server says is worth a reader, with the revision a write must echo.
+ * The correction routes, named after the schema the server publishes.
  *
  * `revision` 0 is the machine's reading; anything higher is a person's, which is why there is
  * no separate `corrected` flag — one fact, one field.
  */
+export type Doubt = components['schemas']['PageReviewView']['reasons'][number]
+
+/** One page the server says is worth a reader, with the revision a write must echo. */
+export type CorrectionPage = components['schemas']['PageReviewView']
+
+export type DocumentReview = components['schemas']['DocumentReview']
+
 /** What re-chunking one document wrote: the count is a confirmation, not a promise. */
-export type ReindexReport = { namespace: string; document_id: string; chunks: number }
-
-export type CorrectionPage = {
-  index: number
-  reasons: Doubt[]
-  words: string
-  note: string
-  revision: number
-}
-
-export type DocumentReview = {
-  namespace: string
-  document_id: string
-  pages: CorrectionPage[]
-  checked: number
-  corrected: number
-}
+export type ReindexReport = components['schemas']['ReindexReport']
 
 /** What the server says a page is now; `reindex_required` is the cost of the write. */
-export type PageLayout = {
-  index: number
-  revision: number
-  blocks: number
-  reindex_required: boolean
-  author: string
-}
+export type PageLayout = components['schemas']['PageLayout']
 
 /** A whole page, not a patch: re-recognition renumbers blocks, so a diff would not apply. */
-export type PageLayoutBody = {
-  page: Page
-  expected_revision: number
-  machine_hash?: string
-}
+export type PageLayoutBody = components['schemas']['PageLayoutRequest']

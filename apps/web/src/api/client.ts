@@ -324,64 +324,48 @@ export function deleteDocument(documentId: string): Promise<DeleteReport> {
   )
 }
 
-/**
- * The correction routes are not in the generated schema yet, so they go through one small
- * raw call instead of `openapi-fetch`. Everything the typed path gives — the bearer token,
- * the one error envelope, cancellation — is repeated here on purpose and nowhere else.
- */
-async function raw<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken()
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      headers: {
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...init.headers,
-      },
-    })
-  } catch (cause) {
-    if (isAbort(cause)) throw new Cancelled()
-    throw toNetworkError(cause)
-  }
-  if (response.ok) return (await response.json()) as T
-  // A rejected token is not a transient failure: the gate should ask for another one.
-  if (response.status === 401 && token) setToken(null)
-  const body: unknown = await response.json().catch(() => null)
-  throw toApiError(response.status, body, response.headers.get('x-request-id'))
-}
-
 /** The pages of one document a person should check, computed by the server. */
 export function documentReview(documentId: string): Promise<DocumentReview> {
-  return raw(`/documents/${encodeURIComponent(documentId)}/review`)
+  return send(
+    client.GET('/documents/{document_id}/review', {
+      params: { path: { document_id: documentId } },
+    }),
+  )
 }
 
-/** One page's revision: what a write must echo, and whether the page is human already. */
-export function pageLayout(documentId: string, index: number): Promise<PageLayout> {
-  return raw(`/documents/${encodeURIComponent(documentId)}/pages/${index}/layout`)
-}
-
+/**
+ * Save one page as the reader reads it.
+ *
+ * `expected_revision` is the revision the person saw: the server refuses the write if someone
+ * else has moved the page since, instead of putting one reading over another.
+ */
 export function putPageLayout(
   documentId: string,
   index: number,
   body: PageLayoutBody,
 ): Promise<PageLayout> {
-  return raw(`/documents/${encodeURIComponent(documentId)}/pages/${index}/layout`, {
-    method: 'PUT',
-    body: JSON.stringify(body),
-  })
+  return send(
+    client.PUT('/documents/{document_id}/pages/{index}/layout', {
+      params: { path: { document_id: documentId, index } },
+      body,
+    }),
+  )
 }
 
+/** Undo a correction: the page the machine read comes back, and says whether it needs a rebuild. */
 export function deletePageLayout(
   documentId: string,
   index: number,
   expectedRevision: number,
 ): Promise<PageLayout> {
-  const query = new URLSearchParams({ expected_revision: String(expectedRevision) })
-  return raw(`/documents/${encodeURIComponent(documentId)}/pages/${index}/layout?${query}`, {
-    method: 'DELETE',
-  })
+  return send(
+    client.DELETE('/documents/{document_id}/pages/{index}/layout', {
+      params: {
+        path: { document_id: documentId, index },
+        query: { expected_revision: expectedRevision },
+      },
+    }),
+  )
 }
 
 /**
@@ -392,7 +376,11 @@ export function deletePageLayout(
  * This is that write, and it is a separate call for the same reason.
  */
 export function reindexDocument(documentId: string): Promise<ReindexReport> {
-  return raw(`/documents/${encodeURIComponent(documentId)}/reindex`, { method: 'POST' })
+  return send(
+    client.POST('/documents/{document_id}/reindex', {
+      params: { path: { document_id: documentId } },
+    }),
+  )
 }
 
 /** Compare the connector with the index; nothing is ingested by this call. */

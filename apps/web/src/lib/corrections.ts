@@ -1,4 +1,4 @@
-import type { Page, PageBlock, PageLayoutBody } from '@/api/types'
+import type { Page, PageBlock, PageLayoutBody, PageView } from '@/api/types'
 
 /**
  * A page being corrected, as an editor holds it.
@@ -51,7 +51,7 @@ export type DraftBlock = {
   type: string
   text: string
   /** Geometry is carried, not edited: this screen corrects the reading, not the page. */
-  bbox: number[] | null
+  bbox: PageView['blocks'][number]['bbox']
   tables: PageBlock['tables']
 }
 
@@ -73,7 +73,7 @@ export function toDraft(page: Page, revision: number): PageDraft {
       id: block.block_id,
       type: block.type,
       text: block.text,
-      bbox: block.bbox ?? null,
+      bbox: toBbox(block.bbox),
       tables: block.tables,
     })),
   }
@@ -141,6 +141,19 @@ export function isDirty(draft: PageDraft, page: Page): boolean {
     if (!original) return true
     return original.text !== block.text || original.type !== block.type
   })
+}
+
+/**
+ * Four numbers or nothing.
+ *
+ * The page the server reads back carries a loose list — geometry comes from OCR and may be
+ * absent — while a page sent back for saving must be a rectangle. A length that is not four
+ * is not a rectangle, so it is dropped rather than trimmed into a wrong box.
+ */
+function toBbox(bbox: number[] | null | undefined): PageView['blocks'][number]['bbox'] {
+  if (!bbox || bbox.length !== 4) return null
+  const [left, top, right, bottom] = bbox as [number, number, number, number]
+  return [left, top, right, bottom]
 }
 
 /**

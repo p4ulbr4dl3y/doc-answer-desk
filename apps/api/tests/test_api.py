@@ -1732,3 +1732,28 @@ def test_rebuilding_a_document_that_is_not_indexed_is_not_found(tmp_path: Path) 
         response = client.post("/documents/missing/reindex")
 
     assert response.status_code == 404, response.text
+
+
+def test_a_rebuilt_document_still_lets_a_person_undo_their_page(tmp_path: Path) -> None:
+    """Re-chunking reads the correction, and must not swallow it into the document.
+
+    The store keeps the machine's reading; the human page is a version beside it. Rebuilding
+    the chunks from the corrected text is the write that could break that — keeping the
+    corrected pages as the document's own text would leave «вернуть машинную разметку» with
+    nothing to return to, and the person with no way back.
+    """
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        original = machine["blocks"][0]["text"]
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        client.post(f"/documents/{document_id}/reindex")
+        correctable = client.get(f"/documents/{document_id}/review").json()
+        client.delete(f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 1})
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert correctable["pages"][0]["revision"] == 1, "a rebuilt page is still a person's"
+    assert after["pages"][0]["blocks"][0]["text"] == original, "undo returns the machine's text"

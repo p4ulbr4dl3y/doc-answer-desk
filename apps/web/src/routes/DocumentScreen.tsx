@@ -7,6 +7,7 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react'
 
+import type { PageLayoutBody } from '@/api/types'
 import {
   can,
   useDeleteDocument,
@@ -22,7 +23,7 @@ import {
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import { PageDoubt } from '@/components/PageDoubt'
-import { PageEditor } from '@/components/PageEditor'
+import { PageCorrection } from '@/components/PageCorrection'
 import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
@@ -522,6 +523,26 @@ export function DocumentScreen() {
     () => new Map(corrections.map((page) => [page.index, page])),
     [corrections],
   )
+
+  /** Write one page and say which revision it became; a refusal is a value, not a throw. */
+  async function savePage(index: number, body: PageLayoutBody) {
+    try {
+      const layout = await putLayout.mutateAsync({ index, body })
+      return { saved: true as const, revision: layout.revision }
+    } catch (error) {
+      return { saved: false as const, error }
+    }
+  }
+
+  /** Take a page back to the machine's reading, or nothing when it is already the machine's. */
+  function restorePage(index: number) {
+    const revision = correctionsByPage.get(index)?.revision ?? 0
+    if (revision === 0) return undefined
+    return async () => {
+      await restoreLayout.mutateAsync({ index, expectedRevision: revision })
+      setEditing(null)
+    }
+  }
 
   function open(next: DocumentSearch) {
     // A page is a place *inside* the document, not a place of its own: the move replaces the
@@ -1300,11 +1321,29 @@ export function DocumentScreen() {
                       className="page-sheet page-sheet-tight scroll-mt-16"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
-                      {pageContent.length > 0 ? (
-                        <DocumentView blocks={pageContent} query={query} mode="text" />
-                      ) : (
-                        <EmptyPageText scan={scanAvailable} />
-                      )}
+                      <PageCorrection
+                        page={page}
+                        row={correctionsByPage.get(page.index)}
+                        allowed={allowed}
+                        editing={editing === page.index}
+                        canEditWithoutRow={pageContent.length === 0}
+                        saving={putLayout.isPending}
+                        restoring={restoreLayout.isPending}
+                        onEdit={() => setEditing(page.index)}
+                        onSave={(body) => savePage(page.index, body)}
+                        onCancel={() => setEditing(null)}
+                        onReload={() => {
+                          setEditing(null)
+                          void review.refetch()
+                        }}
+                        onRestore={restorePage(page.index)}
+                      >
+                        {pageContent.length > 0 ? (
+                          <DocumentView blocks={pageContent} query={query} mode="text" />
+                        ) : (
+                          <EmptyPageText scan={scanAvailable} />
+                        )}
+                      </PageCorrection>
                     </section>
                   ))}
                 </div>
@@ -1346,10 +1385,15 @@ export function DocumentScreen() {
                       className="page-sheet page-sheet-tight scroll-mt-16"
                     >
                       {multiPage ? <PageMark index={page.index} /> : null}
-                      <PageDoubt
-                        reasons={correctionsByPage.get(page.index)?.reasons ?? []}
-                        revision={correctionsByPage.get(page.index)?.revision ?? 0}
-                      />
+                      {/* The scan is not edited here, but the page it shows is: the note
+                          steps aside while the text is open, and the editor carries the
+                          reason instead of stacking a second row of capitals. */}
+                      {editing === page.index ? null : (
+                        <PageDoubt
+                          reasons={correctionsByPage.get(page.index)?.reasons ?? []}
+                          revision={correctionsByPage.get(page.index)?.revision ?? 0}
+                        />
+                      )}
                       <ScanPage
                         documentId={documentId}
                         page={page}
@@ -1375,89 +1419,49 @@ export function DocumentScreen() {
                     className="page-sheet scroll-mt-16 md:scroll-mt-28"
                   >
                     {multiPage ? <PageMark index={page.index} /> : null}
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      {editing === page.index ? null : (
-                        <PageDoubt
-                          reasons={correctionsByPage.get(page.index)?.reasons ?? []}
-                          revision={correctionsByPage.get(page.index)?.revision ?? 0}
-                        />
-                      )}
-                      {/* The report is the entry point, plus the one page the report cannot
-                          mention: a page with no text at all — a scan the OCR read as empty,
-                          where there is nothing to flag but something to type. */}
-                      {allowed &&
-                      editing !== page.index &&
-                      (correctionsByPage.has(page.index) || pageContent.length === 0) ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setEditing(page.index)}
-                          aria-label={`Правка страницы ${page.index + 1}`}
-                        >
-                          Правка
-                        </Button>
-                      ) : null}
-                    </div>
-                    {editing === page.index ? (
-                      <PageEditor
-                        /* Keyed by the revision the server reports: when a refetch brings a
-                           new one, the editor remounts on the fresh page instead of holding
-                           a draft that can only ever be refused again. */
-                        key={`${page.index}:${correctionsByPage.get(page.index)?.revision ?? 0}`}
-                        page={page}
-                        doubt={correctionsByPage.get(page.index)}
-                        saving={putLayout.isPending}
-                        restoring={restoreLayout.isPending}
-                        onSave={async (body) => {
-                          try {
-                            const layout = await putLayout.mutateAsync({
-                              index: page.index,
-                              body,
-                            })
-                            return { saved: true, revision: layout.revision }
-                          } catch (error) {
-                            return { saved: false, error }
+                    {/* The report is the entry point, plus the one page it cannot mention: a
+                        page with no text at all, where there is nothing to flag and something
+                        to type. */}
+                    <PageCorrection
+                      page={page}
+                      row={correctionsByPage.get(page.index)}
+                      allowed={allowed}
+                      editing={editing === page.index}
+                      canEditWithoutRow={pageContent.length === 0}
+                      saving={putLayout.isPending}
+                      restoring={restoreLayout.isPending}
+                      onEdit={() => setEditing(page.index)}
+                      onSave={(body) => savePage(page.index, body)}
+                      onCancel={() => setEditing(null)}
+                      onReload={() => {
+                        setEditing(null)
+                        void review.refetch()
+                      }}
+                      onRestore={restorePage(page.index)}
+                    >
+                      {pageContent.length > 0 ? (
+                        <DocumentView
+                          blocks={pageContent}
+                          query={query}
+                          mode={mode}
+                          onModeChange={setViewMode}
+                          scan={
+                            scanAvailable
+                              ? {
+                                  documentId,
+                                  page,
+                                  blockIds: [],
+                                  defaultMode: 'text',
+                                  expandable: true,
+                                  flat: true,
+                                }
+                              : undefined
                           }
-                        }}
-                        onCancel={() => setEditing(null)}
-                        onReload={() => {
-                          setEditing(null)
-                          void review.refetch()
-                        }}
-                        onRestore={
-                          (correctionsByPage.get(page.index)?.revision ?? 0) > 0
-                            ? async () => {
-                                await restoreLayout.mutateAsync({
-                                  index: page.index,
-                                  expectedRevision: correctionsByPage.get(page.index)!.revision,
-                                })
-                                setEditing(null)
-                              }
-                            : undefined
-                        }
-                      />
-                    ) : pageContent.length > 0 ? (
-                      <DocumentView
-                        blocks={pageContent}
-                        query={query}
-                        mode={mode}
-                        onModeChange={setViewMode}
-                        scan={
-                          scanAvailable
-                            ? {
-                                documentId,
-                                page,
-                                blockIds: [],
-                                defaultMode: 'text',
-                                expandable: true,
-                                flat: true,
-                              }
-                            : undefined
-                        }
-                      />
-                    ) : (
-                      <EmptyPageText scan={scanAvailable} />
-                    )}
+                        />
+                      ) : (
+                        <EmptyPageText scan={scanAvailable} />
+                      )}
+                    </PageCorrection>
                   </li>
                 ))}
               </ol>

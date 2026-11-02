@@ -125,6 +125,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/pages/{index}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PageLayout */
+        get: operations["DocumentsDocumentIdPagesIndexLayoutPageLayout"];
+        /** PutPageLayout */
+        put: operations["DocumentsDocumentIdPagesIndexLayoutPutPageLayout"];
+        post?: never;
+        /** DeletePageLayout */
+        delete: operations["DocumentsDocumentIdPagesIndexLayoutDeletePageLayout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/raw": {
         parameters: {
             query?: never;
@@ -134,6 +153,40 @@ export interface paths {
         };
         /** DocumentRaw */
         get: operations["DocumentsDocumentIdRawDocumentRaw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ReindexDocument */
+        post: operations["DocumentsDocumentIdReindexReindexDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** DocumentReview */
+        get: operations["DocumentsDocumentIdReviewDocumentReview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -553,8 +606,33 @@ export interface components {
             text: string;
             type: string;
         };
+        /** BlockView */
+        BlockView: {
+            bbox?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            block_id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableView"][];
+            text: string;
+            type: string;
+        };
         /** CellResponse */
         CellResponse: {
+            /** @default 1 */
+            colspan: number;
+            /** @default false */
+            header: boolean;
+            /** @default 1 */
+            rowspan: number;
+            /** @default  */
+            text: string;
+        };
+        /** CellView */
+        CellView: {
             /** @default 1 */
             colspan: number;
             /** @default false */
@@ -646,6 +724,17 @@ export interface components {
                 [key: string]: string;
             } | null;
             title?: string | null;
+        };
+        /** DocumentReview */
+        DocumentReview: {
+            /** @default 0 */
+            checked: number;
+            /** @default 0 */
+            corrected: number;
+            document_id: string;
+            namespace: string;
+            /** @default [] */
+            pages: components["schemas"]["PageReviewView"][];
         };
         /** DocumentsResponse */
         DocumentsResponse: {
@@ -781,10 +870,53 @@ export interface components {
             name?: string | null;
             scopes: string[];
         };
+        /** PageLayout */
+        PageLayout: {
+            /** @default  */
+            author: string;
+            /** @default 0 */
+            blocks: number;
+            index: number;
+            /** @default true */
+            reindex_required: boolean;
+            /** @default 0 */
+            revision: number;
+        };
+        /**
+         * PageLayoutRequest
+         * @description The page as the reader left it, and the revision they saw
+         */
+        PageLayoutRequest: {
+            /** @default 0 */
+            expected_revision: number;
+            page: components["schemas"]["PageView"];
+        };
         /** PageResponse */
         PageResponse: {
             /** @default [] */
             blocks: components["schemas"]["BlockResponse"][];
+            /** @default 0 */
+            height: number;
+            index: number;
+            /** @default 0 */
+            width: number;
+        };
+        /** PageReviewView */
+        PageReviewView: {
+            index: number;
+            /** @default  */
+            note: string;
+            /** @default [] */
+            reasons: ("empty" | "order" | "text" | "boxes")[];
+            /** @default 0 */
+            revision: number;
+            /** @default  */
+            words: string;
+        };
+        /** PageView */
+        PageView: {
+            /** @default [] */
+            blocks: components["schemas"]["BlockView"][];
             /** @default 0 */
             height: number;
             index: number;
@@ -831,6 +963,12 @@ export interface components {
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
         };
+        /** ReindexReport */
+        ReindexReport: {
+            chunks: number;
+            document_id: string;
+            namespace: string;
+        };
         /** RenameRequest */
         RenameRequest: {
             title: string;
@@ -839,6 +977,11 @@ export interface components {
         RowResponse: {
             /** @default [] */
             cells: components["schemas"]["CellResponse"][];
+        };
+        /** RowView */
+        RowView: {
+            /** @default [] */
+            cells: components["schemas"]["CellView"][];
         };
         /** ScanReport */
         ScanReport: {
@@ -955,6 +1098,11 @@ export interface components {
         TableResponse: {
             /** @default [] */
             rows: components["schemas"]["RowResponse"][];
+        };
+        /** TableView */
+        TableView: {
+            /** @default [] */
+            rows: components["schemas"]["RowView"][];
         };
         /** UpdateKeyRequest */
         UpdateKeyRequest: {
@@ -1333,6 +1481,126 @@ export interface operations {
             };
         };
     };
+    DocumentsDocumentIdPagesIndexLayoutPageLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexLayoutPutPageLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLayoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexLayoutDeletePageLayout: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
     DocumentsDocumentIdRawDocumentRaw: {
         parameters: {
             query?: never;
@@ -1351,6 +1619,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdReindexReindexDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReindexReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdReviewDocumentReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReview"];
                 };
             };
             /** @description Bad request syntax or unsupported method */

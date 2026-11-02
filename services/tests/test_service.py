@@ -639,3 +639,43 @@ async def test_a_correction_survives_the_next_ingest(tmp_path: Path) -> None:
     assert "Директором" not in " ".join(chunk.text for chunk in chunks.chunks).title()
     assert any("исправлены человеком" in step for step in steps)
     assert reader.pages[0].blocks[0].text == "Акт подписан Петровым."
+
+
+async def test_a_second_ingest_keeps_the_machine_reading_under_the_correction(
+    tmp_path: Path,
+) -> None:
+    """The store remembers what OCR read, even while the reader is shown the correction.
+
+    Keeping the human pages as the document's own text would make «вернуть машинную
+    разметку» return the very text the person had just removed — a delete that does nothing,
+    which is worse than a delete that says it is not allowed.
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(), layouts_path=tmp_path / "layouts.json"
+    ) as service:
+        first = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        document_id = first[0].document_id
+        page = (await service.document_pages(LOCAL_PRINCIPAL, document_id)).pages[0]
+        machine = page.blocks[0].text
+        corrected = PageView.from_page(page.to_page()).model_copy(
+            update={
+                "blocks": (
+                    page.blocks[0].model_copy(update={"text": "Акт подписан Петровым."}),
+                    *page.blocks[1:],
+                )
+            }
+        )
+        await service.put_page_layout(
+            LOCAL_PRINCIPAL, document_id, 0, corrected, expected_revision=0
+        )
+        await service.ingest_file(LOCAL_PRINCIPAL, document)
+        after_undo = await service.delete_page_layout(
+            LOCAL_PRINCIPAL, document_id, 0, expected_revision=1
+        )
+        reader = await service.document_pages(LOCAL_PRINCIPAL, document_id)
+
+    assert after_undo.revision == 0
+    assert reader.pages[0].blocks[0].text == machine
