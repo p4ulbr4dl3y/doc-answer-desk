@@ -145,6 +145,10 @@ class Run:
         (self.dir / name).write_text(json.dumps(payload, ensure_ascii=False, indent=1))
 
     def append(self, which: str, payload: dict[str, Any]) -> None:
+        # Every line carries its own time: the files are append-only and get re-read days
+        # later, when "which run wrote this and when" must be answerable without the shell.
+        payload.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        payload.setdefault("elapsed_s", round(time.time() - self.started, 1))
         sink = self._files[which]
         sink.write(json.dumps(payload, ensure_ascii=False) + "\n")
         sink.flush()
