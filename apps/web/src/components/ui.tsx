@@ -1,5 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  KeyboardEvent,
+  ReactNode,
+  Ref,
+} from 'react'
 
 import { describeError } from '@/lib/errors'
 
@@ -256,6 +262,85 @@ export function Select({
  */
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="font-mono text-micro leading-4 text-ink-faint">{children}</kbd>
+}
+
+/** The tick and the dash: the only two things a box can say besides "empty". */
+const TICK = 'M2 6.2 4.7 9 10 3.4'
+
+function BoxGlyph({ variant }: { variant: 'tick' | 'dash' }) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`pointer-events-none absolute size-3 text-sheet opacity-0 transition-opacity ${
+        variant === 'tick' ? 'peer-checked:opacity-100' : 'peer-indeterminate:opacity-100'
+      }`}
+    >
+      <path d={variant === 'tick' ? TICK : 'M2.5 6h7'} />
+    </svg>
+  )
+}
+
+const BOX =
+  'peer size-4 shrink-0 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink indeterminate:border-ink indeterminate:bg-ink disabled:cursor-not-allowed disabled:border-rule-strong disabled:bg-sheet'
+
+type BoxProps = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'checked' | 'onChange' | 'className'
+> & { checked: boolean; onChange: (next: boolean) => void; indeterminate?: boolean }
+
+/**
+ * The box is drawn, not borrowed.
+ *
+ * A native checkbox paints itself in the platform's palette: Chrome draws a rounded square,
+ * iOS a filled one with no border, and the browser's accent colour moves only the fill. On
+ * a sheet of paper that is a control from another application - and it was two such
+ * controls, since half the screens had already been drawn by hand. So the input keeps its
+ * role, its focus ring and its keyboard behaviour, and loses only its appearance.
+ */
+export function Checkbox({ checked, onChange, indeterminate = false, ...rest }: BoxProps) {
+  const ref = (node: HTMLInputElement | null) => {
+    if (node) node.indeterminate = indeterminate
+  }
+  return (
+    <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
+      <input
+        type="checkbox"
+        ref={ref}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className={BOX}
+        {...rest}
+      />
+      <BoxGlyph variant="tick" />
+      {/* A half-picked list says so: a box that reads "off" over three ticked rows is the
+          one lie a control must never tell. */}
+      {indeterminate ? <BoxGlyph variant="dash" /> : null}
+    </span>
+  )
+}
+
+/**
+ * A radio is a box with one answer. Same anatomy: the ring is ours, the behaviour is the
+ * platform's - one tab stop per group, arrows move the choice.
+ */
+export function Radio({ checked, onChange, ...rest }: BoxProps) {
+  return (
+    <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
+      <input
+        type="radio"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className={`${BOX.replace('rounded-control', 'rounded-full')} checked:border-[5px]`}
+        {...rest}
+      />
+    </span>
+  )
 }
 
 export function Spinner({ label = 'Загрузка' }: { label?: string }) {

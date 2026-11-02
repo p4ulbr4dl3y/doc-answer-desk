@@ -46,6 +46,10 @@ DARK_VARIANT = re.compile(r"\bdark:")
 # A radius written in a style prop bypasses every utility in the system.
 STYLE_RADIUS = re.compile(r"borderRadius|border-radius")
 
+# A native control paints itself in the platform's palette - rounded on Chrome, filled on
+# iOS - and `accent-*` only moves the fill. Controls are drawn by `Checkbox`/`Radio`.
+NATIVE_CONTROL = re.compile(r"\baccent-[a-z-]+\b")
+
 
 def tokens(line: str, pattern: re.Pattern[str]) -> list[str]:
     return pattern.findall(line)
@@ -82,6 +86,11 @@ RULES = (
         "style",
         lambda line: tokens(line, STYLE_RADIUS),
         "radius is a token, not an inline style",
+    ),
+    (
+        "native",
+        lambda line: tokens(line, NATIVE_CONTROL),
+        "a native control paints itself: use Checkbox/Radio from ui.tsx",
     ),
 )
 

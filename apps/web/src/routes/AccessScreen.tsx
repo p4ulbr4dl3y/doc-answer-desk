@@ -12,7 +12,15 @@ import {
 } from '@/api/queries'
 import type { KeyView } from '@/api/types'
 import { ActionsMenu } from '@/components/ActionsMenu'
-import { Button, EmptyState, ErrorNotice, PageHeader, Skeleton } from '@/components/ui'
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  ErrorNotice,
+  PageHeader,
+  Radio,
+  Skeleton,
+} from '@/components/ui'
 import {
   DEFAULT_SCOPES,
   EXPIRY_HORIZON_DAYS,
@@ -342,26 +350,10 @@ export function AccessScreen() {
               <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 {SCOPE_CHOICES.map((choice) => (
                   <label key={choice.value} className="flex items-start gap-2">
-                    <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
-                      <input
-                        type="checkbox"
-                        checked={scopes.includes(choice.value)}
-                        onChange={(event) => toggleScope(choice.value, event.target.checked)}
-                        className="peer size-4 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink"
-                      />
-                      <svg
-                        viewBox="0 0 12 12"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        className="pointer-events-none absolute size-3 text-sheet opacity-0 transition-opacity peer-checked:opacity-100"
-                      >
-                        <path d="M2 6.2 4.7 9 10 3.4" />
-                      </svg>
-                    </span>
+                    <Checkbox
+                      checked={scopes.includes(choice.value)}
+                      onChange={(next) => toggleScope(choice.value, next)}
+                    />
                     <span className="min-w-0">
                       <span className="block text-small text-ink">{choice.label}</span>
                       <span className="block text-caption text-ink-faint">{choice.detail}</span>
@@ -381,12 +373,10 @@ export function AccessScreen() {
                   ] as const
                 ).map(([value, label]) => (
                   <label key={value} className="flex items-center gap-2 text-small text-ink-soft">
-                    <input
-                      type="radio"
+                    <Radio
                       name="expiry"
                       checked={expiry === value}
                       onChange={() => setExpiry(value)}
-                      className="size-4 appearance-none rounded-full border border-rule-strong bg-sheet transition-colors checked:border-[5px] checked:border-ink"
                     />
                     {label}
                   </label>

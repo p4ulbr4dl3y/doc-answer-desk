@@ -10,7 +10,7 @@ import {
   useUpdateDocumentMeta,
 } from '@/api/queries'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Button, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
+import { Button, Checkbox, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
 import {
   encodeTag,
   filterDocuments,
@@ -472,16 +472,10 @@ export function CorpusScreen() {
               title="Выбрать все на этой странице"
               className="flex size-11 shrink-0 items-center justify-center"
             >
-              <input
-                type="checkbox"
-                className="size-5 accent-ink"
+              <Checkbox
                 checked={allShownSelected}
                 onChange={toggleAll}
-                // A half-picked page says so: a box that reads "off" while three rows
-                // are ticked is the one thing a header checkbox must never do.
-                ref={(node) => {
-                  if (node) node.indeterminate = partlySelected
-                }}
+                indeterminate={partlySelected}
               />
               <span className="sr-only">Выбрать все на этой странице</span>
             </label>

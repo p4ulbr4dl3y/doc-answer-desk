@@ -131,6 +131,11 @@
   `rounded-panel` и `rounded-full` (точки и полосы прогресса высотой ≤ 4px).
 - Одна волосяная линия на элемент. Рамка — только у контрола: `border-rule` для пассивного,
   `border-rule-strong` для того, что можно нажать.
+- **Коробку рисуем мы, а не система.** Нативный чекбокс раскрашивает себя сам: Chrome —
+  скруглённый квадрат, iOS — залитый без рамки, `accent-color` двигает только заливку. На
+  листе бумаги это контрол из другого приложения. Поэтому есть `Checkbox` и `Radio` в
+  `ui.tsx`: роль, фокус и клавиатуру оставляем платформе, внешность — себе. Галочка и
+  полувыбор (`indeterminate`) — 12px SVG, не глиф шрифта. `accent-*` запрещён `make design`.
 - Тень только физическая: `--shadow-sheet` (лист на столе), `--shadow-pop` (то, что всплыло).
   Произвольных `shadow-[…]` нет; активный таб подчёркивается классами `.tab-current`,
   `.tab-current-up`.
@@ -187,7 +192,8 @@
 
 ```
 apps/web/src/styles.css        токены, .page-sheet, .cite, .field, .tab-current
-apps/web/src/components/ui.tsx примитивы: Card, EmptyState, PageHeader, Button, Kbd, Progress
+apps/web/src/components/ui.tsx примитивы: Card, EmptyState, PageHeader, Button, Kbd, Progress,
+                                Checkbox + Radio (единственная коробка в приложении)
 apps/web/src/lib/popover.ts    позиционирование всплывающего
 apps/web/src/lib/theme.ts      тема и лампа: единственное место, где решается свет
 apps/web/src/lib/account.ts    что можно сказать о ключе, что такое сессия, как выйти

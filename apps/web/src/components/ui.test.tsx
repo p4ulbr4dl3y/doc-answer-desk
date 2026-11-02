@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+import { Checkbox, Radio } from '@/components/ui'
+
+describe('the drawn checkbox', () => {
+  it('keeps the platform role and reports the new answer', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Checkbox checked={false} onChange={onChange} aria-label="Строгий поиск" />)
+
+    await user.click(screen.getByRole('checkbox', { name: 'Строгий поиск' }))
+    expect(onChange).toHaveBeenCalledWith(true)
+  })
+
+  it('draws the tick itself, never the platform box', () => {
+    const { container } = render(<Checkbox checked onChange={vi.fn()} aria-label="Выбрано" />)
+    const input = screen.getByRole('checkbox', { name: 'Выбрано' })
+    // `appearance-none`: the browser's own rounded square is painted over, not borrowed.
+    expect(input.className).toContain('appearance-none')
+    const paths = [...container.querySelectorAll('path')].map((path) => path.getAttribute('d'))
+    expect(paths).toEqual(['M2 6.2 4.7 9 10 3.4'])
+  })
+
+  it('says "partly" with a dash instead of pretending to be off', () => {
+    const { container } = render(
+      <Checkbox checked={false} indeterminate onChange={vi.fn()} aria-label="Часть выбрана" />,
+    )
+    // The input property, not a class: that is what assistive tech reads and what the
+    // `peer-indeterminate` shape follows.
+    expect((screen.getByRole('checkbox') as HTMLInputElement).indeterminate).toBe(true)
+    const paths = [...container.querySelectorAll('path')].map((path) => path.getAttribute('d'))
+    expect(paths).toContain('M2.5 6h7')
+  })
+
+  it('is silent about a disabled box and does not answer clicks', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Checkbox checked={false} disabled onChange={onChange} aria-label="Недоступно" />)
+
+    await user.click(screen.getByRole('checkbox'))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('the drawn radio', () => {
+  it('is a radio group member, not a checkbox', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(
+      <label>
+        <Radio name="expiry" checked={false} onChange={onChange} />
+        90 дней
+      </label>,
+    )
+
+    const radio = screen.getByRole('radio', { name: '90 дней' })
+    expect(radio.getAttribute('name')).toBe('expiry')
+    await user.click(radio)
+    expect(onChange).toHaveBeenCalledWith(true)
+  })
+})

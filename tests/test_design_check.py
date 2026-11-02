@@ -61,6 +61,11 @@ def test_an_arbitrary_shadow_fails(tmp_path: Path) -> None:
     assert _lines(tmp_path, '<p className="shadow-[0_2px_0_red]" />')
 
 
+def test_a_native_control_fails(tmp_path: Path) -> None:
+    """`accent-*` leaves the box to the platform: rounded on one OS, filled on another."""
+    assert _lines(tmp_path, '<input type="checkbox" className="size-5 accent-ink" />')
+
+
 def test_the_system_itself_passes(tmp_path: Path) -> None:
     markup = (
         '<div className="rounded-control border border-rule bg-sheet text-body font-medium" />\n'

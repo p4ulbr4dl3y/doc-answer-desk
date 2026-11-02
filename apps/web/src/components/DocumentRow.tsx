@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
-import { Button } from '@/components/ui'
+import { Button, Checkbox } from '@/components/ui'
 import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
@@ -104,12 +104,7 @@ export function DocumentRow({
     >
       {/* A 16px box is the glyph, not the target: the label around it is 44x44. */}
       <label className="relative z-10 flex size-11 shrink-0 items-start justify-center pt-1">
-        <input
-          type="checkbox"
-          className="size-5 accent-ink"
-          checked={selected}
-          onChange={(event) => onSelect(document.document_id, event.target.checked)}
-        />
+        <Checkbox checked={selected} onChange={(next) => onSelect(document.document_id, next)} />
         <span className="sr-only">Выбрать «{name}»</span>
       </label>
 

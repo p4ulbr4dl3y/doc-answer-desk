@@ -1,7 +1,7 @@
 import type { ChatSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K } from '@/lib/search'
 
-import { Select } from './ui'
+import { Checkbox, Select } from './ui'
 
 const K_OPTIONS = [5, 10, 20, 50]
 const PER_DOCUMENT_OPTIONS = [1, 2, 3, 5]
@@ -38,29 +38,11 @@ export function RequestSettings({
       {showStrict ? (
         <div>
           <label className="flex items-start gap-2">
-            {/* A native checkbox cannot be drawn in this palette: iOS paints it as a dark
-                square without a border, which on the dark sheet reads as a hole. */}
-            <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
-              <input
-                type="checkbox"
-                checked={strict}
-                disabled={!hasDocuments}
-                onChange={(event) => onChange({ strict: event.target.checked ? undefined : false })}
-                className="peer size-4 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink disabled:cursor-not-allowed disabled:border-rule-strong disabled:opacity-50"
-              />
-              <svg
-                viewBox="0 0 12 12"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className="pointer-events-none absolute size-3 text-sheet opacity-0 transition-opacity peer-checked:opacity-100"
-              >
-                <path d="M2 6.2 4.7 9 10 3.4" />
-              </svg>
-            </span>
+            <Checkbox
+              checked={strict}
+              disabled={!hasDocuments}
+              onChange={(next) => onChange({ strict: next ? undefined : false })}
+            />
             <span
               className={hasDocuments ? 'text-small text-ink-soft' : 'text-small text-ink-faint'}
             >

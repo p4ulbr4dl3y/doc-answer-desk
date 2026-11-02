@@ -462,6 +462,19 @@
     @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-[16px] text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body;
   }
 
+  /*
+   * A search field's × is painted by the platform in the platform's palette: macOS blue on
+   * paper, white in a dark room - the one colour in the interface nobody chose, and wrong
+   * whenever the app's theme and the operating system's disagree. Off. The value is still
+   * cleared by Escape and by the keyboard, and a field that needs a visible clear gets one
+   * drawn from `ink-faint`, not from the system.
+   */
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
   /* A marker anchor that is a button: the hover ring is drawn from the ink, so it works
      on both themes instead of hardcoding a light-mode shadow. */
   .marker-button {
