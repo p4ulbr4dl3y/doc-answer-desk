@@ -48,7 +48,7 @@ from ocrrag_lib_answer import (
 from ocrrag_lib_llm import ChatClient, Reply, accumulate_stream
 from pydantic import BaseModel
 
-from .settings import PlainSettings
+from .settings import PlainSettings, default_system_prompt
 
 log = logging.getLogger(__name__)
 
@@ -156,7 +156,7 @@ class PlainAnswerer(Answerer):
         )
         seen = {hit.chunk.id: hit for hit in shown}
         earlier = history_citations(opts.history)
-        system = self._settings.system_prompt
+        system = self._settings.system_prompt or default_system_prompt(self._settings.json_verdict)
         if self._settings.json_verdict:
             system += JSON_INSTRUCTION
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]

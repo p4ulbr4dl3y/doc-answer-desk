@@ -9,7 +9,12 @@ import httpx
 import pytest
 from ocrrag_core import AnswerDelta, AnswerOptions, Citation, Hit, PermanentError, Turn
 from ocrrag_core.types import Chunk
-from ocrrag_plugin_answerer_plain import PlainAnswerer, PlainSettings
+from ocrrag_plugin_answerer_plain import (
+    DEFAULT_SYSTEM_PROMPT,
+    PlainAnswerer,
+    PlainSettings,
+    default_system_prompt,
+)
 from ocrrag_plugin_answerer_plain.answerer import (
     EMPTY_ANSWER,
     REPAIR_PROMPT,
@@ -605,3 +610,29 @@ async def test_json_verdict_mode_does_not_stream_raw_json():
 
     assert answer.text == "Штраф 500 [d:2]"
     assert [event for event in seen if isinstance(event, AnswerDelta)] == []
+
+
+def test_text_mode_prompt_keeps_the_marker_and_json_mode_drops_it():
+    """The prompt must match the mode that is served, not merely be a good prompt.
+
+    A marker the schema ignores is not harmless: a model trained on instructions that promise
+    `ОТКАЗ:` while the target says "refusal": true learns to satisfy the sentence the reader
+    never sees. So the two variants differ exactly in the refusal wording.
+    """
+    text = default_system_prompt(json_verdict=False)
+    structured = default_system_prompt(json_verdict=True)
+
+    assert text == DEFAULT_SYSTEM_PROMPT
+    assert "ОТКАЗ:" in text
+    assert "refusal" not in text
+    assert "ОТКАЗ" not in structured
+    assert '"refusal": true' in structured
+    assert "Как заполнять refusal" in structured
+    # The rules themselves are shared: only the refusal part may differ.
+    assert structured.count("Каждый факт подкрепляй id фрагмента") == 1
+    assert structured.count("Таблицу читай по заголовкам") == 1
+
+
+def test_empty_system_prompt_means_the_default_for_the_served_mode():
+    assert PlainSettings().system_prompt == ""
+    assert PlainSettings(json_verdict=True).system_prompt == ""

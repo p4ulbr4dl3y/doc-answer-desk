@@ -53,6 +53,74 @@ DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по документам. 
   это отказ: первое слово ОТКАЗ:, одна фраза о том, чего именно не хватает, без цифр, без
   пересказа смежных данных и без ссылок [id]."""
 
+# The refusal wording is the only part of the instructions that a structured verdict changes.
+# In json mode the marker is dead weight and worse than dead: the prompt would demand a phrase
+# the `answer` field never needs, and a model trained to one wording answers the other. So the
+# json variant replaces exactly these fragments of the text prompt; an edit to either prompt that
+# breaks the match fails at import instead of drifting silently.
+_REFUSAL_BOUNDS_TXT = """\
+- Если фрагменты про другую тему и не отвечают на вопрос - начни ответ с "ОТКАЗ:" в начале
+  строки, скажи чего не хватает и не цитируй ничего.
+- Если тема та же, но ответ неполный - отвечай как обычно и укажи, чего не хватает,
+  без "ОТКАЗ:"."""
+
+_REFUSAL_BOUNDS_JSON = """\
+- Если фрагменты про другую тему и не отвечают на вопрос - поставь refusal: true, а в answer
+  одной фразой скажи, чего не хватает, и не цитируй ничего.
+- Если тема та же, но ответ неполный - отвечай как обычно, укажи, чего не хватает, и поставь
+  refusal: false."""
+
+_REFUSAL_EXAMPLE_TXT = '''Вопрос: какая погода на Марсе? ->
+"ОТКАЗ: во фрагментах нет сведений о погоде."'''
+
+_REFUSAL_EXAMPLE_JSON = """Вопрос: какая погода на Марсе? ->
+{"answer": "во фрагментах нет сведений о погоде.", "refusal": true}"""
+
+_REFUSAL_RULES_TXT = """\
+Как оформлять отказ (важно):
+- Первое слово ответа - ровно ОТКАЗ: заглавными буквами, с двоеточием сразу после слова,
+  без звёздочек, кавычек и markdown. Пример: "ОТКАЗ: во фрагментах нет данных о сроках."
+- В ответе-отказе не ставь ни одной ссылки вида [id], даже если фрагменты рядом по теме.
+- Другая страна, другой период, другая редакция или другая категория платежа - это другая
+  тема, то есть ОТКАЗ, а не частичный ответ. Не подставляй похожие данные вместо нужных.
+- Не пиши "нет сведений", "нет данных", "не указано" в обычном ответе. Если данных нет -
+  это отказ: первое слово ОТКАЗ:, одна фраза о том, чего именно не хватает, без цифр, без
+  пересказа смежных данных и без ссылок [id]."""
+
+_REFUSAL_RULES_JSON = """\
+Как заполнять refusal (важно):
+- refusal: true - только когда фрагменты не отвечают на вопрос: другая страна, другой период,
+  другая редакция или другая категория платежа. Не подставляй похожие данные вместо нужных.
+- В ответе-отказе не ставь ни одной ссылки вида [id], даже если фрагменты рядом по теме.
+- Не пиши "нет сведений", "нет данных", "не указано" при refusal: false. Если данных нет -
+  это отказ: одна фраза о том, чего именно не хватает, без цифр и без пересказа смежных данных."""
+
+_JSON_SWAPS = (
+    (_REFUSAL_BOUNDS_TXT, _REFUSAL_BOUNDS_JSON),
+    (_REFUSAL_EXAMPLE_TXT, _REFUSAL_EXAMPLE_JSON),
+    (_REFUSAL_RULES_TXT, _REFUSAL_RULES_JSON),
+)
+for _old, _new in _JSON_SWAPS:
+    if DEFAULT_SYSTEM_PROMPT.count(_old) != 1:
+        raise RuntimeError(
+            f"the text prompt lost a fragment, so the json variant cannot derive: {_old[:60]!r}"
+        )
+
+
+def default_system_prompt(json_verdict: bool) -> str:
+    """The instructions for the mode the answerer actually serves.
+
+    Text mode has only one way to report "no data" - a phrase at the start of the answer - so the
+    prompt drills the marker. With a structured verdict the field is the report, and asking for the
+    phrase as well teaches the model to satisfy a rule that the served schema ignores.
+    """
+    if not json_verdict:
+        return DEFAULT_SYSTEM_PROMPT
+    prompt = DEFAULT_SYSTEM_PROMPT
+    for old, new in _JSON_SWAPS:
+        prompt = prompt.replace(old, new)
+    return prompt
+
 
 class PlainSettings(Spec):
     """Connection to an OpenAI-compatible `/v1/chat/completions`, no tools offered.
@@ -89,7 +157,9 @@ class PlainSettings(Spec):
     max_context_chars: int = Field(default=24000, ge=500)
     max_history_tokens: int = Field(default=1500, ge=0)
     repair_truncated: bool = True
-    system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    # Empty means "the default for the served mode"; a configured prompt wins, and then the
+    # caller owns matching the mode it asked for.
+    system_prompt: str = ""
     # Diagnostic sink: one JSONL record per turn, same shape as the agent's trace, so two
     # modes can be compared line by line. Not part of the pipeline hash.
     trace_path: str = ""

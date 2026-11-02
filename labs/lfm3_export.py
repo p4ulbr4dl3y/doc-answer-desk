@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import pathlib
 from typing import Any
@@ -50,6 +51,16 @@ def main() -> int:
     parser.add_argument("--tail-chars", type=int, default=800)
     parser.add_argument("--no-markup", action="store_true", help="keep raw <td> soup")
     parser.add_argument(
+        "--system-prompt-file",
+        default="",
+        help="replace the system message with this text: train on the prompt we serve",
+    )
+    parser.add_argument(
+        "--json-target",
+        action="store_true",
+        help='wrap the completion as {"answer": ..., "refusal": bool} (json_verdict shape)',
+    )
+    parser.add_argument(
         "--keep-thinking",
         action="store_true",
         help="ask for reasoning mode instead (not what the answerer serves)",
@@ -62,6 +73,20 @@ def main() -> int:
     ]
     out = pathlib.Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
+
+    system_prompt = ""
+    if args.system_prompt_file:
+        system_prompt = (
+            pathlib.Path(args.system_prompt_file).expanduser().read_text(encoding="utf-8")
+        )
+        if not system_prompt.strip():
+            raise SystemExit(f"--system-prompt-file {args.system_prompt_file} is empty")
+        digest = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()[:16]
+        print(f"system prompt: {len(system_prompt)} chars, sha256 {digest}")
+    if args.json_target and not args.system_prompt_file:
+        print(
+            "warning: json targets without --system-prompt-file - the prompt does not ask for them"
+        )
 
     tok = None
     if args.fit_tokens:
@@ -98,6 +123,18 @@ def main() -> int:
     )
     for row in rows:
         prompt = [m for m in row["messages"] if m["role"] != "assistant"]
+        if system_prompt:
+            prompt = [
+                dict(m, content=system_prompt) if m["role"] == "system" else m for m in prompt
+            ]
+        # The refusal flag is the typed fact the served schema carries, so it has to be in the
+        # target the model learns: `refusal` true, not a phrase the schema ignores.
+        completion_text = row["target"]["text"]
+        if args.json_target:
+            completion_text = json.dumps(
+                {"answer": completion_text, "refusal": row["meta"]["variant"] == "refusal"},
+                ensure_ascii=False,
+            )
         if args.compact:
             prompt = [dict(m) for m in prompt]
             split = row["meta"]["split"]
@@ -123,7 +160,7 @@ def main() -> int:
                         message["content"] = head + sep + shrunk
                         if (
                             report["fallback"]
-                            or tokens_of(prompt, row["target"]["text"]) <= args.fit_tokens
+                            or tokens_of(prompt, completion_text) <= args.fit_tokens
                         ):
                             break
                     stats[split]["chars"] += len(message["content"])
@@ -156,8 +193,8 @@ def main() -> int:
                 budget = report.get("budget")
                 if budget:
                     used[budget] += 1
-        completion = [{"role": "assistant", "content": row["target"]["text"]}]
-        if not prompt or not row["target"]["text"]:
+        completion = [{"role": "assistant", "content": completion_text}]
+        if not prompt or not completion_text:
             continue
         by_split[row["meta"]["split"]].append(
             {
@@ -170,6 +207,12 @@ def main() -> int:
                     "document_id": row["meta"]["document_id"],
                     "kind": row["meta"]["kind"],
                     "reference": row["reference"],
+                    "system_prompt_sha": (
+                        hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()[:16]
+                        if system_prompt
+                        else ""
+                    ),
+                    "target_json": args.json_target,
                 },
             }
         )

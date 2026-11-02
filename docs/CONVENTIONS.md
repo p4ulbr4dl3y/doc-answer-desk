@@ -114,6 +114,9 @@
   ```
 - Решения — `docs/adr/NNNN-slug.md`: контекст, решение, альтернативы, последствия. Append-only.
 - Изменение контракта: `docs/tasks/contract-<port>-<change>.md` (`status: proposed`) -> одобрение S1 -> версия `port@N+1` -> ADR. Правка `ports.py` другим агентом в обход = отказ.
+- Правила интерфейса — `docs/DESIGN.md`, машинная часть — `make design`
+  (`scripts/design_check.py`, входит в `make ui-check`). Отклонение от них — ADR, а не
+  вкус в ревью.
 - `AGENTS.md` тонкий: правила + карта репо, без содержательных деталей.
 
 ## 6. CI (гейты PR)
