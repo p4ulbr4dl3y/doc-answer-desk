@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 
 import { useDismiss } from '@/lib/dismiss'
 import type { Panel, PanelSide } from '@/lib/popover'
-import { anchorOffset, coverOwnCard, roomAround } from '@/lib/popover'
+import { anchorOffset, coverOwnCard, roomAround, stickyTopInset } from '@/lib/popover'
 
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
@@ -23,8 +23,9 @@ function roomAt(node: Element | null): Panel {
   const box = node?.closest('form')?.getBoundingClientRect()
   if (!box) return roomAround(null)
   // A chooser that cannot fit beside a tall card takes the card's place instead of half
-  // leaving the window.
-  return coverOwnCard(box, roomAround(box))
+  // leaving the window; and the sticky masthead is not room, it is chrome.
+  const inset = stickyTopInset()
+  return coverOwnCard(box, roomAround(box, undefined, inset), undefined, inset)
 }
 
 /**
