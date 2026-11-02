@@ -9,6 +9,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
+import { KEEP_PLACE } from '@/lib/nav'
 import {
   corpusPages,
   documentName,
@@ -64,7 +65,7 @@ export function NewChatScreen() {
     void navigate({
       to: '/',
       search: (prev) => ({ ...prev, q: query.trim() || undefined, ...patch }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 

@@ -13,6 +13,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
+import { KEEP_PLACE } from '@/lib/nav'
 import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -206,7 +207,7 @@ export function SessionScreen() {
       to: '/chat/$sessionId',
       params: { sessionId },
       search: (prev) => ({ ...prev, open, tab: key }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -221,7 +222,7 @@ export function SessionScreen() {
         open: open.length > 0 ? open : undefined,
         tab: open.length > 0 ? open[open.length - 1] : undefined,
       }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -231,7 +232,7 @@ export function SessionScreen() {
       to: '/chat/$sessionId',
       params: { sessionId },
       search: (prev) => ({ ...prev, open: undefined, tab: undefined }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -478,7 +479,7 @@ export function SessionScreen() {
               to: '/chat/$sessionId',
               params: { sessionId },
               search: (prev) => ({ ...prev, tab: key }),
-              replace: true,
+              ...KEEP_PLACE,
             })
           }
           onClose={closeCitation}
