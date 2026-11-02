@@ -199,14 +199,23 @@ class Builder:
         }
 
     async def question(self, chunk: dict[str, Any]) -> tuple[str, str]:
+        messages = [{"role": "user", "content": f"{QUESTION_PROMPT}\n\nФрагмент:\n{chunk['text']}"}]
         with sft_runs.tag(f"question:{chunk['chunk_id']}"):
-            reply = await self.teacher.complete(
-                [{"role": "user", "content": f"{QUESTION_PROMPT}\n\nФрагмент:\n{chunk['text']}"}],
-                max_tokens=400,
-            )
+            reply = await self.teacher.complete(messages, max_tokens=400)
         usage = reply.usage
         self.meter(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
-        made = extract_json(reply.content)
+        try:
+            made = extract_json(reply.content)
+        except (ValueError, json.JSONDecodeError):
+            # The model sometimes leaves a long quoted answer unterminated and the reply has no
+            # JSON at all. The cache is keyed by the whole request, so an identical retry would
+            # replay the same broken bytes forever: the retry must differ, or the chunk is
+            # permanently poisoned (45 chunks were left behind by exactly this).
+            with sft_runs.tag(f"question-retry:{chunk['chunk_id']}"):
+                reply = await self.teacher.complete(messages, max_tokens=400, temperature=0.4)
+            usage = reply.usage
+            self.meter(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
+            made = extract_json(reply.content)
         return made["question"], made["answer"]
 
     async def answerable(self, question: str, hits: Any, chunk_id: str = "") -> bool | None:
