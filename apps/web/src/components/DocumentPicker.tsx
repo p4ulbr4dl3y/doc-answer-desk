@@ -3,15 +3,16 @@ import type { KeyboardEvent } from 'react'
 
 import { collidingNames } from '@/lib/format'
 import { OPTION_BASE, nextIndex, optionTone, revealOption } from '@/lib/listbox'
-import { rankBy } from '@/lib/rank'
+import { matchesQuery, rankBy } from '@/lib/rank'
 
 export type DocumentOption = {
   id: string
   name: string
   /**
-   * The file the document came from. Printed only when two documents share a name: the
-   * corpus can hold six rows called "ПРИКАЗЫВАЮ:", and there the file is the only thing
-   * that tells one from another.
+   * The file the document came from. Printed when two documents share a name — the corpus
+   * can hold six rows called "ПРИКАЗЫВАЮ:", and there the file is the only thing that tells
+   * one from another — and when the file is the line the query found, because a row that
+   * matches a name it does not show reads as a mistake.
    */
   meta?: string
 }
@@ -55,7 +56,10 @@ export function DocumentPicker({
   const query = needle.trim().toLocaleLowerCase('ru')
   // The same ranking the command palette uses: a prefix beats a word prefix beats a
   // substring, so the row Enter would take is the row the eye expects.
-  const matches = useMemo(() => rankBy(query, options, (option) => option.name), [query, options])
+  const matches = useMemo(
+    () => rankBy(query, options, (option) => [option.name, option.meta ?? '']),
+    [query, options],
+  )
   const visible = matches.slice(0, LIMIT)
   const current = active >= 0 && visible.length > 0 ? Math.min(active, visible.length - 1) : -1
 
@@ -63,10 +67,24 @@ export function DocumentPicker({
   // has to say which of the six it is.
   const colliding = useMemo(() => collidingNames(options.map((option) => option.name)), [options])
 
+  // A row answered by its file name has to show that file name: the query is nowhere in
+  // the title, and an unexplained match looks like a bug in the search.
+  const explainedByFile = useMemo(() => {
+    const ids = new Set<string>()
+    if (!query) return ids
+    for (const option of matches) {
+      if (!option.meta) continue
+      if (!matchesQuery(option.name, query) && matchesQuery(option.meta, query)) ids.add(option.id)
+    }
+    return ids
+  }, [matches, query])
+
   // An attached document is not in the list, so a reader searching for it would read
   // "Такого документа нет" about a document that is in the question right above.
   const alreadyAttached = query
-    ? attached.filter((option) => option.name.toLocaleLowerCase('ru').includes(query))
+    ? attached.filter(
+        (option) => matchesQuery(option.name, query) || matchesQuery(option.meta ?? '', query),
+      )
     : attached
 
   const optionId = (index: number) => `${id}-option-${index}`
@@ -93,16 +111,18 @@ export function DocumentPicker({
   }
 
   function emptyState() {
-    if (options.length === 0 && attached.length > 0) {
-      return 'Все документы уже в вопросе.'
-    }
+    // Naming the document beats counting the corpus: "already in the question" is an answer,
+    // "everything is attached" is a wall.
     if (alreadyAttached.length > 0) {
       const [first] = alreadyAttached
       return alreadyAttached.length === 1
         ? `«${first?.name}» уже в вопросе.`
         : `Уже в вопросе: ${alreadyAttached.length}.`
     }
-    return 'Такого документа нет. Ищите по фрагменту названия.'
+    if (options.length === 0 && attached.length > 0) {
+      return 'Все документы уже в вопросе.'
+    }
+    return 'Такого документа нет. Ищите по фрагменту названия или файла.'
   }
 
   return (
@@ -135,8 +155,8 @@ export function DocumentPicker({
           setActive(0)
         }}
         onKeyDown={keyDown}
-        placeholder="Название документа"
-        aria-label="Название документа"
+        placeholder="Название или файл"
+        aria-label="Название документа или имя файла"
         className="field min-h-11 shrink-0 bg-sheet px-2 md:min-h-9"
       />
       {visible.length === 0 ? (
@@ -153,10 +173,11 @@ export function DocumentPicker({
               // A title reaches the eye twice: two lines in the row, and the whole of it
               // on hover where the row cuts it. A cut name that cannot be read anywhere is
               // a row a reader cannot choose.
-              const source =
-                colliding.has(option.name) && option.meta && option.meta !== option.name
-                  ? option.meta
-                  : null
+              const shown =
+                Boolean(option.meta) &&
+                option.meta !== option.name &&
+                (colliding.has(option.name) || explainedByFile.has(option.id))
+              const source = shown ? option.meta : null
               return (
                 <li key={option.id}>
                   <button

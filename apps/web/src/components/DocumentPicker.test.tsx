@@ -48,6 +48,39 @@ describe('DocumentPicker', () => {
     expect(onPick).toHaveBeenCalledWith('d3')
   })
 
+  it('finds a document by its file name and shows that file name', async () => {
+    const user = userEvent.setup()
+    picker()
+
+    await user.type(screen.getByRole('combobox'), 'prikaz-42')
+
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(1)
+    // The title says nothing the query said, so the row prints the line that answered.
+    expect(options[0]).toHaveTextContent('prikaz-42.pdf')
+  })
+
+  it('does not print a file name no query asked for', async () => {
+    const user = userEvent.setup()
+    picker({ options: [{ id: 'd9', name: 'ЗАКЛЮЧЕНИЕ', meta: 'zakl.pdf' }] })
+
+    await user.type(screen.getByRole('combobox'), 'закл')
+
+    expect(screen.getByRole('option')).not.toHaveTextContent('zakl.pdf')
+  })
+
+  it('says an attached document is attached when the file name finds it', async () => {
+    const user = userEvent.setup()
+    picker({
+      options: [],
+      attached: [{ id: 'a1', name: 'ПРИКАЗЫВАЮ:', meta: 'prikaz-41.pdf' }],
+    })
+
+    await user.type(screen.getByRole('combobox'), 'prikaz-41')
+
+    expect(screen.getByText('«ПРИКАЗЫВАЮ:» уже в вопросе.')).toBeInTheDocument()
+  })
+
   it('lands the cursor on the first row when the arrows are pressed', async () => {
     const user = userEvent.setup()
     picker()
