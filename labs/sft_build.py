@@ -34,7 +34,7 @@ from typing import Any
 import sft_cache
 import sft_rig
 import sft_runs
-from ocrrag_core import load_spec, pack
+from ocrrag_core import LlmFailed, load_spec, pack
 from ocrrag_core.pipeline import Pipeline
 from ocrrag_lib_answer import JSON_INSTRUCTION, user_message
 from ocrrag_lib_llm import ChatClient
@@ -42,6 +42,9 @@ from ocrrag_plugin_answerer_plain.answerer import select_hits
 
 PRICES = sft_runs.PRICES_USD_PER_TOKEN
 PRICE_IN, PRICE_OUT = PRICES["input"], PRICES["output"]
+
+RETRIES = 3
+RETRY_BACKOFF = 10.0
 
 QUESTION_PROMPT = """Ты готовишь данные для проверки ассистента по документам.
 
@@ -200,23 +203,29 @@ class Builder:
 
     async def question(self, chunk: dict[str, Any]) -> tuple[str, str]:
         messages = [{"role": "user", "content": f"{QUESTION_PROMPT}\n\nФрагмент:\n{chunk['text']}"}]
-        with sft_runs.tag(f"question:{chunk['chunk_id']}"):
-            reply = await self.teacher.complete(messages, max_tokens=400)
-        usage = reply.usage
-        self.meter(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
-        try:
-            made = extract_json(reply.content)
-        except (ValueError, json.JSONDecodeError):
-            # The model sometimes leaves a long quoted answer unterminated and the reply has no
-            # JSON at all. The cache is keyed by the whole request, so an identical retry would
-            # replay the same broken bytes forever: the retry must differ, or the chunk is
-            # permanently poisoned (45 chunks were left behind by exactly this).
-            with sft_runs.tag(f"question-retry:{chunk['chunk_id']}"):
-                reply = await self.teacher.complete(messages, max_tokens=400, temperature=0.4)
+        # The model sometimes leaves a long quoted answer unterminated and the reply has no
+        # JSON at all. The cache is keyed by the whole request, so an identical retry would
+        # replay the same broken bytes forever: every attempt must differ, or the chunk is
+        # permanently poisoned (45 chunks were left behind by exactly this).
+        last: Exception | None = None
+        for attempt, (temperature, max_tokens) in enumerate(
+            ((0.0, 400), (0.4, 500), (0.8, 600)), 1
+        ):
+            with sft_runs.tag(
+                f"question:{chunk['chunk_id']}" + (f":{attempt}" if attempt > 1 else "")
+            ):
+                reply = await self.teacher.complete(
+                    messages, max_tokens=max_tokens, temperature=temperature
+                )
             usage = reply.usage
             self.meter(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
-            made = extract_json(reply.content)
-        return made["question"], made["answer"]
+            try:
+                made = extract_json(reply.content)
+            except (ValueError, json.JSONDecodeError) as exc:
+                last = exc
+                continue
+            return made["question"], made["answer"]
+        raise ValueError(f"no json after 3 attempts: {last}")
 
     async def answerable(self, question: str, hits: Any, chunk_id: str = "") -> bool | None:
         """The judge is the negative's only gate: it must be sure the fact is absent."""
@@ -520,15 +529,33 @@ async def build(args: argparse.Namespace) -> int:
             )
 
         async def one(index: int, chunk: dict[str, Any]) -> None:
-            try:
-                made = await builder.sample(chunk)
-            except Exception as exc:  # a failed chunk must not kill the run
-                run.error(f"chunk:{chunk['chunk_id']}", exc)
-                print(
-                    f"[{index}/{len(chunks)}] {chunk['chunk_id']} FAILED "
-                    f"{type(exc).__name__}: {exc}"
-                )
-                return
+            # A transport blip is not a verdict: 36 chunks were lost in one burst to a
+            # network hiccup and had to be paid for again on the next resume. The cache
+            # makes the successful calls of a retried chunk free.
+            for attempt in range(1, RETRIES + 1):
+                try:
+                    made = await builder.sample(chunk)
+                    break
+                except (LlmFailed, TimeoutError, OSError) as exc:
+                    if attempt == RETRIES:
+                        run.error(f"chunk:{chunk['chunk_id']}", exc)
+                        print(
+                            f"[{index}/{len(chunks)}] {chunk['chunk_id'][:8]} FAILED after "
+                            f"{RETRIES} attempts: {type(exc).__name__}: {exc}"
+                        )
+                        return
+                    print(
+                        f"[{index}/{len(chunks)}] {chunk['chunk_id'][:8]} retry {attempt} "
+                        f"in {RETRY_BACKOFF * attempt}s: {type(exc).__name__}: {exc}"
+                    )
+                    await asyncio.sleep(RETRY_BACKOFF * attempt)
+                except Exception as exc:  # a failed chunk must not kill the run
+                    run.error(f"chunk:{chunk['chunk_id']}", exc)
+                    print(
+                        f"[{index}/{len(chunks)}] {chunk['chunk_id']} FAILED "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    return
             # `sample` returns one record when the question guard throws the chunk away and
             # two when the chunk produced a positive and a negative: the caller must not
             # assume the shape, because an unpacking error kills the whole run (it did).
