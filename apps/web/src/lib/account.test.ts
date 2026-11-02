@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { MeResponse } from '@/api/types'
-import { canSignOut, clearSession, describeKey, scopeLabels } from '@/lib/account'
+import { canSignOut, clearSession, describeKey } from '@/lib/account'
 import { SCAN_TONE_KEY, THEME_KEY } from '@/lib/theme'
 import { getToken, setToken } from '@/lib/token'
 
@@ -10,21 +10,16 @@ const token = { kind: 'token', scopes: ['ask', 'search', 'ingest'] } as MeRespon
 const local = { kind: 'local', scopes: [] } as MeResponse
 
 describe('describeKey', () => {
-  it('names the work a key can do, in the order a reader reaches for it', () => {
-    expect(describeKey(token)).toBe('Ключ доступа: вопросы, поиск, загрузка и правка')
+  // Silent by default. The scopes were the loudest thing in the menu and the only reader who
+  // needs them reads API docs; a heading over a button the reader pressed says nothing.
+  it('says nothing about a key that works', () => {
+    expect(describeKey(token)).toBeNull()
+    expect(describeKey(undefined)).toBeNull()
   })
 
-  it('prints a scope it does not know instead of hiding it', () => {
-    expect(scopeLabels(['purge', 'search'])).toEqual(['поиск', 'purge'])
-  })
-
-  it('does not pretend a key without scopes is broken', () => {
-    expect(describeKey({ kind: 'token', scopes: [] } as MeResponse)).toBe('Ключ доступа без прав')
-  })
-
-  it('says when there is no key at all', () => {
+  it('explains the two states the menu cannot show on its own', () => {
     expect(describeKey(local)).toBe('Локальный доступ без ключа')
-    expect(describeKey(undefined)).toBe('Проверяю ключ…')
+    expect(describeKey({ kind: 'token', scopes: [] } as MeResponse)).toBe('Ключ доступа без прав')
   })
 })
 

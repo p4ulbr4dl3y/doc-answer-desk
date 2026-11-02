@@ -83,6 +83,10 @@
   --color-jade-soft: #e0ebe2;
   --color-rust: #9e352b;
   --color-rust-soft: #f6e4e0;
+  /* A destructive *surface* is not a destructive *ink*: the same token cannot be
+     both, or the fill turns pale in the dark. */
+  --color-rust-fill: #9e352b;
+  --color-on-danger: #fbfcf7;
   --color-azure: #2e4a86;
   --color-azure-soft: #e4e9f4;
 
@@ -155,6 +159,8 @@
   --color-jade-soft: #1b2a21;
   --color-rust: #e5948a;
   --color-rust-soft: #2e1c18;
+  --color-rust-fill: #8d3529;
+  --color-on-danger: #f4f1e7;
   --color-azure: #a3b5e2;
   --color-azure-soft: #1c2333;
 

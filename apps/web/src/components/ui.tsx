@@ -26,7 +26,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost: 'text-ink-soft can-hover:bg-rule/60 can-hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust can-hover:bg-rust-soft disabled:text-rust/40',
-  danger: 'bg-rust text-sheet can-hover:bg-rust/90 disabled:bg-rust/40',
+  danger: 'bg-rust-fill text-on-danger can-hover:bg-rust-fill/90 disabled:bg-rust-fill/40',
 }
 
 const SIZES: Record<ButtonSize, string> = {

@@ -15,33 +15,22 @@
 import type { MeResponse } from '@/api/types'
 import { setToken } from '@/lib/token'
 
-/** Scope names are API vocabulary; the reader gets the work, not the verb. */
-const SCOPE_LABELS: Record<string, string> = {
-  ask: 'вопросы',
-  search: 'поиск',
-  ingest: 'загрузка и правка',
-  'sessions:write': 'диалоги',
-}
-
 /**
- * Scopes in the order a reader reaches for them. An unknown scope is printed as it is
- * rather than dropped: a key that can do something we did not name must still say so.
+ * The one line this menu may print about the key - or nothing.
+ *
+ * The rule is the panel's: a line survives only if it says something the menu does not
+ * already show. A reader holding a working key opened this menu for the theme and the way
+ * out; "Ключ доступа" over a key button that they pressed themselves was pure restatement,
+ * and the scopes under it were API vocabulary for a question nobody asked. Two states do
+ * explain something the menu cannot show on its own:
+ *
+ * - `local`: there is no key to give up, which is why the exit row is missing.
+ * - `token` with no scopes: the key is real, but it will not do anything.
  */
-export function scopeLabels(scopes: readonly string[]): string[] {
-  const known = Object.keys(SCOPE_LABELS).filter((scope) => scopes.includes(scope))
-  const unknown = scopes.filter((scope) => !(scope in SCOPE_LABELS))
-  return [...known.flatMap((scope) => SCOPE_LABELS[scope] ?? []), ...unknown]
-}
-
-/**
- * One line that answers "what is this key", sized for a menu row. A key with no scopes is
- * a fact, not an error state: the server still answers `/me`.
- */
-export function describeKey(me: MeResponse | undefined): string {
-  if (!me) return 'Проверяю ключ…'
+export function describeKey(me: MeResponse | undefined): string | null {
+  if (!me) return null
   if (me.kind === 'local') return 'Локальный доступ без ключа'
-  const labels = scopeLabels(me.scopes)
-  return labels.length > 0 ? `Ключ доступа: ${labels.join(', ')}` : 'Ключ доступа без прав'
+  return me.scopes.length > 0 ? null : 'Ключ доступа без прав'
 }
 
 /** A local server has nothing to leave: the row would be a button that does nothing. */

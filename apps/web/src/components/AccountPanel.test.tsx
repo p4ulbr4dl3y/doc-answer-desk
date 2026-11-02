@@ -23,9 +23,14 @@ function panel(me: MeResponse | undefined, onSignOut = vi.fn(), onTheme = vi.fn(
 }
 
 describe('the global panel', () => {
-  it('names the key it belongs to', () => {
+  it('prints no heading over a key that works', () => {
     panel(token)
-    expect(screen.getByText('Ключ доступа: вопросы, поиск')).toBeDefined()
+    expect(screen.queryByText('Ключ доступа')).toBeNull()
+  })
+
+  it('explains why there is no exit row when the server runs without a key', () => {
+    panel({ kind: 'local', scopes: [] } as MeResponse)
+    expect(screen.getByText('Локальный доступ без ключа')).toBeDefined()
   })
 
   it('offers the way out only when there is a key to give up', () => {
