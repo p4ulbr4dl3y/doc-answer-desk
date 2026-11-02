@@ -1,4 +1,5 @@
 import type { CorrectionPage, Page, PageLayoutBody } from '@/api/types'
+import type { DraftBlock } from '@/lib/corrections'
 
 import { PageDoubt } from './PageDoubt'
 import { PageEditor, type CorrectionResult } from './PageEditor'
@@ -25,6 +26,7 @@ export function PageCorrection({
   onReload,
   onRestore,
   canEditWithoutRow = false,
+  seed,
   children,
 }: {
   page: Page
@@ -42,6 +44,8 @@ export function PageCorrection({
   onRestore: (() => Promise<void>) | undefined
   /** The report cannot mention a page with no text at all, but it can still be typed. */
   canEditWithoutRow?: boolean
+  /** Lines read from a region of the scan; they arrive with the editor, not before it. */
+  seed?: readonly DraftBlock[]
   /** How this page is read when it is not being edited. */
   children: React.ReactNode
 }) {
@@ -54,7 +58,7 @@ export function PageCorrection({
         /* Keyed by the revision the server reports: when a refetch brings a new one, the
            editor remounts on the fresh page instead of holding a draft that can only ever
            be refused again. */
-        key={`${page.index}:${revision}`}
+        key={`${page.index}:${revision}:${seed?.[0]?.id ?? ''}`}
         page={page}
         doubt={row}
         saving={saving}
@@ -63,6 +67,7 @@ export function PageCorrection({
         onCancel={onCancel}
         onReload={onReload}
         onRestore={onRestore}
+        seed={seed}
       />
     )
   }

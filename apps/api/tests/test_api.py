@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import time
 from pathlib import Path
@@ -39,6 +40,7 @@ from ocrrag_core.testing import (
     FakeStore,
 )
 from ocrrag_services import LOCAL_PRINCIPAL
+from PIL import Image
 
 SPEC = """
 version: "2"
@@ -1757,3 +1759,105 @@ def test_a_rebuilt_document_still_lets_a_person_undo_their_page(tmp_path: Path) 
 
     assert correctable["pages"][0]["revision"] == 1, "a rebuilt page is still a person's"
     assert after["pages"][0]["blocks"][0]["text"] == original, "undo returns the machine's text"
+
+
+class _RegionOcr(_ScanOcr):
+    """OCR that reads whatever raster it is given, in the frame of that raster.
+
+    A real engine answers about the crop it was handed and knows nothing about the page it
+    came from, so the fake must be equally ignorant: the size comes from the bytes.
+    """
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        if not raw.media_type.startswith("image/"):
+            return await super().to_document(raw)
+        width, height = Image.open(io.BytesIO(raw.data)).size
+        return Document(
+            id="",
+            source=raw.uri,
+            content_hash=raw.content_hash,
+            media_type=raw.media_type,
+            pages=(
+                Page(
+                    index=0,
+                    width=width,
+                    height=height,
+                    blocks=(
+                        Block(
+                            id="r0",
+                            type="figure",
+                            text="выручка 2025",
+                            bbox=BBox(x0=0, y0=0, x1=width, y1=height / 2),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+
+def test_a_region_is_read_and_nothing_is_written(tmp_path: Path) -> None:
+    """The figure nobody read: the button answers with text, the page stays as it was."""
+    with _client(tmp_path, ocr=_RegionOcr()) as client:
+        document_id = _upload_scan(client)
+        before = client.get(f"/documents/{document_id}/pages").json()
+        page = before["pages"][0]
+        response = client.post(
+            f"/documents/{document_id}/pages/0/recognize",
+            json={"box": [0, 0, page["width"], page["height"]]},
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["index"] == 0
+    (block,) = body["blocks"]
+    # Read out of a figure, so it is text: a `figure` block would be dropped by the chunker.
+    assert (block["text"], block["type"]) == ("выручка 2025", "text")
+    assert block["bbox"] == {
+        "x0": 0,
+        "y0": 0,
+        "x1": page["width"],
+        "y1": page["height"] / 2,
+    }
+    assert after == before, "recognizing a region is a read"
+
+
+def test_a_smudge_is_not_sent_to_the_engine(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RegionOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.post(
+            f"/documents/{document_id}/pages/0/recognize", json={"box": [5, 5, 10, 400]}
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ConfigError"
+
+
+def test_a_region_of_a_page_that_is_not_there_is_a_404(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RegionOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.post(
+            f"/documents/{document_id}/pages/7/recognize", json={"box": [0, 0, 100, 100]}
+        )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NotFound"
+
+
+def test_an_engine_that_cannot_read_a_raster_says_so(tmp_path: Path) -> None:
+    """The replay rig answers with its own failure instead of an empty page."""
+
+    class _BlindOcr(_ScanOcr):
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            if raw.media_type.startswith("image/"):
+                raise PermanentError("no recording for these bytes")
+            return await super().to_document(raw)
+
+    with _client(tmp_path, ocr=_BlindOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.post(
+            f"/documents/{document_id}/pages/0/recognize", json={"box": [0, 0, 100, 100]}
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "PermanentError"

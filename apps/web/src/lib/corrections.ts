@@ -69,13 +69,38 @@ export function toDraft(page: Page, revision: number): PageDraft {
     width: page.width,
     height: page.height,
     revision,
-    blocks: page.blocks.map((block) => ({
-      id: block.block_id,
-      type: block.type,
-      text: block.text,
-      bbox: toBbox(block.bbox),
-      tables: block.tables,
-    })),
+    blocks: page.blocks.map((block) =>
+      draftBlock({
+        id: block.block_id,
+        type: block.type,
+        text: block.text,
+        bbox: block.bbox,
+        tables: block.tables,
+      }),
+    ),
+  }
+}
+
+/**
+ * One block as the editor holds it.
+ *
+ * The page read back carries a loose geometry list; the editor and the save want a
+ * rectangle or nothing. This is also where text read out of a figure stops being a
+ * `figure`: the chunker drops that type, so a line a person saved would index as nothing.
+ */
+export function draftBlock(block: {
+  id: string
+  type: string
+  text: string
+  bbox?: number[] | null
+  tables?: PageBlock['tables']
+}): DraftBlock {
+  return {
+    id: block.id,
+    type: block.type,
+    text: block.text,
+    bbox: toBbox(block.bbox),
+    tables: block.tables ?? [],
   }
 }
 

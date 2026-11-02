@@ -16,6 +16,7 @@ import {
   usePageRaster,
   usePages,
   usePutPageLayout,
+  useRecognizeRegion,
   useReindexDocument,
   useReview,
   useUpdateDocumentMeta,
@@ -24,10 +25,12 @@ import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import { PageDoubt } from '@/components/PageDoubt'
 import { PageCorrection } from '@/components/PageCorrection'
+import { RegionRead } from '@/components/RegionRead'
 import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
 import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import type { DraftBlock } from '@/lib/corrections'
 import { useDismiss } from '@/lib/dismiss'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, stripLeadingTitle } from '@/lib/document'
@@ -35,6 +38,7 @@ import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { panelAnchor, roomAround } from '@/lib/popover'
+import { regionDraft, type RegionBox } from '@/lib/region'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -335,6 +339,7 @@ export function DocumentScreen() {
   // second copy of the rule on the screen that exists to catch the first one's mistakes.
   const review = useReview(documentId)
   const putLayout = usePutPageLayout(documentId)
+  const recognize = useRecognizeRegion(documentId)
   const reindex = useReindexDocument(documentId)
   const restoreLayout = useDeletePageLayout(documentId)
   const remove = useDeleteDocument()
@@ -352,6 +357,10 @@ export function DocumentScreen() {
   const [query, setQuery] = useState('')
   /** One page at a time: a page is the unit a person corrects (ADR-0044). */
   const [editing, setEditing] = useState<number | null>(null)
+  /** The rectangle a person drew on the scan and the read that answers it, one page's. */
+  const [region, setRegion] = useState<{ index: number; box: RegionBox } | null>(null)
+  /** Lines waiting for the editor: they are not on the page until it saves. */
+  const [seed, setSeed] = useState<{ index: number; blocks: DraftBlock[] } | null>(null)
   const [hit, setHit] = useState(0)
   // One view mode for the whole document: switching it once should show every page the
   // same way, not leave the reader flipping a switch on each sheet. The mode is tagged
@@ -532,6 +541,34 @@ export function DocumentScreen() {
     } catch (error) {
       return { saved: false as const, error }
     }
+  }
+
+  /**
+   * Read a rectangle of a scan.
+   *
+   * One gesture is one act: drawing the box asks the question, so there is no second
+   * «прочитать» to press. Nothing is written — the answer waits in `RegionRead` until a
+   * person puts it into the editor.
+   */
+  function readRegion(index: number, box: RegionBox) {
+    setSeed(null)
+    setRegion({ index, box })
+    recognize.mutate({ index, box })
+  }
+
+  /** Hand the read lines to the editor of the page they were cut from. */
+  function insertRegion(index: number) {
+    const blocks = regionDraft(recognize.data?.blocks ?? [], `${index}:${region?.box.y0 ?? 0}`)
+    if (blocks.length === 0) return
+    setSeed({ index, blocks })
+    setEditing(index)
+    setRegion(null)
+    recognize.reset()
+  }
+
+  function closeEditor() {
+    setEditing(null)
+    setSeed(null)
   }
 
   /** Take a page back to the machine's reading, or nothing when it is already the machine's. */
@@ -1329,14 +1366,18 @@ export function DocumentScreen() {
                         canEditWithoutRow={pageContent.length === 0}
                         saving={putLayout.isPending}
                         restoring={restoreLayout.isPending}
-                        onEdit={() => setEditing(page.index)}
+                        onEdit={() => {
+                          setSeed(null)
+                          setEditing(page.index)
+                        }}
                         onSave={(body) => savePage(page.index, body)}
-                        onCancel={() => setEditing(null)}
+                        onCancel={closeEditor}
                         onReload={() => {
                           setEditing(null)
                           void review.refetch()
                         }}
                         onRestore={restorePage(page.index)}
+                        seed={seed?.index === page.index ? seed.blocks : undefined}
                       >
                         {pageContent.length > 0 ? (
                           <DocumentView blocks={pageContent} query={query} mode="text" />
@@ -1401,7 +1442,33 @@ export function DocumentScreen() {
                         flat
                         activeBlockIds={activeBlockIds}
                         scrollToActive={false}
+                        region={region?.index === page.index ? region.box : null}
+                        onSelectRegion={
+                          allowed && editing === null
+                            ? (box) => readRegion(page.index, box)
+                            : undefined
+                        }
                       />
+                      {/* The read belongs under the scan it came from: it is addressed to
+                          this rectangle, and putting it in a dialog would hide the figure
+                          a person is trying to read. */}
+                      {region?.index === page.index ? (
+                        <RegionRead
+                          box={region.box}
+                          busy={recognize.isPending}
+                          error={recognize.error}
+                          texts={
+                            recognize.isPending
+                              ? []
+                              : (recognize.data?.blocks ?? []).map((block) => block.text)
+                          }
+                          onInsert={() => insertRegion(page.index)}
+                          onDismiss={() => {
+                            setRegion(null)
+                            recognize.reset()
+                          }}
+                        />
+                      ) : null}
                     </section>
                   ))}
                 </div>
@@ -1430,14 +1497,18 @@ export function DocumentScreen() {
                       canEditWithoutRow={pageContent.length === 0}
                       saving={putLayout.isPending}
                       restoring={restoreLayout.isPending}
-                      onEdit={() => setEditing(page.index)}
+                      onEdit={() => {
+                        setSeed(null)
+                        setEditing(page.index)
+                      }}
                       onSave={(body) => savePage(page.index, body)}
-                      onCancel={() => setEditing(null)}
+                      onCancel={closeEditor}
                       onReload={() => {
                         setEditing(null)
                         void review.refetch()
                       }}
                       onRestore={restorePage(page.index)}
+                      seed={seed?.index === page.index ? seed.blocks : undefined}
                     >
                       {pageContent.length > 0 ? (
                         <DocumentView

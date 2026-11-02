@@ -165,6 +165,21 @@ export function useDeletePageLayout(documentId: string) {
 }
 
 /**
+ * Read a rectangle of a page.
+ *
+ * Nothing is invalidated: the answer is text this screen is about to hand to an editor, and
+ * no store moved. A refetch here would refetch a page nobody changed.
+ */
+export function useRecognizeRegion(documentId: string) {
+  return useMutation({
+    mutationFn: (input: {
+      index: number
+      box: { x0: number; y0: number; x1: number; y1: number }
+    }) => api.recognizeRegion(documentId, input.index, input.box),
+  })
+}
+
+/**
  * Rebuild the chunks of one document after a page was corrected.
  *
  * A write, so it invalidates what a write changes: every search result built from the old

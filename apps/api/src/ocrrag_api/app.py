@@ -34,6 +34,7 @@ from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import (
     AnswerCompleted,
     AnswerDelta,
+    BBox,
     ConfigError,
     DeadlineExceeded,
     HitsFound,
@@ -75,6 +76,7 @@ from ocrrag_services import (
     PipelineInfo,
     PipelineService,
     Principal,
+    RegionReport,
     ReindexReport,
     ScanReport,
     SessionDetail,
@@ -131,6 +133,7 @@ from .schemas import (
     PageLayoutRequest,
     PageResponse,
     PagesResponse,
+    RegionRequest,
     RenameRequest,
     RowResponse,
     SearchRequest,
@@ -225,6 +228,7 @@ def create_app(
             page_layout,
             put_page_layout,
             delete_page_layout,
+            recognize_region,
             document_page_image,
             document_raw,
             sources,
@@ -878,6 +882,27 @@ async def delete_page_layout(
     return await state.service.delete_page_layout(
         principal, document_id, index, expected_revision=expected_revision
     )
+
+
+@post("/documents/{document_id:str}/pages/{index:int}/recognize", status_code=200)
+async def recognize_region(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    index: Annotated[int, FromPath[int], Parameter(ge=0)],
+    data: Annotated[
+        RegionRequest,
+        Body(description="The rectangle to read, in the page's own units"),
+    ],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> RegionReport:
+    """Read one rectangle of a page — the figure whose labels nobody read (ADR-0044).
+
+    A `POST` that writes nothing: the answer is text a person has not accepted yet, and it
+    becomes part of the page only through `PUT …/layout`. Scope `ingest`, because this is OCR
+    work and its only use is a page someone is about to write.
+    """
+    box = BBox(x0=data.box[0], y0=data.box[1], x1=data.box[2], y1=data.box[3])
+    return await state.service.recognize_region(principal, document_id, index, box)
 
 
 @get("/documents/{document_id:str}/pages/{index:int}/image")

@@ -91,4 +91,92 @@ describe('ScanPage', () => {
 
     expect(screen.getByText(/Скана этой страницы нет/)).toBeInTheDocument()
   })
+
+  it('reads the rectangle a person drew, in page units', () => {
+    mockImage()
+    const onSelectRegion = vi.fn()
+    render(<ScanPage documentId="doc-1" page={PAGE} onSelectRegion={onSelectRegion} />)
+
+    const figure = document.querySelector('figure') as HTMLElement
+    // The raster is drawn 500px wide for a 1000x2000 page: the drag is measured against the
+    // drawn size, and the answer must be in the page's own units.
+    figure.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 500,
+        height: 1000,
+        right: 500,
+        bottom: 1000,
+        x: 0,
+        y: 0,
+      }) as DOMRect
+
+    fireEvent.pointerDown(figure, { clientX: 50, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(figure, { clientX: 150, clientY: 300, pointerId: 1 })
+    fireEvent.pointerUp(figure, { clientX: 150, clientY: 300, pointerId: 1 })
+
+    expect(onSelectRegion).toHaveBeenCalledWith({ x0: 100, y0: 200, x1: 300, y1: 600 })
+  })
+
+  it('ignores a click that slipped on the scan', () => {
+    mockImage()
+    const onSelectRegion = vi.fn()
+    render(<ScanPage documentId="doc-1" page={PAGE} onSelectRegion={onSelectRegion} />)
+
+    const figure = document.querySelector('figure') as HTMLElement
+    figure.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 500,
+        height: 1000,
+        right: 500,
+        bottom: 1000,
+        x: 0,
+        y: 0,
+      }) as DOMRect
+
+    fireEvent.pointerDown(figure, { clientX: 50, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(figure, { clientX: 51, clientY: 101, pointerId: 1 })
+
+    expect(onSelectRegion).not.toHaveBeenCalled()
+  })
+
+  it('does not offer a rectangle where a page cannot be corrected', () => {
+    mockImage()
+    render(<ScanPage documentId="doc-1" page={PAGE} />)
+
+    expect(document.querySelector('[data-region-select]')).toBeNull()
+  })
+
+  it('still reads the rectangle when the browser refuses to capture the pointer', () => {
+    mockImage()
+    const onSelectRegion = vi.fn()
+    render(<ScanPage documentId="doc-1" page={PAGE} onSelectRegion={onSelectRegion} />)
+
+    const figure = document.querySelector('figure') as HTMLElement
+    figure.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 500,
+        height: 1000,
+        right: 500,
+        bottom: 1000,
+        x: 0,
+        y: 0,
+      }) as DOMRect
+    // A pointer the browser does not own (a test, a stylus that was lifted) makes
+    // `setPointerCapture` throw; that must not cost the person the rectangle they drew.
+    figure.setPointerCapture = () => {
+      throw new DOMException('InvalidPointerId', 'NotFoundError')
+    }
+
+    fireEvent.pointerDown(figure, { clientX: 50, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(figure, { clientX: 150, clientY: 300, pointerId: 1 })
+    fireEvent.pointerUp(figure, { clientX: 150, clientY: 300, pointerId: 1 })
+
+    expect(onSelectRegion).toHaveBeenCalledWith({ x0: 100, y0: 200, x1: 300, y1: 600 })
+  })
 })

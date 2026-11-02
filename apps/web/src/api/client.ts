@@ -31,6 +31,7 @@ import type {
   PageLayoutBody,
   PagesResponse,
   PipelineInfo,
+  RegionReport,
   ReindexReport,
   ScanReport,
   SearchResponse,
@@ -364,6 +365,26 @@ export function deletePageLayout(
         path: { document_id: documentId, index },
         query: { expected_revision: expectedRevision },
       },
+    }),
+  )
+}
+
+/**
+ * Read one rectangle of a page — the figure whose labels nobody read.
+ *
+ * A `POST` that writes nothing: the text comes back for a person to accept, and it reaches
+ * the page only through the save. The box is in the page's own units, not in fractions:
+ * fractions move when a page is rendered at another size.
+ */
+export function recognizeRegion(
+  documentId: string,
+  index: number,
+  box: { x0: number; y0: number; x1: number; y1: number },
+): Promise<RegionReport> {
+  return send(
+    client.POST('/documents/{document_id}/pages/{index}/recognize', {
+      params: { path: { document_id: documentId, index } },
+      body: { box: [box.x0, box.y0, box.x1, box.y1] },
     }),
   )
 }

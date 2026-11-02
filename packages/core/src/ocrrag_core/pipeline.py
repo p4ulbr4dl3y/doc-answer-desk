@@ -24,6 +24,7 @@ from .errors import (
     ContextFailed,
     DeadlineExceeded,
     EmbedFailed,
+    OcrFailed,
     TransientError,
 )
 from .fusion import reciprocal_rank_fusion
@@ -62,6 +63,7 @@ from .types import (
     Hit,
     HitsFound,
     IngestResult,
+    Page,
     ProgressEvent,
     ProgressSink,
     RawDoc,
@@ -360,6 +362,21 @@ class Pipeline:
             # would make the correction irreversible, which is the one thing it must not be.
             chunks = await self._index(corrected, report, persist=document)
         return len(chunks)
+
+    async def recognize_page(self, image: bytes, *, uri: str = "region.png") -> Page:
+        """Run one raster through the OCR stage and return the page it read.
+
+        A rectangle of a page is a page with a different frame: the engine is asked about the
+        crop and knows nothing about where it came from, so the caller puts the blocks back.
+        This is why region OCR needs no new port method — a crop is a document whose page
+        happens to be small.
+        """
+        ocr = self._need("ocr")
+        raw = RawDoc(uri=uri, data=image, media_type="image/png")
+        doc = await self._stage("ocr", "to_document", lambda: ocr.to_document(raw))
+        if not doc.pages:
+            raise OcrFailed("OCR returned no pages for the region")
+        return doc.pages[0]
 
     async def document_stats(self) -> tuple[DocumentStat, ...]:
         """What this pipeline's namespace currently holds, one entry per document.

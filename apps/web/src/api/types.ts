@@ -61,6 +61,9 @@ export type CorrectionPage = components['schemas']['PageReviewView']
 
 export type DocumentReview = components['schemas']['DocumentReview']
 
+/** A rectangle of a page, read but not accepted: text for an editor, not text in the index. */
+export type RegionReport = components['schemas']['RegionReport']
+
 /** What re-chunking one document wrote: the count is a confirmation, not a promise. */
 export type ReindexReport = components['schemas']['ReindexReport']
 

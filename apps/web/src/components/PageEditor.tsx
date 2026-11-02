@@ -12,6 +12,7 @@ import {
   setType,
   toDraft,
   toLayoutBody,
+  type DraftBlock,
   type PageDraft,
 } from '@/lib/corrections'
 import { ApiError, describeError } from '@/lib/errors'
@@ -43,6 +44,7 @@ export function PageEditor({
   onRestore,
   onReload,
   restoring = false,
+  seed,
 }: {
   page: Page
   /** The server's row for this page: its revision is what the save must echo back. */
@@ -56,9 +58,17 @@ export function PageEditor({
   /** Fetch the page and its revision again — the only way out of a stale revision. */
   onReload?: () => void
   restoring?: boolean
+  /** Lines read from a region of the scan, appended to the page on the way in. */
+  seed?: readonly DraftBlock[]
 }) {
   const revision = doubt?.revision ?? 0
-  const [draft, setDraft] = useState<PageDraft>(() => toDraft(page, revision))
+  const [draft, setDraft] = useState<PageDraft>(() => {
+    const machine = toDraft(page, revision)
+    if (!seed || seed.length === 0) return machine
+    // A region was read because the page was missing those lines; putting them at the end
+    // is the one position that cannot be wrong for a person who is about to place them.
+    return { ...machine, blocks: [...machine.blocks, ...seed] }
+  })
   const [conflict, setConflict] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)

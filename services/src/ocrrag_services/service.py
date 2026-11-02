@@ -67,6 +67,7 @@ from .layouts import (
 )
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import Principal
+from .regions import crop_raster, page_rect, place_blocks, raster_box
 from .uploads import (
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
@@ -241,6 +242,36 @@ class ReindexReport(ServiceModel):
     namespace: str
     document_id: str
     chunks: int
+
+
+def _box_tuple(box: BBox) -> tuple[float, float, float, float]:
+    """A `BBox` in the order the crop works in: left, top, right, bottom."""
+    return (box.x0, box.y0, box.x1, box.y1)
+
+
+def _box(
+    rect: tuple[float, float, float, float],
+    *,
+    page_size: tuple[float, float],
+    raster: tuple[int, int],
+) -> BBox:
+    """The clipped rectangle back in the page's units: the answer names what was read."""
+    x0, y0, x1, y1 = page_rect(rect, page_size=page_size, raster=raster)
+    return BBox(x0=x0, y0=y0, x1=x1, y1=y1)
+
+
+class RegionReport(ServiceModel):
+    """A rectangle of one page, read: text a person may accept, not text that is now true.
+
+    Nothing was written. The blocks are in the page's own units, so an editor can append them
+    to the page it is fixing and save it through the one write path.
+    """
+
+    namespace: str
+    document_id: str
+    index: int
+    box: BBox
+    blocks: tuple[Block, ...]
 
 
 class StagedUpload(ServiceModel):
@@ -1200,6 +1231,66 @@ class PipelineService:
             reindex_required=True,
         )
 
+    async def recognize_region(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        box: BBox,
+    ) -> RegionReport:
+        """Read one rectangle of a page with the OCR engine. Nothing is written.
+
+        The rectangle arrives in the page's own units — the ones `/pages` reports and a `PUT`
+        expects — and comes back the same way, so an editor can append the blocks to the page
+        it is fixing. Rendering, cropping and the model call all happen here: the browser
+        never sends pixels, and the engine never learns that its page was cut out of one.
+
+        `ingest` is the scope: this is OCR work, and its only use is a page someone is about
+        to write. An engine that cannot read a raster answers with its own failure — a
+        replay-based rig says so instead of returning nothing.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if index < 0:
+            raise ConfigError(f"page index must be >= 0, got {index}")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        if index >= len(document.pages):
+            # The same answer the image route gives: a page that is not there is not a
+            # malformed request, it is a missing page.
+            raise DocumentNotFound(f"document {document_id!r} has no page {index}")
+        page = document.pages[index]
+        if page.width <= 0 or page.height <= 0:
+            raise ConfigError(f"page {index} of {document_id!r} has no size to crop")
+
+        data, media_type, _ = await self._source_bytes(document_id)
+        # The largest raster the viewer ever makes: a region is worth reading at full detail,
+        # or a figure's labels come back as the smudge they look like at page scale.
+        png = await anyio.to_thread.run_sync(
+            self._render_png, data, media_type, index, MAX_PAGE_MAX_SIDE
+        )
+        size = await anyio.to_thread.run_sync(lambda: Image.open(io.BytesIO(png)).size)
+        page_size = (page.width, page.height)
+        wanted = raster_box(_box_tuple(box), page_size=page_size, raster=size)
+        cropped, clipped = await anyio.to_thread.run_sync(crop_raster, png, wanted)
+        region = await self._pipeline.recognize_page(cropped, uri=f"{document_id}:p{index}")
+        blocks = place_blocks(
+            region,
+            box=clipped,
+            raster=size,
+            page_size=(int(page.width), int(page.height)),
+            prefix=f"{document_id[:8]}-p{index}",
+        )
+        return RegionReport(
+            namespace=self.namespace,
+            document_id=document_id,
+            index=index,
+            box=_box(clipped, page_size=page_size, raster=size),
+            blocks=blocks,
+        )
+
     async def document_chunks(
         self,
         principal: Principal,
@@ -1346,6 +1437,18 @@ class PipelineService:
             max_side=max_side,
             content_hash=digest,
         )
+
+    @staticmethod
+    def _render_png(data: bytes, media_type: str, index: int, max_side: int) -> bytes:
+        """Render one page as the engine's raster: PNG, uncropped, no re-encode.
+
+        The bytes never leave the server, so the viewer's WebP is the wrong shape here — and
+        a lossy re-encode would be a second distortion between the scan and the model.
+        """
+        for page in iter_pages(data, media_type=media_type, dpi=PAGE_DPI, max_side=max_side):
+            if page.index == index:
+                return page.png
+        raise SourceGone(f"the source has no renderable page {index}")
 
     @staticmethod
     def _render_page(data: bytes, media_type: str, index: int, max_side: int) -> bytes:

@@ -265,6 +265,16 @@ class PagesResponse(ApiModel):
     pages: tuple[PageResponse, ...] = ()
 
 
+class RegionRequest(ApiModel):
+    """The rectangle to read, in the page's own units: left, top, right, bottom.
+
+    Fractions would move when a page is re-rendered at another size; points of the page do
+    not. The server clips the rectangle to the scan and refuses a smudge.
+    """
+
+    box: tuple[float, float, float, float]
+
+
 class PageLayoutRequest(ApiModel):
     """A corrected page and the revision the writer saw.
 

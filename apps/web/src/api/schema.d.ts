@@ -144,6 +144,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/pages/{index}/recognize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RecognizeRegion */
+        post: operations["DocumentsDocumentIdPagesIndexRecognizeRecognizeRegion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/raw": {
         parameters: {
             query?: never;
@@ -597,6 +614,28 @@ export interface components {
             key_id: string;
             name: string;
         };
+        /** BBox */
+        BBox: {
+            x0: number;
+            x1: number;
+            y0: number;
+            y1: number;
+        };
+        /** Block */
+        Block: {
+            bbox?: components["schemas"]["BBox"] | null;
+            /** @default 1 */
+            confidence: number;
+            id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableData"][];
+            text: string;
+            /**
+             * @default text
+             * @enum {string}
+             */
+            type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
+        };
         /** BlockResponse */
         BlockResponse: {
             bbox?: number[] | null;
@@ -963,6 +1002,26 @@ export interface components {
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
         };
+        /** RegionReport */
+        RegionReport: {
+            blocks: components["schemas"]["Block"][];
+            box: components["schemas"]["BBox"];
+            document_id: string;
+            index: number;
+            namespace: string;
+        };
+        /**
+         * RegionRequest
+         * @description The rectangle to read, in the page's own units
+         */
+        RegionRequest: {
+            box: [
+                number,
+                number,
+                number,
+                number
+            ];
+        };
         /** ReindexReport */
         ReindexReport: {
             chunks: number;
@@ -1094,10 +1153,31 @@ export interface components {
             plugin: string;
             port: string;
         };
+        /** TableCell */
+        TableCell: {
+            /** @default 1 */
+            colspan: number;
+            /** @default false */
+            header: boolean;
+            /** @default 1 */
+            rowspan: number;
+            /** @default  */
+            text: string;
+        };
+        /** TableData */
+        TableData: {
+            /** @default [] */
+            rows: components["schemas"]["TableRow"][];
+        };
         /** TableResponse */
         TableResponse: {
             /** @default [] */
             rows: components["schemas"]["RowResponse"][];
+        };
+        /** TableRow */
+        TableRow: {
+            /** @default [] */
+            cells: components["schemas"]["TableCell"][];
         };
         /** TableView */
         TableView: {
@@ -1582,6 +1662,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexRecognizeRecognizeRegion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionReport"];
                 };
             };
             /** @description Bad request syntax or unsupported method */
