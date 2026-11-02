@@ -1548,6 +1548,24 @@ def test_a_corrected_page_is_what_the_reader_gets(tmp_path: Path) -> None:
     assert review["corrected"] == 1
 
 
+def test_a_version_is_readable_on_its_own(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = client.get(f"/documents/{document_id}/pages/0/layout").json()
+        client.put(
+            f"/documents/{document_id}/pages/0/layout", json=_corrected(pages["pages"][0], "правка")
+        )
+        human = client.get(f"/documents/{document_id}/pages/0/layout").json()
+        outside = client.get(f"/documents/{document_id}/pages/99/layout")
+
+    assert machine["revision"] == 0
+    assert machine["reindex_required"] is False, "reading a page changes nothing to reindex"
+    assert human["revision"] == 1
+    assert human["author"] == "local"
+    assert outside.status_code == 400, outside.text
+    assert outside.json()["error"]["code"] == "ConfigError"
+
+
 def test_a_stale_revision_is_refused(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         document_id, pages = _first_document(client)

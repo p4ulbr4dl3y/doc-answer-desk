@@ -220,6 +220,7 @@ def create_app(
             document_chunks,
             document_pages,
             document_review,
+            page_layout,
             put_page_layout,
             delete_page_layout,
             document_page_image,
@@ -803,6 +804,21 @@ async def document_review(
     back — 0 while the page is still the machine's.
     """
     return await state.service.document_review(principal, document_id)
+
+
+@get("/documents/{document_id:str}/pages/{index:int}/layout")
+async def page_layout(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    index: Annotated[int, FromPath[int], Parameter(ge=0)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> PageLayout:
+    """One page's revision: what an editor must echo back, and whether the page is human.
+
+    The blocks are not repeated here — `/pages` already returns the corrected page, and two
+    copies of one page are two chances to disagree.
+    """
+    return await state.service.page_layout(principal, document_id, index)
 
 
 @put("/documents/{document_id:str}/pages/{index:int}/layout")

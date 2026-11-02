@@ -175,7 +175,7 @@ class Pipeline:
         source_name: str = "",
         origin: SourceKind = "",
         progress: Callable[[str], None] | None = None,
-        versions: Sequence[PageVersion] = (),
+        versions_for: Callable[[str], Sequence[PageVersion]] | None = None,
     ) -> IngestResult:
         """Fetch (if needed), OCR, chunk, embed, atomically index. Idempotent per doc id.
 
@@ -191,6 +191,14 @@ class Pipeline:
         callback is synchronous and runs before the work, so a long OCR is reported as
         "ocr" rather than as a stalled counter. It is a method parameter, not a port:
         the contract of the plugins does not change.
+
+        `versions_for` answers "which pages of this document did a human correct?"
+        (ADR-0044). It is called with the id the document turns out to have, which is not
+        known before OCR or a connector fetch, and the answers replace what OCR read before
+        the chunker sees it. The skipped pages are announced on the `ocr` step rather than
+        swallowed: a re-recognition that overwrote a person's work silently is worse than
+        one that refused. Applying them here, on the same path as a fresh ingest, is what
+        keeps "corrected" from meaning "corrected until the next scan".
         """
 
         def report(stage: str) -> None:
@@ -227,6 +235,7 @@ class Pipeline:
             if updates:
                 doc = doc.model_copy(update=updates)
             doc = attach_tables(doc)
+            versions = () if versions_for is None else tuple(versions_for(doc.id))
             if versions:
                 skipped = sorted(corrected_pages(versions) & {page.index for page in doc.pages})
                 if skipped:

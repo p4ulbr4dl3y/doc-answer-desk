@@ -701,7 +701,10 @@ class PipelineService:
         progress: Callable[[str], None] | None = None,
     ) -> IngestReport:
         result = await self._pipeline.ingest_document(
-            await read_raw(path), origin="path", progress=progress
+            await read_raw(path),
+            origin="path",
+            progress=progress,
+            versions_for=self._layouts.versions,
         )
         return IngestReport.from_result(result)
 
@@ -758,6 +761,7 @@ class PipelineService:
             source_name=safe_name(name) if name else "",
             origin="upload",
             progress=progress,
+            versions_for=self._layouts.versions,
         )
         return IngestReport.from_result(result)
 
@@ -803,7 +807,10 @@ class PipelineService:
         """
         principal.require("ingest")
         result = await self._pipeline.ingest_document(
-            SourceRef(uri=uri), origin="connector", progress=progress
+            SourceRef(uri=uri),
+            origin="connector",
+            progress=progress,
+            versions_for=self._layouts.versions,
         )
         report = IngestReport.from_result(result)
         await self._retire_superseded(uri, report.document_id)
@@ -1039,6 +1046,42 @@ class PipelineService:
             pages=reviewed,
             checked=len(document.pages),
             corrected=len(corrected_pages(versions) & {page.index for page in document.pages}),
+        )
+
+    async def page_layout(self, principal: Principal, document_id: str, index: int) -> PageLayout:
+        """One page's version: the revision a `PUT` must echo, and nothing more.
+
+        The page itself comes from `/pages`, which already applies the correction. Sending
+        the blocks twice would let two copies of one page disagree, so this route counts
+        them instead.
+        """
+        principal.require("search")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        if not 0 <= index < len(document.pages):
+            raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
+        version = next(
+            (
+                item
+                for item in reversed(self._layouts.versions(document_id))
+                if item.page_index == index
+            ),
+            None,
+        )
+        if version is None:
+            return PageLayout(
+                index=index,
+                revision=0,
+                blocks=len(document.pages[index].blocks),
+                reindex_required=False,
+            )
+        return PageLayout(
+            index=index,
+            revision=version.revision,
+            blocks=len(version.page.blocks),
+            reindex_required=False,
+            author=version.author,
         )
 
     async def put_page_layout(

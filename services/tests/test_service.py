@@ -19,6 +19,7 @@ from ocrrag_services import (
     MAX_READ_CHUNKS,
     DocumentNotFound,
     Forbidden,
+    PageView,
     PipelineService,
     Principal,
 )
@@ -598,3 +599,43 @@ async def test_a_changed_source_replaces_the_previous_document(tmp_path: Path) -
 
     assert second.document_id != first.document_id
     assert [document.document_id for document in corpus.documents] == [second.document_id]
+
+
+async def test_a_correction_survives_the_next_ingest(tmp_path: Path) -> None:
+    """ADR-0044: a human page is not something the next scan quietly overwrites.
+
+    The correction is written as a whole page, then the very same file is ingested again.
+    The chunks that come out spell the person's text, and the run says out loud that it
+    skipped a page instead of replaying OCR over it.
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+
+    # `layouts_path` is per-test: a document id is a content hash, so a shared file would
+    # carry one test's revision into the next and turn a fresh page into a conflict.
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(), layouts_path=tmp_path / "layouts.json"
+    ) as service:
+        first = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        page = (await service.document_pages(LOCAL_PRINCIPAL, first[0].document_id)).pages[0]
+        corrected = PageView.from_page(page.to_page()).model_copy(
+            update={
+                "blocks": (
+                    page.blocks[0].model_copy(update={"text": "Акт подписан Петровым."}),
+                    *page.blocks[1:],
+                )
+            }
+        )
+        await service.put_page_layout(
+            LOCAL_PRINCIPAL, first[0].document_id, 0, corrected, expected_revision=0
+        )
+        steps: list[str] = []
+        second = await service.ingest_file(LOCAL_PRINCIPAL, document, progress=steps.append)
+        chunks = await service.document_chunks(LOCAL_PRINCIPAL, first[0].document_id)
+        reader = await service.document_pages(LOCAL_PRINCIPAL, first[0].document_id)
+
+    assert second.document_id == first[0].document_id
+    assert "Акт подписан Петровым." in " ".join(chunk.text for chunk in chunks.chunks)
+    assert "Директором" not in " ".join(chunk.text for chunk in chunks.chunks).title()
+    assert any("исправлены человеком" in step for step in steps)
+    assert reader.pages[0].blocks[0].text == "Акт подписан Петровым."
