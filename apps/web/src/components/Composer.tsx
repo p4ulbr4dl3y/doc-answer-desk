@@ -1,46 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
+import type { Panel } from '@/lib/popover'
+import { anchorOffset, roomAround } from '@/lib/popover'
+
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
 import { Button } from './ui'
 
-/** Which way a popover leaves its trigger, and how much room it has on that side. */
-type PanelSide = 'up' | 'down'
-type Panel = { side: PanelSide; size: number }
-
 /**
- * The distance from the form's right edge to the trigger, so a popover lines up with the
+ * The distance from the composer's right edge to the trigger, so a popover lines up with the
  * control that opened it rather than with the edge of the card.
  */
 function offsetOf(node: HTMLButtonElement | null): number {
   const form = node?.closest('form')
-  if (!node || !form) return 0
-  return Math.max(
-    0,
-    Math.round(form.getBoundingClientRect().right - node.getBoundingClientRect().right),
-  )
+  return anchorOffset(node, form ?? null)
 }
 
-/**
- * Which way a popover leaves the composer, and how much room it has there. The composer sits
- * high on a page where the conversation is still to come and at the bottom of a running one,
- * so the side is measured rather than assumed — a panel that only ever opened upwards lost
- * its own search field off the top of a short window.
- */
-function roomAround(node: Element | null): Panel {
+/** Which way a popover leaves the composer, and how much room it has there. */
+function roomAt(node: Element | null): Panel {
   const form = node?.closest('form')
-  if (!form) return { side: 'up', size: 320 }
-  const box = form.getBoundingClientRect()
-  const above = Math.max(0, Math.round(box.top - 16))
-  const below = Math.max(0, Math.round(window.innerHeight - box.bottom - 16))
-  // The height a panel wants before it starts scrolling. A side that holds it wins; when
-  // neither does, the roomier side wins and the list scrolls inside it. The panel keeps its
-  // own size on a tall window instead of becoming a wall: it is a chooser, not a screen.
-  const ideal = 416
-  const side: PanelSide = above >= ideal || above > below ? 'up' : 'down'
-  const room = side === 'up' ? above : below
-  return { side, size: Math.min(ideal, Math.max(180, room)) }
+  return roomAround(form?.getBoundingClientRect())
 }
 
 type ComposerProps = {
@@ -114,7 +94,7 @@ export function Composer({
   // Measured once after paint, and again whenever the window changes size.
   useEffect(() => {
     const measure = () => {
-      const panel = roomAround(settingsTriggerRef.current ?? triggerRef.current)
+      const panel = roomAt(settingsTriggerRef.current ?? triggerRef.current)
       setRoom({ picker: panel, settings: panel })
     }
     const frame = requestAnimationFrame(measure)
@@ -184,7 +164,7 @@ export function Composer({
 
   function openPicker(node: HTMLButtonElement | null) {
     setAnchor((prev) => ({ ...prev, picker: offsetOf(node) }))
-    setRoom((prev) => ({ ...prev, picker: roomAround(node) }))
+    setRoom((prev) => ({ ...prev, picker: roomAt(node) }))
   }
 
   function pick(id: string) {
@@ -352,7 +332,7 @@ export function Composer({
             onClick={() => {
               setPicker(false)
               setAnchor((prev) => ({ ...prev, settings: offsetOf(settingsTriggerRef.current) }))
-              setRoom((prev) => ({ ...prev, settings: roomAround(settingsTriggerRef.current) }))
+              setRoom((prev) => ({ ...prev, settings: roomAt(settingsTriggerRef.current) }))
               setSettingsOpen((open) => !open)
             }}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors can-hover:bg-rule/50 can-hover:text-ink md:min-h-9"

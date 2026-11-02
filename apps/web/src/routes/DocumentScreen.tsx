@@ -1,7 +1,8 @@
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   FormEvent,
+  RefObject,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -23,9 +24,46 @@ import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, stripLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
+import type { Panel, PanelSide } from '@/lib/popover'
+import { panelAnchor, roomAround } from '@/lib/popover'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
+
+/**
+ * Where a popover hangs: the offset that lines its right edge up with the control that
+ * opened it, the width that keeps it inside the toolbar, and how much room that control has
+ * before the window's edge. Measured on open and again on resize — a toolbar that wraps
+ * moves its own triggers, and a panel that hung off a wrapped trigger would leave the screen
+ * on the side its control sits on.
+ */
+function usePanelAnchor(
+  trigger: RefObject<HTMLButtonElement | null>,
+  open: boolean,
+  ideal = 352,
+): { offset: number; width: number; panel: Panel } {
+  const [anchor, setAnchor] = useState<{ offset: number; width: number; panel: Panel }>({
+    offset: 0,
+    width: ideal,
+    panel: { side: 'down' as PanelSide, size: 0 },
+  })
+  useLayoutEffect(() => {
+    if (!open) return
+    const measure = () => {
+      const node = trigger.current
+      const row = node?.parentElement
+      if (!node || !row) return
+      const rect = node.getBoundingClientRect()
+      // The toolbar row is only as wide as its buttons; the panel may use the masthead.
+      const box = (node.closest('header') ?? row).getBoundingClientRect()
+      setAnchor({ ...panelAnchor(rect, box, window.innerWidth, ideal), panel: roomAround(rect) })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [open, ideal, trigger])
+  return anchor
+}
 
 function PageJumpForm({
   current,
@@ -238,6 +276,7 @@ export function DocumentScreen() {
   const { documentId } = useParams({ from: '/corpus/$documentId' })
   const search = useSearch({ from: '/corpus/$documentId' })
   const navigate = useNavigate()
+  const router = useRouter()
 
   const me = useMe()
   const allowed = can(me.data, 'ingest')
@@ -247,6 +286,7 @@ export function DocumentScreen() {
 
   const pagesRef = useRef<HTMLDivElement>(null)
   const pagesButtonRef = useRef<HTMLButtonElement>(null)
+  const outlineButtonRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLOListElement | null>(null)
   const textPaneRef = useRef<HTMLDivElement | null>(null)
   const scanPaneRef = useRef<HTMLDivElement | null>(null)
@@ -380,6 +420,8 @@ export function DocumentScreen() {
     exactly one place it could send them — with the count printed above the text anyway.
   */
   const jumpable = pageCount > PAGE_JUMP_MIN
+  const pagesAnchor = usePanelAnchor(pagesButtonRef, pagesOpen)
+  const outlineAnchor = usePanelAnchor(outlineButtonRef, outlineOpen)
 
   // The heading the OCR read is the document's own name; the upload's title is usually a
   // file name and belongs in the subtitle, where provenance belongs.
@@ -414,7 +456,15 @@ export function DocumentScreen() {
   const hits = useMemo(() => countHits(blocks, query), [blocks, query])
 
   function open(next: DocumentSearch) {
-    void navigate({ to: '/corpus/$documentId', params: { documentId }, search: next })
+    // A page is a place *inside* the document, not a place of its own: the move replaces the
+    // entry, so leaving the document returns to whatever opened it instead of walking back
+    // through every page the reader visited.
+    void navigate({
+      to: '/corpus/$documentId',
+      params: { documentId },
+      search: next,
+      replace: true,
+    })
   }
 
   function shift(delta: number) {
@@ -718,6 +768,21 @@ export function DocumentScreen() {
     }
   }, [pagesOpen])
 
+  /**
+   * A document opens from the corpus, from a search result, from the queue and from a
+   * citation inside a dialogue, and each of those is a different place to return to. History
+   * already holds that place — the corpus would lose the reader's page and filters, and would
+   * pull them out of a chat. Opening a document in a fresh tab has nothing behind it, and
+   * then the list is the only honest destination.
+   */
+  function leave() {
+    if (router.history.canGoBack()) {
+      router.history.back()
+      return
+    }
+    void navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } })
+  }
+
   async function deleteDocument() {
     try {
       await remove.mutateAsync(documentId)
@@ -756,13 +821,13 @@ export function DocumentScreen() {
       </a>
       <header className="relative space-y-3 border-b border-rule pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link
-            to="/corpus"
-            search={{ limit: CORPUS_PAGE_SIZE }}
+          <button
+            type="button"
+            onClick={leave}
             className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
           >
-            <span aria-hidden="true">←</span> Документы
-          </Link>
+            <span aria-hidden="true">←</span> Назад
+          </button>
           {/* `relative` here, so the popovers below hang from this row and not from the masthead. */}
           <div className="relative flex items-center gap-1">
             <Button
@@ -791,6 +856,7 @@ export function DocumentScreen() {
             </Button>
             {outline.length > 1 ? (
               <Button
+                ref={outlineButtonRef}
                 variant="ghost"
                 size="sm"
                 aria-expanded={outlineOpen}
@@ -868,18 +934,12 @@ export function DocumentScreen() {
             {pagesOpen && jumpable ? (
               <div
                 ref={pagesRef}
-                className="max-h-[70dvh] w-full overflow-y-auto rounded-panel border border-rule bg-sheet p-3 md:absolute md:right-0 md:top-full md:z-20 md:mt-2 md:w-80 md:border-rule-strong md:shadow-pop"
+                style={{
+                  right: pagesAnchor.offset,
+                  maxHeight: pagesAnchor.panel.size || undefined,
+                }}
+                className="absolute top-full z-20 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
               >
-                <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-1.5">
-                  <p className="text-small font-medium text-ink">Страницы</p>
-                  <CloseButton
-                    label="Закрыть страницы"
-                    onClick={() => {
-                      setPagesOpen(false)
-                      pagesButtonRef.current?.focus()
-                    }}
-                  />
-                </div>
                 <PageJumpForm
                   current={search.page_from}
                   pageCount={pageCount}
@@ -917,13 +977,15 @@ export function DocumentScreen() {
               onClick={() => setOutlineOpen(false)}
             />
             <div
-              className={`absolute inset-x-0 top-full z-20 mt-2 max-h-[60dvh] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
+              style={{
+                right: outlineAnchor.offset,
+                width: outlineAnchor.width,
+                maxHeight: outlineAnchor.panel.size || undefined,
+              }}
+              className={`absolute top-full z-20 mt-2 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
                 comparing ? '' : 'xl:hidden'
               }`}
             >
-              <p className="mb-1 px-2 text-caption uppercase tracking-[0.12em] text-ink-faint">
-                Содержание
-              </p>
               {showOutlineFilter ? (
                 <label className="mb-1 block px-1">
                   <span className="sr-only">Найти раздел</span>

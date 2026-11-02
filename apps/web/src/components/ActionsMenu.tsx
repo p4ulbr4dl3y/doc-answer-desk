@@ -57,7 +57,27 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
               align === 'left' ? 'left-0' : 'right-0'
             }`}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') close()
+              if (event.key === 'Escape') {
+                close()
+                return
+              }
+              // A menu that focuses its first item owes the arrows to the hand that opened it
+              // from the keyboard: Tab would walk out of the menu and into the page behind it.
+              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+              const items = [
+                ...(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+              ]
+              if (items.length === 0) return
+              event.preventDefault()
+              const at = items.indexOf(document.activeElement as HTMLElement)
+              const step = event.key === 'ArrowDown' ? 1 : -1
+              const next =
+                at === -1
+                  ? step === 1
+                    ? 0
+                    : items.length - 1
+                  : (at + step + items.length) % items.length
+              items[next]?.focus()
             }}
           >
             {items.map((item, index) => (
@@ -70,10 +90,13 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                   setOpen(false)
                   item.onSelect()
                 }}
+                // The first item takes focus so the keyboard works at once, but a menu opened
+                // by a mouse must not look as if something in it is already chosen: the fill
+                // follows `:focus-visible`, which a click does not set and an Enter does.
                 className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control px-2.5 py-2 text-left text-small transition-colors focus:outline-none md:min-h-0 ${
                   item.danger
-                    ? 'text-rust hover:bg-rust-soft focus:bg-rust-soft'
-                    : 'text-ink hover:bg-paper focus:bg-paper'
+                    ? 'text-rust hover:bg-rust-soft focus-visible:bg-rust-soft'
+                    : 'text-ink hover:bg-paper focus-visible:bg-paper'
                 }`}
               >
                 {item.label}
