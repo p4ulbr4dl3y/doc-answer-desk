@@ -1,10 +1,11 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
-import { useDocuments, useSessions } from '@/api/queries'
+import { useDocumentSearch, useDocuments, useSessions } from '@/api/queries'
 import type { DocumentInfo, SessionInfo } from '@/api/types'
 import { chord } from '@/lib/keys'
 import { OPTION_BASE, optionTone, revealOption } from '@/lib/listbox'
+import { elideUnderNames } from '@/lib/format'
 import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
@@ -28,6 +29,9 @@ const GROUP_ID = (kind: string) => `palette-group-${kind}`
  */
 export function CommandPalette() {
   const [open, setOpen] = useState(false)
+  // What the reader has typed into the palette, mirrored out of the dialog so the corpus can
+  // be asked for documents the loaded page never held.
+  const [query, setQuery] = useState('')
   const restoreRef = useRef<HTMLElement | null>(null)
   const navigate = useNavigate()
 
@@ -58,6 +62,9 @@ export function CommandPalette() {
 
   function close() {
     setOpen(false)
+    // A palette remembers nothing: the next opening starts on the whole corpus, not on the
+    // query that was left in it.
+    setQuery('')
     const previous = restoreRef.current
     restoreRef.current = null
     if (previous?.isConnected) previous.focus()
@@ -102,13 +109,25 @@ export function CommandPalette() {
 
   const documents = useDocuments(undefined, 200, open)
   const sessions = useSessions(20, open)
+  // The palette is a way into the corpus, and the corpus is bigger than one page: a typed
+  // query asks the index, exactly as the picker does. The page stays in the list so the
+  // common case answers before the network does.
+  const needle = useDeferredValue(query.trim())
+  const search = useDocumentSearch(needle, undefined, open)
+  const found = useMemo(() => {
+    const page = documents.data?.documents ?? []
+    if (!needle) return page
+    const known = new Set(page.map((doc) => doc.document_id))
+    return [...page, ...(search.data?.documents ?? []).filter((doc) => !known.has(doc.document_id))]
+  }, [documents.data, needle, search.data])
 
   if (!open) return null
   return (
     <PaletteDialog
-      documents={documents.data?.documents ?? []}
+      documents={found}
       sessions={sessions.data?.pages.flatMap((page) => page.sessions) ?? []}
       loading={documents.isPending || sessions.isPending}
+      onQuery={setQuery}
       onPick={pick}
       onClose={close}
     />
@@ -119,6 +138,8 @@ type DialogProps = {
   documents: readonly DocumentInfo[]
   sessions: readonly SessionInfo[]
   loading: boolean
+  /** What was typed, so the caller can ask the index for documents this page never held. */
+  onQuery?: (query: string) => void
   onPick: (item: PaletteItem) => void
   onClose: () => void
 }
@@ -127,7 +148,14 @@ type DialogProps = {
  * Presentational half: a filter over the data it is handed, and the keyboard that picks
  * from it. No router and no fetching, which is what makes the order and the keys testable.
  */
-export function PaletteDialog({ documents, sessions, loading, onPick, onClose }: DialogProps) {
+export function PaletteDialog({
+  documents,
+  sessions,
+  loading,
+  onQuery,
+  onPick,
+  onClose,
+}: DialogProps) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -135,6 +163,17 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
   const ranked = useMemo(
     () => rankItems(query, paletteItems({ documents, sessions })),
     [query, documents, sessions],
+  )
+  // Two documents can share a name and be told apart only by their file. The part those
+  // files share answers nothing, and the palette has one line for it (`elideUnderNames`).
+  const subtitles = useMemo(
+    () =>
+      elideUnderNames(
+        ranked
+          .filter((item) => item.kind === 'document' && item.subtitle)
+          .map((item) => ({ id: item.id, name: item.title, label: item.subtitle ?? '' })),
+      ),
+    [ranked],
   )
   const groups = useMemo(() => groupItems(ranked), [ranked])
   // The keyboard walks the list in the order the eye sees it, which is grouped: a document
@@ -239,6 +278,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
               onChange={(event) => {
                 setQuery(event.target.value)
                 setActive(0)
+                onQuery?.(event.target.value)
               }}
               onKeyDown={onKeyDown}
               placeholder="Документ, диалог или действие"
@@ -276,7 +316,13 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                     role="option"
                     aria-selected={selected}
                     className={`${OPTION_BASE} ${optionTone(selected)} min-h-11 cursor-pointer px-4 py-2 text-small`}
-                    onMouseEnter={() => setActive(matches.indexOf(item))}
+                    // `mouseenter` also fires when the palette opens under a still pointer,
+                    // which hands the cursor to a row nobody pointed at and lets Enter take
+                    // it. Only real movement moves the cursor, as in the document picker.
+                    onMouseMove={() => {
+                      const index = matches.indexOf(item)
+                      if (index !== active) setActive(index)
+                    }}
                     onMouseDown={(event) => {
                       // Keep the caret in the input until the route changes.
                       event.preventDefault()
@@ -286,7 +332,7 @@ export function PaletteDialog({ documents, sessions, loading, onPick, onClose }:
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
                     {item.subtitle ? (
                       <span className="numeric max-w-40 shrink-0 truncate font-mono text-caption text-ink-faint">
-                        {item.subtitle}
+                        {subtitles.get(item.id) ?? item.subtitle}
                       </span>
                     ) : null}
                   </div>

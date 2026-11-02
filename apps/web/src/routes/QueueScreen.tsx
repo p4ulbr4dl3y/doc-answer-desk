@@ -16,11 +16,13 @@ import {
   useSources,
 } from '@/api/queries'
 import type { JobState, JobStatus, ScanReport, SourceChange, SourceInfo } from '@/api/types'
-import { ApiError } from '@/lib/errors'
+import { ApiError, isConfigError } from '@/lib/errors'
 import {
   Badge,
   Button,
   Card,
+  CloseButton,
+  Checkbox,
   EmptyState,
   ErrorNotice,
   PageHeader,
@@ -34,11 +36,15 @@ import {
   documentName,
   fileName,
   formatDate,
-  formatTime,
+  formatDuration,
+  formatMoment,
+  formatWhen,
   jobGoalLabel,
+  jobNameLabel,
+  jobResultLabel,
   jobStageLabel,
   jobStateLabel,
-  plural,
+  pageLabel,
   sourceLabel,
 } from '@/lib/format'
 import { usePageTitle } from '@/lib/title'
@@ -93,14 +99,17 @@ function JobCard({
   cancelling,
   onRetry,
   retrying,
+  onClose,
 }: {
   job: JobStatus
   onCancel: () => void
   cancelling: boolean
   onRetry: () => void
   retrying: boolean
+  onClose: () => void
 }) {
   const eta = etaLabel(job)
+  const duration = formatDuration(job.started_at, job.finished_at)
   const running = job.state === 'queued' || job.state === 'running'
   const retryable = job.state === 'failed' || job.state === 'partial'
   const retryLabel = job.failures.length > 0 ? 'Повторить неудавшиеся' : 'Повторить'
@@ -120,17 +129,26 @@ function JobCard({
               {retrying ? 'Запускаю…' : retryLabel}
             </Button>
           ) : null}
+          {/* The card is a selection, not a section: it sits above everything until the
+              reader is done with it, so it needs the one control that ends that. */}
+          <CloseButton label="Закрыть сведения о загрузке" onClick={onClose} />
         </div>
       }
     >
       <div className="space-y-3 px-4 py-3">
-        <Progress done={job.processed} total={job.total} />
+        {/* A finished job is over: a 100% bar and "1 из 1" would be a third way to say
+            what the badge in the corner already says. */}
         {running ? (
-          <p role="status" className="text-small font-medium text-ink">
-            Обрабатываю…
-          </p>
+          <>
+            <Progress done={job.processed} total={job.total} />
+            {/* The badge already says «идёт», the bar already counts: the word stays for a
+                screen reader, which hears a change, not a colour. */}
+            <p role="status" className="sr-only">
+              Обрабатываю…
+            </p>
+            {eta ? <p className="text-caption text-ink-faint">{eta}</p> : null}
+          </>
         ) : null}
-        {eta ? <p className="text-caption text-ink-faint">{eta}</p> : null}
 
         {job.error ? (
           <p className="border border-rust/30 bg-rust-soft px-3 py-2 text-small text-rust">
@@ -168,15 +186,14 @@ function JobCard({
                     to="/corpus/$documentId"
                     params={{ documentId: report.document_id }}
                     className="inline-flex min-h-11 min-w-0 items-center truncate text-small font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2 md:min-h-8"
-                    title={fileName(report.source)}
+                    // The name is what the row cuts, so the name is what the tooltip restores.
+                    title={name}
                   >
                     {name}
                   </Link>
-                  {report.pages > 1 ? (
-                    <span className="numeric font-mono text-caption text-ink-faint">
-                      {report.pages} {plural(report.pages, 'страница', 'страницы', 'страниц')}
-                    </span>
-                  ) : null}
+                  <span className="numeric font-mono text-caption text-ink-faint">
+                    {pageLabel(0, Math.max(0, report.pages - 1))}
+                  </span>
                 </li>
               )
             })}
@@ -194,7 +211,9 @@ function JobCard({
                 <dd className="text-ink-soft">{jobStageLabel(job.stage)}</dd>
               </div>
             ) : null}
-            {job.current ? (
+            {/* With one file the card's own title is its name, and the document row under
+                it says the same: a third copy is a line that reads like information. */}
+            {job.current && job.targets.length > 1 ? (
               <div className="min-w-0 sm:col-span-2">
                 <dt className="text-ink-faint">файл</dt>
                 <dd className="break-all text-ink-soft" title={job.current}>
@@ -202,13 +221,15 @@ function JobCard({
                 </dd>
               </div>
             ) : null}
-            <div>
-              <dt className="text-ink-faint">начато</dt>
-              <dd className="numeric text-ink-soft">{formatDate(job.started_at) || '—'}</dd>
-            </div>
-            <div>
-              <dt className="text-ink-faint">закончено</dt>
-              <dd className="numeric text-ink-soft">{formatDate(job.finished_at) || '—'}</dd>
+            {/* One line, not two: "начато" and "закончено" printed the same date twice and
+                left the reader to subtract the clock times by hand. */}
+            <div className="min-w-0 sm:col-span-2">
+              <dt className="text-ink-faint">время</dt>
+              <dd className="numeric text-ink-soft">
+                {formatDate(job.started_at) || '—'}
+                {job.finished_at ? ` → ${formatMoment(job.started_at, job.finished_at)}` : null}
+                {duration ? ` · заняло ${duration}` : null}
+              </dd>
             </div>
           </dl>
         </details>
@@ -305,12 +326,10 @@ function SourceRowItem({
     <li>
       {/* The whole row toggles: aiming at a 20px box while walking a folder is a chore. */}
       <label className="flex min-h-12 cursor-pointer items-start gap-3 px-3 py-2.5">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={checked}
           onChange={onToggle}
           aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
-          className="mt-0.5 size-5 shrink-0 rounded-control accent-ink"
         />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -327,7 +346,7 @@ function SourceRowItem({
  * What the connector offers and the one action that follows.
  *
  * The list is built from addresses, so opening the screen is cheap even for a remote
- * connector. "Проверить папку" is the expensive, explicit step: it fetches and hashes
+ * connector. "Найти изменения" is the expensive, explicit step: it fetches and hashes
  * every file to find changed and vanished ones, and still changes nothing. Settled files
  * are summed up in a sentence rather than listed: browsing the corpus belongs to its own
  * screen. Deletion is offered only for documents the connector no longer discovers,
@@ -359,10 +378,7 @@ function SourceCard({
   // Everything that needs work is selected until the operator unticks it: the choice is
   // stored as an exception, so files a later scan finds are not silently left out.
   const selected = defaults.filter((uri) => !skipped.includes(uri))
-  const chosen = working.filter((row) => selected.includes(row.uri))
   const count = (state: RowState) => rows.filter((row) => row.state === state).length
-
-  const price = `${chosen.length} ${plural(chosen.length, 'файл', 'файла', 'файлов')}`
 
   // A finished job moved files from "new" to "indexed"; the old diff is about the old state.
   const resetScan = scan.reset
@@ -430,15 +446,19 @@ function SourceCard({
     <Card
       title="Папка с документами"
       actions={
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void runScan()}
-          disabled={scan.isPending || !sources.data}
-          title="Сверяет файлы с уже добавленными. Ничего не меняет."
-        >
-          {scan.isPending ? 'Проверяю…' : 'Проверить папку'}
-        </Button>
+        // No folder to compare against is not a dead button but no button: the error
+        // notice below carries the retry, and "Проверить" would be disabled beside it.
+        sources.data ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void runScan()}
+            disabled={scan.isPending}
+            title="Сравнивает папку с добавленными документами. Ничего не добавляет и не меняет."
+          >
+            {scan.isPending ? 'Ищу изменения…' : 'Найти изменения'}
+          </Button>
+        ) : null
       }
     >
       {sources.isError ? (
@@ -462,14 +482,12 @@ function SourceCard({
           <EmptyState title="Файлов нет">Здесь пока нет файлов для загрузки.</EmptyState>
         ) : (
           <div className="space-y-3 px-4 py-3 text-small">
-            {count('changed') > 0 || scan.data ? (
+            {count('changed') > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
-                {count('changed') > 0 ? (
-                  <Badge tone="amber">изменилось: {count('changed')}</Badge>
-                ) : null}
+                <Badge tone="amber">изменилось: {count('changed')}</Badge>
                 {scan.data ? (
                   <span className="numeric font-mono text-caption text-ink-faint">
-                    проверено {formatDate(scan.data.scanned_at)}
+                    сверено {formatWhen(scan.data.scanned_at)}
                   </span>
                 ) : null}
               </div>
@@ -490,7 +508,13 @@ function SourceCard({
 
             {working.length === 0 && missing.length === 0 ? (
               <p className="text-small text-ink-soft">
-                {scan.data ? 'В папке нет изменений.' : 'Все файлы из папки уже добавлены.'}
+                {scan.data ? 'В папке нет изменений' : 'Все файлы из папки уже добавлены.'}
+                {scan.data ? (
+                  <span className="numeric font-mono text-caption text-ink-faint">
+                    {' · сверено '}
+                    {formatWhen(scan.data.scanned_at)}
+                  </span>
+                ) : null}
               </p>
             ) : null}
 
@@ -550,7 +574,6 @@ function SourceCard({
           >
             {ingest.isPending ? 'Отправляю…' : `Добавить (${selected.length})`}
           </Button>
-          <span className="numeric font-mono text-caption text-ink-faint">{price}</span>
           {working.length > 1 ? (
             <Button
               variant="ghost"
@@ -579,8 +602,11 @@ export function QueueScreen() {
   // grid must not reserve a column for a card that is not there. The same query is shared
   // with the card itself, so this costs no extra request.
   const sources = useSources()
+  // No connector stage in the pipeline is a way to deploy this, not a fault: nothing to
+  // show, nothing to report. A connector that exists and fails still gets its card, with
+  // the error in it.
   const hasFolder =
-    sources.isError || (sources.data !== undefined && sources.data.sources.length > 0)
+    !isConfigError(sources.error) && (sources.isError || (sources.data?.sources.length ?? 0) > 0)
   const selectedJob = useJob(search.job, allowed)
   const cancelJob = useCancelJob()
   const retryJob = useRetryJob()
@@ -606,6 +632,10 @@ export function QueueScreen() {
 
   function openJob(jobId: string) {
     void navigate({ to: '/queue', search: { job: jobId } })
+  }
+
+  function closeJob() {
+    void navigate({ to: '/queue', search: {} })
   }
 
   async function stopJob() {
@@ -651,14 +681,24 @@ export function QueueScreen() {
   const showJobs = jobs.isPending || jobs.isError || jobRows.length > 0
   const shownJobs = jobRows.slice(0, visibleJobs)
 
+  // A first run is one card and nothing else: it takes the middle of the window instead of
+  // floating at the top over 400px of empty ground, so the screen has a centre of gravity.
+  const firstRun = !showJobs && !hasFolder
+
+  // Once there is a log or a folder to show, the page uses its whole width: a narrow column
+  // on a wide window buys nothing but margins. Only a lone drop zone is centred, because
+  // there is nothing to sit beside it.
+  const both = showJobs && hasFolder
+
   return (
-    // Without a folder card the page is one column: a full-width dashed drop zone reads as
-    // an empty room, so the column keeps the width of its content.
-    <div className={hasFolder ? 'space-y-5' : 'mx-auto w-full max-w-3xl space-y-5'}>
-      <PageHeader
-        title="Загрузка документов"
-        description="Добавьте файлы. После обработки ассистент сможет отвечать по ним."
-      />
+    <div
+      className={`flex flex-col gap-5 ${
+        firstRun
+          ? 'mx-auto w-full max-w-3xl justify-center max-md:min-h-[calc(100dvh-12rem)] md:flex-1'
+          : ''
+      }`}
+    >
+      <PageHeader title="Загрузка документов" />
 
       {search.job ? (
         selectedJob.isPending ? (
@@ -677,6 +717,7 @@ export function QueueScreen() {
               cancelling={cancelJob.isPending}
               onRetry={() => void retryFailed()}
               retrying={retryJob.isPending}
+              onClose={closeJob}
             />
             {cancelJob.isError ? (
               <ErrorNotice
@@ -696,13 +737,24 @@ export function QueueScreen() {
         ) : null
       ) : null}
 
-      <div className={`grid grid-cols-1 gap-4 lg:items-start ${hasFolder ? 'lg:grid-cols-2' : ''}`}>
-        <div className="lg:col-start-1 lg:row-start-1">
-          <UploadCard onAccepted={openJob} />
-        </div>
+      <UploadCard onAccepted={openJob} />
 
+      {/*
+       * Always mounted, hidden when it has nothing to say. Mounting it only while the
+       * query had an answer made the card come and go with the query's status, and every
+       * remount fetched again: on a deployment without a connector that was a request
+       * every second, forever.
+       */}
+      {/* The primary action owns the full width; below it the log and the folder share the
+          page. Each column is only as tall as its own content, so neither can leave a
+          stripe of empty paper under a short card. */}
+      <div
+        className={
+          both ? 'grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:items-start' : ''
+        }
+      >
         {showJobs ? (
-          <div className="lg:col-start-1 lg:row-start-2">
+          <div>
             <Card title="История загрузок">
               {jobs.isPending ? (
                 <div className="px-4 py-4">
@@ -724,21 +776,29 @@ export function QueueScreen() {
                         <li key={job.job_id}>
                           <Link
                             to="/queue"
-                            search={{ job: job.job_id }}
+                            search={active ? {} : { job: job.job_id }}
                             className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2.5 text-small transition-colors ${
                               active ? 'bg-marker-soft' : 'hover:bg-paper'
                             }`}
                           >
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate font-medium">
-                                {jobGoalLabel(job)}
+                              {/* A file name is a key: mono, and the same string the corpus
+                                list shows. The row title already says "история загрузок",
+                                so the "Загрузка:/Источник:" prefix would only repeat it. */}
+                              <span
+                                className="block truncate font-mono text-small"
+                                title={job.targets.join('\n') || undefined}
+                              >
+                                {jobNameLabel(job)}
                               </span>
                               <span className="numeric block font-mono text-caption text-ink-faint">
-                                {formatTime(job.created_at) || formatDate(job.created_at)}
+                                {formatWhen(job.created_at)}
                               </span>
                             </span>
                             {job.state === 'done' ? (
-                              <span className="shrink-0 text-caption text-ink-faint">готово</span>
+                              <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+                                {jobResultLabel(job)}
+                              </span>
                             ) : (
                               <span className="flex shrink-0 items-center gap-2">
                                 {running ? (
@@ -773,14 +833,12 @@ export function QueueScreen() {
           </div>
         ) : null}
 
-        {hasFolder ? (
-          <div className="lg:col-start-2 lg:row-start-1 lg:row-span-2">
-            <SourceCard
-              onAccepted={openJob}
-              settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
-            />
-          </div>
-        ) : null}
+        <div className={hasFolder ? '' : 'hidden'}>
+          <SourceCard
+            onAccepted={openJob}
+            settledJobId={settled ? (selectedJob.data?.job_id ?? null) : null}
+          />
+        </div>
       </div>
     </div>
   )

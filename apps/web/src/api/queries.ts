@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ApiError, isCancelled } from '@/lib/errors'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
-import { documentName, fileLabel } from '@/lib/format'
+import { documentOption } from '@/lib/format'
 
 import * as api from './client'
 import type { CorpusSort } from './client'
@@ -258,10 +258,12 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
   const known = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
     for (const document of corpus.data?.documents ?? []) {
+      // One naming rule for every list and every lookup (`lib/format`).
+      const row = documentOption(document)
       refs.set(document.document_id, {
-        name: documentName(document),
+        name: row.name,
         pages: document.page_to - document.page_from + 1,
-        file: fileLabel(document.source_name ?? document.source ?? '') || undefined,
+        file: row.meta,
       })
     }
     return refs
@@ -282,14 +284,11 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
     for (const [documentId, ref] of known) refs.set(documentId, ref)
     unknown.forEach((documentId, index) => {
       const data = lookups[index]?.data
+      const row = data ? documentOption(data) : null
       refs.set(
         documentId,
-        data && data.page_count > 0
-          ? {
-              name: documentName(data),
-              pages: data.page_count,
-              file: fileLabel(data.source_name ?? data.source ?? '') || undefined,
-            }
+        row && data && data.page_count > 0
+          ? { name: row.name, pages: data.page_count, file: row.meta }
           : null,
       )
     })

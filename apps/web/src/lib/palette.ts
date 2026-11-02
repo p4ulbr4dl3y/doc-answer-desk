@@ -7,7 +7,10 @@
  */
 
 import type { DocumentInfo, SessionInfo } from '@/api/types'
-import { fileName, formatDate } from '@/lib/format'
+import { documentOption, formatDate } from '@/lib/format'
+import { rankBy } from '@/lib/rank'
+import { THEME_LABELS } from '@/lib/theme'
+import type { Theme } from '@/lib/theme'
 
 export type PaletteKind = 'action' | 'document' | 'session'
 
@@ -19,6 +22,8 @@ export type PaletteTarget =
   | { to: '/queue' }
   | { to: '/corpus/$documentId'; documentId: string }
   | { to: '/chat/$sessionId'; sessionId: string }
+  /** Not a place: a preference the reader changes far more often than they navigate. */
+  | { run: 'theme'; value: Theme }
 
 export type PaletteItem = {
   id: string
@@ -56,19 +61,27 @@ export function actionItems(): PaletteItem[] {
       title: 'Все документы',
       target: { to: '/corpus' },
     },
+    // The theme lives here for the keyboard and for a phone, where the masthead is gone.
+    ...(['light', 'dark', 'system'] as Theme[]).map((value) => ({
+      id: `action:theme:${value}`,
+      kind: 'action' as const,
+      title: `Тема: ${THEME_LABELS[value].toLowerCase()}`,
+      target: { run: 'theme' as const, value },
+    })),
   ]
 }
 
 export function documentItems(documents: readonly DocumentInfo[]): PaletteItem[] {
   return documents.map((document) => {
-    const file = fileName(document.source_name || document.source)
-    const title = document.title || file || 'Документ'
+    // The palette names a document the way every other list does (`lib/format`): the title
+    // the OCR found, else its heading, else the file it came from.
+    const row = documentOption(document)
     return {
       id: `document:${document.document_id}`,
       kind: 'document',
-      title,
+      title: row.name,
       // The file name is only worth a second line when it says something the title does not.
-      subtitle: file && file !== title ? file : undefined,
+      subtitle: row.meta && row.meta !== row.name ? row.meta : undefined,
       target: { to: '/corpus/$documentId', documentId: document.document_id },
     }
   })
@@ -91,30 +104,11 @@ export function paletteItems(input: {
   return [...actionItems(), ...documentItems(input.documents), ...sessionItems(input.sessions)]
 }
 
-/**
- * 0 - the title starts with the query, 1 - one of its words does, 2 - it occurs inside.
- * -1 means the item is not a match. Lower is better.
- */
-function score(title: string, query: string): number {
-  const haystack = title.toLocaleLowerCase('ru')
-  if (haystack.startsWith(query)) return 0
-  if (haystack.split(/\s+/).some((word) => word.startsWith(query))) return 1
-  return haystack.includes(query) ? 2 : -1
-}
-
-/**
- * Prefix beats a word prefix beats a substring; equal scores keep the order they came in,
- * which is already meaningful (actions first, newest dialogue before older ones). The sort
- * is stable by index, so the same input always renders the same list.
- */
+/** The palette ranks titles the way every other list does: one rule, in `lib/rank`. */
 export function rankItems(query: string, items: readonly PaletteItem[]): PaletteItem[] {
-  const needle = query.trim().toLocaleLowerCase('ru')
-  if (!needle) return [...items]
-  return items
-    .map((item, order) => ({ item, order, rank: score(item.title, needle) }))
-    .filter((entry) => entry.rank >= 0)
-    .sort((left, right) => left.rank - right.rank || left.order - right.order)
-    .map((entry) => entry.item)
+  // A printed line is searchable: the second line is the file a document came from, and a
+  // person who knows the file by name will type that. A title match still outranks it.
+  return [...rankBy(query, items, (item) => [item.title, item.subtitle ?? ''])]
 }
 
 /** Group a ranked list without reordering it inside a group. */

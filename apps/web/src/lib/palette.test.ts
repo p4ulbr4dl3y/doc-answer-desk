@@ -42,13 +42,21 @@ function session(id: string, title: string): SessionInfo {
 
 describe('action items', () => {
   it('lists the three screens and a new dialogue, in reach order', () => {
-    expect(actionItems().map((item) => item.target.to)).toEqual([
-      '/',
-      '/queue',
-      '/search',
-      '/corpus',
-    ])
+    const places = actionItems().flatMap((item) => ('to' in item.target ? [item.target.to] : []))
+    expect(places).toEqual(['/', '/queue', '/search', '/corpus'])
     expect(actionItems().every((item) => item.kind === 'action')).toBe(true)
+  })
+
+  it('carries the three themes for the keyboard, after the places', () => {
+    const themes = actionItems().flatMap((item) =>
+      'run' in item.target ? [item.target.value] : [],
+    )
+    expect(themes).toEqual(['light', 'dark', 'system'])
+    expect(
+      actionItems()
+        .slice(-3)
+        .map((item) => item.title),
+    ).toEqual(['Тема: светлая', 'Тема: тёмная', 'Тема: как в системе'])
   })
 })
 
@@ -68,10 +76,33 @@ describe('document and session items', () => {
     expect(items[1]?.subtitle).toBeUndefined()
   })
 
+  it('names a document by its heading when the OCR found no title', () => {
+    // One naming rule for every list (`lib/format`): the palette does not make up its own.
+    const [item] = documentItems([{ ...document('doc-1', '', 'scan.pdf'), heading: 'Глава 2' }])
+    expect(item?.title).toBe('Глава 2')
+    expect(item?.subtitle).toBe('scan.pdf')
+  })
+
   it('keeps an untitled dialogue findable instead of showing an empty row', () => {
     const [item] = sessionItems([session('session-1', '')])
     expect(item?.title).toBe('Диалог без названия')
     expect(item?.target).toEqual({ to: '/chat/$sessionId', sessionId: 'session-1' })
+  })
+
+  it('finds a document by the file it prints under its name', () => {
+    const documents = documentItems([document('doc-1', 'Договор аренды', 'dogovor-2026.pdf')])
+    expect(rankItems('dogovor', documents).map((item) => item.id)).toEqual(['document:doc-1'])
+  })
+
+  it('ranks a name match above a file match', () => {
+    const documents = documentItems([
+      document('doc-1', 'Отчёт за год', 'dogovor.pdf'),
+      document('doc-2', 'Dogovor аренды', 'scan.pdf'),
+    ])
+    expect(rankItems('dogovor', documents).map((item) => item.id)).toEqual([
+      'document:doc-2',
+      'document:doc-1',
+    ])
   })
 
   it('puts actions before documents before dialogues', () => {
@@ -80,6 +111,9 @@ describe('document and session items', () => {
       sessions: [session('session-1', 'Договор')],
     })
     expect(items.map((item) => item.kind)).toEqual([
+      'action',
+      'action',
+      'action',
       'action',
       'action',
       'action',
