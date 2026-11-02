@@ -13,7 +13,9 @@ corpus_version: v1
 options:
   budget: {deadline_s: 120}
   ocr: {languages: [ru, en], bbox: true, tables: false}
-  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  # PP-OCRv6 отдаёт строки без layout: `respect_layout: true` роняет сборку пайплайна
+  # на проверке способностей (`ocr:paddle: chunker.respect_layout=true but OCR has no layout`).
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: false}
   embed: {batch: 32}
   retrieve: {k: 40, mode: dense}
   rerank: {top_n: 8}
