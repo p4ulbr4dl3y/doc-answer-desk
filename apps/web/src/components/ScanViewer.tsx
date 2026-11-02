@@ -249,6 +249,7 @@ export function ScanViewer({
           src={src}
           alt={alt}
           draggable={false}
+          data-scan-image="true"
           className="max-h-full max-w-full select-none"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,

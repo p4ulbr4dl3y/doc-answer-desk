@@ -42,13 +42,21 @@ function session(id: string, title: string): SessionInfo {
 
 describe('action items', () => {
   it('lists the three screens and a new dialogue, in reach order', () => {
-    expect(actionItems().map((item) => item.target.to)).toEqual([
-      '/',
-      '/queue',
-      '/search',
-      '/corpus',
-    ])
+    const places = actionItems().flatMap((item) => ('to' in item.target ? [item.target.to] : []))
+    expect(places).toEqual(['/', '/queue', '/search', '/corpus'])
     expect(actionItems().every((item) => item.kind === 'action')).toBe(true)
+  })
+
+  it('carries the three themes for the keyboard, after the places', () => {
+    const themes = actionItems().flatMap((item) =>
+      'run' in item.target ? [item.target.value] : [],
+    )
+    expect(themes).toEqual(['light', 'dark', 'system'])
+    expect(
+      actionItems()
+        .slice(-3)
+        .map((item) => item.title),
+    ).toEqual(['Тема: светлая', 'Тема: тёмная', 'Тема: как в системе'])
   })
 })
 
@@ -80,6 +88,9 @@ describe('document and session items', () => {
       sessions: [session('session-1', 'Договор')],
     })
     expect(items.map((item) => item.kind)).toEqual([
+      'action',
+      'action',
+      'action',
       'action',
       'action',
       'action',

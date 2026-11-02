@@ -40,6 +40,9 @@ WEIGHT = re.compile(r"\bfont-(?:semibold|bold|extrabold|black|light|thin)\b")
 # A shadow says what kind of object this is: a sheet on a desk, or a thing that floated up.
 SHADOW = re.compile(r"\bshadow-\[")
 
+# A theme is a token override, not a second set of classes: `dark:` would fork every rule.
+DARK_VARIANT = re.compile(r"\bdark:")
+
 # A radius written in a style prop bypasses every utility in the system.
 STYLE_RADIUS = re.compile(r"borderRadius|border-radius")
 
@@ -69,6 +72,11 @@ RULES = (
         "shadow",
         lambda line: tokens(line, SHADOW),
         "shadow is --shadow-sheet or --shadow-pop: no arbitrary shadows",
+    ),
+    (
+        "theme",
+        lambda line: tokens(line, DARK_VARIANT),
+        "a theme redefines tokens: no dark: variants in components",
     ),
     (
         "style",

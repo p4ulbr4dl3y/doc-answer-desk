@@ -8,6 +8,8 @@
 
 import type { DocumentInfo, SessionInfo } from '@/api/types'
 import { fileName, formatDate } from '@/lib/format'
+import { THEME_LABELS } from '@/lib/theme'
+import type { Theme } from '@/lib/theme'
 
 export type PaletteKind = 'action' | 'document' | 'session'
 
@@ -19,6 +21,8 @@ export type PaletteTarget =
   | { to: '/queue' }
   | { to: '/corpus/$documentId'; documentId: string }
   | { to: '/chat/$sessionId'; sessionId: string }
+  /** Not a place: a preference the reader changes far more often than they navigate. */
+  | { run: 'theme'; value: Theme }
 
 export type PaletteItem = {
   id: string
@@ -56,6 +60,13 @@ export function actionItems(): PaletteItem[] {
       title: 'Все документы',
       target: { to: '/corpus' },
     },
+    // The theme lives here for the keyboard and for a phone, where the masthead is gone.
+    ...(['light', 'dark', 'system'] as Theme[]).map((value) => ({
+      id: `action:theme:${value}`,
+      kind: 'action' as const,
+      title: `Тема: ${THEME_LABELS[value].toLowerCase()}`,
+      target: { run: 'theme' as const, value },
+    })),
   ]
 }
 

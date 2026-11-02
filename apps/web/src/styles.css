@@ -131,52 +131,63 @@
  * A dark desk, not an inverted light one: the sheet lifts off the paper instead of a card
  * glowing on black, and the marker keeps the same job. Text colours are chosen for 4.5:1
  * against their surface, borders for 3:1, so the same accessibility holds in both themes.
+ *
+ * The palette hangs off `data-theme`, not off `prefers-color-scheme`: a reader who sets a
+ * theme means it even if the operating system disagrees. There is exactly one copy of it.
  */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-paper: #14150e;
-    --color-paper-deep: #101108;
-    /* A sheet has to lift off the desk: 1.22:1 is enough to read as paper on a dark
-       table, where a shadow would be invisible. */
-    --color-sheet: #26271c;
-    --color-ink: #eef0e3;
-    --color-ink-soft: #c3c6b5;
-    --color-ink-faint: #a3a695;
-    --color-rule: #2e3025;
-    /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
-    --color-rule-strong: #737668;
+:root[data-theme='dark'] {
+  --color-paper: #14150e;
+  --color-paper-deep: #101108;
+  /* A sheet has to lift off the desk: 1.22:1 is enough to read as paper on a dark
+     table, where a shadow would be invisible. */
+  --color-sheet: #26271c;
+  --color-ink: #eef0e3;
+  --color-ink-soft: #c3c6b5;
+  --color-ink-faint: #a3a695;
+  --color-rule: #2e3025;
+  /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
+  --color-rule-strong: #737668;
 
-    --color-marker: #e9cc3e;
-    --color-marker-soft: #3b3720;
+  --color-marker: #e9cc3e;
+  --color-marker-soft: #3b3720;
 
-    --color-jade: #8cc5a4;
-    --color-jade-soft: #1b2a21;
-    --color-rust: #e5948a;
-    --color-rust-soft: #2e1c18;
-    --color-azure: #a3b5e2;
-    --color-azure-soft: #1c2333;
+  --color-jade: #8cc5a4;
+  --color-jade-soft: #1b2a21;
+  --color-rust: #e5948a;
+  --color-rust-soft: #2e1c18;
+  --color-azure: #a3b5e2;
+  --color-azure-soft: #1c2333;
 
-    --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.35), 0 6px 14px -12px rgb(0 0 0 / 0.8);
-    --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
-  }
+  --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.35), 0 6px 14px -12px rgb(0 0 0 / 0.8);
+  --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
+}
 
-  /* The sheet's edge is the only thing that says where a document starts and ends; the
-     ordinary rule is too faint to carry that on a dark desk. */
-  /*
+/* The sheet's edge is the only thing that says where a document starts and ends; the
+   ordinary rule is too faint to carry that on a dark desk. */
+:root[data-theme='dark'] .page-sheet {
+  border-color: var(--color-rule-strong);
+}
+
+/*
+ * The lamp. A scanned page at night is paper under a weaker, warmer light - not a negative,
+ * which would turn a stamp, a signature or a red mark into colours the document never had,
+ * and would take the amber highlight with it. The bitmap is dimmed inside its own frame, so
+ * the citation boxes drawn on top keep the exact hue they have on paper.
+ */
+:root[data-scan-tone='lamp'] [data-scan-image] {
+  filter: brightness(0.72) contrast(1.04) sepia(0.1);
+}
+
+/*
  * The active tab is underlined at the header's own rule, which a border would push aside:
- * the line is drawn inside the tab's own box.
+ * the line is drawn inside the tab's own box. It belongs to neither theme.
  */
-  .tab-current {
-    box-shadow: inset 0 -2px 0 var(--color-ink);
-  }
+.tab-current {
+  box-shadow: inset 0 -2px 0 var(--color-ink);
+}
 
-  .tab-current-up {
-    box-shadow: inset 0 2px 0 var(--color-ink);
-  }
-
-  .page-sheet {
-    border-color: var(--color-rule-strong);
-  }
+.tab-current-up {
+  box-shadow: inset 0 2px 0 var(--color-ink);
 }
 
 /*
@@ -490,6 +501,11 @@
     border: 0;
     box-shadow: none;
     break-inside: auto;
+  }
+
+  /* Ink on paper: the lamp is a screen, so it goes out before the page is printed. */
+  [data-scan-image] {
+    filter: none !important;
   }
 
   a {

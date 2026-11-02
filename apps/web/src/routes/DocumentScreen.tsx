@@ -29,6 +29,45 @@ import { panelAnchor, roomAround } from '@/lib/popover'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
+import { setScanTone } from '@/lib/theme'
+import { useThemeState } from '@/lib/useTheme'
+
+/**
+ * The lamp, for a page read in a dark room.
+ *
+ * A scan is evidence, so it is never recoloured to match the interface: the strongest thing
+ * on offer is a dimmer, warmer page, and only when the reader asks for it. It appears next
+ * to the view switch, because that is the moment a scan is on screen, and it is one control
+ * for the whole document rather than one per page.
+ */
+function ScanLampToggle() {
+  const { tone } = useThemeState()
+  const lit = tone === 'lamp'
+  return (
+    <button
+      type="button"
+      aria-pressed={lit}
+      title={lit ? 'Показать скан как отсканирован' : 'Приглушить скан для тёмной комнаты'}
+      onClick={() => setScanTone(lit ? 'paper' : 'lamp')}
+      className={`mb-2 inline-flex min-h-11 items-center gap-1.5 rounded-control border border-rule-strong px-2 text-caption transition-colors duration-150 ease-out-quick md:min-h-7 ${
+        lit ? 'bg-ink text-sheet' : 'bg-sheet text-ink-soft can-hover:text-ink'
+      }`}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        className="size-3.5"
+        aria-hidden="true"
+      >
+        <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3Z" />
+      </svg>
+      Лампа
+    </button>
+  )
+}
 
 /**
  * Where a popover hangs: the offset that lines its right edge up with the control that
@@ -1161,8 +1200,11 @@ export function DocumentScreen() {
       ) : null}
 
       {scanAvailable && canonical.length > 0 ? (
-        <div className={comparing ? 'w-full' : 'mx-auto w-full max-w-sheet'}>
+        <div
+          className={`${comparing ? 'w-full' : 'mx-auto w-full max-w-sheet'} flex items-start justify-between gap-2`}
+        >
           <ViewSwitch mode={mode} onChange={setViewMode} />
+          {mode === 'text' ? null : <ScanLampToggle />}
         </div>
       ) : null}
 

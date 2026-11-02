@@ -53,6 +53,10 @@ def test_a_second_weight_fails(tmp_path: Path) -> None:
     assert _lines(tmp_path, '<p className="font-semibold" />')
 
 
+def test_a_dark_variant_fails(tmp_path: Path) -> None:
+    assert _lines(tmp_path, '<p className="bg-paper dark:bg-ink" />')
+
+
 def test_an_arbitrary_shadow_fails(tmp_path: Path) -> None:
     assert _lines(tmp_path, '<p className="shadow-[0_2px_0_red]" />')
 

@@ -7,6 +7,7 @@ import { chord } from '@/lib/keys'
 import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
+import { setTheme } from '@/lib/theme'
 
 import { CloseButton, Kbd, Spinner } from '@/components/ui'
 
@@ -64,6 +65,12 @@ export function CommandPalette() {
   function pick(item: PaletteItem) {
     close()
     const target = item.target
+    if ('run' in target) {
+      // A command, not a destination: it changes the room and leaves the reader where they
+      // were, which is the whole reason it can sit in a palette about navigation.
+      setTheme(target.value)
+      return
+    }
     switch (target.to) {
       case '/':
         void navigate({ to: '/' })

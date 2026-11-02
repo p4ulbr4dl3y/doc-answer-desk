@@ -7,6 +7,7 @@ import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { CommandPalette } from './CommandPalette'
+import { ThemeMenu } from './ThemeMenu'
 import { TokenScreen } from './TokenScreen'
 import { ErrorNotice, Kbd, Spinner } from './ui'
 
@@ -230,6 +231,7 @@ export function AppLayout() {
                 <Kbd>{chord('K')}</Kbd>
               </span>
             </button>
+            <ThemeMenu />
           </div>
         </div>
       </header>
