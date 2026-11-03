@@ -257,38 +257,22 @@ export function Composer({
         </div>
       ) : null}
 
-      {/* While the answer runs the panel stops being a form: there is nothing to write
-          into it, and a field with a placeholder invites a question that cannot be sent —
-          `blocked` keeps the send button away until the turn ends. What is left is the one
-          thing a wait offers, said in the row where the send button was. */}
-      {pending ? (
-        <div className="flex min-h-14 items-center gap-3 px-3.5 py-2">
-          <p className="mr-auto text-caption leading-5 text-ink-faint">
-            Следующий вопрос — после ответа.
-          </p>
-          <Button
-            variant="ghost"
-            onClick={onCancel}
-            disabled={!onCancel}
-            aria-label={onCancel ? 'Остановить ответ' : undefined}
-          >
-            {onCancel ? 'Стоп' : 'Отвечаю…'}
-          </Button>
-        </div>
-      ) : (
-        <textarea
-          ref={inputRef}
-          value={value}
-          onChange={(event) => change(event.target.value)}
-          onKeyDown={keyDown}
-          placeholder={placeholder}
-          autoFocus={focus}
-          rows={2}
-          disabled={disabled}
-          aria-label="Вопрос"
-          className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
-        />
-      )}
+      {/* The field keeps its place and its height while the answer runs: a panel that grows
+          and shrinks with the turn moves the one control the reader is aiming at. What it
+          loses is the invitation — the placeholder — because a question typed here could not
+          be sent until the turn ends. */}
+      <textarea
+        ref={inputRef}
+        value={value}
+        onChange={(event) => change(event.target.value)}
+        onKeyDown={keyDown}
+        placeholder={pending ? '' : placeholder}
+        autoFocus={focus && !pending}
+        rows={2}
+        disabled={disabled || pending}
+        aria-label="Вопрос"
+        className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
+      />
 
       {/* On a phone the panel is part of the composer, not a popover: it sits above the
           action row, so the send button keeps the card's bottom edge instead of floating
@@ -303,87 +287,104 @@ export function Composer({
         </div>
       ) : null}
 
-      {pending ? null : (
-        <div className="flex items-center gap-2 px-2 pb-1.5">
-          {/* The left side keeps the row's growth, so the action stays on the right edge.
+      <div className="flex items-center gap-2 px-2 pb-1.5">
+        {/* The left side keeps the row's growth, so the action stays on the right edge.
+            `min-h-9` holds the row's height either way: the buttons are 36px, and the one
+            sentence the wait needs is shorter than that but must not shorten the panel.
             The wait itself is described by `LiveSteps`, above the answer: a second clock
             in the composer counted the same seconds and read as a second process. */}
-          <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2" />
-
-          {offered.length > 0 && !pending ? (
-            <Button
-              variant="ghost"
-              size="md"
-              ref={triggerRef}
-              aria-expanded={picker}
-              aria-label="Прикрепить документ"
-              title="Прикрепить документ"
-              onClick={() => {
-                setSettingsOpen(false)
-                openPicker(triggerRef.current)
-                setPicker((open) => !open)
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                className="size-4"
-                aria-hidden="true"
-              >
-                <path
-                  d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              {/* A 320px phone cannot hold three labels in the row: the icon stands in,
-                and `aria-label` above keeps the name. */}
-              <span className="hidden min-[390px]:inline">Документ</span>
-            </Button>
+        <div className="mr-auto flex min-h-9 min-w-0 flex-wrap items-center gap-2">
+          {pending ? (
+            <span className="px-1.5 text-caption leading-5 text-ink-faint">
+              Следующий вопрос — после ответа.
+            </span>
           ) : null}
+        </div>
 
-          {settings && !pending ? (
-            <button
-              type="button"
-              ref={settingsTriggerRef}
-              aria-expanded={settingsOpen}
-              onClick={() => {
-                setPicker(false)
-                setAnchor((prev) => ({ ...prev, settings: offsetOf(settingsTriggerRef.current) }))
-                setRoom((prev) => ({ ...prev, settings: roomAt(settingsTriggerRef.current) }))
-                setSettingsOpen((open) => !open)
-              }}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors can-hover:bg-rule/50 can-hover:text-ink md:min-h-9"
+        {offered.length > 0 && !pending ? (
+          <Button
+            variant="ghost"
+            size="md"
+            ref={triggerRef}
+            aria-expanded={picker}
+            aria-label="Прикрепить документ"
+            title="Прикрепить документ"
+            onClick={() => {
+              setSettingsOpen(false)
+              openPicker(triggerRef.current)
+              setPicker((open) => !open)
+            }}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              className="size-4"
+              aria-hidden="true"
             >
-              Настройки
-              <svg
-                viewBox="0 0 12 8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
+              <path
+                d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                aria-hidden="true"
-                // On a phone the panel is part of the card and always sits above this row, so
-                // the arrow points up there and turns back when the panel is open. On a wide
-                // screen the edge is measured, and the arrow follows the side it found: an
-                // arrow pointing up over a panel that dropped down is worse than none.
-                className={`size-3 transition-transform duration-150 ease-out-quick ${
-                  settingsOpen ? 'rotate-0' : 'rotate-180'
-                } ${chevron}`}
-              >
-                <path d="M1 1.5 6 6.5l5-5" />
-              </svg>
-            </button>
-          ) : null}
+              />
+            </svg>
+            {/* A 320px phone cannot hold three labels in the row: the icon stands in,
+                and `aria-label` above keeps the name. */}
+            <span className="hidden min-[390px]:inline">Документ</span>
+          </Button>
+        ) : null}
 
+        {settings && !pending ? (
+          <button
+            type="button"
+            ref={settingsTriggerRef}
+            aria-expanded={settingsOpen}
+            onClick={() => {
+              setPicker(false)
+              setAnchor((prev) => ({ ...prev, settings: offsetOf(settingsTriggerRef.current) }))
+              setRoom((prev) => ({ ...prev, settings: roomAt(settingsTriggerRef.current) }))
+              setSettingsOpen((open) => !open)
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors can-hover:bg-rule/50 can-hover:text-ink md:min-h-9"
+          >
+            Настройки
+            <svg
+              viewBox="0 0 12 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              // On a phone the panel is part of the card and always sits above this row, so
+              // the arrow points up there and turns back when the panel is open. On a wide
+              // screen the edge is measured, and the arrow follows the side it found: an
+              // arrow pointing up over a panel that dropped down is worse than none.
+              className={`size-3 transition-transform duration-150 ease-out-quick ${
+                settingsOpen ? 'rotate-0' : 'rotate-180'
+              } ${chevron}`}
+            >
+              <path d="M1 1.5 6 6.5l5-5" />
+            </svg>
+          </button>
+        ) : null}
+
+        {pending ? (
+          <Button
+            variant="ghost"
+            onClick={onCancel}
+            disabled={!onCancel}
+            aria-label={onCancel ? 'Остановить ответ' : undefined}
+          >
+            {onCancel ? 'Стоп' : 'Отвечаю…'}
+          </Button>
+        ) : (
           <Button type="submit" disabled={blocked}>
             Спросить
           </Button>
-        </div>
-      )}
+        )}
+      </div>
     </form>
   )
 }

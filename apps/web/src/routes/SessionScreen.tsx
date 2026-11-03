@@ -447,8 +447,11 @@ export function SessionScreen() {
               </div>
             ) : null}
             {/* The turns are one measurable thing; the anchor and the pager below are
-                screen furniture, not dialogue, and must not lend it height. */}
-            <div ref={messagesRef} className="flex flex-col gap-6">
+                screen furniture, not dialogue, and must not lend it height. The bottom
+                padding is the room the stage line needs: it is the last thing on screen
+                while the answer is still being searched for, and it must not sit on the
+                dock's edge. */}
+            <div ref={messagesRef} className={`flex flex-col gap-6 ${live ? 'pb-6' : ''}`}>
               <ChatMessages
                 messages={shown}
                 documents={documents}
@@ -532,13 +535,10 @@ export function SessionScreen() {
 
         {/* The last answer scrolls clear of the phone composer, not under it. On a wide
             screen this anchor sits behind the dock, and the column's gap would otherwise
-            leave a strip of empty paper under the field — unless a turn is running, where
-            that strip is the room the stage line needs above the dock. */}
+            leave a strip of empty paper under the field, so it takes that gap back. */}
         <div
           ref={endRef}
-          className={`scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:scroll-mb-0 ${
-            ask.live ? '' : 'md:-mt-6'
-          }`}
+          className="scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:-mt-6 md:scroll-mb-0"
         />
       </div>
 

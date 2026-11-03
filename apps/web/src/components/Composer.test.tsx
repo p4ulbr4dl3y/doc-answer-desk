@@ -18,12 +18,14 @@ describe('Composer', () => {
     expect(screen.queryByText(/Ищу ответ…/)).not.toBeInTheDocument()
   })
 
-  it('is not a form while the answer runs', () => {
+  it('keeps the field in place and drops only its invitation', () => {
     render(<Composer {...idle} placeholder="Например: какие сроки оплаты?" pending />)
 
-    // The field is gone, so the placeholder cannot invite a question the send button
-    // would refuse anyway.
-    expect(screen.queryByRole('textbox', { name: 'Вопрос' })).not.toBeInTheDocument()
+    // The field stays — a panel that comes and goes moves the control the reader aims at —
+    // but it is closed and no longer invites a question the send button would refuse.
+    const field = screen.getByRole('textbox', { name: 'Вопрос' })
+    expect(field).toBeDisabled()
+    expect(field).toHaveAttribute('placeholder', '')
     expect(screen.queryByPlaceholderText('Например: какие сроки оплаты?')).not.toBeInTheDocument()
     expect(screen.getByText('Следующий вопрос — после ответа.')).toBeInTheDocument()
     // Nothing to submit while the wait runs: the only action is the way out of it.
