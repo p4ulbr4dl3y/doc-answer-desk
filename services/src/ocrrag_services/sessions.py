@@ -352,7 +352,9 @@ async def list_session_page(
     needles = (q or "").casefold().split()
     if needles:
         entries = [
-            entry for entry in entries if all(needle in entry.title.casefold() for needle in needles)
+            entry
+            for entry in entries
+            if all(needle in entry.title.casefold() for needle in needles)
         ]
     if before is not None:
         position = next(

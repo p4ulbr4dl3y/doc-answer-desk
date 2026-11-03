@@ -1260,9 +1260,7 @@ async def list_recorded_sessions(
     search that only looked at the page the client happened to load would report «не
     найдено» about dialogues it never looked at.
     """
-    page = await list_session_page(
-        principal, state.sessions_root, limit=limit, before=before, q=q
-    )
+    page = await list_session_page(principal, state.sessions_root, limit=limit, before=before, q=q)
     return SessionsResponse(sessions=page.sessions, next_before=page.next_before)
 
 
