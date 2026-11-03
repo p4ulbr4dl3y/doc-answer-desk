@@ -7,6 +7,11 @@
 #     one pass over the accelerators, switch accounts. Each account has its own quota and token.
 #   * `pkill` on this script killed the watchdog's child instead of the stuck run; do not kill it
 #     from the outside, let watch.sh call it and judge the exit code.
+#
+# Exit codes are a contract with the loop:
+#   0 = a session is up and the run is started
+#   2 = the world is against us right now (no capacity, a runtime that answers nothing) - retry
+#   1 = someone must look (wrong run config, deps that will not install, a broken checkout)
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
@@ -57,7 +62,7 @@ for line in reversed(open(sys.argv[1], errors="replace").read().splitlines()):
         continue
     break
 ' /tmp/recover-$RUN.up)
-        [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 1; }
+        [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 2; }
         cx 60 use "$SESSION" >/dev/null 2>&1
         echo "[$(date +%H:%M)] runtime up on $gpu as $acct, session $SESSION (round $round)"
         UP_OK=1
@@ -68,7 +73,7 @@ for line in reversed(open(sys.argv[1], errors="replace").read().splitlines()):
   done
   [ "$round" = 1 ] && { echo "[$(date +%H:%M)] no account had a GPU, waiting 300s"; sleep 300; }
 done
-[ "$UP_OK" = 1 ] || { echo "[$(date +%H:%M)] no GPU on any account"; tail -3 /tmp/recover-$RUN.up; exit 1; }
+[ "$UP_OK" = 1 ] || { echo "[$(date +%H:%M)] no GPU on any account"; tail -3 /tmp/recover-$RUN.up; exit 2; }
 
 # The token lives on disk for the length of one copy and never in the repo.
 umask 077; printf '%s' "${HF_TOKEN:?set HF_TOKEN}" > /tmp/hf_token

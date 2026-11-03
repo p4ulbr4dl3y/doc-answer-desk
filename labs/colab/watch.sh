@@ -5,6 +5,7 @@
 # successful recovery returned 1, the loop read "stop", and the run sat dead for three hours while
 # everything looked fine. So:
 #   0 = healthy, or recovered and worth watching again (the loop must continue)
+#   2 = the attempt failed for a reason that retrying may fix (no Colab capacity, a dead runtime)
 #   1 = the run is done or needs a human (the loop must stop and wake the operator)
 #
 # Crash checks are the easy half. The expensive failure was silent: the loss fell to 0.0008 and the
@@ -20,19 +21,26 @@ export RUN_DIR
 
 # A registered session that answers nothing is dead: without this timeout the probe itself hangs
 # and the cycle never reaches its verdict.
+recover() {
+  echo "RECOVER $1 at $(date +%H:%M), rebuilding and resuming from the hub"
+  RUN="$RUN" RUN_DIR="$RUN_DIR" labs/colab/recover.sh
+  local rc=$?
+  case "$rc" in
+    0) echo "RECOVERED at $(date +%H:%M); watch resumes next cycle"; return 0 ;;
+    2) echo "RETRY recovery could not get a working GPU at $(date +%H:%M); the loop will try again"; return 2 ;;
+    *) echo "FATAL recovery failed at $(date +%H:%M) with $rc - this needs a human"; return 1 ;;
+  esac
+}
+
 if ! timeout 150 colabx sh 'true' --timeout 90 >/dev/null 2>&1; then
-  echo "RECOVER session gone at $(date +%H:%M), rebuilding and resuming from the hub"
-  if RUN="$RUN" RUN_DIR="$RUN_DIR" labs/colab/recover.sh; then
-    echo "RECOVERED at $(date +%H:%M); watch resumes next cycle"
-    exit 0
-  fi
-  echo "FATAL recovery failed at $(date +%H:%M); no GPU on any account"
-  exit 1
+  recover "session gone"; exit $?
 fi
 
-SNAP=$(colabx exec --timeout 240 labs/colab/snap.py 2>/dev/null | python3 -c \
+SNAP=$(timeout 300 colabx exec --timeout 240 labs/colab/snap.py 2>/dev/null | python3 -c \
   'import json,sys;print(json.load(sys.stdin)["stdout"])' 2>/dev/null)
-[ -z "$SNAP" ] && { echo "ANOMALY snapshot failed"; exit 1; }
+# A snapshot that cannot be read is a VM that is not answering - the same class as a dead session,
+# and it used to wake the operator as if the run itself had broken.
+[ -z "$SNAP" ] && { recover "snapshot failed"; exit $?; }
 printf '[%s] %s\n' "$(date +%H:%M)" "$SNAP"
 
 # A live session with a frozen run is a different failure from a dead session: the process died
