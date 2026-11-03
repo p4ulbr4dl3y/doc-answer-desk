@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  KeyboardEvent,
+  ReactNode,
+  Ref,
+} from 'react'
 
+import { useDismiss } from '@/lib/dismiss'
 import { describeError } from '@/lib/errors'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'quietDanger' | 'danger'
@@ -18,13 +25,15 @@ const VARIANTS: Record<ButtonVariant, string> = {
    * shape. A pale rectangle where a black button used to be reads as a broken screen.
    */
   primary:
-    'bg-ink text-sheet can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-faint disabled:active:translate-y-0',
+    // Disabled keeps a legible label: a word nobody can read is not a calmer action, it is
+    // a missing one. The tone drops below `ink`, not under `ink-soft`.
+    'bg-ink text-sheet can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-soft disabled:active:translate-y-0',
   secondary:
-    'border border-rule-strong bg-sheet text-ink can-hover:border-ink-faint can-hover:bg-paper disabled:text-ink-faint disabled:border-rule-strong disabled:bg-sheet',
+    'border border-rule-strong bg-sheet text-ink can-hover:border-ink-faint can-hover:bg-paper disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet',
   ghost: 'text-ink-soft can-hover:bg-rule/60 can-hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust can-hover:bg-rust-soft disabled:text-rust/40',
-  danger: 'bg-rust text-white can-hover:bg-rust/90 disabled:bg-rust/40',
+  danger: 'bg-rust-fill text-on-danger can-hover:bg-rust-fill/90 disabled:bg-rust-fill/40',
 }
 
 const SIZES: Record<ButtonSize, string> = {
@@ -51,7 +60,7 @@ export function CloseButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-base leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8 ${className}`}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8 ${className}`}
     >
       ×
     </button>
@@ -70,7 +79,7 @@ export function Button({
     <button
       ref={ref}
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick disabled:cursor-not-allowed ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick disabled:cursor-not-allowed motion-safe:active:scale-[0.97] disabled:active:scale-100 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
       {...rest}
     />
   )
@@ -110,14 +119,7 @@ export function Select({
   const [active, setActive] = useState(selected)
   const optionId = (index: number) => `${id}-option-${index}`
 
-  useEffect(() => {
-    if (!open) return
-    function onPointerDown(event: PointerEvent) {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [open])
+  useDismiss(open, () => setOpen(false), [root])
 
   useEffect(() => {
     if (!open) return
@@ -247,11 +249,91 @@ export function Select({
   )
 }
 
+/**
+ * A key, not a box: the frame belongs to the control the hint sits in, so a bordered keycap
+ * inside a bordered button was a third hairline in a 32px object. Mono and faint is enough
+ * to read as a key, and it stops shouting from the masthead.
+ */
 export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="font-mono text-micro leading-4 text-ink-faint">{children}</kbd>
+}
+
+/** The tick and the dash: the only two things a box can say besides "empty". */
+const TICK = 'M2 6.2 4.7 9 10 3.4'
+
+function BoxGlyph({ variant }: { variant: 'tick' | 'dash' }) {
   return (
-    <kbd className="rounded-control border border-rule bg-paper px-1 font-mono text-micro leading-4 text-ink-faint">
-      {children}
-    </kbd>
+    <svg
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`pointer-events-none absolute size-3 text-sheet opacity-0 transition-opacity ${
+        variant === 'tick' ? 'peer-checked:opacity-100' : 'peer-indeterminate:opacity-100'
+      }`}
+    >
+      <path d={variant === 'tick' ? TICK : 'M2.5 6h7'} />
+    </svg>
+  )
+}
+
+const BOX =
+  'peer size-4 shrink-0 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink indeterminate:border-ink indeterminate:bg-ink disabled:cursor-not-allowed disabled:border-rule-strong disabled:bg-sheet'
+
+type BoxProps = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'checked' | 'onChange' | 'className'
+> & { checked: boolean; onChange: (next: boolean) => void; indeterminate?: boolean }
+
+/**
+ * The box is drawn, not borrowed.
+ *
+ * A native checkbox paints itself in the platform's palette: Chrome draws a rounded square,
+ * iOS a filled one with no border, and the browser's accent colour moves only the fill. On
+ * a sheet of paper that is a control from another application - and it was two such
+ * controls, since half the screens had already been drawn by hand. So the input keeps its
+ * role, its focus ring and its keyboard behaviour, and loses only its appearance.
+ */
+export function Checkbox({ checked, onChange, indeterminate = false, ...rest }: BoxProps) {
+  const ref = (node: HTMLInputElement | null) => {
+    if (node) node.indeterminate = indeterminate
+  }
+  return (
+    <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
+      <input
+        type="checkbox"
+        ref={ref}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className={BOX}
+        {...rest}
+      />
+      <BoxGlyph variant="tick" />
+      {/* A half-picked list says so: a box that reads "off" over three ticked rows is the
+          one lie a control must never tell. */}
+      {indeterminate ? <BoxGlyph variant="dash" /> : null}
+    </span>
+  )
+}
+
+/**
+ * A radio is a box with one answer. Same anatomy: the ring is ours, the behaviour is the
+ * platform's - one tab stop per group, arrows move the choice.
+ */
+export function Radio({ checked, onChange, ...rest }: BoxProps) {
+  return (
+    <span className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center">
+      <input
+        type="radio"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className={`${BOX.replace('rounded-control', 'rounded-full')} checked:border-[5px]`}
+        {...rest}
+      />
+    </span>
   )
 }
 
@@ -341,11 +423,11 @@ export function Card({
 }) {
   return (
     <section className={`rounded-panel border border-rule bg-sheet ${className}`}>
-      {title || actions ? (
+      {title || subtitle || actions ? (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
           <div className="min-w-0">
             {title ? (
-              <h2 className="text-small font-semibold tracking-tight text-ink">{title}</h2>
+              <h2 className="text-small font-medium tracking-tight text-ink">{title}</h2>
             ) : (
               <span />
             )}
@@ -380,18 +462,24 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
   )
 }
 
+/**
+ * A block with nothing in it: one sentence and the way out.
+ *
+ * `title` is optional because the card that holds an empty state already has a header:
+ * two headings saying "nothing here" is one too many.
+ */
 export function EmptyState({
   title,
   children,
   action,
 }: {
-  title: string
+  title?: string
   children?: ReactNode
   action?: ReactNode
 }) {
   return (
     <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
-      <p className="font-serif text-title-sm text-ink">{title}</p>
+      {title ? <p className="font-serif text-title-sm text-ink">{title}</p> : null}
       {children ? <p className="max-w-sm text-small leading-5 text-ink-soft">{children}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>

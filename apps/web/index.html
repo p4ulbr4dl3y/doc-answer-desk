@@ -7,8 +7,9 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9eae3" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#14150e" />
+    <!-- One value, owned by the bootstrap below: two media-scoped ones would fight the
+         reader's own choice the moment they disagree with the operating system. -->
+    <meta name="theme-color" content="#e9eae3" />
     <meta
       name="description"
       content="Ответы по внутренним документам с указанием страницы-источника."
@@ -19,6 +20,33 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Поиск и ответы по документам</title>
+    <script>
+      /*
+       * The room is decided before the first paint: a stored theme that only arrives with
+       * the bundle would show one frame of the wrong one, which at night is a flash. Same
+       * rules as `src/lib/theme.ts` — read the choice, resolve it against the system,
+       * write it where CSS and the browser chrome look for it.
+       */
+      ;(() => {
+        const read = (key) => {
+          try {
+            return localStorage.getItem(key)
+          } catch {
+            return null
+          }
+        }
+        const dark = matchMedia('(prefers-color-scheme: dark)').matches
+        const pref = read('ocrrag.theme')
+        const theme = pref === 'light' || pref === 'dark' ? pref : dark ? 'dark' : 'light'
+        const tone = read('ocrrag.scan') || (theme === 'dark' ? 'lamp' : 'paper')
+        const root = document.documentElement
+        root.dataset.theme = theme
+        root.dataset.scanTone = tone
+        root.style.colorScheme = theme
+        const meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.content = theme === 'dark' ? '#14150e' : '#e9eae3'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

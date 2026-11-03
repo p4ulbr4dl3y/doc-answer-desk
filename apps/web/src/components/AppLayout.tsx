@@ -2,10 +2,12 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
+import { chord } from '@/lib/keys'
 import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 
 import { CommandPalette } from './CommandPalette'
+import { AccountMenu, AccountTab } from './AccountMenu'
 import { TokenScreen } from './TokenScreen'
 import { ErrorNotice, Kbd, Spinner } from './ui'
 
@@ -14,16 +16,14 @@ function navClass(isActive: boolean): string {
   const base =
     'flex h-14 items-center px-3 text-small transition-colors duration-150 ease-out-quick'
   return isActive
-    ? `${base} font-medium text-ink shadow-[inset_0_-2px_0_var(--color-ink)]`
+    ? `${base} tab-current font-medium text-ink`
     : `${base} text-ink-soft can-hover:text-ink`
 }
 
 function tabClass(isActive: boolean): string {
   const base =
     'flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium transition-colors duration-150 ease-out-quick'
-  return isActive
-    ? `${base} text-ink shadow-[inset_0_2px_0_var(--color-ink)]`
-    : `${base} text-ink-faint can-hover:text-ink`
+  return isActive ? `${base} tab-current-up text-ink` : `${base} text-ink-faint can-hover:text-ink`
 }
 
 function IconChat() {
@@ -106,6 +106,9 @@ export function AppLayout() {
   const search = Boolean(matchRoute({ to: '/search' }))
   const corpus = Boolean(matchRoute({ to: '/corpus' }))
   const queue = Boolean(matchRoute({ to: '/queue' }))
+  // A conversation ends in its composer, not in text, so the page's own bottom padding
+  // would hold the dock up off the edge with a strip of empty paper under it.
+  const session = Boolean(matchRoute({ to: '/chat/$sessionId' }))
   const processing = running.length > 0 && !queue
 
   if (me.isPending) {
@@ -130,7 +133,7 @@ export function AppLayout() {
   }
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh md:flex md:flex-col">
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-ink focus:px-3 focus:py-2 focus:text-small focus:text-sheet"
@@ -148,7 +151,6 @@ export function AppLayout() {
           to="/queue"
           className="print-hide relative flex min-h-11 items-center gap-2 border-b border-marker bg-marker-soft px-4 pt-[env(safe-area-inset-top)] text-caption text-ink md:hidden"
         >
-          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-ink" />
           <span className="font-medium">Идёт обработка</span>
           <span className="numeric ml-auto font-mono text-ink-soft">
             {total > 0 ? `${processed} из ${total}` : `${running.length}`}
@@ -171,7 +173,7 @@ export function AppLayout() {
         data-app-header="true"
         className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper/92 backdrop-blur md:block"
       >
-        <div className="mx-auto flex w-full max-w-6xl items-center gap-2 px-4 sm:px-5">
+        <div className="mx-auto flex w-full max-w-7xl items-center gap-2 px-4 sm:px-5">
           <nav aria-label="Основная навигация" className="flex items-center">
             <Link to="/" className={navClass(chat)} aria-current={chat ? 'page' : undefined}>
               Чат
@@ -191,46 +193,54 @@ export function AppLayout() {
             >
               Документы
             </Link>
+            {/* A running job is a fact about the deployment, not a featured control: one
+                marker dot on the tab that owns it. A bordered chip here put the accent
+                frame next to the search field and outshouted the page's own title. */}
             <Link to="/queue" className={navClass(queue)} aria-current={queue ? 'page' : undefined}>
               Загрузка
+              {running.length > 0 ? (
+                <>
+                  <span aria-hidden="true" className="ml-1.5 size-1.5 rounded-full bg-marker" />
+                  <span className="sr-only">
+                    {total > 0 ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
+                  </span>
+                </>
+              ) : null}
             </Link>
           </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">
-            {/* The palette is only worth having if a reader can find it: the shortcut is
-                written on the button, so the keyboard path and the mouse path meet here. */}
+            {/* The palette is only worth having if a reader can find it. The chord is not
+                printed here: a shortcut worn permanently in the chrome is a manual page, and
+                it doubles the width of a control that is already the loudest thing in the
+                strip. It appears on the one moment that matters — pointer or focus on the
+                button — and lives inside the palette for the rest of the time. */}
             <button
               type="button"
               onClick={openPalette}
-              className="flex min-h-8 items-center gap-2 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
+              aria-label="Перейти к документу, диалогу или экрану"
+              aria-keyshortcuts="Meta+K Control+K"
+              title={`Перейти (${chord('K')})`}
+              className="group flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
             >
-              <IconSearch />
-              <span>Найти</span>
-              <span aria-hidden="true" className="ml-1 hidden items-center gap-1 lg:flex">
-                <Kbd>Ctrl</Kbd>
-                <Kbd>K</Kbd>
+              <span>Перейти</span>
+              <span
+                aria-hidden="true"
+                className="hidden items-center gap-0.5 group-hover:flex group-focus-visible:flex"
+              >
+                <Kbd>{chord('K')}</Kbd>
               </span>
             </button>
-            {running.length > 0 ? (
-              <Link
-                to="/queue"
-                className="numeric flex min-h-11 items-center gap-1.5 rounded-control border border-marker bg-marker-soft px-2 text-caption text-ink transition-colors can-hover:bg-marker/60 md:min-h-8"
-                title="Обработка документов идёт"
-              >
-                <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-ink" />
-                <span className="hidden sm:inline">Идёт обработка</span>
-                <span>{total > 0 ? `${processed}/${total}` : running.length}</span>
-              </Link>
-            ) : null}
+            <AccountMenu />
           </div>
         </div>
       </header>
 
       <main
         id="content"
-        className={`mx-auto w-full max-w-6xl px-4 pb-28 sm:px-5 md:pb-16 md:pt-8 ${
-          processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'
-        }`}
+        className={`mx-auto w-full max-w-7xl px-4 pb-28 sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${
+          session ? 'md:pb-0' : 'md:pb-16'
+        } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`}
       >
         <Outlet />
       </main>
@@ -265,6 +275,7 @@ export function AppLayout() {
             <IconUpload />
             Загрузка
           </Link>
+          <AccountTab />
         </div>
       </nav>
 

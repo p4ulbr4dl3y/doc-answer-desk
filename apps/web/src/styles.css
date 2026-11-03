@@ -62,6 +62,19 @@
   --color-rule-strong: #8b8e7f;
 
   /* The one accent: a highlighter, because the product marks text on a page. */
+  /* Chrome that floats over a scanned page: the bitmap is paper in both themes, so these
+     mixings are not theme colours, they are what a highlight does to a photograph of ink.
+     Named here so no component invents a shade of its own. */
+  --color-lift: rgb(255 255 255 / 0.15);
+  /* Ink on the zoomed scan: the overlay is dark in both themes, so its text is white. */
+  --color-on-dark: #ffffff;
+  /* The scan viewer is a dark room in both themes: a page shown at zoom is the only light in it. */
+  --color-scrim: #0b0c07;
+  --color-scan-hover: rgb(25 26 20 / 0.06);
+  --color-scan-active: rgb(242 214 75 / 0.38);
+  --color-scan-edge: rgb(168 144 31);
+  --color-scan-hint: rgb(80 78 68 / 0.55);
+
   --color-marker: #f2d64b;
   --color-marker-soft: #f7f0c4;
 
@@ -70,6 +83,10 @@
   --color-jade-soft: #e0ebe2;
   --color-rust: #9e352b;
   --color-rust-soft: #f6e4e0;
+  /* A destructive *surface* is not a destructive *ink*: the same token cannot be
+     both, or the fill turns pale in the dark. */
+  --color-rust-fill: #9e352b;
+  --color-on-danger: #fbfcf7;
   --color-azure: #2e4a86;
   --color-azure-soft: #e4e9f4;
 
@@ -81,53 +98,102 @@
    */
   --container-measure: 36rem;
 
-  --radius-control: 4px;
-  --radius-panel: 8px;
+  /*
+   * The sheet is a page of paper, and a page has one column of ink. Its width is the
+   * measure plus the margins, so the folio, a heading, a paragraph, a table and a scan all
+   * begin on the same x at every width — instead of a 576px column centring itself inside
+   * a 832px card and leaving 128px of paper on each side that nothing uses.
+   */
+  --container-sheet: 45rem;
+  --pad-sheet: 4.5rem;
 
-  --shadow-sheet: 0 1px 0 rgb(25 26 20 / 0.03), 0 18px 32px -28px rgb(25 26 20 / 0.45);
-  --shadow-pop: 0 10px 28px -16px rgb(25 26 20 / 0.35), 0 1px 0 rgb(25 26 20 / 0.05);
+  /*
+   * Square corners, on purpose. The interface is built from hairlines, mono labels and one
+   * marker highlight; a rounded corner is a second, softer drawing language sitting on top
+   * of it. A sheet of paper has no radius either — and the document is the object here.
+   * Kept in tokens so a single decision stays a single line, not a sweep through screens.
+   */
+  --radius-control: 0px;
+  --radius-panel: 0px;
 
+  /*
+   * Square corners need tight shadows. A wide blur under a hard corner is the one pairing
+   * that reads as a rendering mistake: the edge says "cut paper", the shadow says "pillow".
+   * Short offsets keep the lift and leave the corner sharp.
+   */
+  --shadow-sheet: 0 1px 0 rgb(25 26 20 / 0.05), 0 6px 14px -12px rgb(25 26 20 / 0.5);
+  --shadow-pop: 0 4px 12px -8px rgb(25 26 20 / 0.45), 0 1px 0 rgb(25 26 20 / 0.06);
+
+  /* Colour answers a pointer instantly: this curve starts at once and settles fast. */
   --ease-out-quick: cubic-bezier(0.2, 0, 0, 1);
+  /* Anything that enters, leaves or moves: the built-in `ease-out` is too soft to read as
+     deliberate, so entrance and press keep this stronger curve instead. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /*
  * A dark desk, not an inverted light one: the sheet lifts off the paper instead of a card
  * glowing on black, and the marker keeps the same job. Text colours are chosen for 4.5:1
  * against their surface, borders for 3:1, so the same accessibility holds in both themes.
+ *
+ * The palette hangs off `data-theme`, not off `prefers-color-scheme`: a reader who sets a
+ * theme means it even if the operating system disagrees. There is exactly one copy of it.
  */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-paper: #14150e;
-    --color-paper-deep: #101108;
-    /* A sheet has to lift off the desk: 1.22:1 is enough to read as paper on a dark
-       table, where a shadow would be invisible. */
-    --color-sheet: #26271c;
-    --color-ink: #eef0e3;
-    --color-ink-soft: #c3c6b5;
-    --color-ink-faint: #a3a695;
-    --color-rule: #2e3025;
-    /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
-    --color-rule-strong: #737668;
+:root[data-theme='dark'] {
+  --color-paper: #14150e;
+  --color-paper-deep: #101108;
+  /* A sheet has to lift off the desk: 1.22:1 is enough to read as paper on a dark
+     table, where a shadow would be invisible. */
+  --color-sheet: #26271c;
+  --color-ink: #eef0e3;
+  --color-ink-soft: #c3c6b5;
+  --color-ink-faint: #a3a695;
+  --color-rule: #2e3025;
+  /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
+  --color-rule-strong: #737668;
 
-    --color-marker: #e9cc3e;
-    --color-marker-soft: #3b3720;
+  --color-marker: #e9cc3e;
+  --color-marker-soft: #3b3720;
 
-    --color-jade: #8cc5a4;
-    --color-jade-soft: #1b2a21;
-    --color-rust: #e5948a;
-    --color-rust-soft: #2e1c18;
-    --color-azure: #a3b5e2;
-    --color-azure-soft: #1c2333;
+  --color-jade: #8cc5a4;
+  --color-jade-soft: #1b2a21;
+  --color-rust: #e5948a;
+  --color-rust-soft: #2e1c18;
+  --color-rust-fill: #8d3529;
+  --color-on-danger: #f4f1e7;
+  --color-azure: #a3b5e2;
+  --color-azure-soft: #1c2333;
 
-    --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.2), 0 18px 32px -28px rgb(0 0 0 / 0.8);
-    --shadow-pop: 0 10px 28px -16px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.3);
-  }
+  --shadow-sheet: 0 1px 0 rgb(0 0 0 / 0.35), 0 6px 14px -12px rgb(0 0 0 / 0.8);
+  --shadow-pop: 0 4px 12px -8px rgb(0 0 0 / 0.7), 0 1px 0 rgb(0 0 0 / 0.4);
+}
 
-  /* The sheet's edge is the only thing that says where a document starts and ends; the
-     ordinary rule is too faint to carry that on a dark desk. */
-  .page-sheet {
-    border-color: var(--color-rule-strong);
-  }
+/* The sheet's edge is the only thing that says where a document starts and ends; the
+   ordinary rule is too faint to carry that on a dark desk. */
+:root[data-theme='dark'] .page-sheet {
+  border-color: var(--color-rule-strong);
+}
+
+/*
+ * The lamp. A scanned page at night is paper under a weaker, warmer light - not a negative,
+ * which would turn a stamp, a signature or a red mark into colours the document never had,
+ * and would take the amber highlight with it. The bitmap is dimmed inside its own frame, so
+ * the citation boxes drawn on top keep the exact hue they have on paper.
+ */
+:root[data-scan-tone='lamp'] [data-scan-image] {
+  filter: brightness(0.72) contrast(1.04) sepia(0.1);
+}
+
+/*
+ * The active tab is underlined at the header's own rule, which a border would push aside:
+ * the line is drawn inside the tab's own box. It belongs to neither theme.
+ */
+.tab-current {
+  box-shadow: inset 0 -2px 0 var(--color-ink);
+}
+
+.tab-current-up {
+  box-shadow: inset 0 2px 0 var(--color-ink);
 }
 
 /*
@@ -241,17 +307,78 @@
   }
 
   /* A citation anchor looks like a marker stroke, because that is what it is. */
+  /* A highlighter stroke has square ends; so does every surface in this interface. */
   .marker {
     background: var(--color-marker);
     color: #191a14;
-    border-radius: 2px;
     padding: 0 0.2em;
   }
 
   .marker-soft {
     background: var(--color-marker-soft);
     color: var(--color-ink);
-    border-radius: 2px;
+  }
+
+  /*
+   * The citation anchor inside a sentence. It is sized in `em`, not in pixels: a chip that
+   * is 28px tall inside 16.5px text lifts every line it sits on and turns the paragraph's
+   * rhythm into a staircase. At 1.15em it is shorter than the 1.72 line-height, so the
+   * measure never moves, and it still grows with the text it belongs to (print, zoom).
+   */
+  /*
+ * A pinned composer is the end of the reading surface, so what scrolls under it has to
+ * disappear somewhere: text passing behind the field fades into the page instead of being
+ * sliced by the dock's edge. The gradient runs from the page's own paper, so over empty
+ * paper it is not a band — there is nothing for it to dim.
+ */
+  .composer-dock::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    height: 2.5rem;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--color-paper), transparent);
+  }
+
+  .cite {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35em;
+    height: 1.15em;
+    padding: 0 0.14em;
+    background: var(--color-marker);
+    color: #191a14;
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    /* The chip sits on the text's own baseline, a hair above it: a marker stroke is drawn
+       over the line, not dropped under it. */
+    vertical-align: 0.1em;
+    line-height: 1;
+    transition: box-shadow 150ms var(--ease-out-quick);
+  }
+
+  /* Two markers in a row are two sources, so they keep a hair of air between them: butted
+     together they read as one wide marker with a seam, and the reader counts one source. */
+  .cite + .cite {
+    margin-inline-start: 0.14em;
+  }
+
+  /* A tap target larger than the stroke, without moving the text around it. */
+  .cite::after {
+    content: '';
+    position: absolute;
+    inset: -0.55em;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .cite:hover {
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-ink) 22%, transparent);
+    }
   }
 
   /* Small caps for labels that are structure, not content. */
@@ -265,8 +392,53 @@
    */
   .page-sheet {
     position: relative;
+    width: 100%;
+    max-width: var(--container-sheet);
+    margin-inline: auto;
+    padding: 1.5rem;
     background-color: var(--color-sheet);
     border: 1px solid var(--color-rule);
+  }
+
+  @media (width >= 48rem) {
+    .page-sheet {
+      padding: 2.5rem var(--pad-sheet);
+    }
+  }
+
+  /*
+   * Two sheets side by side are a spread, not two pages on a desk: the column is half as
+   * wide, so the margin follows it. Without this the text in the left pane started 48px in
+   * while the scan in the right pane started 16px in, and the split read as two different
+   * layouts found in one screen.
+   */
+  .page-sheet-tight {
+    padding-inline: 1.25rem;
+  }
+
+  /*
+   * A table wider than the sheet scrolls sideways, and the reader has to see that it does.
+   * The two local gradients sit above the two shadows and scroll with the content, so each
+   * shadow disappears at the end it belongs to — no script, no measuring, no stale state.
+   */
+  .scroll-x {
+    background:
+      linear-gradient(to right, var(--color-sheet), var(--color-sheet) 40%, transparent) left
+        center / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--color-sheet), var(--color-sheet) 40%, transparent) right
+        center / 2.5rem 100% no-repeat local,
+      radial-gradient(
+          farthest-side at 0 50%,
+          color-mix(in oklab, var(--color-ink) 20%, transparent),
+          transparent
+        )
+        left center / 2.25rem 100% no-repeat scroll,
+      radial-gradient(
+          farthest-side at 100% 50%,
+          color-mix(in oklab, var(--color-ink) 20%, transparent),
+          transparent
+        )
+        right center / 2.25rem 100% no-repeat scroll;
   }
 
   /* The highlighter sweep under a matched fragment in search results. */
@@ -288,6 +460,19 @@
    */
   .field {
     @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-[16px] text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body;
+  }
+
+  /*
+   * A search field's × is painted by the platform in the platform's palette: macOS blue on
+   * paper, white in a dark room - the one colour in the interface nobody chose, and wrong
+   * whenever the app's theme and the operating system's disagree. Off. The value is still
+   * cleared by Escape and by the keyboard, and a field that needs a visible clear gets one
+   * drawn from `ink-faint`, not from the system.
+   */
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
   }
 
   /* A marker anchor that is a button: the hover ring is drawn from the ink, so it works
@@ -335,6 +520,11 @@
     border: 0;
     box-shadow: none;
     break-inside: auto;
+  }
+
+  /* Ink on paper: the lamp is a screen, so it goes out before the page is printed. */
+  [data-scan-image] {
+    filter: none !important;
   }
 
   a {

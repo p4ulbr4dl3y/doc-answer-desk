@@ -492,6 +492,10 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
         : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
     case 'corpus':
       return 'Все документы'
+    case 'reread':
+      // A re-read is about one document, and the job carries what a person calls it: the
+      // same name the corpus list shows, not the content hash (ADR-0044).
+      return names[0] ? `Распознать заново: ${names[0]}` : 'Распознать заново документ'
   }
 }
 
@@ -514,5 +518,8 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
       return 'Все файлы из папки'
     case 'corpus':
       return 'Все документы'
+    case 'reread':
+      // The row's own title already says what is happening; here the name is enough.
+      return only ?? 'Документ'
   }
 }

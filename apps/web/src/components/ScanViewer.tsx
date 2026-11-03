@@ -174,9 +174,9 @@ export function ScanViewer({
       aria-label="Просмотр скана"
       tabIndex={-1}
       autoFocus
-      className="fixed inset-0 z-50 flex flex-col bg-black print-hide outline-none"
+      className="fixed inset-0 z-50 flex flex-col bg-scrim print-hide outline-none"
     >
-      <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-white">
+      <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-on-dark">
         <p className="min-w-0 truncate text-small">{caption ?? alt}</p>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -187,7 +187,7 @@ export function ScanViewer({
             }}
             disabled={view.scale <= MIN_SCALE}
             aria-label="Уменьшить"
-            className="flex size-11 items-center justify-center rounded-control text-lg transition-colors hover:bg-white/15 disabled:opacity-40 md:size-9"
+            className="flex size-11 items-center justify-center rounded-control text-title transition-colors hover:bg-lift disabled:opacity-40 md:size-9"
           >
             −
           </button>
@@ -195,7 +195,7 @@ export function ScanViewer({
             type="button"
             onClick={reset}
             aria-label="Сбросить масштаб"
-            className="numeric min-h-11 min-w-14 rounded-control px-2 font-mono text-caption transition-colors hover:bg-white/15 md:min-h-9"
+            className="numeric min-h-11 min-w-14 rounded-control px-2 font-mono text-caption transition-colors hover:bg-lift md:min-h-9"
           >
             {Math.round(view.scale * 100)}%
           </button>
@@ -207,14 +207,14 @@ export function ScanViewer({
             }}
             disabled={view.scale >= MAX_SCALE}
             aria-label="Увеличить"
-            className="flex size-11 items-center justify-center rounded-control text-lg transition-colors hover:bg-white/15 disabled:opacity-40 md:size-9"
+            className="flex size-11 items-center justify-center rounded-control text-title transition-colors hover:bg-lift disabled:opacity-40 md:size-9"
           >
             +
           </button>
           <CloseButton
             label="Закрыть просмотр"
             onClick={onClose}
-            className="text-white hover:bg-white/15 hover:text-white"
+            className="text-on-dark hover:bg-lift hover:text-on-dark"
           />
         </div>
       </div>
@@ -249,6 +249,7 @@ export function ScanViewer({
           src={src}
           alt={alt}
           draggable={false}
+          data-scan-image="true"
           className="max-h-full max-w-full select-none"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,

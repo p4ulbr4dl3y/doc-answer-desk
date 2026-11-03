@@ -39,7 +39,7 @@ export function ChatMessages({
     // `LiveAnswer`, and re-reading the whole log on every refetch only adds noise.
     <ol className="space-y-8">
       {messages.map((message) => (
-        <li key={message.seq}>
+        <li key={message.seq} id={`turn-${message.seq}`} className="scroll-mt-[6.5rem]">
           {message.role === 'user' ? (
             <Question text={message.text} />
           ) : (
@@ -82,7 +82,9 @@ export function LiveAnswer({
       <Question text={turn.query} />
       {/* The first words end the search: after that the answer itself is the progress,
           and a second "Ищу в документах…" would contradict the text under it. */}
-      <LiveSteps pending={turn.phase === 'streaming' && !text} />
+      {turn.phase === 'streaming' && !text ? (
+        <LiveSteps steps={turn.steps} phase={turn.phase} startedAt={turn.startedAt} />
+      ) : null}
       {text ? (
         <Answer
           text={text}

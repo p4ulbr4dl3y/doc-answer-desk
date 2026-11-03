@@ -105,6 +105,15 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401
 }
 
+/**
+ * The pipeline has no stage for what was asked. A deployment may legitimately be built
+ * without a connector — the folder card then has nothing to show, and it is not a failure
+ * to report to a reader.
+ */
+export function isConfigError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'ConfigError'
+}
+
 /** The sentence a reader gets for a code the API puts on the wire. */
 const BY_CODE: Record<string, string> = {
   Unauthenticated: 'Нужен действующий ключ доступа.',

@@ -28,6 +28,7 @@ const SearchScreen = lazyRouteComponent(() => import('@/routes/SearchScreen'), '
 const CorpusScreen = lazyRouteComponent(() => import('@/routes/CorpusScreen'), 'CorpusScreen')
 const DocumentScreen = lazyRouteComponent(() => import('@/routes/DocumentScreen'), 'DocumentScreen')
 const QueueScreen = lazyRouteComponent(() => import('@/routes/QueueScreen'), 'QueueScreen')
+const AccessScreen = lazyRouteComponent(() => import('@/routes/AccessScreen'), 'AccessScreen')
 
 function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
   return (
@@ -101,6 +102,12 @@ const queueRoute = createRoute({
   component: QueueScreen,
 })
 
+const accessRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/access',
+  component: AccessScreen,
+})
+
 const routeTree = rootRoute.addChildren([
   newChatRoute,
   searchRoute,
@@ -108,6 +115,7 @@ const routeTree = rootRoute.addChildren([
   corpusRoute,
   documentRoute,
   queueRoute,
+  accessRoute,
 ])
 
 export const router = createRouter({

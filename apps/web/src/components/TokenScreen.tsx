@@ -44,26 +44,21 @@ export function TokenScreen() {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-8">
-      <div className="rounded-panel border border-rule-strong bg-sheet p-6 shadow-sheet">
+      <div className="rounded-panel border border-rule bg-sheet p-6 shadow-sheet">
         <h1 className="font-serif text-heading text-ink">Ключ доступа</h1>
-        <p className="mt-2 text-body leading-6 text-ink-soft">
-          Чтобы искать по документам и задавать вопросы, нужен ключ. Его выдаёт тот, кто настроил
-          приложение.
-        </p>
 
-        <form onSubmit={submit} className="mt-5 space-y-3">
-          <label className="rule-label block" htmlFor="key">
-            Вставьте ключ
-          </label>
+        {/* One field, one title: a field label here said "Вставьте ключ", the placeholder
+            said "ключ доступа", and the title said it a third time within forty pixels.
+            The placeholder names the field, the accessible name keeps the label. */}
+        <form onSubmit={submit} className="mt-4 space-y-3">
           <input
-            id="key"
-            name="key"
             type="password"
             autoComplete="off"
             spellCheck={false}
             autoFocus
             value={value}
             onChange={(event) => setValue(event.target.value)}
+            aria-label="Ключ доступа"
             className="field bg-paper font-mono"
             placeholder="ключ доступа"
             aria-describedby={failure ? 'key-error' : undefined}
@@ -79,9 +74,13 @@ export function TokenScreen() {
           </Button>
         </form>
 
-        <p className="mt-4 border-t border-rule pt-3 text-caption leading-5 text-ink-faint">
-          Ключ хранится только в этом браузере и отправляется только вместе с запросами. Приложение
-          не показывает действия, на которые у ключа нет прав.
+        {/* One fact, and it is the one thing the screen cannot show: where a key comes
+            from. "Хранится в этом браузере, уходит только с запросами" used to sit here -
+            a promise about the server that nobody can check from this screen, and a
+            storage note for a doubt nobody has voiced yet. The exit lives in the key menu,
+            which is where that note would arrive on time. */}
+        <p className="mt-4 text-caption leading-5 text-ink-faint">
+          Ключ выдаёт тот, кто настроил приложение.
         </p>
       </div>
     </main>

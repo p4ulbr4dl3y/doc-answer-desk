@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { ReactNode } from 'react'
 
 import { useDeleteSession, useRenameSession } from '@/api/queries'
 import { formatDate } from '@/lib/format'
@@ -21,7 +20,6 @@ export function SessionHeader({
   startedAt,
   canWrite,
   onDeleted,
-  actions,
 }: {
   sessionId: string
   title: string
@@ -29,8 +27,6 @@ export function SessionHeader({
   /** A read-only token still opens the dialogue; it just cannot rename or remove it. */
   canWrite: boolean
   onDeleted: () => void
-  /** The screen's own action, usually "Новый диалог". */
-  actions?: ReactNode
 }) {
   const rename = useRenameSession(sessionId)
   const remove = useDeleteSession(sessionId)
@@ -68,7 +64,7 @@ export function SessionHeader({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         {draft === null ? (
           <h1
-            className="line-clamp-2 min-w-0 flex-1 font-serif text-title tracking-[-0.01em] text-ink"
+            className="line-clamp-3 min-w-0 flex-1 text-balance font-serif text-title tracking-[-0.01em] text-ink md:line-clamp-2"
             title={title}
           >
             {title}
@@ -117,10 +113,6 @@ export function SessionHeader({
           ) : (
             <span className="mr-auto" />
           )}
-
-          {actions ? (
-            <div className="hidden shrink-0 items-center gap-2 md:flex">{actions}</div>
-          ) : null}
 
           {confirming ? (
             <div className="flex flex-wrap items-center gap-1">

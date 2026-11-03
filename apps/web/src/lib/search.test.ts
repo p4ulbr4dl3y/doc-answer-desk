@@ -12,8 +12,25 @@ import {
   matchKindLabel,
   queueSearch,
   searchSearch,
+  splitHits,
   stringifySearch,
 } from './search'
+
+import type { SearchHit } from '@/api/types'
+
+function hit(overrides: Partial<SearchHit> = {}): SearchHit {
+  return {
+    chunk_id: 'c1',
+    document_id: 'doc-1',
+    page_from: 1,
+    page_to: 1,
+    score: -1,
+    score_kind: 'rerank',
+    source: 'llamacpp:reranker',
+    text: 'Срок действия договора',
+    ...overrides,
+  }
+}
 
 describe('cursorValue', () => {
   it('trims a non-empty string', () => {
@@ -66,16 +83,27 @@ describe('limitValue', () => {
 })
 
 describe('corpusSearch', () => {
-  it('returns only the limit when there is no cursor', () => {
+  it('returns only the limit when nothing narrows the list', () => {
     expect(corpusSearch({})).toEqual({ limit: CORPUS_PAGE_SIZE })
   })
 
-  it('keeps a cursor and a limit', () => {
-    expect(corpusSearch({ after: 'doc-9', limit: '25' })).toEqual({ after: 'doc-9', limit: 25 })
+  it('keeps a limit the link asked for', () => {
+    expect(corpusSearch({ limit: '25' })).toEqual({ limit: 25 })
   })
 
-  it('drops an empty cursor so the URL stays canonical', () => {
-    expect(corpusSearch({ after: '', limit: '25' })).toEqual({ limit: 25 })
+  it('keeps an order the screen can show', () => {
+    expect(corpusSearch({ sort: 'pages' })).toEqual({ limit: CORPUS_PAGE_SIZE, sort: 'pages' })
+    expect(corpusSearch({ sort: 'title' })).toEqual({ limit: CORPUS_PAGE_SIZE, sort: 'title' })
+  })
+
+  it('drops an order the screen has no control for', () => {
+    // `chunks` is on the wire but not in the list: an invisible order looks like a bug.
+    expect(corpusSearch({ sort: 'chunks' })).toEqual({ limit: CORPUS_PAGE_SIZE })
+    expect(corpusSearch({ sort: '' })).toEqual({ limit: CORPUS_PAGE_SIZE })
+  })
+
+  it('drops a cursor it cannot render: the list pages itself', () => {
+    expect(corpusSearch({ after: 'doc-9', limit: '25' })).toEqual({ limit: 25 })
   })
 })
 
@@ -195,5 +223,58 @@ describe('stringifySearch', () => {
 
   it('drops empty values instead of writing them into the link', () => {
     expect(stringifySearch({ q: '', docs: [], k: undefined })).toBe('')
+  })
+})
+
+describe('splitHits', () => {
+  it('tells apart a fragment that holds the words from one that only looks close', () => {
+    const { exact, related } = splitHits(
+      [hit(), hit({ chunk_id: 'c2', document_id: 'doc-2', text: 'Порядок расчётов' })],
+      'срок договора',
+    )
+    expect(exact.map((item) => item.chunk_id)).toEqual(['c1'])
+    expect(related.map((item) => item.chunk_id)).toEqual(['c2'])
+  })
+
+  it('reads the words out of OCR markup before deciding', () => {
+    const { exact } = splitHits(
+      [hit({ text: '<table><tr><th>Срок поставки</th></tr></table>' })],
+      'срок',
+    )
+    expect(exact).toHaveLength(1)
+  })
+
+  it('collapses an overlapping window that repeats the same paragraph', () => {
+    const { exact } = splitHits(
+      [
+        hit({ chunk_id: 'c1', page_to: 2 }),
+        hit({ chunk_id: 'c2', page_from: 2, page_to: 3, score: -2 }),
+      ],
+      'срок',
+    )
+    expect(exact.map((item) => item.chunk_id)).toEqual(['c1'])
+  })
+
+  it('keeps the same paragraph from another document: it is another place', () => {
+    const { exact } = splitHits(
+      [
+        hit({ chunk_id: 'c1', document_id: 'doc-1' }),
+        hit({ chunk_id: 'c2', document_id: 'doc-2' }),
+      ],
+      'срок',
+    )
+    expect(exact).toHaveLength(2)
+  })
+
+  it('claims nothing about a query with no words in it', () => {
+    const { exact, related } = splitHits([hit({ text: 'Порядок расчётов' })], 'я')
+    expect(exact).toHaveLength(1)
+    expect(related).toHaveLength(0)
+  })
+
+  it('puts everything in related when the words never appear', () => {
+    const { exact, related } = splitHits([hit({ text: 'Порядок расчётов' })], 'zzzqqqxxx')
+    expect(exact).toHaveLength(0)
+    expect(related).toHaveLength(1)
   })
 })

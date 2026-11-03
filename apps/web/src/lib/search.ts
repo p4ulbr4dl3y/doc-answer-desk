@@ -6,10 +6,18 @@
  * not `NaN` deep inside a request.
  */
 
+import type { SearchHit } from '@/api/types'
+import { cleanSnippet } from '@/lib/answer'
 import { ORIGINS, parseTag } from '@/lib/corpus'
 import type { Origin } from '@/lib/corpus'
+import { matchCount, queryPattern } from '@/lib/document'
 
-export const CORPUS_PAGE_SIZE = 50
+/**
+ * One request, one corpus, in the normal case: a few hundred documents is a page a browser
+ * draws without complaint, and a list that is fully loaded can state its size honestly
+ * ("100 документов · 4 380 страниц"). Pagination is for the corpus that outgrows this.
+ */
+export const CORPUS_PAGE_SIZE = 200
 export const MAX_PAGE_SIZE = 200
 
 /** The same bounds the API enforces (`services/src/ocrrag_services/service.py`). */
@@ -19,9 +27,19 @@ export const MAX_SEARCH_CANDIDATES = 200
 
 type Raw = Record<string, unknown>
 
+/**
+ * The orderings a reader can pick, in the order the control lists them. The wire also
+ * accepts `id` and `chunks`; neither answers a question this list is asked (`chunks`
+ * tracks pages at about one per page, so it repeats the page column).
+ */
+export const CORPUS_SORTS = ['title', 'pages'] as const
+
+export type CorpusSortOption = (typeof CORPUS_SORTS)[number]
+
 export type CorpusSearch = {
-  after?: string
   limit: number
+  /** Omitted means the default order, so a plain `/corpus` stays canonical. */
+  sort?: CorpusSortOption
   /** `upload`, `connector`, `path`: how bytes entered the index. */
   origins?: string[]
   /** Tag chips, encoded as `key=value` (see `lib/corpus.ts`). */
@@ -93,8 +111,10 @@ export function limitValue(value: unknown): number {
 
 export function corpusSearch(raw: Raw): CorpusSearch {
   const search: CorpusSearch = { limit: limitValue(raw.limit) }
-  const after = cursorValue(raw.after)
-  if (after) search.after = after
+  const sort = first(raw.sort)
+  if (typeof sort === 'string' && CORPUS_SORTS.includes(sort as CorpusSortOption)) {
+    search.sort = sort as CorpusSortOption
+  }
   // A hand-edited link may name an origin or a tag the screen cannot show: it is dropped
   // instead of becoming an invisible filter that hides every row.
   const origins = [...new Set(listValue(raw.origins))].filter((origin) =>
@@ -229,4 +249,35 @@ export function matchKindLabel(kind: string): string {
     default:
       return 'найденный'
   }
+}
+
+/**
+ * Retrieval always answers with `k` nearest fragments, however far away they are: a typo
+ * comes back as ten confident-looking places. The screen may not invent a relevance
+ * floor, but it can state what it can see - whether the words are in the text at all.
+ *
+ * `exact` holds the fragments where a word from the query actually appears; `related`
+ * holds what the reranker thought was close. Order inside each is the server's.
+ */
+export function splitHits(
+  hits: readonly SearchHit[],
+  query: string,
+): { exact: SearchHit[]; related: SearchHit[] } {
+  const pattern = queryPattern(query)
+  const exact: SearchHit[] = []
+  const related: SearchHit[] = []
+  // Overlapping chunk windows repeat the same paragraph inside one document; a place that
+  // says the same thing twice is one place, not two rows.
+  const seen = new Set<string>()
+  for (const hit of hits) {
+    const text = cleanSnippet(hit.text)
+    const key = `${hit.document_id}|${text.toLocaleLowerCase('ru-RU').slice(0, 160)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    // A query of one letter has no words to look for, so nothing can be claimed about
+    // whether they are present: the list is shown as it came.
+    const marked = pattern ? matchCount(text, pattern) > 0 : true
+    ;(marked ? exact : related).push(hit)
+  }
+  return { exact, related }
 }

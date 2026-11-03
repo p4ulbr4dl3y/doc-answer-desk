@@ -48,9 +48,24 @@ describe('origin facets', () => {
     ])
   })
 
+  it('keeps a row with no recorded origin in its own bucket', () => {
+    const mixed = [...DOCUMENTS, doc('d', ''), doc('e', '')]
+    expect(originFacets(mixed)).toEqual([
+      { origin: 'upload', count: 2 },
+      { origin: 'connector', count: 1 },
+      { origin: 'unknown', count: 2 },
+    ])
+    // The bucket is reachable by a filter, and the empty token never is.
+    expect(filterDocuments(mixed, { origins: ['unknown'], tags: [] }).map((d) => d.document_id)) //
+      .toEqual(['d', 'e'])
+    expect(filterDocuments(mixed, { origins: ['upload'], tags: [] }).map((d) => d.document_id)) //
+      .toEqual(['a', 'b'])
+  })
+
   it('names an unknown origin without leaking its token', () => {
     expect(originLabel('upload')).toBe('Загруженные')
-    expect(originLabel('something-new')).toBe('Другие')
+    expect(originLabel('something-new')).toBe('Без источника')
+    expect(originLabel('')).toBe('Без источника')
   })
 })
 

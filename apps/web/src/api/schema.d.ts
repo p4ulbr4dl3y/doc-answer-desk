@@ -125,6 +125,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/pages/{index}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PageLayout */
+        get: operations["DocumentsDocumentIdPagesIndexLayoutPageLayout"];
+        /** PutPageLayout */
+        put: operations["DocumentsDocumentIdPagesIndexLayoutPutPageLayout"];
+        post?: never;
+        /** DeletePageLayout */
+        delete: operations["DocumentsDocumentIdPagesIndexLayoutDeletePageLayout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/pages/{index}/recognize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RecognizeRegion */
+        post: operations["DocumentsDocumentIdPagesIndexRecognizeRecognizeRegion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/pages/{index}/reread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RereadPage */
+        post: operations["DocumentsDocumentIdPagesIndexRereadRereadPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/raw": {
         parameters: {
             query?: never;
@@ -134,6 +187,57 @@ export interface paths {
         };
         /** DocumentRaw */
         get: operations["DocumentsDocumentIdRawDocumentRaw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ReindexDocument */
+        post: operations["DocumentsDocumentIdReindexReindexDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/reread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RereadDocument */
+        post: operations["DocumentsDocumentIdRereadRereadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** DocumentReview */
+        get: operations["DocumentsDocumentIdReviewDocumentReview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -272,6 +376,77 @@ export interface paths {
         put?: never;
         /** RetryJob */
         post: operations["JobsJobIdRetryRetryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListKeys */
+        get: operations["KeysListKeys"];
+        put?: never;
+        /** CreateKey */
+        post: operations["KeysCreateKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keys/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** KeyAudit */
+        get: operations["KeysAuditKeyAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetKey */
+        get: operations["KeysKeyIdGetKey"];
+        put?: never;
+        post?: never;
+        /** RevokeKey */
+        delete: operations["KeysKeyIdRevokeKey"];
+        options?: never;
+        head?: never;
+        /** UpdateKey */
+        patch: operations["KeysKeyIdUpdateKey"];
+        trace?: never;
+    };
+    "/keys/{key_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RotateKey */
+        post: operations["KeysKeyIdRotateRotateKey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -468,6 +643,40 @@ export interface components {
             namespace: string;
             session?: string | null;
         };
+        /** AuditEventResponse */
+        AuditEventResponse: {
+            /** @enum {string} */
+            action: "create" | "update" | "rotate" | "revoke";
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** @default  */
+            detail: string;
+            key_id: string;
+            name: string;
+        };
+        /** BBox */
+        BBox: {
+            x0: number;
+            x1: number;
+            y0: number;
+            y1: number;
+        };
+        /** Block */
+        Block: {
+            bbox?: components["schemas"]["BBox"] | null;
+            /** @default 1 */
+            confidence: number;
+            id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableData"][];
+            text: string;
+            /**
+             * @default text
+             * @enum {string}
+             */
+            type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
+        };
         /** BlockResponse */
         BlockResponse: {
             bbox?: number[] | null;
@@ -477,8 +686,33 @@ export interface components {
             text: string;
             type: string;
         };
+        /** BlockView */
+        BlockView: {
+            bbox?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            block_id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableView"][];
+            text: string;
+            type: string;
+        };
         /** CellResponse */
         CellResponse: {
+            /** @default 1 */
+            colspan: number;
+            /** @default false */
+            header: boolean;
+            /** @default 1 */
+            rowspan: number;
+            /** @default  */
+            text: string;
+        };
+        /** CellView */
+        CellView: {
             /** @default 1 */
             colspan: number;
             /** @default false */
@@ -508,6 +742,17 @@ export interface components {
             snippet: string;
             /** @default  */
             source: string;
+        };
+        /** CreateKeyRequest */
+        CreateKeyRequest: {
+            expires_at?: string | null;
+            name: string;
+            scopes: (string | unknown)[];
+        };
+        /** CreatedKeyResponse */
+        CreatedKeyResponse: {
+            key: components["schemas"]["KeyView"];
+            secret: string;
         };
         /** DeleteReport */
         DeleteReport: {
@@ -560,6 +805,17 @@ export interface components {
             } | null;
             title?: string | null;
         };
+        /** DocumentReview */
+        DocumentReview: {
+            /** @default 0 */
+            checked: number;
+            /** @default 0 */
+            corrected: number;
+            document_id: string;
+            namespace: string;
+            /** @default [] */
+            pages: components["schemas"]["PageReviewView"][];
+        };
         /** DocumentsResponse */
         DocumentsResponse: {
             documents: components["schemas"]["DocumentInfo"][];
@@ -595,6 +851,8 @@ export interface components {
             document_id: string;
             /** @default  */
             heading: string;
+            /** @default 0 */
+            kept: number;
             namespace: string;
             /**
              * @default
@@ -630,7 +888,7 @@ export interface components {
          * @description What a job was asked to ingest; the client supplies the words for each kind.
          * @enum {string}
          */
-        JobKind: "upload" | "sources" | "paths" | "corpus";
+        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread";
         /**
          * JobState
          * @enum {string}
@@ -665,16 +923,99 @@ export interface components {
         JobsResponse: {
             jobs: components["schemas"]["JobStatus"][];
         };
+        /** KeyAuditResponse */
+        KeyAuditResponse: {
+            events: components["schemas"]["AuditEventResponse"][];
+        };
+        /** KeyUsageResponse */
+        KeyUsageResponse: {
+            /** @default 0 */
+            questions: number;
+            /** @default 0 */
+            refusals: number;
+            /** @default 0 */
+            requests: number;
+            /** @default 0 */
+            searches: number;
+            /** @default 0 */
+            uploads: number;
+        };
+        /** KeyView */
+        KeyView: {
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            expires_at?: string | null;
+            hint: string;
+            id: string;
+            last_used_at?: string | null;
+            name: string;
+            revoked_at?: string | null;
+            scopes: string[];
+            /** @enum {string} */
+            status: "active" | "expired" | "revoked";
+            usage?: components["schemas"]["KeyUsageResponse"];
+        };
+        /** KeysResponse */
+        KeysResponse: {
+            keys: components["schemas"]["KeyView"][];
+            /** @default 0 */
+            stale: number;
+        };
         /** MeResponse */
         MeResponse: {
             /** @enum {string} */
             kind: "local" | "token";
+            name?: string | null;
             scopes: string[];
+        };
+        /** PageLayout */
+        PageLayout: {
+            /** @default  */
+            author: string;
+            /** @default 0 */
+            blocks: number;
+            index: number;
+            /** @default true */
+            reindex_required: boolean;
+            /** @default 0 */
+            revision: number;
+        };
+        /**
+         * PageLayoutRequest
+         * @description The page as the reader left it, and the revision they saw
+         */
+        PageLayoutRequest: {
+            /** @default 0 */
+            expected_revision: number;
+            page: components["schemas"]["PageView"];
         };
         /** PageResponse */
         PageResponse: {
             /** @default [] */
             blocks: components["schemas"]["BlockResponse"][];
+            /** @default 0 */
+            height: number;
+            index: number;
+            /** @default 0 */
+            width: number;
+        };
+        /** PageReviewView */
+        PageReviewView: {
+            index: number;
+            /** @default  */
+            note: string;
+            /** @default [] */
+            reasons: ("empty" | "order" | "text" | "boxes")[];
+            /** @default 0 */
+            revision: number;
+            /** @default  */
+            words: string;
+        };
+        /** PageView */
+        PageView: {
+            /** @default [] */
+            blocks: components["schemas"]["BlockView"][];
             /** @default 0 */
             height: number;
             index: number;
@@ -721,14 +1062,53 @@ export interface components {
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
         };
+        /** RegionReport */
+        RegionReport: {
+            blocks: components["schemas"]["Block"][];
+            box: components["schemas"]["BBox"];
+            document_id: string;
+            index: number;
+            namespace: string;
+        };
+        /**
+         * RegionRequest
+         * @description The rectangle to read, in the page's own units
+         */
+        RegionRequest: {
+            box: [
+                number,
+                number,
+                number,
+                number
+            ];
+        };
+        /** ReindexReport */
+        ReindexReport: {
+            chunks: number;
+            document_id: string;
+            namespace: string;
+        };
         /** RenameRequest */
         RenameRequest: {
             title: string;
+        };
+        /** RereadPageReport */
+        RereadPageReport: {
+            blocks: components["schemas"]["Block"][];
+            chunks: number;
+            document_id: string;
+            index: number;
+            namespace: string;
         };
         /** RowResponse */
         RowResponse: {
             /** @default [] */
             cells: components["schemas"]["CellResponse"][];
+        };
+        /** RowView */
+        RowView: {
+            /** @default [] */
+            cells: components["schemas"]["CellView"][];
         };
         /** ScanReport */
         ScanReport: {
@@ -841,10 +1221,42 @@ export interface components {
             plugin: string;
             port: string;
         };
+        /** TableCell */
+        TableCell: {
+            /** @default 1 */
+            colspan: number;
+            /** @default false */
+            header: boolean;
+            /** @default 1 */
+            rowspan: number;
+            /** @default  */
+            text: string;
+        };
+        /** TableData */
+        TableData: {
+            /** @default [] */
+            rows: components["schemas"]["TableRow"][];
+        };
         /** TableResponse */
         TableResponse: {
             /** @default [] */
             rows: components["schemas"]["RowResponse"][];
+        };
+        /** TableRow */
+        TableRow: {
+            /** @default [] */
+            cells: components["schemas"]["TableCell"][];
+        };
+        /** TableView */
+        TableView: {
+            /** @default [] */
+            rows: components["schemas"]["RowView"][];
+        };
+        /** UpdateKeyRequest */
+        UpdateKeyRequest: {
+            expires_at?: string | null;
+            name?: string | null;
+            scopes?: string[] | null;
         };
         /** UploadForm */
         UploadForm: {
@@ -1217,6 +1629,206 @@ export interface operations {
             };
         };
     };
+    DocumentsDocumentIdPagesIndexLayoutPageLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexLayoutPutPageLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLayoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexLayoutDeletePageLayout: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayout"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexRecognizeRecognizeRegion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdPagesIndexRereadRereadPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RereadPageReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
     DocumentsDocumentIdRawDocumentRaw: {
         parameters: {
             query?: never;
@@ -1235,6 +1847,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": string;
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdReindexReindexDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReindexReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdRereadRereadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestAccepted"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdReviewDocumentReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReview"];
                 };
             };
             /** @description Bad request syntax or unsupported method */
@@ -1484,6 +2207,235 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysListKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeysResponse"];
+                };
+            };
+        };
+    };
+    KeysCreateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedKeyResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysAuditKeyAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyAuditResponse"];
+                };
+            };
+        };
+    };
+    KeysKeyIdGetKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyView"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysKeyIdRevokeKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysKeyIdUpdateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyView"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    KeysKeyIdRotateRotateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedKeyResponse"];
                 };
             };
             /** @description Bad request syntax or unsupported method */
