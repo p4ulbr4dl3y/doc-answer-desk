@@ -155,6 +155,11 @@ class Run:
         os.fsync(sink.fileno())  # a killed run must not lose the paid-for line
 
     def record(self, payload: dict[str, Any]) -> None:
+        # The id is what the export, the repair pass and every de-duplication key on. It is
+        # derived here, once, instead of in six places that build a record: a row without an
+        # id is a row the export cannot name, and it used to crash on exactly that.
+        meta = payload.get("meta") or {}
+        payload.setdefault("id", f"{meta.get('chunk_id', '')}:{meta.get('variant', '')}")
         self.append("records.jsonl", payload)
 
     def window(self, payload: dict[str, Any]) -> None:

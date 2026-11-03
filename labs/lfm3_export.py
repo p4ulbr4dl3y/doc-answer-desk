@@ -253,7 +253,8 @@ def main() -> int:
                 "completion": completion,
                 "chat_template_kwargs": kwargs,
                 "meta": {
-                    "id": row["id"],
+                    "id": row.get("id")
+                    or f"{row['meta'].get('chunk_id', '')}:{row['meta']['variant']}",
                     "variant": row["meta"]["variant"],
                     "document_id": row["meta"]["document_id"],
                     "kind": row["meta"]["kind"],

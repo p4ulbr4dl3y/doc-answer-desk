@@ -88,6 +88,9 @@ def main(argv: list[str] | None = None) -> int:
                 rejected.append({**row, "rejected": why, "source": name})
                 counted[why] += 1
                 continue
+            # Rows written before `sft_runs.Run.record` derived an id, and rows from the
+            # repack, all end up in one file: the merge is where the shape is made uniform.
+            row.setdefault("id", key)
             seen[key] = row
             kept += 1
 
