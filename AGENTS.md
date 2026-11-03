@@ -8,6 +8,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 3. `docs/contracts/ports@1.md` + `packages/core/src/ocrrag_core/ports.py` — контракты.
 4. `docs/adr/` — принятые решения.
 5. `docs/ARCHITECTURE.md` — fitness functions (ARCH0xx): что линтер запретит.
+6. Правишь `apps/web` — `docs/DESIGN.md`: законы интерфейса и чек-лист (`make design`).
 
 ## Карта
 ```

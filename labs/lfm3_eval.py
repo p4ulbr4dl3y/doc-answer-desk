@@ -58,6 +58,12 @@ def main() -> int:
     parser.add_argument("--max-tokens", type=int, default=400)
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--model", default="")
+    parser.add_argument(
+        "--reuse",
+        action="append",
+        default=[],
+        help="previous output jsonl; its rows are kept instead of being asked again",
+    )
     args = parser.parse_args()
 
     rows = [
@@ -68,18 +74,24 @@ def main() -> int:
         rows = rows[: args.limit]
     out = pathlib.Path(args.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Keyed by chunk id *and* variant: the dataset deliberately holds two questions about the same
+    # chunk (one answerable, one not), and keying by the chunk alone silently skipped all 25 refusal
+    # rows - the metric that matters most was impossible to compute. The pair is the real identity.
     done: dict[str, dict] = {}
-    if out.exists():
-        for line in out.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                record = json.loads(line)
-                done[record["id"]] = record
+    sources = ([out] if out.exists() else []) + [pathlib.Path(p).expanduser() for p in args.reuse]
+    for source in sources:
+        for line in source.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            done[f"{record['id']}:{record['variant']}"] = record
     print(f"{len(rows)} questions, {len(done)} already answered")
 
     url = args.endpoint.rstrip("/") + "/v1/chat/completions"
     with out.open("a", encoding="utf-8") as sink, httpx.Client(timeout=600.0) as client:
         for index, row in enumerate(rows, 1):
-            if row["meta"]["id"] in done:
+            key = f"{row['meta']['id']}:{row['meta']['variant']}"
+            if key in done:
                 continue
             body = {
                 "messages": row["prompt"],
@@ -101,6 +113,7 @@ def main() -> int:
             seen = window_ids(row["prompt"])
             cited = citation_ids(answer)
             record = {
+                "key": key,
                 "id": row["meta"]["id"],
                 "variant": row["meta"]["variant"],
                 "kind": row["meta"]["kind"],
@@ -121,7 +134,7 @@ def main() -> int:
             }
             sink.write(json.dumps(record, ensure_ascii=False) + "\n")
             sink.flush()
-            done[record["id"]] = record
+            done[key] = record
             flag = "REFUSE" if refused else "answer"
             print(
                 f"[{index}/{len(rows)}] {flag:6s} gold={'REFUSE' if gold_refused else 'answer'}"

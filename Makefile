@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean ui-deps ui-types ui-check ui-e2e
+.PHONY: check deps lint arch arch-scope design fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean ui-deps ui-types ui-check ui-e2e
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -19,6 +19,10 @@ lint:
 
 arch:
 	uv run python scripts/arch_check.py
+
+# The interface has laws too (docs/DESIGN.md): square corners, tokens, one closed type scale.
+design:
+	uv run python scripts/design_check.py
 
 arch-scope:
 	uv run python scripts/arch_check.py --scope $(if $(BASE),--base $(BASE),)
@@ -55,7 +59,7 @@ ui-types: deps
 	uv run python scripts/export_openapi.py > $(UI)/openapi.json
 	cd $(UI) && npm run api:types
 
-ui-check: ui-deps ui-types
+ui-check: ui-deps ui-types design
 	@git diff --exit-code -- $(UI)/src/api/schema.d.ts || \
 		(echo "ui-check: schema.d.ts is stale, run make ui-types"; exit 1)
 	cd $(UI) && npm run format
