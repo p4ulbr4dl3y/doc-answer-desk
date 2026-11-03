@@ -40,10 +40,23 @@ for round in 1 2; do
     for gpu in T4 L4 G4; do
       if cx 300 up --gpu "$gpu" --label lfm3 --new >/tmp/recover-$RUN.up 2>&1; then
         # `--new` names the session itself, so a name carried in from an earlier recovery points at
-        # the dead runtime and every following command answers `no session`. Take the name out of
-        # the reply and make it current, instead of assuming the label is the identity.
-        SESSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["session"])' \
-          /tmp/recover-$RUN.up 2>/dev/null)
+        # the dead runtime and every following command answers `no session`.
+        # The reply is not the only thing in that file: colabx writes a SyntaxWarning on stderr and
+        # both share one redirection, so parsing the whole file as JSON failed on a successful `up`
+        # and the recovery reported "no GPU on any account" while holding a live T4. Take the last
+        # line that parses.
+        SESSION=$(python3 -c '
+import json, sys
+for line in reversed(open(sys.argv[1], errors="replace").read().splitlines()):
+    line = line.strip()
+    if not line.startswith("{"):
+        continue
+    try:
+        print(json.loads(line).get("session") or "")
+    except json.JSONDecodeError:
+        continue
+    break
+' /tmp/recover-$RUN.up)
         [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 1; }
         cx 60 use "$SESSION" >/dev/null 2>&1
         echo "[$(date +%H:%M)] runtime up on $gpu as $acct, session $SESSION (round $round)"
