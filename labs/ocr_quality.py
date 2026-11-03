@@ -353,6 +353,43 @@ def ppocrv6_onnx_engine(size: str) -> Callable[[Path], str]:
     return recognize
 
 
+def paddle_plugin_engine(*, layout: bool, tables: bool) -> Callable[[Path], str]:
+    """The plugin's own `to_document`, page text in the order the plugin asserts.
+
+    Unlike `ppocrv6-*`, this measures the whole `ocr@1` stage: layout regions, block
+    types, merged paragraphs and table markup. A table is flattened the way the pipeline
+    does it (`parse_tables` -> `TableData.text()`), because the markup itself is not text.
+
+    One engine per run: model loading is seconds, a page is tens of seconds.
+    """
+    import anyio
+    from ocrrag_core import RawDoc, parse_tables
+    from ocrrag_plugin_ocr_paddle import PaddleOcr, PaddleSettings
+
+    engine = PaddleOcr()
+    anyio.run(engine.setup, PaddleSettings(layout=layout, tables=tables), {})
+
+    async def one_page(image: Path) -> str:
+        data = await anyio.to_thread.run_sync(image.read_bytes)
+        media_type = "image/png" if image.suffix.lower() == ".png" else "image/jpeg"
+        raw = RawDoc(uri=image.name, data=data, media_type=media_type)
+        document = await engine.to_document(raw)
+        parts: list[str] = []
+        for page in document.pages:
+            for block in page.blocks:
+                # A table block carries markup when the structure model parsed it and
+                # plain text when it did not; `attach_tables` keeps the text either way,
+                # so dropping the markup-less case here would score a page as empty.
+                tables = parse_tables(block.text) if block.type == "table" else ()
+                if tables:
+                    parts.extend(table.text() for table in tables)
+                elif block.text:
+                    parts.append(block.text)
+        return "\n".join(parts)
+
+    return lambda image: anyio.run(one_page, image)
+
+
 def _uocr_blocks(text: str) -> str:
     """`<BLOCK>type[box]<FORK>text` dialect, parsed by the plugin's own parser."""
     from ocrrag_lib_uocr_format import parser
@@ -452,6 +489,10 @@ ENGINES: dict[str, Callable[[], Callable[[Path], str]]] = {
     "ppocrv6-tiny-rec": lambda: ppocrv6_rec_engine("tiny"),
     "ppocrv6-medium-onnx": lambda: ppocrv6_onnx_engine("medium"),
     "ppocrv6-tiny-onnx": lambda: ppocrv6_onnx_engine("tiny"),
+    # The plugin end to end: layout regions, typed blocks, tables. `-lines` is the same
+    # engine with structure off, so the pair isolates what layout costs and buys.
+    "paddle-plugin": lambda: paddle_plugin_engine(layout=True, tables=True),
+    "paddle-plugin-lines": lambda: paddle_plugin_engine(layout=False, tables=False),
     "unlimited": lambda: unlimited_engine(base_url="http://127.0.0.1:8099"),
     "unlimited-det": lambda: unlimited_det_engine(base_url="http://127.0.0.1:8099"),
 }

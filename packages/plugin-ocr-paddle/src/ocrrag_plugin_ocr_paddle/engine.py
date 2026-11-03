@@ -11,6 +11,9 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import math
+import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -26,6 +29,7 @@ from ocrrag_core import (
     OcrFailed,
     Page,
     RawDoc,
+    parse_tables,
 )
 from ocrrag_core.types import BlockType
 from ocrrag_lib_pdf import RenderedPage, iter_pages
@@ -37,6 +41,7 @@ from .settings import PaddleSettings
 log = logging.getLogger(__name__)
 
 COORD_DIGITS = 2
+WORD_RE = re.compile(r"\w+", re.UNICODE)
 
 
 @dataclass(frozen=True)
@@ -115,10 +120,6 @@ TO_BLOCK_TYPE: Final[dict[str, BlockType]] = {
     "vertical_text": "text",
     "vision_footnote": "footnote",
 }
-# Types whose text the recogniser can read. Figures and formulas carry geometry only.
-TEXT_TYPES: Final[frozenset[BlockType]] = frozenset(
-    {"text", "title", "caption", "footnote", "header", "footer", "page_number", "list", "other"}
-)
 
 
 class PaddleOcr:
@@ -202,12 +203,15 @@ class PaddleOcr:
             page = await anyio.to_thread.run_sync(lambda: next(rendered, None))
             if page is None:
                 break
+            # One detection pass per page serves both modes: layout assigns the lines it
+            # recognises, line mode emits them as they are. Cropping each region and
+            # re-running the detector there lost every line the layout model missed.
+            lines = await recognizer.recognize(page.png)
             if ordered:
-                layout_page = await self._with_layout(sha, page)
+                layout_page = await self._with_layout(sha, page, lines)
                 if layout_page is not None and layout_page.blocks:
                     pages.append(layout_page)
                     continue
-            lines = await recognizer.recognize(page.png)
             pages.append(_page(sha, page, lines))
         if not pages:
             raise OcrFailed(f"no pages rendered from {raw.uri}")
@@ -238,8 +242,22 @@ class PaddleOcr:
 
     # --- internals ---------------------------------------------------------
 
-    async def _with_layout(self, sha: str, rendered: RenderedPage) -> Page | None:
-        """Build a typed, ordered page; `None` hands the page back to line mode."""
+    async def _with_layout(
+        self,
+        sha: str,
+        rendered: RenderedPage,
+        lines: Sequence[Line],
+    ) -> Page | None:
+        """Build a typed page; `None` hands the page back to line mode.
+
+        The layout model supplies the regions and their classes, not the text and not the
+        order: each detected line is owned by the region whose box contains its centre, and
+        blocks follow detection order, merging only consecutive lines of the same region.
+        Region order rearranged forms and two-column signature blocks; detection order is
+        the order line mode already emits and the order a reader of the page sees.
+        Lines inside a table region are replaced by the table markup when the structure
+        model can read it, and kept as text when it cannot.
+        """
         layout = self._layout
         if layout is None:
             return None
@@ -249,95 +267,125 @@ class PaddleOcr:
         except OcrFailed as exc:
             log.warning("layout failed on page %s, falling back to lines: %s", rendered.index, exc)
             return None
-        if not regions:
-            log.warning("layout found no regions on page %s, falling back to lines", rendered.index)
-            return None
 
-        recognizer = self._require_recognizer()
-        image = await anyio.to_thread.run_sync(_open_image, rendered.png)
-        blocks: list[Block] = []
-        for position, region in enumerate(sorted(regions, key=lambda item: item.order)):
-            if region.confidence < settings.layout_score_threshold:
-                continue
-            block_type = TO_BLOCK_TYPE.get(region.kind, "text")
+        # Confidence gates the label, not the text: a weak region would otherwise take
+        # real lines down with it. Weak regions fall through as plain text below.
+        kept: list[Region] = []
+        boxes: list[BBox] = []
+        for region in sorted(regions, key=lambda item: item.order):
             bbox = _bbox(region.bbox, width=rendered.width, height=rendered.height)
             if bbox is None or bbox.width <= 0 or bbox.height <= 0:
                 continue
-            crop = await anyio.to_thread.run_sync(
-                partial(_crop, image, region.bbox, padding=settings.layout_padding)
-            )
-            if crop is None:
+            kept.append(region)
+            boxes.append(bbox)
+        if not kept:
+            log.warning("layout found no regions on page %s, falling back to lines", rendered.index)
+            return None
+
+        owners = _owners(boxes, lines)
+        owned: dict[int, int] = {}
+        for owner in owners:
+            if owner is not None:
+                owned[owner] = owned.get(owner, 0) + 1
+        image: Image.Image | None = None
+        blocks: list[Block] = []
+        for position, run in enumerate(_runs(owners)):
+            region_lines = [lines[index] for index in run]
+            block_id = f"{sha[:8]}-p{rendered.index}-b{position}"
+            owner = owners[run[0]]
+            if owner is None:
+                text = _join_lines(region_lines)
+                if not text:
+                    continue
+                blocks.append(
+                    Block(
+                        id=block_id,
+                        type="text",
+                        text=text,
+                        bbox=_union_bbox(
+                            region_lines, width=rendered.width, height=rendered.height
+                        ),
+                        confidence=_line_confidence(region_lines, fallback=1.0),
+                    )
+                )
                 continue
-            block = await self._block(
-                sha,
-                rendered,
-                position,
-                block_type,
-                bbox,
-                region.confidence,
-                crop,
-                recognizer,
+
+            region = kept[owner]
+            block_type: BlockType = TO_BLOCK_TYPE.get(region.kind, "text")
+            if region.confidence < settings.layout_score_threshold:
+                block_type = "text"
+            # Only a whole table at once: splitting a table across runs would parse the
+            # same crop twice and emit the markup twice.
+            whole_table = owned.get(owner, 0) == len(run)
+            if block_type == "table" and self._tables is not None and whole_table:
+                if image is None:
+                    image = await anyio.to_thread.run_sync(_open_image, rendered.png)
+                crop = await anyio.to_thread.run_sync(
+                    partial(_crop, image, region.bbox, padding=settings.layout_padding)
+                )
+                html = None
+                if crop is not None:
+                    try:
+                        html = await self._tables.parse(crop)
+                    except OcrFailed as exc:
+                        log.warning(
+                            "table failed on page %s block %s: %s", rendered.index, block_id, exc
+                        )
+                if html and _table_covers(html, region_lines):
+                    blocks.append(
+                        Block(
+                            id=block_id,
+                            type="table",
+                            text=html,
+                            bbox=boxes[owner],
+                            confidence=_clamp01(region.confidence),
+                        )
+                    )
+                    continue
+                # A table the structure model could not parse, or parsed partially, is
+                # still text: the lines of this run are the fallback, not a reason to
+                # drop what the page detector read.
+
+            text = _join_lines(region_lines)
+            if block_type == "formula":
+                # A formula is not Cyrillic print: the recogniser would invent words.
+                text = ""
+            if not text and block_type not in ("figure", "formula"):
+                continue
+            blocks.append(
+                Block(
+                    id=block_id,
+                    type=block_type,
+                    text=text,
+                    bbox=boxes[owner],
+                    confidence=_line_confidence(region_lines, fallback=region.confidence),
+                )
             )
-            if block is not None:
-                blocks.append(block)
+
+        # A figure or a formula the detector found no text in still has geometry a chunker
+        # must not cut through, so it is emitted where it sits on the page.
+        extra = 0
+        for index, region in enumerate(kept):
+            kind = TO_BLOCK_TYPE.get(region.kind, "text")
+            if index in owned or kind not in ("figure", "formula"):
+                continue
+            blocks.insert(
+                _by_position(blocks, boxes[index]),
+                Block(
+                    id=f"{sha[:8]}-p{rendered.index}-g{extra}",
+                    type=kind,
+                    text="",
+                    bbox=boxes[index],
+                    confidence=_clamp01(region.confidence),
+                ),
+            )
+            extra += 1
         return Page(
             index=rendered.index,
             width=rendered.width,
             height=rendered.height,
             blocks=tuple(blocks),
             ordered=True,
-        )
-
-    async def _block(
-        self,
-        sha: str,
-        rendered: RenderedPage,
-        position: int,
-        block_type: BlockType,
-        bbox: BBox,
-        region_confidence: float,
-        crop: bytes,
-        recognizer: LineRecognizer,
-    ) -> Block | None:
-        block_id = f"{sha[:8]}-p{rendered.index}-b{position}"
-        if block_type == "table" and self._tables is not None:
-            try:
-                html = await self._tables.parse(crop)
-            except OcrFailed as exc:
-                log.warning("table failed on page %s block %s: %s", rendered.index, block_id, exc)
-                html = None
-            if html:
-                return Block(
-                    id=block_id,
-                    type="table",
-                    text=html,
-                    bbox=bbox,
-                    confidence=_clamp01(region_confidence),
-                )
-            # A table the structure model could not parse is still text: read it line by
-            # line rather than drop the region.
-
-        if block_type in TEXT_TYPES or block_type == "table":
-            lines = await recognizer.recognize(crop)
-            text = _join_lines(lines)
-            if not text:
-                return None
-            return Block(
-                id=block_id,
-                type=block_type,
-                text=text,
-                bbox=bbox,
-                confidence=_line_confidence(lines, fallback=region_confidence),
-            )
-
-        # Figures and formulas keep geometry so a chunker can avoid cutting through them;
-        # their pixels are not text and a text recogniser would only hallucinate.
-        return Block(
-            id=block_id,
-            type=block_type,
-            text="",
-            bbox=bbox,
-            confidence=_clamp01(region_confidence),
         )
 
     def _require_settings(self) -> PaddleSettings:
@@ -349,6 +397,94 @@ class PaddleOcr:
         if self._recognizer is None:
             raise ConfigError(f"{self.name}: no recognizer — setup() was not called")
         return self._recognizer
+
+
+def _owners(boxes: Sequence[BBox], lines: Sequence[Line]) -> list[int | None]:
+    """The region each line's centre falls in, or `None` when no region contains it.
+
+    Smallest containing box wins, so a field drawn inside a paragraph does not donate its
+    text to the paragraph. A line the layout model missed stays unowned instead of being
+    pulled into a neighbour: it keeps its place in the page and its plain `text` type.
+    """
+    owners: list[int | None] = []
+    for line in lines:
+        candidate: int | None = None
+        candidate_area = math.inf
+        for index, box in enumerate(boxes):
+            if not _contains(box, line.bbox):
+                continue
+            area = box.width * box.height
+            if area < candidate_area:
+                candidate, candidate_area = index, area
+        owners.append(candidate)
+    return owners
+
+
+def _contains(box: BBox, line: tuple[float, float, float, float]) -> bool:
+    x0, y0, x1, y1 = line
+    centre_x, centre_y = (x0 + x1) / 2, (y0 + y1) / 2
+    return box.x0 <= centre_x <= box.x1 and box.y0 <= centre_y <= box.y1
+
+
+def _runs(owners: Sequence[int | None]) -> list[list[int]]:
+    """Consecutive lines with the same owner, in detection order.
+
+    Detection order is already a reading order and it is the one callers see in line mode;
+    regrouping by region instead reorders forms and two-column signature blocks.
+    """
+    runs: list[list[int]] = []
+    for index, owner in enumerate(owners):
+        if runs and owners[runs[-1][0]] == owner:
+            runs[-1].append(index)
+        else:
+            runs.append([index])
+    return runs
+
+
+def _table_covers(html: str, lines: Sequence[Line]) -> bool:
+    """Whether the table markup carries the text the page detector read for the region.
+
+    Cell detection runs on the region crop and regularly drops rows the page-wide detector
+    saw, which turns a 1600-character form into a 1400-character one. Structure is only
+    worth having when it does not cost text, so a table that loses more than a couple of
+    tokens falls back to the lines.
+    """
+    markup = " ".join(table.text() for table in parse_tables(html))
+    if not markup:
+        return False
+    known = _tokens(markup)
+    seen = _tokens(_join_lines(lines))
+    if not seen:
+        return False
+    missing = sum((seen - known).values())
+    total = sum(seen.values())
+    return missing <= max(1, total // 50)
+
+
+def _tokens(text: str) -> Counter[str]:
+    """Words and numbers only: `« 14 »`, `14.` and `14` must not read as different."""
+    return Counter(WORD_RE.findall(text.casefold()))
+
+
+def _by_position(blocks: Sequence[Block], box: BBox) -> int:
+    """Where a block with no text belongs among blocks already in reading order."""
+    for index, block in enumerate(blocks):
+        if block.bbox is not None and block.bbox.y0 > box.y0:
+            return index
+    return len(blocks)
+
+
+def _union_bbox(lines: Sequence[Line], *, width: int, height: int) -> BBox | None:
+    boxes = [_bbox(line.bbox, width=width, height=height) for line in lines]
+    boxes = [box for box in boxes if box is not None]
+    if not boxes:
+        return None
+    return BBox(
+        x0=min(box.x0 for box in boxes),
+        y0=min(box.y0 for box in boxes),
+        x1=max(box.x1 for box in boxes),
+        y1=max(box.y1 for box in boxes),
+    )
 
 
 def _page(sha: str, rendered: RenderedPage, lines: Sequence[Line]) -> Page:
@@ -376,15 +512,17 @@ def _page(sha: str, rendered: RenderedPage, lines: Sequence[Line]) -> Page:
 
 
 def _join_lines(lines: Sequence[Line]) -> str:
-    """One paragraph from the lines of a region, in vertical then horizontal order.
+    """One paragraph from the lines of a block, in detection order.
+
+    The detector already emits lines top to bottom and left to right; re-sorting them
+    breaks rows of digit cells, whose boxes differ by a few pixels vertically.
 
     A line ending in a hyphen continues the word when the next line starts lowercase:
     Russian typesetting breaks `кото-` / `рый` and keeping the hyphen would index a word
     that does not exist.
     """
-    ordered = sorted(lines, key=lambda line: (line.bbox[1], line.bbox[0]))
     parts: list[str] = []
-    for line in ordered:
+    for line in lines:
         text = line.text.strip()
         if not text:
             continue

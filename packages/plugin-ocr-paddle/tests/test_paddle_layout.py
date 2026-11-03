@@ -48,10 +48,12 @@ async def test_layout_emits_typed_blocks_in_reading_order() -> None:
         ]
     )
     recognizer = FakeRecognizer(
-        replies=[
-            [Line("АКТ", (10, 5, 100, 15))],
-            [Line("Заголовок", (10, 5, 200, 20))],
-            [Line("Первая строка", (10, 5, 200, 20)), Line("вторая строка", (10, 25, 200, 40))],
+        reply=[
+            Line("АКТ", (10, 5, 100, 15)),
+            Line("Заголовок", (10, 35, 200, 50)),
+            Line("Первая строка", (10, 75, 200, 90)),
+            Line("вторая строка", (10, 95, 200, 110)),
+            Line("ячейка", (10, 180, 80, 195)),
         ]
     )
     tables = FakeTableParser()
@@ -75,7 +77,8 @@ async def test_layout_emits_typed_blocks_in_reading_order() -> None:
         TABLE_HTML,
         "",
     ]
-    assert len(recognizer.calls) == 3  # table and figure do not go through rec
+    # One page-wide detection pass, one table crop: layout does not re-run the detector.
+    assert len(recognizer.calls) == 1
     assert len(tables.calls) == 1
     assert doc.attrs["layout"] == "PP-DocLayoutV3"
     assert doc.attrs["tables"] == "SLANet"
@@ -85,24 +88,73 @@ async def test_layout_emits_typed_blocks_in_reading_order() -> None:
     assert table.tables[0].rows[0].cells[0].text == "ячейка"
 
 
-async def test_reading_order_is_model_order_not_emission_order() -> None:
+async def test_consecutive_lines_of_one_region_become_one_block() -> None:
+    layout = FakeLayout(regions=[Region(kind="text", bbox=(0, 0, 300, 100))])
+    recognizer = FakeRecognizer(
+        reply=[Line("первая", (0, 10, 200, 30)), Line("вторая", (0, 35, 200, 55))]
+    )
+    engine = await _engine(recognizer, layout)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert len(page.blocks) == 1
+    assert page.blocks[0].text == "первая\nвторая"
+
+
+async def test_interleaved_regions_are_not_reordered() -> None:
+    # Two signature columns: the detector reads line by line across the page, the layout
+    # model knows the left and right blocks. Merging the region would pull every right
+    # line out of place, so a change of owner starts a new block.
     layout = FakeLayout(
         regions=[
-            Region(kind="text", bbox=(0, 0, 100, 50), order=1),
-            Region(kind="text", bbox=(0, 60, 100, 110), order=0),
+            Region(kind="text", bbox=(0, 0, 100, 100)),
+            Region(kind="text", bbox=(200, 0, 300, 100)),
         ]
     )
     recognizer = FakeRecognizer(
-        replies=[
-            [Line("первый", (0, 0, 80, 20))],
-            [Line("второй", (0, 0, 80, 20))],
+        reply=[
+            Line("лево 1", (0, 10, 90, 20)),
+            Line("право 1", (200, 12, 290, 22)),
+            Line("лево 2", (0, 40, 90, 50)),
+            Line("право 2", (200, 42, 290, 52)),
         ]
     )
     engine = await _engine(recognizer, layout)
 
     page = (await engine.to_document(_pdf())).pages[0]
 
-    assert [block.text for block in page.blocks] == ["первый", "второй"]
+    assert [block.text for block in page.blocks] == ["лево 1", "право 1", "лево 2", "право 2"]
+
+
+async def test_line_outside_every_region_is_still_kept() -> None:
+    layout = FakeLayout(regions=[Region(kind="text", bbox=(0, 0, 100, 50))])
+    recognizer = FakeRecognizer(
+        reply=[Line("абзац", (0, 10, 80, 20)), Line("Страница 1 из 217", (0, 560, 300, 580))]
+    )
+    engine = await _engine(recognizer, layout)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    # The model drew no box around the page number: it stays where the detector put it and
+    # keeps a plain type instead of being pulled into the paragraph above.
+    assert [block.text for block in page.blocks] == ["абзац", "Страница 1 из 217"]
+    assert [block.type for block in page.blocks] == ["text", "text"]
+
+
+async def test_digit_cells_of_one_row_stay_in_column_order() -> None:
+    layout = FakeLayout(regions=[Region(kind="text", bbox=(0, 0, 200, 100))])
+    recognizer = FakeRecognizer(
+        reply=[
+            Line("1", (0, 10, 10, 24)),
+            Line("2", (20, 12, 30, 26)),
+            Line("3", (40, 9, 50, 23)),
+        ]
+    )
+    engine = await _engine(recognizer, layout)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert page.blocks[0].text == "1\n2\n3"
 
 
 async def test_hyphenated_lines_become_one_word() -> None:
@@ -115,24 +167,49 @@ async def test_hyphenated_lines_become_one_word() -> None:
     assert page.blocks[0].text == "который"
 
 
-async def test_low_confidence_region_is_dropped() -> None:
+async def test_low_confidence_region_keeps_text_but_loses_its_type() -> None:
     layout = FakeLayout(
         regions=[
-            Region(kind="text", bbox=(0, 0, 100, 50), confidence=0.2),
+            Region(kind="header", bbox=(0, 0, 100, 50), confidence=0.2),
             Region(kind="text", bbox=(0, 60, 100, 110), confidence=0.9),
         ]
     )
-    recognizer = FakeRecognizer(reply=[Line("живой", (0, 0, 80, 20))])
+    recognizer = FakeRecognizer(
+        reply=[Line("может быть шапка", (0, 0, 90, 20)), Line("живой", (0, 60, 80, 80))]
+    )
     engine = await _engine(recognizer, layout, layout_score_threshold=0.5)
 
     page = (await engine.to_document(_pdf())).pages[0]
 
-    assert [block.text for block in page.blocks] == ["живой"]
+    assert [block.type for block in page.blocks] == ["text", "text"]
+    assert page.blocks[0].text == "может быть шапка"
+
+
+async def test_figure_with_recognised_text_keeps_the_evidence() -> None:
+    layout = FakeLayout(regions=[Region(kind="image", bbox=(0, 0, 200, 100))])
+    recognizer = FakeRecognizer(reply=[Line("7 7 4 4 0 0 1 4 9 7", (0, 10, 180, 30))])
+    engine = await _engine(recognizer, layout)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert page.blocks[0].type == "figure"
+    assert page.blocks[0].text == "7 7 4 4 0 0 1 4 9 7"
+
+
+async def test_formula_is_not_read_by_the_cyrillic_recogniser() -> None:
+    layout = FakeLayout(regions=[Region(kind="display_formula", bbox=(0, 0, 200, 80))])
+    recognizer = FakeRecognizer(reply=[Line("x = 2", (0, 10, 100, 30))])
+    engine = await _engine(recognizer, layout)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert page.blocks[0].type == "formula"
+    assert page.blocks[0].text == ""
 
 
 async def test_table_parser_failure_falls_back_to_text() -> None:
     layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
-    recognizer = FakeRecognizer(reply=[Line("ячейка", (0, 0, 80, 20))])
+    recognizer = FakeRecognizer(reply=[Line("ячейка", (0, 10, 80, 30))])
     tables = FakeTableParser(error=OcrFailed("structure model failed"))
     engine = await _engine(recognizer, layout, tables)
 
@@ -144,9 +221,28 @@ async def test_table_parser_failure_falls_back_to_text() -> None:
     assert len(recognizer.calls) == 1
 
 
+async def test_table_markup_that_drops_lines_falls_back_to_text() -> None:
+    # The crop-based cell detector regularly loses rows the page detector read; structure
+    # must not cost text, so a partial table is emitted as lines instead of markup.
+    layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
+    recognizer = FakeRecognizer(
+        reply=[
+            Line("Наименование показателя", (0, 10, 200, 30)),
+            Line("Сведения о гражданстве", (0, 40, 200, 60)),
+        ]
+    )
+    tables = FakeTableParser(reply="<table><tr><td>Наименование показателя</td></tr></table>")
+    engine = await _engine(recognizer, layout, tables)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert page.blocks[0].type == "table"
+    assert page.blocks[0].text == "Наименование показателя\nСведения о гражданстве"
+
+
 async def test_unparsed_table_is_still_read_as_text() -> None:
     layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
-    recognizer = FakeRecognizer(reply=[Line("ячейка", (0, 0, 80, 20))])
+    recognizer = FakeRecognizer(reply=[Line("ячейка", (0, 10, 80, 30))])
     tables = FakeTableParser(reply=None)
     engine = await _engine(recognizer, layout, tables)
 

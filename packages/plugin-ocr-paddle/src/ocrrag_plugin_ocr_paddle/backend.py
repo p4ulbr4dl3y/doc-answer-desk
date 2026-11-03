@@ -9,8 +9,9 @@ from __future__ import annotations
 import io
 import os
 import re
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, TypeVar
 
 import anyio
 from ocrrag_core import ConfigError, OcrFailed
@@ -21,9 +22,44 @@ from .settings import PaddleSettings
 
 TABLE_RE = re.compile(r"<table\b[^>]*>.*?</table\s*>", re.IGNORECASE | re.DOTALL)
 
+T = TypeVar("T")
+
+
+class Worker:
+    """One dedicated thread for every call into paddle, construction included.
+
+    Paddle keeps process-wide state that does not survive being entered from a thread
+    other than the one that first ran inference: with layout loaded, the first page works
+    and the second call from a fresh event loop (a new thread pool) dies with
+    `std::exception`. Owning the thread makes the engine independent of the caller's pool
+    and of how many event loops the process opens.
+    """
+
+    def __init__(self, role: str) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"paddle-{role}")
+
+    def call(self, function: Callable[..., T], *args: Any) -> T:
+        return self._pool.submit(function, *args).result()
+
+    async def run(self, function: Callable[..., T], *args: Any) -> T:
+        return await anyio.to_thread.run_sync(self.call, function, *args)
+
+    def aclose(self) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
 
 def build_recognizer(settings: PaddleSettings) -> PaddleRecognizer:
     """Load the text pipeline once. Called off the event loop, from `setup()`."""
+    worker = Worker("rec")
+    try:
+        pipeline = worker.call(_load_recognizer, settings)
+    except BaseException:
+        worker.aclose()
+        raise
+    return PaddleRecognizer(pipeline, worker)
+
+
+def _load_recognizer(settings: PaddleSettings) -> Any:
     _quiet_model_source()
     try:
         from paddleocr import PaddleOCR  # pyright: ignore[reportMissingImports]
@@ -35,7 +71,7 @@ def build_recognizer(settings: PaddleSettings) -> PaddleRecognizer:
 
     model_dir = settings.rec_model_dir or _download(settings.rec_repo)
     try:
-        pipeline = PaddleOCR(
+        return PaddleOCR(
             text_detection_model_name=settings.resolved_det,
             text_recognition_model_name=settings.resolved_rec,
             text_recognition_model_dir=model_dir,
@@ -48,11 +84,20 @@ def build_recognizer(settings: PaddleSettings) -> PaddleRecognizer:
         )
     except Exception as exc:
         raise ConfigError(f"cannot build the PP-OCRv6 pipeline: {exc}") from exc
-    return PaddleRecognizer(pipeline)
 
 
 def build_layout(settings: PaddleSettings) -> PaddleLayout:
     """Load `PP-DocLayoutV3`: regions, classes and reading order in one pass."""
+    worker = Worker("layout")
+    try:
+        model = worker.call(_load_layout, settings)
+    except BaseException:
+        worker.aclose()
+        raise
+    return PaddleLayout(model, worker)
+
+
+def _load_layout(settings: PaddleSettings) -> Any:
     _quiet_model_source()
     try:
         from paddleocr import LayoutDetection  # pyright: ignore[reportMissingImports]
@@ -63,17 +108,26 @@ def build_layout(settings: PaddleSettings) -> PaddleLayout:
         ) from exc
 
     try:
-        model = LayoutDetection(
+        return LayoutDetection(
             model_name=settings.layout_model,
             enable_mkldnn=settings.mkldnn,
         )
     except Exception as exc:
         raise ConfigError(f"cannot build the {settings.layout_model} layout model: {exc}") from exc
-    return PaddleLayout(model)
 
 
 def build_table_parser(settings: PaddleSettings) -> PaddleTableParser:
     """Table cells + SLANet + the same Cyrillic recogniser as page text."""
+    worker = Worker("table")
+    try:
+        pipeline = worker.call(_load_table_parser, settings)
+    except BaseException:
+        worker.aclose()
+        raise
+    return PaddleTableParser(pipeline, worker)
+
+
+def _load_table_parser(settings: PaddleSettings) -> Any:
     _quiet_model_source()
     try:
         from paddleocr import TableRecognitionPipelineV2  # pyright: ignore[reportMissingImports]
@@ -96,28 +150,28 @@ def build_table_parser(settings: PaddleSettings) -> PaddleTableParser:
         kwargs["wired_table_structure_recognition_model_name"] = settings.table_structure_model
         kwargs["wireless_table_structure_recognition_model_name"] = settings.table_structure_model
     try:
-        pipeline = TableRecognitionPipelineV2(**kwargs)
+        return TableRecognitionPipelineV2(**kwargs)
     except Exception as exc:
         raise ConfigError(f"cannot build the table recognition pipeline: {exc}") from exc
-    return PaddleTableParser(pipeline)
 
 
 class PaddleRecognizer:
-    """`LineRecognizer` over one loaded `PaddleOCR` pipeline. Not thread-safe by contract."""
+    """`LineRecognizer` over one loaded `PaddleOCR` pipeline, on its own thread."""
 
-    def __init__(self, pipeline: Any) -> None:
+    def __init__(self, pipeline: Any, worker: Worker) -> None:
         self._pipeline = pipeline
+        self._worker = worker
 
     async def recognize(self, png: bytes) -> Sequence[Line]:
-        # Inference is CPU-bound and holds the GIL for most of its life: one thread hop
-        # per page keeps the event loop free without pretending paddle is async.
-        return await anyio.to_thread.run_sync(self._recognize, png)
+        if self._pipeline is None:
+            raise ConfigError("paddle recognizer is closed")
+        # Inference is CPU-bound and holds the GIL for most of its life: the worker thread
+        # keeps the event loop free without pretending paddle is async.
+        return await self._worker.run(self._recognize, png)
 
     async def aclose(self) -> None:
-        pipeline, self._pipeline = self._pipeline, None
-        if pipeline is not None:
-            # PaddleOCR has no close(); dropping the reference frees the predictor on GC.
-            del pipeline
+        self._pipeline = None
+        self._worker.aclose()
 
     def _recognize(self, png: bytes) -> tuple[Line, ...]:
         pipeline = self._pipeline
@@ -145,11 +199,14 @@ class PaddleRecognizer:
 class PaddleLayout:
     """`LayoutAnalyzer` over `LayoutDetection`. Boxes arrive already in reading order."""
 
-    def __init__(self, model: Any) -> None:
+    def __init__(self, model: Any, worker: Worker) -> None:
         self._model = model
+        self._worker = worker
 
     async def analyze(self, png: bytes) -> Sequence[Region]:
-        return await anyio.to_thread.run_sync(self._analyze, png)
+        if self._model is None:
+            raise ConfigError("paddle layout model is closed")
+        return await self._worker.run(self._analyze, png)
 
     async def aclose(self) -> None:
         model, self._model = self._model, None
@@ -186,16 +243,18 @@ class PaddleLayout:
 class PaddleTableParser:
     """`TableParser` over `TableRecognitionPipelineV2`: a crop in, `<table>` markup out."""
 
-    def __init__(self, pipeline: Any) -> None:
+    def __init__(self, pipeline: Any, worker: Worker) -> None:
         self._pipeline = pipeline
+        self._worker = worker
 
     async def parse(self, png: bytes) -> str | None:
-        return await anyio.to_thread.run_sync(self._parse, png)
+        if self._pipeline is None:
+            raise ConfigError("paddle table pipeline is closed")
+        return await self._worker.run(self._parse, png)
 
     async def aclose(self) -> None:
-        pipeline, self._pipeline = self._pipeline, None
-        if pipeline is not None:
-            del pipeline
+        self._pipeline = None
+        self._worker.aclose()
 
     def _parse(self, png: bytes) -> str | None:
         pipeline = self._pipeline

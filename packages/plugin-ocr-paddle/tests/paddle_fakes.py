@@ -18,7 +18,6 @@ class FakeRecognizer:
     """Stands in for `PaddleRecognizer`; records every page it was handed."""
 
     reply: Sequence[Line] | None = None
-    replies: Sequence[Sequence[Line]] | None = None
     error: Exception | None = None
     calls: list[bytes] = field(default_factory=list)
     closed: bool = False
@@ -27,10 +26,6 @@ class FakeRecognizer:
         self.calls.append(png)
         if self.error is not None:
             raise self.error
-        if self.replies is not None:
-            position = len(self.calls) - 1
-            if position < len(self.replies):
-                return self.replies[position]
         if self.reply is not None:
             return self.reply
         return [Line(text=LINE_TEXT, bbox=(10, 20, 100, 40))]
