@@ -538,9 +538,9 @@ async def test_json_verdict_refusal_drops_citations_the_model_still_quoted():
 
     assert answer.refused is True
     assert answer.citations == (), "a refusal must not carry the chunk it quoted"
-    assert answer.text == (
-        "во фрагментах нет данных о сроках, есть только штраф"
-    ), "the marker goes with the citation: an id the reader cannot open is noise"
+    assert answer.text == ("во фрагментах нет данных о сроках, есть только штраф"), (
+        "the marker goes with the citation: an id the reader cannot open is noise"
+    )
 
 
 async def test_json_verdict_falls_back_to_the_marker_when_the_provider_ignores_the_schema():

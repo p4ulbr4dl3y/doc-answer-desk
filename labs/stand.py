@@ -72,7 +72,7 @@ def main() -> int:
             lfm3_answerer if stage is primary else stage
             for stage in stages
             if stage.get("port") != "answerer" or stage is primary
-        ]
+        ],
     }
 
     for name, spec in (("spec-deepseek.yaml", deepseek), ("spec-lfm3.yaml", lfm3)):

@@ -165,9 +165,48 @@ dod: [train-equals-serve, non-reasoning-targets, measured-token-lengths, resumab
   `labs/lfm3_window.py` - урезание окна с сохранением фрагмента-доказательства.
 - Опубликовано: `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf` (Q4_K_M, Q8_0, карточка с цифрами).
 
+## Стенд: что пришлось починить, чтобы он встал
+
+Блокер из «Что дальше» снят. Артефакты переживают перезагрузку: `~/.cache/ocrrag/stack/models/`
+(эмбеддер `giga-embeddings-480m-0826-q8_0.gguf` из `p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF`,
+реранкер `edge150m-Q8_0.gguf`, 162 МБ).
+
+| порт | что | команда |
+|---|---|---|
+| 8098 | giga-embeddings-480m Q8_0 | `--embeddings --pooling mean -ngl 99 -c 8192 -np 1 -b 8192 -ub 8192` |
+| 8090 | ru-reranker-edge-150m Q8_0 | `--rerank --pooling rank -c 4096 -b 4096 -ub 8192` |
+| 8081 | LFM3-1.7B plain Q4_K_M | `-c 16384 -ngl 99 --jinja` |
+| 8000 | `ocrrag-api`, deepseek-спека | `--spec ~/.cache/ocrrag/stack/spec-deepseek.yaml` |
+| 8002 | `ocrrag-api`, LFM3-спека | `--spec ~/.cache/ocrrag/stack/spec-lfm3.yaml` |
+
+Спеки пишет `labs/stand.py` из шаблона `sft_rig`: одна спека несёт обе ступени deepseek,
+вторая - только локальную модель, с тем же системным промптом, `json_verdict: true` и
+`enable_thinking: false`, что и в обучении.
+
+**GGUF реранкера не существовал** - конвертировали сами. По дороге два дефекта, оба тихие:
+
+1. `llama_model_load: key not found in model: modern-bert.attention.layer_norm_epsilon`.
+   В чекпоинте `norm_eps`, и конвертер писал его как `attention.layer_norm_rms_epsilon`, а
+   загрузчик ModernBERT читает `layer_norm_epsilon`. Патч в `conversion/bert.py` пишет ключ под
+   тем именем, которое спрашивают.
+2. Хуже: `tokenizer.ggml.pre` оказывался `mmbert` (fallback для нераспознанного BPE), а у модели
+   BPE байтовый (`pre_tokenizer: ByteLevel`). Итог - кириллица молча выпадала из токенизации
+   (`/tokenize "бюджет"` → `[]`), реранкер ранжировал пунктуацию: «Погода в Москве» вставала
+   выше бюджета. Теперь fallback выбирается по самому токенизатору (`ByteLevel` → `default`,
+   иначе `mmbert`). Проверка: id токенов совпадают с HF, логиты `-5.83 / -6.01 / -8.26` против
+   `-5.57 / -6.05 / -8.32` у transformers.
+
+Заодно `ocr: replay` стал entry point `ocrrag_eval`: без него `ocrrag-api` не собирает спеку
+целиком («ingest pipeline is incomplete»), и живой стенд требовал бы отдельного лаунчера.
+
+Живой прогон на одном вопросе («Какие требования к защите персональных данных?»):
+`:8000` - ответ с двумя цитатами, 9.4 с; `:8002` - 8.5 с и отказ (тот самый over-decline
+14 %, который виден и на офлайн-замере). Отказ при этом оставлял в тексте маркеры `[chunk_id]`
+без цитат - починено в `plain`: отказ не цитирует и не показывает id.
+
+
 ## Что дальше
-- Сравнить с текущим `plain` на `deepseek-v4.1-flash` на живом пайплайне. Блокер не в модели:
-  GGUF эмбеддера (`giga-embeddings-480m`, `:8098`) и реранкера (`ru-reranker-edge-150m`,
-  `:8090`) отсутствуют на машине - их надо скачать/сконвертировать заново.
+- Сравнить с текущим `plain` на `deepseek-v4.1-flash` на живом пайплайне. Стенд поднят
+  (см. выше), сравнение не сделано.
 - Решить, какое окно отдавать на CPU: 6k знаков дают 5.4 с на Metal и ~8-9 с на CPU против
   10.3/21 с при полном окне, качество в пределах шума.
