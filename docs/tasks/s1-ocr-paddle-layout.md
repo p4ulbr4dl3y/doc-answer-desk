@@ -3,6 +3,7 @@ id: s1-ocr-paddle-layout
 owner: session-1
 scope:
   - packages/plugin-ocr-paddle/**
+  - packages/plugin-chunker-layout/tests/**
   - configs/pipeline/paddle.yaml
   - labs/ocr_quality.py
   - docs/tasks/s1-ocr-paddle-layout.md
@@ -118,3 +119,9 @@ dod:
 заглушками (`configs/experiments/smoke.yaml`), а не текст OCR-стадии, поэтому сигнала о
 качестве разметки там нет. Искажения (`distortions`, 0.3157) - ограничение детектора
 строк, а не layout-а.
+
+Совместимость с чанкером: он не менялся и движок не различает - читает типы,
+`Page.ordered` и `<table>`. Проверено на реальном выводе обоих: 8 фикстур Unlimited и 3
+страницы bench через paddle, бюджеты 800 и 120 токенов соблюдены, текст и таблицы не
+потеряны. Матрица отличий - в ADR-0045, регрессия -
+`packages/plugin-chunker-layout/tests/test_engine_shapes.py`.
