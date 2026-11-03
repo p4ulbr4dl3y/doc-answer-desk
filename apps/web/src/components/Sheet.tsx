@@ -98,9 +98,10 @@ export function Sheet({
       if (event.key !== 'Tab' || !sheet) return
       const box = ref.current
       if (!box) return
-      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (item) => item.offsetParent !== null || item === document.activeElement,
-      )
+      // The list is the controls the surface holds, not the ones a layout engine happens
+      // to have measured: `offsetParent` is null for every element in a test renderer, and
+      // a trap that believes it is empty is no trap at all.
+      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)]
       if (items.length === 0) return
       const first = items[0]
       const last = items[items.length - 1]
@@ -148,7 +149,9 @@ export function Sheet({
     <aside
       ref={ref}
       tabIndex={-1}
-      role={sheet ? 'dialog' : 'region'}
+      // In the margin it stays an `aside` — one panel of the page, beside the argument.
+      // Over the page it is a dialog, because that is what it behaves like.
+      role={sheet ? 'dialog' : undefined}
       aria-modal={sheet ? true : undefined}
       aria-label={label}
       style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
