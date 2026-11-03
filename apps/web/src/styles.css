@@ -314,6 +314,12 @@
     padding: 0 0.2em;
   }
 
+  /* The hit the find bar is counting. Everything the query also matched stays a wash, so a
+     page of matches still says which one the reader was sent to. */
+  .marker-soft[data-hit-current='true'] {
+    background: var(--color-marker);
+  }
+
   .marker-soft {
     background: var(--color-marker-soft);
     color: var(--color-ink);

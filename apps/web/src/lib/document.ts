@@ -21,6 +21,15 @@ export type Block = (
   id?: string
   /** This block is the next line of the block above, not a new paragraph. */
   tight?: boolean
+  /**
+   * How tall the OCR measured this block, as a fraction of its page.
+   *
+   * It is the only hierarchy a heading arrives with: the engine says "title", never "title
+   * of what". A section break is bigger than a subheading on the page itself, so the size
+   * the page was read at is what an outline can honestly say about level — and a page that
+   * was never measured says nothing at all.
+   */
+  size?: number
 }
 
 const BR = /<br\s*\/?>/gi
@@ -114,6 +123,38 @@ function pageTable(table: PageTable): TableRow[] {
  * cells, everything else is a paragraph. No markup parsing and no overlap trimming here:
  * the store already holds the document the OCR produced (ADR-0031).
  */
+/**
+ * How many lines the OCR read in a block. A box is as tall as the lines it holds, so the
+ * box is divided by this before two headings are compared: a two-line subheading is not a
+ * section title, it is one subheading that wrapped where the page wrapped it.
+ */
+function lineCount(text: string): number {
+  const lines = text.split('\n').filter((line) => line.trim().length > 0).length
+  return Math.max(1, lines)
+}
+
+/**
+ * A heading is a section break when it was typeset this much bigger than the list's own
+ * median heading. Fewer than `SECTION_MIN` measured headings are not a distribution, and a
+ * list where every heading was set at one size has no sections to draw — both return 0,
+ * which means "one flat list" everywhere the outline is drawn.
+ */
+export const SECTION_MIN = 8
+export const SECTION_RATIO = 1.35
+
+/** The size above which an outline entry breaks the list into sections, or 0 for none. */
+export function sectionBreak(sizes: readonly number[]): number {
+  const measured = sizes.filter((size) => size > 0).sort((left, right) => left - right)
+  if (measured.length < SECTION_MIN) return 0
+  const median = measured[Math.floor(measured.length / 2)] ?? 0
+  const largest = measured[measured.length - 1] ?? 0
+  // A threshold nothing reaches is not a level, it is arithmetic: a list set at one size
+  // has no sections, and saying so is cheaper for every reader of this function than
+  // leaving them to compare.
+  const threshold = median * SECTION_RATIO
+  return largest >= threshold ? threshold : 0
+}
+
 export function pageBlocks(page: Page): Block[] {
   const blocks: Block[] = []
   let last: FractionRect | null = null
@@ -137,7 +178,13 @@ export function pageBlocks(page: Page): Block[] {
     const rect = bboxFraction(block.bbox, page)
     const tight =
       kind === 'paragraph' && lastKind === 'paragraph' && rect !== null && isNextLine(last, rect)
-    blocks.push({ kind, text, id: block.block_id, ...(tight ? { tight } : {}) })
+    blocks.push({
+      kind,
+      text,
+      id: block.block_id,
+      ...(tight ? { tight } : {}),
+      ...(kind === 'heading' && rect ? { size: rect.height / lineCount(text) } : {}),
+    })
     last = rect
     lastKind = kind
   }

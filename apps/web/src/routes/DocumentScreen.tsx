@@ -35,7 +35,7 @@ import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/c
 import type { DraftBlock } from '@/lib/corrections'
 import { useDismiss } from '@/lib/dismiss'
 import type { Block } from '@/lib/document'
-import { countHits, pageBlocks, stripLeadingTitle } from '@/lib/document'
+import { countHits, pageBlocks, sectionBreak, stripLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
 import { KEEP_PLACE } from '@/lib/nav'
@@ -155,8 +155,10 @@ function PageJumpForm({
         />
       </label>
       <span className="numeric pb-2 font-mono text-caption text-ink-faint">из {pageCount}</span>
+      {/* Not «Перейти»: the masthead already carries a button with that word for a different
+          act, and two controls on one screen must not answer to one name. */}
       <Button type="submit" variant="secondary" size="sm">
-        Перейти
+        Открыть
       </Button>
     </form>
   )
@@ -426,7 +428,11 @@ export function DocumentScreen() {
   // Which heading the reading line is under. A rail of 366 entries that never says where
   // you are is a list of links, not a map.
   const [outlineCurrent, setOutlineCurrent] = useState<string | null>(null)
+  /** The page under the reading line, for the jump form's own starting point. */
+  const [currentPage, setCurrentPage] = useState(0)
   const outlineRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const outlineBoxRef = useRef<HTMLUListElement>(null)
+  const outlineRowRef = useRef<HTMLButtonElement | null>(null)
   const outlinePanelRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState('')
   const rename = useUpdateDocumentMeta()
@@ -654,6 +660,22 @@ export function DocumentScreen() {
     open({ page_from: target, page_to: Math.min(target + span, last) })
   }
 
+  /**
+   * The hit the counter is counting is the one the reader is being sent to, so it is the one
+   * that must not look like the other hundred: the rest stay a soft wash and the current one
+   * takes the full marker. It is set on the DOM because the search already walks the marks
+   * by position — the ordinal is the DOM's, not a second index kept in parallel.
+   */
+  useEffect(() => {
+    if (!searchOpen) return
+    const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-hit]'))
+    const current = Math.min(hit, Math.max(marks.length - 1, 0))
+    marks.forEach((mark, index) => {
+      if (index === current) mark.setAttribute('data-hit-current', 'true')
+      else mark.removeAttribute('data-hit-current')
+    })
+  }, [searchOpen, query, hits, hit, canonical])
+
   function jump(index: number) {
     const marks = document.querySelectorAll<HTMLElement>('[data-hit]')
     if (marks.length === 0) return
@@ -811,6 +833,8 @@ export function DocumentScreen() {
                 text: block.text.replace(/\s+/g, ' ').trim(),
                 // The page is what makes an entry a distance, not just a phrase.
                 page: page.index,
+                // What the page said about the heading's own scale, 0 when it said nothing.
+                size: block.size ?? 0,
               },
             ]
           : [],
@@ -822,6 +846,12 @@ export function DocumentScreen() {
       ? items.slice(1)
       : items
   }, [canonical, title])
+
+  /**
+   * The one level an OCR outline can honestly show: the headings that are visibly bigger
+   * than the rest of the list, measured from the entries themselves.
+   */
+  const outlineBreak = useMemo(() => sectionBreak(outline.map((item) => item.size)), [outline])
 
   // A wall of entries without a filter is not navigation, it is a scrollbar.
   const showOutlineFilter = outline.length > OUTLINE_FILTER_AFTER
@@ -840,12 +870,12 @@ export function DocumentScreen() {
     if (comparing) return
     const root = listRef.current
     if (!root) return
-    if (outline.length === 0) return
     const ids = new Set(outline.map((item) => item.id))
+    const list = root
     let frame = 0
     function update() {
       frame = 0
-      const nodes = Array.from(root?.querySelectorAll('[data-block-id]') ?? [])
+      const nodes = Array.from(list.querySelectorAll('[data-block-id]'))
       if (nodes.length === 0) return
       const line = Math.min(OUTLINE_LINE_MAX, Math.round(window.innerHeight * OUTLINE_LINE_RATIO))
       // Blocks are in document order, so the reading line is a binary search, not a walk
@@ -874,6 +904,16 @@ export function DocumentScreen() {
         }
       }
       setOutlineCurrent(id)
+      // The page the reading line is on: the same measurement, read once more for the sheet
+      // the reader has in front of them. A jump form that opens on page 1 while the reader
+      // is on page 40 asks them to remember where they already are.
+      const sheets = list.querySelectorAll<HTMLElement>('[data-page-index]')
+      let page = Number(sheets[0]?.dataset.pageIndex ?? 0)
+      for (const sheet of sheets) {
+        if (sheet.getBoundingClientRect().top > line) break
+        page = Number(sheet.dataset.pageIndex ?? page)
+      }
+      setCurrentPage(page)
     }
     function schedule() {
       if (frame) return
@@ -888,6 +928,26 @@ export function DocumentScreen() {
       window.removeEventListener('resize', schedule)
     }
   }, [comparing, outline])
+
+  /**
+   * The rail keeps the reader's heading in view, and moves nothing else.
+   *
+   * `scrollIntoView` would do this in one line and would also drag the window: an outline
+   * that scrolls the page it describes is a map that turns the map. So the rail scrolls
+   * itself, by the difference between the row and its own box.
+   */
+  useEffect(() => {
+    const box = outlineBoxRef.current
+    const row = outlineRowRef.current
+    if (!box || !row) return
+    const boxRect = box.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    const above = rowRect.top - boxRect.top
+    if (above < 0) box.scrollTop += above
+    else if (above + rowRect.height > box.clientHeight) {
+      box.scrollTop += above + rowRect.height - box.clientHeight
+    }
+  }, [outlineCurrent])
 
   function jumpToBlock(id: string) {
     // The outline closes in the same click; scrolling after that commit lands on the heading
@@ -980,26 +1040,65 @@ export function DocumentScreen() {
       >
         К документу
       </a>
-      <header className="relative space-y-3 border-b border-rule pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={leave}
-            className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
+      {/*
+        A document is tens of thousands of pixels tall, and its own tools — find, contents,
+        pages, actions — used to leave with the title. They stand on their own sticky strip
+        instead, outside the head: `sticky` is bounded by its parent, so tools nested in a
+        fifty-pixel header can only ever be fifty pixels of help. While the find bar is open
+        it is the one thing that sticks, so the two never stack into a second header.
+      */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 ${
+          searchOpen
+            ? ''
+            : 'sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={leave}
+          className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
+        >
+          <span aria-hidden="true">←</span> Назад
+        </button>
+        {/* `relative` here, so the popovers below hang from this row and not from the masthead. */}
+        <div className="relative flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={searchOpen}
+            aria-label="Найти в тексте документа"
+            onClick={() => {
+              setSearchOpen((open) => !open)
+              if (searchOpen) setQuery('')
+            }}
           >
-            <span aria-hidden="true">←</span> Назад
-          </button>
-          {/* `relative` here, so the popovers below hang from this row and not from the masthead. */}
-          <div className="relative flex items-center gap-1">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              className="size-4"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4.5 4.5" />
+            </svg>
+            <span className="hidden sm:inline">В тексте</span>
+          </Button>
+          {outline.length > 1 ? (
             <Button
+              ref={outlineButtonRef}
               variant="ghost"
               size="sm"
-              aria-expanded={searchOpen}
-              aria-label="Найти в тексте документа"
+              aria-expanded={outlineOpen}
+              aria-label="Содержание"
               onClick={() => {
-                setSearchOpen((open) => !open)
-                if (searchOpen) setQuery('')
+                setPagesOpen(false)
+                setOutlineOpen((open) => !open)
               }}
+              className={comparing ? '' : 'xl:hidden'}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -1010,135 +1109,88 @@ export function DocumentScreen() {
                 className="size-4"
                 aria-hidden="true"
               >
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="m16 16 4.5 4.5" />
+                <path d="M4 6h16M4 12h16M4 18h10" />
               </svg>
-              <span className="hidden sm:inline">В тексте</span>
+              <span className="hidden sm:inline">Содержание</span>
             </Button>
-            {outline.length > 1 ? (
-              <Button
-                ref={outlineButtonRef}
-                variant="ghost"
-                size="sm"
-                aria-expanded={outlineOpen}
-                aria-label="Содержание"
-                onClick={() => {
-                  setPagesOpen(false)
-                  setOutlineOpen((open) => !open)
-                }}
-                className={comparing ? '' : 'xl:hidden'}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  className="size-4"
-                  aria-hidden="true"
-                >
-                  <path d="M4 6h16M4 12h16M4 18h10" />
-                </svg>
-                <span className="hidden sm:inline">Содержание</span>
-              </Button>
-            ) : null}
-            {jumpable ? (
-              <Button
-                ref={pagesButtonRef}
-                variant="ghost"
-                size="sm"
-                aria-expanded={pagesOpen}
-                onClick={() => {
-                  setOutlineOpen(false)
-                  setPagesOpen((value) => !value)
-                }}
-              >
-                Страницы
-                <svg
-                  viewBox="0 0 12 8"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  className={`size-3 transition-transform duration-150 ease-out-quick ${
-                    pagesOpen ? 'rotate-180' : ''
-                  }`}
-                >
-                  <path d="M1 1.5 6 6.5l5-5" />
-                </svg>
-              </Button>
-            ) : null}
-            <ActionsMenu
-              label="Действия с документом"
-              items={[
-                { label: 'Печать', onSelect: () => window.print() },
-                ...(allowed
-                  ? [
-                      {
-                        label: 'Переименовать',
-                        onSelect: () => {
-                          setDraft(name)
-                          setRenaming(true)
-                        },
-                      },
-                      {
-                        // The engine is not always the same engine: a page read badly by an
-                        // old one is repaired by reading it again, and this is the whole
-                        // document at once (ADR-0044). Rare, so it lives in the menu.
-                        label: 'Распознать заново',
-                        onSelect: () => setConfirmReread(true),
-                      },
-                      {
-                        label: 'Удалить документ',
-                        danger: true,
-                        onSelect: () => setConfirmDelete(true),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-            {pagesOpen && jumpable ? (
-              <div
-                ref={pagesRef}
-                style={{
-                  right: pagesAnchor.offset,
-                  maxHeight: pagesAnchor.panel.size || undefined,
-                }}
-                className="absolute top-full z-20 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
-              >
-                <PageJumpForm
-                  current={search.page_from}
-                  pageCount={pageCount}
-                  onSubmit={(index) => {
-                    setPagesOpen(false)
-                    goToPage(index)
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <h1
-            className={`break-words tracking-[-0.01em] text-ink ${
-              fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading sm:text-display'
-            }`}
-            title={source && source !== title ? source : undefined}
-          >
-            {title}
-          </h1>
-          {subtitle ? (
-            <p className="numeric mt-1 truncate text-caption text-ink-faint" title={subtitle}>
-              {subtitle}
-            </p>
           ) : null}
-        </div>
-
-        {outlineOpen && outline.length > 1 ? (
-          <>
+          {jumpable ? (
+            <Button
+              ref={pagesButtonRef}
+              variant="ghost"
+              size="sm"
+              aria-expanded={pagesOpen}
+              onClick={() => {
+                setOutlineOpen(false)
+                setPagesOpen((value) => !value)
+              }}
+            >
+              Страницы
+              <svg
+                viewBox="0 0 12 8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className={`size-3 transition-transform duration-150 ease-out-quick ${
+                  pagesOpen ? 'rotate-180' : ''
+                }`}
+              >
+                <path d="M1 1.5 6 6.5l5-5" />
+              </svg>
+            </Button>
+          ) : null}
+          <ActionsMenu
+            label="Действия с документом"
+            items={[
+              { label: 'Печать', onSelect: () => window.print() },
+              ...(allowed
+                ? [
+                    {
+                      label: 'Переименовать',
+                      onSelect: () => {
+                        setDraft(name)
+                        setRenaming(true)
+                      },
+                    },
+                    {
+                      // The engine is not always the same engine: a page read badly by an
+                      // old one is repaired by reading it again, and this is the whole
+                      // document at once (ADR-0044). Rare, so it lives in the menu.
+                      label: 'Распознать заново',
+                      onSelect: () => setConfirmReread(true),
+                    },
+                    {
+                      label: 'Удалить документ',
+                      danger: true,
+                      onSelect: () => setConfirmDelete(true),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+          {pagesOpen && jumpable ? (
+            <div
+              ref={pagesRef}
+              style={{
+                right: pagesAnchor.offset,
+                maxHeight: pagesAnchor.panel.size || undefined,
+              }}
+              className="absolute top-full z-20 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
+            >
+              <PageJumpForm
+                current={currentPage}
+                pageCount={pageCount}
+                onSubmit={(index) => {
+                  setPagesOpen(false)
+                  goToPage(index)
+                }}
+              />
+            </div>
+          ) : null}
+          {outlineOpen && outline.length > 1 ? (
             <div
               ref={outlinePanelRef}
               style={{
@@ -1168,23 +1220,52 @@ export function DocumentScreen() {
                 <ul>
                   {shownOutline.map((item) => (
                     <li key={item.id}>
+                      {/* One list, one set of facts: the panel and the rail show the same
+                          entry the same way, down to the page it lands on and the mark that
+                          says the reader is already there. */}
                       <button
                         type="button"
                         onClick={() => {
                           setOutlineOpen(false)
                           jumpToBlock(item.id)
                         }}
-                        className="flex min-h-11 w-full items-center rounded-control px-2 text-left text-small text-ink transition-colors hover:bg-paper md:min-h-9"
+                        aria-current={item.id === outlineCurrent ? 'true' : undefined}
+                        className={`flex min-h-11 w-full items-baseline gap-2 rounded-control px-2 py-1 text-left text-small transition-colors md:min-h-9 ${
+                          item.id === outlineCurrent
+                            ? 'font-medium text-ink'
+                            : 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
+                        } ${outlineBreak > 0 && item.size >= outlineBreak ? 'mt-2' : ''}`}
                       >
-                        <span className="truncate">{item.text}</span>
+                        <span className="line-clamp-2 min-w-0 flex-1">{item.text}</span>
+                        <span className="numeric shrink-0 font-mono text-micro text-ink-faint">
+                          {item.page + 1}
+                        </span>
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
-          </>
-        ) : null}
+          ) : null}
+        </div>
+      </div>
+
+      <header className="relative space-y-3 border-b border-rule pb-4">
+        <div className="min-w-0">
+          <h1
+            className={`break-words tracking-[-0.01em] text-ink ${
+              fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading sm:text-display'
+            }`}
+            title={source && source !== title ? source : undefined}
+          >
+            {title}
+          </h1>
+          {subtitle ? (
+            <p className="numeric mt-1 truncate text-caption text-ink-faint" title={subtitle}>
+              {subtitle}
+            </p>
+          ) : null}
+        </div>
 
         {renaming ? (
           <form
@@ -1640,7 +1721,10 @@ export function DocumentScreen() {
         {outline.length > 1 && !comparing ? (
           <nav
             aria-label="Содержание"
-            className="sticky top-24 hidden w-56 shrink-0 self-start xl:block"
+            /* The rail stands under the tools' strip, not under the masthead: a column
+               whose first line is half-hidden behind a sticky band is a column with no
+               heading. */
+            className="sticky top-[6.75rem] hidden w-56 shrink-0 self-start xl:block"
           >
             <p className="rule-label mb-2">Содержание</p>
             {showOutlineFilter ? (
@@ -1660,7 +1744,8 @@ export function DocumentScreen() {
               be read past its own height, and a 366-entry outline is 19 000px.
             */}
             <ul
-              className="max-h-[calc(100dvh-11rem)] space-y-0.5 overflow-y-auto border-l border-rule"
+              ref={outlineBoxRef}
+              className="max-h-[calc(100dvh-13rem)] space-y-0.5 overflow-y-auto border-l border-rule"
               onKeyDown={(event) => {
                 const last = shownOutline.length - 1
                 if (last < 0) return
@@ -1685,6 +1770,7 @@ export function DocumentScreen() {
                     type="button"
                     ref={(node) => {
                       outlineRefs.current[index] = node
+                      if (node && item.id === outlineCurrent) outlineRowRef.current = node
                     }}
                     tabIndex={index === Math.min(outlineActive, shownOutline.length - 1) ? 0 : -1}
                     onClick={() => jumpToBlock(item.id)}
@@ -1693,7 +1779,7 @@ export function DocumentScreen() {
                       item.id === outlineCurrent
                         ? 'border-ink font-medium text-ink'
                         : 'border-transparent text-ink-soft hover:border-ink-faint hover:text-ink'
-                    }`}
+                    } ${outlineBreak > 0 && item.size >= outlineBreak ? 'mt-3' : ''}`}
                   >
                     <span className="line-clamp-2 min-w-0 flex-1">{item.text}</span>
                     <span className="numeric shrink-0 font-mono text-micro text-ink-faint">

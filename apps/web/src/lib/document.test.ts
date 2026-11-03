@@ -6,6 +6,7 @@ import {
   countHits,
   highlight,
   pageBlocks,
+  sectionBreak,
   stripLeadingTitle,
   withoutLeadingTitle,
 } from './document'
@@ -68,6 +69,31 @@ describe('pageBlocks', () => {
       page([block('text', { text: 'первая строка' }), block('text', { text: 'вторая строка' })]),
     )
     expect(blocks.every((item) => item.tight === undefined)).toBe(true)
+  })
+
+  it('measures a heading it can measure and says nothing about the rest', () => {
+    // A title set large on the page, and one the engine never measured: a section break is
+    // a fact about the page, and a page that was not measured has no fact to give.
+    const blocks = pageBlocks(
+      page([
+        block('title', { text: 'РАЗДЕЛ ПЕРВЫЙ', bbox: [700, 1588, 900, 1690] }),
+        block('title', { text: 'Статья 82', bbox: [700, 1700, 900, 1740] }),
+        block('title', { text: 'Без рамки' }),
+      ]),
+    )
+    const [section, article, unknown] = blocks
+    expect(section?.size).toBeCloseTo(102 / 2338, 6)
+    expect(article?.size).toBeCloseTo(40 / 2338, 6)
+    expect(unknown && 'size' in unknown).toBe(false)
+  })
+
+  it('reads the type size, not the box, of a heading that wrapped', () => {
+    // The page breaks a long heading into two lines itself; the box is twice as tall and
+    // says nothing about how big the type is.
+    const blocks = pageBlocks(
+      page([block('title', { text: 'ФЕДЕРАТИВНОЕ\nУСТРОЙСТВО', bbox: [700, 100, 900, 180] })]),
+    )
+    expect(blocks[0]?.size).toBeCloseTo(40 / 2338, 6)
   })
 
   it('drops the markdown marker a heading arrives with', () => {
@@ -288,5 +314,30 @@ describe('stripLeadingTitle', () => {
   it('returns a copy, never the array it was given', () => {
     const pages = [{ page: 0, blocks: blocks([['paragraph', 'Текст']]) }]
     expect(stripLeadingTitle(pages, '')).not.toBe(pages)
+  })
+})
+
+describe('sectionBreak', () => {
+  // The page's own measurements: articles set at 33–42px on a 2338px sheet, sections at 87–96.
+  const articles = Array.from({ length: 20 }, () => 35 / 2338)
+  const sections = [90 / 2338, 96 / 2338]
+
+  it('draws the level the page drew, and nothing above it', () => {
+    const threshold = sectionBreak([...articles, ...sections])
+    expect(threshold).toBeGreaterThan(35 / 2338)
+    expect(threshold).toBeLessThan(90 / 2338)
+  })
+
+  it('leaves a flat list flat', () => {
+    expect(sectionBreak(articles)).toBe(0)
+  })
+
+  it('does not call two headings a distribution', () => {
+    expect(sectionBreak([35 / 2338, 96 / 2338])).toBe(0)
+  })
+
+  it('says nothing when nothing was measured', () => {
+    expect(sectionBreak([0, 0, 0, 0, 0, 0, 0, 0])).toBe(0)
+    expect(sectionBreak([])).toBe(0)
   })
 })
