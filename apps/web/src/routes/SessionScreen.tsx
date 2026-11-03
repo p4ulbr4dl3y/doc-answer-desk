@@ -20,6 +20,7 @@ import { KEEP_PLACE } from '@/lib/nav'
 import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
+import { useIndexWorthIt } from '@/lib/toc'
 
 /**
  * While a finished turn is still on screen, the server copy of the same pair is hidden.
@@ -59,6 +60,8 @@ export function SessionScreen() {
   // row makes the composer taller, and the last answer would hide behind it.
   const [composerGap, setComposerGap] = useState(0)
   const endRef = useRef<HTMLDivElement | null>(null)
+  /** The turns themselves, measured to decide whether the index is earned. */
+  const messagesRef = useRef<HTMLDivElement | null>(null)
   const composerRef = useRef<HTMLDivElement | null>(null)
   const lastClosed = useRef<string | null>(null)
   const openCount = useRef(0)
@@ -88,6 +91,10 @@ export function SessionScreen() {
         .map((message) => ({ seq: message.seq, text: message.text })),
     [shown],
   )
+
+  // A map is worth its margin only when the territory is bigger than the window: one
+  // question is the question printed twice, and two are decided by whether they fit.
+  const showIndex = useIndexWorthIt(outline.length, messagesRef)
 
   // Names and page counts together: a citation to a one-page document must not print
   // "стр. 1", and the answer does not fetch the document to find that out.
@@ -422,20 +429,24 @@ export function SessionScreen() {
                 </Button>
               </div>
             ) : null}
-            <ChatMessages
-              messages={shown}
-              documents={documents}
-              onSelect={openCitation}
-              activeKeys={openKeySet}
-            />
-            {live ? (
-              <LiveAnswer
-                turn={live}
+            {/* The turns are one measurable thing; the anchor and the pager below are
+                screen furniture, not dialogue, and must not lend it height. */}
+            <div ref={messagesRef} className="flex flex-col gap-6">
+              <ChatMessages
+                messages={shown}
                 documents={documents}
                 onSelect={openCitation}
                 activeKeys={openKeySet}
               />
-            ) : null}
+              {live ? (
+                <LiveAnswer
+                  turn={live}
+                  documents={documents}
+                  onSelect={openCitation}
+                  activeKeys={openKeySet}
+                />
+              ) : null}
+            </div>
           </>
         ) : null}
 
@@ -524,7 +535,7 @@ export function SessionScreen() {
             : 'hidden 2xl:order-1 2xl:block'
         }
       >
-        <QuestionIndex items={outline} />
+        {showIndex ? <QuestionIndex items={outline} /> : null}
       </aside>
 
       {openCitations.length > 0 ? (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ACTIVE_LINE, pickActive, readingLine } from './toc'
+import { ACTIVE_LINE, indexWorthIt, pickActive, readingLine } from './toc'
 
 /** A turn's window position: `top` is where its first line is. */
 const at = (seq: number, top: number) => ({ seq, top })
@@ -48,5 +48,28 @@ describe('readingLine', () => {
     // A short window must not make the line climb into the masthead.
     expect(readingLine(240)).toBe(ACTIVE_LINE)
     expect(readingLine(120)).toBe(ACTIVE_LINE)
+  })
+})
+
+describe('indexWorthIt', () => {
+  it('never draws an index for a dialogue with one question', () => {
+    // One question is the question printed twice, with «вы здесь» on the only row there is.
+    expect(indexWorthIt(1, 10, 900)).toBe(false)
+    expect(indexWorthIt(1, 5000, 900)).toBe(false)
+    expect(indexWorthIt(0, 0, 900)).toBe(false)
+  })
+
+  it('lets the window decide for two', () => {
+    // Two short exchanges are both on screen: the map repeats the territory.
+    expect(indexWorthIt(2, 620, 900)).toBe(false)
+    // Two answers that run past the window are exactly what an index is for.
+    expect(indexWorthIt(2, 1400, 900)).toBe(true)
+    // The edge belongs to the territory: a dialogue exactly a window tall still fits.
+    expect(indexWorthIt(2, 900, 900)).toBe(false)
+  })
+
+  it('always indexes three, which do not fit', () => {
+    expect(indexWorthIt(3, 400, 900)).toBe(true)
+    expect(indexWorthIt(25, 100, 4000)).toBe(true)
   })
 })
