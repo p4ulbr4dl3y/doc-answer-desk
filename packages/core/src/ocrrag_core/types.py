@@ -6,6 +6,7 @@ Rule: no third-party types (PIL, numpy, torch, ORM models) cross these boundarie
 from __future__ import annotations
 
 from collections.abc import Callable
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,10 +37,66 @@ TitleSource = Literal["", "uploader", "ocr"]
 SourceKind = Literal["", "connector", "upload", "path"]
 
 
+class IngestStage(StrEnum):
+    """The step an ingest is about to run. A token, not a sentence (ADR-0046)."""
+
+    OCR = "ocr"
+    CHUNKING = "chunking"
+    CONTEXTUALIZER = "contextualizer"
+    EMBEDDING = "embedding"
+    INDEXING = "indexing"
+
+
+class IngestNoticeKind(StrEnum):
+    """Why an ingest departed from the plain path; the adapter words it."""
+
+    KEPT_CORRECTED = "kept_corrected"
+    APPLIED_CORRECTIONS = "applied_corrections"
+    STALE_CORRECTIONS = "stale_corrections"
+
+
 class Spec(BaseModel):
     """Base for all IR/config models: frozen and closed to unknown fields."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ConnectorInfo(Spec):
+    """What a connector calls the place it reads, in its own words: no config scraping."""
+
+    name: str = ""
+    location: str = ""
+
+
+class StageDescription(Spec):
+    """One enabled stage as the outside world may see it: port and plugin, no config."""
+
+    port: str
+    plugin: str
+
+
+class PipelineDescription(Spec):
+    """Public identity of a built pipeline (ADR-0046)."""
+
+    corpus: str
+    corpus_version: str
+    namespace: str
+    index_hash: str
+    pipeline_hash: str
+    stages: tuple[StageDescription, ...] = ()
+    connector: ConnectorInfo = ConnectorInfo()
+
+
+class IngestNotice(Spec):
+    kind: IngestNoticeKind
+    count: int
+
+
+class IngestEvent(Spec):
+    """What the pipeline reports before a step; `notice` carries the rare correction news."""
+
+    stage: IngestStage
+    notice: IngestNotice | None = None
 
 
 class BBox(Spec):

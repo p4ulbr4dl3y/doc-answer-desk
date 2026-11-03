@@ -1,13 +1,14 @@
 """Ports: the only contract between core and plugins.
 
 Every plugin declares: name, protocol_version ("<port>@N"), settings_model, capabilities.
-Lifecycle is uniform: setup(config: BaseModel, deps) -> aclose().
+Lifecycle is uniform: setup(config: BaseModel, deps: PluginDeps) -> aclose().
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
-from typing import Any, Protocol, runtime_checkable
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -18,6 +19,7 @@ from .types import (
     Chunk,
     ChunkOptions,
     ChunkVec,
+    ConnectorInfo,
     Document,
     DocumentChunks,
     DocumentStat,
@@ -42,7 +44,7 @@ class Plugin(Protocol):
     settings_model: type[BaseModel]
     capabilities: Capabilities
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None: ...
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None: ...
 
     async def aclose(self) -> None: ...
 
@@ -50,6 +52,8 @@ class Plugin(Protocol):
 @runtime_checkable
 class Connector(Plugin, Protocol):
     """Enumerates and fetches raw bytes. No parsing, no OCR."""
+
+    def describe(self) -> ConnectorInfo: ...
 
     def discover(self) -> AsyncIterator[SourceRef]: ...
 
@@ -315,6 +319,24 @@ class MultiSearchFn(Protocol):
     ) -> list[Hit]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class PluginDeps:
+    """Capabilities the core injects into `setup()`, never a bag of every plugin.
+
+    A field is populated only when `STAGE_KINDS[port].injects` names it. The type is a
+    frozen dataclass, not a mapping: a plugin reads `deps.search`, the checker sees
+    `SearchFn | None`, and a stage that declares no injection gets a `None` it cannot
+    mistake for a working capability. ARCH032 keeps this class and the stage table in
+    step, so a new dependency cannot be added to one without the other.
+    """
+
+    # `answerer`: retrieval facades the core implements over this pipeline.
+    search: SearchFn | None = None
+    search_many: MultiSearchFn | None = None
+    # `retriever`: an alternative retrieval stage builds on the configured store.
+    store: Store | None = None
+
+
 PORTS: dict[str, type] = {
     "connector": Connector,
     "ocr": OcrEngine,
@@ -332,4 +354,4 @@ PORTS: dict[str, type] = {
 # members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
 # store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032, store@6 = ADR-0033,
 # store@7 = ADR-0036).
-PROTOCOL_MAJOR: dict[str, int] = {port: 1 for port in PORTS} | {"store": 7}
+PROTOCOL_MAJOR: dict[str, int] = {port: 2 for port in PORTS} | {"store": 8}

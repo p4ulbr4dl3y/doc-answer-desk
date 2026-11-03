@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from ocrrag_core import AnswerOptions, Hit, PermanentError
+from ocrrag_core import AnswerOptions, Hit, PermanentError, PluginDeps
 from ocrrag_lib_llm import chat_path_for
 from ocrrag_plugin_answerer_agent import AgentAnswerer, AgentSettings
 from pydantic import ValidationError
@@ -25,7 +25,7 @@ async def empty_search(query, k=None, flt=None) -> list[Hit]:
 
 async def run(handler, settings: AgentSettings) -> str:
     plugin = AgentAnswerer(transport=httpx.MockTransport(handler))
-    await plugin.setup(settings, {"search": empty_search})
+    await plugin.setup(settings, PluginDeps(search=empty_search))
     try:
         answer = await plugin.answer(
             "вопрос", [], AnswerOptions(max_citations=5, auto_citations=False)

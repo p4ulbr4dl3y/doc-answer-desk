@@ -388,6 +388,37 @@ def _check_prints(source: Source) -> list[Violation]:
     ]
 
 
+def _check_core_text(source: Source) -> list[Violation]:
+    """The core returns codes, adapters own the words (ADR-0046)."""
+    if not source.is_core:
+        return []
+    if {"conformance", "testing", "tests"} & set(source.path.parts):
+        return []
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(source.tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+        and isinstance(node.body[0].value.value, str)
+    }
+    return [
+        Violation(
+            source.path,
+            node.lineno,
+            "ARCH033",
+            "non-ASCII user-facing text in core - return a code, render the words in an adapter",
+        )
+        for node in ast.walk(source.tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+        and len(node.value.strip()) > 2
+        and any(ord(char) > 127 for char in node.value)
+    ]
+
+
 def _check_asserts(source: Source) -> list[Violation]:
     if {"conformance", "testing", "tests"} & set(source.path.parts):
         return []
@@ -504,7 +535,7 @@ def _check_port_signatures(source: Source) -> list[Violation]:
             if arg.annotation is None:
                 continue
             text = _annotation_text(arg.annotation)
-            if "Any" in text and arg.arg not in {"settings", "deps"} and "Mapping[" not in text:
+            if "Any" in text:
                 out.append(
                     Violation(
                         source.path,
@@ -675,6 +706,43 @@ def _check_service_dependencies(source: Source) -> list[Violation]:
     ]
 
 
+def _check_use_case_facade_imports(source: Source) -> list[Violation]:
+    """ARCH036: use-case modules depend on policy, not on the facade that calls them.
+
+    A runtime `from ..service import ...` makes the facade and its helpers import each
+    other, so import order becomes load-bearing and is usually patched with `noqa: E402`.
+    Types belong under `TYPE_CHECKING`; shared values belong in `policy.py`.
+    """
+    if source.layer != "service" or "use_cases" not in source.path.parts:
+        return []
+    type_checking: set[int] = set()
+    for node in ast.walk(source.tree):
+        if (
+            isinstance(node, ast.If)
+            and isinstance(node.test, ast.Name)
+            and node.test.id == "TYPE_CHECKING"
+        ):
+            type_checking.update(
+                line
+                for body in node.body
+                for child in ast.walk(body)
+                if (line := getattr(child, "lineno", None)) is not None
+            )
+    return [
+        Violation(
+            source.path,
+            node.lineno,
+            "ARCH036",
+            "use case imports the service facade at runtime - import policy or use TYPE_CHECKING",
+        )
+        for node in ast.walk(source.tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.level > 0
+        and node.module == "service"
+        and node.lineno not in type_checking
+    ]
+
+
 def _check_core_upper_layers(source: Source) -> list[Violation]:
     """ARCH001 owns plugin imports; this rule owns everything else above the core."""
     if not source.is_core:
@@ -730,6 +798,7 @@ RULES: tuple[Rule, ...] = (
         _check_mutable_globals,
     ),
     Rule("ARCH010", "port signatures must be typed, not Any", _check_port_signatures),
+    Rule("ARCH033", "core carries no user-facing text", _check_core_text),
     Rule("ARCH014", "core uses anyio, not asyncio/threading", _check_asyncio),
     Rule("ARCH016", "no bare except / except: pass", _check_error_handling),
     Rule(
@@ -756,6 +825,11 @@ RULES: tuple[Rule, ...] = (
         "ARCH031",
         "services may import only the core, libs, sessions and itself",
         _check_service_dependencies,
+    ),
+    Rule(
+        "ARCH036",
+        "use cases import the service facade only under TYPE_CHECKING",
+        _check_use_case_facade_imports,
     ),
 )
 
@@ -820,6 +894,8 @@ class Repo:
     capability_ports: frozenset[str] = frozenset()
     options_fields: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     core_modules: frozenset[str] = frozenset()
+    plugin_deps_fields: frozenset[str] = frozenset()
+    stage_injects: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, root: Path) -> Repo:
@@ -836,6 +912,8 @@ class Repo:
             capability_ports=frozenset(_assigned_names(root, "stage_kinds.py", "CAPABILITY_PORTS")),
             options_fields=_options_fields(root),
             core_modules=frozenset(_core_module_names(root)),
+            plugin_deps_fields=frozenset(_class_fields(root, "ports.py", "PluginDeps")),
+            stage_injects=_stage_injects(root),
         )
 
 
@@ -897,6 +975,53 @@ def _assigned_names(root: Path, filename: str, variable: str) -> list[str]:
 
 def _port_names(root: Path) -> list[str]:
     return _dict_keys(root, "ports.py", "PORTS")
+
+
+def _class_fields(root: Path, filename: str, class_name: str) -> list[str]:
+    """Declared annotated fields of a class in a core file."""
+    tree = ast.parse(_core_file(root, filename).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == class_name:
+            return [
+                stmt.target.id
+                for stmt in node.body
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+            ]
+    return []
+
+
+def _stage_injects(root: Path) -> dict[str, tuple[str, ...]]:
+    """`STAGE_KINDS[port].injects` as written, so ARCH032 can compare it with the code."""
+    tree = ast.parse(_core_file(root, "stage_kinds.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        elif isinstance(node, ast.Assign):
+            target, value = node.targets[0], node.value
+        else:
+            continue
+        if not (isinstance(target, ast.Name) and target.id == "STAGE_KINDS"):
+            continue
+        if not isinstance(value, ast.Dict):
+            return {}
+        out: dict[str, tuple[str, ...]] = {}
+        for key, item in zip(value.keys, value.values, strict=True):
+            if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                continue
+            if not (isinstance(item, ast.Call) and isinstance(item.func, ast.Name)):
+                continue
+            names: tuple[str, ...] = ()
+            for keyword in item.keywords:
+                if keyword.arg != "injects" or not isinstance(keyword.value, ast.Tuple):
+                    continue
+                names = tuple(
+                    element.value
+                    for element in keyword.value.elts
+                    if isinstance(element, ast.Constant) and isinstance(element.value, str)
+                )
+            out[key.value] = names
+        return out
+    return {}
 
 
 def _options_fields(root: Path) -> dict[str, tuple[str, ...]]:
@@ -1033,6 +1158,32 @@ def _check_port_stage_map(repo: Repo) -> list[Violation]:
     return out
 
 
+def _check_plugin_deps(repo: Repo) -> list[Violation]:
+    """`PluginDeps` is a closed set: every field is injected, every injection is a field."""
+    where = _core_file(repo.root, "ports.py")
+    injected = {name for names in repo.stage_injects.values() for name in names}
+    out: list[Violation] = []
+    for field_name in sorted(repo.plugin_deps_fields - injected):
+        out.append(
+            Violation(
+                where,
+                1,
+                "ARCH032",
+                f"PluginDeps.{field_name} is never injected - wire it in stage_kinds or delete it",
+            )
+        )
+    for field_name in sorted(injected - repo.plugin_deps_fields):
+        out.append(
+            Violation(
+                where,
+                1,
+                "ARCH032",
+                f"stage injects '{field_name}' but PluginDeps has no such field",
+            )
+        )
+    return out
+
+
 def _field_reads(tree: ast.Module) -> set[str]:
     """Names the file actually reads: attribute loads, `x["key"]`, `mapping.get("key")`."""
     reads: set[str] = set()
@@ -1054,6 +1205,62 @@ def _field_reads(tree: ast.Module) -> set[str]:
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
                 reads.add(key.value)
     return reads
+
+
+def _check_service_spec_access(repo: Repo) -> list[Violation]:
+    """A use case asks the pipeline, not the spec or a plugin's config (ADR-0046)."""
+    out: list[Violation] = []
+    for path in sorted((repo.root / "services/src").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Attribute) or not isinstance(node.ctx, ast.Load):
+                continue
+            if node.attr not in {"spec", "config"}:
+                continue
+            out.append(
+                Violation(
+                    path,
+                    node.lineno,
+                    "ARCH034",
+                    f"services read '.{node.attr}' - ask the pipeline or the port for data",
+                )
+            )
+    return out
+
+
+def _check_service_core_imports(repo: Repo) -> list[Violation]:
+    """`services` imports the public core surface, not its private modules."""
+    out: list[Violation] = []
+    for path in sorted((repo.root / "services/src").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            module = ""
+            if isinstance(node, ast.ImportFrom) and node.level == 0:
+                module = node.module or ""
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("ocrrag_core."):
+                        out.append(
+                            Violation(
+                                path,
+                                node.lineno,
+                                "ARCH035",
+                                f"services import '{alias.name}' - use the ocrrag_core root",
+                            )
+                        )
+                continue
+            else:
+                continue
+            if module.startswith("ocrrag_core."):
+                out.append(
+                    Violation(
+                        path,
+                        node.lineno,
+                        "ARCH035",
+                        f"services import '{module}' - use the ocrrag_core root",
+                    )
+                )
+    return out
 
 
 def _check_dead_options(repo: Repo) -> list[Violation]:
@@ -1086,11 +1293,27 @@ def _check_dead_options(repo: Repo) -> list[Violation]:
     return out
 
 
+def _latest_contract(repo: Repo) -> Path | None:
+    """The highest `ports@N.md` describing the whole core is the current contract.
+
+    A page about one port (`port: store`, `ports@7.md`) is a store contract, not the
+    index of every port: it must not be mistaken for the newest core page.
+    """
+    pages = []
+    for path in (repo.root / "docs/contracts").glob("ports@*.md"):
+        version = path.stem.split("@", 1)[1]
+        head = path.read_text(encoding="utf-8").split("---", 2)[1]
+        if version.isdigit() and "port: core" in head:
+            pages.append((int(version), path))
+    return max(pages)[1] if pages else None
+
+
 def _check_contract_docs(repo: Repo) -> list[Violation]:
-    """The contract page must list exactly the ports the code registers."""
-    docs = repo.root / "docs/contracts/ports@1.md"
-    if not docs.exists():
-        return [Violation(docs, 1, "ARCH023", "contract page docs/contracts/ports@1.md is missing")]
+    """The newest contract page must list exactly the ports the code registers."""
+    docs = _latest_contract(repo)
+    if docs is None:
+        missing = repo.root / "docs/contracts/ports@2.md"
+        return [Violation(missing, 1, "ARCH023", "no docs/contracts/ports@N.md contract page")]
     text = docs.read_text(encoding="utf-8")
     ports_section = text.split("## Ports", 1)[-1]
     documented = {
@@ -1372,6 +1595,17 @@ REPO_RULES: tuple[RepoRule, ...] = (
         _check_declared_dependencies,
     ),
     RepoRule("ARCH029", "every package directory is a known kind", _check_package_kind),
+    RepoRule("ARCH032", "PluginDeps fields and stage injects agree", _check_plugin_deps),
+    RepoRule(
+        "ARCH034",
+        "services must not read the spec or a plugin's config",
+        _check_service_spec_access,
+    ),
+    RepoRule(
+        "ARCH035",
+        "services may import only the public core surface",
+        _check_service_core_imports,
+    ),
 )
 
 

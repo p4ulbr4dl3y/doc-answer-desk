@@ -18,6 +18,9 @@ from ocrrag_core import (
     ConfigError,
     Hit,
     HitsFound,
+    IngestEvent,
+    IngestNoticeKind,
+    IngestStage,
     Pipeline,
     ProgressEvent,
     RawDoc,
@@ -289,24 +292,35 @@ async def test_ingest_names_the_document_from_its_own_heading():
 async def test_ingest_reports_each_stage_it_is_about_to_run():
     """A job can say "распознавание" while OCR is minutes long, without a port change."""
     pipeline = await Pipeline.build(make_spec(with_contextualizer=True), make_registry())
-    seen: list[str] = []
+    seen: list[IngestEvent] = []
     try:
         await pipeline.ingest_document(SourceRef(uri=DOC_URI), progress=seen.append)
     finally:
         await pipeline.aclose()
 
-    assert seen == ["ocr", "chunking", "contextualizer", "embedding", "indexing"]
+    assert [event.stage for event in seen] == [
+        IngestStage.OCR,
+        IngestStage.CHUNKING,
+        IngestStage.CONTEXTUALIZER,
+        IngestStage.EMBEDDING,
+        IngestStage.INDEXING,
+    ]
 
 
 async def test_ingest_skips_a_stage_that_is_not_configured():
     pipeline = await Pipeline.build(make_spec(), make_registry())
-    seen: list[str] = []
+    seen: list[IngestEvent] = []
     try:
         await pipeline.ingest_document(SourceRef(uri=DOC_URI), progress=seen.append)
     finally:
         await pipeline.aclose()
 
-    assert seen == ["ocr", "chunking", "embedding", "indexing"]
+    assert [event.stage for event in seen] == [
+        IngestStage.OCR,
+        IngestStage.CHUNKING,
+        IngestStage.EMBEDDING,
+        IngestStage.INDEXING,
+    ]
 
 
 async def test_a_batch_reports_the_sequence_for_every_document():
@@ -318,14 +332,19 @@ async def test_a_batch_reports_the_sequence_for_every_document():
         }
     )
     pipeline = await Pipeline.build(make_spec(), registry)
-    seen: list[str] = []
+    seen: list[IngestEvent] = []
     try:
         for uri in (DOC_URI, other):
             await pipeline.ingest_document(SourceRef(uri=uri), progress=seen.append)
     finally:
         await pipeline.aclose()
 
-    assert seen == ["ocr", "chunking", "embedding", "indexing"] * 2
+    assert [event.stage for event in seen] == [
+        IngestStage.OCR,
+        IngestStage.CHUNKING,
+        IngestStage.EMBEDDING,
+        IngestStage.INDEXING,
+    ] * 2
 
 
 class _SearchingAnswerer(FakeAnswerer):
@@ -481,7 +500,7 @@ async def test_a_re_read_keeps_the_page_a_person_corrected():
             machine_hash=page_fingerprint(corrected_page),
         )
         _ReReadingOcr.round = 2
-        seen: list[str] = []
+        seen: list[IngestEvent] = []
         result = await pipeline.ingest_document(
             SourceRef(uri=DOC_URI),
             progress=seen.append,
@@ -493,7 +512,9 @@ async def test_a_re_read_keeps_the_page_a_person_corrected():
         await pipeline.aclose()
 
     assert result.kept_pages == (0,)
-    assert "1 страниц оставлены как есть" in " ".join(seen)
+    notice = next(event.notice for event in seen if event.notice is not None)
+    assert notice.kind == IngestNoticeKind.KEPT_CORRECTED
+    assert notice.count == 1
     assert again is not None
     # The machine may only replace what is still the machine's: page 0 was not re-read.
     assert [block.text for block in again.pages[0].blocks] == [

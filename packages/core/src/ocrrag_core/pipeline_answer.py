@@ -1,0 +1,243 @@
+"""Answer use cases: run the answerer, collect its steps, escalate a refusal.
+
+The pipeline never branches on a plugin's name. Escalation is a second answerer declared
+in the spec and run only when the first one refused and the caller asked for it.
+"""
+
+# These modules are one implementation of `Pipeline`: private members are package-internal.
+# pyright: reportPrivateUsage=false, reportUnusedFunction=false
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
+
+import anyio
+
+from .errors import DeadlineExceeded, OcrRagError
+from .packing import pack
+from .types import (
+    AgentStep,
+    Answer,
+    AnswerCompleted,
+    AnswerOptions,
+    Citation,
+    EscalationInfo,
+    Hit,
+    HitsFound,
+    PriorAttempt,
+    ProgressEvent,
+    ProgressSink,
+    StepStarted,
+    StoreFilter,
+    Turn,
+)
+
+if TYPE_CHECKING:
+    from .pipeline import Pipeline
+
+log = logging.getLogger(__name__)
+
+
+async def ask(
+    pipeline: Pipeline,
+    query: str,
+    flt: StoreFilter | None = None,
+    *,
+    k: int | None = None,
+    candidates: int | None = None,
+    max_per_document: int | None = None,
+    history: Sequence[Turn] = (),
+    hits: Sequence[Hit] | None = None,
+    escalate: bool = False,
+    progress: ProgressSink | None = None,
+) -> Answer:
+    """One question. `history` is earlier dialogue, passed through to the answerer.
+
+    `k` is the retrieval window the answerer sees; the spec's `retrieve.k` is the
+    default. `candidates` widens the pre-rerank pool, the same split `/search` exposes:
+    a chunk dense retrieval ranks below `k` can still reach the reranker. Both are
+    per-request because they change cost, not stored bytes.
+
+    `hits` reuses a retrieval the caller already did, so a harness that scores
+    retrieval ids does not pay for the same search twice; when it is given, `k` and
+    `candidates` describe nothing and are ignored. The caller owns the namespace: hits
+    from another pipeline would answer from another index.
+
+    `escalate=True` allows the second answerer to run, and only when the spec declares
+    one and the first answer said `refused=True`. Escalation is off by default: it is
+    an on-demand deep search, not a silent second bill on every question.
+
+    `progress` observes the turn while it runs. The pipeline always installs its own
+    collector, so `Answer.steps` is filled even when no app is watching; a listener
+    receives the same events, ending with `AnswerCompleted`.
+    """
+    with pipeline._tracer.span("pipeline.ask", {"namespace": pipeline.namespace}):
+        opts = pipeline.spec.options
+        steps: dict[int, AgentStep] = {}
+
+        def collect(event: ProgressEvent) -> None:
+            # Events are the source of truth: a plugin announces a step, then fills
+            # in its hit count and duration. The turn ends with the collected list on
+            # the answer, so the field is never a dead copy. A text delta is not a
+            # step: it is forwarded untouched and never enters `Answer.steps`.
+            if isinstance(event, StepStarted):
+                steps[event.step] = AgentStep(step=event.step, kind=event.kind, query=event.query)
+            elif isinstance(event, HitsFound):
+                steps[event.step] = AgentStep(
+                    step=event.step,
+                    kind=event.kind,
+                    query=event.query,
+                    hits=len(event.hits),
+                    duration_ms=event.duration_ms,
+                )
+            if progress is not None:
+                progress(event)
+
+        # History comes from the request only; anything in the spec is ignored.
+        answer_opts = opts.answer.model_copy(
+            update={"history": tuple(history), "progress": collect}
+        )
+        wanted = k if k is not None else opts.retrieve.k
+        if hits is not None:
+            found = list(hits)
+        else:
+            pool = wanted if candidates is None else max(wanted, candidates)
+            found = (await pipeline.retrieve(query, k=pool, flt=flt))[:wanted]
+        found = pack(
+            found,
+            max_per_document=(
+                opts.answer.context.max_per_document
+                if max_per_document is None
+                else max_per_document
+            ),
+            reorder=opts.answer.context.reorder,
+        )
+
+        answerer = pipeline._need("answerer")
+        with pipeline._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
+            try:
+                with anyio.fail_after(opts.budget.deadline_s):
+                    answer = await answerer.answer(query, found, answer_opts)
+            except TimeoutError as exc:
+                raise DeadlineExceeded(
+                    f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
+                ) from exc
+        answer = pipeline._finalize(answer, found)
+        if escalate and answer.refused is True:
+            answer = await pipeline._escalate(
+                query, answer, found, answer_opts, collect, steps=steps
+            )
+        collected = tuple(steps[key] for key in sorted(steps))
+        if collected:
+            answer = answer.model_copy(update={"steps": collected})
+        if progress is not None:
+            progress(AnswerCompleted(answer=answer))
+        return answer
+
+
+async def _escalate(
+    pipeline: Pipeline,
+    query: str,
+    first: Answer,
+    found: list[Hit],
+    answer_opts: AnswerOptions,
+    collect: Callable[[ProgressEvent], None],
+    *,
+    steps: dict[int, AgentStep],
+) -> Answer:
+    """Run the deeper answerer with what the first one already saw.
+
+    The first answer stays the fallback: a deeper answerer that fails, times out or
+    exceeds its slice of the budget must not turn an honest refusal into an error. Its
+    refusal, when it refuses too, is returned instead of the first one - it knows what
+    it searched and that is the useful text.
+    """
+    target = pipeline.spec.escalation_target()
+    if target is None:
+        return first
+    deeper = pipeline._escalations.get(target.id)
+    if deeper is None:
+        return first
+
+    prior = PriorAttempt(
+        refusal_text=first.text,
+        chunk_ids=tuple(hit.chunk.id for hit in found),
+    )
+    # The refusal enters history as an assistant turn: the deeper plugin builds its
+    # own messages, and a system-side kick in the middle would ignore the dialogue.
+    history = (
+        *answer_opts.history,
+        Turn(role="assistant", text=first.text, citations=first.citations),
+    )
+    offset = max(steps, default=0)
+
+    def shifted(event: ProgressEvent) -> None:
+        # Both phases share one step list, so the second phase restarts after the
+        # first one's last step instead of overwriting it.
+        moved = (
+            event.model_copy(update={"step": event.step + offset})
+            if isinstance(event, (StepStarted, HitsFound))
+            else event
+        )
+        collect(moved)
+
+    collect(StepStarted(step=offset + 1, kind="escalate", query=query))
+    deep_opts = answer_opts.model_copy(
+        update={"prior": prior, "history": history, "progress": shifted}
+    )
+    budget = min(pipeline.spec.options.budget.escalation_s, pipeline.spec.options.budget.deadline_s)
+    started = time.monotonic()
+    name = target.id or target.plugin
+    try:
+        with anyio.fail_after(budget):
+            deep = await deeper.answer(query, found, deep_opts)
+    except (OcrRagError, TimeoutError) as exc:
+        # A timeout carries no message of its own, and "failed:" with nothing after it
+        # is not a diagnostic: name the slice and the class instead.
+        reason = str(exc).strip() or (
+            f"{type(exc).__name__} after {budget:g}s"
+            if isinstance(exc, TimeoutError)
+            else type(exc).__name__
+        )
+        log.warning("escalation to answerer:%s failed: %s", name, reason)
+        failed = EscalationInfo(
+            answerer=name,
+            outcome="failed",
+            first_refusal=first.text[:400],
+            prior_chunks=len(prior.chunk_ids),
+            seconds=round(time.monotonic() - started, 1),
+            error=reason[:200],
+        )
+        return first.model_copy(update={"escalation": failed})
+    deep = pipeline._finalize(deep, found)
+    info = EscalationInfo(
+        answerer=name,
+        outcome="refused" if deep.refused else "answered",
+        first_refusal=first.text[:400],
+        prior_chunks=len(prior.chunk_ids),
+        seconds=round(time.monotonic() - started, 1),
+    )
+    return deep.model_copy(update={"escalation": info})
+
+
+def _finalize(pipeline: Pipeline, answer: Answer, hits: list[Hit]) -> Answer:
+    if answer.citations:
+        return answer
+    if not pipeline.spec.options.answer.auto_citations:
+        return answer
+    citations = tuple(
+        Citation(
+            document_id=hit.chunk.document_id,
+            chunk_id=hit.chunk.id,
+            page_from=hit.chunk.page_from,
+            page_to=hit.chunk.page_to,
+            snippet=hit.chunk.text[:280],
+            source=hit.source,
+            block_ids=hit.chunk.block_ids,
+        )
+        for hit in hits[: pipeline.spec.options.answer.max_citations]
+    )
+    return answer.model_copy(update={"citations": citations, "grounding": "auto"})

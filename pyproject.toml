@@ -23,7 +23,9 @@ ocrrag-services = { workspace = true }
 ocrrag-lib-answer = { workspace = true }
 ocrrag-lib-uocr-format = { workspace = true }
 ocrrag-lib-llm = { workspace = true }
+ocrrag-lib-layout = { workspace = true }
 ocrrag-lib-pdf = { workspace = true }
+ocrrag-lib-storage = { workspace = true }
 
 [tool.ruff]
 line-length = 100

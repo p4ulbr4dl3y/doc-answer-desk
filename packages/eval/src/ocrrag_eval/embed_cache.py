@@ -17,7 +17,7 @@ import hashlib
 import json
 import sqlite3
 import struct
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from ocrrag_core import (
     Registry,
     Spec,
 )
+from ocrrag_core.ports import PluginDeps
 from pydantic import BaseModel
 
 
@@ -149,7 +150,7 @@ class EmbeddingCache:
             misses=self._misses,
         )
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         """Set the inner plugin up first, then pin the cache to the space it declared."""
         await self.inner.setup(config, deps)
         self._scope = cache_scope(config, self.inner)

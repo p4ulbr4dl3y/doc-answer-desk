@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import Field
@@ -40,7 +40,7 @@ class StageRef(Spec):
 
 
 class PipelineSpec(Spec):
-    version: str = "2"
+    version: Literal["2"] = "2"
     corpus: str = "docs"
     corpus_version: str = "v1"
     options: StageOptions = StageOptions()

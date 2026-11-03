@@ -31,6 +31,10 @@ async def check_ocr(
 
         for page in doc.pages:
             for block in page.blocks:
+                if engine.capabilities.tables and "<table" in block.text.lower():
+                    assert block.tables, (
+                        f"table markup leaked past {block.id}: parse it into Block.tables"
+                    )
                 if block.bbox is None:
                     continue
                 assert page.width, "page width required when bbox is reported"

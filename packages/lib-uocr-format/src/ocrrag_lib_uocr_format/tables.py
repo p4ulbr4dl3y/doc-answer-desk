@@ -15,7 +15,7 @@ import html
 import re
 from collections.abc import Iterable
 
-from .types import Block, Document, Page, TableCell, TableData, TableRow
+from ocrrag_core import Block, Document, Page, TableCell, TableData, TableRow
 
 TABLE_RE = re.compile(r"<table\b[^>]*>(?P<body>.*?)</table\s*>", re.IGNORECASE | re.DOTALL)
 ROW_RE = re.compile(r"<tr\b[^>]*>(?P<body>.*?)</tr\s*>", re.IGNORECASE | re.DOTALL)

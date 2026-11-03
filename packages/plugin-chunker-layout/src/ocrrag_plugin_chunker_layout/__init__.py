@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from ocrrag_lib_layout import DEFAULT_GAP_RATIO, reading_order
+
 from .chunker import DEFAULT_DROP_TYPES, LayoutChunker, LayoutSettings
-from .reading_order import DEFAULT_GAP_RATIO, reading_order
 
 __all__ = [
     "DEFAULT_DROP_TYPES",

@@ -15,16 +15,15 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import anyio
-from ocrrag_core.ports import Chunker
+from ocrrag_core.ports import Chunker, PluginDeps
 from ocrrag_core.types import Block, Capabilities, Chunk, ChunkOptions, Document
+from ocrrag_lib_layout import DEFAULT_GAP_RATIO
+from ocrrag_lib_layout import reading_order as geometric_order
 from pydantic import BaseModel, ConfigDict, Field
 from tokenizers import Tokenizer
-
-from .reading_order import DEFAULT_GAP_RATIO
-from .reading_order import reading_order as geometric_order
 
 DEFAULT_DROP_TYPES: tuple[str, ...] = ("header", "footer", "page_number")
 
@@ -640,7 +639,7 @@ class LayoutChunker(Chunker):
     """Packs consecutive blocks up to `max_tokens`, drops boilerplate by type."""
 
     name = "layout"
-    protocol_version = "chunker@1"
+    protocol_version = "chunker@2"
     settings_model = LayoutSettings
     capabilities = Capabilities(layout=True, tables=True)
 
@@ -648,7 +647,7 @@ class LayoutChunker(Chunker):
         self._settings = LayoutSettings()
         self._counter = _Counter(None, LayoutSettings().chars_per_token)
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         settings = LayoutSettings.model_validate(config)
         tokenizer = await anyio.to_thread.run_sync(_load_tokenizer, settings.tokenizer_path)
         self._settings = settings

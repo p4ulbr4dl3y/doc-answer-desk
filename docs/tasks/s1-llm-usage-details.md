@@ -20,7 +20,7 @@ dod: [reasoning-parsed, usage-details-parsed, cost-kept, plugins-report-them, te
 `completion_tokens_details.reasoning_tokens`, `cost` и `opencode.list_cost`. Это ровно те
 поля, по которым видно, почему запрос оказался дорогим (кэш не попал, модель думала) и
 откуда взялся счёт провайдера. Пока режим - `reasoning_effort: none`, потерь нет; но
-решение о `low` на второй ступени (ADR-0037) потребует измерения, а мерить было нечем.
+решение о `low` на второй ступени (ADR-0048) потребует измерения, а мерить было нечем.
 
 Отдельный риск: у thinking-моделей текст уезжает в `reasoning_content`, а `content`
 приходит пустым (это уже ловили на LFM3). Такой ответ неотличим от «модель промолчала»,

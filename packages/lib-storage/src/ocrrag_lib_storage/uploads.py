@@ -18,6 +18,7 @@ import os
 import re
 import unicodedata
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 import anyio
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
@@ -68,6 +69,15 @@ def safe_name(filename: str) -> str:
     if not base:
         return "document"
     return base[:MAX_NAME_CHARS]
+
+
+@runtime_checkable
+class BlobStorage(Protocol):
+    """Bytes by SHA-256: an upload today, S3 or a database tomorrow."""
+
+    async def read(self, digest: str) -> bytes: ...
+
+    async def put(self, data: bytes) -> str: ...
 
 
 class BlobStore:
@@ -131,6 +141,15 @@ class BlobStore:
 
 # The name the upload use case uses; `BlobStore` is the same thing for page bytes.
 UploadStore = BlobStore
+
+
+@runtime_checkable
+class PageCacheStore(Protocol):
+    """Rendered pages, addressed by source hash, index and long side."""
+
+    async def get(self, digest: str, index: int, side: int) -> bytes | None: ...
+
+    async def put(self, digest: str, index: int, side: int, data: bytes) -> None: ...
 
 
 class PageCache:
@@ -220,8 +239,10 @@ __all__ = [
     "MAX_UPLOAD_BYTES",
     "PAGE_DPI",
     "UPLOAD_URI_PREFIX",
+    "BlobStorage",
     "BlobStore",
     "PageCache",
+    "PageCacheStore",
     "UploadStore",
     "safe_name",
     "sniff_media_type",

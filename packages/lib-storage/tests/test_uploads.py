@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
-from ocrrag_services import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
-from ocrrag_services import uploads as uploads_module
+from ocrrag_lib_storage import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
+from ocrrag_lib_storage import uploads as uploads_module
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"

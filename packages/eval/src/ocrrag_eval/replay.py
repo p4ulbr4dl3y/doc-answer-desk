@@ -27,7 +27,8 @@ from ocrrag_core import (
     RawDoc,
     Spec,
 )
-from ocrrag_lib_uocr_format import parser
+from ocrrag_core.ports import PluginDeps
+from ocrrag_lib_uocr_format import attach_tables, parser
 from pydantic import BaseModel
 
 REPLAY_MEDIA_TYPE = "application/vnd.ocrrag.replay+jsonl"
@@ -61,7 +62,7 @@ class ReplayOcr:
     """Deterministic, offline, model-free OCR over a recorded corpus."""
 
     name = "replay"
-    protocol_version = "ocr@1"
+    protocol_version = "ocr@2"
     # Declared against the port: protocol metadata is invariant, so a narrower
     # `type[ReplaySettings]` would not satisfy `Plugin`.
     settings_model: type[BaseModel] = ReplaySettings
@@ -76,7 +77,7 @@ class ReplayOcr:
     def __init__(self) -> None:
         self._settings = ReplaySettings()
 
-    async def setup(self, config: Any, deps: Any) -> None:
+    async def setup(self, config: Any, deps: PluginDeps) -> None:
         del deps
         self._settings = config if isinstance(config, ReplaySettings) else ReplaySettings()
 
@@ -116,16 +117,19 @@ class ReplayOcr:
 
         pages.sort(key=lambda page: page.index)
         first = rows[0] if rows else {}
-        return Document(
-            id=digest[:16],
-            source=raw.uri,
-            # The bytes the connector delivered are the identity; `doc_sha256` is a
-            # dataset header and must not become a document's content hash.
-            content_hash=digest,
-            source_name=_text(first.get("doc")) or Path(raw.uri).name,
-            media_type=_media_type(raw, first),
-            pages=tuple(pages),
-            attrs={"ocr": self.name} | _counters(skipped, recovered, dropped, extra_forks, unknown),
+        return attach_tables(
+            Document(
+                id=digest[:16],
+                source=raw.uri,
+                # The bytes the connector delivered are the identity; `doc_sha256` is a
+                # dataset header and must not become a document's content hash.
+                content_hash=digest,
+                source_name=_text(first.get("doc")) or Path(raw.uri).name,
+                media_type=_media_type(raw, first),
+                pages=tuple(pages),
+                attrs={"ocr": self.name}
+                | _counters(skipped, recovered, dropped, extra_forks, unknown),
+            )
         )
 
     async def aclose(self) -> None:

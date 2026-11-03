@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
@@ -24,7 +24,7 @@ from ocrrag_core import (
     EmbedOptions,
     TransientError,
 )
-from ocrrag_core.ports import Embedder
+from ocrrag_core.ports import Embedder, PluginDeps
 from pydantic import BaseModel
 
 from .settings import GigaSettings
@@ -41,7 +41,7 @@ class GigaEmbedder(Embedder):
     """Mean-pooled, L2-normalised vectors from an OpenAI-compatible embeddings endpoint."""
 
     name = "giga"
-    protocol_version = "embedder@1"
+    protocol_version = "embedder@2"
     settings_model = GigaSettings
     capabilities = Capabilities(
         extra={"dim": "1024", "context_window": "8192", "asymmetric": "true"}
@@ -54,7 +54,7 @@ class GigaEmbedder(Embedder):
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self._settings = GigaSettings.model_validate(config)
         self.dim = self._settings.dim
         headers = {"Content-Type": "application/json"}

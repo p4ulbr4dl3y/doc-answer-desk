@@ -10,8 +10,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Sequence
 
 from ocrrag_core import (
     Capabilities,
@@ -20,6 +19,7 @@ from ocrrag_core import (
     EmbedOptions,
     Spec,
 )
+from ocrrag_core.ports import PluginDeps
 from pydantic import BaseModel
 
 DIM = 256
@@ -32,14 +32,14 @@ class SmokeSettings(Spec):
 
 class SmokeEmbedder:
     name = "smoke"
-    protocol_version = "embedder@1"
+    protocol_version = "embedder@2"
     # Declared against the port: protocol metadata is invariant, so a narrower
     # `type[SmokeSettings]` would not satisfy `Plugin`.
     settings_model: type[BaseModel] = SmokeSettings
     capabilities = Capabilities(extra={"dim": str(DIM), "context_window": "8192"})
     dim = DIM
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         del config, deps
 
     async def aclose(self) -> None:

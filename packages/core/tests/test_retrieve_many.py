@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from helpers import default_options, make_registry
@@ -10,6 +10,7 @@ from ocrrag_core import (
     Capabilities,
     Hit,
     Pipeline,
+    PluginDeps,
     RerankOptions,
     RetrievalRequest,
     StageRef,
@@ -47,14 +48,14 @@ class _PerQueryRetriever(FakeRetriever):
 
 class _AnchorReranker:
     name = "anchor"
-    protocol_version = "reranker@1"
+    protocol_version = "reranker@2"
     settings_model = FakeSettings
     capabilities = Capabilities()
 
     def __init__(self) -> None:
         self.anchors: list[str] = []
 
-    async def setup(self, config: Any, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: Any, deps: PluginDeps) -> None:
         return None
 
     async def aclose(self) -> None:

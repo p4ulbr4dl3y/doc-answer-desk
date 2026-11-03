@@ -50,7 +50,7 @@ from ocrrag_core import (
     SearchFn,
     StepStarted,
 )
-from ocrrag_core.ports import Answerer
+from ocrrag_core.ports import Answerer, PluginDeps
 from ocrrag_lib_answer import (
     JSON_INSTRUCTION,
     append_history,
@@ -124,7 +124,7 @@ class AgentAnswerer(Answerer):
     """Bounded tool-calling loop: the model searches, the core enforces the deadline."""
 
     name = "agent"
-    protocol_version = "answerer@1"
+    protocol_version = "answerer@2"
     settings_model = AgentSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -146,13 +146,13 @@ class AgentAnswerer(Answerer):
         self._search: SearchFn | None = None
         self._search_many: MultiSearchFn | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self._settings = AgentSettings.model_validate(config)
-        search = deps.get("search")
+        search = deps.search
         if search is None:
             raise PermanentError(f"{self.name}: deps['search'] is required")
         self._search = search
-        self._search_many = deps.get("search_many")
+        self._search_many = deps.search_many
         self._client = ChatClient(
             self._settings.base_url,
             model=self._settings.model,

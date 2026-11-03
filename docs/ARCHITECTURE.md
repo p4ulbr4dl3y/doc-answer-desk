@@ -77,7 +77,7 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 | ARCH020 | every `*Options` field is read somewhere, as an attribute load, a subscript key or `get`/`pop` | a config knob nobody reads is a promise the core does not keep; a mention is not a read |
 | ARCH021 | plugin code must not import `ocrrag_core.testing`/`conformance` | doubles stay in tests, conformance runs from tests |
 | ARCH022 | a lib may import only the core, other libs and itself | libs are shared, never composed |
-| ARCH023 | `docs/contracts/ports@1.md` lists exactly the ports in `PORTS` | the contract page cannot drift from the code |
+| ARCH023 | the newest `docs/contracts/ports@N.md` (`port: core`) lists exactly the ports in `PORTS` | the contract page cannot drift from the code |
 | ARCH024 | core must not import eval, libs, sessions or apps | the dependency arrow points inward |
 | ARCH025 | package directory, project name and wheel module agree | a package that does not import under its own name is a trap |
 | ARCH026 | every plugin calls `check_<port>()` in its tests | a plugin that skips conformance is only type-compatible |
@@ -86,9 +86,19 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 | ARCH029 | every `packages/*` directory is a known kind | a new layer or package type is a decision, not an accident |
 | ARCH030 | an app may import only the core, services, libs and itself | apps are adapters; one app never builds on another |
 | ARCH031 | services may import only the core, libs, sessions and itself | the use-case layer must not know an adapter or an engine |
+| ARCH032 | every `PluginDeps` field is injected, and every `injects` name is a field | least privilege is structural, not a convention |
+| ARCH033 | core carries no non-ASCII user-facing text outside docstrings | return a code, let the adapter word it |
+| ARCH034 | services never read `.spec` or a plugin's `.config` | ask the pipeline or the port for data |
+| ARCH035 | services import the `ocrrag_core` root, never a submodule | the public core surface is the contract |
+| ARCH036 | use cases import the service facade only under `TYPE_CHECKING` | shared values live in `policy.py`; import order is not a dependency |
 
 Codes are stable identifiers: never renumbered, never reused. Gaps in the table are
 retired codes. `python scripts/arch_check.py --list` is the authoritative list.
+
+`scripts/size_check.py` is the other fitness function: a source file over 500 lines may
+not grow, and a new one may not appear, unless `scripts/size_baseline.json` records the
+decision (ADR-0047). It catches a class that quietly becomes several modules' worth of
+reasons to change, which import rules cannot see.
 
 `RUF100` (unused noqa) and `ERA001` (commented-out code) cover the rest.
 
@@ -101,7 +111,7 @@ retired codes. `python scripts/arch_check.py --list` is the authoritative list.
    another stage, not a stage itself, goes into `CAPABILITY_PORTS` instead (`lexical`
    is the only one today).
 3. Add `conformance/<port>.py` with a `check_<port>` function.
-4. Document the port in `docs/contracts/ports@1.md` under `## Ports`.
+4. Document the port in the newest `docs/contracts/ports@N.md` under `## Ports`.
 5. Add a rule to `RULES` only if a composition is invalid (e.g. dim mismatch).
 6. No edits to `pipeline.py`, `spec.py` or any `if stage.port == ...`.
 

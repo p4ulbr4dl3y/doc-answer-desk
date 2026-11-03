@@ -41,12 +41,44 @@ def check_contracts(errors: list[str]) -> None:
                 errors.append(f"{path.name}: unknown port {port!r}")
 
 
+def check_adrs(errors: list[str]) -> None:
+    """ADR numbers are permanent identities: two files with one number are a mess."""
+    seen: dict[str, Path] = {}
+    for path in sorted((DOCS / "adr").glob("*.md")):
+        match = re.match(r"^(\d{4})-([a-z0-9-]+)\.md$", path.name)
+        if match is None:
+            errors.append(f"docs/adr/{path.name}: expected NNNN-slug.md")
+            continue
+        number = match.group(1)
+        heading = re.search(r"(?m)^#\s+ADR-(\d{4})\b", path.read_text(encoding="utf-8"))
+        if heading is None:
+            errors.append(f"docs/adr/{path.name}: no '# ADR-{number}:' heading")
+        elif heading.group(1) != number:
+            errors.append(
+                f"docs/adr/{path.name}: heading says ADR-{heading.group(1)}, file says {number}"
+            )
+        if number in seen:
+            errors.append(f"docs/adr/{path.name}: ADR-{number} already used by {seen[number].name}")
+        seen[number] = path
+
+    for path in sorted(DOCS.rglob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        for referenced in re.findall(r"docs/adr/(\d{4}-[a-z0-9-]+\.md)", text):
+            if not (DOCS / "adr" / referenced).exists():
+                errors.append(f"{path.relative_to(ROOT)}: references missing docs/adr/{referenced}")
+        for match in re.finditer(r"(?m)^\s*(?:[-*]\s*)?(?:<!--\s*)?(TODO|FIXME)\b", text):
+            line = text.count("\n", 0, match.start()) + 1
+            errors.append(f"{path.relative_to(ROOT)}:{line}: {match.group(1)} without a task")
+
+
 def check_tasks(errors: list[str]) -> list[dict[str, object]]:
     tasks: list[dict[str, object]] = []
     for path in sorted(TASKS.glob("*.md")):
         if path.name == "README.md":
             continue
         meta = _frontmatter(path)
+        if meta.get("id") != path.stem:
+            errors.append(f"{path.name}: id {meta.get('id')!r} must match the file name")
         missing = TASK_KEYS - set(meta)
         if missing:
             errors.append(f"{path.name}: missing frontmatter keys {sorted(missing)}")
@@ -79,6 +111,7 @@ def render_index(tasks: list[dict[str, object]]) -> str:
 def main(argv: list[str]) -> int:
     errors: list[str] = []
     check_contracts(errors)
+    check_adrs(errors)
     tasks = check_tasks(errors)
 
     index_path = TASKS / "README.md"

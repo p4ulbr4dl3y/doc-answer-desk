@@ -76,7 +76,8 @@
 
 ### Пороги
 - Покрытие меряем не %, а «каждый метод каждого порта покрыт conformance-проверкой» + критические ветки пайплайна.
-- Бенч OCR-стадии: регрессия >1.5x от baseline в `docs/bench/baseline.json` -> красный CI.
+- Бенч — измерение, а не гейт: тайминги на общем раннере шумят, поэтому цифры пишем
+  в `docs/bench/` и сравниваем руками. `make bench` запускает помеченные тесты, если они есть.
 - Метрики качества: падение recall@10 или citation precision >2 п.п. -> красный CI.
 
 ## 3. Код
@@ -125,14 +126,16 @@
 2. `pyright` (core strict, packages и `scripts` basic)
 3. `pytest -q` (unit + conformance)
 4. conformance-матрица: все плагины × свой порт
-5. `pytest -m integration` (postgres+pgvector через services)
-6. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, нет TODO без таска)
-7. `make arch` + `make arch-scope` (все ARCH-коды: направления слоёв, таблица портов,
+5. `make size` (файл >500 строк не растёт; новый — не появляется, ADR-0047)
+6. `make test-integration` (postgres+pgvector как service; live-тесты без endpoint скипаются сами)
+7. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, ADR-номера уникальны, ссылки на ADR живые, нет TODO без таска)
+8. `make arch` + `make arch-scope` (все ARCH-коды: направления слоёв, таблица портов,
    упаковка плагинов, мёртвые поля конфига; изменённые файлы внутри scope активной таски)
-8. `make e2e` (walking skeleton)
-9. `make eval` с порогами
+9. `make e2e` (walking skeleton, герметичный: fake-плагины, без OCR/БД)
+10. `make eval` с порогами
 
-Локально перед PR: `make check` (= 1-3 + 6 + 7).
+Локально перед PR: `make check` (= 1-5 + 7 + 8; integration, e2e и eval — отдельные джобы).
+`make bench` — не гейт: запускает `-m bench`, если бенч-тесты есть.
 
 ## 7. Агент-сессии
 

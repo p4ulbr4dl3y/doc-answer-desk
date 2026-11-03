@@ -1,6 +1,6 @@
 """The doubt report and the chunker must answer the same question the same way.
 
-`ocrrag_core.review` mirrors the chunker's rule: a page is read by geometry only when a band
+`ocrrag_lib_layout.review` mirrors the chunker's rule: a page is read by geometry only when a band
 separates it, and the report must not describe a threshold the chunker has stopped using.
 Two implementations are unavoidable here — one drives ordering, the other a human-facing
 report — so the binding is a test rather than a comment.
@@ -8,9 +8,9 @@ report — so the binding is a test rather than a comment.
 
 from __future__ import annotations
 
-from ocrrag_core.review import GAP_RATIO, finds_a_cut
 from ocrrag_core.types import BBox, Block
-from ocrrag_plugin_chunker_layout.reading_order import DEFAULT_GAP_RATIO, _finds_a_cut
+from ocrrag_lib_layout import GAP_RATIO, finds_a_cut
+from ocrrag_lib_layout.reading_order import DEFAULT_GAP_RATIO, _finds_a_cut
 
 
 def _block(name: str, box: tuple[float, float, float, float], kind: str = "text") -> Block:

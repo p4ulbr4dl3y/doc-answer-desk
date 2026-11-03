@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ocrrag_core import Block, Document, Page, attach_tables, parse_tables
+from ocrrag_core import Block, Document, Page
+from ocrrag_lib_uocr_format import attach_tables, parse_tables
 
 
 def _texts(table) -> list[list[str]]:

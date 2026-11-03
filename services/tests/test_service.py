@@ -5,7 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ocrrag_core import Block, ConfigError, Registry, SourceRef, StoreFilter, registry_with
+from ocrrag_core import (
+    Block,
+    ConfigError,
+    IngestEvent,
+    IngestNoticeKind,
+    Registry,
+    SourceRef,
+    StoreFilter,
+    registry_with,
+)
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -629,7 +638,7 @@ async def test_a_correction_survives_the_next_ingest(tmp_path: Path) -> None:
         await service.put_page_layout(
             LOCAL_PRINCIPAL, first[0].document_id, 0, corrected, expected_revision=0
         )
-        steps: list[str] = []
+        steps: list[IngestEvent] = []
         second = await service.ingest_file(LOCAL_PRINCIPAL, document, progress=steps.append)
         chunks = await service.document_chunks(LOCAL_PRINCIPAL, first[0].document_id)
         reader = await service.document_pages(LOCAL_PRINCIPAL, first[0].document_id)
@@ -637,7 +646,12 @@ async def test_a_correction_survives_the_next_ingest(tmp_path: Path) -> None:
     assert second.document_id == first[0].document_id
     assert "Акт подписан Петровым." in " ".join(chunk.text for chunk in chunks.chunks)
     assert "Директором" not in " ".join(chunk.text for chunk in chunks.chunks).title()
-    assert any("исправлены человеком" in step for step in steps)
+    assert any(
+        event.notice is not None
+        and event.notice.kind == IngestNoticeKind.APPLIED_CORRECTIONS
+        and event.notice.count == 1
+        for event in steps
+    )
     assert reader.pages[0].blocks[0].text == "Акт подписан Петровым."
 
 

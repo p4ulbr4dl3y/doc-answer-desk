@@ -21,7 +21,7 @@ from typing import Any
 
 import anyio
 from anyio.abc import TaskGroup
-from ocrrag_core import ConfigError, OcrRagError, PermanentError
+from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError
 from ocrrag_services import IngestReport, PipelineService, Principal, expand_paths
 
 log = logging.getLogger(__name__)
@@ -452,8 +452,8 @@ class JobRegistry:
         # The pipeline owns the stage names; the job only remembers the last one it heard.
         # The callback is synchronous because the pipeline calls it in this same task, just
         # before starting the work: no queue, no thread, no chance of a stale stage.
-        def progress(stage: str) -> None:
-            job.stage = stage
+        def progress(event: IngestEvent) -> None:
+            job.stage = str(event.stage)
 
         await self._prepare(job)
         await self._journal(job)
@@ -487,7 +487,7 @@ class JobRegistry:
         self,
         job: Job,
         unit: JobUnit,
-        progress: Callable[[str], None],
+        progress: Callable[[IngestEvent], None],
     ) -> IngestReport:
         if job.reread_id:
             return await self._service.reread_document(

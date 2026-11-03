@@ -14,7 +14,7 @@ from ocrrag_core.testing import FakeOcr, FakeStore
 
 
 class BadVersion(FakeOcr):
-    protocol_version = "ocr@2"
+    protocol_version = "ocr@3"
 
 
 class OldStore(FakeStore):
@@ -24,7 +24,7 @@ class OldStore(FakeStore):
 
 
 class WrongPort(FakeOcr):
-    protocol_version = "chunker@1"
+    protocol_version = "chunker@3"
 
 
 class MissingCaps(FakeOcr):
@@ -59,9 +59,9 @@ def test_major_version_bump_is_rejected():
         reg.create("ocr", "bad")
 
 
-def test_the_store_major_is_seven():
+def test_the_store_major_is_eight():
     reg = registry_with({"store": {"old": OldStore}})
-    with pytest.raises(ProtocolMismatch, match="store@7"):
+    with pytest.raises(ProtocolMismatch, match="store@8"):
         reg.create("store", "old")
 
 
