@@ -1098,7 +1098,7 @@ class PipelineService:
             page: version.revision for page, version in versions_by_page(list(versions)).items()
         }
         found = {review.index: review for review in doubts_of(list(document.pages))}
-        reviewed = []
+        reviewed: list[PageReviewView] = []
         for page in document.pages:
             revision = revisions.get(page.index, 0)
             review = found.get(page.index)
@@ -1126,7 +1126,7 @@ class PipelineService:
         return DocumentReview(
             namespace=self.namespace,
             document_id=document.id,
-            pages=reviewed,
+            pages=tuple(reviewed),
             checked=len(document.pages),
             corrected=len(corrected_pages(versions) & {page.index for page in document.pages}),
         )
