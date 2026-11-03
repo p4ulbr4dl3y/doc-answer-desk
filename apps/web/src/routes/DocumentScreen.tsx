@@ -31,7 +31,7 @@ import { RegionRead } from '@/components/RegionRead'
 import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
-import { Button, Card, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import type { DraftBlock } from '@/lib/corrections'
 import { useDismiss } from '@/lib/dismiss'
 import type { Block } from '@/lib/document'
@@ -1028,6 +1028,34 @@ export function DocumentScreen() {
     }
   }
 
+  // A document that is not there is a verdict, not a screen. It used to render the whole
+  // apparatus around nothing: a title («Документ без названия») that named a document the
+  // next paragraph said did not exist, a tools strip whose every button acted on a text
+  // that was not in the DOM, and an empty state in a card. None of that is furniture the
+  // reader can use, so none of it is drawn; the way out is the one thing offered.
+  if (!windowed && pages.data && canonical.length === 0) {
+    return (
+      <div className="mx-auto w-full max-w-2xl">
+        {/* The verdict is the screen, so it is also the page's heading: a screen with no
+            `h1` is a screen a screen reader cannot name. */}
+        <h1 className="sr-only">Документ не найден</h1>
+        <EmptyState
+          title="Документ не найден"
+          action={
+            <Button
+              variant="secondary"
+              onClick={() => void navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } })}
+            >
+              К документам
+            </Button>
+          }
+        >
+          Ссылка могла устареть: такого документа больше нет.
+        </EmptyState>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
       {/*
@@ -1488,22 +1516,18 @@ export function DocumentScreen() {
 
           {pages.data ? (
             canonical.length === 0 ? (
-              <Card>
-                <EmptyState
-                  title={windowed ? 'В этом диапазоне нет страниц' : 'Документ не найден'}
-                  action={
-                    windowed ? (
-                      <Button variant="secondary" size="sm" onClick={() => open({})}>
-                        Показать весь документ
-                      </Button>
-                    ) : undefined
-                  }
-                >
-                  {windowed
-                    ? 'Возможно, страницы за пределами документа, или он был обновлён.'
-                    : 'Ссылка могла устареть: такого документа больше нет.'}
-                </EmptyState>
-              </Card>
+              /* Only a window can be here: a document that is not there left the screen
+                 above. The verdict stands on the page, not in a card. */
+              <EmptyState
+                title="В этом диапазоне нет страниц"
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => open({})}>
+                    Показать весь документ
+                  </Button>
+                }
+              >
+                Возможно, страницы за пределами документа, или он был обновлён.
+              </EmptyState>
             ) : comparing ? (
               <div
                 aria-label="Сравнение текста и скана"

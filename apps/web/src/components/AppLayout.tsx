@@ -1,4 +1,5 @@
-import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
+import { Link, Outlet, useMatchRoute, useRouterState } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
@@ -109,7 +110,26 @@ export function AppLayout() {
   // A conversation ends in its composer, not in text, so the page's own bottom padding
   // would hold the dock up off the edge with a strip of empty paper under it.
   const session = Boolean(matchRoute({ to: '/chat/$sessionId' }))
+  // A screen is a page: going to one has to move the reader to it. Without this the caret
+  // stays on the link that was clicked, and a screen reader announces nothing at all —
+  // the whole app sounds like one page that keeps changing its text.
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const contentRef = useRef<HTMLElement>(null)
+  const landed = useRef(false)
   const processing = running.length > 0 && !queue
+
+  useEffect(() => {
+    // The first screen is the one the reader arrived at; there is nothing to announce.
+    if (!landed.current) {
+      landed.current = true
+      return
+    }
+    const active = document.activeElement
+    // A screen that has already taken the caret — a composer, a dialog — keeps it: the
+    // reader is where the screen meant them to be, and moving them again is a second jump.
+    if (active && active !== document.body && contentRef.current?.contains(active)) return
+    contentRef.current?.focus({ preventScroll: true })
+  }, [pathname])
 
   if (me.isPending) {
     return (
@@ -238,7 +258,9 @@ export function AppLayout() {
 
       <main
         id="content"
-        className={`mx-auto w-full max-w-7xl px-4 pb-28 sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${
+        ref={contentRef}
+        tabIndex={-1}
+        className={`mx-auto w-full max-w-7xl px-4 pb-28 outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${
           session ? 'md:pb-0' : 'md:pb-16'
         } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`}
       >
