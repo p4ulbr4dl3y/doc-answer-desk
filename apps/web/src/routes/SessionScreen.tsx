@@ -16,7 +16,7 @@ import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { KEEP_PLACE } from '@/lib/nav'
+import { isReload, KEEP_PLACE, rememberPlace, takePlace } from '@/lib/nav'
 import { atEnd, followOnLoad } from '@/lib/scroll'
 import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
@@ -73,6 +73,10 @@ export function SessionScreen() {
   const stick = useRef<boolean | null>(null)
   /** The page height before older messages were asked for, so the insert below is still. */
   const earlier = useRef<{ height: number; pages: number } | null>(null)
+  /** The place a reload is owed, taken from the tab and spent before the first paint. */
+  const place = useRef<number | null>(null)
+  /** Which dialogue has already chosen whether its reader follows the end. */
+  const decidedFor = useRef<string | null>(null)
 
   const pages = detail.data?.pages
   const messages = useMemo(
@@ -369,9 +373,45 @@ export function SessionScreen() {
     return () => window.removeEventListener('scroll', follow)
   }, [])
 
-  // A new dialogue asks the question again: its place is decided when it arrives.
+  // A new dialogue asks the question again: its place is decided when it arrives. A reload
+  // asks for the paragraph the reader was in, and takes it back once the page has arrived —
+  // this router owns the window, so the browser restores the top, not the place.
   useEffect(() => {
+    // One decision per dialogue. An effect that runs twice — the strict mode of development
+    // does exactly that — must not spend the place and then forget it.
+    if (decidedFor.current === sessionId) return
+    decidedFor.current = sessionId
     stick.current = null
+    place.current = null
+    const restored = isReload(
+      typeof performance !== 'undefined'
+        ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+            ?.type
+        : undefined,
+    )
+      ? takePlace(window.sessionStorage, sessionId)
+      : null
+    if (restored !== null) {
+      place.current = restored
+      stick.current = false
+    }
+  }, [sessionId])
+
+  // The place is taken before paint, so the reader never sees the top of the dialogue they
+  // are not at.
+  useLayoutEffect(() => {
+    if (place.current === null || messages.length === 0) return
+    window.scrollTo(0, place.current)
+    place.current = null
+  }, [messages.length])
+
+  // Written on the way out: a reload is the only reader of it.
+  useEffect(() => {
+    function keep() {
+      rememberPlace(window.sessionStorage, { sessionId, y: Math.round(window.scrollY) })
+    }
+    window.addEventListener('pagehide', keep)
+    return () => window.removeEventListener('pagehide', keep)
   }, [sessionId])
 
   // Decided once, on the first page, and before the effect that would scroll: a reload
