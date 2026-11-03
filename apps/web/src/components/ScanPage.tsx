@@ -138,30 +138,6 @@ export function ScanPage({
         )
       ) : null}
 
-      {expandable ? (
-        <div className="flex justify-end">
-          <button
-            ref={expandRef}
-            type="button"
-            onClick={() => setExpanded(true)}
-            className="inline-flex min-h-9 items-center gap-1 rounded-control px-1 text-caption text-ink-soft transition-colors hover:text-ink"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-3.5"
-              aria-hidden="true"
-            >
-              <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
-            </svg>
-            Развернуть
-          </button>
-        </div>
-      ) : null}
       {url ? (
         <figure
           onClick={expandable && !onSelectRegion ? () => setExpanded(true) : undefined}
@@ -198,7 +174,7 @@ export function ScanPage({
                 }
               : undefined
           }
-          className={`relative overflow-hidden ${
+          className={`group relative overflow-hidden ${
             flat ? '' : 'border border-rule bg-paper'
           } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
@@ -210,6 +186,41 @@ export function ScanPage({
             className="block w-full"
             data-scan-image="true"
           />
+          {/* The control sits on the pixels it enlarges, not in a row above them: a row of
+              its own pushed the scan 44px below the text beside it, and two panes that
+              promise to show the same page started on different lines. */}
+          {expandable ? (
+            <button
+              ref={expandRef}
+              type="button"
+              /* The figure below starts a region drag from a pointer down; the button is
+                 a control, so the drag must not begin under it. */
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                setExpanded(true)
+              }}
+              /* On a desktop the pill stays out of the way until the pointer or the
+                 keyboard arrives: the scan is evidence, and a badge sitting on the page's
+                 own ink is furniture on top of the thing being read. A touch screen has no
+                 hover to reveal it, so there it is simply there. */
+              className="absolute right-2 top-2 z-10 inline-flex min-h-9 items-center gap-1 rounded-control border border-rule bg-sheet/95 px-2 text-caption text-ink-soft shadow-sm backdrop-blur transition-[opacity,color] duration-150 ease-out-quick hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-3.5"
+                aria-hidden="true"
+              >
+                <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
+              </svg>
+              Развернуть
+            </button>
+          ) : null}
           {boxes.length > 0 || onSelectRegion || selected ? (
             <svg
               viewBox="0 0 1 1"

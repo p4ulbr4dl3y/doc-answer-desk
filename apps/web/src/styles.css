@@ -209,6 +209,17 @@
   }
 }
 
+/**
+ * A device whose pointer can hover at all — not "while it hovers". `can-hover` names the
+ * hover itself; this one names the ability, for a control that stays hidden until the
+ * pointer arrives and is simply visible on a touch screen, which has no arrival.
+ */
+@custom-variant hoverable {
+  @media (hover: hover) and (pointer: fine) {
+    @slot;
+  }
+}
+
 @layer base {
   html {
     color-scheme: light dark;

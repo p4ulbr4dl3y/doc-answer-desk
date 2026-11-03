@@ -273,6 +273,26 @@ describe('withoutLeadingTitle', () => {
     const blocks: Block[] = [{ kind: 'heading', text: 'Раздел 1' }]
     expect(withoutLeadingTitle(blocks, 'Памятка')).toEqual(blocks)
   })
+
+  it('keeps a title the next line continues', () => {
+    // OCR reads "ОБЗОР" as a heading and the rest of the title as a paragraph: dropping
+    // the first word leaves the page starting mid-phrase, in lower case.
+    const blocks: Block[] = [
+      { kind: 'heading', text: 'ОБЗОР' },
+      { kind: 'paragraph', text: 'правовых позиций, отраженных в судебных актах' },
+    ]
+    expect(withoutLeadingTitle(blocks, 'ОБЗОР')).toEqual(blocks)
+  })
+
+  it('still drops a title the next line does not continue', () => {
+    const blocks: Block[] = [
+      { kind: 'heading', text: 'Памятка' },
+      { kind: 'paragraph', text: 'Приветствуем.' },
+    ]
+    expect(withoutLeadingTitle(blocks, 'Памятка')).toEqual([
+      { kind: 'paragraph', text: 'Приветствуем.' },
+    ])
+  })
 })
 
 describe('stripLeadingTitle', () => {

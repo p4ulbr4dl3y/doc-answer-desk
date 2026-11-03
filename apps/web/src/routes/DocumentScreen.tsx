@@ -13,6 +13,7 @@ import {
   useDeleteDocument,
   useMe,
   useDeletePageLayout,
+  pageHasNoRaster,
   usePageRaster,
   usePages,
   usePutPageLayout,
@@ -967,6 +968,10 @@ export function DocumentScreen() {
   const rasterProbe = usePageRaster(documentId, canonical[0]?.page.index ?? -1)
   const canHoldScan = mediaType === 'application/pdf' || mediaType.startsWith('image/')
   const scanAvailable = canHoldScan && rasterProbe.isSuccess
+  // A probe that failed for a reason other than "there is no raster" is not a verdict
+  // about the document: the scan may be there and the server unable to render it right
+  // now. Staying silent would leave the reader believing the page has no image at all.
+  const rasterBroken = canHoldScan && rasterProbe.isError && !pageHasNoRaster(rasterProbe.error)
   const mode: ViewMode = scanAvailable ? viewMode : 'text'
 
   // The stored mode is a preference; a page that cannot be shown as a scan overrides it
@@ -1484,6 +1489,19 @@ export function DocumentScreen() {
         >
           <ViewSwitch mode={mode} onChange={setViewMode} />
           {mode === 'text' ? null : <ScanLampToggle />}
+        </div>
+      ) : null}
+
+      {rasterBroken && canonical.length > 0 ? (
+        <div
+          className={`${comparing ? 'w-full' : 'mx-auto w-full max-w-sheet'} flex items-center justify-between gap-3`}
+        >
+          <p className="text-caption text-ink-soft">
+            Скан не открылся: страницу не удалось отрисовать. Текст читается как обычно.
+          </p>
+          <Button variant="ghost" size="sm" onClick={() => void rasterProbe.refetch()}>
+            Повторить
+          </Button>
         </div>
       ) : null}
 

@@ -262,8 +262,7 @@ export function usePageRaster(documentId: string, index: number) {
     queryKey: ['page-raster', documentId, index],
     queryFn: () => api.pageImage(documentId, index, SCAN_PROBE_SIDE),
     enabled: documentId.length > 0 && index >= 0,
-    // A negative answer is an answer: retrying it only repeats the same 410.
-    retry: false,
+    retry: mayRetryRaster,
     staleTime: Infinity,
     gcTime: 10 * 60_000,
   })
@@ -272,6 +271,18 @@ export function usePageRaster(documentId: string, index: number) {
 /** A page that has no image and never will: the document was added as text. */
 export function pageHasNoRaster(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 410 || error.status === 415)
+}
+
+/**
+ * Whether asking for the raster probe again can change the answer.
+ *
+ * 410/415 are answers: the document was added as text and will never have a raster, so a
+ * retry only repeats them. Any other failure is the server failing on a page it does have,
+ * and the second ask can succeed — a probe that gave up on the first timeout hid a scan
+ * that existed.
+ */
+export function mayRetryRaster(attempt: number, error: unknown): boolean {
+  return !pageHasNoRaster(error) && attempt < 2
 }
 
 /** One page as a raster, cached by document, index and long side. */

@@ -211,11 +211,21 @@ function isNextLine(previous: FractionRect | null, block: FractionRect): boolean
  * The reader already prints the document's name as `h1`; a heading at the top of the first
  * page is often the same line OCR read. Showing both makes the page start twice, so the
  * duplicate is dropped while the page keeps its other headings.
+ *
+ * Unless the sentence goes on. OCR splits many titles in two — `ОБЗОР` as a heading and
+ * `правовых позиций, отраженных в судебных актах…` as the paragraph under it — and the
+ * leftover starts mid-phrase in lower case. A heading whose next line continues it is not
+ * a repeat of the name: it is the first word of the page's own title, and the page keeps
+ * it (the scan beside it shows the same two lines).
  */
 export function withoutLeadingTitle(blocks: Block[], title: string): Block[] {
   const first = blocks[0]
   if (first?.kind !== 'heading') return blocks
   if (normalizeText(first.text) !== normalizeText(title)) return blocks
+  const next = blocks[1]
+  const continues =
+    next !== undefined && next.kind !== 'table' && /^[a-zа-яё]/.test(next.text.trim())
+  if (continues) return blocks
   return blocks.slice(1)
 }
 
