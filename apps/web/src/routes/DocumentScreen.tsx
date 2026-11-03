@@ -45,6 +45,7 @@ import { panelAnchor, roomAround } from '@/lib/popover'
 import { regionDraft, type RegionBox } from '@/lib/region'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
+import { PANES_MEDIA, paneHeight } from '@/lib/split'
 import { usePageTitle } from '@/lib/title'
 import { setScanTone } from '@/lib/theme'
 import { useThemeState } from '@/lib/useTheme'
@@ -379,6 +380,38 @@ export function DocumentScreen() {
   // A split needs the whole width it can get: two narrow columns read worse than one mode
   // at a time, and the outline would take another 14rem from both.
   const comparing = viewMode === 'split'
+  // The comparison fills what is left of the window under the head. Measured, because the
+  // head is as tall as the document's name and its tools, and because a fraction of the
+  // viewport made the page itself scroll by whatever the fraction missed.
+  const splitRef = useRef<HTMLDivElement>(null)
+  const [paneRoom, setPaneRoom] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (!comparing) return
+    const query = window.matchMedia(PANES_MEDIA)
+    const measure = () => {
+      // A phone stacks the panes and gives them the whole screen; only the grid measures.
+      if (!query.matches) {
+        setPaneRoom(null)
+        return
+      }
+      const box = splitRef.current?.getBoundingClientRect()
+      if (!box) return
+      // The page keeps a strip of padding under its content, and a pane that ignored it
+      // would end inside that strip and leave the page scrolled by the difference.
+      const page = splitRef.current?.closest('main')
+      const pad = page ? Number.parseFloat(getComputedStyle(page).paddingBottom) || 0 : 0
+      // From the document, not from the window: the same start whether the reader arrived
+      // from the top or from the middle of the document.
+      setPaneRoom(paneHeight(box.top + window.scrollY, window.innerHeight - pad))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    query.addEventListener('change', measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      query.removeEventListener('change', measure)
+    }
+  }, [comparing])
   // Switching modes is not a jump to the top: keep the block the reader was on. The split
   // text pane is its own scroll container, so its position is set directly; the single
   // sheet scrolls with the page and can use scrollIntoView.
@@ -1548,6 +1581,7 @@ export function DocumentScreen() {
               </EmptyState>
             ) : comparing ? (
               <div
+                ref={splitRef}
                 aria-label="Сравнение текста и скана"
                 className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
               >
@@ -1563,7 +1597,7 @@ export function DocumentScreen() {
                 <div
                   ref={textPaneRef}
                   data-pane="text"
-                  style={{ flexGrow: splitRatio }}
+                  style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
                   className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0"
                 >
                   {canonical.map(({ page, blocks: pageContent }) => (
@@ -1633,7 +1667,7 @@ export function DocumentScreen() {
                 <div
                   ref={scanPaneRef}
                   data-pane="scan"
-                  style={{ flexGrow: 1 - splitRatio }}
+                  style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
                   className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0"
                 >
                   {canonical.map(({ page }) => (

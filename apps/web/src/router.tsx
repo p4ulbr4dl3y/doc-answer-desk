@@ -7,7 +7,8 @@ import {
 } from '@tanstack/react-router'
 
 import { AppLayout } from '@/components/AppLayout'
-import { EmptyState, ErrorNotice } from '@/components/ui'
+import { ScreenError } from '@/components/ScreenError'
+import { EmptyState } from '@/components/ui'
 import { usePageTitle } from '@/lib/title'
 import {
   chatSearch,
@@ -30,14 +31,6 @@ const CorpusScreen = lazyRouteComponent(() => import('@/routes/CorpusScreen'), '
 const DocumentScreen = lazyRouteComponent(() => import('@/routes/DocumentScreen'), 'DocumentScreen')
 const QueueScreen = lazyRouteComponent(() => import('@/routes/QueueScreen'), 'QueueScreen')
 const AccessScreen = lazyRouteComponent(() => import('@/routes/AccessScreen'), 'AccessScreen')
-
-function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
-  return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-10">
-      <ErrorNotice error={error} title="Экран не отрисовался" onRetry={reset} />
-    </div>
-  )
-}
 
 function NotFound() {
   usePageTitle('Страница не найдена')
