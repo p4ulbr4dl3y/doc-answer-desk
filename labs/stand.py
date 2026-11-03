@@ -28,6 +28,9 @@ import sft_rig  # noqa: E402
 
 OUT = Path("~/.cache/ocrrag/stack").expanduser()
 LFM3 = {"base_url": "http://127.0.0.1:8081", "model": "LFM3-1.7B"}
+# The window is a knob, not a constant (`lfm3_window.py`): the same two stands are written a
+# second time with the window the customer's CPU can afford, so both can be measured.
+NARROW = {"max_hits": 8, "max_hit_chars": 3200, "max_context_chars": 6000}
 
 
 def _lfm3(answerer: dict[str, Any]) -> dict[str, Any]:
@@ -44,6 +47,16 @@ def _lfm3(answerer: dict[str, Any]) -> dict[str, Any]:
     # A spec with a single answerer must not declare a fallback, and `escalate_to` is a
     # string field: the key has to be absent, not null.
     return {**{k: v for k, v in answerer.items() if k != "escalate_to"}, "config": config}
+
+
+def _windowed(stages: list[dict[str, Any]], knobs: dict[str, int]) -> list[dict[str, Any]]:
+    """The same pipeline with a narrower answerer window: the shippable CPU shape."""
+    return [
+        {**stage, "config": {**stage.get("config", {}), **knobs}}
+        if stage.get("port") == "answerer"
+        else stage
+        for stage in stages
+    ]
 
 
 def write(name: str, spec: dict[str, Any]) -> Path:
@@ -75,7 +88,15 @@ def main() -> int:
         ],
     }
 
-    for name, spec in (("spec-deepseek.yaml", deepseek), ("spec-lfm3.yaml", lfm3)):
+    narrow_lfm3 = {**lfm3, "stages": _windowed(lfm3["stages"], NARROW)}
+    narrow_deepseek = {**deepseek, "stages": _windowed(deepseek["stages"], NARROW)}
+
+    for name, spec in (
+        ("spec-deepseek.yaml", deepseek),
+        ("spec-lfm3.yaml", lfm3),
+        ("spec-lfm3-6k.yaml", narrow_lfm3),
+        ("spec-deepseek-6k.yaml", narrow_deepseek),
+    ):
         print(write(name, spec))
     return 0
 
