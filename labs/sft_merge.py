@@ -64,6 +64,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", type=pathlib.Path, action="append", default=[])
     parser.add_argument("--run", type=pathlib.Path, action="append", default=[])
     parser.add_argument("--out", required=True, type=pathlib.Path)
+    parser.add_argument(
+        "--answerer-label",
+        default="",
+        help="rewrite meta.answerer on every row: one build has one teacher, and rows written "
+        "by an older builder label the same teacher differently",
+    )
     args = parser.parse_args(argv)
 
     sources: list[tuple[str, list[dict[str, Any]]]] = []
@@ -91,6 +97,11 @@ def main(argv: list[str] | None = None) -> int:
             # Rows written before `sft_runs.Run.record` derived an id, and rows from the
             # repack, all end up in one file: the merge is where the shape is made uniform.
             row.setdefault("id", key)
+            if args.answerer_label:
+                # The shim was started as `--model gemini-3.8-flash-high --effort medium`, which
+                # `agy` resolves to `gemini-3.8-flash-medium`. Every row this build paid for was
+                # answered by Medium; leaving the old label would claim a teacher that never ran.
+                row["meta"]["answerer"] = args.answerer_label
             seen[key] = row
             kept += 1
 

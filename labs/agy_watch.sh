@@ -8,8 +8,10 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 INTERVAL=${INTERVAL:-600}
-PORT=8110
-LOG=/tmp/shim.log
+# One watcher per account: two shims on two VPS, same script, different port and host.
+PORT=${PORT:-8110}
+HOST=${HOST:-f1}
+LOG=${LOG:-/tmp/shim-$PORT.log}
 
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 
@@ -17,7 +19,7 @@ while true; do
   if ! lsof -ti tcp:"$PORT" >/dev/null 2>&1; then
     {
       echo "[watch $(date +%H:%M:%S)] shim is down, restarting"
-      nohup uv run python labs/agy_shim.py --host f1 --port "$PORT" --effort medium \
+      nohup uv run python labs/agy_shim.py --host "$HOST" --port "$PORT" --effort medium \
         >>"$LOG" 2>&1 &
     } || echo "[watch] restart failed"
     sleep 20
@@ -29,7 +31,7 @@ while true; do
     windows=$(wc -l <"$run/windows.jsonl" 2>/dev/null || echo 0)
     errors=$(wc -l <"$run/errors.jsonl" 2>/dev/null || echo 0)
     calls=$(wc -l <~/.cache/ocrrag/agy/shim.jsonl 2>/dev/null || echo 0)
-    echo "[watch $(date +%H:%M:%S)] $(basename "$run") records=$records windows=$windows errors=$errors agy_calls=$calls"
+    echo "[watch $HOST:$PORT $(date +%H:%M:%S)] $(basename "$run") records=$records windows=$windows errors=$errors agy_calls=$calls"
   fi
   sleep "$INTERVAL"
 done

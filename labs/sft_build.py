@@ -790,6 +790,22 @@ class Builder:
         return bucket >= self.negatives_share
 
 
+def _shard_arg(value: str) -> tuple[int, int] | None:
+    """`2/3` -> (2, 3). A malformed shard is an error: silently building everything would mean
+    two builders paying for the same chunks, which is the thing the flag exists to prevent."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    index, _, total = text.partition("/")
+    try:
+        parsed = (int(index), int(total))
+    except ValueError as exc:
+        raise SystemExit(f"--shard wants i/n, got {value!r}") from exc
+    if parsed[1] < 1 or not 0 <= parsed[0] < parsed[1]:
+        raise SystemExit(f"--shard {value!r} is outside 0..n-1/n")
+    return parsed
+
+
 def _resume_dir(value: str | None) -> Any:
     """`--resume latest` picks the newest run; a path picks that one; nothing starts fresh."""
     if not value:
@@ -843,6 +859,7 @@ async def build(args: argparse.Namespace) -> int:
         (args.min_chars, args.max_chars),
         args.split or "",
         exclude,
+        _shard_arg(args.shard),
     )
     if not chunks:
         print("no chunks: check OCRRAG_NS_SUFFIX and the table name")
@@ -891,7 +908,12 @@ async def build(args: argparse.Namespace) -> int:
                 None,
             )
             if positive is None:
-                return f"question rejected: {made[0]['question'][:60]!r}"
+                # Not every chunk without a positive had its question rejected: a window that
+                # never showed the fragment is `window-miss`, and calling both "question
+                # rejected" sent me hunting a regex that was working. The line prints the
+                # variants it actually wrote.
+                kinds = "+".join(sorted({r["meta"]["variant"] for r in made}))
+                return f"{kinds}: {made[0]['question'][:60]!r}"
             head = (
                 f"pos: refused={positive['target']['refused']!s:5} "
                 f"cited={positive['checks']['source_in_window']!s:5} "
@@ -1048,6 +1070,11 @@ def main() -> int:
         "--split",
         default="",
         help="only chunks of this document bucket: train, val or test",
+    )
+    parser.add_argument(
+        "--shard",
+        default="",
+        help="i/n - build only chunk ids where hash %% n == i, so two accounts never overlap",
     )
     parser.add_argument(
         "--answerer-base-url",

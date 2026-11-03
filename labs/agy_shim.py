@@ -213,7 +213,14 @@ class Agy:
             "prompt_chars": len(prompt),
             "prompt_sha": hashlib.sha256(prompt.encode()).hexdigest()[:16],
             "model": self.model,
+            # The effective model, because `--effort medium` renames `...-high` to `...-medium`:
+            # a log that records only `self.model` says High while the teacher was Medium, and
+            # provenance written from it is wrong in every row.
+            "model_effective": self.resolve(effort)[0],
             "effort": effort,
+            # Two accounts are served by two shims on two VPS; without the host in the log a
+            # quota question ("which subscription spent that") has no answer.
+            "host": self.host,
             "status": (envelope or {}).get("status"),
             "schema": has_schema,
             # `agy --effort low` re-asks the conversation to satisfy the schema and hands back

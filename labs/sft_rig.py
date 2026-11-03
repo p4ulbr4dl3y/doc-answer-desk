@@ -118,6 +118,7 @@ def pick_chunks(
     chars: tuple[int, int] = (400, 3200),
     split: str = "",
     exclude: set[str] | None = None,
+    shard: tuple[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Stratified by document, round-robin: every document contributes before any repeats.
 
@@ -130,6 +131,12 @@ def pick_chunks(
     `exclude` is the set of chunks an earlier run already paid for: the corpus holds 2397
     fragments and 940 of them are in `plain-v1`, so a top-up that ignores this asks the same
     questions again and pays twice for the same row.
+
+    `exclude` is not enough to keep two builders apart. Both walk the same ordered pool, so a
+    second process skips what the first has already *finished* and then asks the same chunks
+    the first is working on right now - paying twice for the same row and racing on the same
+    `chunk_id`. `shard=(i, n)` partitions the pool by chunk id up front, so the two runs cannot
+    overlap at all and either one can be resumed without knowing anything about the other.
 
     `split` filters by the document bucket *after* the query: 80/10/10 by document hash leaves
     ~10% of the corpus in test, and a table slice added for its own sake must reach the test
@@ -171,6 +178,8 @@ def pick_chunks(
                     continue
                 if split and _split_of(document_id) != split:
                     continue
+                if shard and _shard_of(chunk_id) % shard[1] != shard[0]:
+                    continue
                 if taken >= limit:
                     break
                 taken += 1
@@ -186,6 +195,11 @@ def pick_chunks(
                     }
                 )
     return out
+
+
+def _shard_of(chunk_id: str) -> int:
+    """Stable across processes and machines: the shard must not depend on run order."""
+    return int(hashlib.sha256(chunk_id.encode()).hexdigest()[:8], 16)
 
 
 def _split_of(document_id: str) -> str:

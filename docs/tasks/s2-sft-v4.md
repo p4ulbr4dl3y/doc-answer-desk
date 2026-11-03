@@ -8,6 +8,8 @@ scope:
   - labs/sft_merge.py
   - labs/sft_batch_probe.py
   - labs/agy_watch.sh
+  - labs/agy_quota.py
+  - labs/agy_quota_watch.sh
   - labs/lfm3_export.py
   - labs/stand_eval.py
   - labs/sft_spec.tmpl.yaml
