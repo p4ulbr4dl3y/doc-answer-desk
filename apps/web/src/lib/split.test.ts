@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { PANE_FOOT, PANE_MIN, paneHeight } from './split'
+import { PANE_FOOT, PANE_MIN, paneHeight, panePull } from './split'
 
 describe('paneHeight', () => {
   it('reaches the window bottom from wherever the split starts', () => {
@@ -25,5 +25,22 @@ describe('paneHeight', () => {
   it('survives a measurement it cannot make', () => {
     expect(paneHeight(Number.NaN, 900)).toBe(PANE_MIN)
     expect(paneHeight(100, Number.NaN)).toBe(PANE_MIN)
+  })
+})
+
+describe('panePull', () => {
+  it('cancels the page padding so it is not a second foot under the panes', () => {
+    // The 1184-pixel window measured 866-pixel panes and left 80 px of empty table: 16 of
+    // the pane's own foot and 64 of the page's padding counted twice.
+    // Panes from 302 down to the foot, and the page's 64 px pulled up under them instead of
+    // standing as empty table beneath.
+    const pad = 64
+    expect(302 + paneHeight(302, 1184) + PANE_FOOT).toBe(1184)
+    expect(panePull(pad)).toBe(-64)
+  })
+
+  it('never adds room where the page has no padding', () => {
+    expect(panePull(0)).toBe(0)
+    expect(panePull(-20)).toBe(0)
   })
 })

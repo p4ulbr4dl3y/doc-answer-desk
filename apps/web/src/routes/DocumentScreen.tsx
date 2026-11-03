@@ -46,7 +46,7 @@ import { panelAnchor, roomAround } from '@/lib/popover'
 import { regionDraft, type RegionBox } from '@/lib/region'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
-import { PANES_MEDIA, paneHeight } from '@/lib/split'
+import { PANES_MEDIA, paneHeight, panePull } from '@/lib/split'
 import { usePageTitle } from '@/lib/title'
 import { setScanTone } from '@/lib/theme'
 import { useThemeState } from '@/lib/useTheme'
@@ -401,6 +401,7 @@ export function DocumentScreen() {
   // viewport made the page itself scroll by whatever the fraction missed.
   const splitRef = useRef<HTMLDivElement>(null)
   const [paneRoom, setPaneRoom] = useState<number | null>(null)
+  const [paneCancel, setPanePull] = useState(0)
   useLayoutEffect(() => {
     if (!comparing) return
     const query = window.matchMedia(PANES_MEDIA)
@@ -413,12 +414,15 @@ export function DocumentScreen() {
       const box = splitRef.current?.getBoundingClientRect()
       if (!box) return
       // The page keeps a strip of padding under its content, and a pane that ignored it
-      // would end inside that strip and leave the page scrolled by the difference.
+      // would end inside that strip and leave the page scrolled by the difference — so the
+      // strip is cancelled (`panePull`) rather than measured away, or it would be a second
+      // foot under panes that already have one.
       const page = splitRef.current?.closest('main')
       const pad = page ? Number.parseFloat(getComputedStyle(page).paddingBottom) || 0 : 0
+      setPanePull(panePull(pad))
       // From the document, not from the window: the same start whether the reader arrived
       // from the top or from the middle of the document.
-      setPaneRoom(paneHeight(box.top + window.scrollY, window.innerHeight - pad))
+      setPaneRoom(paneHeight(box.top + window.scrollY, window.innerHeight))
     }
     measure()
     window.addEventListener('resize', measure)
@@ -1622,6 +1626,7 @@ export function DocumentScreen() {
               <div
                 ref={splitRef}
                 aria-label="Сравнение текста и скана"
+                style={paneRoom === null ? undefined : { marginBottom: paneCancel }}
                 className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
               >
                 <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">

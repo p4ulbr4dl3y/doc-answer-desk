@@ -20,6 +20,20 @@ export const PANES_MEDIA = '(min-width: 64rem)'
 /** The space under the panes, so the last line is not flush with the screen's edge. */
 export const PANE_FOOT = 16
 
+/**
+ * What the page's own bottom padding is worth under the panes: minus itself.
+ *
+ * The page keeps a strip of padding under its content so that the last line is not flush
+ * with the screen's edge. A pane measured against the window's bottom already brings that
+ * strip — `PANE_FOOT` — and adding the page's strip as well put 80 pixels of empty table
+ * under two panes that had stopped short, on the one screen whose whole job is to fill the
+ * window. The padding is still there for every other screen; here it is cancelled, so the
+ * panes reach the foot and the page ends where they do.
+ */
+export function panePull(pagePadding: number): number {
+  return pagePadding > 0 ? -pagePadding : 0
+}
+
 /** Below this a pane is a letterbox, and a letterbox reads worse than a scrolling page. */
 export const PANE_MIN = 320
 
