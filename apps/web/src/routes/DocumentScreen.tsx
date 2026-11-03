@@ -38,6 +38,7 @@ import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, stripLeadingTitle } from '@/lib/document'
 import { documentName, pageLabel, pagesLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
+import { KEEP_PLACE } from '@/lib/nav'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { panelAnchor, roomAround } from '@/lib/popover'
 import { regionDraft, type RegionBox } from '@/lib/region'
@@ -627,7 +628,7 @@ export function DocumentScreen() {
       to: '/corpus/$documentId',
       params: { documentId },
       search: next,
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -717,6 +718,8 @@ export function DocumentScreen() {
           to: '/corpus/$documentId',
           params: { documentId },
           search: { page_from: start, page_to: Math.min(start + span, last) },
+          // A page is a place inside the document, reached the same way by key and by click.
+          ...KEEP_PLACE,
         })
         return
       }

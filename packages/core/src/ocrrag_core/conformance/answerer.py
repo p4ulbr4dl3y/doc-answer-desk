@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..ports import Answerer
-from ..types import AgentStep, Answer, AnswerOptions, Hit
+from ..types import AgentStep, Answer, AnswerOptions, Hit, PriorAttempt
 from .plugin import check_plugin_identity
 
 
@@ -53,3 +53,23 @@ async def check_answerer(
 
     empty = await answerer.answer(query, [], opts or AnswerOptions())
     assert isinstance(empty, Answer), "answerer must handle an empty hit list"
+
+    # Escalation is additive (ADR-0035): the first answerer never sets `escalation`, and
+    # every answerer must survive being handed a prior attempt it may ignore. A plugin
+    # that crashes here would break the deep search only after the first answer was paid
+    # for, which is the worst place to discover it.
+    assert answer.escalation is None, "an answerer never reports an escalation it did not run"
+    prior = PriorAttempt(
+        refusal_text="в найденных фрагментах нет ответа",
+        chunk_ids=tuple(sorted(allowed)),
+        queries=(query,),
+    )
+    again = await answerer.answer(
+        query, hits, (opts or AnswerOptions()).model_copy(update={"prior": prior})
+    )
+    assert isinstance(again, Answer), "answerer must return Answer when given a prior attempt"
+    assert again.text.strip(), "answer text must be non-empty when a prior attempt is given"
+    # Citations are not bounded here: a deeper answerer is expected to search and cite
+    # fragments the first pass never saw. Only the return shape is the contract.
+    assert again.refused in (None, True, False), "refused must be a bool or None"
+    assert again.escalation is None, "an answerer never reports an escalation it did not run"

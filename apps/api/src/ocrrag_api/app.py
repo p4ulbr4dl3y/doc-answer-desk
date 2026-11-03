@@ -1034,6 +1034,7 @@ async def ask(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
 ) -> AskResponse:
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
+    escalate = data.escalation == "auto"
     if data.session:
         answer = await state.chat.ask(
             principal,
@@ -1043,6 +1044,7 @@ async def ask(
             candidates=data.candidates,
             max_per_document=data.max_per_document,
             flt=flt,
+            escalate=escalate,
         )
     else:
         answer = await state.service.ask(
@@ -1052,6 +1054,7 @@ async def ask(
             candidates=data.candidates,
             max_per_document=data.max_per_document,
             flt=flt,
+            escalate=escalate,
         )
     return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
 
@@ -1074,6 +1077,8 @@ async def ask_stream(
     namespace = state.service.namespace
     session = data.session
 
+    escalate = data.escalation == "auto"
+
     async def run(sink: ProgressSink) -> None:
         if session:
             await state.chat.ask(
@@ -1084,6 +1089,7 @@ async def ask_stream(
                 candidates=data.candidates,
                 max_per_document=data.max_per_document,
                 flt=flt,
+                escalate=escalate,
                 progress=sink,
             )
         else:
@@ -1094,6 +1100,7 @@ async def ask_stream(
                 candidates=data.candidates,
                 max_per_document=data.max_per_document,
                 flt=flt,
+                escalate=escalate,
                 progress=sink,
             )
 
@@ -1245,9 +1252,15 @@ async def list_recorded_sessions(
     state: State,
     limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     before: Annotated[str | None, Parameter(max_length=128)] = None,
+    q: Annotated[str | None, Parameter(max_length=MAX_CORPUS_QUERY_CHARS)] = None,
 ) -> SessionsResponse:
-    """Sessions this caller may see, newest first, one page at a time."""
-    page = await list_session_page(principal, state.sessions_root, limit=limit, before=before)
+    """Sessions this caller may see, newest first, one page at a time.
+
+    `q` filters by the name the list prints, on the server and before the cursor: a history
+    search that only looked at the page the client happened to load would report «не
+    найдено» about dialogues it never looked at.
+    """
+    page = await list_session_page(principal, state.sessions_root, limit=limit, before=before, q=q)
     return SessionsResponse(sessions=page.sessions, next_before=page.next_before)
 
 

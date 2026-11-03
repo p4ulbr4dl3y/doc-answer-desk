@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { coverOwnCard, roomAround, stickyTopInset } from './popover'
+
+/** A box measured in a window of the given height. jsdom has no layout, so it is faked. */
+function box(top: number, bottom: number, windowHeight: number): DOMRect {
+  Object.defineProperty(window, 'innerHeight', { value: windowHeight, configurable: true })
+  return { top, bottom, left: 0, right: 0, width: 0, height: bottom - top } as DOMRect
+}
+
+describe('roomAround', () => {
+  it('opens upwards and keeps its own size on a tall window', () => {
+    expect(roomAround(box(600, 700, 900))).toEqual({ side: 'up', size: 416 })
+  })
+
+  it('opens downwards when the room below is the roomier side', () => {
+    expect(roomAround(box(100, 200, 900))).toEqual({ side: 'down', size: 416 })
+  })
+
+  it('never asks for more height than the side it opens on has', () => {
+    // 179px above is all there is: a panel with a floor would hang out of the window.
+    expect(roomAround(box(195, 585, 502))).toEqual({ side: 'up', size: 179 })
+  })
+
+  it('is zero, not a lie, when the card fills the window', () => {
+    expect(roomAround(box(0, 400, 401)).size).toBe(0)
+  })
+
+  it('does not count the sticky masthead as room', () => {
+    // 107px above the card, but the first 57 of them belong to the header: a panel that
+    // takes them slides under the chrome, and the field at its top leaves the window.
+    expect(roomAround(box(107, 460, 500), 416, 57)).toEqual({ side: 'up', size: 34 })
+  })
+})
+
+describe('coverOwnCard', () => {
+  it('leaves a roomy side alone', () => {
+    const room = { side: 'up' as const, size: 300 }
+    expect(coverOwnCard(box(600, 700, 900), room)).toEqual(room)
+  })
+
+  it('takes the card place when neither side holds a chooser', () => {
+    const tall = box(195, 585, 502)
+    expect(coverOwnCard(tall, roomAround(tall))).toEqual({ side: 'over', size: 416 })
+  })
+
+  it('stops at the chrome instead of the window top when it covers the card', () => {
+    const short = box(40, 200, 300)
+    const panel = coverOwnCard(short, roomAround(short, 416, 57), 416, 57)
+    expect(panel).toEqual({ side: 'over', size: 127 })
+    expect(200 - panel.size).toBe(73) // 57px masthead, 16px gap
+  })
+
+  it('grows upwards from the card bottom, so the field stays on screen', () => {
+    const short = box(40, 200, 300)
+    const panel = coverOwnCard(short, roomAround(short))
+    expect(panel).toEqual({ side: 'over', size: 184 })
+    // Bottom of the panel is the bottom of the card, and it starts 16px into the window.
+    expect(200 - panel.size).toBe(16)
+  })
+})
+
+describe('stickyTopInset', () => {
+  function header(position: string, bottom: number): HTMLElement {
+    const node = document.createElement('header')
+    node.style.position = position
+    node.style.top = '0'
+    node.getBoundingClientRect = () =>
+      ({ top: 0, bottom, left: 0, right: 0, width: 0, height: bottom }) as DOMRect
+    document.body.append(node)
+    return node
+  }
+
+  it('measures the masthead that is pinned to the top', () => {
+    header('sticky', 57)
+    expect(stickyTopInset()).toBe(57)
+  })
+
+  afterEach(() => document.body.replaceChildren())
+
+  it('ignores headers that do not pin to the window top', () => {
+    const scrolled = header('sticky', 57)
+    scrolled.getBoundingClientRect = () => ({ top: 400, bottom: 457 }) as DOMRect
+    header('static', 30)
+    expect(stickyTopInset()).toBe(0)
+  })
+})

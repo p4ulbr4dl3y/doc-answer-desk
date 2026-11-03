@@ -9,7 +9,14 @@ import httpx
 import pytest
 from ocrrag_core import AnswerDelta, AnswerOptions, Citation, Hit, PermanentError, Turn
 from ocrrag_core.types import Chunk
-from ocrrag_plugin_answerer_plain import PlainAnswerer, PlainSettings
+from ocrrag_lib_answer import JSON_INSTRUCTION
+from ocrrag_plugin_answerer_plain import (
+    DEFAULT_SYSTEM_PROMPT,
+    PlainAnswerer,
+    PlainSettings,
+    default_system_prompt,
+    served_system_prompt,
+)
 from ocrrag_plugin_answerer_plain.answerer import (
     EMPTY_ANSWER,
     REPAIR_PROMPT,
@@ -487,3 +494,165 @@ async def test_a_repair_after_streaming_is_delivered_as_the_whole_answer():
     assert deltas == ["Штраф 500 [d:2]"], "the repair is not appended as a second beginning"
     assert answer.text == "Штраф 500 [d:2]."
     assert bodies[1].get("stream") is None, "the repair call is blocking"
+
+
+async def test_json_verdict_answers_without_the_text_marker():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой штраф",
+            [hit("d:2", "штраф 500")],
+            AnswerOptions(auto_citations=False),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]"
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+    assert answer.refused is False
+    assert "Формат ответа: один JSON-объект" in bodies[0]["messages"][0]["content"]
+
+
+async def test_json_verdict_refusal_drops_citations_the_model_still_quoted():
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {
+            "answer": "ОТКАЗ: во фрагментах нет данных о сроках, есть только штраф [d:2]",
+            "refusal": True,
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == (), "a refusal must not carry the chunk it quoted"
+    assert answer.text == ("во фрагментах нет данных о сроках, есть только штраф"), (
+        "the marker goes with the citation: an id the reader cannot open is noise"
+    )
+
+
+async def test_json_verdict_falls_back_to_the_marker_when_the_provider_ignores_the_schema():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+
+
+async def test_a_provider_that_withdraws_the_schema_still_answers_as_text():
+    """The provider answered "This response_format type is unavailable now" for ~1 in 30.
+
+    Every such request was a failed answer with no fallback: the schema lives in
+    `extra_body`, so the retry needs a second client, and the marker path does the rest.
+    """
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if "response_format" in bodies[-1]:
+            return httpx.Response(
+                400, json={"error": {"message": "This response_format type is unavailable now"}}
+            )
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: нет данных о сроках."))
+
+    plugin = await make_plugin(
+        handler, json_verdict=True, extra_body={"response_format": {"type": "json_schema"}}
+    )
+    try:
+        answer = await plugin.answer(
+            "какой срок", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2, "one rejected call, one retry"
+    assert "response_format" in bodies[0]
+    assert "response_format" not in bodies[1], "the retry must not repeat the rejected field"
+    assert answer.refused is True
+    assert answer.citations == ()
+    assert answer.attrs["verdict"] == "text-fallback"
+
+
+async def test_json_verdict_mode_does_not_stream_raw_json():
+    seen: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        assert request.content
+        assert b'"stream"' not in request.content, "structured replies are not streamed"
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        answer = await plugin.answer(
+            "штраф",
+            [hit("d:2", "штраф 500")],
+            AnswerOptions(auto_citations=False, progress=seen.append),
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.text == "Штраф 500 [d:2]"
+    assert [event for event in seen if isinstance(event, AnswerDelta)] == []
+
+
+def test_text_mode_prompt_keeps_the_marker_and_json_mode_drops_it():
+    """The prompt must match the mode that is served, not merely be a good prompt.
+
+    A marker the schema ignores is not harmless: a model trained on instructions that promise
+    `ОТКАЗ:` while the target says "refusal": true learns to satisfy the sentence the reader
+    never sees. So the two variants differ exactly in the refusal wording.
+    """
+    text = default_system_prompt(json_verdict=False)
+    structured = default_system_prompt(json_verdict=True)
+
+    assert text == DEFAULT_SYSTEM_PROMPT
+    assert "ОТКАЗ:" in text
+    assert "refusal" not in text
+    assert "ОТКАЗ" not in structured
+    assert '"refusal": true' in structured
+    assert "Как заполнять refusal" in structured
+    # The rules themselves are shared: only the refusal part may differ.
+    assert structured.count("Каждый факт подкрепляй id фрагмента") == 1
+    assert structured.count("Таблицу читай по заголовкам") == 1
+
+
+def test_empty_system_prompt_means_the_default_for_the_served_mode():
+    assert PlainSettings().system_prompt == ""
+    assert PlainSettings(json_verdict=True).system_prompt == ""
+
+
+def test_served_system_prompt_is_what_the_builder_asks_for():
+    """One function owns the decision, so a dataset cannot be built on a prompt we do not send.
+
+    The regression that motivated this: the builder rebuilt the system message from its own spec
+    key, the key was missing, and 1356 paid answers were produced with no rules at all. Whoever
+    needs the prompt now asks the plugin, and the answer is non-empty by construction.
+    """
+    text_mode = served_system_prompt(PlainSettings())
+    structured = served_system_prompt(PlainSettings(json_verdict=True))
+
+    assert text_mode == DEFAULT_SYSTEM_PROMPT
+    assert structured.startswith(default_system_prompt(json_verdict=True))
+    assert structured.endswith(JSON_INSTRUCTION)
+    assert "ОТКАЗ" not in structured

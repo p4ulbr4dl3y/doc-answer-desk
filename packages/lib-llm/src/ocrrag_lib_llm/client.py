@@ -45,11 +45,25 @@ CONTEXT_OVERFLOW_MARKERS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class Usage:
-    """Billed tokens for one request. Absent when the server does not report them."""
+    """Billed tokens for one request. Absent when the server does not report them.
+
+    Beyond the three OpenAI counters, servers disclose money and cache behaviour in their
+    own shapes, and a caller that drops them cannot audit a bill: `opencode` returns
+    `cost` (0 when a subscription pays) next to `opencode.list_cost` (what it would cost)
+    and `opencode.allowance`. `cached_tokens` and `reasoning_tokens` are kept because they
+    are the two ways a request gets quietly expensive - a cache miss pays full price for
+    every fragment, and a reasoning model bills its thinking as output.
+    """
 
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    # `None` when the server names no price at all; `0.0` when it says the call was free.
+    cost_usd: float | None = None
+    # What the call would have cost without the subscription: the number a budget needs.
+    list_cost_usd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +83,10 @@ class Reply:
     tool_calls: tuple[ToolCall, ...] = ()
     finish_reason: str = ""
     usage: Usage | None = None
+    # The model's thinking, when the server exposes it (`reasoning_content` or
+    # `reasoning`). Never merged into `content`: a caller that wants to show thinking
+    # must opt in, and a caller that only reads `content` must not see it.
+    reasoning: str = ""
 
 
 @dataclass(frozen=True)
@@ -84,6 +102,8 @@ class Delta:
     text: str = ""
     finish_reason: str = ""
     usage: Usage | None = None
+    # Streamed thinking arrives as its own delta field, interleaved with `text`.
+    reasoning: str = ""
 
 
 async def accumulate_stream(
@@ -96,6 +116,7 @@ async def accumulate_stream(
     appends it, while retries and error mapping stay inside `complete_stream`.
     """
     parts: list[str] = []
+    thoughts: list[str] = []
     finish_reason = ""
     usage: Usage | None = None
     async for delta in deltas:
@@ -103,11 +124,18 @@ async def accumulate_stream(
             parts.append(delta.text)
             if on_text is not None:
                 on_text(delta.text)
+        if delta.reasoning:
+            thoughts.append(delta.reasoning)
         if delta.finish_reason:
             finish_reason = delta.finish_reason
         if delta.usage is not None:
             usage = delta.usage
-    return Reply(content="".join(parts), finish_reason=finish_reason, usage=usage)
+    return Reply(
+        content="".join(parts),
+        finish_reason=finish_reason,
+        usage=usage,
+        reasoning="".join(thoughts),
+    )
 
 
 def chat_path_for(base_url: str) -> str:
@@ -348,6 +376,7 @@ class ChatClient:
             tool_calls=_tool_calls(message),
             finish_reason=finish if isinstance(finish, str) else "",
             usage=_usage(payload.get("usage")),
+            reasoning=_reasoning(message),
         )
 
 
@@ -426,12 +455,15 @@ async def _stream_deltas(response: httpx.Response, deadline: float | None) -> As
         if not isinstance(content, str):
             raise LlmFailed("chat stream delta content is not a string")
 
+        thinking = delta.get("reasoning_content", delta.get("reasoning"))
+        reasoning = thinking if isinstance(thinking, str) else ""
+
         finish = first.get("finish_reason")
         finish_reason = finish if isinstance(finish, str) else ""
         if finish_reason:
             finished = True
-        if content or finish_reason or usage is not None:
-            yield Delta(text=content, finish_reason=finish_reason, usage=usage)
+        if content or reasoning or finish_reason or usage is not None:
+            yield Delta(text=content, finish_reason=finish_reason, usage=usage, reasoning=reasoning)
 
     if not done and not finished:
         raise LlmFailed("chat stream ended before the answer was complete")
@@ -443,6 +475,39 @@ def _count(value: object) -> int:
     return value
 
 
+def _money(value: object) -> float | None:
+    """A price, or `None` when the server reports none. `0` is a real answer: free."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value < 0:
+        return None
+    return float(value)
+
+
+def _detail(raw: object, key: str, field: str) -> int:
+    """`prompt_tokens_details.cached_tokens` and friends; absent or odd values count as 0."""
+    if not isinstance(raw, dict):
+        return 0
+    details = raw.get(key)
+    if not isinstance(details, dict):
+        return 0
+    return _count(details.get(field))
+
+
+def _reasoning(message: Mapping[str, Any]) -> str:
+    """The thinking, under either of the two field names providers use.
+
+    vLLM, llama.cpp and DeepSeek put it in `reasoning_content`; OpenRouter-style gateways
+    in `reasoning`. A server may send both or neither, so the first non-empty string wins
+    and a non-string is ignored instead of failing the answer.
+    """
+    for key in ("reasoning_content", "reasoning"):
+        value = message.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
 def _usage(raw: object) -> Usage | None:
     """Servers report usage differently; a malformed value must not break the answer."""
     if not isinstance(raw, dict):
@@ -452,7 +517,17 @@ def _usage(raw: object) -> Usage | None:
     total = _count(raw.get("total_tokens")) or prompt + completion
     if prompt == 0 and completion == 0:
         return None
-    return Usage(prompt_tokens=prompt, completion_tokens=completion, total_tokens=total)
+    billing = raw.get("opencode")
+    billing = billing if isinstance(billing, dict) else {}
+    return Usage(
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=total,
+        cached_tokens=_detail(raw, "prompt_tokens_details", "cached_tokens"),
+        reasoning_tokens=_detail(raw, "completion_tokens_details", "reasoning_tokens"),
+        cost_usd=_money(raw.get("cost")),
+        list_cost_usd=_money(billing.get("list_cost")) or _money(raw.get("cost")),
+    )
 
 
 def _is_context_overflow(response: httpx.Response) -> bool:

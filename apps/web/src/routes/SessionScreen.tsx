@@ -5,15 +5,19 @@ import { can, useDocumentLookup, useDocuments, useLiveAsk, useMe, useSession } f
 import type { LiveTurn } from '@/api/queries'
 import type { Citation, SessionMessage } from '@/api/types'
 import type { DocumentRef } from '@/components/Answer'
+import { claimsOf, parseAnswer } from '@/lib/answer'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { SessionHeader } from '@/components/SessionHeader'
+import { QuestionIndex } from '@/components/QuestionIndex'
 import { VerificationDock } from '@/components/VerificationDock'
+import type { SourceMeta } from '@/components/VerificationDock'
 import { RequestSettings } from '@/components/RequestSettings'
 import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
-import { documentName, documentsDative, documentsLabel } from '@/lib/format'
+import { KEEP_PLACE } from '@/lib/nav'
+import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
@@ -174,8 +178,63 @@ export function SessionScreen() {
     for (const citation of fromLive) map.set(citationKey(citation), citation)
     return map
   }, [shown, fromLive])
+  // The number the answer printed (`[1]`), the question that found the fragment and the
+  // sentence that cited it: the panel says which source this is in the numbering on
+  // screen, and shows the claim the fragment has to answer. Numbering is the answer's own
+  // list, so it matches the sources below the answer even when several answers are open.
+  const sourceMeta = useMemo(() => {
+    const meta = new Map<string, SourceMeta>()
+    const number = (citations: readonly Citation[], question: string, text: string) => {
+      const claims = claimsOf(parseAnswer(text, citations))
+      citations.forEach((citation, index) => {
+        const claim = claims.get(index + 1)
+        meta.set(
+          citationKey(citation),
+          claim ? { number: index + 1, question, claim } : { number: index + 1, question },
+        )
+      })
+    }
+    let question = ''
+    for (const message of shown) {
+      if (message.role === 'user') {
+        question = message.text
+        continue
+      }
+      number(message.citations, question, message.text)
+    }
+    // Hits a live turn showed but its answer did not cite have no number in the answer:
+    // they are still readable, and the panel says only what it knows.
+    return meta
+  }, [shown])
+
+  // The same, for the turn still arriving: it is one message, so it is cheap to redo on
+  // every token, and the settled log above is not walked again for it.
+  const liveMeta = useMemo(() => {
+    const meta = new Map<string, SourceMeta>()
+    const answer = live?.answer?.answer
+    if (!answer) return meta
+    const claims = claimsOf(parseAnswer(answer.text, answer.citations))
+    answer.citations.forEach((citation, index) => {
+      const claim = claims.get(index + 1)
+      const question = live?.query ?? ''
+      meta.set(
+        citationKey(citation),
+        claim ? { number: index + 1, question, claim } : { number: index + 1, question },
+      )
+    })
+    return meta
+  }, [live?.answer?.answer, live?.query])
+
+  const panelMeta = useMemo(() => new Map([...sourceMeta, ...liveMeta]), [sourceMeta, liveMeta])
+
   // A hand-edited link can spell `open` as a single string; only the list form opens tabs.
   const openKeys = Array.isArray(params.open) ? params.open : []
+  // The list below each answer marks the rows the panel is showing: the panel counts from
+  // the answer, and the list has to agree with it without the reader counting.
+  const openKeySet = useMemo(
+    () => new Set(Array.isArray(params.open) ? params.open : []),
+    [params.open],
+  )
   const openCitations = openKeys
     .map((key) => byKey.get(key))
     .filter((citation): citation is Citation => citation !== undefined)
@@ -206,7 +265,7 @@ export function SessionScreen() {
       to: '/chat/$sessionId',
       params: { sessionId },
       search: (prev) => ({ ...prev, open, tab: key }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -221,7 +280,7 @@ export function SessionScreen() {
         open: open.length > 0 ? open : undefined,
         tab: open.length > 0 ? open[open.length - 1] : undefined,
       }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -231,17 +290,15 @@ export function SessionScreen() {
       to: '/chat/$sessionId',
       params: { sessionId },
       search: (prev) => ({ ...prev, open: undefined, tab: undefined }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
   const docs = params.docs ?? []
+  // One mapping for every document row: the picker, the chips and the index all name a
+  // document the same way (`lib/format`).
   const options = useMemo(
-    () =>
-      (corpus.data?.documents ?? []).map((doc) => ({
-        id: doc.document_id,
-        name: documentName(doc),
-      })),
+    () => (corpus.data?.documents ?? []).map(documentOption),
     [corpus.data?.documents],
   )
   const chosen = docs.map(
@@ -287,6 +344,9 @@ export function SessionScreen() {
   // stays where they were instead of being thrown to the bottom.
   useEffect(() => {
     if (!stick.current) return
+    // A link to a question asks for that question, not for the end of the dialogue; the
+    // index writes these links, so they have to survive the page that writes them.
+    if (/^#turn-\d+$/.test(window.location.hash)) return
     endRef.current?.scrollIntoView({ block: 'nearest' })
   }, [lastSeq, live?.text.length, live?.steps.length])
 
@@ -325,7 +385,7 @@ export function SessionScreen() {
       // in the middle of reading.
       // `md:flex-1` lets the column take the rest of the window, so the composer can rest on
       // the bottom edge instead of guessing that edge from the header's height.
-      className="grid gap-8 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12"
+      className="grid gap-8 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12"
     >
       <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
         <div className="border-b border-rule pb-4">
@@ -362,8 +422,20 @@ export function SessionScreen() {
                 </Button>
               </div>
             ) : null}
-            <ChatMessages messages={shown} documents={documents} onSelect={openCitation} />
-            {live ? <LiveAnswer turn={live} documents={documents} onSelect={openCitation} /> : null}
+            <ChatMessages
+              messages={shown}
+              documents={documents}
+              onSelect={openCitation}
+              activeKeys={openKeySet}
+            />
+            {live ? (
+              <LiveAnswer
+                turn={live}
+                documents={documents}
+                onSelect={openCitation}
+                activeKeys={openKeySet}
+              />
+            ) : null}
           </>
         ) : null}
 
@@ -449,24 +521,7 @@ export function SessionScreen() {
             : 'hidden 2xl:order-1 2xl:block'
         }
       >
-        <nav aria-label="Вопросы диалога" className="sticky top-[7.5rem] space-y-2.5">
-          <p className="rule-label">Вопросы</p>
-          <ol className="space-y-2">
-            {outline.map((item, index) => (
-              <li key={item.seq} className="flex gap-2">
-                <span className="numeric mt-[0.15em] shrink-0 font-mono text-micro text-ink-faint">
-                  {index + 1}
-                </span>
-                <a
-                  href={`#turn-${item.seq}`}
-                  className="line-clamp-2 text-caption leading-4 text-ink-soft transition-colors duration-150 ease-out-quick can-hover:text-ink"
-                >
-                  {item.text}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <QuestionIndex items={outline} />
       </aside>
 
       {openCitations.length > 0 ? (
@@ -475,12 +530,13 @@ export function SessionScreen() {
           open={openCitations}
           activeKey={activeKey}
           documents={documents}
+          sources={panelMeta}
           onActivate={(key) =>
             void navigate({
               to: '/chat/$sessionId',
               params: { sessionId },
               search: (prev) => ({ ...prev, tab: key }),
-              replace: true,
+              ...KEEP_PLACE,
             })
           }
           onClose={closeCitation}

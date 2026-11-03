@@ -267,9 +267,10 @@ class Citation(Spec):
 
 
 # What an answerer did, in the vocabulary a reader can follow: retrieval, the agent's
-# own search, reranking, and generation. The set is closed so a client maps every step to
-# a phrase instead of printing a token it does not know.
-StepKind = Literal["retrieve", "tool_search", "rerank", "generate"]
+# own search, reranking, generation, and the hand-off to a deeper answerer. The set is
+# closed so a client maps every step to a phrase instead of printing a token it does not
+# know.
+StepKind = Literal["retrieve", "tool_search", "rerank", "generate", "escalate"]
 
 
 class AgentStep(Spec):
@@ -288,6 +289,32 @@ class AgentStep(Spec):
     duration_ms: int = 0
 
 
+class EscalationInfo(Spec):
+    """How the second answerer's attempt ended, when the first one refused.
+
+    A field, not `attrs["escalation.*"]`: a client shows a "deep search" chip and an
+    operator reads why it cost 40 seconds, and neither should parse key names out of a
+    free-form dict (ADR-0035 names untyped attrs as the debt this replaces).
+
+    `outcome="failed"` means the second answerer raised or ran out of budget: `text` is
+    then the first refusal, not a deeper answer, and `error` says what went wrong.
+    """
+
+    answerer: str
+    outcome: Literal["answered", "refused", "failed"] = "answered"
+    # What the first answerer said, trimmed. Kept because "the deep pass refused too" reads
+    # differently when the first refusal was itself vague.
+    first_refusal: str = ""
+    prior_chunks: int = 0
+    seconds: float = 0.0
+    error: str = ""
+
+    @property
+    def produced(self) -> bool:
+        """Did a deeper answerer actually answer or refuse, rather than fail?"""
+        return self.outcome != "failed"
+
+
 class Answer(Spec):
     text: str
     citations: tuple[Citation, ...] = ()
@@ -298,9 +325,32 @@ class Answer(Spec):
     refused: bool | None = None
     truncated: bool = False
     steps: tuple[AgentStep, ...] = ()
+    # Set by the core when a second answerer ran after the first one refused: who it was,
+    # how it ended, what it cost. `None` on every answer the first answerer produced.
+    escalation: EscalationInfo | None = None
     # Free-form diagnostics only. Anything a consumer branches on belongs in a typed field
     # above; `attrs` is for traces and operators.
     attrs: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def escalated(self) -> bool:
+        """Did the text come from the second answerer? A failed attempt did not."""
+        return self.escalation is not None and self.escalation.produced
+
+
+class PriorAttempt(Spec):
+    """What the first answerer already did, so the second one does not repeat it.
+
+    Additive by ADR-0035: an answerer that ignores `prior` stays valid, and one that
+    reads it learns which fragments were already shown (`chunk_ids`) and what the model
+    concluded (`refusal_text`). Without that list a deeper answerer re-finds the same
+    chunks and spends its budget re-reading them.
+    """
+
+    kind: Literal["refused"] = "refused"
+    refusal_text: str = ""
+    chunk_ids: tuple[str, ...] = ()
+    queries: tuple[str, ...] = ()
 
 
 class StepStarted(Spec):
@@ -394,11 +444,14 @@ class BudgetOptions(Spec):
     """Hard limits enforced by the core, so a buggy plugin cannot spin forever.
 
     The loop budget (steps, tool calls, tokens) belongs to the plugin that runs the loop;
-    the core only bounds wall-clock time.
+    the core only bounds wall-clock time. `escalation_s` bounds the optional second
+    answerer separately: a deep search must not be able to eat the whole turn budget of a
+    question that already has an answer.
     """
 
     deadline_s: float = 120.0
     stage_deadline_s: float = 300.0
+    escalation_s: float = 60.0
 
 
 class RetryOptions(Spec):
@@ -427,6 +480,9 @@ class AnswerOptions(Spec):
     context: ContextOptions = ContextOptions()
     auto_citations: bool = True
     history: tuple[Turn, ...] = ()
+    # Set by the core only when an escalation runs: the second answerer is told what the
+    # first one saw and why it gave up. A caller never sets this field.
+    prior: PriorAttempt | None = None
     # An observer, not a port method: `Answerer.answer` keeps its signature (ADR-0035),
     # and a plugin that has nothing to report simply ignores the callback. The pipeline
     # always installs one to collect `Answer.steps`; an app may wrap it to stream events.

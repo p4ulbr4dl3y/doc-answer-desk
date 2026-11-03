@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -138,6 +138,42 @@ describe('PaletteDialog', () => {
     dialog({ documents: [], sessions: [], loading: true })
     expect(screen.getByText('Загружаю…')).toBeInTheDocument()
     expect(screen.queryByText('Ничего не нашлось.')).not.toBeInTheDocument()
+  })
+
+  it('does not let a pointer that is merely resting on a row take the cursor', () => {
+    // The palette opens under a still pointer; `mouseenter` fires there too, which handed the
+    // cursor to whatever row happened to be underneath and let Enter open it.
+    dialog()
+    const second = screen.getAllByRole('option')[1]
+    fireEvent.mouseEnter(second as HTMLElement)
+    expect(screen.getByRole('combobox')).toHaveAttribute(
+      'aria-activedescendant',
+      'palette-option-action:new-chat',
+    )
+
+    fireEvent.mouseMove(second as HTMLElement)
+    expect(screen.getByRole('combobox')).toHaveAttribute(
+      'aria-activedescendant',
+      second?.getAttribute('id') ?? '',
+    )
+  })
+
+  it('tells the caller what was typed, so the index can be asked too', async () => {
+    const onQuery = vi.fn()
+    dialog({ onQuery })
+    await userEvent.type(screen.getByRole('combobox'), 'газ')
+    expect(onQuery).toHaveBeenLastCalledWith('газ')
+  })
+
+  it('tells two documents with one name apart by the part of the file that differs', () => {
+    const twin = (id: string, sourceName: string) =>
+      ({ ...DOCUMENTS[0], document_id: id, source_name: sourceName }) as DocumentInfo
+    dialog({
+      documents: [twin('doc-1', 'prikaz-41.pdf'), twin('doc-2', 'prikaz-42.pdf')],
+      sessions: [],
+    })
+    expect(screen.getByText('…41.pdf')).toBeInTheDocument()
+    expect(screen.getByText('…42.pdf')).toBeInTheDocument()
   })
 
   it('tells a reader when a query matches nothing', async () => {

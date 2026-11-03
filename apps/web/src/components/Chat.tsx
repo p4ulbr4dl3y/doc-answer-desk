@@ -24,10 +24,12 @@ export function ChatMessages({
   messages,
   documents,
   onSelect,
+  activeKeys,
 }: {
   messages: SessionMessage[]
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
+  activeKeys?: ReadonlySet<string>
 }) {
   if (messages.length === 0) {
     return <EmptyState title="Диалог пуст">Задайте первый вопрос в поле ниже.</EmptyState>
@@ -48,6 +50,7 @@ export function ChatMessages({
                 ts={message.ts}
                 documents={documents}
                 onSelect={onSelect}
+                activeKeys={activeKeys}
               />
             </>
           )}
@@ -65,10 +68,12 @@ export function LiveAnswer({
   turn,
   documents,
   onSelect,
+  activeKeys,
 }: {
   turn: LiveTurn
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
+  activeKeys?: ReadonlySet<string>
 }) {
   const answer = turn.answer?.answer
   const text = answer?.text ?? turn.text
@@ -86,6 +91,7 @@ export function LiveAnswer({
           citations={answer?.citations ?? []}
           documents={documents}
           onSelect={onSelect}
+          activeKeys={activeKeys}
           truncated={answer?.truncated}
           refused={answer?.refused ?? undefined}
         />

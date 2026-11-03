@@ -75,6 +75,13 @@ class AskRequest(ApiModel):
     k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
     candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
     max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
+    # On-demand deep search: `auto` lets the configured second answerer run, and only if
+    # the first one refused. Off by default, because it costs a second model loop on
+    # questions that were correctly refused.
+    escalation: Literal["off", "auto"] = Field(
+        default="off",
+        description="auto runs the pipeline's deep answerer when the first answer refused",
+    )
 
 
 class AskResponse(ApiModel):

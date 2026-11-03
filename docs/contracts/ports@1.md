@@ -124,6 +124,24 @@ An answerer that searched through the facade may cite chunks found there: citati
 stay within everything it saw - the initial `hits` plus tool results. The conformance
 suite takes those tool results as `seen_hits`, because it cannot observe the facade.
 
+A spec may declare a **second answerer** and point the first one at it with
+`escalate_to: <id>`. The core owns the chain: it validates the shape at load (two stages
+at most, one step deep, the target named by the primary), runs the second answerer only
+when the caller asked for escalation *and* the first answer set `refused=True`, and hands
+it `AnswerOptions.prior` - a `PriorAttempt(refusal_text, chunk_ids, queries)`. A plugin may
+ignore `prior`; one that reads it does not re-read fragments the first pass already saw.
+
+`Answer.escalation` is how the attempt is reported back: `EscalationInfo(answerer, outcome,
+first_refusal, prior_chunks, seconds, error)`, where `outcome` is `answered`, `refused` or
+`failed`. A first-pass answer always carries `escalation=None`. A failed attempt returns
+the first refusal with `outcome="failed"`: a deeper answerer that breaks must not turn an
+honest refusal into an error.
+
+`budget.escalation_s` is the slice the second answerer gets; it is a deadline around that
+call, not around the whole request (the caller already paid for retrieval and the first
+answer). A plugin must therefore stay cancellable: blocking the event loop inside
+`answer()` delays the core's own deadline and the first pass pays for it.
+
 `AnswerOptions.history` carries earlier `Turn(role, text, citations)` messages. It is
 per-request input, not pipeline configuration: the core stays stateless and stores nothing.
 `ask()` copies the caller's turns into the options; a plain answerer may ignore them, an
@@ -136,7 +154,10 @@ the core neither reads nor writes session storage.
 
 `reciprocal_rank_fusion`, `pack`, `estimate_tokens`, eval metrics, citation assembly, budget
 enforcement. Pure functions or policy: 20 lines of arithmetic with no I/O and no vendor.
-`SearchFn` is a dependency type, not a registered port: no entry point, no version.
+`SearchFn` and `MultiSearchFn` are dependency types, not registered ports: no entry point,
+no version. An answerer gets both at `setup()`; `MultiSearchFn` fuses several
+reformulations of one question into a single ranked list (RRF, one rerank anchored on the
+question) so a model does not have to choose which of its own queries to believe.
 
 ## Changing a contract
 

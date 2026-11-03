@@ -15,6 +15,7 @@ from ocrrag_lib_answer import (
     refusal,
     resolve_citations,
     select_hits,
+    strip_citation_markers,
     strip_tool_markup,
     truncate_chars,
 )
@@ -103,6 +104,13 @@ def test_markers_come_from_prose_only():
     assert citation_markers(text) == ["a1", "c3"]
 
 
+def test_stripped_markers_leave_the_sentences_and_the_code_alone():
+    text = "Штраф [a1], срок [b2] .\n```\n[fenced] stays\n```\n[ссылка](https://example.org) [c3]"
+    assert strip_citation_markers(text) == ("Штраф, срок.\n```\n[fenced] stays\n```\nссылка"), (
+        "prose markers go, code blocks and link labels do not"
+    )
+
+
 def test_citations_resolve_only_against_seen_chunks():
     seen = {"a1": hit("a1", "текст")}
     resolved = resolve_citations(["a1", "выдуманный", "a1"], seen)
@@ -173,3 +181,22 @@ def test_no_history_limit_means_no_history():
     messages: list[dict[str, str]] = []
     append_history(messages, (Turn(role="user", text="hi"),), max_tokens=0)
     assert messages == []
+
+
+def test_verdict_parses_a_fenced_object() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    assert parse_verdict('```json\n{"answer": "нет", "refusal": true}\n```') == ("нет", True)
+
+
+def test_verdict_ignores_prose_around_the_object() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    assert parse_verdict('Вот ответ: {"answer": "500", "refusal": false} готово') == ("500", False)
+
+
+def test_verdict_rejects_a_partial_object() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    assert parse_verdict('{"answer": "500"}') is None
+    assert parse_verdict("просто текст") is None

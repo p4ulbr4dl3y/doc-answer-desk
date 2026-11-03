@@ -200,7 +200,131 @@ export function documentName(doc: {
   )
 }
 
+/**
+ * Names that two documents share. A row prints the file it came from only then: where a
+ * name is unique, the source is the ingest's key repeated under a name that already said
+ * it, and "ПРИКАЗЫВАЮ:" six times tells a reader nothing about which one they want.
+ */
+export function collidingNames(names: readonly string[]): ReadonlySet<string> {
+  const counts = new Map<string, number>()
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name))
+}
+
 /** One lookup for screens that render citations by document id. */
+/** How much of the shared part survives: the tail of its last word, and no more. */
+const SHARED_CONTEXT = 4
+/** Below this many shared characters the shared part is not what makes a file unreadable. */
+const SHARED_MIN = 6
+/** And below this much saved room, a leading `…` costs more than it buys. */
+const SAVED_MIN = 6
+
+/** Where a file name separates its parts: the tail after the last one is worth keeping. */
+const SEPARATORS = ['-', '_', ' ', '/', '.'] as const
+
+/**
+ * What the eye needs from a file name that six identical titles share: the part that differs.
+ *
+ * Six rows called "ПРИКАЗЫВАЮ:" can only be told apart by `prikaz-41.pdf` and `prikaz-42.pdf`,
+ * and the segment they share is printed — and truncated — six times. Dropping it leaves
+ * `…41.pdf` and `…42.pdf`: the one character that answers the choice, in the width of a word.
+ * The rest of the name is untouched, and a label with nothing shared with its twins comes back
+ * as it went in.
+ */
+export function elideShared(labels: readonly string[]): Map<string, string> {
+  const shown = new Map(labels.map((label) => [label, label]))
+  const unique = [...shown.keys()]
+  const first = unique[0]
+  if (unique.length < 2 || first === undefined) return shown
+
+  const shortest = Math.min(...unique.map((label) => label.length))
+  let prefix = 0
+  while (prefix < shortest && unique.every((label) => label[prefix] === first[prefix])) prefix += 1
+  let suffix = 0
+  while (
+    suffix < shortest - prefix &&
+    unique.every((label) => label[label.length - 1 - suffix] === first[first.length - 1 - suffix])
+  ) {
+    suffix += 1
+  }
+  if (prefix + suffix < SHARED_MIN) return shown
+
+  // The tail of the shared part after its last separator: `prikaz-4` keeps its `4`, because
+  // `…41.pdf` still reads as the number a person is looking for. When the shared part *ends*
+  // at a separator there is no such tail, and a fragment of the previous word would only
+  // invent one (`…ort-6mnth-2026.pdf`).
+  const shared = first.slice(0, prefix)
+  const cut = Math.max(...SEPARATORS.map((mark) => shared.lastIndexOf(mark)))
+  const context = shared.slice(cut + 1).slice(-SHARED_CONTEXT)
+  const keep = first.slice(first.length - suffix)
+
+  for (const label of unique) {
+    const differ = label.slice(prefix, label.length - suffix)
+    const candidate = `…${context}${differ}${keep}`
+    // Eliding has to buy room worth a leading `…`: three characters of a forty-character
+    // name are not worth saying "part of this name is elsewhere".
+    if (label.length - candidate.length >= SAVED_MIN) shown.set(label, candidate)
+  }
+  return shown
+}
+
+/**
+ * What to print as the second line of each row: the label, minus the part it shares with the
+ * rows that carry the same name. A list is the only place that sees both twins, so it is the
+ * only place that can decide what distinguishes them — the picker, the corpus table and the
+ * palette all ask this one question.
+ */
+export function elideUnderNames(
+  rows: readonly { id: string; name: string; label: string }[],
+): Map<string, string> {
+  const groups = new Map<string, { id: string; label: string }[]>()
+  for (const row of rows) {
+    const group = groups.get(row.name) ?? []
+    group.push({ id: row.id, label: row.label })
+    groups.set(row.name, group)
+  }
+  const shown = new Map<string, string>()
+  for (const group of groups.values()) {
+    const elided = elideShared(group.map((row) => row.label))
+    for (const row of group) shown.set(row.id, elided.get(row.label) ?? row.label)
+  }
+  return shown
+}
+
+/**
+ * One row of a document list: what it is called, and the file it came from. The picker, the
+ * chips and the rows the index answers with share the shape, so a document is named the same
+ * everywhere it appears.
+ */
+export type DocumentOption = {
+  id: string
+  name: string
+  /**
+   * The file the document came from. Printed when two documents share a name — six rows
+   * called "ПРИКАЗЫВАЮ:" — and when the file is the line the query found.
+   */
+  meta?: string
+}
+
+/**
+ * An indexed document as a list row. The name is the one the rest of the app uses
+ * (`documentName`), and the file is the ingest key without its folder and hash, so a row
+ * never shows a path where a file name belongs.
+ */
+export function documentOption(doc: {
+  document_id: string
+  title?: string | undefined
+  heading?: string | undefined
+  source_name?: string | undefined
+  source?: string | undefined
+}): DocumentOption {
+  return {
+    id: doc.document_id,
+    name: documentName(doc),
+    meta: fileLabel(doc.source_name || doc.source || '') || undefined,
+  }
+}
+
 export function documentNames(
   documents: readonly {
     document_id: string

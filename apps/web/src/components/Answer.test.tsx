@@ -164,4 +164,20 @@ describe('Answer', () => {
     expect(screen.queryByRole('button', { name: /Счёт/ })).not.toBeInTheDocument()
     expect(onSelect).not.toHaveBeenCalled()
   })
+
+  it('marks the source the panel is showing as the current row', () => {
+    const second: Citation = { ...CITATION, chunk_id: 'chunk-2', page_from: 5 }
+    render(
+      <Answer
+        text="Оплата в течение 30 дней [chunk-1]. Отсрочка даётся на месяц [chunk-2]."
+        citations={[CITATION, second]}
+        documents={DOCUMENTS}
+        onSelect={vi.fn()}
+        activeKeys={new Set(['doc-1:5:2'])}
+      />,
+    )
+    const rows = screen.getAllByRole('button', { name: /Счёт/ })
+    expect(rows[1]).toHaveAttribute('aria-current', 'true')
+    expect(rows[0]).not.toHaveAttribute('aria-current')
+  })
 })

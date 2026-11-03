@@ -1,20 +1,22 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { can, useDocuments, useLiveAsk, useMe, useSessions } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
+import { RecentDialogs } from '@/components/RecentDialogs'
 import { RequestSettings } from '@/components/RequestSettings'
-import { Button, EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
+import { EmptyState, ErrorNotice } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
+import { KEEP_PLACE } from '@/lib/nav'
 import {
   corpusPages,
   documentName,
   documentsDative,
+  documentOption,
   documentsLabel,
-  formatDate,
 } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
@@ -25,7 +27,6 @@ export function NewChatScreen() {
   const me = useMe()
   const ask = useLiveAsk()
   const navigate = useNavigate()
-  const sessions = useSessions(20)
   // The picker needs names, and one page covers a normal corpus; a document that is
   // missing from it still keeps its id in the link and is named honestly in the chip.
   const corpus = useDocuments(undefined, 200)
@@ -36,12 +37,10 @@ export function NewChatScreen() {
 
   const allowed = can(me.data, 'ask')
   const corpusEmpty = corpus.data?.total === 0
+  // One mapping for every document row: the picker, the chips and the index all name a
+  // document the same way (`lib/format`).
   const options = useMemo(
-    () =>
-      (corpus.data?.documents ?? []).map((doc) => ({
-        id: doc.document_id,
-        name: documentName(doc),
-      })),
+    () => (corpus.data?.documents ?? []).map(documentOption),
     [corpus.data?.documents],
   )
   const selected = docs.map(
@@ -65,7 +64,7 @@ export function NewChatScreen() {
     void navigate({
       to: '/',
       search: (prev) => ({ ...prev, q: query.trim() || undefined, ...patch }),
-      replace: true,
+      ...KEEP_PLACE,
     })
   }
 
@@ -102,7 +101,7 @@ export function NewChatScreen() {
   }
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
       {/* The left margin carries what the question is asked against: the corpus. It is a
           fact, not a prompt suggestion, and it sits where the dialogue's index sits, so
           the text keeps one place on the screen from the first visit onward. */}
@@ -204,61 +203,7 @@ export function NewChatScreen() {
       </div>
 
       <aside className="min-w-0 lg:sticky lg:top-20 2xl:order-3">
-        <h2 className="rule-label border-b border-rule pb-2">Недавние диалоги</h2>
-        {sessions.isPending ? <Skeleton rows={3} className="py-3" /> : null}
-        {sessions.isError ? (
-          <div className="py-4">
-            <ErrorNotice
-              error={sessions.error}
-              title="История не загрузилась"
-              onRetry={() => void sessions.refetch()}
-            />
-          </div>
-        ) : null}
-        {sessions.data ? (
-          sessions.data.pages[0]?.sessions.length === 0 ? (
-            /* A heading over nothing is indistinguishable from a load that failed. The
-               empty state states the fact and the next step in the length of one row. */
-            <p className="py-3 text-small leading-5 text-ink-faint">
-              Пока ни одного диалога. Первый вопрос появится здесь.
-            </p>
-          ) : (
-            <>
-              <ul className="divide-y divide-rule">
-                {sessions.data.pages.flatMap((page) =>
-                  page.sessions.map((session) => (
-                    <li key={session.session_id}>
-                      <Link
-                        to="/chat/$sessionId"
-                        params={{ sessionId: session.session_id }}
-                        className="group -mx-2 block min-h-14 rounded-control px-2 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
-                      >
-                        <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
-                          {session.title}
-                        </p>
-                        <p className="numeric mt-1 font-mono text-caption text-ink-faint">
-                          {formatDate(session.started_at)}
-                        </p>
-                      </Link>
-                    </li>
-                  )),
-                )}
-              </ul>
-              {sessions.hasNextPage ? (
-                <div className="border-t border-rule pt-3">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void sessions.fetchNextPage()}
-                    disabled={sessions.isFetchingNextPage}
-                  >
-                    {sessions.isFetchingNextPage ? 'Загружаю…' : 'Показать ещё'}
-                  </Button>
-                </div>
-              ) : null}
-            </>
-          )
-        ) : null}
+        <RecentDialogs />
       </aside>
     </div>
   )

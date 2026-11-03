@@ -5,8 +5,9 @@ next to the agent loop. It never reads `deps["search"]`, so "one retrieval, no s
 search" is a property of the code rather than a setting somebody can flip.
 
 Grounding is strict (ADR-0010): a citation must match a block that reached the prompt, and
-a refusal must carry the `ОТКАЗ:` marker. Both are read through `ocrrag_lib_answer`, the
-same helpers the agent uses, so the two modes cannot drift apart on what counts as evidence.
+a refusal must carry the `ОТКАЗ:` marker or, in `json_verdict` mode, the `refusal` field of
+the structured reply. Both are read through `ocrrag_lib_answer`, the same helpers the agent
+uses, so the two modes cannot drift apart on what counts as evidence.
 """
 
 from __future__ import annotations
@@ -36,16 +37,18 @@ from ocrrag_lib_answer import (
     append_history,
     citation_markers,
     history_citations,
+    parse_verdict,
     refusal,
     resolve_citations,
     select_hits,
+    strip_citation_markers,
     strip_tool_markup,
     user_message,
 )
 from ocrrag_lib_llm import ChatClient, Reply, accumulate_stream
 from pydantic import BaseModel
 
-from .settings import PlainSettings
+from .settings import PlainSettings, served_system_prompt
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +67,13 @@ class _Stats:
     llm_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    reasoning_chars: int = 0
+    cost_usd: float = 0.0
+    list_cost_usd: float = 0.0
+    priced: bool = False
+    verdict_fallback: bool = False
     context_overflow: bool = False
 
 
@@ -86,6 +96,7 @@ class PlainAnswerer(Answerer):
         self._settings = PlainSettings()
         self._transport = transport
         self._client: ChatClient | None = None
+        self._textual: ChatClient | None = None
 
     async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
         # `deps` is deliberately unread: the plain mode has nothing to search with, so a
@@ -102,11 +113,30 @@ class PlainAnswerer(Answerer):
             retry_backoff_s=self._settings.retry_backoff_s,
             transport=self._transport,
         )
+        # The provider can withdraw `response_format` mid-flight ("this response_format
+        # type is unavailable now"), and the schema travels in `extra_body`, so the way
+        # back to a text marker is a second client without it.
+        body = dict(self._settings.extra_body)
+        if self._settings.json_verdict and "response_format" in body:
+            body.pop("response_format")
+            self._textual = ChatClient(
+                self._settings.base_url,
+                model=self._settings.model,
+                api_key=self._settings.api_key,
+                headers=self._settings.headers,
+                extra_body=body,
+                timeout_s=self._settings.timeout_s,
+                retry_attempts=self._settings.retry_attempts,
+                retry_backoff_s=self._settings.retry_backoff_s,
+                transport=self._transport,
+            )
 
     async def aclose(self) -> None:
         client, self._client = self._client, None
-        if client is not None:
-            await client.aclose()
+        textual, self._textual = self._textual, None
+        for open_client in (client, textual):
+            if open_client is not None:
+                await open_client.aclose()
 
     async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
         if self._client is None:
@@ -126,16 +156,18 @@ class PlainAnswerer(Answerer):
         )
         seen = {hit.chunk.id: hit for hit in shown}
         earlier = history_citations(opts.history)
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": self._settings.system_prompt}
-        ]
+        system = served_system_prompt(self._settings)
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
         messages.append({"role": "user", "content": user_message(query, shown_text)})
 
         stats = _Stats()
+        # Structured output is one JSON object: streaming its deltas would show the listener
+        # braces and field names, so the answer arrives whole in `AnswerCompleted`.
+        progress = None if self._settings.json_verdict else opts.progress
         reply = await self._chat_fitted(
-            messages, history_count=history_count, stats=stats, progress=opts.progress
+            messages, history_count=history_count, stats=stats, progress=progress
         )
         if reply.finish_reason == "length" and self._settings.repair_truncated:
             repaired = await self._repair(messages, reply, stats=stats)
@@ -170,6 +202,21 @@ class PlainAnswerer(Answerer):
             del messages[1 : 1 + history_count]
             stats.context_overflow = True
             return await self._chat(messages, stats=stats, progress=progress)
+        except PermanentError as exc:
+            if not (self._settings.json_verdict and self._textual is not None):
+                raise
+            if "response_format" not in str(exc).lower():
+                raise
+            # Measured on the provider: about one answer in thirty hit this 400, and every
+            # one of them would have been a failed request. The marker path is already the
+            # fallback for a provider that ignores the schema; here it is the fallback for
+            # a provider that rejects it. Streaming stays off: the client is the textual one,
+            # and `parse_verdict` turns the marker into `refused`.
+            log.warning(
+                "%s: provider rejected the JSON schema, retrying as text: %s", self.name, exc
+            )
+            stats.verdict_fallback = True
+            return await self._chat(messages, stats=stats, progress=None, textual=True)
 
     async def _chat(
         self,
@@ -178,8 +225,9 @@ class PlainAnswerer(Answerer):
         stats: _Stats,
         max_tokens: int | None = None,
         progress: ProgressSink | None = None,
+        textual: bool = False,
     ) -> Reply:
-        client = self._client
+        client = self._textual if textual else self._client
         if client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
         stats.llm_calls += 1
@@ -204,6 +252,13 @@ class PlainAnswerer(Answerer):
         if reply.usage is not None:
             stats.prompt_tokens += reply.usage.prompt_tokens
             stats.completion_tokens += reply.usage.completion_tokens
+            stats.cached_tokens += reply.usage.cached_tokens
+            stats.reasoning_tokens += reply.usage.reasoning_tokens
+            stats.reasoning_chars += len(reply.reasoning)
+            if reply.usage.list_cost_usd is not None:
+                stats.priced = True
+                stats.cost_usd += reply.usage.cost_usd or 0.0
+                stats.list_cost_usd += reply.usage.list_cost_usd
         return reply
 
     async def _repair(
@@ -237,14 +292,31 @@ class PlainAnswerer(Answerer):
         if stripped_markup:
             log.warning("%s: dropped a textual tool call from the answer", self.name)
         truncated = reply.finish_reason == "length"
+        verdict: bool | None = None
+        if self._settings.json_verdict:
+            parsed = parse_verdict(text)
+            if parsed is None:
+                # A provider can ignore `response_format`; the marker path still works.
+                log.warning("%s: json verdict missing, falling back to the text marker", self.name)
+            else:
+                text, verdict = parsed
         denied = refusal(text)
         # A body with resolving citations is an answer, not a refusal: models sometimes
-        # open with `ОТКАЗ:` and then cite the very chunk that answers the question.
+        # open with `ОТКАЗ:` and then cite the very chunk that answers the question. The
+        # structured verdict outranks that guess in both directions: a chunk quoted next to
+        # "no data here" must not turn the refusal into a grounded answer.
         markers = citation_markers(denied if denied is not None else text)
         citations = resolve_citations(markers, seen, earlier)[: opts.max_citations]
         refused = denied is not None and not citations
         if denied is not None:
             text = denied or REFUSAL_FALLBACK
+        if verdict:
+            refused = True
+            citations = []
+            # A refusal cannot cite, and a marker left in the text points at a citation the
+            # reader will never be shown (`citations` is dropped above).
+            body = strip_citation_markers(text)
+            text = body.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
 
         if not text:
             text = EMPTY_ANSWER
@@ -263,8 +335,20 @@ class PlainAnswerer(Answerer):
                 "citations": "model" if citations else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "context_overflow": "true" if stats.context_overflow else "false",
+                "verdict": (
+                    "text-fallback"
+                    if stats.verdict_fallback
+                    else "json"
+                    if self._settings.json_verdict
+                    else "marker"
+                ),
                 "prompt_tokens": str(stats.prompt_tokens),
                 "completion_tokens": str(stats.completion_tokens),
+                "cached_tokens": str(stats.cached_tokens),
+                "reasoning_tokens": str(stats.reasoning_tokens),
+                "reasoning_chars": str(stats.reasoning_chars),
+                "cost_usd": f"{stats.cost_usd:.8f}" if stats.priced else "",
+                "list_cost_usd": f"{stats.list_cost_usd:.8f}" if stats.priced else "",
                 "model": self._settings.model,
             },
         )
@@ -316,4 +400,4 @@ def _append_trace(path: Path, record: Mapping[str, Any]) -> None:
         file.write(line)
 
 
-__all__ = ["PlainAnswerer"]
+__all__ = ["PlainAnswerer", "parse_verdict"]

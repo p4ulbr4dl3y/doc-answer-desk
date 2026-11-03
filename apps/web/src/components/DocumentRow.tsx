@@ -17,6 +17,11 @@ type Props = {
   canRename: boolean
   /** Set when another row in this list carries the same name, so the file is the difference. */
   showSource?: boolean
+  /**
+   * The file as it should read here: on a list of twins, only the part that differs. The list
+   * decides, because it is the only place that can see what the other rows already print.
+   */
+  sourceLabel?: string
 }
 
 /**
@@ -35,6 +40,7 @@ export function DocumentRow({
   activeTags,
   canRename,
   showSource = false,
+  sourceLabel,
 }: Props) {
   const name = documentName(document)
   // The document's own words, or ours: `documentName` falls back to the stored file name.
@@ -52,10 +58,8 @@ export function DocumentRow({
   // The name is the identity and the file is the provenance: both at once under a row that
   // is already labelled is one line of a key the reader did not ask for. The file appears
   // only where it does work - when the name cannot tell two rows apart.
-  const meta = [
-    showSource && file && file !== name ? fileLabel(document.source_name || document.source) : '',
-    pages,
-  ]
+  const source = sourceLabel ?? fileLabel(document.source_name || document.source)
+  const meta = [showSource && file && file !== name ? source : '', pages]
     .filter(Boolean)
     .join(' · ')
 

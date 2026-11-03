@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -8,7 +9,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ApiError, isCancelled } from '@/lib/errors'
-import { documentName, fileLabel } from '@/lib/format'
+import { CORPUS_PAGE_SIZE } from '@/lib/search'
+import { documentOption } from '@/lib/format'
 
 import * as api from './client'
 import type { CorpusSort } from './client'
@@ -86,6 +88,26 @@ export function useDocuments(after?: string, limit?: number, enabled = true) {
     queryKey: queryKeys.documents(after, limit),
     queryFn: () => api.listDocuments({ after, limit }),
     enabled,
+  })
+}
+
+/**
+ * One page of the corpus that matches a typed query, searched on the server before the
+ * cursor — so a document past the page a screen already loaded is still found, and `total`
+ * counts the whole corpus rather than what happened to be in memory.
+ *
+ * One page is enough for a picker: the row that lists the cut says to narrow the query. The
+ * previous answer stays on screen while the next one travels (`placeholderData`), because a
+ * list that blanks on every letter reads as a list that lost the corpus.
+ */
+export function useDocumentSearch(q: string, limit = CORPUS_PAGE_SIZE, enabled = true) {
+  const needle = q.trim()
+  return useQuery({
+    queryKey: queryKeys.corpus(needle, 'id', limit),
+    queryFn: () => api.listDocuments({ limit, q: needle, sort: 'id' }),
+    enabled: enabled && needle.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
   })
 }
 
@@ -300,10 +322,12 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
   const known = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
     for (const document of corpus.data?.documents ?? []) {
+      // One naming rule for every list and every lookup (`lib/format`).
+      const row = documentOption(document)
       refs.set(document.document_id, {
-        name: documentName(document),
+        name: row.name,
         pages: document.page_to - document.page_from + 1,
-        file: fileLabel(document.source_name ?? document.source ?? '') || undefined,
+        file: row.meta,
       })
     }
     return refs
@@ -324,14 +348,11 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
     for (const [documentId, ref] of known) refs.set(documentId, ref)
     unknown.forEach((documentId, index) => {
       const data = lookups[index]?.data
+      const row = data ? documentOption(data) : null
       refs.set(
         documentId,
-        data && data.page_count > 0
-          ? {
-              name: documentName(data),
-              pages: data.page_count,
-              file: fileLabel(data.source_name ?? data.source ?? '') || undefined,
-            }
+        row && data && data.page_count > 0
+          ? { name: row.name, pages: data.page_count, file: row.meta }
           : null,
       )
     })
@@ -339,14 +360,22 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
   }, [known, unknown, lookups])
 }
 
-/** Newest dialogues first; `before` walks the whole journal, not a fixed tail. */
-export function useSessions(limit = 20, enabled = true) {
+/** Newest dialogues first; `before` walks the whole journal, not a fixed tail.
+ *
+ * `q` narrows the history on the server, before the cursor: the column shows twenty rows,
+ * and a filter applied to those twenty would answer «не найдено» about dialogues it never
+ * looked at. The previous page stays on screen while the next answer travels
+ * (`keepPreviousData`), so typing does not blink the list out and back in.
+ */
+export function useSessions(limit = 20, options: { enabled?: boolean; q?: string } = {}) {
+  const needle = (options.q ?? '').trim()
   return useInfiniteQuery({
-    queryKey: [...queryKeys.sessions, 'list', limit],
-    queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit }),
+    queryKey: [...queryKeys.sessions, 'list', limit, needle],
+    queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit, q: needle }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_before ?? undefined,
-    enabled,
+    enabled: options.enabled ?? true,
+    placeholderData: keepPreviousData,
   })
 }
 

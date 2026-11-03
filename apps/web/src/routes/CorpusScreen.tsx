@@ -25,7 +25,14 @@ import {
   toggleTag,
 } from '@/lib/corpus'
 import type { CorpusFilters, OriginKey, Tag } from '@/lib/corpus'
-import { corpusPages, documentName, documentsLabel } from '@/lib/format'
+import {
+  collidingNames,
+  corpusPages,
+  documentName,
+  documentsLabel,
+  elideUnderNames,
+  fileLabel,
+} from '@/lib/format'
 import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
 import type { CorpusSortOption } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -79,15 +86,29 @@ export function CorpusScreen() {
   const shown = useMemo(() => filterDocuments(documents, filters), [documents, filters])
   // Six documents in this corpus are titled "ПРИКАЗЫВАЮ:" and three "ПУБЛИЧНАЯ ОФЕРТА";
   // there the file name is the only thing that tells one row from another. Everywhere else
-  // it is the ingest's key printed under a name that already said it.
-  const colliding = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const document of shown) {
-      const name = documentName(document)
-      counts.set(name, (counts.get(name) ?? 0) + 1)
-    }
-    return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name))
-  }, [shown])
+  // it is the ingest's key printed under a name that already said it. The picker obeys the
+  // same rule, so both surfaces name a document the same way.
+  const colliding = useMemo(
+    () => collidingNames(shown.map((document) => documentName(document))),
+    [shown],
+  )
+  // The file name is the difference between twins, and the part they share is printed — and
+  // cut — once per twin. The list is the only place that sees both, so it hands each row the
+  // part that differs and nothing else.
+  const sourceLabels = useMemo(
+    () =>
+      elideUnderNames(
+        shown
+          .filter((document) => colliding.has(documentName(document)))
+          .map((document) => {
+            const name = documentName(document)
+            const file = fileLabel(document.source_name || document.source)
+            return { id: document.document_id, name, label: file === name ? '' : file }
+          })
+          .filter((row) => row.label.length > 0),
+      ),
+    [colliding, shown],
+  )
   const tagOptions = useMemo(() => tagFacets(documents), [documents])
   // One origin is not a choice. The chips appear the day a corpus mixes uploads with a
   // connector or a folder, and never before — a filter that cannot change the list is noise.
@@ -549,6 +570,7 @@ export function CorpusScreen() {
               onSelect={toggleSelection}
               activeTags={tags}
               showSource={colliding.has(documentName(document))}
+              sourceLabel={sourceLabels.get(document.document_id)}
               onRename={async (documentId, title) => {
                 await meta.mutateAsync({ documentId, title })
               }}

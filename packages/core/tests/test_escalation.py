@@ -1,0 +1,234 @@
+"""Escalation: a second answerer runs only on demand, only after a typed refusal."""
+
+from __future__ import annotations
+
+import anyio
+import pytest
+from helpers import default_options, make_registry
+from ocrrag_core import (
+    Answer,
+    AnswerOptions,
+    ConfigError,
+    OcrRagError,
+    Pipeline,
+    PipelineSpec,
+    PriorAttempt,
+    StageRef,
+    validate_structure,
+)
+from ocrrag_core.testing import FakeAnswerer
+from ocrrag_core.types import Chunk, Hit
+
+
+class _RecordingAnswerer(FakeAnswerer):
+    """An answerer whose verdict and observed options are test-controlled."""
+
+    def __init__(
+        self,
+        *,
+        refused: bool | None = False,
+        text: str = "ответ",
+        fail: bool = False,
+    ) -> None:
+        super().__init__()
+        self.calls: list[AnswerOptions] = []
+        self.refused = refused
+        self.text = text
+        self.fail = fail
+
+    async def answer(self, query: str, hits: list[Hit], opts: AnswerOptions) -> Answer:  # type: ignore[override]
+        self.calls.append(opts)
+        if self.fail:
+            raise OcrRagError("deep answerer is down")
+        return Answer(text=self.text, refused=self.refused)
+
+
+def _hits(*ids: str) -> list[Hit]:
+    return [
+        Hit(
+            chunk=Chunk(
+                id=chunk_id,
+                document_id="d",
+                text=f"текст {chunk_id}",
+                order=index,
+                page_from=0,
+                page_to=0,
+            ),
+            score=1.0,
+            score_kind="cosine",
+        )
+        for index, chunk_id in enumerate(ids)
+    ]
+
+
+def _spec(*, escalate_to: str = "deep", target_id: str = "deep") -> PipelineSpec:
+    stages = (
+        StageRef(port="connector", plugin="fake"),
+        StageRef(port="ocr", plugin="fake"),
+        StageRef(port="chunker", plugin="fake"),
+        StageRef(port="embedder", plugin="fake"),
+        StageRef(port="store", plugin="fake"),
+        StageRef(port="answerer", plugin="primary", escalate_to=escalate_to),
+        StageRef(port="answerer", plugin="deep", id=target_id),
+    )
+    return PipelineSpec(
+        corpus="test",
+        corpus_version="v1",
+        options=default_options(),
+        stages=stages,
+    )
+
+
+def test_two_answerers_need_an_escalation_target() -> None:
+    stages = (
+        StageRef(port="answerer", plugin="primary"),
+        StageRef(port="answerer", plugin="deep", id="deep"),
+    )
+    spec = PipelineSpec(options=default_options(), stages=stages)
+    with pytest.raises(ConfigError, match="escalate_to"):
+        validate_structure(spec)
+
+
+def test_escalation_target_must_exist() -> None:
+    with pytest.raises(ConfigError, match="escalate_to"):
+        validate_structure(_spec(escalate_to="nowhere"))
+
+
+def test_chain_is_one_step_deep() -> None:
+    stages = (
+        StageRef(port="answerer", plugin="primary", escalate_to="middle"),
+        StageRef(port="answerer", plugin="middle", id="middle", escalate_to="deep"),
+        StageRef(port="answerer", plugin="deep", id="deep"),
+    )
+    spec = PipelineSpec(options=default_options(), stages=stages)
+    with pytest.raises(ConfigError, match="at most two answerer stages"):
+        validate_structure(spec)
+
+
+def test_single_answerer_cannot_escalate() -> None:
+    stages = (StageRef(port="answerer", plugin="primary", escalate_to="deep"),)
+    spec = PipelineSpec(options=default_options(), stages=stages)
+    with pytest.raises(ConfigError, match="no other answerer stage"):
+        validate_structure(spec)
+
+
+async def _build(
+    primary: _RecordingAnswerer, deep: _RecordingAnswerer, *, spec: PipelineSpec | None = None
+) -> Pipeline:
+    registry = make_registry(answerer={"primary": lambda: primary, "deep": lambda: deep})
+    return await Pipeline.build(spec or _spec(), registry)
+
+
+async def test_escalation_runs_only_when_asked_and_refused() -> None:
+    primary = _RecordingAnswerer(refused=True, text="ОТКАЗ: нет данных")
+    deep = _RecordingAnswerer(refused=False, text="нашёл")
+    pipeline = await _build(primary, deep)
+    try:
+        hits = _hits("a", "b")
+        lazy = await pipeline.ask("аренда", hits=hits)
+        assert lazy.escalated is False
+        assert lazy.escalation is None, "the first answerer never fills escalation"
+        assert deep.calls == [], "escalation must be off by default"
+
+        deep_answer = await pipeline.ask("аренда", hits=hits, escalate=True)
+    finally:
+        await pipeline.aclose()
+
+    assert deep_answer.escalated is True
+    assert deep_answer.escalation is not None
+    assert deep_answer.escalation.answerer == "deep"
+    assert deep_answer.escalation.outcome == "answered"
+    assert deep_answer.text == "нашёл"
+    assert len(deep.calls) == 1
+    prior = deep.calls[0].prior
+    assert isinstance(prior, PriorAttempt)
+    assert prior.refusal_text == "ОТКАЗ: нет данных"
+    assert prior.chunk_ids == ("a", "b"), "the deeper answerer must know what was read"
+    assert deep.calls[0].history[-1].role == "assistant"
+    assert deep.calls[0].history[-1].text == "ОТКАЗ: нет данных"
+    kinds = [step.kind for step in deep_answer.steps]
+    assert "escalate" in kinds
+
+
+async def test_an_answer_without_refusal_is_not_escalated() -> None:
+    primary = _RecordingAnswerer(refused=False, text="ответ")
+    deep = _RecordingAnswerer(refused=False)
+    pipeline = await _build(primary, deep)
+    try:
+        answer = await pipeline.ask("аренда", escalate=True)
+    finally:
+        await pipeline.aclose()
+    assert answer.escalated is False
+    assert deep.calls == []
+
+
+async def test_an_absent_verdict_is_not_a_refusal() -> None:
+    primary = _RecordingAnswerer(refused=None, text="не знаю")
+    deep = _RecordingAnswerer(refused=False)
+    pipeline = await _build(primary, deep)
+    try:
+        answer = await pipeline.ask("аренда", escalate=True)
+    finally:
+        await pipeline.aclose()
+    assert answer.escalated is False
+    assert deep.calls == []
+
+
+async def test_a_failing_deep_answerer_keeps_the_first_answer() -> None:
+    primary = _RecordingAnswerer(refused=True, text="ОТКАЗ: нет данных")
+    deep = _RecordingAnswerer(fail=True)
+    pipeline = await _build(primary, deep)
+    try:
+        answer = await pipeline.ask("аренда", escalate=True)
+    finally:
+        await pipeline.aclose()
+    assert answer.text == "ОТКАЗ: нет данных"
+    assert answer.escalated is False
+    assert answer.escalation is not None
+    assert answer.escalation.outcome == "failed"
+    assert "deep answerer is down" in answer.escalation.error
+
+
+async def test_a_deep_refusal_replaces_the_first_one() -> None:
+    primary = _RecordingAnswerer(refused=True, text="ОТКАЗ: нет данных")
+    deep = _RecordingAnswerer(refused=True, text="ОТКАЗ: искал синонимы, нет")
+    pipeline = await _build(primary, deep)
+    try:
+        answer = await pipeline.ask("аренда", escalate=True)
+    finally:
+        await pipeline.aclose()
+    assert answer.escalated is True
+    assert answer.refused is True
+    assert answer.text == "ОТКАЗ: искал синонимы, нет"
+    assert answer.escalation is not None
+    assert answer.escalation.outcome == "refused"
+    assert answer.escalation.first_refusal == "ОТКАЗ: нет данных"
+
+
+async def test_escalation_budget_is_its_own_slice() -> None:
+    primary = _RecordingAnswerer(refused=True, text="ОТКАЗ")
+
+    class SlowDeep(_RecordingAnswerer):
+        async def answer(self, query: str, hits: list[Hit], opts: AnswerOptions) -> Answer:
+            await anyio.sleep(5)
+            return Answer(text="поздно")
+
+    spec = _spec().model_copy(
+        update={
+            "options": _spec().options.model_copy(
+                update={"budget": _spec().options.budget.model_copy(update={"escalation_s": 0.05})}
+            )
+        }
+    )
+    pipeline = await _build(primary, SlowDeep(), spec=spec)
+    try:
+        answer = await pipeline.ask("аренда", escalate=True)
+    finally:
+        await pipeline.aclose()
+    assert answer.text == "ОТКАЗ"
+    assert answer.escalation is not None
+    assert answer.escalation.outcome == "failed"
+    assert "TimeoutError after 0.05s" in answer.escalation.error, (
+        "a bare TimeoutError has no message; the slice and the class must be named"
+    )
+    assert answer.escalation.seconds < 1.0

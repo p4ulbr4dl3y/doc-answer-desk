@@ -15,6 +15,7 @@ from ocrrag_core import (
     HitsFound,
     LlmFailed,
     PermanentError,
+    PriorAttempt,
     ProgressEvent,
     Turn,
     estimate_tokens,
@@ -123,9 +124,13 @@ async def make_plugin(
     settings: AgentSettings | None = None,
     *,
     clock=None,
+    search_many=None,
 ) -> AgentAnswerer:
     plugin = AgentAnswerer(transport=httpx.MockTransport(handler), clock=clock)
-    await plugin.setup(settings or AgentSettings(base_url="http://test"), {"search": search})
+    deps: dict[str, Any] = {"search": search}
+    if search_many is not None:
+        deps["search_many"] = search_many
+    await plugin.setup(settings or AgentSettings(base_url="http://test"), deps)
     return plugin
 
 
@@ -147,7 +152,9 @@ async def test_tool_search_returns_cited_chunks():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if len(bodies) == 1:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
         return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
 
     calls: list[tuple[str, int | None, Any]] = []
@@ -189,7 +196,9 @@ async def test_trace_records_the_transcript_and_loop_counters(tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if len(bodies) == 1:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
         return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
 
     settings = AgentSettings(base_url="http://test", trace_path=str(trace))
@@ -284,7 +293,9 @@ async def test_max_steps_forces_final_answer_without_tools():
         body = json.loads(request.content)
         bodies.append(body)
         if "tools" in body:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "ещё"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["ещё"]})])
+            )
         if body.get("stream"):
             return stream_reply("Итог [d:2]")
         return httpx.Response(200, json=chat_reply(content="Итог [d:2]"))
@@ -358,7 +369,7 @@ async def test_agent_passes_answerer_conformance_with_tool_citations():
         body = json.loads(request.content)
         if any(message.get("role") == "tool" for message in body["messages"]):
             return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
-        return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+        return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})]))
 
     plugin = await make_plugin(handler, fake_search([found]))
     try:
@@ -385,8 +396,8 @@ async def test_multiple_tool_calls_in_one_step_are_all_executed():
                 200,
                 json=chat_reply(
                     tool_calls=[
-                        tool_call({"query": "штраф"}, call_id="a"),
-                        tool_call({"query": "пеня"}, call_id="b"),
+                        tool_call({"queries": ["штраф"]}, call_id="a"),
+                        tool_call({"queries": ["пеня"]}, call_id="b"),
                     ]
                 ),
             )
@@ -425,7 +436,8 @@ async def test_repeated_query_is_served_from_cache():
         if step <= 2:
             query = "штраф 500" if step == 1 else "  Штраф   500 "
             return httpx.Response(
-                200, json=chat_reply(tool_calls=[tool_call({"query": query}, call_id=f"c{step}")])
+                200,
+                json=chat_reply(tool_calls=[tool_call({"queries": [query]}, call_id=f"c{step}")]),
             )
         return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
 
@@ -448,7 +460,7 @@ async def test_empty_search_result_is_explained_to_the_model():
         bodies.append(json.loads(request.content))
         if len(bodies) == 1:
             return httpx.Response(
-                200, json=chat_reply(tool_calls=[tool_call({"query": "нет такого"})])
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["нет такого"]})])
             )
         return httpx.Response(200, json=chat_reply(content="В документах нет данных"))
 
@@ -584,8 +596,8 @@ async def test_per_step_tool_call_cap_rejects_extra_calls():
                 200,
                 json=chat_reply(
                     tool_calls=[
-                        tool_call({"query": "штраф"}, call_id="a"),
-                        tool_call({"query": "пеня"}, call_id="b"),
+                        tool_call({"queries": ["штраф"]}, call_id="a"),
+                        tool_call({"queries": ["пеня"]}, call_id="b"),
                     ]
                 ),
             )
@@ -618,7 +630,7 @@ async def test_total_tool_call_cap_rejects_further_searches():
             return httpx.Response(
                 200,
                 json=chat_reply(
-                    tool_calls=[tool_call({"query": "штраф"}, call_id=f"c{len(bodies)}")]
+                    tool_calls=[tool_call({"queries": ["штраф"]}, call_id=f"c{len(bodies)}")]
                 ),
             )
         return httpx.Response(200, json=chat_reply(content="500 [d:2]"))
@@ -647,7 +659,9 @@ async def test_search_failure_is_reported_to_the_model():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if len(bodies) == 1:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
         return httpx.Response(200, json=chat_reply(content="Поиск недоступен"))
 
     plugin = await make_plugin(handler, search)
@@ -671,7 +685,7 @@ async def test_loop_stops_when_search_stops_finding_new_chunks():
             return httpx.Response(
                 200,
                 json=chat_reply(
-                    tool_calls=[tool_call({"query": query}, call_id=f"c{len(bodies)}")]
+                    tool_calls=[tool_call({"queries": [query]}, call_id=f"c{len(bodies)}")]
                 ),
             )
         if bodies[-1].get("stream"):
@@ -821,7 +835,7 @@ async def test_forced_final_tells_the_model_tools_are_gone():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if "tools" in bodies[-1]:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "x"})]))
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"queries": ["x"]})]))
         return httpx.Response(200, json=chat_reply(content="ответа нет"))
 
     plugin = await make_plugin(
@@ -936,7 +950,7 @@ async def test_reported_usage_shrinks_the_next_request():
             return httpx.Response(
                 200,
                 json={
-                    **chat_reply(tool_calls=[tool_call({"query": "q"})]),
+                    **chat_reply(tool_calls=[tool_call({"queries": ["q"]})]),
                     # Far above the estimate, as a chat template with a big tool schema
                     # would report: the ratio must shrink what goes into the next request.
                     "usage": {"prompt_tokens": 9000, "completion_tokens": 20},
@@ -975,7 +989,7 @@ async def test_turn_budget_forces_a_final_answer_without_another_tool_round():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         now[0] += 60.0  # the first call burns the whole turn budget
-        return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "q"})]))
+        return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"queries": ["q"]})]))
 
     plugin = await make_plugin(
         handler,
@@ -1020,7 +1034,7 @@ async def test_slow_final_call_records_an_empty_answer_instead_of_raising():
     def handler(request: httpx.Request) -> httpx.Response:
         calls[0] += 1
         if calls[0] == 1:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "q"})]))
+            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"queries": ["q"]})]))
         raise httpx.ReadTimeout("the final call outlived its slice")
 
     plugin = await make_plugin(
@@ -1056,7 +1070,10 @@ async def test_context_overflow_shrinks_and_retries_once():
         body = json.loads(request.content)
         bodies.append(body)
         chars = sum(len(message.get("content") or "") for message in body["messages"])
-        if chars > 4000:
+        # The system prompt alone is ~2k chars, so the mock's wall sits just above it:
+        # the test is about shrinking history, not about the prompt size. The first
+        # request carries 3k of history and overflows; the shrunk one does not.
+        if chars > 4500:
             return httpx.Response(
                 400,
                 json={"error": {"message": "the request exceeds the available context size"}},
@@ -1165,7 +1182,8 @@ async def test_search_result_budget_is_shared_by_every_hit():
 
     text, found = await run_search(
         fake_search(hits),
-        SearchArgs(query="q", k=8),
+        None,
+        SearchArgs(queries=("q",), k=8),
         max_hit_chars=3200,
         max_total_chars=24000,
     )
@@ -1194,7 +1212,7 @@ async def test_a_model_asking_for_more_than_search_k_is_capped():
         if len(bodies) == 1:
             return httpx.Response(
                 200,
-                json=chat_reply(tool_calls=[tool_call({"query": "штраф", "k": 20})]),
+                json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"], "k": 20})]),
             )
         return httpx.Response(200, json=chat_reply(content="500 [d:0]"))
 
@@ -1287,7 +1305,9 @@ async def test_a_forced_final_answer_streams_while_it_is_written():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if "tools" in bodies[-1]:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
         return stream_reply("Итог ", "по штрафу [d:2]")
 
     plugin = await make_plugin(
@@ -1316,7 +1336,9 @@ async def test_a_natural_final_answer_is_not_streamed():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if len(bodies) == 1:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
         return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
 
     plugin = await make_plugin(handler, fake_search([found]))
@@ -1338,7 +1360,9 @@ async def test_a_repair_after_a_streamed_final_is_not_appended_to_the_text():
     def handler(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
         if "tools" in bodies[-1]:
-            return httpx.Response(200, json=chat_reply(tool_calls=[tool_call({"query": "штраф"})]))
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
         if bodies[-1].get("stream"):
             return stream_reply("Штраф 500 [d:2]", finish="length")
         return httpx.Response(200, json=chat_reply(content="Штраф 500 рублей [d:2]."))
@@ -1358,3 +1382,244 @@ async def test_a_repair_after_a_streamed_final_is_not_appended_to_the_text():
     assert deltas == ["Штраф 500 [d:2]"], "the repair arrives whole, not as a second beginning"
     assert answer.text == "Штраф 500 рублей [d:2]."
     assert bodies[-1].get("stream") is None
+
+
+def fake_search_many(
+    per_query: dict[str, list[Hit]],
+    calls: list[tuple[list[str], str]] | None = None,
+    excluded: list[tuple[str, ...]] | None = None,
+):
+    """Fused facade stub: returns the union of per-query hits, records the anchor."""
+
+    async def search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
+        if calls is not None:
+            calls.append((list(queries), anchor or ""))
+        if excluded is not None:
+            excluded.append(tuple(exclude))
+        merged: dict[str, Hit] = {}
+        for query in queries:
+            for found in per_query.get(query, []):
+                merged.setdefault(found.chunk.id, found)
+        return [hit for hit in merged.values() if hit.chunk.id not in set(exclude)]
+
+    return search_many
+
+
+async def test_three_reformulations_go_through_one_fused_search() -> None:
+    bodies: list[dict[str, Any]] = []
+    calls: list[tuple[list[str], str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(
+                    tool_calls=[
+                        tool_call({"queries": ["пени", "неустойка", "аренда"]}, call_id="a")
+                    ]
+                ),
+            )
+        return httpx.Response(200, json=chat_reply(content="Пени 500 [d:1]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        search_many=fake_search_many({"аренда": [hit("d:1", "пени 500")]}, calls),
+    )
+    try:
+        answer = await plugin.answer("какие пени?", [hit("d:0", "оферта")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert calls == [(["пени", "неустойка", "аренда"], "какие пени?")]
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
+    tool_message = bodies[1]["messages"][-1]
+    assert "Новых фрагментов: 1" in tool_message["content"]
+
+
+async def test_a_deep_pass_turns_checked_fragments_into_a_page_turn() -> None:
+    """Already-shown chunks are excluded server-side, so a repeat query goes deeper."""
+    bodies: list[dict[str, Any]] = []
+    excluded: list[tuple[str, ...]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(tool_calls=[tool_call({"queries": ["аренда"]}, call_id="a")]),
+            )
+        return httpx.Response(200, json=chat_reply(content="Факт есть [d:2]"))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        search_many=fake_search_many(
+            {"аренда": [hit("d:1", "уже видел"), hit("d:2", "новый факт")]}, excluded=excluded
+        ),
+    )
+    prior = PriorAttempt(refusal_text="ОТКАЗ: нет данных", chunk_ids=("d:1",))
+    try:
+        answer = await plugin.answer(
+            "аренда", [hit("d:1", "уже видел")], AnswerOptions(prior=prior, auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    system = bodies[0]["messages"][0]["content"]
+    assert "Режим глубокого поиска" in system
+    assert "d:1" in system, "the deep pass is told which fragments are already checked"
+    assert excluded == [("d:1",)], "exclusion happens in retrieval, before truncation"
+    tool_message = bodies[1]["messages"][-1]["content"]
+    assert tool_message.startswith("Новых фрагментов: 1, уже показанных: 0.")
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+
+
+async def test_a_deep_pass_labels_repeats_when_retrieval_cannot_exclude() -> None:
+    bodies: list[dict[str, Any]] = []
+    first, second = hit("d:1", "уже видел"), hit("d:2", "новый факт")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(tool_calls=[tool_call({"queries": ["аренда"]}, call_id="a")]),
+            )
+        return httpx.Response(200, json=chat_reply(content="Факт есть [d:2]"))
+
+    plugin = await make_plugin(handler, fake_search([first, second]))
+    prior = PriorAttempt(refusal_text="ОТКАЗ: нет данных", chunk_ids=("d:1",))
+    try:
+        answer = await plugin.answer(
+            "аренда", [first], AnswerOptions(prior=prior, auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    tool_message = bodies[1]["messages"][-1]["content"]
+    assert tool_message.startswith("Новых фрагментов: 1, уже показанных: 1.")
+    assert "Повторы" in tool_message
+    assert [citation.chunk_id for citation in answer.citations] == ["d:2"]
+
+
+async def test_json_verdict_turns_a_plain_denial_into_a_typed_refusal() -> None:
+    """The whole point: "найти не удалось" without the marker used to count as an answer."""
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json=chat_reply(
+                content=json.dumps(
+                    {"answer": "Суммы в строке «Всего» в документах нет.", "refusal": True},
+                    ensure_ascii=False,
+                )
+            ),
+        )
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", json_verdict=True),
+    )
+    try:
+        answer = await plugin.answer("какая сумма?", [hit("d:1", "прочие 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert "JSON" in bodies[0]["messages"][0]["content"], "the instruction reaches the model"
+    assert answer.refused is True
+    assert answer.citations == (), "a refusal carries no citations even if the text has [id]"
+    assert "ОТКАЗ" not in answer.text
+
+
+async def test_json_verdict_false_keeps_citations() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(
+                content=json.dumps(
+                    {"answer": "Штраф 500 [d:1]", "refusal": False}, ensure_ascii=False
+                )
+            ),
+        )
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", json_verdict=True),
+    )
+    try:
+        answer = await plugin.answer("штраф?", [hit("d:1", "штраф 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is False
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
+    assert answer.text == "Штраф 500 [d:1]"
+
+
+async def test_a_missing_json_verdict_falls_back_to_the_marker() -> None:
+    """A provider that ignores `response_format` must not turn every refusal into an answer."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply(content="ОТКАЗ: данных нет."))
+
+    plugin = await make_plugin(
+        handler,
+        fake_search([]),
+        AgentSettings(base_url="http://test", json_verdict=True),
+    )
+    try:
+        answer = await plugin.answer("что-то?", [hit("d:1", "мимо")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+
+
+async def test_a_deep_pass_that_opens_with_a_denial_is_a_refusal() -> None:
+    """The recovery prompt asks for `ОТКАЗ:`; a model that writes the denial as prose must
+    still be read as refusing, even when it cites the chunk it is denying."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="В документах нет сводной строки по модернизации [d:1]."),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    prior = PriorAttempt(refusal_text="ОТКАЗ: нет", chunk_ids=("d:1",))
+    try:
+        answer = await plugin.answer(
+            "сумма по модернизации?", [hit("d:1", "прочие 500")], AnswerOptions(prior=prior)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+
+
+async def test_the_same_denial_in_a_first_pass_stays_a_caveat() -> None:
+    """Without `prior` the sentence is an ordinary answer that mentions a gap."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=chat_reply(content="В документах нет строки «Всего», но прочие дают 500 [d:1]."),
+        )
+
+    plugin = await make_plugin(handler, fake_search([]))
+    try:
+        answer = await plugin.answer("сумма?", [hit("d:1", "прочие 500")], AnswerOptions())
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is False
+    assert [citation.chunk_id for citation in answer.citations] == ["d:1"]

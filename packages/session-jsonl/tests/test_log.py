@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from ocrrag_core import Citation, Turn
 from ocrrag_session_jsonl import (
+    FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
     AssistantMessage,
     HitRef,
@@ -259,3 +260,36 @@ def test_effective_title_falls_back_to_the_header():
     started = SessionStarted(session_id="s", namespace="ns", pipeline_hash="h", title="акт")
     assert effective_title([], started.title) == "акт"
     assert effective_title([started], started.title) == "акт"
+
+
+async def test_a_dialogue_without_a_title_is_named_by_its_first_question(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h", title="")
+    await log.append("s", UserMessage(text="какие сроки оплаты в договоре?"))
+    await log.append("s", AssistantMessage(text="тридцать дней"))
+
+    listed = await log.list_sessions()
+    assert [session.title for session in listed] == ["какие сроки оплаты в договоре?"]
+
+
+def test_a_question_too_long_for_a_row_is_cut_with_an_ellipsis():
+    question = "что " * 40
+    started = SessionStarted(session_id="s", namespace="ns", pipeline_hash="h", title="")
+    title = effective_title([started, UserMessage(text=question)], started.title)
+
+    assert len(title) <= FALLBACK_TITLE_CHARS + 1, "the row keeps room for the ellipsis"
+    assert title.endswith("\u2026")
+    assert "\n" not in title
+
+
+def test_a_question_that_wraps_still_names_one_row():
+    started = SessionStarted(session_id="s", namespace="ns", pipeline_hash="h", title="   ")
+    title = effective_title([started, UserMessage(text="  где\n лежит\tакт?  ")], started.title)
+
+    assert title == "где лежит акт?"
+
+
+def test_a_journal_with_neither_title_nor_question_stays_nameless():
+    started = SessionStarted(session_id="s", namespace="ns", pipeline_hash="h")
+
+    assert effective_title([started], started.title) == ""

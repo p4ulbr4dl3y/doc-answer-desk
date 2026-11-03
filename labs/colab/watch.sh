@@ -1,0 +1,86 @@
+#!/bin/bash
+# One watchdog cycle. Prints a snapshot, judges the shape of the run, and recovers a lost session.
+#
+# Exit codes are a contract with watch_loop.sh, and that contract was violated on 2026-11-02: a
+# successful recovery returned 1, the loop read "stop", and the run sat dead for three hours while
+# everything looked fine. So:
+#   0 = healthy, or recovered and worth watching again (the loop must continue)
+#   1 = the run is done or needs a human (the loop must stop and wake the operator)
+#
+# Crash checks are the easy half. The expensive failure was silent: the loss fell to 0.0008 and the
+# eval loss to 0.0009 because the causal shift was missing, so the model learned to copy its input.
+# Nothing crashed, the numbers looked perfect, and 1.5 h of T4 produced an adapter that answered
+# nothing. The checks below look for the *shape* of that failure too: a loss too low to be real, a
+# flat curve, an eval without samples, a frozen run.
+cd "$(dirname "$0")/../.." || exit 1
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+RUN=${RUN:-plain-lfm3-v3}
+RUN_DIR=${RUN_DIR:-/content/runs/$RUN}
+export RUN_DIR
+
+if ! colabx sh 'true' --timeout 90 >/dev/null 2>&1; then
+  echo "RECOVER session gone at $(date +%H:%M), rebuilding and resuming from the hub"
+  if RUN="$RUN" RUN_DIR="$RUN_DIR" labs/colab/recover.sh; then
+    echo "RECOVERED at $(date +%H:%M); watch resumes next cycle"
+    exit 0
+  fi
+  echo "FATAL recovery failed at $(date +%H:%M); no GPU on any account"
+  exit 1
+fi
+
+SNAP=$(colabx exec --timeout 240 labs/colab/snap.py 2>/dev/null | python3 -c \
+  'import json,sys;print(json.load(sys.stdin)["stdout"])' 2>/dev/null)
+[ -z "$SNAP" ] && { echo "ANOMALY snapshot failed"; exit 1; }
+printf '[%s] %s\n' "$(date +%H:%M)" "$SNAP"
+
+# A live session with a frozen run is a different failure from a dead session: the process died
+# (OOM, killed job) while the GPU is still ours. Restarting is cheap and idempotent because the job
+# resumes from the hub. But "frozen" and "finished" look identical from the metrics file, and
+# restarting a finished run cost an hour of free T4 and pushed checkpoints nobody will load - so ask
+# the run itself first: a merged model or an exit code means it is over, not stuck.
+STALE=$(printf '%s' "$SNAP" | python3 -c 'import json,sys;print(int(json.load(sys.stdin)["stale_min"]))' 2>/dev/null || echo 0)
+if [ "$STALE" -gt 20 ]; then
+  STATE=$(colabx sh "test -d $RUN_DIR/merged && echo finished || cat /content/.colabx/jobs/resume/exit 2>/dev/null || echo running" --timeout 120 2>/dev/null | tail -c 40)
+  case "$STATE" in
+    *finished*) echo "DONE run is finished (merged model present); not restarting"; exit 1 ;;
+    *[0-9]*) echo "DONE job exited with code $(printf '%s' "$STATE" | tr -dc 0-9); not restarting"; exit 1 ;;
+  esac
+  echo "RESTART run frozen for ${STALE} min with no exit and no merged model; starting a resume job"
+  RUN="$RUN" RUN_DIR="$RUN_DIR" colabx job start --name resume labs/colab/resume.py 2>&1 | tail -1
+  exit 0
+fi
+
+python3 - "$SNAP" <<'PY'
+import json
+import sys
+
+s = json.loads(sys.argv[1])
+step, total = s["step"], s["total"]
+loss, trail, evals = s["loss"], s["loss_trail"], s["eval_trail"]
+bad = []
+
+if step >= total:
+    print(f"DONE training finished at {step}/{total}; samples {s['samples']}, "
+          f"checkpoints {len(s['checkpoints'])}")
+    sys.exit(1)
+if s["stale_min"] > 20:
+    bad.append(f"metrics frozen for {s['stale_min']:.0f} min at step {step}")
+if loss is not None and (loss != loss or abs(loss) == float("inf")):
+    bad.append(f"loss is {loss} at step {step}")
+if evals and evals[-1] < 0.02:
+    bad.append(f"eval_loss {evals[-1]:.5f} is too low to be real (copy collapse)")
+if loss is not None and step >= 50 and loss < 0.05:
+    bad.append(f"train loss {loss:.5f} at step {step} (copy collapse)")
+if step >= 75 and len(trail) >= 5 and max(trail[-5:]) - min(trail[-5:]) < 0.02:
+    bad.append(f"loss flat at {trail[-1]:.3f} over the last 5 logs")
+expected = len(evals) * 3
+if expected > 0 and s["samples"] < expected:
+    bad.append(f"samples.jsonl has {s['samples']} entries after {step} steps: sampler broken")
+
+if bad:
+    print("ANOMALY " + " | ".join(bad))
+    for item in s["sample_tail"]:
+        print(f"  sample step {item.get('step')} {item.get('variant')}: {item.get('text')}")
+    sys.exit(1)
+sys.exit(0)
+PY

@@ -107,13 +107,40 @@ class SessionRenamed(EventBase):
     title: str
 
 
+# A row in a list of dialogues needs a name. A journal that never carried one is named
+# after its first question, cut to the width a list row can hold.
+FALLBACK_TITLE_CHARS: Final[int] = 60
+
+
 def effective_title(events: Sequence[Event], fallback: str = "") -> str:
-    """The title a reader should show: the header, unless a rename came later."""
+    """The title a reader should show: the header, unless a rename came later.
+
+    A dialogue started without a title — an interrupted first turn, a journal written by an
+    older client — still answers to something: its first question. A list that shows a row
+    with a timestamp and no name is indistinguishable from a row that failed to load.
+    """
     title = fallback
     for event in events:
         if isinstance(event, SessionRenamed):
             title = event.title
-    return title
+    if title.strip():
+        return title
+    return _question_title(events)
+
+
+def _question_title(events: Sequence[Event]) -> str:
+    """The first question, flattened to one line and cut where a row ends."""
+    for event in events:
+        if not isinstance(event, UserMessage):
+            continue
+        text = " ".join(event.text.split())
+        if not text:
+            continue
+        if len(text) <= FALLBACK_TITLE_CHARS:
+            return text
+        # The ellipsis is honest: the question goes on, the row does not.
+        return text[:FALLBACK_TITLE_CHARS].rstrip() + "\u2026"
+    return ""
 
 
 class AssistantMessage(EventBase):
@@ -335,6 +362,7 @@ class SessionLog:
 
 
 __all__ = [
+    "FALLBACK_TITLE_CHARS",
     "FORMAT_VERSION",
     "SUPPORTED_VERSIONS",
     "AssistantMessage",

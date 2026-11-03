@@ -192,10 +192,12 @@ export function search(body: {
 export function listSessions(params: {
   before?: string
   limit?: number
+  /** The name the list prints, filtered on the server before the cursor. */
+  q?: string
 }): Promise<SessionsResponse> {
   return send(
     client.GET('/sessions', {
-      params: { query: { before: params.before ?? null, limit: params.limit } },
+      params: { query: { before: params.before ?? null, limit: params.limit, q: params.q } },
     }),
   )
 }

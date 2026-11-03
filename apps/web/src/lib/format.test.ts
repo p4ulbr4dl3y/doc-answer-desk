@@ -4,8 +4,11 @@ import {
   JOB_FAILURE,
   chunksLabel,
   citedPageLabel,
+  collidingNames,
   documentName,
   documentNames,
+  documentOption,
+  elideShared,
   documentsDative,
   documentsLabel,
   fileLabel,
@@ -145,6 +148,16 @@ describe('documentName', () => {
 
   it('is honest when nothing names the document', () => {
     expect(documentName({ document_id: '0123456789abcdef' })).toBe('Документ без названия')
+  })
+})
+
+describe('collidingNames', () => {
+  it('names only the documents whose name is not unique', () => {
+    expect([...collidingNames(['ПРИКАЗЫВАЮ:', 'Акт', 'ПРИКАЗЫВАЮ:'])]).toEqual(['ПРИКАЗЫВАЮ:'])
+  })
+
+  it('is empty when every name is its own', () => {
+    expect(collidingNames(['Акт', 'Счёт']).size).toBe(0)
   })
 })
 
@@ -415,5 +428,76 @@ describe('fileLabel', () => {
 
   it('never returns nothing', () => {
     expect(fileLabel('')).toBe('')
+  })
+})
+
+describe('documentOption', () => {
+  it('names the row the way the rest of the app names the document', () => {
+    const row = documentOption({ document_id: 'd1', title: 'Акт приёма', source: '/in/act.pdf' })
+    expect(row).toEqual({ id: 'd1', name: 'Акт приёма', meta: 'act.pdf' })
+  })
+
+  it('shows the file name, never the folder the ingest read it from', () => {
+    const row = documentOption({
+      document_id: 'd2',
+      source_name: 'uploads/inbox/hash__prikaz-41.pdf',
+    })
+    expect(row.name).toBe('prikaz-41.pdf')
+    expect(row.meta).toBe('prikaz-41.pdf')
+  })
+})
+
+describe('elideShared', () => {
+  it('prints only the part twins do not share', () => {
+    const shown = elideShared(['prikaz-41.pdf', 'prikaz-42.pdf'])
+    expect(shown.get('prikaz-41.pdf')).toBe('…41.pdf')
+    expect(shown.get('prikaz-42.pdf')).toBe('…42.pdf')
+  })
+
+  it('keeps the tail of the shared part, so the number still reads', () => {
+    const shown = elideShared(['uploads/alpha__prikaz-41.pdf', 'uploads/alpha__prikaz-42.pdf'])
+    expect(shown.get('uploads/alpha__prikaz-41.pdf')).toBe('…41.pdf')
+  })
+
+  it('leaves a name alone when it has no twin to share anything with', () => {
+    expect(elideShared(['zakl.pdf']).get('zakl.pdf')).toBe('zakl.pdf')
+  })
+
+  it('leaves a pair alone when what they share is too short to be the problem', () => {
+    const shown = elideShared(['a-1.pdf', 'a-2.pdf'])
+    expect(shown.get('a-1.pdf')).toBe('a-1.pdf')
+    expect(shown.get('a-2.pdf')).toBe('a-2.pdf')
+  })
+
+  it('does not invent a word out of the shared part', () => {
+    // `gazprom-accounting-report-` ends at a separator: keeping its last four characters
+    // printed `…ort-6mnth-2026.pdf`, a fragment of a word that the two names share.
+    const shown = elideShared([
+      'gazprom-accounting-report-6mnth-2026.pdf',
+      'gazprom-accounting-report-3mnth-2026.pdf',
+    ])
+    expect(shown.get('gazprom-accounting-report-6mnth-2026.pdf')).toBe('…6mnth-2026.pdf')
+  })
+
+  it('never spends an ellipsis on a few characters, and never makes a name longer', () => {
+    const pairs = [
+      ['prikaz-41.pdf', 'prikaz-42.pdf'],
+      ['gazprom-accounting-report-6mnth-2026.pdf', 'gazprom-accounting-report-3mnth-2026.pdf'],
+      ['a-1.pdf', 'a-2.pdf'],
+      ['report-3mnth.pdf', 'report-6mnth.pdf'],
+      ['D0-9F-D0-BE-AAA.pdf', 'D0-9F-D0-BE-BBB.pdf'],
+    ]
+    for (const labels of pairs) {
+      for (const [full, shown] of elideShared(labels)) {
+        if (shown === full) continue
+        expect(shown.startsWith('…')).toBe(true)
+        expect(full.length - shown.length).toBeGreaterThanOrEqual(6)
+      }
+    }
+  })
+
+  it('never eats the characters that tell the two apart', () => {
+    const shown = elideShared(['prikaz-41.pdf', 'prikaz-41a.pdf'])
+    expect(new Set(shown.values()).size).toBe(2)
   })
 })
