@@ -35,6 +35,7 @@ import {
 } from '@/lib/format'
 import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
 import type { CorpusSortOption } from '@/lib/search'
+import { useChromeInset } from '@/lib/popover'
 import { usePageTitle } from '@/lib/title'
 
 const SORTS: Record<CorpusSortOption, string> = {
@@ -66,6 +67,7 @@ export function CorpusScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const inset = useChromeInset()
 
   // The server does the search; a deferred value keeps typing responsive without
   // inventing a debounce timer or searching only the pages already on screen.
@@ -130,22 +132,17 @@ export function CorpusScreen() {
   const scope = filtering ? shown : documents
   const pages = whole ? corpusPages(scope, scope.length) : null
 
-  // One heading per block: while loading, the count is unknown; when the list is empty,
-  // the verdict moves up here so the block is not titled twice.
+  // The head of the list names its scope: the whole corpus, the count behind the search,
+  // or what the filters left. While loading it can only name the screen — the count is not
+  // known yet, and a number that appears later moves the list under the reader's eyes.
   const heading =
     index.isPending || index.isError
       ? 'Документы'
-      : shown.length === 0
-        ? filtering
-          ? 'Под фильтр ничего не подошло'
-          : needle
-            ? 'Ничего не нашлось'
-            : 'Документов пока нет'
-        : filtering
-          ? `Найдено: ${documentsLabel(shown.length)}`
-          : needle && total > 0
-            ? `Найдено: ${documentsLabel(total)}`
-            : documentsLabel(total)
+      : filtering
+        ? `Найдено: ${documentsLabel(shown.length)}`
+        : needle && total > 0
+          ? `Найдено: ${documentsLabel(total)}`
+          : documentsLabel(total)
 
   const canEdit = can(me.data, 'ingest')
   const busy = progress !== null
@@ -255,7 +252,11 @@ export function CorpusScreen() {
   }
 
   return (
-    <div className="space-y-5">
+    // One centred column, the width a list is read at: the name, the file and the pencil
+    // were spread over 1240px, so a row was mostly a walk back from its own control to its
+    // own words. 48rem is the list's width (the search screen sits at the measure, 38rem:
+    // a fragment is read, a document is scanned by name).
+    <div className="mx-auto w-full max-w-3xl space-y-5">
       {/* No "Загрузить" here: the «Загрузка» tab leads to the same place and is always on
           screen, so a header button was a second name for one destination. An action does
           appear on an empty list, where there is nothing else to click. */}
@@ -332,7 +333,13 @@ export function CorpusScreen() {
         phone the bar sits at the very top, above the system inset.
       */}
       {selectedIds.length > 0 ? (
-        <div className="sticky top-[env(safe-area-inset-top)] z-20 rounded-panel border border-rule-strong bg-sheet/95 px-3 py-2 shadow-pop backdrop-blur md:top-16">
+        <div
+          // Under the chrome that is actually there: 57px on a desktop, nothing on a phone
+          // where the header is hidden, plus the notch. A constant of 64px left a band of
+          // rows sliding through the gap above the bar.
+          style={{ top: `calc(${inset}px + env(safe-area-inset-top))` }}
+          className="sticky z-20 rounded-panel border border-rule-strong bg-sheet px-3 py-2 shadow-pop"
+        >
           {/*
             What is selected on the left, what can be done with it on the right: one
             edge per question. The destructive action is the second step of a two-step
@@ -397,7 +404,9 @@ export function CorpusScreen() {
                       setConfirmDelete(false)
                     }}
                     disabled={busy}
-                    className={tagsOpen ? 'bg-paper text-ink' : ''}
+                    // Open is the same step the rows take, not the page ground: a pressed
+                    // control painted with `bg-paper` digs a hole in the card in the dark theme.
+                    className={tagsOpen ? 'bg-rule/60 text-ink' : ''}
                   >
                     Теги
                   </Button>
@@ -482,122 +491,134 @@ export function CorpusScreen() {
       ) : null}
 
       {/*
+        An empty list is not a card. A card is a surface for something to be in: with nothing
+        to be in it, a border, a heading row and a centred sentence under a left-aligned
+        heading is furniture, and the heading would be the second statement of the verdict
+        the sentence already gives. So the verdict stands on the page, where the search
+        screen's emptiness stands too.
+      */}
+      {!index.isPending && !index.isError && shown.length === 0 ? (
+        filtering ? (
+          <EmptyState title="Под фильтр ничего не подошло">
+            Попробуйте другой тег или снимите фильтры.
+          </EmptyState>
+        ) : needle ? (
+          <EmptyState
+            title="Ничего не нашлось"
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                Сбросить поиск
+              </Button>
+            }
+          >
+            Попробуйте другое слово.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title="Документов пока нет"
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void navigate({ to: '/queue' })}>
+                Загрузить
+              </Button>
+            }
+          >
+            Подойдут PDF, PNG и JPEG.
+          </EmptyState>
+        )
+      ) : null}
+
+      {/*
         The list is its own table: the select-all box sits in the checkbox column it
         controls, and the count sits where the titles start, so the two edges of the list
         line up with the rows under them.
       */}
-      <section className="rounded-panel border border-rule bg-sheet">
-        <header className="flex items-center gap-3 border-b border-rule px-4 py-2.5">
-          {shown.length > 0 ? (
-            <label
-              title="Выбрать все на этой странице"
-              className="flex size-11 shrink-0 items-center justify-center"
-            >
-              <Checkbox
-                checked={allShownSelected}
-                onChange={toggleAll}
-                indeterminate={partlySelected}
+      {index.isPending || index.isError || shown.length > 0 ? (
+        <section className="rounded-panel border border-rule bg-sheet">
+          <header className="flex items-center gap-3 border-b border-rule px-4 py-2.5">
+            {shown.length > 0 ? (
+              <label
+                title="Выбрать все на этой странице"
+                className="flex size-11 shrink-0 items-center justify-center"
+              >
+                <Checkbox
+                  checked={allShownSelected}
+                  onChange={toggleAll}
+                  indeterminate={partlySelected}
+                />
+                <span className="sr-only">Выбрать все на этой странице</span>
+              </label>
+            ) : null}
+            <h2 className="min-w-0 flex-1 truncate text-small font-medium tracking-tight text-ink">
+              {heading}
+            </h2>
+            {pages ? (
+              <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+                {pages}
+              </span>
+            ) : null}
+          </header>
+
+          {index.isPending ? <ListSkeleton /> : null}
+
+          {index.isError ? (
+            <div className="px-4 py-4">
+              <ErrorNotice
+                error={index.error}
+                title="Список не загрузился"
+                onRetry={() => void index.refetch()}
               />
-              <span className="sr-only">Выбрать все на этой странице</span>
-            </label>
+            </div>
           ) : null}
-          <h2 className="min-w-0 flex-1 truncate text-small font-medium tracking-tight text-ink">
-            {heading}
-          </h2>
-          {pages ? (
-            <span className="numeric shrink-0 font-mono text-caption text-ink-faint">{pages}</span>
+
+          {/* Keyboard only, and only when the list is long enough to be a maze. */}
+          {shown.length > 4 ? (
+            <a
+              href="#corpus-end"
+              className="sr-only focus:not-sr-only focus:mx-4 focus:mt-2 focus:inline-block focus:text-small focus:text-ink focus:underline focus:decoration-marker focus:decoration-2 focus:underline-offset-4"
+            >
+              В конец списка
+            </a>
           ) : null}
-        </header>
 
-        {index.isPending ? <ListSkeleton /> : null}
+          <ul className="divide-y divide-rule">
+            {shown.map((document) => (
+              <DocumentRow
+                key={document.document_id}
+                document={document}
+                selected={selected.has(document.document_id)}
+                onSelect={toggleSelection}
+                activeTags={tags}
+                showSource={colliding.has(documentName(document))}
+                sourceLabel={sourceLabels.get(document.document_id)}
+                onRename={async (documentId, title) => {
+                  await meta.mutateAsync({ documentId, title })
+                }}
+                onFilterTag={applyTag}
+                canRename={canEdit}
+              />
+            ))}
+          </ul>
 
-        {index.isError ? (
-          <div className="px-4 py-4">
-            <ErrorNotice
-              error={index.error}
-              title="Список не загрузился"
-              onRetry={() => void index.refetch()}
-            />
-          </div>
-        ) : null}
+          {/* The skip link above lands here, whether or not there is another page. */}
+          <div id="corpus-end" />
 
-        {!index.isPending && !index.isError && shown.length === 0 ? (
-          filtering ? (
-            <EmptyState>Попробуйте другой тег или снимите фильтры.</EmptyState>
-          ) : needle ? (
-            <EmptyState
-              action={
-                <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
-                  Сбросить поиск
-                </Button>
-              }
-            >
-              Попробуйте другое слово.
-            </EmptyState>
-          ) : (
-            <EmptyState
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void navigate({ to: '/queue' })}
-                >
-                  Загрузить
-                </Button>
-              }
-            >
-              Подойдут PDF, PNG и JPEG.
-            </EmptyState>
-          )
-        ) : null}
-
-        {/* Keyboard only, and only when the list is long enough to be a maze. */}
-        {shown.length > 4 ? (
-          <a
-            href="#corpus-end"
-            className="sr-only focus:not-sr-only focus:mx-4 focus:mt-2 focus:inline-block focus:text-small focus:text-ink focus:underline focus:decoration-marker focus:decoration-2 focus:underline-offset-4"
-          >
-            В конец списка
-          </a>
-        ) : null}
-
-        <ul className="divide-y divide-rule">
-          {shown.map((document) => (
-            <DocumentRow
-              key={document.document_id}
-              document={document}
-              selected={selected.has(document.document_id)}
-              onSelect={toggleSelection}
-              activeTags={tags}
-              showSource={colliding.has(documentName(document))}
-              sourceLabel={sourceLabels.get(document.document_id)}
-              onRename={async (documentId, title) => {
-                await meta.mutateAsync({ documentId, title })
-              }}
-              onFilterTag={applyTag}
-              canRename={canEdit}
-            />
-          ))}
-        </ul>
-
-        {/* The skip link above lands here, whether or not there is another page. */}
-        <div id="corpus-end" />
-
-        {documents.length < total ? (
-          <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void index.fetchNextPage()}
-              disabled={index.isFetchingNextPage}
-            >
-              {index.isFetchingNextPage
-                ? 'Загружаю…'
-                : `Показать ещё (${total - documents.length})`}
-            </Button>
-          </footer>
-        ) : null}
-      </section>
+          {documents.length < total ? (
+            <footer className="flex items-center justify-end border-t border-rule px-4 py-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-mr-3 md:-mr-2.5"
+                onClick={() => void index.fetchNextPage()}
+                disabled={index.isFetchingNextPage}
+              >
+                {index.isFetchingNextPage
+                  ? 'Загружаю…'
+                  : `Показать ещё (${total - documents.length})`}
+              </Button>
+            </footer>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   )
 }

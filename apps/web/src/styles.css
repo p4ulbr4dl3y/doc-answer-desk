@@ -489,14 +489,23 @@
   /* A row the pointer is over must look lit, not pressed. The page ground is darker than
      the card in the dark theme and lighter in the light one, so a row that hovers to the
      ground digs a hole in the dark theme. One mix towards the ink works in both: the row
-     steps away from the surface it stands on, whichever direction "away" is. */
+     steps away from the surface it stands on, whichever direction "away" is. A picked row
+     is the same step, only further: choosing is the same gesture as pointing, held. */
   .row-lift {
     transition: background-color 150ms var(--ease-out-quick);
+  }
+
+  .row-lift[data-picked='true'] {
+    background: color-mix(in oklab, var(--color-ink) 8%, var(--color-sheet));
   }
 
   @media (hover: hover) and (pointer: fine) {
     .row-lift:hover {
       background: color-mix(in oklab, var(--color-ink) 4%, var(--color-sheet));
+    }
+
+    .row-lift[data-picked='true']:hover {
+      background: color-mix(in oklab, var(--color-ink) 12%, var(--color-sheet));
     }
   }
 

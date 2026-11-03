@@ -101,10 +101,11 @@ export function DocumentRow({
     <li
       // The overlay link below covers the whole row, so the row is the target, not the
       // twelve characters of its name. Selected rows take one tone step off the sheet
-      // instead of a second colour: the checkbox is 20px on a 1200px row.
-      className={`group relative flex items-start gap-3 px-4 py-3.5 transition-colors duration-150 ease-out-quick ${
-        selected ? 'bg-paper' : 'hover:bg-paper/60'
-      }`}
+      // instead of a second colour: the checkbox is 16px on a row of 700. The step goes
+      // towards the ink, never towards the page: the page ground is darker than the card
+      // in the dark theme, so `bg-paper` painted a hole where a choice was made.
+      data-picked={selected}
+      className="row-lift group relative flex items-start gap-3 px-4 py-3.5"
     >
       {/* A 16px box is the glyph, not the target: the label around it is 44x44. */}
       <label className="relative z-10 flex size-11 shrink-0 items-start justify-center pt-1">
@@ -152,7 +153,7 @@ export function DocumentRow({
             // A row whose name is the stored file has no title of its own: its name is a
             // key, so it is set as one - mono, a step smaller - instead of dressing a
             // machine string up as the document's own words.
-            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] hover:underline hover:decoration-marker hover:decoration-2 md:line-clamp-1 ${
+            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] hover:underline hover:decoration-marker hover:decoration-2 ${
               fromFile ? 'font-mono text-caption' : 'text-body font-medium tracking-[-0.005em]'
             }`}
             title={name}
