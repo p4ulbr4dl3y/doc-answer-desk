@@ -43,7 +43,7 @@ export function RecentDialogs({ rows, hasNextPage, isFetchingNextPage, onMore }:
                   <Link
                     to="/chat/$sessionId"
                     params={{ sessionId: session.session_id }}
-                    className="group -mx-3 block min-h-14 rounded-control px-3 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
+                    className="group block min-h-14 rounded-control px-4 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
                   >
                     <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
                       {session.title}
