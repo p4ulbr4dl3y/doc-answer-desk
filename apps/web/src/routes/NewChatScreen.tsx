@@ -100,8 +100,35 @@ export function NewChatScreen() {
     await navigate({ to: '/chat/$sessionId', params: { sessionId } })
   }
 
+  // While a turn runs the screen is already the dialogue it is about to become: the hero
+  // states what this page is for, and that question has been asked. So the heading goes,
+  // the turn comes first, and the composer moves to the bottom edge — the reader's eye
+  // goes question, progress, answer, and finds the field where every next question will be.
+  const asking = ask.live !== null
+
+  const composer = (
+    <Composer
+      value={query}
+      onChange={setQuery}
+      onSubmit={() => void submit()}
+      pending={ask.pending}
+      onCancel={() => {
+        const asked = ask.live?.query
+        ask.cancel()
+        if (asked && !query.trim()) setQuery(asked)
+      }}
+      autoFocus={!asking}
+      placeholder="Например: какие сроки оплаты указаны в договоре?"
+      documents={options}
+      selected={selected}
+      onAddDocument={addDocument}
+      onRemoveDocument={removeDocument}
+      settings={<RequestSettings value={params} hasDocuments={docs.length > 0} onChange={narrow} />}
+    />
+  )
+
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
+    <div className="grid items-start gap-10 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
       {/* The left margin carries what the question is asked against: the corpus. It is a
           fact, not a prompt suggestion, and it sits where the dialogue's index sits, so
           the text keeps one place on the screen from the first visit onward. */}
@@ -122,15 +149,27 @@ export function NewChatScreen() {
         </div>
       </aside>
 
-      <div className="min-w-0 space-y-7 2xl:order-2">
+      <div
+        className={`min-w-0 2xl:order-2 ${
+          asking
+            ? // `self-stretch` overrides the grid's `items-start`: the column has to reach
+              // the window's bottom edge for the dock to sit on it.
+              'flex min-h-[70dvh] w-full flex-col gap-6 self-stretch'
+            : 'space-y-7'
+        }`}
+      >
         {/* No line under the question. It said what the screen below it does and repeated
             the word "документы" the heading had just used; the answer and the page it came
-            from are what the next screen shows, not a promise the first screen makes. */}
-        <header className="border-b border-rule pb-6">
-          <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">
-            Что найти в документах?
-          </h1>
-        </header>
+            from are what the next screen shows, not a promise the first screen makes.
+            While a turn runs the heading goes: the page has stated what it is for, and the
+            question has been asked. */}
+        {asking ? null : (
+          <header className="border-b border-rule pb-6">
+            <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">
+              Что найти в документах?
+            </h1>
+          </header>
+        )}
 
         {corpusEmpty ? (
           <p className="text-body text-ink-soft">
@@ -153,34 +192,15 @@ export function NewChatScreen() {
           </p>
         ) : null}
 
-        {allowed ? (
-          <Composer
-            value={query}
-            onChange={setQuery}
-            onSubmit={() => void submit()}
-            pending={ask.pending}
-            onCancel={() => {
-              const asked = ask.live?.query
-              ask.cancel()
-              if (asked && !query.trim()) setQuery(asked)
-            }}
-            autoFocus
-            placeholder="Например: какие сроки оплаты указаны в договоре?"
-            documents={options}
-            selected={selected}
-            onAddDocument={addDocument}
-            onRemoveDocument={removeDocument}
-            settings={
-              <RequestSettings value={params} hasDocuments={docs.length > 0} onChange={narrow} />
-            }
-          />
-        ) : (
+        {allowed && !asking ? composer : null}
+
+        {!allowed ? (
           <div className="rounded-panel border border-rule bg-sheet">
             <EmptyState title="Нельзя задавать вопросы">
               Ваш доступ не включает вопросы к документам. Попросите администратора его расширить.
             </EmptyState>
           </div>
-        )}
+        ) : null}
 
         {ask.error && !isCancelled(ask.error) ? (
           <ErrorNotice error={ask.error} title="Вопрос не выполнен" />
@@ -199,6 +219,15 @@ export function NewChatScreen() {
               })
             }}
           />
+        ) : null}
+
+        {/* While the turn runs, the field waits at the bottom edge the follow-up question
+            will use on the dialogue screen — and while the answer is coming it is a stop
+            bar, not an empty form. The page does not move at the moment it navigates. */}
+        {allowed && asking ? (
+          <div className="composer-dock fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 border-t border-rule bg-paper px-4 pb-2 pt-2 md:sticky md:bottom-0 md:mt-auto md:border-0 md:px-0 md:pb-3 md:pt-3">
+            <div className="mx-auto w-full max-w-7xl">{composer}</div>
+          </div>
         ) : null}
       </div>
 

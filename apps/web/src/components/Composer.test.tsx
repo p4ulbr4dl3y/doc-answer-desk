@@ -18,6 +18,18 @@ describe('Composer', () => {
     expect(screen.queryByText(/Ищу ответ…/)).not.toBeInTheDocument()
   })
 
+  it('is not a form while the answer runs', () => {
+    render(<Composer {...idle} placeholder="Например: какие сроки оплаты?" pending />)
+
+    // The field is gone, so the placeholder cannot invite a question the send button
+    // would refuse anyway.
+    expect(screen.queryByRole('textbox', { name: 'Вопрос' })).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Например: какие сроки оплаты?')).not.toBeInTheDocument()
+    expect(screen.getByText('Следующий вопрос — после ответа.')).toBeInTheDocument()
+    // Nothing to submit while the wait runs: the only action is the way out of it.
+    expect(screen.queryByRole('button', { name: 'Спросить' })).not.toBeInTheDocument()
+  })
+
   it('sends when idle', () => {
     render(<Composer {...idle} />)
     expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()

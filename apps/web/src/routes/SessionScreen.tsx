@@ -504,10 +504,13 @@ export function SessionScreen() {
 
         {/* The last answer scrolls clear of the phone composer, not under it. On a wide
             screen this anchor sits behind the dock, and the column's gap would otherwise
-            leave a strip of empty paper under the field. */}
+            leave a strip of empty paper under the field — unless a turn is running, where
+            that strip is the room the stage line needs above the dock. */}
         <div
           ref={endRef}
-          className="scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:-mt-6 md:scroll-mb-0"
+          className={`scroll-mb-[calc(10.5rem+env(safe-area-inset-bottom))] md:scroll-mb-0 ${
+            ask.live ? '' : 'md:-mt-6'
+          }`}
         />
       </div>
 
