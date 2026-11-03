@@ -11,7 +11,8 @@ import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { setTheme } from '@/lib/theme'
 
-import { CloseButton, Kbd, Spinner } from '@/components/ui'
+import { PanelHead, PanelHints, SearchField } from '@/components/panel'
+import { Kbd, Spinner } from '@/components/ui'
 
 function optionId(item: PaletteItem): string {
   return `palette-option-${item.id}`
@@ -245,49 +246,33 @@ export function PaletteDialog({
           trapTab(event)
         }}
       >
-        <div className="flex items-center justify-between gap-2 px-4 pt-2.5">
-          <p className="flex items-center gap-2 text-small font-medium text-ink">
-            Быстрый переход
-            <span className="hidden items-center gap-1 text-caption font-normal text-ink-faint sm:flex">
+        <PanelHead
+          title="Быстрый переход"
+          hint={
+            <span className="hidden items-center gap-1 sm:flex">
               <Kbd>{chord('K')}</Kbd>
             </span>
-          </p>
-          <CloseButton label="Закрыть быстрый переход" onClick={onClose} />
-        </div>
-        {/* A field, not a headline: the border and the icon say "type here". */}
-        <label className="block border-b border-rule px-4 py-2.5">
-          <span className="sr-only">Найти документ, диалог или действие</span>
-          <span className="flex items-center gap-2 rounded-control border border-rule-strong bg-paper px-3 transition-colors focus-within:border-ink">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              aria-hidden="true"
-              className="size-4 shrink-0 text-ink-faint"
-            >
-              <circle cx="10.5" cy="10.5" r="6" />
-              <path d="m15 15 4.5 4.5" strokeLinecap="round" />
-            </svg>
-            <input
-              autoFocus
-              role="combobox"
-              aria-expanded="true"
-              aria-controls="palette-list"
-              aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
-              aria-autocomplete="list"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setActive(0)
-                onQuery?.(event.target.value)
-              }}
-              onKeyDown={onKeyDown}
-              placeholder="Документ, диалог или действие"
-              className="min-h-10 w-full border-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-faint"
-            />
-          </span>
-        </label>
+          }
+          closeLabel="Закрыть быстрый переход"
+          onClose={onClose}
+        />
+        <SearchField
+          autoFocus
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="palette-list"
+          aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
+          aria-autocomplete="list"
+          label="Найти документ, диалог или действие"
+          placeholder="Документ, диалог или действие"
+          value={query}
+          onChange={(value) => {
+            setQuery(value)
+            setActive(0)
+            onQuery?.(value)
+          }}
+          onKeyDown={onKeyDown}
+        />
 
         {loading ? (
           <div className="px-4 py-6">
@@ -344,10 +329,10 @@ export function PaletteDialog({
           ))}
         </div>
 
-        <p className="flex flex-wrap items-center gap-1 border-t border-rule px-4 py-2 text-caption text-ink-faint">
+        <PanelHints>
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd> выбрать · <Kbd>Enter</Kbd> открыть · <Kbd>Esc</Kbd> закрыть
-        </p>
+        </PanelHints>
       </div>
     </div>
   )

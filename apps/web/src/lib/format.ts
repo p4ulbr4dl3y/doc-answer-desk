@@ -106,6 +106,27 @@ export function jobStateLabel(state: string): string {
 export const JOB_FAILURE = 'Не удалось обработать. Попробуйте ещё раз.'
 
 /**
+ * What the failure means for the reader, when the pipeline says which kind it was.
+ *
+ * The job carries the plugin's own exception (`TransientError: OCR server unreachable …`),
+ * which is the wrong words for someone holding a scan: whether pressing "повторить" can
+ * possibly help is the only thing they need. The class prefix is the one part of that text
+ * that is a contract — the rest is a plugin's prose; the raw line stays in the details,
+ * where a machine message belongs.
+ */
+export function jobFailure(error: string | undefined): string {
+  const kind = (error ?? '').split(':', 1)[0]?.trim()
+  switch (kind) {
+    case 'TransientError':
+      return 'Сервис распознавания не ответил. Повторите позже.'
+    case 'PermanentError':
+      return 'Этот файл не удалось обработать — повтор не поможет.'
+    default:
+      return JOB_FAILURE
+  }
+}
+
+/**
  * What the pipeline is doing, in the words of someone waiting for a document. The tokens
  * are internal (`ocr`, `chunking`, `embedding`); a stage the screen does not know stays
  * hidden behind a neutral word instead of leaking its name.
@@ -479,7 +500,9 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
   const names = jobNames(job)
   switch (job.kind) {
     case 'upload':
-      return names[0] ? `Загрузка: ${names[0]}` : 'Загрузка документа'
+      // No prefix: this card only ever appears on the "Загрузка документов" screen, so
+      // "Загрузка:" repeated the page's own heading above the file it was about.
+      return names[0] ?? 'Загрузка документа'
     case 'paths':
       if (names.length === 1) return `Файлы: ${names[0]}`
       return names.length === 0

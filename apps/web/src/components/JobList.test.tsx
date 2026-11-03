@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+
+import type { JobStatus } from '@/api/types'
+import { JobList, JobRow } from '@/components/JobList'
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a href="#">{children}</a>,
+}))
+
+function job(overrides: Partial<JobStatus> = {}): JobStatus {
+  return {
+    job_id: 'job-1',
+    state: 'failed',
+    kind: 'upload',
+    targets: ['scan-24.pdf'],
+    current: '',
+    stage: '',
+    total: 1,
+    processed: 1,
+    error: 'TransientError: OCR server unreachable: All connection attempts failed',
+    retry_of: '',
+    failures: [],
+    created_at: '2026-11-03T17:13:11Z',
+    started_at: '2026-11-03T17:13:11Z',
+    finished_at: '2026-11-03T17:13:12Z',
+    documents: [],
+    ...overrides,
+  } as JobStatus
+}
+
+function row(
+  overrides: Partial<JobStatus> = {},
+  open = false,
+  extra: Partial<Parameters<typeof JobRow>[0]> = {},
+) {
+  const props = {
+    job: job(overrides),
+    open,
+    onToggle: vi.fn(),
+    onCancel: vi.fn(),
+    onRetry: vi.fn(),
+    cancelling: false,
+    retrying: false,
+    ...extra,
+  }
+  return { props, ...render(<JobRow {...props} />) }
+}
+
+describe('JobRow', () => {
+  it('names the file and its arrival without opening', () => {
+    const { props } = row()
+    expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
+    expect(screen.getByText('scan-24.pdf')).toBeTruthy()
+    expect(screen.getByText('ошибка')).toBeTruthy()
+    // The cause is behind the toggle: a closed entry is a line in a log, not a report.
+    expect(screen.queryByText(/Сервис распознавания/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    expect(props.onToggle).toHaveBeenCalled()
+  })
+
+  it('says the cause in words once it is open, and offers no second disclosure', () => {
+    row({}, true)
+    expect(screen.getByText('причина')).toBeTruthy()
+    expect(screen.getByText('Сервис распознавания не ответил. Повторите позже.')).toBeTruthy()
+    // The plugin's exception says the same thing in a language the reader does not speak.
+    expect(screen.queryByText(/TransientError/)).toBeNull()
+    // One row, one disclosure: opening the entry is the only fold.
+    expect(screen.queryByText('Подробности обработки')).toBeNull()
+  })
+
+  it('keeps the machine line only when it is the only account of the cause', () => {
+    row({ error: 'ValueError: unexpected page geometry' }, true)
+    expect(screen.getByText('Не удалось обработать. Попробуйте ещё раз.')).toBeTruthy()
+    expect(screen.getByText('ValueError: unexpected page geometry')).toBeTruthy()
+  })
+
+  it('draws the progress of a job in flight on the row and counts it', () => {
+    const { container } = row({
+      state: 'running',
+      total: 4,
+      processed: 1,
+      error: null,
+      finished_at: null,
+    })
+    expect(screen.getByText('1 из 4')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Стоп' })).toBeTruthy()
+    // The edge line is the progress: the log shows movement without being opened.
+    const bar = container.querySelector('[aria-hidden="true"] div')
+    expect(bar?.getAttribute('style')).toContain('25%')
+  })
+
+  it('retries a settled failure from the row and stops a running one', () => {
+    const onRetry = vi.fn()
+    row({}, false, { onRetry })
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+    expect(onRetry).toHaveBeenCalled()
+  })
+
+  it('lists the files that failed only when there is more than one target', () => {
+    row(
+      {
+        kind: 'sources',
+        targets: ['a.pdf', 'b.pdf', 'c.pdf'],
+        total: 3,
+        processed: 3,
+        failures: [
+          { target: 'b.pdf', error: 'TransientError: x' },
+          { target: 'c.pdf', error: 'TransientError: y' },
+        ],
+      },
+      true,
+    )
+    expect(screen.getByText('не обработано')).toBeTruthy()
+    expect(screen.getByText('2 из 3')).toBeTruthy()
+    expect(screen.getByText('b.pdf')).toBeTruthy()
+  })
+
+  it('does not repeat the file name in a failure list of one', () => {
+    row({ failures: [{ target: 'scan-24.pdf', error: 'TransientError: x' }] }, true)
+    expect(screen.queryByText('не обработано')).toBeNull()
+  })
+})
+
+describe('JobList', () => {
+  const onToggle = vi.fn()
+
+  it('counts the queue only when there is more than one entry to count', () => {
+    const { rerender } = render(
+      <JobList
+        jobs={[job()]}
+        isPending={false}
+        isError={false}
+        error={null}
+        onRetryList={vi.fn()}
+        openId={null}
+        onToggle={onToggle}
+        onCancel={vi.fn()}
+        onRetry={vi.fn()}
+        cancelling={false}
+        retrying={false}
+      />,
+    )
+    expect(screen.queryByText(/завершено/)).toBeNull()
+
+    rerender(
+      <JobList
+        jobs={[job({ job_id: 'a' }), job({ job_id: 'b', state: 'running' })]}
+        isPending={false}
+        isError={false}
+        error={null}
+        onRetryList={vi.fn()}
+        openId={null}
+        onToggle={onToggle}
+        onCancel={vi.fn()}
+        onRetry={vi.fn()}
+        cancelling={false}
+        retrying={false}
+      />,
+    )
+    expect(screen.getByText('в работе: 1 · завершено: 1')).toBeTruthy()
+  })
+})

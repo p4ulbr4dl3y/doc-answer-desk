@@ -1,55 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type {
-  ButtonHTMLAttributes,
-  InputHTMLAttributes,
-  KeyboardEvent,
-  ReactNode,
-  Ref,
-} from 'react'
+import type { InputHTMLAttributes, KeyboardEvent, ReactNode } from 'react'
 
 import { useDismiss } from '@/lib/dismiss'
 import { describeError } from '@/lib/errors'
-
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'quietDanger' | 'danger'
-type ButtonSize = 'sm' | 'md'
-
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: ButtonVariant
-  size?: ButtonSize
-  ref?: Ref<HTMLButtonElement>
-}
-
-/*
- * Every hover is guarded by `enabled:`. A disabled button is still under the pointer — it
- * is disabled precisely where the reader is looking — and an unguarded `hover:bg` outranks
- * the `disabled:bg` that sits beside it, because `:hover` is one more pseudo-class. The
- * «Спросить» of an empty field turned into a pale box with no word in it that way: the
- * hover painted `bg-ink-soft` and the disabled label kept `text-ink-soft`.
- */
-const VARIANTS: Record<ButtonVariant, string> = {
-  /*
-   * The disabled state still reads as the page's action: it loses contrast, not its
-   * shape. A pale rectangle where a black button used to be reads as a broken screen.
-   */
-  primary:
-    // Disabled keeps a legible label: a word nobody can read is not a calmer action, it is
-    // a missing one. The tone drops below `ink`, not under `ink-soft`.
-    'bg-ink text-sheet enabled:can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-soft disabled:active:translate-y-0',
-  secondary:
-    'border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:bg-paper disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet',
-  ghost:
-    'text-ink-soft enabled:can-hover:bg-rule/60 enabled:can-hover:text-ink disabled:text-ink-faint',
-  // A rare destructive action stays reachable without competing with reading actions.
-  quietDanger: 'text-rust enabled:can-hover:bg-rust-soft disabled:text-rust/40',
-  danger: 'bg-rust-fill text-on-danger enabled:can-hover:bg-rust-fill/90 disabled:bg-rust-fill/40',
-}
-
-const SIZES: Record<ButtonSize, string> = {
-  // A phone needs 44px; a mouse does not, so the desktop value stays compact.
-  sm: 'min-h-11 px-3 py-1.5 text-small md:min-h-8 md:px-2.5 md:py-1',
-  md: 'min-h-11 px-3.5 py-2 text-body md:min-h-9',
-}
+import type { ButtonProps } from './button'
+import { VARIANTS, SIZES } from './button'
 
 /**
  * The close affordance of a floating panel. It is a square target on a phone and a

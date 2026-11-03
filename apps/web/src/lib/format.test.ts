@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   JOB_FAILURE,
+  jobFailure,
   chunksLabel,
   citedPageLabel,
   collidingNames,
@@ -219,6 +220,24 @@ describe('JOB_FAILURE', () => {
   })
 })
 
+describe('jobFailure', () => {
+  it('says whether retrying can help, when the pipeline names the kind', () => {
+    expect(
+      jobFailure('TransientError: OCR server unreachable: All connection attempts failed'),
+    ).toBe('Сервис распознавания не ответил. Повторите позже.')
+    expect(jobFailure('PermanentError: upload is larger than 67108864 bytes')).toBe(
+      'Этот файл не удалось обработать — повтор не поможет.',
+    )
+  })
+
+  it('falls back to the neutral sentence rather than print an exception', () => {
+    expect(jobFailure(undefined)).toBe(JOB_FAILURE)
+    expect(jobFailure('')).toBe(JOB_FAILURE)
+    expect(jobFailure('ValueError: bad chunk')).toBe(JOB_FAILURE)
+    expect(jobFailure('PermanentError: bad chunk')).not.toMatch(/PermanentError/)
+  })
+})
+
 describe('sourceLabel', () => {
   it('prefers the stored title over the address', () => {
     expect(sourceLabel({ uri: 'docs/act-2024.pdf', title: 'Акт приёмки' })).toBe('Акт приёмки')
@@ -266,7 +285,8 @@ describe('jobStageLabel', () => {
 
 describe('jobGoalLabel', () => {
   it('names an upload by its file', () => {
-    expect(jobGoalLabel({ kind: 'upload', targets: ['scan.pdf'] })).toBe('Загрузка: scan.pdf')
+    expect(jobGoalLabel({ kind: 'upload', targets: ['scan.pdf'] })).toBe('scan.pdf')
+    expect(jobGoalLabel({ kind: 'upload', targets: [] })).toBe('Загрузка документа')
   })
 
   it('counts connector entries and files', () => {

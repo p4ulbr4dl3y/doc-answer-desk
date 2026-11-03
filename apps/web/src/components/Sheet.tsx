@@ -41,12 +41,30 @@ function usePanelMode(): boolean {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/**
+ * Where the surface stands on a wide screen.
+ *
+ * `margin` is a column beside the argument — a page that reserved a rail for it. `over`
+ * is a surface the page does not have room for: a list the reader opened to make a
+ * choice, which must not push the page it is about up by its own height.
+ */
+export type SheetPlace = 'margin' | 'over'
+
+const PLACE: Record<SheetPlace, string> = {
+  margin:
+    'lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none',
+  // Where the quick switcher stands: a third of the way down, the same width, so two
+  // surfaces of the same kind cannot arrive in two different places.
+  over: 'lg:inset-x-auto lg:bottom-auto lg:top-[10vh] lg:left-1/2 lg:w-[min(32rem,calc(100vw-4rem))] lg:max-h-[min(78dvh,40rem)] lg:-translate-x-1/2 lg:rounded-panel lg:border-rule-strong lg:shadow-pop',
+}
+
 export function Sheet({
   label,
   onDismiss,
   children,
   className = '',
   innerRef,
+  place = 'margin',
 }: {
   /** What the surface holds, in words: it is what a screen reader announces on entry. */
   label: string
@@ -55,11 +73,14 @@ export function Sheet({
   className?: string
   /** The surface's own box, for a panel that scopes shortcuts to itself. */
   innerRef?: RefObject<HTMLElement | null>
+  place?: SheetPlace
 }) {
   const own = useRef<HTMLElement>(null)
   const ref = innerRef ?? own
   const panel = usePanelMode()
-  const sheet = !panel
+  const over = place === 'over'
+  // Over the page is a dialog in both modes; beside it, only a phone needs the trap.
+  const sheet = !panel || over
   const [drag, setDrag] = useState(0)
   const gesture = useRef<{ startY: number; startedAt: number } | null>(null)
   const dismiss = useRef(onDismiss)
@@ -146,29 +167,41 @@ export function Sheet({
   }
 
   return (
-    <aside
-      ref={ref}
-      tabIndex={-1}
-      // In the margin it stays an `aside` — one panel of the page, beside the argument.
-      // Over the page it is a dialog, because that is what it behaves like.
-      role={sheet ? 'dialog' : undefined}
-      aria-modal={sheet ? true : undefined}
-      aria-label={label}
-      style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
-      className={`outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none ${
-        drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'
-      } ${className}`}
-    >
-      <div
-        className="flex touch-none items-center justify-center py-1.5 lg:hidden"
-        onPointerDown={dragStart}
-        onPointerMove={dragMove}
-        onPointerUp={dragEnd}
-        onPointerCancel={dragEnd}
+    <>
+      {over ? (
+        // The page behind a surface the reader did not come from: it stays readable, it just
+        // cannot be pressed. Clicking it is the same gesture as closing.
+        <div
+          key="scrim"
+          aria-hidden="true"
+          onClick={onDismiss}
+          className="fixed inset-0 z-30 bg-ink/25"
+        />
+      ) : null}
+      <aside
+        ref={ref}
+        tabIndex={-1}
+        // In the margin it stays an `aside` — one panel of the page, beside the argument.
+        // Over the page it is a dialog, because that is what it behaves like.
+        role={sheet ? 'dialog' : undefined}
+        aria-modal={sheet ? true : undefined}
+        aria-label={label}
+        style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
+        className={`outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop ${
+          drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'
+        } ${PLACE[place]} ${className}`}
       >
-        <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
-      </div>
-      {children}
-    </aside>
+        <div
+          className="flex touch-none items-center justify-center py-1.5 lg:hidden"
+          onPointerDown={dragStart}
+          onPointerMove={dragMove}
+          onPointerUp={dragEnd}
+          onPointerCancel={dragEnd}
+        >
+          <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
+        </div>
+        {children}
+      </aside>
+    </>
   )
 }
