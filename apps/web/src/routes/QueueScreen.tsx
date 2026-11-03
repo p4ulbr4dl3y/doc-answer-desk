@@ -221,6 +221,15 @@ export function QueueScreen() {
         />
       ) : null}
 
+      {/* The screen exists to answer "is anything running?", and an empty queue where the
+          list would be says nothing at all: a reader who has just added files cannot tell a
+          finished queue from one that never loaded. The verdict stands on the page — an
+          empty list is not a card — and only where the screen has other content, because
+          the first run already answers it in the middle. */}
+      {!showQueue && !firstRun ? (
+        <p className="text-caption text-ink-faint">Очередь пуста: ничего не обрабатывается.</p>
+      ) : null}
+
       {openId && !open && deepLinked.isPending ? <Spinner label="Загружаю сведения…" /> : null}
       {openId && !open && deepLinked.isError ? (
         <ErrorNotice
