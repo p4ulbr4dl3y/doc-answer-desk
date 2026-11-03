@@ -18,6 +18,7 @@ from urllib.parse import unquote
 
 import anyio
 
+from .blocks import refine_types
 from .corrections import (
     PageVersion,
     apply_page_versions,
@@ -271,7 +272,10 @@ class Pipeline:
                 updates["origin"] = origin
             if updates:
                 doc = doc.model_copy(update=updates)
-            doc = attach_tables(doc)
+            # Both are the project's reading of what OCR returned, not a second opinion on
+            # the text: tables are parsed out of the block that carries them, and a running
+            # line that holds nothing but a number is the page's number (ADR-0054).
+            doc = refine_types(attach_tables(doc))
             versions = () if versions_for is None else tuple(versions_for(doc.id))
             kept: tuple[int, ...] = ()
             if versions and keep_corrected is not None:

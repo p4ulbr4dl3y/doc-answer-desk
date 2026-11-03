@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import psycopg
+from ocrrag_core import refine_type
 from ocrrag_core.errors import PermanentError, StoreUnavailable
 from ocrrag_core.types import (
     BBox,
@@ -424,7 +425,10 @@ class PgVectorStore:
             blocks_by_page.setdefault(int(page_no), []).append(
                 Block(
                     id=str(block_id),
-                    type=str(kind),  # type: ignore[arg-type]
+                    # A row written before ADR-0054 still calls its page number a `header`:
+                    # the rule is applied on the way out as well as on the way in, so the
+                    # reader never sees the corpus's age.
+                    type=refine_type(str(kind), str(text)),  # type: ignore[arg-type]
                     text=str(text),
                     bbox=BBox(**dict(bbox)) if bbox else None,
                     confidence=float(confidence),

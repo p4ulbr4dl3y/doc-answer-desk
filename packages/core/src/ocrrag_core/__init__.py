@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .blocks import PAGE_NUMBER_MAX_DIGITS, refine_type, refine_types
 from .errors import (
     CapabilityMismatch,
     ConfigError,
@@ -87,6 +88,7 @@ __all__ = [
     "ELLIPSIS",
     "LEAD_CHARS",
     "NULL_TRACER",
+    "PAGE_NUMBER_MAX_DIGITS",
     "PORTS",
     "PROTOCOL_MAJOR",
     "RULES",
@@ -181,6 +183,8 @@ __all__ = [
     "pack",
     "parse_tables",
     "reciprocal_rank_fusion",
+    "refine_type",
+    "refine_types",
     "registry_with",
     "resolve_title",
     "source_name",
