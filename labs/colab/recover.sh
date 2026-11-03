@@ -24,22 +24,28 @@ fi
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 echo "[$(date +%H:%M)] session gone, recovering"
 
-colabx down --all >/dev/null 2>&1   # a dead runtime stays registered as live and blocks --new
+# A registered session can answer nothing at all: after a VM recycle `colabx status` still says
+# live, and `put`/`sh` block for as long as the SSH channel takes to give up. On 2026-11-04 that
+# hung recovery for fifteen minutes in the foreground with no output, twice. A recovery step that
+# cannot finish is a failure, not a wait.
+cx() { local limit=$1; shift; timeout "$limit" colabx "$@"; }
+
+cx 180 down --all >/dev/null 2>&1   # a dead runtime stays registered as live and blocks --new
 UP_OK=0
-ACCOUNTS="$(colabx account ls 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(a["account"] for a in d["accounts"]))')"
+ACCOUNTS="$(cx 60 account ls 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(a["account"] for a in d["accounts"]))')"
 echo "[$(date +%H:%M)] accounts: $ACCOUNTS"
 for round in 1 2; do
   for acct in $ACCOUNTS; do
-    colabx account use "$acct" >/dev/null 2>&1 || continue
+    cx 60 account use "$acct" >/dev/null 2>&1 || continue
     for gpu in T4 L4 G4; do
-      if colabx up --gpu "$gpu" --label lfm3 --new >/tmp/recover-$RUN.up 2>&1; then
+      if cx 300 up --gpu "$gpu" --label lfm3 --new >/tmp/recover-$RUN.up 2>&1; then
         # `--new` names the session itself, so a name carried in from an earlier recovery points at
         # the dead runtime and every following command answers `no session`. Take the name out of
         # the reply and make it current, instead of assuming the label is the identity.
         SESSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["session"])' \
           /tmp/recover-$RUN.up 2>/dev/null)
         [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 1; }
-        colabx use "$SESSION" >/dev/null 2>&1
+        cx 60 use "$SESSION" >/dev/null 2>&1
         echo "[$(date +%H:%M)] runtime up on $gpu as $acct, session $SESSION (round $round)"
         UP_OK=1
         break 3
@@ -53,24 +59,30 @@ done
 
 # The token lives on disk for the length of one copy and never in the repo.
 umask 077; printf '%s' "${HF_TOKEN:?set HF_TOKEN}" > /tmp/hf_token
-colabx put /tmp/hf_token /content/.hf_token >/dev/null 2>&1; rm -f /tmp/hf_token
+cx 180 put /tmp/hf_token /content/.hf_token >/dev/null 2>&1; rm -f /tmp/hf_token
 labs/colab/pack.sh >/dev/null
-colabx put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
-colabx sh 'cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -qqq torchao 2>/dev/null; pip install -qqq "trl==1.16.0" bitsandbytes 2>&1 | tail -1' --timeout 900 >/dev/null 2>&1
+cx 300 put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
+cx 1000 sh 'cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -qqq torchao 2>/dev/null; pip install -qqq "trl==1.16.0" bitsandbytes 2>&1 | tail -1' --timeout 900 >/dev/null 2>&1
+# The install is silent and its failure is not: the job starts, writes its CONFIG line and dies on
+# `No module named trl`, which the verifier below happily confirms as the right run. Ask the VM.
+if ! cx 200 sh 'python3 -c "import trl, transformers, torch"' --timeout 180 >/dev/null 2>&1; then
+  echo "[$(date +%H:%M)] training deps missing on the VM: $(cx 200 sh 'python3 -c "import trl" 2>&1 | tail -1' --timeout 180 2>&1 | tail -c 200)"
+  exit 1
+fi
 # The config travels as a file, because `colabx job start` forwards no environment: a recovery
 # that relied on exported variables started v3 on a fresh VM while the operator watched v4.
-colabx put labs/colab/run.env /content/run.env >/tmp/recover-$RUN.put 2>&1 || {
+cx 180 put labs/colab/run.env /content/run.env >/tmp/recover-$RUN.put 2>&1 || {
   # This used to say "no labs/colab/run.env" for a failed upload with no session behind it, and the
   # file was on disk the whole time. Say what actually failed.
   echo "[$(date +%H:%M)] run.env upload failed (session ${SESSION:-?}): $(tail -c 200 /tmp/recover-$RUN.put | tr -d '\n')"
   exit 1
 }
 WANT=$(sed -n 's/^RUN=//p' labs/colab/run.env)
-colabx job start --name resume labs/colab/resume.py 2>&1 | tail -1
+cx 180 job start --name resume labs/colab/resume.py 2>&1 | tail -1
 # A recovery that trains the wrong run is worse than a recovery that stops: the GPU is doing
 # something plausible and nobody is looking at the right directory.
 for _ in $(seq 1 30); do
-  GOT=$(colabx sh 'grep -a -m1 "^CONFIG run=" /content/.colabx/jobs/resume/out.log' --timeout 60 2>/dev/null \
+  GOT=$(cx 90 sh 'grep -a -m1 "^CONFIG run=" /content/.colabx/jobs/resume/out.log' --timeout 60 2>/dev/null \
     | python3 -c 'import json,sys;print(json.load(sys.stdin)["stdout"].strip())' 2>/dev/null)
   [ -n "$GOT" ] && break
   sleep 20
@@ -78,5 +90,5 @@ done
 case "$GOT" in
   *"run=$WANT "*) echo "[$(date +%H:%M)] config confirmed: $GOT" ;;
   *) echo "[$(date +%H:%M)] WRONG RUN: wanted $WANT, job says '${GOT:-nothing}'"
-     colabx job kill --name resume >/dev/null 2>&1; exit 1 ;;
+     cx 120 job kill --name resume >/dev/null 2>&1; exit 1 ;;
 esac

@@ -18,7 +18,9 @@ RUN=${RUN:-plain-lfm3-v3}
 RUN_DIR=${RUN_DIR:-/content/runs/$RUN}
 export RUN_DIR
 
-if ! colabx sh 'true' --timeout 90 >/dev/null 2>&1; then
+# A registered session that answers nothing is dead: without this timeout the probe itself hangs
+# and the cycle never reaches its verdict.
+if ! timeout 150 colabx sh 'true' --timeout 90 >/dev/null 2>&1; then
   echo "RECOVER session gone at $(date +%H:%M), rebuilding and resuming from the hub"
   if RUN="$RUN" RUN_DIR="$RUN_DIR" labs/colab/recover.sh; then
     echo "RECOVERED at $(date +%H:%M); watch resumes next cycle"
