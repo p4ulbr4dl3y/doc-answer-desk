@@ -74,7 +74,9 @@ if loss is not None and step >= 50 and loss < 0.05:
 if step >= 75 and len(trail) >= 5 and max(trail[-5:]) - min(trail[-5:]) < 0.02:
     bad.append(f"loss flat at {trail[-1]:.3f} over the last 5 logs")
 expected = len(evals) * 3
-if expected > 0 and s["samples"] < expected:
+# A sample is appended after the eval it belongs to, so a snapshot taken mid-eval sees two of
+# three and calls a healthy sampler broken. Only judge a file that has had a moment to settle.
+if expected > 0 and s["samples"] < expected and s["stale_min"] > 2:
     bad.append(f"samples.jsonl has {s['samples']} entries after {step} steps: sampler broken")
 
 if bad:

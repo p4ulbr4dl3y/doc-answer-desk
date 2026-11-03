@@ -7,7 +7,12 @@ Why a wrapper and not a bare shell line: the dataset may have been wiped with th
 must not start on a half-downloaded directory. The hyperparameters live here so a resume cannot
 silently use different ones - which would corrupt the schedule.
 
-Environment (defaults are the v3 run):
+`colabx job start` forwards no local environment, so on 2026-11-04 a launch with
+`RUN=plain-lfm3-v4 FRESH=1` in front of it trained v3 resumed from step 225 instead: the values
+never left the Mac and every default pointed at v3. The config therefore lives in a file that is
+uploaded with the rest (`colabx put run.env /content/run.env`) and the first log line names it.
+
+Environment (a file wins over the defaults, an already-exported variable wins over both):
     RUN=plain-lfm3-v3        RUN_DIR=/content/runs/$RUN
     DATA_DIR=/content/plain-v1-trl-tok2   DATA_REPO=p4ulbr4dl3y/ocrrag-lfm3-plain-data-v2
     HUB_REPO=p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v3
@@ -20,6 +25,28 @@ import os
 import pathlib
 import subprocess
 import sys
+
+CONFIG_FILE = pathlib.Path("/content/run.env")
+
+
+def load_config() -> list[str]:
+    """`KEY=VALUE` lines from the uploaded config; an exported variable is not overridden."""
+    if not CONFIG_FILE.exists():
+        return []
+    loaded = []
+    for line in CONFIG_FILE.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(f"{key}={value}")
+    return loaded
+
+
+LOADED = load_config()
 
 RUN = os.environ.get("RUN", "plain-lfm3-v3")
 RUN_DIR = os.environ.get("RUN_DIR", f"/content/runs/{RUN}")
@@ -42,12 +69,22 @@ def ensure_dataset() -> None:
     print(f"dataset: {DATA_DIR} missing, pulling {DATA_REPO}")
     from huggingface_hub import snapshot_download
 
-    snapshot_download(DATA_REPO, local_dir=str(DATA_DIR), token=hf_token() or None)
+    # `repo_type` defaults to "model", and a dataset lookup without it is a 401 that reads
+    # like a bad token.
+    snapshot_download(
+        DATA_REPO, repo_type="dataset", local_dir=str(DATA_DIR), token=hf_token() or None
+    )
     if not (DATA_DIR / "train.jsonl").exists():
         raise SystemExit(f"dataset pull produced no train.jsonl in {DATA_DIR}")
 
 
 def main() -> int:
+    print(
+        f"CONFIG run={RUN} dir={RUN_DIR} data={DATA_DIR} repo={DATA_REPO} hub={HUB_REPO} "
+        f"fresh={os.environ.get('FRESH') or '0'} max_len={os.environ.get('MAX_LEN', '5120')} "
+        f"from_file={len(LOADED)} keys" + (f" ({', '.join(LOADED)})" if LOADED else ""),
+        flush=True,
+    )
     ensure_dataset()
     argv = [
         sys.executable,

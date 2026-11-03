@@ -50,4 +50,21 @@ colabx put /tmp/hf_token /content/.hf_token >/dev/null 2>&1; rm -f /tmp/hf_token
 labs/colab/pack.sh >/dev/null
 colabx put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
 colabx sh 'cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -qqq torchao 2>/dev/null; pip install -qqq "trl==1.16.0" bitsandbytes 2>&1 | tail -1' --timeout 900 >/dev/null 2>&1
-RUN="$RUN" RUN_DIR="$RUN_DIR" colabx job start --name resume labs/colab/resume.py 2>&1 | tail -1
+# The config travels as a file, because `colabx job start` forwards no environment: a recovery
+# that relied on exported variables started v3 on a fresh VM while the operator watched v4.
+colabx put labs/colab/run.env /content/run.env >/dev/null 2>&1 || { echo "no labs/colab/run.env"; exit 1; }
+WANT=$(sed -n 's/^RUN=//p' labs/colab/run.env)
+colabx job start --name resume labs/colab/resume.py 2>&1 | tail -1
+# A recovery that trains the wrong run is worse than a recovery that stops: the GPU is doing
+# something plausible and nobody is looking at the right directory.
+for _ in $(seq 1 30); do
+  GOT=$(colabx sh 'grep -a -m1 "^CONFIG run=" /content/.colabx/jobs/resume/out.log' --timeout 60 2>/dev/null \
+    | python3 -c 'import json,sys;print(json.load(sys.stdin)["stdout"].strip())' 2>/dev/null)
+  [ -n "$GOT" ] && break
+  sleep 20
+done
+case "$GOT" in
+  *"run=$WANT "*) echo "[$(date +%H:%M)] config confirmed: $GOT" ;;
+  *) echo "[$(date +%H:%M)] WRONG RUN: wanted $WANT, job says '${GOT:-nothing}'"
+     colabx job kill --name resume >/dev/null 2>&1; exit 1 ;;
+esac

@@ -15,8 +15,42 @@ import os
 import pathlib
 import time
 
+CONFIG_FILE = pathlib.Path("/content/run.env")
+
+
+def load_config() -> None:
+    """`colabx exec` forwards no environment either, so the same file that names the run to the
+    trainer names it here. Without it the watchdog watched `runs/plain-lfm3-v3`, saw a directory
+    that did not exist, and reported `step 0, stale -1` - which is not a failure it can act on."""
+    if not CONFIG_FILE.exists():
+        return
+    for line in CONFIG_FILE.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_config()
 BASE = pathlib.Path(os.environ.get("RUN_DIR", "/content/runs/plain-lfm3-v3"))
-TOTAL = int(os.environ.get("RUN_TOTAL", "304"))
+
+
+def total_steps() -> int:
+    """Derived, not guessed. A hard-coded 304 from v3 followed a v4 run into its own snapshot: the
+    watchdog then waits for a step that never comes and calls a healthy run unfinishable."""
+    if os.environ.get("RUN_TOTAL"):
+        return int(os.environ["RUN_TOTAL"])
+    try:
+        args = json.loads((BASE / "run.json").read_text())["args"]
+        train = pathlib.Path(args["data"]) / "train.jsonl"
+        rows = sum(1 for line in train.open() if line.strip())
+        per_epoch = max(rows // (int(args["batch"]) * int(args["accum"])), 1)
+        return int(per_epoch * float(args["epochs"]))
+    except (OSError, KeyError, ValueError, TypeError):
+        return 0
 
 
 def rows(path: pathlib.Path) -> list[dict]:
@@ -46,6 +80,7 @@ def checkpoints() -> list[str]:
 
 
 def main() -> int:
+    total = total_steps()
     metrics = rows(BASE / "metrics.jsonl")
     samples = rows(BASE / "samples.jsonl")
     train = [row for row in metrics if row.get("loss") is not None]
@@ -58,7 +93,7 @@ def main() -> int:
         json.dumps(
             {
                 "step": int(last.get("step") or 0),
-                "total": TOTAL,
+                "total": total,
                 "epoch": round(float(last.get("epoch") or 0), 3),
                 "loss": last.get("loss"),
                 "loss_trail": [row.get("loss") for row in train[-6:]],
