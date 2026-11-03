@@ -92,9 +92,22 @@ export function SessionScreen() {
     [shown],
   )
 
+  // The dialogue, not the open tabs: a citation that exists is one the reader can open,
+  // whether or not it is open now. The live turn counts too — a dock that cannot be opened
+  // until the page is reloaded would be no dock at all.
+  const citationsPresent =
+    shown.some((message) => message.role === 'assistant' && message.citations.length > 0) ||
+    (live?.answer?.answer?.citations.length ?? 0) > 0
+
   // A map is worth its margin only when the territory is bigger than the window: one
   // question is the question printed twice, and two are decided by whether they fit.
   const showIndex = useIndexWorthIt(outline.length, messagesRef)
+
+  // Whether the right margin has a resident. It holds the index or the source sheet, and
+  // the sheet is what a citation opens — so a dialogue without a single citation (a
+  // refusal, say) can never open anything there. Reserving it anyway left the answer
+  // column 190px off centre beside 350px of paper that nothing could ever occupy.
+  const rail = showIndex || citationsPresent
 
   // Names and page counts together: a citation to a one-page document must not print
   // "стр. 1", and the answer does not fetch the document to find that out.
@@ -392,7 +405,11 @@ export function SessionScreen() {
       // in the middle of reading.
       // `md:flex-1` lets the column take the rest of the window, so the composer can rest on
       // the bottom edge instead of guessing that edge from the header's height.
-      className="grid gap-8 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12"
+      className={`grid gap-8 md:flex-1 lg:justify-center lg:gap-14 2xl:gap-12 ${
+        rail
+          ? 'lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem]'
+          : 'lg:grid-cols-[minmax(0,var(--container-measure))]'
+      }`}
     >
       <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
         <div className="border-b border-rule pb-4">
