@@ -64,7 +64,7 @@ function Hit({
     // ten rows meant ten pairs of identical captions at the same right edge, which the eye
     // reads as a list of controls rather than a list of places. The way to the passage is
     // the row itself, so it is stated once, in the thing the reader aims at.
-    <li className="group relative px-4 py-4 transition-colors duration-150 ease-out-quick can-hover:hover:bg-paper">
+    <li className="row-lift group relative px-4 py-4">
       {/* The words stay at the reading measure the answer uses: a fragment running the width
           of the card would leave half of every row empty and the eye with a long walk back. */}
       <div className="min-w-0 max-w-measure">
@@ -152,12 +152,6 @@ export function SearchScreen() {
     update({ q: text })
   }
 
-  function askAbout(hits: readonly SearchHit[]) {
-    const docs = [...new Set(hits.map((hit) => hit.document_id))]
-    if (docs.length === 0) return
-    void navigate({ to: '/', search: { q, docs, k } })
-  }
-
   /** Nothing matched word for word; the assistant may still find it by meaning. */
   function askInChat() {
     void navigate({ to: '/', search: { q, k } })
@@ -204,7 +198,12 @@ export function SearchScreen() {
           : 'Ничего не найдено'
 
   return (
-    <div className="space-y-5">
+    // One centred column, exactly the reading measure plus its padding. The rows hold their
+    // words at the measure, so a card as wide as the page leaves half of every row empty and
+    // the eye reads the emptiness as a missing column; a card narrower than the measure cuts
+    // the lines. 36rem + 2rem is the one width where the text, the field and the count share
+    // both edges, on a phone as on a desktop.
+    <div className="mx-auto w-full max-w-[calc(var(--container-measure)+2rem)] space-y-5">
       {/* No description. The screen is one field and its results: a line under the title
           saying what search is, or how big the corpus is, is read once and then in the way
           on every visit. The counts of this query belong to its results, not to the page. */}
@@ -267,6 +266,23 @@ export function SearchScreen() {
           // The line above the list carries only what the query found. "Результаты" over a
           // list of results says nothing the list does not.
           subtitle={<span className="numeric">{counts}</span>}
+          // The action is on the result set, so it stands with the set's caption, where the
+          // reader is before the first row, not after the last one. A link, not a box: it
+          // leaves the screen with one filled control, the one that runs the search, and it
+          // fits on the caption's line at every width.
+          actions={
+            shown.length > 0 ? (
+              // An address, not a handler: the documents this query found are in the link,
+              // so the chat it opens can be opened in another tab or kept as a bookmark.
+              <Link
+                to="/"
+                search={{ q, docs: citationsOf(shown), k }}
+                className="text-caption leading-5 text-ink-soft underline decoration-rule-strong underline-offset-4 can-hover:hover:text-ink can-hover:hover:decoration-marker can-hover:hover:decoration-2"
+              >
+                Спросить по этим документам
+              </Link>
+            ) : null
+          }
         >
           <ul className="divide-y divide-rule">
             {exact.map((hit) => (
@@ -297,28 +313,22 @@ export function SearchScreen() {
             ))}
           </ul>
 
-          {/* The head of the card names what was found and nothing else; the foot is where
-              something is done about it. One band with two buttons is one band; in the head
-              the second one wrapped onto a line of its own on a phone and pushed the results
-              down for a caption. */}
-          {shown.length > 0 ? (
-            <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
-              <Button variant="secondary" size="sm" onClick={() => askAbout(shown)}>
-                Спросить по этим документам
+          {/* The foot of the card continues the list and says nothing about it. The window
+              is `k` fragments wide and the server cuts at it, so a full list is a list that
+              may have been cut: it says so and offers the next window. The count behind the
+              cut is one nobody knows, so it is not printed. */}
+          {shown.length >= k && k < MAX_SEARCH_K ? (
+            <footer className="flex items-center justify-end border-t border-rule px-4 py-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                // The label ends on the card's padding line, where every other right edge
+                // in the card ends; the target keeps its size and grows into the padding.
+                className="-mr-3 md:-mr-2.5"
+                onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
+              >
+                Показать ещё
               </Button>
-              {/* The window is `k` fragments wide and the server cuts at it, so a full list is
-                  a list that may have been cut. It says so and offers the next window; the
-                  count behind the cut is one nobody knows, so it is not printed. */}
-              {shown.length >= k && k < MAX_SEARCH_K ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="ml-auto"
-                  onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
-                >
-                  Показать ещё
-                </Button>
-              ) : null}
             </footer>
           ) : null}
         </Card>
@@ -356,6 +366,11 @@ export function SearchScreen() {
       ) : null}
     </div>
   )
+}
+
+/** The documents behind a list of hits, in the order they were found, each once. */
+function citationsOf(hits: readonly SearchHit[]): string[] {
+  return [...new Set(hits.map((hit) => hit.document_id))]
 }
 
 /** The file name of a row whose title is shared by another row in the same list. */

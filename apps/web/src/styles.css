@@ -486,6 +486,20 @@
     appearance: none;
   }
 
+  /* A row the pointer is over must look lit, not pressed. The page ground is darker than
+     the card in the dark theme and lighter in the light one, so a row that hovers to the
+     ground digs a hole in the dark theme. One mix towards the ink works in both: the row
+     steps away from the surface it stands on, whichever direction "away" is. */
+  .row-lift {
+    transition: background-color 150ms var(--ease-out-quick);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .row-lift:hover {
+      background: color-mix(in oklab, var(--color-ink) 4%, var(--color-sheet));
+    }
+  }
+
   /* A marker anchor that is a button: the hover ring is drawn from the ink, so it works
      on both themes instead of hardcoding a light-mode shadow. */
   .marker-button {
