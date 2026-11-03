@@ -33,7 +33,14 @@ for round in 1 2; do
     colabx account use "$acct" >/dev/null 2>&1 || continue
     for gpu in T4 L4 G4; do
       if colabx up --gpu "$gpu" --label lfm3 --new >/tmp/recover-$RUN.up 2>&1; then
-        echo "[$(date +%H:%M)] runtime up on $gpu as $acct (round $round)"
+        # `--new` names the session itself, so a name carried in from an earlier recovery points at
+        # the dead runtime and every following command answers `no session`. Take the name out of
+        # the reply and make it current, instead of assuming the label is the identity.
+        SESSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["session"])' \
+          /tmp/recover-$RUN.up 2>/dev/null)
+        [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 1; }
+        colabx use "$SESSION" >/dev/null 2>&1
+        echo "[$(date +%H:%M)] runtime up on $gpu as $acct, session $SESSION (round $round)"
         UP_OK=1
         break 3
       fi
@@ -52,7 +59,12 @@ colabx put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
 colabx sh 'cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -qqq torchao 2>/dev/null; pip install -qqq "trl==1.16.0" bitsandbytes 2>&1 | tail -1' --timeout 900 >/dev/null 2>&1
 # The config travels as a file, because `colabx job start` forwards no environment: a recovery
 # that relied on exported variables started v3 on a fresh VM while the operator watched v4.
-colabx put labs/colab/run.env /content/run.env >/dev/null 2>&1 || { echo "no labs/colab/run.env"; exit 1; }
+colabx put labs/colab/run.env /content/run.env >/tmp/recover-$RUN.put 2>&1 || {
+  # This used to say "no labs/colab/run.env" for a failed upload with no session behind it, and the
+  # file was on disk the whole time. Say what actually failed.
+  echo "[$(date +%H:%M)] run.env upload failed (session ${SESSION:-?}): $(tail -c 200 /tmp/recover-$RUN.put | tr -d '\n')"
+  exit 1
+}
 WANT=$(sed -n 's/^RUN=//p' labs/colab/run.env)
 colabx job start --name resume labs/colab/resume.py 2>&1 | tail -1
 # A recovery that trains the wrong run is worse than a recovery that stops: the GPU is doing
