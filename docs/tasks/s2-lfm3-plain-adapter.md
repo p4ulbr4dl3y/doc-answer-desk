@@ -6,11 +6,14 @@ scope:
   - labs/lfm3_compact.py
   - labs/lfm3_sft.py
   - labs/lfm3_gguf.py
+  - labs/lfm3_eval.py
+  - labs/lfm3_window.py
+  - labs/colab/
   - labs/lfm3_colab.sh
   - docs/experiments/2026-11-02-lfm3-plain-adapter.md
   - docs/tasks/s2-lfm3-plain-adapter.md
 depends_on: [s2-plain-sft-dataset, s1-plain-grounded-refusal]
-status: doing
+status: review
 dod: [train-equals-serve, non-reasoning-targets, measured-token-lengths, resumable-checkpoints, adapter-and-merged, gpu-remote]
 ---
 
@@ -151,11 +154,20 @@ dod: [train-equals-serve, non-reasoning-targets, measured-token-lengths, resumab
 Проверки на эти три вещи теперь в тестах (`test_served_system_prompt_is_what_the_builder_asks_for`,
 `test_text_mode_prompt_keeps_the_marker_and_json_mode_drops_it`), а не в голове.
 
+## Сделано
+- Прогон v3 на `plain-v1-trl-tok2` завершён: early stop на шаге 225, лучший чекпоинт 150,
+  eval 0.19417, `load_best_model_at_end` действительно отдал чекпоинт 150 (md5 сверен).
+- Мерж и конвертация локально (`labs/lfm3_gguf.py`): 8 с мерж, 22 с F16, 5 с Q8_0, 14 с Q4_K_M.
+- Замер на test-сплите (83 вопроса): 83/83 структурированных вердикта, over-decline 8/58,
+  отказ на неотвечаемом 22/25, ответы с цитатами 50/50, неизвестных цитат 0.
+- Квантование выбрано замером: Q4_K_M не отличим от Q8_0 и втрое быстрее; imatrix на 5 BPW
+  не даёт ничего (PPL 7.194 против 7.165). `labs/lfm3_eval.py` - инструмент замера,
+  `labs/lfm3_window.py` - урезание окна с сохранением фрагмента-доказательства.
+- Опубликовано: `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf` (Q4_K_M, Q8_0, карточка с цифрами).
+
 ## Что дальше
-- Дождаться прогона v3 на `plain-v1-trl-tok2` (ранняя остановка ожидается около 1.5 эпохи).
-- Мерж и конвертация - локально (`labs/lfm3_gguf.py`): 12 с на мерж, 25 с на F16, 5 с на
-  Q8_0, 17 с на Q4_K_M; Q4_K_M (1.02 GiB) - для CPU у заказчика, Q8_0 (1.72 GiB) - для Metal.
-- Поднять `llama-server`, прогнать test-split
-  датасета и golden-set: доля отвеченных, доля отказов на отвечаемых (over-decline),
-  доля отказов на неотвечаемых.
-- Сравнить с текущим `plain` на `deepseek-v4.1-flash` по тем же метрикам и цене.
+- Сравнить с текущим `plain` на `deepseek-v4.1-flash` на живом пайплайне. Блокер не в модели:
+  GGUF эмбеддера (`giga-embeddings-480m`, `:8098`) и реранкера (`ru-reranker-edge-150m`,
+  `:8090`) отсутствуют на машине - их надо скачать/сконвертировать заново.
+- Решить, какое окно отдавать на CPU: 6k знаков дают 5.4 с на Metal и ~8-9 с на CPU против
+  10.3/21 с при полном окне, качество в пределах шума.
