@@ -142,25 +142,31 @@ function PageJumpForm({
   }
 
   return (
-    <form onSubmit={submit} className="flex items-end gap-2">
-      <label className="min-w-0 flex-1 text-caption text-ink-soft">
-        Страница
-        <input
-          name="page"
-          type="number"
-          min={1}
-          max={pageCount}
-          inputMode="numeric"
-          autoFocus
-          defaultValue={current === undefined ? '' : current + 1}
-          placeholder="1"
-          className="field numeric mt-1 w-full font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        />
+    /* One knob and one act, in the manners of the settings popover: what it is on the left,
+       what it is set to on the right, the act under both. The field was `flex-1` of the whole
+       panel and held «1» in 150 px of box, with «из 36» parked far from the number it belongs
+       to — a form that spends its width on the empty part of a box. */
+    <form onSubmit={submit} className="space-y-2">
+      <label className="flex items-center justify-between gap-3">
+        <span className="text-small text-ink-soft">Страница</span>
+        <span className="flex items-center gap-2">
+          <input
+            name="page"
+            type="number"
+            min={1}
+            max={pageCount}
+            inputMode="numeric"
+            autoFocus
+            defaultValue={current === undefined ? '' : current + 1}
+            placeholder="1"
+            className="field numeric w-16 px-2 text-center font-mono [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          />
+          <span className="numeric font-mono text-caption text-ink-faint">из {pageCount}</span>
+        </span>
       </label>
-      <span className="numeric pb-2 font-mono text-caption text-ink-faint">из {pageCount}</span>
       {/* Not «Перейти»: the masthead already carries a button with that word for a different
           act, and two controls on one screen must not answer to one name. */}
-      <Button type="submit" variant="secondary" size="sm">
+      <Button type="submit" variant="secondary" size="sm" className="w-full">
         Открыть
       </Button>
     </form>
