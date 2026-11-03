@@ -101,6 +101,28 @@ Consequence: the top-up is sized to the wall clock, not to an invention. 500 chu
 table, 150 plain) with `--negatives-share 0.3` is about 1000 teacher calls at ~5 a minute,
 3.5 h, run as a soak.
 
+## Why a table chunk is asked only half the time
+
+`windows.jsonl` records where the source chunk sat, so a failure of retrieval can be told
+apart from a failure of packing:
+
+| where the source chunk ended up | share of 83 table-heavy windows |
+|---|---|
+| inside the packed window | **48** |
+| retrieved but packed out by the character budget | **25** |
+| never retrieved at all | 10 |
+
+Retrieval is not the problem: the median source rank is 0 and the 80th percentile is 2. The
+12 000-character budget is. Eight hits at up to 3200 characters are 25 600 characters of
+candidate context against a 12 000 budget, so about four hits fit and anything at rank 5 or
+below is dropped after being found. That is the served behaviour too - `plain.yaml` has the
+same three numbers - so the top-up does not paper over it: the row is kept as `window-miss`,
+no answer call is spent on a question production could never answer, and the refusal row is
+generated from the same window, which makes those refusals honest near-misses rather than
+synthetic "not in the documents" claims. Raising the budget to 16 000 buys 1.4 points of gold
+survival overall and costs 30% more prefill per answer; that is a serving decision to take on
+its own measurement, not a quiet fix inside a dataset build.
+
 ## What the builder does with a row it does not believe
 
 Nothing is deleted, everything is labelled:
