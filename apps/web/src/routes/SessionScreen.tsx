@@ -9,6 +9,7 @@ import { claimsOf, parseAnswer } from '@/lib/answer'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { SessionHeader } from '@/components/SessionHeader'
+import { QuestionIndex } from '@/components/QuestionIndex'
 import { VerificationDock } from '@/components/VerificationDock'
 import type { SourceMeta } from '@/components/VerificationDock'
 import { RequestSettings } from '@/components/RequestSettings'
@@ -343,6 +344,9 @@ export function SessionScreen() {
   // stays where they were instead of being thrown to the bottom.
   useEffect(() => {
     if (!stick.current) return
+    // A link to a question asks for that question, not for the end of the dialogue; the
+    // index writes these links, so they have to survive the page that writes them.
+    if (/^#turn-\d+$/.test(window.location.hash)) return
     endRef.current?.scrollIntoView({ block: 'nearest' })
   }, [lastSeq, live?.text.length, live?.steps.length])
 
@@ -517,24 +521,7 @@ export function SessionScreen() {
             : 'hidden 2xl:order-1 2xl:block'
         }
       >
-        <nav aria-label="Вопросы диалога" className="sticky top-[7.5rem] space-y-2.5">
-          <p className="rule-label">Вопросы</p>
-          <ol className="space-y-2">
-            {outline.map((item, index) => (
-              <li key={item.seq} className="flex gap-2">
-                <span className="numeric mt-[0.15em] shrink-0 font-mono text-micro text-ink-faint">
-                  {index + 1}
-                </span>
-                <a
-                  href={`#turn-${item.seq}`}
-                  className="line-clamp-2 text-caption leading-4 text-ink-soft transition-colors duration-150 ease-out-quick can-hover:text-ink"
-                >
-                  {item.text}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <QuestionIndex items={outline} />
       </aside>
 
       {openCitations.length > 0 ? (

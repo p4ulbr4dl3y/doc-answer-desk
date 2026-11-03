@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { QuestionIndex } from './QuestionIndex'
+
+const ITEMS = [
+  { seq: 1, text: 'Кто подписал приказ о премии за четвёртый квартал?' },
+  { seq: 3, text: 'Какие требования Норникель предъявляет к поставщикам?' },
+  { seq: 5, text: 'Что политика говорит о правах коренных народов?' },
+]
+
+/** Turns on the page, positioned in window coordinates: `top` is where each starts. */
+function placeTurns(tops: Record<number, number>) {
+  for (const item of ITEMS) {
+    const turn = document.createElement('div')
+    turn.id = `turn-${item.seq}`
+    const top = tops[item.seq] ?? 5000
+    turn.getBoundingClientRect = () => ({ top, bottom: top + 200, height: 200 }) as DOMRect
+    document.body.append(turn)
+  }
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('QuestionIndex', () => {
+  it('numbers the questions and prints them as links to their turns', () => {
+    placeTurns({})
+    render(<QuestionIndex items={ITEMS} />)
+
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(3)
+    expect(links[0]).toHaveAttribute('href', '#turn-1')
+    expect(screen.getByText('1')).toBeInTheDocument()
+    expect(screen.getByText('3')).toBeInTheDocument()
+  })
+
+  it('says which question the reader is in', async () => {
+    // The second question has crossed the line under the masthead.
+    placeTurns({ 1: -600, 3: 90, 5: 700 })
+    render(<QuestionIndex items={ITEMS} />)
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('link')[1]).toHaveAttribute('aria-current', 'true'),
+    )
+    expect(screen.getAllByRole('link')[0]).not.toHaveAttribute('aria-current')
+    expect(screen.getAllByRole('link')[2]).not.toHaveAttribute('aria-current')
+  })
+
+  it('follows the reader when the page scrolls', async () => {
+    placeTurns({ 1: -600, 3: 400, 5: 900 })
+    render(<QuestionIndex items={ITEMS} />)
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('link')[0]).toHaveAttribute('aria-current', 'true'),
+    )
+
+    // The first turn scrolls away and the third takes its place.
+    const tops: Record<number, number> = { 1: -1200, 3: -300, 5: 60 }
+    for (const item of ITEMS) {
+      const turn = document.getElementById(`turn-${item.seq}`) as HTMLElement
+      turn.getBoundingClientRect = () => ({ top: tops[item.seq] ?? 5000 }) as DOMRect
+    }
+    window.dispatchEvent(new Event('scroll'))
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('link')[2]).toHaveAttribute('aria-current', 'true'),
+    )
+    expect(screen.getAllByRole('link')[0]).not.toHaveAttribute('aria-current')
+  })
+
+  it('keeps the whole question a hover away when two lines cut it', () => {
+    placeTurns({})
+    render(<QuestionIndex items={ITEMS} />)
+
+    expect(screen.getAllByRole('link')[0]).toHaveAttribute('title', ITEMS[0]?.text)
+  })
+
+  it('scrolls to a question without filling the browser history', async () => {
+    placeTurns({})
+    const scrolled = vi.fn()
+    const turn = document.getElementById('turn-3') as HTMLElement
+    turn.scrollIntoView = scrolled
+    const replace = vi.spyOn(window.history, 'replaceState')
+    const push = vi.spyOn(window.history, 'pushState')
+
+    render(<QuestionIndex items={ITEMS} />)
+    await userEvent.click(screen.getAllByRole('link')[1] as HTMLElement)
+
+    expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }))
+    // Back belongs to the dialogue, not to the last eight questions visited.
+    expect(replace).toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('scrolls inside itself so it can stay beside the text it indexes', () => {
+    placeTurns({})
+    const { container } = render(<QuestionIndex items={ITEMS} />)
+
+    const list = container.querySelector('ol')
+    expect(list).toHaveClass('max-h-[calc(100dvh-9rem)]')
+    expect(list).toHaveClass('overflow-y-auto')
+    // The name of the index stays outside its own scroll area.
+    expect(container.querySelector('nav > p')?.textContent).toBe('Вопросы')
+  })
+})

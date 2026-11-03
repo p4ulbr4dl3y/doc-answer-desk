@@ -152,8 +152,10 @@ def page_doubts(page: Page) -> tuple[Doubt, ...]:
     reasons: set[Doubt] = set()
     # The cut is tested on every placed block, pictures included: a picture spanning the
     # gutter is exactly what makes the chunker fall back to a y-sort and read across columns.
-    fractions = {block.id: _fraction(block.bbox, page) for block in page.blocks}
-    placed = [rect for rect in fractions.values() if rect is not None]
+    fractions: dict[str, Rect | None] = {
+        block.id: _fraction(block.bbox, page) for block in page.blocks
+    }
+    placed: list[Rect] = [rect for rect in fractions.values() if rect is not None]
     body = [block for block in page.blocks if is_body(block.text, block.type)]
     # Boilerplate is not body, but a long one is still the case worth reporting: it is text
     # that the chunker will drop.
@@ -164,7 +166,9 @@ def page_doubts(page: Page) -> tuple[Doubt, ...]:
     if len(placed) < len(page.blocks):
         reasons.add("boxes")
 
-    body_rects = [fractions[block.id] for block in body if fractions[block.id] is not None]
+    # Narrowing a dict lookup needs the explicit filter: pyright cannot see that the guard and
+    # the comprehension test the same key.
+    body_rects: list[Rect] = [rect for block in body if (rect := fractions[block.id]) is not None]
     if (
         len(body) >= MIN_BLOCKS
         and len(placed) == len(page.blocks)
