@@ -16,6 +16,7 @@ import collections
 import hashlib
 import json
 import pathlib
+import random
 import re
 import sys
 from typing import Any
@@ -45,6 +46,14 @@ def main() -> int:
         help="tighten the tail per sample until the real tokenized prompt fits (needs --tokenizer)",
     )
     parser.add_argument("--tokenizer", default="LiquidAI/LFM3-1.7B")
+    parser.add_argument(
+        "--shuffle-seed",
+        type=int,
+        default=42,
+        dest="shuffle_seed",
+        help="shuffle each split with this seed (-1 keeps the merge order); the trainer's "
+        "data_seed must match it",
+    )
     parser.add_argument(
         "--fit-chars",
         type=int,
@@ -270,6 +279,13 @@ def main() -> int:
         )
 
     for split, items in sorted(by_split.items()):
+        # Order is not a design decision, so it must not be an accident either. Written as the
+        # merge produced it, train.jsonl is one run's positives, then its refusals, then the
+        # next run: two epochs of that teach a schedule of modes instead of a distribution, and
+        # whether the trainer shuffles is a property of the trainer's version, not of the data.
+        # The same seed goes to the trainer as `data_seed`, so the order is reproducible.
+        if args.shuffle_seed >= 0:
+            random.Random(args.shuffle_seed).shuffle(items)
         path = out / f"{split}.jsonl"
         with path.open("w", encoding="utf-8") as sink:
             for item in items:
@@ -291,6 +307,8 @@ def main() -> int:
         print(f"budgets used: {dict(used)}")
     if args.strip_refusal_citations:
         print(f"refusal targets with citations stripped: {repaired}")
+    if args.shuffle_seed >= 0:
+        print(f"shuffled with seed {args.shuffle_seed} (pass --shuffle-seed -1 to keep the order)")
     print(f"written to {out}")
     return 0
 
