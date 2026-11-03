@@ -1250,12 +1250,13 @@ export function DocumentScreen() {
         {rereadQueued ? (
           <p className="text-caption text-ink-faint" data-reread-queued>
             {/* A job was queued, not finished: the line says what happened, so it stays true
-                for as long as it is on screen. */}
-            Документ в очереди на перечитывание —{' '}
+                for as long as it is on screen. The word that names the place is the link —
+                a second "очередь" at the end of the sentence would be the same fact twice. */}
+            Документ в{' '}
             <Link to="/queue" className="underline decoration-rule-strong underline-offset-4">
-              очередь
-            </Link>
-            .
+              очереди
+            </Link>{' '}
+            на перечитывание.
           </p>
         ) : null}
 
