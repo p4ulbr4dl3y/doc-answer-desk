@@ -1134,6 +1134,8 @@ export interface components {
             /** @enum {string} */
             score_kind: "cosine" | "lexical" | "bm25" | "rrf" | "rerank" | "other";
             /** @default  */
+            snippet: string;
+            /** @default  */
             source: string;
             text: string;
         };

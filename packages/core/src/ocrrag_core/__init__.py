@@ -27,7 +27,7 @@ from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_se
 from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
-from .snippet import ELLIPSIS, SNIPPET_CHARS, citation_snippet
+from .snippet import ELLIPSIS, LEAD_CHARS, SNIPPET_CHARS, citation_snippet, match_window
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
 from .tables import attach_tables, parse_tables
@@ -85,6 +85,7 @@ from .types import (
 
 __all__ = [
     "ELLIPSIS",
+    "LEAD_CHARS",
     "NULL_TRACER",
     "PORTS",
     "PROTOCOL_MAJOR",
@@ -175,6 +176,7 @@ __all__ = [
     "index_hash",
     "load_spec",
     "make_search",
+    "match_window",
     "normalize_title",
     "pack",
     "parse_tables",

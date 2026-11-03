@@ -62,6 +62,36 @@ def _head(text: str, limit: int) -> str:
     return head.rstrip(" ,;:—-") + ELLIPSIS
 
 
+def _match_offset(piece: str, claim: str) -> int | None:
+    """Where the first word sharing a stem with the claim starts, if any."""
+    wanted = _stems(claim)
+    if not wanted:
+        return None
+    for word in _WORD_RE.finditer(piece):
+        stem = word.group().casefold()[:STEM]
+        if len(word.group()) < MIN_STEM_WORD:
+            stem = word.group().casefold()
+        if stem in wanted:
+            return word.start()
+    return None
+
+
+def _around(piece: str, claim: str, limit: int) -> str:
+    """A unit larger than the budget, cut around the words that matched it.
+
+    A table row or a wall of OCR can be longer than a whole window. Cutting its head is
+    the same mistake one level down - the head of a row is a column of numbers, and the
+    match is at its other end.
+    """
+    offset = _match_offset(piece, claim) if claim else None
+    if offset is None or offset < limit // 4:
+        return _head(piece, limit)
+    start = max(0, offset - limit // 5)
+    while start > 0 and not piece[start - 1].isspace():
+        start -= 1
+    return ELLIPSIS + _head(piece[start:], limit)
+
+
 def _best_unit(text: str, spans: Sequence[tuple[int, int]], claim: str) -> int | None:
     """The span sharing the most stems with the claim; ties go to the earliest."""
     wanted = _stems(claim)
@@ -107,9 +137,10 @@ def citation_snippet(
         first -= 1
 
     if first == anchor and last == anchor and spans[anchor][1] - spans[anchor][0] > limit:
-        # One unit larger than the whole budget: a table row, a wall of OCR. Cut inside it.
-        piece = _head(body[spans[anchor][0] : spans[anchor][1]], limit)
-        return (ELLIPSIS if first > 0 else "") + piece
+        # One unit larger than the whole budget: a table row, a wall of OCR. Cut inside it,
+        # and cut around the words that matched when they are inside.
+        piece = _around(body[spans[anchor][0] : spans[anchor][1]], claim or "", limit)
+        return (ELLIPSIS if first > 0 and not piece.startswith(ELLIPSIS) else "") + piece
 
     quote = body[spans[first][0] : spans[last][1]].strip()
     if first > 0:
@@ -119,4 +150,63 @@ def citation_snippet(
     return quote
 
 
-__all__ = ["ELLIPSIS", "SNIPPET_CHARS", "citation_snippet"]
+# How much of the run-up a matched window keeps: enough for the half-sentence the words
+# stand in, short enough that a four-line row cannot clip the words themselves.
+LEAD_CHARS: Final = 120
+
+
+def match_window(
+    text: str,
+    *,
+    claim: str | None = None,
+    limit: int = SNIPPET_CHARS,
+) -> str:
+    """A bounded window of `text` starting shortly before the first word that matched.
+
+    The panel asks "which passage is this claim about" and gets a sentence window
+    (`citation_snippet`). A search row asks a smaller question - "where are my words" - and
+    has a smaller budget: four lines. A sentence window answers it badly, because a row
+    cannot show a whole sentence and the words can sit at its far end, so the row would
+    mark a match it clipped away. This window begins `LEAD_CHARS` before the first matched
+    word (snapped back to a sentence start when one is right there), so the words are in
+    the first two lines of anything that renders it, and `…` says the text continues.
+
+    Without a word in common - dense retrieval answers whether or not the words are there -
+    the window is the head of the chunk, which is the honest thing to show: nothing matched
+    and the row belongs under "ближайшее по смыслу".
+    """
+    body = text.strip()
+    if not body:
+        return ""
+    if len(body) <= limit:
+        return body
+
+    offset = _match_offset(body, claim) if claim else None
+    if offset is None:
+        return _head(body, limit)
+
+    start = max(0, offset - LEAD_CHARS)
+    # Prefer a sentence start nearby: a window that opens mid-sentence reads as a mistake,
+    # a window that opens after a full stop reads as a cut.
+    if start > 0:
+        # Only inside the lead: a sentence start further back would push the words down the
+        # window, which is the defect this function exists to avoid.
+        for mark in (". ", "! ", "? ", "… ", "\n"):
+            stop = body.rfind(mark, start, offset)
+            if stop >= start:
+                start = stop + 2
+                break
+    # Never split a word on the way in.
+    while 0 < start < len(body) and not body[start - 1].isspace():
+        start -= 1
+    piece = _head(body[start:], limit)
+    return (ELLIPSIS if start > 0 else "") + piece
+
+
+__all__ = [
+    "ELLIPSIS",
+    "LEAD_CHARS",
+    "SNIPPET_CHARS",
+    "citation_snippet",
+    "match_window",
+]

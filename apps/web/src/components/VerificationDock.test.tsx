@@ -81,7 +81,7 @@ describe('VerificationDock', () => {
     // reader who has just read the last line has to hunt for the copy button.
     dock()
     const copy = screen.getByRole('button', { name: /Скопировать фрагмент/ })
-    const link = screen.getByRole('link', { name: /Открыть документ/ })
+    const link = screen.getByRole('link', { name: /Открыть страницу/ })
 
     expect(copy.closest('[class*="overflow-y-auto"]')).toBeNull()
     expect(link.closest('[class*="overflow-y-auto"]')).toBeNull()
@@ -252,11 +252,11 @@ describe('VerificationDock', () => {
       documents: new Map([['doc-1', { title: null, missing: true }]]),
     })
     expect(screen.getByText(/Документа больше нет/)).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Открыть документ/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Открыть страницу/ })).not.toBeInTheDocument()
   })
 
   it('offers the document when the source is there', () => {
     dock()
-    expect(screen.getByRole('link', { name: /Открыть документ/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Открыть страницу/ })).toBeInTheDocument()
   })
 })

@@ -7,7 +7,7 @@ window around the sentence that cited the chunk, bounded, and honest about its c
 
 from __future__ import annotations
 
-from ocrrag_core import SNIPPET_CHARS, citation_snippet
+from ocrrag_core import ELLIPSIS, SNIPPET_CHARS, citation_snippet
 
 PARAGRAPH = (
     "Стороны заключили договор аренды складского помещения. "
@@ -71,3 +71,17 @@ def test_an_empty_fragment_stays_empty():
 def test_the_limit_is_the_caller_s():
     snippet = citation_snippet(CHUNK, limit=200)
     assert len(snippet) <= 202
+
+
+def test_a_unit_larger_than_the_window_is_cut_around_the_match() -> None:
+    # A table row taller than a window: cutting its head shows a column of numbers and
+    # hides the words that made it a hit.
+    cells = " ".join(str(number) for number in range(400))
+    row = f"{cells} сроки оплаты поставщику {cells}"
+    text = row + "\n" + "Хвост фрагмента. " * 5
+
+    quote = citation_snippet(text, claim="сроки оплаты")
+
+    assert "сроки оплаты" in quote
+    assert len(quote) <= SNIPPET_CHARS + 2
+    assert quote.startswith(ELLIPSIS)

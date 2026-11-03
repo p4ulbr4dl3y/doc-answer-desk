@@ -1,0 +1,89 @@
+"""The window a search hit travels with: what the screen prints, and why."""
+
+from __future__ import annotations
+
+from ocrrag_core import Chunk, Hit
+from ocrrag_core.snippet import LEAD_CHARS, SNIPPET_CHARS
+from ocrrag_services.service import SearchHit
+
+
+def _hit(text: str) -> Hit:
+    return Hit(
+        chunk=Chunk(
+            id="chunk-1",
+            document_id="doc-1",
+            text=text,
+            order=0,
+            page_from=3,
+            page_to=4,
+        ),
+        score=0.5,
+        score_kind="cosine",
+    )
+
+
+def test_a_hit_short_enough_is_its_own_window() -> None:
+    short = _hit("Инструкция по охране труда. Сроки оплаты — до 1 марта.")
+
+    made = SearchHit.from_hit(short, claim="сроки оплаты")
+
+    assert made.snippet == short.chunk.text
+    assert made.text == short.chunk.text
+
+
+def test_the_window_reaches_the_words_the_query_matched() -> None:
+    # A chunk starts where the previous one ended: nine hundred characters of an argument
+    # somebody else was having, then the sentence that answers this query.
+    text = (
+        "Преамбула без отношения к делу. " * 30
+        + "\nСроки оплаты поставщику — тридцать дней.\n"
+        + "Дальнейшие разъяснения. " * 30
+    )
+
+    made = SearchHit.from_hit(_hit(text), claim="сроки оплаты")
+
+    assert "Сроки оплаты" in made.snippet
+    assert len(made.snippet) <= SNIPPET_CHARS + 2
+    # The chunk stays available in full: the window is what the row prints, not what the
+    # index keeps.
+    assert made.text == text
+
+
+def test_a_query_the_window_cannot_place_falls_back_to_the_head() -> None:
+    # Dense retrieval answers with the nearest chunk whether or not it shares a word with
+    # the query; the window then cannot be chosen by stem and says so by being the head.
+    text = "Первый абзац. " * 60
+
+    made = SearchHit.from_hit(_hit(text), claim="квантовый компьютер")
+
+    assert made.snippet.startswith("Первый абзац.")
+    assert made.snippet.endswith("…")
+
+
+def test_the_window_puts_the_matched_words_in_the_first_line() -> None:
+    # What the row guarantees: four lines and the mark inside them. The window opens at most
+    # `LEAD_CHARS` before the words (snapped to a sentence start when one is right there), so
+    # no clamp short of two lines can hide what the row claims to have found.
+    text = (
+        "Первое предложение преамбулы. "
+        "Второе предложение преамбулы. "
+        "Сроки оплаты поставщику — тридцать дней. "
+        + "Дальнейшие разъяснения порядка расчётов. " * 40
+    )
+
+    made = SearchHit.from_hit(_hit(text), claim="сроки оплаты")
+
+    assert made.snippet.startswith("Первое предложение")
+    assert made.snippet.find("Сроки оплаты") <= LEAD_CHARS + 2
+    # Nothing was invented: the window is a slice of the chunk, and the ellipsis is only
+    # there when the chunk continues past it.
+    assert made.snippet.rstrip("…") in made.text
+
+
+def test_the_window_opens_near_the_words_when_they_are_deep() -> None:
+    text = "Преамбула без отношения к делу. " * 30 + "Сроки оплаты — тридцать дней. " + "Дальше. " * 50
+
+    made = SearchHit.from_hit(_hit(text), claim="сроки оплаты")
+
+    assert made.snippet.startswith("…Сроки оплаты")
+    assert made.snippet.find("Сроки оплаты") <= LEAD_CHARS + 2

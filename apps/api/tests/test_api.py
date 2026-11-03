@@ -904,6 +904,9 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
     assert hit["document_id"]
     assert hit["text"]
     assert hit["score_kind"] == "cosine"
+    # The screen prints the window, not the chunk: for a chunk shorter than the window the
+    # two are the same, and the point (a window around the match) is `test_search.py`'s.
+    assert hit["snippet"] == hit["text"].strip()
     assert set(hit) == {
         "chunk_id",
         "document_id",
@@ -913,6 +916,7 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         "score",
         "score_kind",
         "source",
+        "snippet",
     }
 
 

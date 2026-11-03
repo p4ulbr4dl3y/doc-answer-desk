@@ -262,10 +262,10 @@ export function VerificationDock({
             params={{ documentId: active.document_id }}
             search={{ page_from: active.page_from, page_to: active.page_to }}
             aria-keyshortcuts="Enter"
-            title="Открыть документ (Enter)"
+            title="Открыть страницу (Enter)"
             className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-ink-soft underline decoration-rule underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink-faint lg:min-h-8"
           >
-            Открыть документ
+            Открыть страницу
             <span aria-hidden="true">→</span>
           </Link>
         )}

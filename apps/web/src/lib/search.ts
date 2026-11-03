@@ -258,6 +258,11 @@ export function matchKindLabel(kind: string): string {
  *
  * `exact` holds the fragments where a word from the query actually appears; `related`
  * holds what the reranker thought was close. Order inside each is the server's.
+ *
+ * Presence is judged on the window the row prints (`snippet`), not on the whole chunk: the
+ * row marks the words it shows, so a chunk whose match lies past the window would claim a
+ * match it does not display. A window the server could not choose by stem is the head of
+ * the chunk - which is exactly the case where the words are somewhere else.
  */
 export function splitHits(
   hits: readonly SearchHit[],
@@ -270,7 +275,7 @@ export function splitHits(
   // says the same thing twice is one place, not two rows.
   const seen = new Set<string>()
   for (const hit of hits) {
-    const text = cleanSnippet(hit.text)
+    const text = cleanSnippet(hit.snippet || hit.text)
     const key = `${hit.document_id}|${text.toLocaleLowerCase('ru-RU').slice(0, 160)}`
     if (seen.has(key)) continue
     seen.add(key)

@@ -19,6 +19,7 @@ import {
 import type { SearchHit } from '@/api/types'
 
 function hit(overrides: Partial<SearchHit> = {}): SearchHit {
+  const text = overrides.text ?? 'Срок действия договора'
   return {
     chunk_id: 'c1',
     document_id: 'doc-1',
@@ -27,7 +28,10 @@ function hit(overrides: Partial<SearchHit> = {}): SearchHit {
     score: -1,
     score_kind: 'rerank',
     source: 'llamacpp:reranker',
-    text: 'Срок действия договора',
+    text,
+    // The server sends a window of the chunk; unless a test says otherwise, this chunk is
+    // its own window.
+    snippet: text,
     ...overrides,
   }
 }
@@ -234,6 +238,22 @@ describe('splitHits', () => {
     )
     expect(exact.map((item) => item.chunk_id)).toEqual(['c1'])
     expect(related.map((item) => item.chunk_id)).toEqual(['c2'])
+  })
+
+  it('judges a fragment by the window it prints, not by the chunk behind it', () => {
+    const { exact, related } = splitHits(
+      [
+        hit({
+          text: 'Преамбула без отношения к делу. Сроки оплаты — тридцать дней.',
+          // The server could not place the query and returned the chunk's head: the words
+          // are in the chunk, but they are not on the screen.
+          snippet: 'Преамбула без отношения к делу.',
+        }),
+      ],
+      'сроки оплаты',
+    )
+    expect(exact).toHaveLength(0)
+    expect(related).toHaveLength(1)
   })
 
   it('reads the words out of OCR markup before deciding', () => {

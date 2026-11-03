@@ -10,7 +10,7 @@ import { cleanSnippet } from '@/lib/answer'
 import { highlight } from '@/lib/document'
 import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
-import { DEFAULT_SEARCH_K, splitHits } from '@/lib/search'
+import { DEFAULT_SEARCH_K, MAX_SEARCH_K, splitHits } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
@@ -49,8 +49,20 @@ function Hit({
   const page = document ? document.pages > 1 || hit.page_to > hit.page_from : false
   // A stored fragment is OCR output: it carries table markup and repeated lines that are
   // not evidence. It is cleaned before it is read or marked.
-  const text = useMemo(() => cleanSnippet(hit.text), [hit.text])
-  const long = text.length > 280
+  //
+  // The row prints the server's window, not the chunk. A chunk runs to 3200 characters and
+  // begins where the previous one ended, so its head is somebody else's argument and the
+  // words that matched are usually past any clip a row can apply — a highlight that marks
+  // nothing is worse than no highlight, because the row then claims a match it does not
+  // show. `Показать полностью` is the way into the whole fragment.
+  const window = hit.snippet || hit.text
+  const text = useMemo(
+    () => cleanSnippet(expanded ? hit.text : window),
+    [hit.text, window, expanded],
+  )
+  // The window is what a row shows; the whole chunk is behind a click, and the button only
+  // claims to be there when there is more of the chunk than the window holds.
+  const long = hit.text.trim().length > window.trim().length || text.length > 280
 
   return (
     // The row is a table of one place: the words on the left at the reading measure the
@@ -298,7 +310,7 @@ export function SearchScreen() {
               action={
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button variant="secondary" size="sm" onClick={() => setReveal(q)}>
-                    Показать ближайшее по смыслу
+                    Показать ближайшее по смыслу ({related.length})
                   </Button>
                   <Button variant="secondary" size="sm" onClick={askInChat}>
                     Спросить в чате
@@ -306,8 +318,7 @@ export function SearchScreen() {
                 </div>
               }
             >
-              Поиск отобрал фрагменты по смыслу, но ни в одном из них нет самих слов. Проверьте
-              написание — или посмотрите, что поиск считает близким.
+              Проверьте написание — или посмотрите, что поиск считает близким.
             </EmptyState>
           ) : null}
 
@@ -337,6 +348,21 @@ export function SearchScreen() {
                 />
               ))}
             </ul>
+          ) : null}
+
+          {/* The window is `k` fragments wide and the server cuts at it, so a full list is a
+              list that may have been cut. It says so and offers the next window; the count
+              it cannot print is the one behind the cut, which nobody knows. */}
+          {listings && shown.length >= k && k < MAX_SEARCH_K ? (
+            <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
+              >
+                Показать ещё {Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) - k}
+              </Button>
+            </footer>
           ) : null}
         </Card>
       ) : null}

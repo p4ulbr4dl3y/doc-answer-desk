@@ -55,6 +55,7 @@ from ocrrag_core.corrections import (
     versions_by_page,
 )
 from ocrrag_core.review import Doubt, doubts_of
+from ocrrag_core.snippet import match_window
 from ocrrag_core.titles import MAX_TITLE_LENGTH
 from ocrrag_lib_pdf import iter_pages, page_count
 from PIL import Image
@@ -349,9 +350,18 @@ class SearchHit(ServiceModel):
     score: float
     score_kind: ScoreKind
     source: str = ""
+    snippet: str = ""
+    """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
+
+    The chunk is what the index holds; the window is what the reader came for. A chunk runs
+    to `max_hit_chars` (3200), and its head is where the previous chunk ended, so a client
+    that prints `text` shows ten percent of the passage and usually not the part that
+    matched the query - the same defect ADR-0045 fixed for citations. Client-side clipping
+    cannot repair it: the words are past the clip.
+    """
 
     @classmethod
-    def from_hit(cls, hit: Hit) -> Self:
+    def from_hit(cls, hit: Hit, *, claim: str = "") -> Self:
         return cls(
             chunk_id=hit.chunk.id,
             document_id=hit.chunk.document_id,
@@ -361,6 +371,7 @@ class SearchHit(ServiceModel):
             score=hit.score,
             score_kind=hit.score_kind,
             source=hit.source,
+            snippet=match_window(hit.chunk.text, claim=claim or None),
         )
 
 
@@ -1646,7 +1657,7 @@ class PipelineService:
             _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
         hits = await self._pipeline.retrieve(query, k=pool, flt=flt)
         kept = dedupe_by_document(hits, max_per_document) if max_per_document else list(hits)
-        return tuple(SearchHit.from_hit(hit) for hit in kept[:k])
+        return tuple(SearchHit.from_hit(hit, claim=query) for hit in kept[:k])
 
     async def ask(
         self,
