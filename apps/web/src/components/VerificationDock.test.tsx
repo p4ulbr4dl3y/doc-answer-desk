@@ -76,6 +76,19 @@ beforeEach(() => {
 })
 
 describe('VerificationDock', () => {
+  it('keeps the two ways out of the passage out of the scroller', () => {
+    // A long passage scrolls inside the panel; its footer must not scroll with it, or a
+    // reader who has just read the last line has to hunt for the copy button.
+    dock()
+    const copy = screen.getByRole('button', { name: /Скопировать фрагмент/ })
+    const link = screen.getByRole('link', { name: /Открыть документ/ })
+
+    expect(copy.closest('[class*="overflow-y-auto"]')).toBeNull()
+    expect(link.closest('[class*="overflow-y-auto"]')).toBeNull()
+    // The passage still has its own scroll box, and that box is not the whole panel.
+    expect(document.querySelector('[class*="overflow-y-auto"]')).not.toBeNull()
+  })
+
   it('prints the number the answer gave the source, not the tab count', () => {
     dock({ sources: meta(2) })
     expect(screen.getByText('2')).toBeInTheDocument()

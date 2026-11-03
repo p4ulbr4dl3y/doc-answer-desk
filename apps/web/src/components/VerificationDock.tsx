@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 
 import type { Citation } from '@/api/types'
 import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/answer'
@@ -9,6 +9,7 @@ import { highlight } from '@/lib/document'
 import { evidenceOverlap } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
+import { useMoreBelow } from '@/lib/scroll'
 
 import type { DocumentRef } from './Answer'
 import { CopyButton } from './CopyButton'
@@ -82,8 +83,22 @@ export function VerificationDock({
   // They answer only when the panel itself holds focus; the buttons inside it press their
   // own keys, and the composer keeps its letters.
   const panelRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  /** A passage longer than the panel keeps its own scrollbar — and says there is more. */
+  const more = useMoreBelow(bodyRef, activeTab)
   const navigate = useNavigate()
   const copyRef = useRef<HTMLButtonElement>(null)
+
+  // What the panel is about to show, and what its footer offers: the passage scrolls
+  // inside the panel, so the two ways out of it cannot scroll with it.
+  const activeDocument = active ? documents.get(active.document_id) : undefined
+  const name = documentTitleOf(activeDocument)
+  const gone = activeDocument?.missing === true
+  const pageRange = active ? pageLabel(active.page_from, active.page_to) : ''
+  const quoted = useMemo(
+    () => (active ? stripLeadingName(snippetText(active.snippet), name) : ''),
+    [active, name],
+  )
   useEffect(() => {
     if (open.length === 0 || !active) return
     const citation = { ...active }
@@ -271,15 +286,47 @@ export function VerificationDock({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      {/* The scroller is the flex item itself: a wrapper with a percentage height inside a
+          shrunk flex item resolves against the size before the shrink, which let a long
+          passage spill out of the panel instead of scrolling inside it. */}
+      <div
+        ref={bodyRef}
+        className={`min-h-0 flex-1 overflow-y-auto px-4 py-3 ${more ? 'scroll-shade' : ''}`}
+      >
         <CitationPanel
           key={key}
           citation={active}
-          document={documents.get(active.document_id)}
+          text={quoted}
+          gone={gone}
           question={meta?.question ?? ''}
           claim={meta?.claim}
-          copyRef={copyRef}
         />
+      </div>
+
+      {/* The passage scrolls; its two ways out do not. `/` and `C` still work from the
+          panel, but a reader who has just read the last line should not have to find the
+          footer by scrolling to it. */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-rule px-4 py-2">
+        <CopyButton
+          text={gone ? quoted : `«${quoted}» — ${name}, ${pageRange}`}
+          idle="Скопировать фрагмент с источником"
+          done="Фрагмент с источником скопирован"
+          shortcut="C"
+          buttonRef={copyRef}
+        />
+        {gone || !active ? null : (
+          <Link
+            to="/corpus/$documentId"
+            params={{ documentId: active.document_id }}
+            search={{ page_from: active.page_from, page_to: active.page_to }}
+            aria-keyshortcuts="Enter"
+            title="Открыть документ (Enter)"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-ink-soft underline decoration-rule underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink-faint lg:min-h-8"
+          >
+            Открыть документ
+            <span aria-hidden="true">→</span>
+          </Link>
+        )}
       </div>
     </aside>
   )
@@ -293,24 +340,18 @@ export function VerificationDock({
  */
 function CitationPanel({
   citation,
-  document: documentRef,
+  text,
+  gone,
   question,
   claim,
-  copyRef,
 }: {
   citation: Citation
-  document: DocumentRef | undefined
+  text: string
+  gone: boolean
   question: string
   claim: string | undefined
-  copyRef: RefObject<HTMLButtonElement | null>
 }) {
-  const gone = documentRef?.missing === true
   const pageRange = pageLabel(citation.page_from, citation.page_to)
-  const name = documentTitleOf(documentRef)
-  const text = useMemo(
-    () => stripLeadingName(snippetText(citation.snippet), name),
-    [citation.snippet, name],
-  )
   // The claim and the fragment are the two texts the reader is comparing, so the words
   // they share are what the answer actually leaned on. A source the answer never cited
   // (a live turn still streaming) has no claim to compare and keeps the question.
@@ -382,33 +423,6 @@ function CitationPanel({
         {cut && !gone ? (
           <p className="sr-only">Цитата сохранена обрывком — целиком в документе.</p>
         ) : null}
-
-        {/* The actions wrap: a refused copy grows into a word, and the way to the document
-            must not be pushed out of the panel by it. */}
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-rule pt-1">
-          {/* A fragment without a source is a quotation, not evidence: what lands on the
-              clipboard keeps the document and the pages it has to be checked against. */}
-          <CopyButton
-            text={gone ? text : `«${text}» — ${name}, ${pageRange}`}
-            idle="Скопировать фрагмент с источником"
-            done="Фрагмент с источником скопирован"
-            shortcut="C"
-            buttonRef={copyRef}
-          />
-          {gone ? null : (
-            <Link
-              to="/corpus/$documentId"
-              params={{ documentId: citation.document_id }}
-              search={{ page_from: citation.page_from, page_to: citation.page_to }}
-              aria-keyshortcuts="Enter"
-              title="Открыть документ (Enter)"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-ink-soft underline decoration-rule underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink-faint lg:min-h-8"
-            >
-              Открыть документ
-              <span aria-hidden="true">→</span>
-            </Link>
-          )}
-        </div>
       </section>
     </div>
   )

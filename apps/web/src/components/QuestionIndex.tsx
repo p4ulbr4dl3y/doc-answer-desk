@@ -1,3 +1,6 @@
+import { useEffect, useRef } from 'react'
+
+import { revealInBox, useMoreBelow } from '@/lib/scroll'
 import { useActiveTurn } from '@/lib/toc'
 
 export type QuestionItem = {
@@ -26,6 +29,24 @@ function jumpTo(seq: number) {
  */
 export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
   const active = useActiveTurn(items.map((item) => item.seq))
+  const listRef = useRef<HTMLOListElement>(null)
+  /** A dialogue with more questions than the window holds keeps its own scrollbar. */
+  const more = useMoreBelow(listRef, items.length)
+
+  // «Вы здесь» is worth nothing if it is off the bottom of the index. The list follows the
+  // reader by the smallest step that brings the question back into view — never the page,
+  // which is where the reader actually is.
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || active === null) return
+    const row = list.querySelector<HTMLElement>(`[data-seq="${active}"]`)
+    if (!row) return
+    list.scrollTop = revealInBox(
+      list.getBoundingClientRect(),
+      row.getBoundingClientRect(),
+      list.scrollTop,
+    )
+  }, [active])
 
   return (
     <nav aria-label="Вопросы диалога" className="sticky top-20">
@@ -33,12 +54,18 @@ export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
       {/* The label stays outside the scroll area, so a long index does not lose its name. */}
       {/* A scroll box clips sideways too, so the margin the marker hangs into has to be
           inside this box: `-ml-4 pl-4` moves the clip edge out with it. */}
-      <ol className="mt-2.5 -ml-4 max-h-[calc(100dvh-9rem)] space-y-1 overflow-y-auto overscroll-contain pl-4">
+      <ol
+        ref={listRef}
+        className={`mt-2.5 -ml-4 max-h-[calc(100dvh-9rem)] space-y-1 overflow-y-auto overscroll-contain pl-4 ${
+          more ? 'scroll-shade' : ''
+        }`}
+      >
         {items.map((item, index) => {
           const here = item.seq === active
           return (
             <li
               key={item.seq}
+              data-seq={item.seq}
               /* The marker hangs into the margin on the left so the numbers stay on the
                  column's edge with «Вопросы»; on the right it stops at the column and keeps
                  a real inset, or the last word wraps flush against the edge. */

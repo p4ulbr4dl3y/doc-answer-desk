@@ -341,6 +341,17 @@
     background: linear-gradient(to top, var(--color-paper), transparent);
   }
 
+  /*
+   * A box that holds more than it shows has to say so. The source panel can be taller than
+   * its ceiling and the question index taller than the window, and on a Mac the scrollbar is
+   * an overlay that appears only while the wheel moves — so a word cut by the bottom edge
+   * reads as a bug. This masks the last lines into transparency instead of painting a band
+   * over them: it needs no surface colour, and over empty space it hides nothing.
+   */
+  .scroll-shade {
+    mask-image: linear-gradient(to top, transparent 0, black 1.75rem);
+  }
+
   .cite {
     position: relative;
     display: inline-flex;

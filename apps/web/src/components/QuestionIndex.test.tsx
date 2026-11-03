@@ -113,6 +113,19 @@ describe('QuestionIndex', () => {
     expect(row?.className).not.toContain('-mr-')
   })
 
+  it('fades the edge that hides more questions', () => {
+    // A scrollbar on a Mac is an overlay that appears only while the wheel moves, so the
+    // cut has to be said with something that stays. jsdom reports every box as empty.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    placeTurns({ 1: -600 })
+    const { container } = render(<QuestionIndex items={ITEMS} />)
+
+    const shaded = container.querySelector('.scroll-shade')
+    expect(shaded?.tagName).toBe('OL')
+    vi.restoreAllMocks()
+  })
+
   it('scrolls inside itself so it can stay beside the text it indexes', () => {
     placeTurns({})
     const { container } = render(<QuestionIndex items={ITEMS} />)
