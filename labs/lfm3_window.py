@@ -4,8 +4,8 @@ Why: LFM3 pays for prefill at 212 tok/s on a CPU-only box (659 on Metal), so the
 quality/latency dial, not a constant. To find the knee we cut the fragment list down and re-ask the
 same questions, but a cut can drop the fragment that holds the answer - so every row records
 `evidence_kept`, and a row whose supporting fragment did not survive must not be scored as a wrong
-answer. The supporting fragment is the one the target answer cites - `meta.id` is the corpus chunk the
-question was written from, not necessarily the fragment the prompt shows.
+answer. The supporting fragment is the one the target answer cites: `meta.id` is the corpus
+chunk the question was written from, not necessarily the fragment the prompt shows.
 
     uv run python labs/lfm3_window.py --rows test.jsonl --budget-chars 6000 --out w6k.jsonl
 """
