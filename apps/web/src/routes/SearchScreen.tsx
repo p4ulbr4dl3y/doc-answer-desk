@@ -43,7 +43,6 @@ function Hit({
   file: string | undefined
   query: string
 }) {
-  const [expanded, setExpanded] = useState(false)
   const name = document?.name ?? 'Документ'
   // A page number means something only when there is more than one page to choose from.
   const page = document ? document.pages > 1 || hit.page_to > hit.page_from : false
@@ -54,27 +53,34 @@ function Hit({
   // begins where the previous one ended, so its head is somebody else's argument and the
   // words that matched are usually past any clip a row can apply — a highlight that marks
   // nothing is worse than no highlight, because the row then claims a match it does not
-  // show. `Показать полностью` is the way into the whole fragment.
+  // show. The window is a row's budget (`SEARCH_SNIPPET_CHARS`), so the row needs no clip
+  // of its own: what it prints is what it has, and the passage is one click away.
   const window = hit.snippet || hit.text
-  const text = useMemo(
-    () => cleanSnippet(expanded ? hit.text : window),
-    [hit.text, window, expanded],
-  )
-  // The window is what a row shows; the whole chunk is behind a click, and the button only
-  // claims to be there when there is more of the chunk than the window holds.
-  const long = hit.text.trim().length > window.trim().length || text.length > 280
+  const text = useMemo(() => cleanSnippet(window), [window])
 
   return (
-    // The row is a table of one place: the words on the left at the reading measure the
-    // answer uses, what can be done with it on the right. A fragment running the width of
-    // the card would leave half of every row empty and the eye with a long walk back.
-    <li className="grid gap-x-8 gap-y-1 px-4 py-4 lg:grid-cols-[minmax(0,var(--container-measure))_minmax(7rem,1fr)] lg:items-start">
-      <div className="min-w-0">
+    // One place, one target: the name is the link and its `::after` is the rest of the row,
+    // the way a corpus row works. The actions used to live in a second column of their own -
+    // ten rows meant ten pairs of identical captions at the same right edge, which the eye
+    // reads as a list of controls rather than a list of places. The way to the passage is
+    // the row itself, so it is stated once, in the thing the reader aims at.
+    <li className="group relative px-4 py-4 transition-colors duration-150 ease-out-quick can-hover:hover:bg-paper">
+      {/* The words stay at the reading measure the answer uses: a fragment running the width
+          of the card would leave half of every row empty and the eye with a long walk back. */}
+      <div className="min-w-0 max-w-measure">
         {/* The page stays on the title's line, and the title wraps instead of being cut:
             "Сводная статистическая информация ... на 1 июня" and "... на 1 декабря" are
             different documents that truncate to the same row. */}
         <div className="flex items-baseline gap-x-2">
-          <span className="line-clamp-3 min-w-0 text-small font-medium text-ink">{name}</span>
+          <Link
+            to="/corpus/$documentId"
+            params={{ documentId: hit.document_id }}
+            search={{ page_from: hit.page_from, page_to: hit.page_to }}
+            title={name}
+            className="line-clamp-3 min-w-0 font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] group-hover:underline group-hover:decoration-marker group-hover:decoration-2"
+          >
+            {name}
+          </Link>
           {page ? (
             <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
               {pageLabel(hit.page_from, hit.page_to)}
@@ -89,33 +95,9 @@ function Hit({
         {/* `pre-line`, not `normal`: the cleaned fragment keeps a line per table row, and
             that line is the only thing that says where one row of numbers ends. A wrapped
             sentence is one line of text and flows as one. */}
-        <p
-          className={`prose-text mt-2 whitespace-pre-line break-words ${
-            long && !expanded ? 'line-clamp-4' : ''
-          }`}
-        >
+        <p className="prose-text mt-2 whitespace-pre-line break-words">
           <Snippet text={text} query={query} />
         </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 lg:justify-end lg:gap-x-5">
-        {long ? (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((open) => !open)}
-            className="inline-flex min-h-11 items-center text-small text-ink-soft transition-colors duration-150 ease-out-quick can-hover:text-ink lg:min-h-8"
-          >
-            {expanded ? 'Свернуть' : 'Показать полностью'}
-          </button>
-        ) : null}
-        <Link
-          to="/corpus/$documentId"
-          params={{ documentId: hit.document_id }}
-          search={{ page_from: hit.page_from, page_to: hit.page_to }}
-          className="inline-flex min-h-11 items-center text-small font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:decoration-ink lg:min-h-8"
-        >
-          Открыть страницу
-        </Link>
       </div>
     </li>
   )
@@ -268,103 +250,109 @@ export function SearchScreen() {
         </p>
       ) : null}
 
-      {allowed && q && !results.isPending ? (
+      {/* Only the list is a card. A card is a surface for something to be in: when the
+          answer is "nothing here", a border, a header and padding around one sentence is
+          furniture - the sentence is already the whole of what there is to say, and the
+          screen has nothing else on it. An error brings its own surface with it. */}
+      {allowed && q && !results.isPending && results.isError ? (
+        <ErrorNotice
+          error={results.error}
+          title="Поиск не выполнился"
+          onRetry={() => void results.refetch()}
+        />
+      ) : null}
+
+      {allowed && q && !results.isPending && !results.isError && listings ? (
         <Card
           // The line above the list carries only what the query found. "Результаты" over a
           // list of results says nothing the list does not.
-          subtitle={listings ? <span className="numeric">{counts}</span> : undefined}
-          actions={
-            listings && shown.length > 0 ? (
+          subtitle={<span className="numeric">{counts}</span>}
+        >
+          <ul className="divide-y divide-rule">
+            {exact.map((hit) => (
+              <Hit
+                key={hit.chunk_id}
+                hit={hit}
+                document={names.get(hit.document_id)}
+                file={filesFor(hit, names, colliding)}
+                query={q}
+              />
+            ))}
+            {/* A boundary, printed only where there is something on both sides of it. When
+                the whole list is near-misses the reader has just asked for them, and the
+                line would be the second caption under the first one. */}
+            {exact.length > 0 && related.length > 0 ? (
+              <li className="px-4 py-2 text-caption leading-5 text-ink-faint">
+                Ближайшее по смыслу — слов запроса здесь нет
+              </li>
+            ) : null}
+            {related.map((hit) => (
+              <Hit
+                key={hit.chunk_id}
+                hit={hit}
+                document={names.get(hit.document_id)}
+                file={filesFor(hit, names, colliding)}
+                query={q}
+              />
+            ))}
+          </ul>
+
+          {/* The head of the card names what was found and nothing else; the foot is where
+              something is done about it. One band with two buttons is one band; in the head
+              the second one wrapped onto a line of its own on a phone and pushed the results
+              down for a caption. */}
+          {shown.length > 0 ? (
+            <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
               <Button variant="secondary" size="sm" onClick={() => askAbout(shown)}>
                 Спросить по этим документам
               </Button>
-            ) : undefined
-          }
-        >
-          {results.isError ? (
-            <div className="px-4 py-4">
-              <ErrorNotice
-                error={results.error}
-                title="Поиск не выполнился"
-                onRetry={() => void results.refetch()}
-              />
-            </div>
-          ) : null}
-
-          {results.data && shown.length === 0 ? (
-            <EmptyState
-              title="Ничего не нашлось"
-              action={
-                <Button variant="secondary" size="sm" onClick={askInChat}>
-                  Спросить в чате
+              {/* The window is `k` fragments wide and the server cuts at it, so a full list is
+                  a list that may have been cut. It says so and offers the next window; the
+                  count behind the cut is one nobody knows, so it is not printed. */}
+              {shown.length >= k && k < MAX_SEARCH_K ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
+                >
+                  Показать ещё
                 </Button>
-              }
-            >
-              Попробуйте другие слова или задайте вопрос целиком — ассистент ответит по документам.
-            </EmptyState>
-          ) : null}
-
-          {results.data && exact.length === 0 && related.length > 0 && !revealed ? (
-            <EmptyState
-              title="В найденных местах нет слов запроса"
-              action={
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setReveal(q)}>
-                    Показать ближайшее по смыслу ({related.length})
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={askInChat}>
-                    Спросить в чате
-                  </Button>
-                </div>
-              }
-            >
-              Проверьте написание — или посмотрите, что поиск считает близким.
-            </EmptyState>
-          ) : null}
-
-          {listings ? (
-            <ul className="divide-y divide-rule">
-              {exact.map((hit) => (
-                <Hit
-                  key={hit.chunk_id}
-                  hit={hit}
-                  document={names.get(hit.document_id)}
-                  file={filesFor(hit, names, colliding)}
-                  query={q}
-                />
-              ))}
-              {related.length > 0 ? (
-                <li className="px-4 py-2 text-caption leading-5 text-ink-faint">
-                  Ближайшее по смыслу — слов запроса здесь нет
-                </li>
               ) : null}
-              {related.map((hit) => (
-                <Hit
-                  key={hit.chunk_id}
-                  hit={hit}
-                  document={names.get(hit.document_id)}
-                  file={filesFor(hit, names, colliding)}
-                  query={q}
-                />
-              ))}
-            </ul>
-          ) : null}
-
-          {/* The window is `k` fragments wide and the server cuts at it, so a full list is a
-              list that may have been cut. It says so and offers the next window; the count
-              it cannot print is the one behind the cut, which nobody knows. */}
-          {listings && shown.length >= k && k < MAX_SEARCH_K ? (
-            <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
-              >
-                Показать ещё
-              </Button>
             </footer>
           ) : null}
         </Card>
+      ) : null}
+
+      {allowed && q && !results.isPending && !results.isError && !listings ? (
+        results.data && shown.length === 0 ? (
+          <EmptyState
+            title="Ничего не нашлось"
+            action={
+              <Button variant="secondary" size="sm" onClick={askInChat}>
+                Спросить в чате
+              </Button>
+            }
+          >
+            Попробуйте другие слова или задайте вопрос целиком — ассистент ответит по документам.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title="В найденных местах нет слов запроса"
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setReveal(q)}>
+                  Показать ближайшее по смыслу ({related.length})
+                </Button>
+                <Button variant="secondary" size="sm" onClick={askInChat}>
+                  Спросить в чате
+                </Button>
+              </div>
+            }
+          >
+            Проверьте написание — или посмотрите, что поиск считает близким.
+          </EmptyState>
+        )
       ) : null}
     </div>
   )

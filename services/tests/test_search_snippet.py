@@ -68,7 +68,8 @@ def test_the_window_puts_the_matched_words_in_the_first_line() -> None:
         "Первое предложение преамбулы. "
         "Второе предложение преамбулы. "
         "Сроки оплаты поставщику — тридцать дней. "
-        + "Дальнейшие разъяснения порядка расчётов. " * 40
+        + "Дальнейшие разъяснения порядка расчётов. "
+        * 40
     )
 
     made = SearchHit.from_hit(_hit(text), claim="сроки оплаты")
@@ -81,7 +82,9 @@ def test_the_window_puts_the_matched_words_in_the_first_line() -> None:
 
 
 def test_the_window_opens_near_the_words_when_they_are_deep() -> None:
-    text = "Преамбула без отношения к делу. " * 30 + "Сроки оплаты — тридцать дней. " + "Дальше. " * 50
+    text = (
+        "Преамбула без отношения к делу. " * 30 + "Сроки оплаты — тридцать дней. " + "Дальше. " * 50
+    )
 
     made = SearchHit.from_hit(_hit(text), claim="сроки оплаты")
 

@@ -84,6 +84,10 @@ from .uploads import (
 # They also bound the cost of one call: embed + rerank over a wide pool is not cheap.
 MIN_SEARCH_K = 1
 DEFAULT_SEARCH_K = 10
+# Characters a search row carries: four lines at the reading measure, six on a phone. Long
+# enough for the matched sentence and the one after it, short enough that a row is a glance
+# rather than a page.
+SEARCH_SNIPPET_CHARS = 220
 MAX_SEARCH_K = 50
 MAX_SEARCH_CANDIDATES = 200
 MAX_QUERY_CHARS = 2000
@@ -353,6 +357,10 @@ class SearchHit(ServiceModel):
     snippet: str = ""
     """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
 
+    The window is a row's budget, not a passage's: a list is scanned, so the row prints the
+    match and what follows it, and the whole fragment is one click away on its page. The
+    panel's citation window (600) is read, not scanned, which is why it is longer.
+
     The chunk is what the index holds; the window is what the reader came for. A chunk runs
     to `max_hit_chars` (3200), and its head is where the previous chunk ended, so a client
     that prints `text` shows ten percent of the passage and usually not the part that
@@ -371,7 +379,11 @@ class SearchHit(ServiceModel):
             score=hit.score,
             score_kind=hit.score_kind,
             source=hit.source,
-            snippet=match_window(hit.chunk.text, claim=claim or None),
+            snippet=match_window(
+                hit.chunk.text,
+                claim=claim or None,
+                limit=SEARCH_SNIPPET_CHARS,
+            ),
         )
 
 
