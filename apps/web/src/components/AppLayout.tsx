@@ -103,17 +103,23 @@ export function AppLayout() {
   )
   const total = running.reduce((sum, job) => sum + (job.total ?? job.processed), 0)
 
-  const chat = Boolean(matchRoute({ to: '/' }))
-  const search = Boolean(matchRoute({ to: '/search' }))
-  const corpus = Boolean(matchRoute({ to: '/corpus' }))
-  const queue = Boolean(matchRoute({ to: '/queue' }))
+  // A section owns everything under its path. Matching the route exactly left the tab bar
+  // with no current tab the moment the reader opened anything: a document page is still
+  // «Документы», a conversation is still «Чат», and a nav that answers "where am I?" with
+  // silence is the one thing a tab set exists to avoid.
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const chat = pathname === '/' || pathname.startsWith('/chat/')
+  const search = pathname === '/search'
+  const corpus = pathname === '/corpus' || pathname.startsWith('/corpus/')
+  const queue = pathname === '/queue'
+  // The one page the phone's «Ещё» sheet leads to, so the tab can say it is where you are.
+  const access = pathname.startsWith('/access')
   // A conversation ends in its composer, not in text, so the page's own bottom padding
   // would hold the dock up off the edge with a strip of empty paper under it.
   const session = Boolean(matchRoute({ to: '/chat/$sessionId' }))
   // A screen is a page: going to one has to move the reader to it. Without this the caret
   // stays on the link that was clicked, and a screen reader announces nothing at all —
   // the whole app sounds like one page that keeps changing its text.
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
   const contentRef = useRef<HTMLElement>(null)
   const landed = useRef(false)
   const processing = running.length > 0 && !queue
@@ -297,7 +303,7 @@ export function AppLayout() {
             <IconUpload />
             Загрузка
           </Link>
-          <AccountTab />
+          <AccountTab active={access} />
         </div>
       </nav>
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionInfo } from '@/api/types'
 
@@ -67,6 +67,11 @@ function withRows(rows: unknown[] = ROWS) {
 }
 
 beforeEach(() => {
+  // The rows are fixed dates, so the clock is fixed too. Day headings are computed from
+  // "now", and a suite that ran at 23:59 read «Сегодня» where the same rows read «Вчера»
+  // at 00:01: the test passed all day and failed after midnight.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-03T12:00:00+03:00'))
   history.q = ''
   history.isPending = false
   history.isError = false
@@ -76,6 +81,10 @@ beforeEach(() => {
   history.refetch = vi.fn()
   history.error = null
   withRows()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('RecentDialogs', () => {

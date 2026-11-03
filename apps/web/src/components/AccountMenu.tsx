@@ -92,7 +92,7 @@ export function AccountMenu() {
  * global chrome a phone has, and settings are what a bar's last tab is for. Without it a
  * phone could neither change the room nor leave the session at all.
  */
-export function AccountTab() {
+export function AccountTab({ active = false }: { active?: boolean }) {
   const me = useMe()
   const navigate = useNavigate()
   const { pref } = useThemeState()
@@ -129,8 +129,14 @@ export function AccountTab() {
         ref={buttonRef}
         aria-haspopup="dialog"
         aria-expanded={open}
+        // «Ещё» is a door, not a page, so it marks itself only when the page behind it is
+        // the one this sheet offers: «Доступ». The reader standing there should not see a
+        // tab bar that says nobody is anywhere.
+        aria-current={active ? 'page' : undefined}
         onClick={() => setOpen(true)}
-        className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium text-ink-faint transition-colors duration-150 ease-out-quick can-hover:text-ink"
+        className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-caption font-medium transition-colors duration-150 ease-out-quick ${
+          active ? 'tab-current-up text-ink' : 'text-ink-faint can-hover:text-ink'
+        }`}
       >
         <span className="[&>svg]:size-5">
           <IconMore />
