@@ -46,6 +46,17 @@ export const BLOCK_TYPE_WORD: Record<string, string> = {
 }
 
 /** A block as the editor sees it: the reading, plus what the reader must not lose. */
+/**
+ * Whether the report has anything to say about this page.
+ *
+ * Two readers ask: the row above the text, which prints the reasons, and the page's own line,
+ * which keeps the way in out of that row when the row would be empty. One answer, so a page
+ * cannot be a task in one place and clean in the other.
+ */
+export function doubted(row: { reasons: readonly string[] } | undefined, empty: boolean): boolean {
+  return row !== undefined || empty
+}
+
 export type DraftBlock = {
   id: string
   type: string

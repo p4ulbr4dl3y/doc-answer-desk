@@ -61,6 +61,16 @@ export function chunksLabel(count: number): string {
   return `${count} ${plural(count, 'фрагмент', 'фрагмента', 'фрагментов')}`
 }
 
+/**
+ * «24 182 знака» for a note that is longer than a note. A reader deciding whether to open
+ * it is deciding about its size, so the size is printed: a disclosure that hides how much
+ * it hides is a promise nobody can keep.
+ */
+export function charsLabel(count: number): string {
+  const printed = new Intl.NumberFormat('ru-RU').format(count)
+  return `${printed} ${plural(count, 'знак', 'знака', 'знаков')}`
+}
+
 export function documentsLabel(count: number): string {
   return `${count} ${plural(count, 'документ', 'документа', 'документов')}`
 }

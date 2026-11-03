@@ -322,7 +322,10 @@ export function Composer({
             size="md"
             ref={triggerRef}
             aria-expanded={picker}
-            aria-label="Прикрепить документ"
+            /* The name is the words on the button: a voice user who says what they see
+               has to be understood, so the visible «Прикрепить» is the name and the
+               tooltip is the sentence that completes it. */
+            aria-label="Прикрепить"
             title="Прикрепить документ"
             onClick={() => {
               setSettingsOpen(false)
@@ -346,7 +349,7 @@ export function Composer({
             </svg>
             {/* A 320px phone cannot hold three labels in the row: the icon stands in,
                 and `aria-label` above keeps the name. */}
-            <span className="hidden min-[390px]:inline">Документ</span>
+            <span className="hidden min-[390px]:inline">Прикрепить</span>
           </Button>
         ) : null}
 

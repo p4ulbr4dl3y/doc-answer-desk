@@ -15,6 +15,8 @@ export type TableRow = { cells: TableCell[]; header: boolean }
 export type Block = (
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
+  /** A footnote: the page's own remark, which can be longer than the page it annotates. */
+  | { kind: 'note'; text: string }
   | { kind: 'table'; rows: TableRow[] }
 ) & {
   /** The OCR's own id: an anchor for the outline, never shown to the reader. */
@@ -119,9 +121,17 @@ function pageTable(table: PageTable): TableRow[] {
 }
 
 /**
+ * How long a note has to be before it stops being a remark and becomes a document of its
+ * own. The Constitution's last page carries a footnote of 24 182 characters — a list of
+ * every publication date the article was amended in — which as one paragraph made the page
+ * eleven screens tall. A note longer than this is offered, not printed.
+ */
+export const NOTE_CHARS = 600
+
+/**
  * A canonical page, in reading order: `title` is a heading, a table block carries parsed
- * cells, everything else is a paragraph. No markup parsing and no overlap trimming here:
- * the store already holds the document the OCR produced (ADR-0031).
+ * cells, a `footnote` is a note, everything else is a paragraph. No markup parsing and no
+ * overlap trimming here: the store already holds the document the OCR produced (ADR-0031).
  */
 /**
  * How many lines the OCR read in a block. A box is as tall as the lines it holds, so the
@@ -174,7 +184,8 @@ export function pageBlocks(page: Page): Block[] {
     }
     const text = blockText(block.text)
     if (!text) continue
-    const kind = block.type === 'title' ? 'heading' : 'paragraph'
+    const kind =
+      block.type === 'title' ? 'heading' : block.type === 'footnote' ? 'note' : 'paragraph'
     const rect = bboxFraction(block.bbox, page)
     const tight =
       kind === 'paragraph' && lastKind === 'paragraph' && rect !== null && isNextLine(last, rect)

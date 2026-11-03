@@ -1,9 +1,48 @@
 import type { CorrectionPage, Page, PageLayoutBody } from '@/api/types'
-import type { DraftBlock } from '@/lib/corrections'
+import { doubted, type DraftBlock } from '@/lib/corrections'
 
 import { PageDoubt } from './PageDoubt'
 import { PageEditor, type CorrectionResult } from './PageEditor'
 import { Button } from './ui'
+
+/**
+ * The way into the editor of one page.
+ *
+ * Two voices for one act. A page the report doubts wears the button: it is a task, and the
+ * row it stands in already says why. A page the report calls clean keeps the same button out
+ * of the way — hidden while the pointer is elsewhere, printed the moment it arrives or the
+ * keyboard reaches it, and simply printed on a screen with no pointer to arrive with. The
+ * trade is deliberate: 126 visible buttons would be noise, and no button at all is a reader
+ * who found a typo with no way to say so.
+ *
+ * The name is the words on the button — «Правка» — and the page it belongs to is in the
+ * accessible name, because the page's number is what tells two of them apart.
+ */
+export function PageEditAction({
+  index,
+  onClick,
+  quiet = false,
+}: {
+  index: number
+  onClick: () => void
+  quiet?: boolean
+}) {
+  return (
+    <Button
+      variant={quiet ? 'ghost' : 'secondary'}
+      size="sm"
+      onClick={onClick}
+      aria-label={`Правка страницы ${index + 1}`}
+      className={
+        quiet
+          ? 'hoverable:opacity-0 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within/page:opacity-100'
+          : ''
+      }
+    >
+      Правка
+    </Button>
+  )
+}
 
 /**
  * The correction furniture of one page: the machine's doubt, the way in, and the editor.
@@ -28,6 +67,7 @@ export function PageCorrection({
   onReread,
   rereading = false,
   canEditWithoutRow = false,
+  line = false,
   seed,
   children,
 }: {
@@ -49,13 +89,22 @@ export function PageCorrection({
   rereading?: boolean
   /** The report cannot mention a page with no text at all, but it can still be typed. */
   canEditWithoutRow?: boolean
+  /** This screen prints the page's own line («СТР. 12»), which can carry the way in. */
+  line?: boolean
   /** Lines read from a region of the scan; they arrive with the editor, not before it. */
   seed?: readonly DraftBlock[]
   /** How this page is read when it is not being edited. */
   children: React.ReactNode
 }) {
   const revision = row?.revision ?? 0
-  const offer = allowed && !editing && (row !== undefined || canEditWithoutRow)
+  // The permission is the gate; the report only decides how loud the door is. The report
+  // names the pages whose reading is doubtful, and on a corpus where it names none — every
+  // page of every document here — the report was the only way in, so a person who saw a
+  // wrong word had no door at all. A page with a doubt wears the button; a clean page keeps
+  // it quiet until the reader aims at the page (see `PageEditAction`).
+  const flagged = doubted(row, canEditWithoutRow)
+  const inOwnLine = line && !flagged
+  const offer = allowed && !editing && (flagged || !inOwnLine)
 
   if (editing) {
     return (
@@ -83,16 +132,7 @@ export function PageCorrection({
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <PageDoubt reasons={row?.reasons ?? []} revision={revision} />
-        {offer ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={onEdit}
-            aria-label={`Правка страницы ${page.index + 1}`}
-          >
-            Правка
-          </Button>
-        ) : null}
+        {offer ? <PageEditAction index={page.index} onClick={onEdit} quiet={!flagged} /> : null}
       </div>
       {children}
     </>

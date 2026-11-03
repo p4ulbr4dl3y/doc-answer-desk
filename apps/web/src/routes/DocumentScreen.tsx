@@ -5,6 +5,7 @@ import type {
   RefObject,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
+  ReactNode,
 } from 'react'
 
 import type { PageLayoutBody } from '@/api/types'
@@ -27,13 +28,13 @@ import {
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { DocumentView, ViewSwitch } from '@/components/DocumentView'
 import { PageDoubt } from '@/components/PageDoubt'
-import { PageCorrection } from '@/components/PageCorrection'
+import { PageCorrection, PageEditAction } from '@/components/PageCorrection'
 import { RegionRead } from '@/components/RegionRead'
 import { ReviewPanel } from '@/components/ReviewPanel'
 import { ScanPage } from '@/components/ScanPage'
 import type { ViewMode } from '@/components/DocumentView'
 import { Button, CloseButton, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
-import type { DraftBlock } from '@/lib/corrections'
+import { doubted, type DraftBlock } from '@/lib/corrections'
 import { useDismiss } from '@/lib/dismiss'
 import type { Block } from '@/lib/document'
 import { countHits, pageBlocks, sectionBreak, stripLeadingTitle } from '@/lib/document'
@@ -171,11 +172,20 @@ function PageJumpForm({
  * edge while the column is centred reads as a mistake, and the rule under it is the
  * column's rule, not the sheet's.
  */
-function PageMark({ index }: { index: number }) {
+/**
+ * The page's own line: its number, and whatever can be done to the page. An act on the page
+ * stands in the page's line (ADR-0051 in miniature), not in a row of its own above the text:
+ * a button between the page's rule and its first paragraph pushed the text down by its own
+ * height on every page that had no doubt to report.
+ */
+function PageMark({ index, action }: { index: number; action?: ReactNode }) {
   return (
-    <p className="numeric mx-auto mb-4 w-full max-w-measure border-b border-rule pb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
-      {pageLabel(index, index)}
-    </p>
+    <div className="mx-auto mb-4 flex w-full max-w-measure items-baseline justify-between gap-2 border-b border-rule pb-2">
+      <p className="numeric font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
+        {pageLabel(index, index)}
+      </p>
+      {action}
+    </div>
   )
 }
 
@@ -619,6 +629,26 @@ export function DocumentScreen() {
   function closeEditor() {
     setEditing(null)
     setSeed(null)
+  }
+
+  /** Open the editor on one page, with no lines borrowed from a region read. */
+  function openEditor(index: number) {
+    setSeed(null)
+    setEditing(index)
+  }
+
+  /**
+   * The quiet way into the editor of a page the report has nothing to say about.
+   *
+   * It stands in the page's own line («СТР. 12»), where it costs no height, and returns
+   * nothing when there is no line to stand in — a page shown alone keeps its button in the
+   * row above the text, because there is no repetition to avoid and one page is not noise.
+   * A page with a doubt never reaches this: its button belongs in the row that prints why.
+   */
+  function pageEdit(index: number, empty: boolean): ReactNode {
+    if (!multiPage || !allowed || editing === index) return null
+    if (doubted(correctionsByPage.get(index), empty)) return null
+    return <PageEditAction index={index} onClick={() => openEditor(index)} quiet />
   }
 
   /**
@@ -1605,21 +1635,24 @@ export function DocumentScreen() {
                       key={page.index}
                       id={`text-page-${page.index}`}
                       data-page-index={page.index}
-                      className="page-sheet page-sheet-tight scroll-mt-16"
+                      className="group/page page-sheet page-sheet-tight scroll-mt-16"
                     >
-                      {multiPage ? <PageMark index={page.index} /> : null}
+                      {multiPage && editing !== page.index ? (
+                        <PageMark
+                          index={page.index}
+                          action={pageEdit(page.index, pageContent.length === 0)}
+                        />
+                      ) : null}
                       <PageCorrection
                         page={page}
                         row={correctionsByPage.get(page.index)}
                         allowed={allowed}
                         editing={editing === page.index}
                         canEditWithoutRow={pageContent.length === 0}
+                        line={multiPage}
                         saving={putLayout.isPending}
                         restoring={restoreLayout.isPending}
-                        onEdit={() => {
-                          setSeed(null)
-                          setEditing(page.index)
-                        }}
+                        onEdit={() => openEditor(page.index)}
                         onSave={(body) => savePage(page.index, body)}
                         onCancel={closeEditor}
                         onReload={() => {
@@ -1670,14 +1703,19 @@ export function DocumentScreen() {
                   style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
                   className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0"
                 >
-                  {canonical.map(({ page }) => (
+                  {canonical.map(({ page, blocks: pageContent }) => (
                     <section
                       key={page.index}
                       id={`scan-page-${page.index}`}
                       data-page-index={page.index}
-                      className="page-sheet page-sheet-tight scroll-mt-16"
+                      className="group/page page-sheet page-sheet-tight scroll-mt-16"
                     >
-                      {multiPage ? <PageMark index={page.index} /> : null}
+                      {multiPage && editing !== page.index ? (
+                        <PageMark
+                          index={page.index}
+                          action={pageEdit(page.index, pageContent.length === 0)}
+                        />
+                      ) : null}
                       {/* The scan is not edited here, but the page it shows is: the note
                           steps aside while the text is open, and the editor carries the
                           reason instead of stacking a second row of capitals. */}
@@ -1735,24 +1773,27 @@ export function DocumentScreen() {
                     /* A page range is not a reading surface for a side rail: nothing to
                        tab into, but a skip link can land here. */
                     tabIndex={-1}
-                    className="page-sheet scroll-mt-16 md:scroll-mt-28"
+                    className="group/page page-sheet scroll-mt-16 md:scroll-mt-28"
                   >
-                    {multiPage ? <PageMark index={page.index} /> : null}
-                    {/* The report is the entry point, plus the one page it cannot mention: a
-                        page with no text at all, where there is nothing to flag and something
-                        to type. */}
+                    {multiPage && editing !== page.index ? (
+                      <PageMark
+                        index={page.index}
+                        action={pageEdit(page.index, pageContent.length === 0)}
+                      />
+                    ) : null}
+                    {/* The page's own line steps aside while the editor is open: the editor's
+                        head takes its place, and two rows of capitals for one page would say
+                        «СТР. 12» above «Стр. 12 · Правка». */}
                     <PageCorrection
                       page={page}
                       row={correctionsByPage.get(page.index)}
                       allowed={allowed}
                       editing={editing === page.index}
                       canEditWithoutRow={pageContent.length === 0}
+                      line={multiPage}
                       saving={putLayout.isPending}
                       restoring={restoreLayout.isPending}
-                      onEdit={() => {
-                        setSeed(null)
-                        setEditing(page.index)
-                      }}
+                      onEdit={() => openEditor(page.index)}
                       onSave={(body) => savePage(page.index, body)}
                       onCancel={closeEditor}
                       onReload={() => {

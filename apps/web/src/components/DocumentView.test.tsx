@@ -53,6 +53,35 @@ describe('DocumentView', () => {
     expect(screen.getByText(/календарных дней/)).toBeInTheDocument()
   })
 
+  it('offers a note too long to print instead of printing it', () => {
+    const long = `²⁹ Редакция статьи приведена в соответствии с Законом ${'дата, '.repeat(200)}`
+    render(<DocumentView blocks={[{ kind: 'note', text: long, id: 'note-1' }]} query="" />)
+
+    // Closed by default: the page keeps its shape, and the size of what is hidden is
+    // printed on the summary, because a disclosure that hides how much it hides is a
+    // promise nobody can keep.
+    const details = screen.getByText('Примечание').closest('details')
+    expect(details).toBeTruthy()
+    expect(details).not.toHaveAttribute('open')
+    expect(details?.querySelector('summary')?.textContent).toMatch(/знаков|знака/)
+  })
+
+  it('opens a long note when the search found something inside it', () => {
+    const long = `²⁹ ${'слово '.repeat(200)}искомое`
+    render(<DocumentView blocks={[{ kind: 'note', text: long }]} query="искомое" />)
+
+    // A mark inside a closed disclosure is a hit the page cannot show.
+    expect(screen.getByText('Примечание').closest('details')).toHaveAttribute('open')
+    expect(screen.getAllByText('искомое', { selector: 'mark' }).length).toBeGreaterThan(0)
+  })
+
+  it('prints a short note as the page does', () => {
+    render(<DocumentView blocks={[{ kind: 'note', text: '¹ Сноска на три слова' }]} query="" />)
+
+    expect(screen.getByText('¹ Сноска на три слова')).toBeInTheDocument()
+    expect(screen.queryByText('Примечание')).not.toBeInTheDocument()
+  })
+
   it('offers no scan switch on a page that was added as text', async () => {
     vi.spyOn(api, 'pageImage').mockRejectedValue(
       new ApiError('Скана нет', { code: 'source_gone', status: 410 }),

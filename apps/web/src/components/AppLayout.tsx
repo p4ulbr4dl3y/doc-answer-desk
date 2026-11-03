@@ -244,7 +244,6 @@ export function AppLayout() {
             <button
               type="button"
               onClick={openPalette}
-              aria-label="Перейти к документу, диалогу или экрану"
               aria-keyshortcuts="Meta+K Control+K"
               title={`Перейти (${chord('K')})`}
               className="group flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"

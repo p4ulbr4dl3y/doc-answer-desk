@@ -121,15 +121,18 @@ export function PageEditor({
   return (
     <div data-page-editor className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-rule pb-2">
+        {/* The page's own line steps aside while the editor is open (its «СТР. 1» and rule),
+            so this head takes its place instead of stacking a second row of capitals under
+            it. That is why the page's number travels here: the reader is still on page 1,
+            and a head that dropped the number would make the page anonymous while it is
+            being rewritten. Facts about the page on the left, the page's state on the right. */}
         <p className="rule-label">
-          Правка · <span className="numeric">{draft.blocks.length}</span>{' '}
-          {plural(draft.blocks.length, 'блок', 'блока', 'блоков')}
-          {/* The page's own line steps aside while it is open, so the reason it was worth a
-              look travels here instead of stacking a second row of capitals above this one.
-              It sits on the left, with the page's own facts; the right side is the state. */}
+          Стр. <span className="numeric">{page.index + 1}</span> · Правка
           {doubt?.words ? <span className="text-ink-faint"> · {doubt.words}</span> : null}
         </p>
         <p className="text-caption text-ink-faint">
+          <span className="numeric">{draft.blocks.length}</span>{' '}
+          {plural(draft.blocks.length, 'блок', 'блока', 'блоков')} ·{' '}
           {revision === 0 ? 'машинная разметка' : `ревизия ${revision}`}
         </p>
       </div>

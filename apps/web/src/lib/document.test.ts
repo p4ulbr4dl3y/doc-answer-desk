@@ -122,6 +122,29 @@ describe('pageBlocks', () => {
     expect(blocks).toEqual([])
   })
 
+  it('keeps a footnote as a note rather than a paragraph of the page', () => {
+    // The reader tells a remark from the article it annotates; the length decides only
+    // whether it is printed or offered (see NOTE_CHARS).
+    const blocks = pageBlocks(
+      page([
+        block('text', { text: 'Статья 128' }),
+        block('footnote', { text: '²⁹ Редакция статьи приведена в соответствии с Законом' }),
+      ]),
+    )
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'note'])
+  })
+
+  it('does not join a note to the line above it', () => {
+    // A note starts at the bottom of the page, not under the paragraph it refers to.
+    const blocks = pageBlocks(
+      page([
+        block('text', { text: 'Первая строка', bbox: [0, 0, 100, 10] }),
+        block('footnote', { text: 'Сноска', bbox: [0, 12, 100, 20] }),
+      ]),
+    )
+    expect(blocks[1]?.tight).toBeUndefined()
+  })
+
   it('renders structured tables, not the raw markup the block also carries', () => {
     const blocks = pageBlocks(
       page([

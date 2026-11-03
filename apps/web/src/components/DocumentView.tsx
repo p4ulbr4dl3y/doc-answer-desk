@@ -5,7 +5,8 @@ import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
 import { useCopy } from '@/lib/useCopy'
 import type { Block, TableRow } from '@/lib/document'
-import { highlight } from '@/lib/document'
+import { highlight, NOTE_CHARS } from '@/lib/document'
+import { charsLabel } from '@/lib/format'
 import { toCsv, toTsv } from '@/lib/table'
 
 import { ActionsMenu } from './ActionsMenu'
@@ -160,14 +161,18 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
         const gap = index === 0 || block.tight ? 'mt-0' : 'mt-3'
         if (block.kind === 'heading') {
           return (
-            <h3
+            /* The page's blocks are the second level of the document, not the third: the
+               screen's own `h1` is the document's name, and `h3` under it skipped a level —
+               a screen reader reading the outline heard a document that starts at the third
+               rank of heading for no reason it could see. */
+            <h2
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
               className="mt-5 scroll-mt-24 font-serif text-title leading-7 tracking-[-0.01em] text-ink first:mt-0"
             >
               <Text value={block.text} query={query} />
-            </h3>
+            </h2>
           )
         }
         if (block.kind === 'table') {
@@ -180,6 +185,38 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
             >
               <Table rows={block.rows} query={query} />
             </div>
+          )
+        }
+        if (block.kind === 'note' && block.text.length > NOTE_CHARS) {
+          // A note longer than `NOTE_CHARS` is offered rather than printed: one footnote of
+          // the Constitution lists every publication date its article was amended in, and as
+          // a paragraph it made its page eleven screens tall. It opens itself when the
+          // reader's search found something inside it — a mark inside a closed disclosure is
+          // a hit the page cannot show.
+          const hit =
+            query.trim().length > 0 && block.text.toLowerCase().includes(query.trim().toLowerCase())
+          return (
+            <details
+              key={index}
+              id={block.id ? `block-${block.id}` : undefined}
+              data-block-id={block.id}
+              open={hit}
+              className={`group scroll-mt-24 ${gap}`}
+            >
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-caption text-ink-soft md:min-h-9">
+                <span
+                  aria-hidden="true"
+                  className="text-ink-faint transition-transform duration-150 ease-out-quick group-open:rotate-90"
+                >
+                  ›
+                </span>
+                Примечание
+                <span className="text-ink-faint">· {charsLabel(block.text.length)}</span>
+              </summary>
+              <p className="prose-text mt-2 break-words">
+                <Text value={block.text} query={query} />
+              </p>
+            </details>
           )
         }
         return (

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   JOB_FAILURE,
   jobFailure,
+  charsLabel,
   chunksLabel,
   citedPageLabel,
   collidingNames,
@@ -77,6 +78,15 @@ describe('plural', () => {
     expect(plural(11, 'фрагмент', 'фрагмента', 'фрагментов')).toBe('фрагментов')
     expect(plural(21, 'фрагмент', 'фрагмента', 'фрагментов')).toBe('фрагмент')
     expect(plural(112, 'фрагмент', 'фрагмента', 'фрагментов')).toBe('фрагментов')
+  })
+})
+
+describe('charsLabel', () => {
+  it('counts characters in words, with the number grouped', () => {
+    expect(charsLabel(1)).toMatch(/^1 знак$/)
+    expect(charsLabel(2)).toMatch(/^2 знака$/)
+    expect(charsLabel(11)).toMatch(/^11 знаков$/)
+    expect(charsLabel(24182)).toMatch(/^24\s182 знака$/)
   })
 })
 
