@@ -355,6 +355,82 @@ async def test_an_unknown_cursor_is_rejected(tmp_path: Path) -> None:
         await list_session_page(LOCAL_PRINCIPAL, sessions, before="missing")
 
 
+async def test_the_history_is_searchable_by_the_name_it_prints(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "какие сроки оплаты в договоре?")
+        await chat.ask(LOCAL_PRINCIPAL, "s2", "кто подписал приказ о премии?")
+        await chat.ask(LOCAL_PRINCIPAL, "s3", "ПРИКАЗ об отпуске")
+
+    found = await list_session_page(LOCAL_PRINCIPAL, sessions, q="прик")
+
+    # Case does not matter, and the answer is the whole history, not the first page.
+    assert [item.session_id for item in found.sessions] == ["s3", "s2"]
+    assert found.next_before is None
+
+    # Words may be typed in any order and need not be adjacent.
+    words = await list_session_page(LOCAL_PRINCIPAL, sessions, q="ПРИКАЗ отпуск")
+    assert [item.session_id for item in words.sessions] == ["s3"]
+
+
+async def test_a_search_narrows_the_set_before_the_cursor(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        for session_id, question in (
+            ("s1", "приказ о премии"),
+            ("s2", "сроки оплаты"),
+            ("s3", "приказ об отпуске"),
+            ("s4", "приказ о командировке"),
+        ):
+            await chat.ask(LOCAL_PRINCIPAL, session_id, question)
+
+    first = await list_session_page(LOCAL_PRINCIPAL, sessions, q="приказ", limit=2)
+    second = await list_session_page(
+        LOCAL_PRINCIPAL, sessions, q="приказ", limit=2, before=first.next_before
+    )
+
+    # Three matches, two pages: the cursor walks the filtered set, so a non-matching
+    # dialogue in between cannot end the search early.
+    assert [item.session_id for item in first.sessions] == ["s4", "s3"]
+    assert first.next_before == "s3"
+    assert [item.session_id for item in second.sessions] == ["s1"]
+    assert second.next_before is None
+
+
+async def test_an_empty_search_returns_everything(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос")
+
+    for query in ("", "   ", None):
+        page = await list_session_page(LOCAL_PRINCIPAL, sessions, q=query)
+        assert [item.session_id for item in page.sessions] == ["s1"]
+
+
+async def test_a_search_that_matches_nothing_is_an_empty_page(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос про отпуск")
+
+    page = await list_session_page(LOCAL_PRINCIPAL, sessions, q="газпром")
+
+    assert page.sessions == ()
+    assert page.next_before is None
+
+
+async def test_an_oversized_search_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="q must be at most"):
+        await list_session_page(LOCAL_PRINCIPAL, tmp_path / "sessions", q="я" * 201)
+
+
 async def test_a_page_limit_is_bounded(tmp_path: Path) -> None:
     sessions = tmp_path / "sessions"
     with pytest.raises(ConfigError, match="limit"):

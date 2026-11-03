@@ -13,22 +13,34 @@ import { getToken, setToken } from '@/lib/token'
 
 import type { paths } from './schema'
 import type {
+  CreateKeyRequest,
+  CreatedKey,
   DeleteReport,
   DocumentInfo,
+  DocumentReview,
   DocumentMetaRequest,
   DocumentsResponse,
   IngestAccepted,
   JobStatus,
+  KeyAudit,
+  KeysResponse,
+  KeyView,
   JobsResponse,
   MeResponse,
+  PageLayout,
+  PageLayoutBody,
   PagesResponse,
   PipelineInfo,
+  RegionReport,
+  ReindexReport,
+  RereadPageReport,
   ScanReport,
   SearchResponse,
   SessionDetail,
   SessionInfo,
   SessionsResponse,
   SourcesResponse,
+  UpdateKeyRequest,
 } from './types'
 
 type WireResult<T> = {
@@ -180,10 +192,12 @@ export function search(body: {
 export function listSessions(params: {
   before?: string
   limit?: number
+  /** The name the list prints, filtered on the server before the cursor. */
+  q?: string
 }): Promise<SessionsResponse> {
   return send(
     client.GET('/sessions', {
-      params: { query: { before: params.before ?? null, limit: params.limit } },
+      params: { query: { before: params.before ?? null, limit: params.limit, q: params.q } },
     }),
   )
 }
@@ -314,7 +328,139 @@ export function deleteDocument(documentId: string): Promise<DeleteReport> {
   )
 }
 
+/** The pages of one document a person should check, computed by the server. */
+export function documentReview(documentId: string): Promise<DocumentReview> {
+  return send(
+    client.GET('/documents/{document_id}/review', {
+      params: { path: { document_id: documentId } },
+    }),
+  )
+}
+
+/**
+ * Save one page as the reader reads it.
+ *
+ * `expected_revision` is the revision the person saw: the server refuses the write if someone
+ * else has moved the page since, instead of putting one reading over another.
+ */
+export function putPageLayout(
+  documentId: string,
+  index: number,
+  body: PageLayoutBody,
+): Promise<PageLayout> {
+  return send(
+    client.PUT('/documents/{document_id}/pages/{index}/layout', {
+      params: { path: { document_id: documentId, index } },
+      body,
+    }),
+  )
+}
+
+/** Undo a correction: the page the machine read comes back, and says whether it needs a rebuild. */
+export function deletePageLayout(
+  documentId: string,
+  index: number,
+  expectedRevision: number,
+): Promise<PageLayout> {
+  return send(
+    client.DELETE('/documents/{document_id}/pages/{index}/layout', {
+      params: {
+        path: { document_id: documentId, index },
+        query: { expected_revision: expectedRevision },
+      },
+    }),
+  )
+}
+
+/**
+ * Read one rectangle of a page — the figure whose labels nobody read.
+ *
+ * A `POST` that writes nothing: the text comes back for a person to accept, and it reaches
+ * the page only through the save. The box is in the page's own units, not in fractions:
+ * fractions move when a page is rendered at another size.
+ */
+export function recognizeRegion(
+  documentId: string,
+  index: number,
+  box: { x0: number; y0: number; x1: number; y1: number },
+): Promise<RegionReport> {
+  return send(
+    client.POST('/documents/{document_id}/pages/{index}/recognize', {
+      params: { path: { document_id: documentId, index } },
+      body: { box: [box.x0, box.y0, box.x1, box.y1] },
+    }),
+  )
+}
+
+/**
+ * Rebuild one document's chunks from the pages the store holds.
+ *
+ * The other half of a correction: saving a page changes the page and its citations at once
+ * and leaves the chunk rows behind, because re-chunking is a write over the whole document.
+ * This is that write, and it is a separate call for the same reason.
+ */
+/**
+ * Read one page again with the OCR engine.
+ *
+ * Writes the machine's reading of that page and rebuilds the chunks: the one repair for a
+ * page the engine mangled, without paying for the other 167.
+ */
+export function rereadPage(documentId: string, index: number): Promise<RereadPageReport> {
+  return send(
+    client.POST('/documents/{document_id}/pages/{index}/reread', {
+      params: { path: { document_id: documentId, index } },
+    }),
+  )
+}
+
+/** Queue a re-read of the whole document; human pages are left alone (ADR-0044). */
+export function rereadDocument(documentId: string): Promise<IngestAccepted> {
+  return send(
+    client.POST('/documents/{document_id}/reread', {
+      params: { path: { document_id: documentId } },
+    }),
+  )
+}
+
+export function reindexDocument(documentId: string): Promise<ReindexReport> {
+  return send(
+    client.POST('/documents/{document_id}/reindex', {
+      params: { path: { document_id: documentId } },
+    }),
+  )
+}
+
 /** Compare the connector with the index; nothing is ingested by this call. */
 export function scanSources(): Promise<ScanReport> {
   return send(client.POST('/sources/scan'))
+}
+
+// --- access -----------------------------------------------------------------
+//
+// Keys are an administrator's objects. The list, the create call and the two calls that
+// destroy a credential are the whole surface; a secret returned by `createKey`/`rotateKey`
+// exists only in that response, and there is deliberately no call that reads one back.
+
+export function listKeys(): Promise<KeysResponse> {
+  return send(client.GET('/keys'))
+}
+
+export function createKey(body: CreateKeyRequest): Promise<CreatedKey> {
+  return send(client.POST('/keys', { body }))
+}
+
+export function updateKey(keyId: string, body: UpdateKeyRequest): Promise<KeyView> {
+  return send(client.PATCH('/keys/{key_id}', { params: { path: { key_id: keyId } }, body }))
+}
+
+export function rotateKey(keyId: string): Promise<CreatedKey> {
+  return send(client.POST('/keys/{key_id}/rotate', { params: { path: { key_id: keyId } } }))
+}
+
+export function revokeKey(keyId: string): Promise<void> {
+  return sendNoContent(client.DELETE('/keys/{key_id}', { params: { path: { key_id: keyId } } }))
+}
+
+export function keyAudit(): Promise<KeyAudit> {
+  return send(client.GET('/keys/audit'))
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import time
 from pathlib import Path
@@ -25,6 +26,7 @@ from ocrrag_core import (
     HitsFound,
     Page,
     PermanentError,
+    RawDoc,
     Registry,
     StepStarted,
 )
@@ -38,6 +40,7 @@ from ocrrag_core.testing import (
     FakeStore,
 )
 from ocrrag_services import LOCAL_PRINCIPAL
+from PIL import Image
 
 SPEC = """
 version: "2"
@@ -194,6 +197,7 @@ def _client(
     page_cache_root: Path | None = None,
     jobs_root: Path | None = None,
     answerer: FakeAnswerer | None = None,
+    layouts_path: Path | None = None,
 ) -> TestClient:
     path = tmp_path / "pipeline.yaml"
     path.write_text(spec, encoding="utf-8")
@@ -204,6 +208,7 @@ def _client(
             uploads_root=uploads_root or tmp_path / "uploads",
             page_cache_root=page_cache_root or tmp_path / "pages",
             jobs_root=jobs_root or tmp_path / "jobs",
+            layouts_path=layouts_path or tmp_path / "layouts.json",
             registry=_registry(
                 docs, reranker=reranker, embedder=embedder, ocr=ocr, answerer=answerer
             ),
@@ -390,7 +395,7 @@ def test_me_reports_the_actions_the_caller_may_take(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         me = client.get("/me").json()
 
-    assert me == {"kind": "local", "scopes": ["*"]}
+    assert me == {"kind": "local", "scopes": ["*"], "name": None}
 
 
 def test_documents_paginate_with_a_keyset_cursor(tmp_path: Path) -> None:
@@ -705,6 +710,34 @@ def test_session_list_paginates(tmp_path: Path) -> None:
     assert first["next_before"] == "s2"
     assert [item["session_id"] for item in second["sessions"]] == ["s1"]
     assert second["next_before"] is None
+
+
+def test_session_list_can_be_searched_by_name(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _ingest_all(client)
+        for session_id, query in (
+            ("s1", "приказ о премии"),
+            ("s2", "сроки оплаты"),
+            ("s3", "приказ об отпуске"),
+        ):
+            client.post("/ask", json={"query": query, "session": session_id})
+
+        found = client.get("/sessions", params={"q": "ПРИКАЗ"}).json()
+        none = client.get("/sessions", params={"q": "газпром"}).json()
+        everything = client.get("/sessions").json()
+
+    assert [item["session_id"] for item in found["sessions"]] == ["s3", "s1"]
+    assert found["next_before"] is None
+    assert none["sessions"] == []
+    assert len(everything["sessions"]) == 3
+
+
+def test_an_oversized_session_search_is_a_validation_error(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.get("/sessions", params={"q": "я" * 201})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ValidationError"
 
 
 def test_session_paging_inputs_are_validated(tmp_path: Path) -> None:
@@ -1463,3 +1496,562 @@ def test_ask_escalation_flag_is_accepted_and_closed(tmp_path: Path) -> None:
     # A spec without a second answerer simply has nothing to escalate to.
     assert accepted.json()["answer"]["escalation"] is None
     assert rejected.status_code == 400, rejected.text
+
+
+def _first_document(client: TestClient) -> tuple[str, dict]:
+    _ingest_all(client)
+    document = client.get("/documents").json()["documents"][0]
+    pages = client.get(f"/documents/{document['document_id']}/pages").json()
+    return document["document_id"], pages
+
+
+def _corrected(page: dict, text: str) -> dict:
+    """The page the reader saw, with one line rewritten: a version, not a patch."""
+    return {
+        "page": {
+            "index": page["index"],
+            "width": page["width"],
+            "height": page["height"],
+            "blocks": [
+                {**page["blocks"][0], "text": text},
+                *page["blocks"][1:],
+            ],
+        },
+        "expected_revision": 0,
+    }
+
+
+class _BoilerplateOcr(FakeOcr):
+    """The fake corpus plus one running head that carries a whole sentence.
+
+    The chunker drops a `header` by type, so a long one is text lost without a trace: the
+    only defect the fake corpus can produce that the report is meant to name.
+    """
+
+    async def to_document(self, raw: RawDoc) -> Document:
+        document = await super().to_document(raw)
+        first = document.pages[0]
+        head = Block(
+            id="head-0",
+            type="header",
+            text=(
+                "Федеральное государственное автономное образовательное учреждение высшего "
+                "образования, его филиалы и представительства в субъектах Российской Федерации"
+            ),
+            bbox=BBox(x0=0.0, y0=-40.0, x1=800.0, y1=-20.0),
+        )
+        pages = (first.model_copy(update={"blocks": (head, *first.blocks)}), *document.pages[1:])
+        return document.model_copy(update={"pages": pages})
+
+
+def test_review_names_the_pages_worth_a_check(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_BoilerplateOcr()) as client:
+        document_id, pages = _first_document(client)
+        review = client.get(f"/documents/{document_id}/review").json()
+        unknown = client.get("/documents/missing/review").json()
+
+    assert review["document_id"] == document_id
+    assert review["checked"] == len(pages["pages"])
+    assert review["corrected"] == 0
+    assert [page["index"] for page in review["pages"]] == [0], "only the page with the head"
+    flagged = review["pages"][0]
+    assert flagged["revision"] == 0, "an uncorrected page echoes revision 0"
+    assert flagged["reasons"] == ["text"]
+    assert flagged["words"] == "текст"
+    assert "будет выброшен" in flagged["note"]
+    assert unknown["pages"] == [], "an unknown id is an empty review, not an error"
+
+
+def test_a_clean_document_is_a_short_review_not_a_page_list(tmp_path: Path) -> None:
+    """The fake corpus reads fine: the report must say nothing rather than list every page."""
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        review = client.get(f"/documents/{document_id}/review").json()
+
+    assert review["checked"] == len(pages["pages"])
+    assert review["pages"] == []
+
+
+def test_a_corrected_page_is_what_the_reader_gets(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        written = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+        review = client.get(f"/documents/{document_id}/review").json()
+
+    assert written.status_code == 200, written.text
+    assert written.json()["revision"] == 1
+    assert written.json()["reindex_required"] is True
+    assert after["pages"][0]["blocks"][0]["text"] == "исправленная строка"
+    assert review["corrected"] == 1
+
+
+def test_a_version_is_readable_on_its_own(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = client.get(f"/documents/{document_id}/pages/0/layout").json()
+        client.put(
+            f"/documents/{document_id}/pages/0/layout", json=_corrected(pages["pages"][0], "правка")
+        )
+        human = client.get(f"/documents/{document_id}/pages/0/layout").json()
+        outside = client.get(f"/documents/{document_id}/pages/99/layout")
+
+    assert machine["revision"] == 0
+    assert machine["reindex_required"] is False, "reading a page changes nothing to reindex"
+    assert human["revision"] == 1
+    assert human["author"] == "local"
+    assert outside.status_code == 400, outside.text
+    assert outside.json()["error"]["code"] == "ConfigError"
+
+
+def test_a_stale_revision_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        first = client.put(
+            f"/documents/{document_id}/pages/0/layout", json=_corrected(machine, "первая правка")
+        )
+        stale = client.put(
+            f"/documents/{document_id}/pages/0/layout", json=_corrected(machine, "вторая правка")
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert first.status_code == 200
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "LayoutConflict"
+    assert after["pages"][0]["blocks"][0]["text"] == "первая правка"
+
+
+def test_delete_returns_the_page_to_the_machine(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        original = machine["blocks"][0]["text"]
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        undone = client.delete(
+            f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 1}
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+        again = client.delete(
+            f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 0}
+        )
+
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["revision"] == 0
+    assert after["pages"][0]["blocks"][0]["text"] == original
+    assert again.status_code == 404, again.text
+    assert again.json()["error"]["code"] == "NotFound"
+
+
+def test_a_correction_of_an_unknown_document_is_not_found(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        page = client.get("/documents/missing/pages").json()
+        response = client.put(
+            "/documents/missing/pages/0/layout",
+            json={"page": {"index": 0, "blocks": []}, "expected_revision": 0},
+        )
+
+    assert page["pages"] == []
+    assert response.status_code == 422 or response.status_code == 404, response.text
+
+
+def test_an_empty_page_is_not_a_correction(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        response = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json={
+                "page": {
+                    "index": machine["index"],
+                    "width": machine["width"],
+                    "height": machine["height"],
+                    "blocks": [],
+                },
+                "expected_revision": 0,
+            },
+        )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "LayoutInvalid"
+
+
+def test_a_page_index_that_does_not_match_the_path_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "смещённая правка")
+        body["page"]["index"] = 5
+        response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
+
+    assert response.status_code == 400, response.text
+
+
+def test_a_corrected_page_stays_in_the_report_so_it_can_be_undone(tmp_path: Path) -> None:
+    """A page a person read carries no doubts any more — and must not vanish from the report.
+
+    The report is where a client learns a page's revision. Dropping a corrected page with
+    the doubt that brought it there would leave the label «исправлена человеком», the button
+    that reopens it and the way back to the machine without anything to hang on.
+    """
+    with _client(tmp_path, ocr=_BoilerplateOcr()) as client:
+        document_id, pages = _first_document(client)
+        before = client.get(f"/documents/{document_id}/review").json()
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(pages["pages"][0], "шапку убрали"),
+        )
+        after = client.get(f"/documents/{document_id}/review").json()
+
+    assert [page["index"] for page in before["pages"]] == [0]
+    assert [page["index"] for page in after["pages"]] == [0], "the corrected page is still there"
+    corrected = after["pages"][0]
+    assert corrected["revision"] == 1
+    assert corrected["reasons"] == [], "a page a person read has no machine doubts"
+    assert corrected["words"] == ""
+    assert after["corrected"] == 1
+
+
+def test_a_correction_of_a_page_the_document_does_not_have_is_refused(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "фантом")
+        body["page"]["index"] = 99
+        response = client.put(f"/documents/{document_id}/pages/99/layout", json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ConfigError"
+
+
+def test_undoing_a_correction_names_the_page_that_came_back(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        client.put(f"/documents/{document_id}/pages/0/layout", json=_corrected(machine, "правка"))
+        undone = client.delete(
+            f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 1}
+        ).json()
+
+    # The page on screen is the machine's again, so the count is the machine's count and
+    # nobody signed it: «0 blocks» and «author rev 1» were claims about a page that is gone.
+    assert undone["blocks"] == len(machine["blocks"])
+    assert undone["author"] == ""
+    assert undone["revision"] == 0
+
+
+def test_a_correction_reaches_search_when_the_chunks_are_rebuilt(tmp_path: Path) -> None:
+    """The half of ADR-0044 that a save cannot do alone, and the one an upload needs.
+
+    Saving edits the page; the chunk rows are a write over the whole document and lag behind.
+    Rebuilding them reads the pages the store holds — not the source, which for an upload
+    would only hash back to the document that is already indexed.
+    """
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        before = client.get(f"/documents/{document_id}/chunks").json()
+        rebuilt = client.post(f"/documents/{document_id}/reindex")
+        after = client.get(f"/documents/{document_id}/chunks").json()
+
+    assert "исправленная строка" not in str(before), "the chunks lag behind the page"
+    assert rebuilt.status_code == 200, rebuilt.text
+    assert rebuilt.json()["chunks"] == len(after["chunks"]) > 0
+    assert "исправленная строка" in str(after), "the page a reader corrected is what is indexed"
+
+
+def test_rebuilding_a_document_that_is_not_indexed_is_not_found(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/documents/missing/reindex")
+
+    assert response.status_code == 404, response.text
+
+
+def test_a_rebuilt_document_still_lets_a_person_undo_their_page(tmp_path: Path) -> None:
+    """Re-chunking reads the correction, and must not swallow it into the document.
+
+    The store keeps the machine's reading; the human page is a version beside it. Rebuilding
+    the chunks from the corrected text is the write that could break that — keeping the
+    corrected pages as the document's own text would leave «вернуть машинную разметку» with
+    nothing to return to, and the person with no way back.
+    """
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        machine = pages["pages"][0]
+        original = machine["blocks"][0]["text"]
+        client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(machine, "исправленная строка"),
+        )
+        client.post(f"/documents/{document_id}/reindex")
+        correctable = client.get(f"/documents/{document_id}/review").json()
+        client.delete(f"/documents/{document_id}/pages/0/layout", params={"expected_revision": 1})
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert correctable["pages"][0]["revision"] == 1, "a rebuilt page is still a person's"
+    assert after["pages"][0]["blocks"][0]["text"] == original, "undo returns the machine's text"
+
+
+class _RegionOcr(_ScanOcr):
+    """OCR that reads whatever raster it is given, in the frame of that raster.
+
+    A real engine answers about the crop it was handed and knows nothing about the page it
+    came from, so the fake must be equally ignorant: the size comes from the bytes.
+    """
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        if not raw.media_type.startswith("image/"):
+            return await super().to_document(raw)
+        width, height = Image.open(io.BytesIO(raw.data)).size
+        return Document(
+            id="",
+            source=raw.uri,
+            content_hash=raw.content_hash,
+            media_type=raw.media_type,
+            pages=(
+                Page(
+                    index=0,
+                    width=width,
+                    height=height,
+                    blocks=(
+                        Block(
+                            id="r0",
+                            type="figure",
+                            text="выручка 2025",
+                            bbox=BBox(x0=0, y0=0, x1=width, y1=height / 2),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+
+def test_a_region_is_read_and_nothing_is_written(tmp_path: Path) -> None:
+    """The figure nobody read: the button answers with text, the page stays as it was."""
+    with _client(tmp_path, ocr=_RegionOcr()) as client:
+        document_id = _upload_scan(client)
+        before = client.get(f"/documents/{document_id}/pages").json()
+        page = before["pages"][0]
+        response = client.post(
+            f"/documents/{document_id}/pages/0/recognize",
+            json={"box": [0, 0, page["width"], page["height"]]},
+        )
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["index"] == 0
+    (block,) = body["blocks"]
+    # Read out of a figure, so it is text: a `figure` block would be dropped by the chunker.
+    assert (block["text"], block["type"]) == ("выручка 2025", "text")
+    assert block["bbox"] == {
+        "x0": 0,
+        "y0": 0,
+        "x1": page["width"],
+        "y1": page["height"] / 2,
+    }
+    assert after == before, "recognizing a region is a read"
+
+
+def test_a_smudge_is_not_sent_to_the_engine(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RegionOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.post(
+            f"/documents/{document_id}/pages/0/recognize", json={"box": [5, 5, 10, 400]}
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "ConfigError"
+
+
+def test_a_region_of_a_page_that_is_not_there_is_a_404(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RegionOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.post(
+            f"/documents/{document_id}/pages/7/recognize", json={"box": [0, 0, 100, 100]}
+        )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NotFound"
+
+
+def test_an_engine_that_cannot_read_a_raster_says_so(tmp_path: Path) -> None:
+    """The replay rig answers with its own failure instead of an empty page."""
+
+    class _BlindOcr(_ScanOcr):
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            if raw.media_type.startswith("image/"):
+                raise PermanentError("no recording for these bytes")
+            return await super().to_document(raw)
+
+    with _client(tmp_path, ocr=_BlindOcr()) as client:
+        document_id = _upload_scan(client)
+        response = client.post(
+            f"/documents/{document_id}/pages/0/recognize", json={"box": [0, 0, 100, 100]}
+        )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "PermanentError"
+
+
+class _RereadingScan(_ScanOcr):
+    """A one-page scan that reads differently on a second pass, like a changed engine."""
+
+    passes = 0
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        type(self).passes += 1
+        document = await super().to_document(raw)
+        # An ingest hands over the file; a re-read hands over one rendered page.
+        count = 1 if raw.media_type.startswith("image/") else len(document.pages)
+        text = f"чтение {type(self).passes}"
+        pages = tuple(
+            page.model_copy(
+                update={
+                    "blocks": tuple(
+                        block.model_copy(update={"text": text}) for block in page.blocks
+                    )
+                }
+            )
+            for page in document.pages[:count]
+        )
+        return document.model_copy(update={"pages": pages})
+
+
+def test_a_page_can_be_read_again_one_page_at_a_time(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+        before = client.get(f"/documents/{document_id}/pages").json()
+
+        response = client.post(f"/documents/{document_id}/pages/0/reread")
+
+        assert response.status_code == 200, response.text
+        report = response.json()
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert report["index"] == 0
+    assert [block["text"] for block in report["blocks"]] == ["чтение 2"]
+    assert report["chunks"] > 0
+    # The reading is the page's now: a caller need not re-read to see the change.
+    assert after["pages"][0]["blocks"][0]["text"] == "чтение 2"
+    assert after["pages"][0]["blocks"][0]["text"] != before["pages"][0]["blocks"][0]["text"]
+
+
+def test_a_page_that_is_not_there_cannot_be_read_again(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+
+        missing = client.post(f"/documents/{document_id}/pages/7/reread")
+        unknown = client.post("/documents/nope/pages/0/reread")
+
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["error"]["code"] == "NotFound"
+    assert unknown.status_code == 404, unknown.text
+
+
+def test_a_page_a_person_corrected_is_not_read_again(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+        page = client.get(f"/documents/{document_id}/pages/0/layout").json()
+        saved = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json={
+                "page": {
+                    "index": 0,
+                    "blocks": [
+                        {
+                            "block_id": "human-1",
+                            "type": "text",
+                            "text": "исправлено человеком",
+                            "bbox": None,
+                        }
+                    ],
+                },
+                "expected_revision": 0,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        response = client.post(f"/documents/{document_id}/pages/0/reread")
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    # A re-read would replace the machine page the correction's fingerprint vouches for,
+    # which is how a person's work disappears from an index without anybody deleting it.
+    assert response.status_code == 400, response.text
+    assert "верните машинную разметку" in response.json()["error"]["message"]
+    assert after["pages"][0]["blocks"][0]["text"] == "исправлено человеком"
+    assert page["revision"] == 0
+
+
+def test_a_document_can_be_read_again_as_a_job_and_keeps_human_pages(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+        client.patch(f"/documents/{document_id}", json={"title": "Мой договор"})
+        saved = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json={
+                "page": {
+                    "index": 0,
+                    "blocks": [
+                        {"block_id": "human-1", "type": "text", "text": "исправлено человеком"}
+                    ],
+                },
+                "expected_revision": 0,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        accepted = client.post(f"/documents/{document_id}/reread")
+
+        assert accepted.status_code == 202, accepted.text
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert status["state"] == "done", status["error"]
+    assert status["kind"] == "reread"
+    # The card names the document the way a person does, not by its content hash.
+    assert status["targets"] == ["Мой договор"]
+    assert status["documents"][0]["kept"] == 1
+    assert after["pages"][0]["blocks"][0]["text"] == "исправлено человеком"
+
+
+def test_reading_a_document_again_needs_it_to_exist(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        response = client.post("/documents/no-such-document/reread")
+
+    # Queuing a re-read of nothing would be a job that fails later, after a person waited.
+    assert response.status_code == 404, response.text
+
+
+def test_a_re_read_job_survives_a_restart_with_its_document(tmp_path: Path) -> None:
+    jobs_root = tmp_path / "jobs"
+    uploads_root = tmp_path / "uploads"
+    with _client(
+        tmp_path, ocr=_RereadingScan(), uploads_root=uploads_root, jobs_root=jobs_root
+    ) as client:
+        document_id = _upload_scan(client)
+        client.patch(f"/documents/{document_id}", json={"title": "Мой договор"})
+        accepted = client.post(f"/documents/{document_id}/reread").json()
+        _wait_for_job(client, accepted["job_id"])
+
+    with _client(
+        tmp_path, ocr=_RereadingScan(), uploads_root=uploads_root, jobs_root=jobs_root
+    ) as client:
+        jobs = client.get("/jobs").json()["jobs"]
+
+    journal = json.loads((jobs_root / f"{accepted['job_id']}.json").read_text(encoding="utf-8"))
+    # A re-read names a document, and the journal keeps both halves: after a restart the card
+    # still says which document it was about and what a person calls it.
+    assert journal["reread_id"] == document_id
+    assert journal["reread_label"] == "Мой договор"
+    rereads = [job for job in jobs if job["kind"] == "reread"]
+    assert [job["targets"] for job in rereads] == [["Мой договор"]]

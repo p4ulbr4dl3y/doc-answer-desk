@@ -1,13 +1,13 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { can, useDocuments, useLiveAsk, useMe, useSessions } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { RecentDialogs } from '@/components/RecentDialogs'
 import { RequestSettings } from '@/components/RequestSettings'
-import { EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
+import { EmptyState, ErrorNotice } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
 import { KEEP_PLACE } from '@/lib/nav'
@@ -27,11 +27,6 @@ export function NewChatScreen() {
   const me = useMe()
   const ask = useLiveAsk()
   const navigate = useNavigate()
-  const sessions = useSessions(20)
-  const rows = useMemo(
-    () => sessions.data?.pages.flatMap((page) => page.sessions) ?? [],
-    [sessions.data],
-  )
   // The picker needs names, and one page covers a normal corpus; a document that is
   // missing from it still keeps its id in the link and is named honestly in the chip.
   const corpus = useDocuments(undefined, 200)
@@ -208,33 +203,7 @@ export function NewChatScreen() {
       </div>
 
       <aside className="min-w-0 lg:sticky lg:top-20 2xl:order-3">
-        <h2 className="rule-label border-b border-rule pb-2">Недавние диалоги</h2>
-        {sessions.isPending ? <Skeleton rows={3} className="py-3" /> : null}
-        {sessions.isError ? (
-          <div className="py-4">
-            <ErrorNotice
-              error={sessions.error}
-              title="История не загрузилась"
-              onRetry={() => void sessions.refetch()}
-            />
-          </div>
-        ) : null}
-        {sessions.data ? (
-          sessions.data.pages[0]?.sessions.length === 0 ? (
-            /* A heading over nothing is indistinguishable from a load that failed. The
-               empty state states the fact and the next step in the length of one row. */
-            <p className="py-3 text-small leading-5 text-ink-faint">
-              Пока ни одного диалога. Первый вопрос появится здесь.
-            </p>
-          ) : (
-            <RecentDialogs
-              rows={rows}
-              hasNextPage={sessions.hasNextPage}
-              isFetchingNextPage={sessions.isFetchingNextPage}
-              onMore={() => void sessions.fetchNextPage()}
-            />
-          )
-        ) : null}
+        <RecentDialogs />
       </aside>
     </div>
   )

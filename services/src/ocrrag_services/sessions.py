@@ -43,6 +43,7 @@ from .models import ServiceModel
 from .principal import Principal
 from .service import (
     DEFAULT_PAGE_SIZE,
+    MAX_CORPUS_QUERY_CHARS,
     MAX_PAGE_SIZE,
     MAX_SEARCH_K,
     PipelineService,
@@ -328,15 +329,31 @@ async def list_session_page(
     *,
     limit: int = DEFAULT_PAGE_SIZE,
     before: str | None = None,
+    q: str | None = None,
 ) -> SessionPage:
     """One page of visible sessions, newest first.
 
     `before` is the `session_id` of the last item of the previous page: keyset, not offset,
     so a session started between two requests cannot shift an item across a page boundary.
+
+    `q` filters by the name the list prints — the header, a rename, or the first question —
+    and is applied **before** the cursor, so the page and the search describe one set. A
+    filter on the client over the first page it loaded would answer «не найдено» about
+    twenty dialogues out of a hundred, which is a lie, not a search.
     """
     principal.require("sessions:read")
     _check_limit(limit)
+    if q is not None and len(q) > MAX_CORPUS_QUERY_CHARS:
+        raise ConfigError(f"q must be at most {MAX_CORPUS_QUERY_CHARS} characters")
     entries = _visible(principal, await SessionLog(root).list_sessions())
+    # Every word must be there, in any order: «приказ премия» is how a person remembers a
+    # dialogue, and demanding the words be contiguous would answer «не найдено» to a name
+    # the list prints in full.
+    needles = (q or "").casefold().split()
+    if needles:
+        entries = [
+            entry for entry in entries if all(needle in entry.title.casefold() for needle in needles)
+        ]
     if before is not None:
         position = next(
             (index for index, entry in enumerate(entries) if entry.session_id == before), None

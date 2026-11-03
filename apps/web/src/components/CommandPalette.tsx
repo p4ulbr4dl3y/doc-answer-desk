@@ -108,12 +108,14 @@ export function CommandPalette() {
   }
 
   const documents = useDocuments(undefined, 200, open)
-  const sessions = useSessions(20, open)
   // The palette is a way into the corpus, and the corpus is bigger than one page: a typed
   // query asks the index, exactly as the picker does. The page stays in the list so the
   // common case answers before the network does.
   const needle = useDeferredValue(query.trim())
   const search = useDocumentSearch(needle, undefined, open)
+  // Dialogues are searched by the server too, for the same reason: the palette holds one
+  // page, the history does not.
+  const sessions = useSessions(20, { enabled: open, q: needle })
   const found = useMemo(() => {
     const page = documents.data?.documents ?? []
     if (!needle) return page

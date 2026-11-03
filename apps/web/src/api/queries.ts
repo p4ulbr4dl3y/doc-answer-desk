@@ -162,7 +162,10 @@ export function usePutPageLayout(documentId: string) {
   return useMutation({
     mutationFn: (input: { index: number; body: PageLayoutBody }) =>
       api.putPageLayout(documentId, input.index, input.body),
-    onSuccess: () => {
+    // A refused save (409, 400, a lost connection) has also moved nothing on screen while
+    // the server may have moved the page: refetch on both outcomes, so reopening the editor
+    // reads the revision that actually exists instead of the one this screen remembers.
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
       void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
     },
@@ -175,11 +178,72 @@ export function useDeletePageLayout(documentId: string) {
   return useMutation({
     mutationFn: (input: { index: number; expectedRevision: number }) =>
       api.deletePageLayout(documentId, input.index, input.expectedRevision),
-    onSuccess: () => {
+    // Same reason as the save: a refused undo also means this screen's copy is old.
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
       void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
     },
   })
+}
+
+/**
+ * Read a rectangle of a page.
+ *
+ * Nothing is invalidated: the answer is text this screen is about to hand to an editor, and
+ * no store moved. A refetch here would refetch a page nobody changed.
+ */
+export function useRecognizeRegion(documentId: string) {
+  return useMutation({
+    mutationFn: (input: {
+      index: number
+      box: { x0: number; y0: number; x1: number; y1: number }
+    }) => api.recognizeRegion(documentId, input.index, input.box),
+  })
+}
+
+/**
+ * Rebuild the chunks of one document after a page was corrected.
+ *
+ * A write, so it invalidates what a write changes: every search result built from the old
+ * chunks. The page and its citations already showed the correction.
+ */
+export function useReindexDocument(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.reindexDocument(documentId),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['search'] })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+    },
+  })
+}
+
+/**
+ * Read one page again.
+ *
+ * Invalidate on settle, not on success: a refused re-read means this screen's copy of the
+ * page is old too, and a page that says "cannot" is exactly when someone reopens it.
+ */
+export function useRereadPage(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (index: number) => api.rereadPage(documentId, index),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+      void client.invalidateQueries({ queryKey: ['search'] })
+    },
+  })
+}
+
+/**
+ * Queue a re-read of the whole document.
+ *
+ * The work happens in a job, so nothing here can invalidate a result that does not exist
+ * yet; the queue screen is where it appears, and its units are documents, not pages.
+ */
+export function useRereadDocument(documentId: string) {
+  return useMutation({ mutationFn: () => api.rereadDocument(documentId) })
 }
 
 /** The smallest render the API allows: enough to learn whether a raster exists. */
@@ -296,14 +360,22 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
   }, [known, unknown, lookups])
 }
 
-/** Newest dialogues first; `before` walks the whole journal, not a fixed tail. */
-export function useSessions(limit = 20, enabled = true) {
+/** Newest dialogues first; `before` walks the whole journal, not a fixed tail.
+ *
+ * `q` narrows the history on the server, before the cursor: the column shows twenty rows,
+ * and a filter applied to those twenty would answer «не найдено» about dialogues it never
+ * looked at. The previous page stays on screen while the next answer travels
+ * (`keepPreviousData`), so typing does not blink the list out and back in.
+ */
+export function useSessions(limit = 20, options: { enabled?: boolean; q?: string } = {}) {
+  const needle = (options.q ?? '').trim()
   return useInfiniteQuery({
-    queryKey: [...queryKeys.sessions, 'list', limit],
-    queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit }),
+    queryKey: [...queryKeys.sessions, 'list', limit, needle],
+    queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit, q: needle }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_before ?? undefined,
-    enabled,
+    enabled: options.enabled ?? true,
+    placeholderData: keepPreviousData,
   })
 }
 
