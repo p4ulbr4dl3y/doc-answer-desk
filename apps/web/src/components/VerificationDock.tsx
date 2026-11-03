@@ -1,6 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 
 import type { Citation } from '@/api/types'
 import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/answer'
@@ -13,6 +12,7 @@ import { useMoreBelow } from '@/lib/scroll'
 
 import type { DocumentRef } from './Answer'
 import { CopyButton } from './CopyButton'
+import { Sheet } from './Sheet'
 
 /** Which source the answer called this one, and the question the fragment answered. */
 export type SourceMeta = {
@@ -64,20 +64,6 @@ export function VerificationDock({
 }) {
   const active = open.find((citation) => citationKey(citation) === activeKey) ?? open.at(-1)
   const activeTab = active ? citationKey(active) : null
-
-  // Escape closes the sheet, as it closes every transient surface on the screen.
-  const closeAll = useRef(onCloseAll)
-  useEffect(() => {
-    closeAll.current = onCloseAll
-  }, [onCloseAll])
-  useEffect(() => {
-    if (open.length === 0) return
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') closeAll.current()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open.length])
 
   // Enter and C are what a reader reaches for once they have read: the page, and the text.
   // They answer only when the panel itself holds focus; the buttons inside it press their
@@ -141,20 +127,13 @@ export function VerificationDock({
     return () => document.removeEventListener('keydown', onKey)
   }, [open, activeTab, onActivate])
 
-  // The sheet follows the finger instead of jumping: a drag that ends past the threshold
-  // dismisses it, a short one relaxes back. Without the follow, a swipe feels like the
-  // sheet ignored it and then vanished.
-  // The panel is a region that appears: focus follows it, the way it follows a dialog,
-  // so a reader on a keyboard is where they are looking and `J`/`K` answer at once.
-  // `preventScroll` keeps the window where the reader left it.
+  // `J`/`K` answer as soon as the panel is focused, which it is on the way in: the surface
+  // hands focus to itself and back to the citation when it goes.
   const activeTabKey = active ? citationKey(active) : null
   useEffect(() => {
     if (!activeTabKey) return
     panelRef.current?.focus({ preventScroll: true })
   }, [activeTabKey])
-
-  const [drag, setDrag] = useState(0)
-  const gesture = useRef<{ startY: number; startedAt: number } | null>(null)
 
   if (!active) return null
 
@@ -168,50 +147,13 @@ export function VerificationDock({
     if (next) onActivate(citationKey(next))
   }
 
-  function dragStart(event: ReactPointerEvent<HTMLDivElement>) {
-    // A mouse does not drag a bottom sheet; it clicks or scrolls.
-    if (event.pointerType === 'mouse') return
-    // A touch pointer is captured by its target implicitly, so the move and up events keep
-    // arriving at the handle after the finger has left it.
-    gesture.current = { startY: event.clientY, startedAt: event.timeStamp }
-  }
-
-  function dragMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!gesture.current) return
-    setDrag(Math.max(0, event.clientY - gesture.current.startY))
-  }
-
-  function dragEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    const start = gesture.current
-    gesture.current = null
-    if (!start) return
-    const distance = event.clientY - start.startY
-    const elapsed = Math.max(event.timeStamp - start.startedAt, 1)
-    setDrag(0)
-    // A flick counts even when it is short: velocity is what the hand meant.
-    if (distance > 60 || (distance > 20 && distance / elapsed > 0.5)) onClose(key)
-  }
-
   return (
-    <aside
-      ref={panelRef}
-      tabIndex={-1}
-      aria-label="Проверка источников"
-      style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
-      className={`outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none ${
-        drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'
-      } ${className}`}
+    <Sheet
+      label="Проверка источников"
+      onDismiss={onCloseAll}
+      innerRef={panelRef}
+      className={className}
     >
-      <div
-        className="flex touch-none items-center justify-center py-1.5 lg:hidden"
-        onPointerDown={dragStart}
-        onPointerMove={dragMove}
-        onPointerUp={dragEnd}
-        onPointerCancel={dragEnd}
-      >
-        <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
-      </div>
-
       {/* The panel names one source at a time. Titles in a scrolling tab strip were
           clipped to "ИТ…" and said nothing the number does not: the sources are counted,
           not compared. */}
@@ -328,7 +270,7 @@ export function VerificationDock({
           </Link>
         )}
       </div>
-    </aside>
+    </Sheet>
   )
 }
 

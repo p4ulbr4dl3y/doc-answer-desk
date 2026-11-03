@@ -17,6 +17,7 @@ import hashlib
 import json
 import pathlib
 import re
+import sys
 from typing import Any
 
 from lfm3_compact import BUDGETS, compact_to_budget, compact_window
@@ -69,6 +70,12 @@ def main() -> int:
         help='wrap the completion as {"answer": ..., "refusal": bool} (json_verdict shape)',
     )
     parser.add_argument(
+        "--keep-unverified",
+        action="store_true",
+        dest="keep_unverified",
+        help="train on answers whose reference is not in them (default: drop them)",
+    )
+    parser.add_argument(
         "--keep-thinking",
         action="store_true",
         help="ask for reasoning mode instead (not what the answerer serves)",
@@ -89,6 +96,24 @@ def main() -> int:
         )
         print(f"dropped unusable: {dict(counted)}")
     rows = [row for row in rows if row["meta"].get("usable", True) is not False]
+    # The gate is spelled once, in `sft_build.fact_in`, so a row built in March and a row built
+    # today are judged by the same rule. 83 of the 885 plain-v1 positives fail it: the answer
+    # does not contain the number the question was made from, and training on that teaches a
+    # wrong cell - the failure the v4 top-up exists to fix.
+    if not args.keep_unverified:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+        import sft_build
+
+        unverified = [
+            row
+            for row in rows
+            if row["meta"]["variant"].startswith("positive")
+            and row["target"].get("refused") is False
+            and not sft_build.fact_in(row["target"]["text"], row.get("reference") or "")
+        ]
+        if unverified:
+            print(f"dropped unverified: {len(unverified)} (reference is not in the answer)")
+        rows = [row for row in rows if row not in unverified]
     out = pathlib.Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
 
