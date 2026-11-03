@@ -33,7 +33,31 @@ function jumpTo(seq: number) {
  * marked. It scrolls inside itself once a dialogue is long enough to overflow the window,
  * because an index taller than the window cannot stay beside the text it indexes.
  */
-export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
+export function QuestionIndex({
+  items,
+  title,
+  showTitle = false,
+  variant = 'rail',
+  onJump,
+}: {
+  items: readonly QuestionItem[]
+  /** The dialogue the map belongs to — the one line of chrome the map is allowed. */
+  title?: string
+  /**
+   * Whether the page's own title has left the window. The rail has one line for its
+   * chrome: while the dialogue still names itself at the top of the column, that line says
+   * what the list is; once the title is gone, it says whose list it is.
+   */
+  showTitle?: boolean
+  /**
+   * `rail` stands in the margin beside the text and scrolls by itself; `sheet` fills the
+   * dialogue's own sheet on a phone, where the surface around it is the scroller.
+   */
+  variant?: 'rail' | 'sheet'
+  /** A jump inside a sheet has to close it, or the reader jumps into the page behind it. */
+  onJump?: () => void
+}) {
+  const rail = variant === 'rail'
   const active = useActiveTurn(items.map((item) => item.seq))
   const listRef = useRef<HTMLOListElement>(null)
   /** A dialogue with more questions than the window holds keeps its own scrollbar. */
@@ -55,16 +79,32 @@ export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
   }, [active])
 
   return (
-    <nav aria-label="Вопросы диалога" className="sticky top-20">
-      <p className="rule-label">Вопросы</p>
+    <nav
+      aria-label="Вопросы диалога"
+      className={rail ? 'sticky top-20' : 'flex min-h-0 flex-1 flex-col'}
+    >
+      {/* One line, and it never carries the same words twice: the label while the title is
+          above it, the title once the title is not. Both are 12/16, so the swap cannot
+          move the questions under it. In a sheet the sheet's own header names the map, and
+          a label there would be the same words twice. */}
+      {rail ? (
+        <p
+          title={title}
+          className={
+            showTitle && title ? 'truncate text-caption leading-4 text-ink-soft' : 'rule-label'
+          }
+        >
+          {showTitle && title ? title : 'Вопросы'}
+        </p>
+      ) : null}
       {/* The label stays outside the scroll area, so a long index does not lose its name. */}
       {/* A scroll box clips sideways too, so the margin the marker hangs into has to be
           inside this box: `-ml-4 pl-4` moves the clip edge out with it. */}
       <ol
         ref={listRef}
-        className={`mt-2.5 -ml-4 max-h-[calc(100dvh-9rem)] space-y-1 overflow-y-auto overscroll-contain pl-4 ${
-          more ? 'scroll-shade' : ''
-        }`}
+        className={`mt-2.5 -ml-4 space-y-1 overflow-y-auto overscroll-contain pl-4 ${
+          rail ? 'max-h-[calc(100dvh-9rem)]' : 'min-h-0 flex-1'
+        } ${more ? 'scroll-shade' : ''}`}
       >
         {items.map((item) => {
           const here = item.seq === active
@@ -95,6 +135,7 @@ export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
                   onClick={(event) => {
                     event.preventDefault()
                     jumpTo(item.seq)
+                    onJump?.()
                   }}
                   className={`line-clamp-2 text-caption leading-4 transition-colors duration-150 ease-out-quick ${
                     here ? 'text-ink' : 'text-ink-soft'

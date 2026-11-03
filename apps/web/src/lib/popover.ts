@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+
 /** Which way a popover leaves its trigger, and how much room it has on that side. */
 export type PanelSide = 'up' | 'down' | 'over'
 export type Panel = { side: PanelSide; size: number }
@@ -69,6 +71,25 @@ export function stickyTopInset(): number {
     if (rect.top > 8) continue
     inset = Math.max(inset, Math.round(rect.bottom))
   }
+  return inset
+}
+
+/**
+ * The same measurement, as a value a component can hold on to.
+ *
+ * An element that sticks to the top of the window has to know what is already sticking
+ * there — the masthead exists on a wide screen and is hidden on a phone, and its height is
+ * its content's, not a constant. Measured once on arrival and again whenever the window
+ * changes its mind about the layout.
+ */
+export function useChromeInset(): number {
+  const [inset, setInset] = useState(0)
+  useEffect(() => {
+    const measure = () => setInset(stickyTopInset())
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
   return inset
 }
 

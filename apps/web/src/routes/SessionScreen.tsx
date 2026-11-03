@@ -10,6 +10,7 @@ import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { SessionHeader } from '@/components/SessionHeader'
 import { QuestionIndex } from '@/components/QuestionIndex'
+import { QuestionMap } from '@/components/QuestionMap'
 import { VerificationDock } from '@/components/VerificationDock'
 import type { SourceMeta } from '@/components/VerificationDock'
 import { RequestSettings } from '@/components/RequestSettings'
@@ -17,7 +18,7 @@ import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
 import { isReload, KEEP_PLACE, rememberPlace, takePlace } from '@/lib/nav'
-import { atEnd, followOnLoad } from '@/lib/scroll'
+import { atEnd, followOnLoad, useScrolledPast } from '@/lib/scroll'
 import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -120,6 +121,12 @@ export function SessionScreen() {
   // A map is worth its margin only when the territory is bigger than the window: one
   // question is the question printed twice, and two are decided by whether they fit.
   const showIndex = useIndexWorthIt(outline.length, messagesRef)
+
+  // The title and its block, so a strip of chrome can tell whether it still has to name
+  // the dialogue. A phone has no margin to keep the index in, and a 6000-pixel column
+  // printed its name exactly once — at the top, where nobody reading is.
+  const headerRef = useRef<HTMLDivElement>(null)
+  const titleGone = useScrolledPast(headerRef)
 
   // Whether the right margin has a resident. It holds the index or the source sheet, and
   // the sheet is what a citation opens — so a dialogue without a single citation (a
@@ -503,7 +510,13 @@ export function SessionScreen() {
       }`}
     >
       <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
-        <div className="border-b border-rule pb-4">
+        {/* One hairline between the title and the text, not two: where the phone carries a
+            strip, that strip's own edge is the rule, and the header does not draw a second
+            one 66 pixels above it around an empty band. */}
+        <div
+          ref={headerRef}
+          className={`pb-4 ${showIndex ? 'lg:border-b lg:border-rule' : 'border-b border-rule'}`}
+        >
           <SessionHeader
             sessionId={sessionId}
             title={session?.title ?? 'Диалог'}
@@ -512,6 +525,13 @@ export function SessionScreen() {
             onDeleted={() => void navigate({ to: '/' })}
           />
         </div>
+
+        {/* The same map the wide screen keeps in its margin, in the only place a phone
+            has for it. It appears on the same verdict, so neither surface is a special
+            case: a dialogue of one question has no map anywhere. */}
+        {showIndex ? (
+          <QuestionMap items={outline} title={session?.title ?? 'Диалог'} showTitle={titleGone} />
+        ) : null}
 
         {detail.isPending ? <Spinner label="Загружаю диалог…" /> : null}
 
@@ -646,7 +666,9 @@ export function SessionScreen() {
             : 'hidden 2xl:order-1 2xl:block'
         }
       >
-        {showIndex ? <QuestionIndex items={outline} /> : null}
+        {showIndex ? (
+          <QuestionIndex items={outline} title={session?.title ?? 'Диалог'} showTitle={titleGone} />
+        ) : null}
       </aside>
 
       {openCitations.length > 0 ? (
