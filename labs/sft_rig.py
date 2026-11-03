@@ -18,6 +18,7 @@ below name one particular rig:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -115,6 +116,8 @@ def pick_chunks(
     table: int,
     per_document: int = 1,
     chars: tuple[int, int] = (400, 3200),
+    split: str = "",
+    exclude: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Stratified by document, round-robin: every document contributes before any repeats.
 
@@ -123,6 +126,15 @@ def pick_chunks(
 
     `chars` bounds the fragment: the chunker emits up to ~3200, and a narrow window
     (400-1400) leaves only 42 plain chunks in the whole corpus - not enough for a run.
+
+    `exclude` is the set of chunks an earlier run already paid for: the corpus holds 2397
+    fragments and 940 of them are in `plain-v1`, so a top-up that ignores this asks the same
+    questions again and pays twice for the same row.
+
+    `split` filters by the document bucket *after* the query: 80/10/10 by document hash leaves
+    ~10% of the corpus in test, and a table slice added for its own sake must reach the test
+    split or nothing can be measured on it. Splitting inside SQL would mean a second copy of
+    the bucket rule, so the filter lives where `split_of` lives.
     """
     out: list[dict[str, Any]] = []
     with psycopg.connect(DSN) as connection, connection.cursor() as cursor:
@@ -150,10 +162,18 @@ def pick_chunks(
                                ) as rn
                         from {TABLE}
                         where {where} and right(ns, 8) = %s
-                    ) q where rn <= %s order by rn, md5(document_id) limit %s""",
-                (NS_SUFFIX, per_document, limit),
+                    ) q where rn <= %s order by rn, md5(document_id)""",
+                (NS_SUFFIX, per_document),
             )
+            taken = 0
             for chunk_id, document_id, text, page_from, page_to, ns in cursor.fetchall():
+                if exclude and chunk_id in exclude:
+                    continue
+                if split and _split_of(document_id) != split:
+                    continue
+                if taken >= limit:
+                    break
+                taken += 1
                 out.append(
                     {
                         "kind": kind,
@@ -166,6 +186,11 @@ def pick_chunks(
                     }
                 )
     return out
+
+
+def _split_of(document_id: str) -> str:
+    bucket = int(hashlib.sha256(document_id.encode()).hexdigest()[:8], 16) % 100
+    return "train" if bucket < 80 else "val" if bucket < 90 else "test"
 
 
 def chunk_row(chunk_id: str | None, kind: str) -> dict[str, Any]:

@@ -71,6 +71,35 @@ QUESTION_PROMPT = """Ты готовишь данные для проверки 
 Верни JSON: {"question": "...", "answer": "точная строка из фрагмента, где лежит факт"}.
 """
 
+# The measured failure of v3 is a table read: "третий по счёту MoM" came back as 2,4 instead of
+# 5,8, "прирост за месяц" was taken from the row instead of the last column. The question is
+# not the model's problem there - it is the *teacher's*: a generic question about a table lets
+# a single number in view answer it, so the answer never has to name a row or a column. This
+# prompt forces the harder question, the one production actually receives.
+TABLE_QUESTION_PROMPT = """Ты готовишь данные для проверки ассистента по документам с таблицами.
+
+Ниже фрагмент документа с таблицей. Придумай ОДИН вопрос по-русски, ответ на который -
+одно число из одной ячейки этой таблицы.
+
+Требования:
+- в вопросе названы и строка (показатель), и столбец (год, период, категория), чтобы
+  подходила ровно одна ячейка: "какова величина X за 2025 год", "сколько составил Y
+  на конец периода";
+- нельзя задавать вопрос, на который отвечает единственное число во всём фрагменте:
+  в таблице почти всегда несколько чисел, и вопрос должен требовать выбора нужного;
+- можно просить сравнение двух ячеек, если обе названы явно ("на сколько вырос X с 2024
+  по 2025 год") - но обе должны быть в таблице;
+- вопрос звучит как вопрос пользователя, а не как задание по тексту;
+- нельзя упоминать сам фрагмент, таблицу, строки и столбцы ("в таблице", "во второй
+  строке", "в этом фрагменте");
+- ответ должен укладываться в одну строку.
+
+Запрещено спрашивать про разметку и вёрстку (rowspan, colspan, <tr>, <td>), сноски,
+номера страниц и оглавление.
+
+Верни JSON: {"question": "...", "answer": "значение ячейки и название строки, откуда оно"}.
+"""
+
 JUDGE_PROMPT = """Ты проверяешь, можно ли ответить на вопрос по фрагментам.
 
 Ответь строго JSON {"answerable": true|false}:
@@ -87,7 +116,11 @@ JUDGE_PROMPT = """Ты проверяешь, можно ли ответить н
 # are advisory, so the pattern is checked after generation - before the judge call.
 BAD_QUESTION = re.compile(
     r"colspan|rowspan|<t[rd]>|ячеек объедин|объедин\w* по горизонтали|объедин\w* по вертикали"
-    r"|в сноск|на какой странице|оглавлен|в этом фрагменте|в тексте выше",
+    r"|в сноск|на какой странице|оглавлен|в этом фрагменте|в тексте выше"
+    # A question phrased about the table's own geometry is not a question a user asks, and the
+    # served model was never taught to answer it. The table prompt forbids these; a 1-in-20
+    # chunk slips through anyway, so the pattern is the guard that actually holds.
+    r"|в таблиц|в строке|во второй строк|в последн\w* строк|в столбц|в графе|в предпоследн",
     re.IGNORECASE,
 )
 
@@ -195,29 +228,46 @@ def shim_spec(path: Path, base_url: str, model: str, timeout_s: float) -> Path:
 class Builder:
     """One chunk at a time: question, window, positive, substitution, judge, refusal."""
 
-    def __init__(self, spec: Any, pipeline: Pipeline) -> None:
+    def __init__(
+        self, spec: Any, pipeline: Pipeline, teacher_config: dict[str, Any] | None = None
+    ) -> None:
         config = spec.primary_answerer().config
         self.config = config
-        body = {k: v for k, v in (config.get("extra_body") or {}).items() if k != "response_format"}
+        # Who invents the question and judges the refusal is *not* who answers it. The answer
+        # has to come from the model we are distilling from, but a question is a cheap 400
+        # token call and sending it to a reasoning teacher costs 20 s and a thinking budget
+        # for nothing. `teacher_config` is the same stage before the endpoint was swapped.
+        ask = teacher_config or config
+        body = {k: v for k, v in (ask.get("extra_body") or {}).items() if k != "response_format"}
         self.teacher = ChatClient(
-            config["base_url"],
-            model=config["model"],
-            api_key=config.get("api_key", ""),
-            headers=config.get("headers", {}),
+            ask["base_url"],
+            model=ask["model"],
+            api_key=ask.get("api_key", ""),
+            headers=ask.get("headers", {}),
             extra_body=body,
             timeout_s=120.0,
         )
+        self.question_teacher = str(ask.get("model") or "")
         known = set(PlainSettings.model_fields)
         extra = set(config) - known
         if extra:
             raise ValueError(f"answerer config has keys PlainSettings rejects: {sorted(extra)}")
         self.settings = PlainSettings(**{k: v for k, v in config.items() if k in known})
         # Provenance per row: a dataset mixed from two teachers cannot be debugged without
-        # knowing which row came from which one.
-        self.answerer = str(config.get("model") or "")
+        # knowing which row came from which one. Three keys, one dict, so a record cannot be
+        # written from a `meta` that forgot them - which is exactly what happened once.
+        self.provenance = {
+            "answerer": str(config.get("model") or ""),
+            "question_teacher": self.question_teacher,
+            "system_prompt_sha": hashlib.sha256(
+                served_system_prompt(self.settings).encode()
+            ).hexdigest()[:16],
+        }
         self.pipeline = pipeline
         self.run: sft_runs.Run | None = None
-        self.cost = {"prompt": 0, "completion": 0, "calls": 0}
+        # Only a provider that publishes a price can be charged in dollars.
+        self.priced = bool(config.get("api_key"))
+        self.cost = {"prompt": 0, "completion": 0, "calls": 0, "unpriced": 0}
         self.titles: dict[str, str] = {}
 
     def messages(self, question: str, hits: Any) -> tuple[list[dict[str, str]], list[str]]:
@@ -249,10 +299,19 @@ class Builder:
         )
         return text
 
-    def meter(self, prompt: int, completion: int) -> float:
+    def meter(self, prompt: int, completion: int) -> float | None:
+        """Tokens are always counted; money only when the provider names a price.
+
+        `agy` bills a flat subscription and reports no `cost`, so multiplying its tokens by
+        the provider's rate would invent a $0.23 that nobody was charged. The zero is the exact
+        shape of the lie that once hid $6.25, so the honest value here is `None`.
+        """
         self.cost["prompt"] += prompt
         self.cost["completion"] += completion
         self.cost["calls"] += 1
+        if not self.priced:
+            self.cost["unpriced"] += 1
+            return None
         return prompt * PRICE_IN + completion * PRICE_OUT
 
     def usage_of(self, attrs: dict[str, str]) -> dict[str, Any]:
@@ -266,7 +325,8 @@ class Builder:
         }
 
     async def question(self, chunk: dict[str, Any]) -> tuple[str, str]:
-        messages = [{"role": "user", "content": f"{QUESTION_PROMPT}\n\nФрагмент:\n{chunk['text']}"}]
+        prompt = TABLE_QUESTION_PROMPT if chunk["kind"] == "table" else QUESTION_PROMPT
+        messages = [{"role": "user", "content": f"{prompt}\n\nФрагмент:\n{chunk['text']}"}]
         # The model sometimes leaves a long quoted answer unterminated and the reply has no
         # JSON at all. The cache is keyed by the whole request, so an identical retry would
         # replay the same broken bytes forever: every attempt must differ, or the chunk is
@@ -354,102 +414,22 @@ class Builder:
             )
         return packed
 
-    async def sample(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
-        question, reference = await self.question(chunk)
-        meta = {
-            "chunk_id": chunk["chunk_id"],
-            "document_id": chunk["document_id"],
-            "kind": chunk["kind"],
-            "split": split_of(chunk["document_id"]),
-            "source": "synthetic",
-            "pipeline_ns": chunk["ns"],
-            "answerer": self.answerer,
-            "system_prompt_sha": hashlib.sha256(
-                served_system_prompt(self.settings).encode()
-            ).hexdigest()[:16],
-        }
-        if bad_question(question):
-            # Keep the chunk and the question as a label: a rejected question is data about
-            # the generator, and a requeue is a new call, not a loss.
-            return [
-                {
-                    "meta": meta | {"variant": "rejected-question", "asked": False},
-                    "question": question,
-                    "reference": reference,
-                    "messages": [],
-                    "target": {"text": "", "refused": None, "citations": []},
-                    "checks": {"question_guard": True},
-                    "usage": {},
-                    "usd": 0.0,
-                    "reasoning": None,
-                }
-            ]
-        window = await self.window(question, chunk["chunk_id"], chunk["ns"])
-        records: list[dict[str, Any]] = []
-        meta = {
-            "chunk_id": chunk["chunk_id"],
-            "document_id": chunk["document_id"],
-            "kind": chunk["kind"],
-            "split": split_of(chunk["document_id"]),
-            "source": "synthetic",
-            "pipeline_ns": chunk["ns"],
-        }
+    async def negative(
+        self,
+        chunk: dict[str, Any],
+        question: str,
+        reference: str,
+        meta: dict[str, Any],
+        records: list[dict[str, Any]],
+        window: list[Any],
+    ) -> list[dict[str, Any]]:
+        """The same question against a window where the fact cannot be.
 
-        with sft_runs.tag(f"answer:positive:{chunk['chunk_id']}"):
-            answer = await self.pipeline.ask(question, hits=window)
-        messages, shown_ids = self.messages(question, window)
-        # Where in the served window the asked fragment sits. A teacher that only ever sees
-        # the fact in the first block teaches a model that never has to look for it: measured
-        # on the first 1356 rows, 70% of them had the source chunk at position 0.
-        position = shown_ids.index(chunk["chunk_id"]) if chunk["chunk_id"] in shown_ids else None
-        attrs = answer.attrs or {}
-        cost = self.meter(
-            int(attrs.get("prompt_tokens") or 0), int(attrs.get("completion_tokens") or 0)
-        )
-        # A refusal on an answerable question is the cheapest verifier there is: measured on
-        # 463 records, 38 of the 42 refusals had a reference that was absent from the chunk
-        # and from the window - the teacher made the question up, not the answerer.
-        # `ref_in_window` separates that from the rarer refusal caused by a truncated window.
-        ref_in_window = any(contains(hit.chunk.text, reference) for hit in window)
-        variant = "positive" if not answer.refused or ref_in_window else "positive-refused"
-        records.append(
-            {
-                "meta": meta
-                | {
-                    "variant": variant,
-                    "ref_in_window": ref_in_window,
-                    "source_position": position,
-                    "category": category_of(
-                        kind=chunk["kind"],
-                        reference=reference,
-                        variant=variant,
-                        position=position,
-                        same_topic=False,
-                    ),
-                },
-                "question": question,
-                "reference": reference,
-                "messages": messages,
-                "target": {
-                    "text": answer.text,
-                    "refused": answer.refused,
-                    "citations": [c.chunk_id for c in answer.citations],
-                },
-                "checks": {
-                    "ref_in_chunk": contains(chunk["text"], reference),
-                    "source_in_window": chunk["chunk_id"] in shown_ids,
-                    "source_cited": chunk["chunk_id"] in {c.chunk_id for c in answer.citations},
-                    "fact_in_answer": fact_in(answer.text, reference),
-                },
-                "usage": self.usage_of(attrs),
-                "usd": round(cost, 8),
-                # What the call cost when it was generated, even if this build replayed the cache:
-                # otherwise a rebuilt dataset reports 0 everywhere and the spend is unauditable.
-                "list_usd": _list_usd(attrs),
-                "reasoning": None,
-            }
-        )
-
+        Kept apart from `sample` so a chunk whose own fragment falls out of the served
+        window can still yield a refusal row: a refusal is about the *other* window, and
+        it does not depend on the positive succeeding. The retrieved `window` is passed in:
+        # re-retrieving would cost a second search and could return a different one.
+        """
         # The same question against a window where the fact cannot be: other documents of
         # the same kind, ranked by title overlap so the substitute stays plausible.
         source_title = self.titles.get(chunk["document_id"], "")
@@ -480,6 +460,8 @@ class Builder:
                     "meta": meta
                     | {
                         "variant": variant or "ambiguous",
+                        # No target at all: kept as evidence about the generator, not as a row.
+                        "usable": False,
                         "fact_elsewhere": elsewhere,
                         "judge_answerable": answerable,
                         "asked": False,
@@ -508,6 +490,9 @@ class Builder:
                 "meta": meta
                 | {
                     "variant": "refusal",
+                    # A refusal on a window that really lacks the fact is the trained behaviour;
+                    # one that answers anyway is a broken negative and must not be served as one.
+                    "usable": bool(answer.refused),
                     "category": category_of(
                         kind=chunk["kind"],
                         reference=reference,
@@ -538,7 +523,7 @@ class Builder:
                     "source_in_window": chunk["chunk_id"] in shown_ids,
                 },
                 "usage": self.usage_of(attrs),
-                "usd": round(cost, 8),
+                "usd": round(cost, 8) if cost is not None else None,
                 # What the call cost when it was generated, even if this build replayed the cache:
                 # otherwise a rebuilt dataset reports 0 everywhere and the spend is unauditable.
                 "list_usd": _list_usd(attrs),
@@ -546,6 +531,131 @@ class Builder:
             }
         )
         return records
+
+    async def sample(self, chunk: dict[str, Any]) -> list[dict[str, Any]]:
+        question, reference = await self.question(chunk)
+        meta = {
+            "chunk_id": chunk["chunk_id"],
+            "document_id": chunk["document_id"],
+            "kind": chunk["kind"],
+            "split": split_of(chunk["document_id"]),
+            "source": "synthetic",
+            "pipeline_ns": chunk["ns"],
+            **self.provenance,
+        }
+        if bad_question(question):
+            # Keep the chunk and the question as a label: a rejected question is data about
+            # the generator, and a requeue is a new call, not a loss.
+            return [
+                {
+                    "meta": meta | {"variant": "rejected-question", "asked": False},
+                    "question": question,
+                    "reference": reference,
+                    "messages": [],
+                    "target": {"text": "", "refused": None, "citations": []},
+                    "checks": {"question_guard": True},
+                    "usage": {},
+                    "usd": 0.0,
+                    "reasoning": None,
+                }
+            ]
+        window = await self.window(question, chunk["chunk_id"], chunk["ns"])
+        records: list[dict[str, Any]] = []
+        meta = {
+            "chunk_id": chunk["chunk_id"],
+            "document_id": chunk["document_id"],
+            "kind": chunk["kind"],
+            "split": split_of(chunk["document_id"]),
+            "source": "synthetic",
+            "pipeline_ns": chunk["ns"],
+            **self.provenance,
+        }
+
+        messages, shown_ids = self.messages(question, window)
+        # Where in the served window the asked fragment sits. A teacher that only ever sees
+        # the fact in the first block teaches a model that never has to look for it: measured
+        # on the first 1356 rows, 70% of them had the source chunk at position 0.
+        position = shown_ids.index(chunk["chunk_id"]) if chunk["chunk_id"] in shown_ids else None
+        # The fact can survive even when the fragment the question came from does not: the
+        # window holds other documents, and one of them sometimes carries the same sentence.
+        # Then the question is answerable with what the served model would really see, so the
+        # only case worth skipping is a window that lacks the fact altogether.
+        ref_in_window = any(contains(hit.chunk.text, reference) for hit in window)
+        if position is None and not ref_in_window:
+            # On the pilot this was 4 rows of 30 at 12000 chars, all of them tables: the
+            # served window is the production window, so a target asked from a fragment
+            # production never shows is a target the model can never reproduce.
+            self.cost["window_miss"] = self.cost.get("window_miss", 0) + 1
+            records.append(
+                {
+                    "meta": meta
+                    | {
+                        "variant": "window-miss",
+                        "usable": False,
+                        "ref_in_window": any(contains(hit.chunk.text, reference) for hit in window),
+                        "source_position": None,
+                        "category": "window-miss",
+                    },
+                    "question": question,
+                    "reference": reference,
+                    "messages": messages,
+                    "target": {"text": "", "refused": None, "citations": []},
+                    "checks": {"source_in_window": False},
+                    "usage": {},
+                    "usd": None,
+                    "reasoning": None,
+                }
+            )
+            return await self.negative(chunk, question, reference, meta, records, window)
+        with sft_runs.tag(f"answer:positive:{chunk['chunk_id']}"):
+            answer = await self.pipeline.ask(question, hits=window)
+        attrs = answer.attrs or {}
+        cost = self.meter(
+            int(attrs.get("prompt_tokens") or 0), int(attrs.get("completion_tokens") or 0)
+        )
+        variant = "positive" if not answer.refused else "positive-refused"
+        records.append(
+            {
+                "meta": meta
+                | {
+                    "variant": variant,
+                    # A teacher that refuses while the fact is in the window is teaching the
+                    # model to refuse good evidence: kept for the record, never trained on.
+                    "usable": not (answer.refused and ref_in_window),
+                    "ref_in_window": ref_in_window,
+                    "source_position": position,
+                    "category": category_of(
+                        kind=chunk["kind"],
+                        reference=reference,
+                        variant=variant,
+                        position=position,
+                        same_topic=False,
+                    ),
+                },
+                "question": question,
+                "reference": reference,
+                "messages": messages,
+                "target": {
+                    "text": answer.text,
+                    "refused": answer.refused,
+                    "citations": [c.chunk_id for c in answer.citations],
+                },
+                "checks": {
+                    "ref_in_chunk": contains(chunk["text"], reference),
+                    "source_in_window": chunk["chunk_id"] in shown_ids,
+                    "source_cited": chunk["chunk_id"] in {c.chunk_id for c in answer.citations},
+                    "fact_in_answer": fact_in(answer.text, reference),
+                },
+                "usage": self.usage_of(attrs),
+                "usd": round(cost, 8) if cost is not None else None,
+                # What the call cost when it was generated, even if this build replayed the cache:
+                # otherwise a rebuilt dataset reports 0 everywhere and the spend is unauditable.
+                "list_usd": _list_usd(attrs),
+                "reasoning": None,
+            }
+        )
+
+        return await self.negative(chunk, question, reference, meta, records, window)
 
 
 def _resume_dir(value: str | None) -> Any:
@@ -566,14 +676,31 @@ def _resume_dir(value: str | None) -> Any:
 async def build(args: argparse.Namespace) -> int:
     sft_cache.install()
     rendered = sft_rig.render_spec()
+    original = load_spec(rendered)
+    spec = original
     if args.answerer_base_url:
-        rendered = shim_spec(
-            rendered, args.answerer_base_url, args.answerer_model, args.answerer_timeout
+        spec = load_spec(
+            shim_spec(rendered, args.answerer_base_url, args.answerer_model, args.answerer_timeout)
         )
-        print(f"answerer: {args.answerer_model} at {args.answerer_base_url} (via the spec)")
-    spec = load_spec(rendered)
+    teacher_config = original.primary_answerer().config if spec is not original else None
+    print(
+        f"answerer: {spec.primary_answerer().config['model']} at "
+        f"{spec.primary_answerer().config['base_url']}, "
+        f"question teacher: {(teacher_config or spec.primary_answerer().config)['model']}"
+    )
+    exclude: set[str] = set()
+    for path in sorted(Path(args.dataset_dir).expanduser().glob("plain-v1*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                exclude.add(json.loads(line)["meta"]["chunk_id"])
+    print(f"chunks already paid for: {len(exclude)}")
     chunks = sft_rig.pick_chunks(
-        args.plain, args.table, args.per_document, (args.min_chars, args.max_chars)
+        args.plain,
+        args.table,
+        args.per_document,
+        (args.min_chars, args.max_chars),
+        args.split or "",
+        exclude,
     )
     if not chunks:
         print("no chunks: check OCRRAG_NS_SUFFIX and the table name")
@@ -607,7 +734,7 @@ async def build(args: argparse.Namespace) -> int:
             return 0
         sft_cache.set_sink(run.call)
         print(f"run dir: {run.dir}")
-        builder = Builder(spec, pipeline)
+        builder = Builder(spec, pipeline, teacher_config)
         builder.run = run
         builder.titles = sft_rig.document_titles(chunks[0]["ns"])
         print(f"titles loaded: {len(builder.titles)}")
@@ -717,10 +844,15 @@ async def build(args: argparse.Namespace) -> int:
     cached = sft_cache.stats()
     avoided = cached["saved_prompt"] * PRICE_IN + cached["saved_completion"] * PRICE_OUT
     print(f"cache: hits {cached['hit']:.0f}, misses {cached['miss']:.0f}, avoided ${avoided:.5f}")
-    total = sum(r["usd"] for r in records)
+    total = sum(r["usd"] or 0.0 for r in records)
+    unpriced = sum(1 for r in records if r["usd"] is None)
     print(
-        f"cost: prompt {builder.cost['prompt']}, completion {builder.cost['completion']}, "
-        f"calls {builder.cost['calls']} -> ${total:.5f} ({len(records)} records)"
+        f"tokens: prompt {builder.cost['prompt']}, completion {builder.cost['completion']}, "
+        f"calls {builder.cost['calls']} ({len(records)} records)"
+    )
+    print(
+        f"cost: ${total:.5f} reported"
+        + (f", {unpriced} records not priced (flat subscription)" if unpriced else "")
     )
     run.finish(
         {
@@ -728,7 +860,10 @@ async def build(args: argparse.Namespace) -> int:
             "chunks": len(chunks),
             "variants": variants,
             "splits": splits,
-            "cost_usd": round(total, 6),
+            # `None`, not 0: a run half-billed by a provider and half by a subscription has no
+            # single dollar figure, and a zero would read as "free".
+            "cost_usd": round(total, 6) if not unpriced else None,
+            "unpriced_records": unpriced,
             "cache": cached,
         }
     )
@@ -752,6 +887,17 @@ def main() -> int:
     )
     parser.add_argument(
         "--max-chars", type=int, default=3200, dest="max_chars", help="longest fragment taken"
+    )
+    parser.add_argument(
+        "--dataset-dir",
+        default="~/.cache/ocrrag/sft/dataset",
+        dest="dataset_dir",
+        help="read every plain-v1*.jsonl here and skip the chunks already in them",
+    )
+    parser.add_argument(
+        "--split",
+        default="",
+        help="only chunks of this document bucket: train, val or test",
     )
     parser.add_argument(
         "--answerer-base-url",

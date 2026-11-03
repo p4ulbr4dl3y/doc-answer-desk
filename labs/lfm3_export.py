@@ -79,6 +79,16 @@ def main() -> int:
         json.loads(line)
         for line in pathlib.Path(args.dataset).expanduser().read_text(encoding="utf-8").splitlines()
     ]
+    # `usable: false` marks rows the builder kept for the record and must never train on: a
+    # window that never showed the fragment, a teacher that refused with the fact in front of
+    # it, a negative that answered anyway. Rows built before that flag existed are all usable.
+    dropped = [row for row in rows if row["meta"].get("usable", True) is False]
+    if dropped:
+        counted: collections.Counter[str] = collections.Counter(
+            row["meta"]["variant"] for row in dropped
+        )
+        print(f"dropped unusable: {dict(counted)}")
+    rows = [row for row in rows if row["meta"].get("usable", True) is not False]
     out = pathlib.Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
 

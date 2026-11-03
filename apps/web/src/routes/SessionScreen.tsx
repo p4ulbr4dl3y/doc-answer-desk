@@ -17,6 +17,7 @@ import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { citationKey } from '@/lib/citation'
 import { isCancelled } from '@/lib/errors'
 import { KEEP_PLACE } from '@/lib/nav'
+import { atEnd, followOnLoad } from '@/lib/scroll'
 import { documentName, documentOption, documentsDative, documentsLabel } from '@/lib/format'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/lib/title'
@@ -66,8 +67,12 @@ export function SessionScreen() {
   const lastClosed = useRef<string | null>(null)
   const openCount = useRef(0)
   // Follow the answer only while the reader is already at the end. Scrolling up to
-  // reread an earlier turn must not be undone by the next streamed token.
-  const stick = useRef(true)
+  // reread an earlier turn must not be undone by the next streamed token. `null` means the
+  // question has not been answered yet: the place is the reader's until the dialogue
+  // arrives — a reload restores them to where they were, and that place is not the end.
+  const stick = useRef<boolean | null>(null)
+  /** The page height before older messages were asked for, so the insert below is still. */
+  const earlier = useRef<{ height: number; pages: number } | null>(null)
 
   const pages = detail.data?.pages
   const messages = useMemo(
@@ -84,12 +89,21 @@ export function SessionScreen() {
   // The dialogue's own index. A long session is a stack of questions, and the only way
   // back to one of them was to scroll. Empty space beside the measure earns its keep
   // better as a table of contents than as margin.
+  //
+  // The numbering comes from the dialogue, not from the page: `questions_before` on the
+  // oldest loaded page says how many questions the dialogue asked before this window, so a
+  // question keeps its number whether one page is loaded or four.
+  const questionsBefore = pages?.at(-1)?.questions_before ?? 0
   const outline = useMemo(
     () =>
       shown
         .filter((message) => message.role === 'user')
-        .map((message) => ({ seq: message.seq, text: message.text })),
-    [shown],
+        .map((message, index) => ({
+          seq: message.seq,
+          text: message.text,
+          number: questionsBefore + index + 1,
+        })),
+    [shown, questionsBefore],
   )
 
   // The dialogue, not the open tabs: a citation that exists is one the reader can open,
@@ -349,26 +363,63 @@ export function SessionScreen() {
   useEffect(() => {
     const root = document.documentElement
     function follow() {
-      stick.current = root.scrollHeight - window.scrollY - window.innerHeight < 160
+      stick.current = atEnd(window.scrollY, root.scrollHeight, window.innerHeight)
     }
     window.addEventListener('scroll', follow, { passive: true })
     return () => window.removeEventListener('scroll', follow)
   }, [])
 
-  // A new dialogue opens at its first message, not wherever the old one was left.
+  // A new dialogue asks the question again: its place is decided when it arrives.
   useEffect(() => {
-    stick.current = true
+    stick.current = null
   }, [sessionId])
+
+  // Decided once, on the first page, and before the effect that would scroll: a reload
+  // restores the reader to the middle of a long dialogue, and the answer landing after it
+  // must not pull them off the place they chose.
+  useEffect(() => {
+    if (stick.current !== null || messages.length === 0) return
+    const root = document.documentElement
+    stick.current = followOnLoad(window.scrollY, root.scrollHeight, window.innerHeight)
+  }, [messages.length])
+
+  // An older page is inserted above the reader. The browser's own anchoring would hold the
+  // place on Chrome and does nothing on Safari, and a page that has `overflow-anchor: none`
+  // anywhere above loses it too — so the shift is ours: measure the page, and give back
+  // exactly the height that arrived.
+  useLayoutEffect(() => {
+    const before = earlier.current
+    if (!before) return
+    const pages = detail.data?.pages.length ?? 0
+    if (pages === before.pages) return
+    earlier.current = null
+    const grown = document.documentElement.scrollHeight - before.height
+    if (grown > 0) window.scrollBy(0, grown)
+  }, [detail.data?.pages.length])
+
+  useEffect(() => {
+    if (detail.isError) earlier.current = null
+  }, [detail.isError])
 
   // Follow new answers. Loading older pages does not change the last seq, so the reader
   // stays where they were instead of being thrown to the bottom.
   useEffect(() => {
-    if (!stick.current) return
+    if (stick.current !== true) return
     // A link to a question asks for that question, not for the end of the dialogue; the
     // index writes these links, so they have to survive the page that writes them.
     if (/^#turn-\d+$/.test(window.location.hash)) return
     endRef.current?.scrollIntoView({ block: 'nearest' })
   }, [lastSeq, live?.text.length, live?.steps.length])
+
+  /** Older messages arrive above the reader: the handler records the height they land on. */
+  function loadEarlier() {
+    if (earlier.current) return
+    earlier.current = {
+      height: document.documentElement.scrollHeight,
+      pages: detail.data?.pages.length ?? 0,
+    }
+    void detail.fetchNextPage()
+  }
 
   async function submit() {
     const query = text.trim()
@@ -439,7 +490,7 @@ export function SessionScreen() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => void detail.fetchNextPage()}
+                  onClick={loadEarlier}
                   disabled={detail.isFetchingNextPage}
                 >
                   {detail.isFetchingNextPage ? 'Загружаю…' : 'Более ранние сообщения'}
@@ -451,7 +502,10 @@ export function SessionScreen() {
                 padding is the room the stage line needs: it is the last thing on screen
                 while the answer is still being searched for, and it must not sit on the
                 dock's edge. */}
-            <div ref={messagesRef} className={`flex flex-col gap-6 ${live ? 'pb-6' : ''}`}>
+            <div
+              ref={messagesRef}
+              className={`flex flex-col gap-6 [overflow-anchor:none] ${live ? 'pb-6' : ''}`}
+            >
               <ChatMessages
                 messages={shown}
                 documents={documents}

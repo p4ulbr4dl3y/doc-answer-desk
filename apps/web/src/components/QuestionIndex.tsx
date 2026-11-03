@@ -6,6 +6,12 @@ import { useActiveTurn } from '@/lib/toc'
 export type QuestionItem = {
   seq: number
   text: string
+  /**
+   * The question's place in the dialogue — not in the list. A dialogue longer than one
+   * page arrives in windows, and the window has no right to call its first question «1»
+   * when the dialogue asked ten before it.
+   */
+  number: number
 }
 
 /** Scroll like a person: smooth unless it has been asked not to move things. */
@@ -60,7 +66,7 @@ export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
           more ? 'scroll-shade' : ''
         }`}
       >
-        {items.map((item, index) => {
+        {items.map((item) => {
           const here = item.seq === active
           return (
             <li
@@ -79,7 +85,7 @@ export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
                     here ? 'text-ink' : 'text-ink-faint'
                   }`}
                 >
-                  {index + 1}
+                  {item.number}
                 </span>
                 <a
                   href={`#turn-${item.seq}`}

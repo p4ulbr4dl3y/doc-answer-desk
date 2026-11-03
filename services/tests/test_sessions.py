@@ -321,10 +321,15 @@ async def test_read_session_pages_towards_the_start(tmp_path: Path) -> None:
     assert [message.role for message in newest.messages] == ["user", "assistant"]
     assert newest.messages[0].text == "третий"
     assert newest.next_before is not None
+    # A page says which question it starts at: the third question is `3` while reading the
+    # newest page and `3` again after the older ones have loaded.
+    assert newest.questions_before == 2
     assert older.messages[0].text == "второй"
     assert older.next_before is not None
+    assert older.questions_before == 1
     assert start.messages[0].text == "первый"
     assert start.next_before is None
+    assert start.questions_before == 0
 
 
 async def test_list_session_page_walks_backwards_by_cursor(tmp_path: Path) -> None:

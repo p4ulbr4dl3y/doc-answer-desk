@@ -151,7 +151,15 @@ class Agy:
             raise AgyFailed(f"agy timed out after {self.timeout_s:.0f}s") from exc
         seconds = time.time() - started
         envelope = _envelope(done.stdout)
-        self._log(prompt, envelope, seconds, done.returncode, done.stderr, effort or self.effort)
+        self._log(
+            prompt,
+            envelope,
+            seconds,
+            done.returncode,
+            done.stderr,
+            effort or self.effort,
+            has_schema=bool(schema),
+        )
         if envelope is None:
             detail = (done.stderr or done.stdout or "").strip().splitlines()
             raise AgyFailed(
@@ -193,6 +201,8 @@ class Agy:
         code: int,
         stderr: str,
         effort: str,
+        *,
+        has_schema: bool,
     ) -> None:
         """Append-only, fsync per line: the pilot's numbers must survive a kill."""
         usage = _usage(envelope) if envelope else {}
@@ -205,6 +215,12 @@ class Agy:
             "model": self.model,
             "effort": effort,
             "status": (envelope or {}).get("status"),
+            "schema": has_schema,
+            # `agy --effort low` re-asks the conversation to satisfy the schema and hands back
+            # the verdict wrapped in a string. That is invisible in the content the plugin
+            # sees once `_unwrap` has run, so the log has to carry it: the pilot's whole
+            # question is how often the fallback fires.
+            "nested": _nested((envelope or {}).get("structured_output")),
             "turns": (envelope or {}).get("num_turns"),
             "prompt_tokens": usage.get("prompt_tokens", 0),
             "completion_tokens": usage.get("completion_tokens", 0),
@@ -284,6 +300,20 @@ def _unwrap(answer: Any) -> Any:
             # unwrapped answer without its flag would flip a refusal into an answer.
             return answer
     return answer
+
+
+def _nested(block: Any) -> bool:
+    """True when the verdict arrived as a JSON string inside `answer`."""
+    if not isinstance(block, dict):
+        return False
+    answer = block.get("answer")
+    if not isinstance(answer, str) or not answer.strip().startswith("{"):
+        return False
+    try:
+        inner = json.loads(answer)
+    except ValueError:
+        return False
+    return isinstance(inner, dict) and "answer" in inner
 
 
 def _envelope(stdout: str) -> dict[str, Any] | None:

@@ -1157,6 +1157,8 @@ export interface components {
             /** @default [] */
             messages: components["schemas"]["SessionMessage"][];
             next_before?: number | null;
+            /** @default 0 */
+            questions_before: number;
             session: components["schemas"]["SessionInfo"];
         };
         /** SessionInfo */
@@ -2541,6 +2543,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 before?: string | null;
+                q?: string | null;
             };
             header?: never;
             path?: never;

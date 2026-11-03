@@ -86,3 +86,33 @@ export function useMoreBelow(ref: RefObject<HTMLElement | null>, key?: unknown):
 
   return more
 }
+
+/** How close to the last pixel still counts as reading the end of the dialogue. */
+export const FOLLOW_SLACK = 160
+
+/** Whether a reader at this position is near enough to the end to be carried by new text. */
+export function atEnd(
+  scrollY: number,
+  scrollHeight: number,
+  viewportHeight: number,
+  slack = FOLLOW_SLACK,
+): boolean {
+  return scrollHeight - scrollY - viewportHeight < slack
+}
+
+/**
+ * Whether the dialogue should pull the reader to its end, decided on the first page.
+ *
+ * A reload restores the reader to the place they were in, and that place is theirs: the
+ * answer that lands afterwards must not take it away. Only a reader already at the top —
+ * a fresh dialogue, or a page the browser has not scrolled yet — is carried to the end.
+ */
+export function followOnLoad(
+  scrollY: number,
+  scrollHeight: number,
+  viewportHeight: number,
+  slack = FOLLOW_SLACK,
+): boolean {
+  if (scrollY <= 0) return true
+  return atEnd(scrollY, scrollHeight, viewportHeight, slack)
+}

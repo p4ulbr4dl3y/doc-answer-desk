@@ -109,11 +109,17 @@ class SessionDetail(ServiceModel):
 
     `next_before` is the `seq` to pass as `before` for older messages, or `None` when the
     page reaches the start of the dialogue.
+
+    `questions_before` is how many questions the dialogue asked **before** this page. A
+    screen that prints «1, 2, 3» over the questions it happens to hold is numbering its own
+    page, not the dialogue: the same question is `1` before and `11` after the older page
+    loads. The count belongs to the dialogue and travels with the page.
     """
 
     session: SessionInfo
     messages: tuple[SessionMessage, ...] = ()
     next_before: int | None = None
+    questions_before: int = 0
 
 
 class ChatService:
@@ -398,10 +404,14 @@ async def read_session(
     if before is not None:
         messages = [message for message in messages if message.seq < before]
     page = messages[-limit:]
+    # Questions older than this page, counted on the dialogue: a page is a window onto a
+    # conversation, and the window does not get to renumber what it does not hold.
+    older = messages[: len(messages) - len(page)]
     return SessionDetail(
         session=_to_info(started, title=effective_title(events, started.title)),
         messages=tuple(_to_message(message, steps.get(message.seq, ())) for message in page),
         next_before=page[0].seq if len(messages) > len(page) else None,
+        questions_before=sum(1 for message in older if isinstance(message, UserMessage)),
     )
 
 

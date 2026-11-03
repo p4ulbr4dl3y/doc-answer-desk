@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QuestionIndex } from './QuestionIndex'
 
 const ITEMS = [
-  { seq: 1, text: 'Кто подписал приказ о премии за четвёртый квартал?' },
-  { seq: 3, text: 'Какие требования Норникель предъявляет к поставщикам?' },
-  { seq: 5, text: 'Что политика говорит о правах коренных народов?' },
+  { seq: 1, number: 1, text: 'Кто подписал приказ о премии за четвёртый квартал?' },
+  { seq: 3, number: 2, text: 'Какие требования Норникель предъявляет к поставщикам?' },
+  { seq: 5, number: 3, text: 'Что политика говорит о правах коренных народов?' },
 ]
 
 /** Turns on the page, positioned in window coordinates: `top` is where each starts. */
@@ -74,6 +74,20 @@ describe('QuestionIndex', () => {
       expect(screen.getAllByRole('link')[2]).toHaveAttribute('aria-current', 'true'),
     )
     expect(screen.getAllByRole('link')[0]).not.toHaveAttribute('aria-current')
+  })
+
+  it("prints the dialogue's numbering, not the list's", () => {
+    // The third page of a dialogue: these questions are the tenth and the eleventh one.
+    placeTurns({})
+    const later = [
+      { seq: 21, number: 10, text: 'Что изменилось в 2026 году?' },
+      { seq: 23, number: 11, text: 'Кто отвечает за поставки?' },
+    ]
+    render(<QuestionIndex items={later} />)
+
+    expect(screen.getByText('10')).toBeInTheDocument()
+    expect(screen.getByText('11')).toBeInTheDocument()
+    expect(screen.queryByText('1')).not.toBeInTheDocument()
   })
 
   it('keeps the whole question a hover away when two lines cut it', () => {

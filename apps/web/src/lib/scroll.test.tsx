@@ -3,10 +3,31 @@ import { render, screen } from '@testing-library/react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { moreBelow, revealInBox, useMoreBelow } from './scroll'
+import { atEnd, followOnLoad, moreBelow, revealInBox, useMoreBelow } from './scroll'
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe('followOnLoad', () => {
+  it('carries a reader who is at the top of a fresh dialogue', () => {
+    // A new dialogue opens at its latest turn.
+    expect(followOnLoad(0, 900, 900)).toBe(true)
+  })
+
+  it('leaves a reader where a reload restored them', () => {
+    // 3000 of 5286 in a 900 window: they were reading the middle.
+    expect(followOnLoad(3000, 5286, 900)).toBe(false)
+  })
+
+  it('still follows a reader who was already at the end', () => {
+    expect(followOnLoad(4386, 5286, 900)).toBe(true)
+  })
+
+  it('calls the last few hundred pixels the end', () => {
+    expect(atEnd(4300, 5286, 900)).toBe(true)
+    expect(atEnd(4000, 5286, 900)).toBe(false)
+  })
 })
 
 describe('moreBelow', () => {

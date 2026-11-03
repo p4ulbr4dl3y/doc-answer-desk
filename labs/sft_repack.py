@@ -120,6 +120,9 @@ def repack(
         # teacher said about *some* window. What changed is that this window is no longer
         # reproducible, so the row must be re-asked before it can be trained on.
         out["meta"]["needs_repair"] = missing
+        # The window this row was asked on is not the window we serve: until it is re-asked the
+        # row must not reach training, or the model learns an answer production cannot produce.
+        out["meta"]["usable"] = False
     return out
 
 
