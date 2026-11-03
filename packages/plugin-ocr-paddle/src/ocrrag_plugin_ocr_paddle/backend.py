@@ -1,13 +1,14 @@
-"""PaddleOCR behind a narrow `LineRecognizer`: the heavy import and weights live here.
+"""PaddleOCR behind three narrow protocols: the heavy import and weights live here.
 
-Nothing above this module knows that paddle exists: the engine talks to a protocol, tests
-talk to a fake, and `build_recognizer` is the only place that pays the ~1 GB import.
+Nothing above this module knows that paddle exists: the engine talks to protocols, tests
+talk to fakes, and the `build_*` functions are the only place that pays the ~1 GB import.
 """
 
 from __future__ import annotations
 
 import io
 import os
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -15,15 +16,15 @@ import anyio
 from ocrrag_core import ConfigError, OcrFailed
 from PIL import Image
 
-from .engine import Line
+from .engine import Line, Region
 from .settings import PaddleSettings
+
+TABLE_RE = re.compile(r"<table\b[^>]*>.*?</table\s*>", re.IGNORECASE | re.DOTALL)
 
 
 def build_recognizer(settings: PaddleSettings) -> PaddleRecognizer:
-    """Load the pipeline once. Called off the event loop, from `setup()`."""
-    # PaddleX probes its model host on every start and prints a connectivity banner;
-    # the rec weights come from Hugging Face, so the probe is pure noise.
-    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+    """Load the text pipeline once. Called off the event loop, from `setup()`."""
+    _quiet_model_source()
     try:
         from paddleocr import PaddleOCR  # pyright: ignore[reportMissingImports]
     except ImportError as exc:
@@ -48,6 +49,57 @@ def build_recognizer(settings: PaddleSettings) -> PaddleRecognizer:
     except Exception as exc:
         raise ConfigError(f"cannot build the PP-OCRv6 pipeline: {exc}") from exc
     return PaddleRecognizer(pipeline)
+
+
+def build_layout(settings: PaddleSettings) -> PaddleLayout:
+    """Load `PP-DocLayoutV3`: regions, classes and reading order in one pass."""
+    _quiet_model_source()
+    try:
+        from paddleocr import LayoutDetection  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:
+        raise ConfigError(
+            "paddle layout needs its optional dependencies: "
+            "uv sync --package ocrrag-plugin-ocr-paddle --extra paddle"
+        ) from exc
+
+    try:
+        model = LayoutDetection(
+            model_name=settings.layout_model,
+            enable_mkldnn=settings.mkldnn,
+        )
+    except Exception as exc:
+        raise ConfigError(f"cannot build the {settings.layout_model} layout model: {exc}") from exc
+    return PaddleLayout(model)
+
+
+def build_table_parser(settings: PaddleSettings) -> PaddleTableParser:
+    """Table cells + SLANet + the same Cyrillic recogniser as page text."""
+    _quiet_model_source()
+    try:
+        from paddleocr import TableRecognitionPipelineV2  # pyright: ignore[reportMissingImports]
+    except ImportError as exc:
+        raise ConfigError(
+            "paddle tables need its optional dependencies: "
+            "uv sync --package ocrrag-plugin-ocr-paddle --extra paddle"
+        ) from exc
+
+    model_dir = settings.rec_model_dir or _download(settings.rec_repo)
+    kwargs: dict[str, Any] = {
+        "text_detection_model_name": settings.resolved_det,
+        "text_recognition_model_name": settings.resolved_rec,
+        "text_recognition_model_dir": model_dir,
+        "use_doc_orientation_classify": False,
+        "use_doc_unwarping": False,
+        "enable_mkldnn": settings.mkldnn,
+    }
+    if settings.table_structure_model:
+        kwargs["wired_table_structure_recognition_model_name"] = settings.table_structure_model
+        kwargs["wireless_table_structure_recognition_model_name"] = settings.table_structure_model
+    try:
+        pipeline = TableRecognitionPipelineV2(**kwargs)
+    except Exception as exc:
+        raise ConfigError(f"cannot build the table recognition pipeline: {exc}") from exc
+    return PaddleTableParser(pipeline)
 
 
 class PaddleRecognizer:
@@ -90,6 +142,90 @@ class PaddleRecognizer:
         return tuple(lines)
 
 
+class PaddleLayout:
+    """`LayoutAnalyzer` over `LayoutDetection`. Boxes arrive already in reading order."""
+
+    def __init__(self, model: Any) -> None:
+        self._model = model
+
+    async def analyze(self, png: bytes) -> Sequence[Region]:
+        return await anyio.to_thread.run_sync(self._analyze, png)
+
+    async def aclose(self) -> None:
+        model, self._model = self._model, None
+        if model is not None:
+            del model
+
+    def _analyze(self, png: bytes) -> tuple[Region, ...]:
+        model = self._model
+        if model is None:
+            raise ConfigError("paddle layout model is closed")
+        image = _decode(png)
+        try:
+            results = model.predict(image, batch_size=1, layout_nms=True)
+        except Exception as exc:
+            raise OcrFailed(f"paddle layout inference failed: {exc}") from exc
+        regions: list[Region] = []
+        for result in results:
+            boxes = _payload(result).get("boxes") or ()
+            for order, box in enumerate(boxes):
+                coordinate = _coordinate(box)
+                if coordinate is None:
+                    continue
+                regions.append(
+                    Region(
+                        kind=str(box.get("label") or "text"),
+                        bbox=coordinate,
+                        confidence=float(box.get("score", 1.0)),
+                        order=order,
+                    )
+                )
+        return tuple(regions)
+
+
+class PaddleTableParser:
+    """`TableParser` over `TableRecognitionPipelineV2`: a crop in, `<table>` markup out."""
+
+    def __init__(self, pipeline: Any) -> None:
+        self._pipeline = pipeline
+
+    async def parse(self, png: bytes) -> str | None:
+        return await anyio.to_thread.run_sync(self._parse, png)
+
+    async def aclose(self) -> None:
+        pipeline, self._pipeline = self._pipeline, None
+        if pipeline is not None:
+            del pipeline
+
+    def _parse(self, png: bytes) -> str | None:
+        pipeline = self._pipeline
+        if pipeline is None:
+            raise ConfigError("paddle table pipeline is closed")
+        image = _decode(png)
+        try:
+            results = pipeline.predict(image)
+        except Exception as exc:
+            raise OcrFailed(f"paddle table inference failed: {exc}") from exc
+        for result in results:
+            payload = _payload(result)
+            for item in payload.get("table_res_list") or ():
+                html = item.get("pred_html") if isinstance(item, dict) else None
+                table = _table_markup(html)
+                if table:
+                    return table
+            html = payload.get("pred_html")
+            table = _table_markup(html)
+            if table:
+                return table
+        return None
+
+
+def _quiet_model_source() -> None:
+    # PaddleX probes its model host on every start and prints a connectivity banner;
+    # the rec weights come from Hugging Face, so the probe is pure noise.
+    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+
 def _download(repo: str) -> str:
     try:
         from huggingface_hub import (  # pyright: ignore[reportMissingImports]
@@ -119,6 +255,38 @@ def _decode(png: bytes) -> Any:
     except Exception as exc:
         raise OcrFailed(f"cannot decode rasterised page: {exc}") from exc
     return np.asarray(image)[..., ::-1]
+
+
+def _payload(result: Any) -> dict[str, Any]:
+    """A result is a dict for models and `{"res": {...}}` for some pipelines."""
+    if not isinstance(result, dict):
+        data = getattr(result, "json", None)
+        result = data if isinstance(data, dict) else {}
+    inner = result.get("res", result)
+    return inner if isinstance(inner, dict) else {}
+
+
+def _coordinate(box: Any) -> tuple[float, float, float, float] | None:
+    """`coordinate` is x0,y0,x1,y1; a polygon is accepted as its bounding box."""
+    if not isinstance(box, dict):
+        return None
+    coordinate = box.get("coordinate")
+    if coordinate is not None and len(coordinate) >= 4:
+        x0, y0, x1, y1 = (float(value) for value in coordinate[:4])
+        return x0, y0, x1, y1
+    points = box.get("polygon_points")
+    if not points:
+        return None
+    xs = [float(point[0]) for point in points]
+    ys = [float(point[1]) for point in points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _table_markup(html: Any) -> str | None:
+    if not isinstance(html, str):
+        return None
+    tables = [match.group(0) for match in TABLE_RE.finditer(html)]
+    return "\n".join(tables) if tables else None
 
 
 def _box(boxes: Any, polys: Any, position: int) -> tuple[float, float, float, float] | None:

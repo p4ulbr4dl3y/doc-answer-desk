@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from ocrrag_core import Spec
-from pydantic import Field
+from pydantic import Field, model_validator
 
 
 class PaddleSettings(Spec):
@@ -19,6 +19,10 @@ class PaddleSettings(Spec):
 
     The rec weights are not in the PaddleOCR zoo: they are published on Hugging Face by
     `metrika-labs`, so `rec_model_dir` (or a download at setup time) is always involved.
+
+    `layout` turns on `PP-DocLayoutV3`: regions, reading order and typed blocks instead of
+    one block per detected line. `tables` is only meaningful on top of layout and sends
+    table regions through cell detection plus SLANet, using the same Cyrillic recogniser.
     """
 
     size: Literal["tiny", "medium"] = "tiny"
@@ -37,6 +41,26 @@ class PaddleSettings(Spec):
     textline_orientation: bool = False
     # Lines below this confidence are dropped before they reach the index.
     rec_score_threshold: float = Field(0.0, ge=0.0, le=1.0)
+    # PP-DocLayoutV3 gives 25 classes, polygons and a reading order in one forward pass.
+    layout: bool = True
+    layout_model: str = "PP-DocLayoutV3"
+    # Regions below this score are ignored. The detector already thresholds at its own
+    # default; keeping the knob here makes the page-level fallback explicit and testable.
+    layout_score_threshold: float = Field(0.5, ge=0.0, le=1.0)
+    # A crop is padded so a detector box that ends one pixel inside a glyph keeps it.
+    layout_padding: int = Field(2, ge=0, le=64)
+    # A table is only as good as its cell text, which must be Cyrillic too: the pipeline
+    # default is PP-OCRv5_server_rec and knows no Russian.
+    tables: bool = True
+    # Empty keeps PaddleOCR's default SLANet for wired and wireless tables. Set a name
+    # (for example SLANeXt_wired) to trade memory for harder accounting tables.
+    table_structure_model: str = ""
+
+    @model_validator(mode="after")
+    def _tables_need_layout(self) -> PaddleSettings:
+        if self.tables and not self.layout:
+            raise ValueError("tables=true requires layout=true: a table region is a layout region")
+        return self
 
     @property
     def resolved_det(self) -> str:
