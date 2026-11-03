@@ -14,6 +14,7 @@ import argparse
 import collections
 import datetime
 import json
+import os
 import pathlib
 
 QUOTA_WORDS = (
@@ -26,8 +27,29 @@ QUOTA_WORDS = (
     "out of credits",
 )
 # Our own misconfiguration, not the subscription answering: counting it teaches the operator
-# to ignore the alarm.
-OUR_FAULT = ("invalid model selection", "not recognized")
+# to ignore the alarm. The transport lines belong here too - an ssh mux hiccup on our side kept
+# "1 not SUCCESS" alive in every window for hours and taught exactly that.
+OUR_FAULT = (
+    "invalid model selection",
+    "not recognized",
+    "mux_client_request_session",
+    "send fds failed",
+    "Connection refused",
+    "Connection reset",
+    "Timeout",
+    "Killed",
+    "No such file",
+)
+# A disabled account is not a quota: no wait fixes it and no retry is allowed to.
+BANNED_WORDS = (
+    "has been disabled in this account",
+    "violation of Terms of Service",
+    "PERMISSION_DENIED",
+)
+
+
+def banned(rows: list[dict]) -> int:
+    return sum(1 for row in rows if any(w in (row.get("stderr_tail") or "") for w in BANNED_WORDS))
 
 
 def recent(path: pathlib.Path, minutes: int) -> list[dict]:
@@ -45,7 +67,11 @@ def recent(path: pathlib.Path, minutes: int) -> list[dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="agy_quota", description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--log", type=pathlib.Path, default=pathlib.Path.home() / ".cache/ocrrag/agy/shim.jsonl"
+        "--log",
+        type=pathlib.Path,
+        default=pathlib.Path(
+            os.environ.get("QUOTA_LOG") or pathlib.Path.home() / ".cache/ocrrag/agy/shim.jsonl"
+        ),
     )
     parser.add_argument("--minutes", type=int, default=10)
     args = parser.parse_args()
@@ -67,6 +93,10 @@ def main() -> int:
         reasons[hit or f"error:{(tail[-60:] or row.get('status', '?')).strip()}"] += 1
     summary = "; ".join(f"{name} x{count}" for name, count in reasons.most_common(3)) or "-"
     print(f"{len(rows)} {len(bad)} {summary}")
+    # Printed on the same line so the shell needs no vocabulary of its own to tell a ban from a
+    # quota: they have different fixes and different urgencies.
+    if banned(rows):
+        print(f"banned={banned(rows)}")
     return 0
 
 
