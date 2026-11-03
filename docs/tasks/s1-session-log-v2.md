@@ -12,7 +12,7 @@ scope:
   - apps/web/src/api/schema.d.ts
   - docs/tasks/s1-session-log-v2.md
 depends_on: [s1-answer-events-and-flags]
-status: done
+status: review
 dod:
   - format-version
   - write-tool-events
@@ -71,3 +71,9 @@ dod:
 - `PipelineService.ask` получил `progress`, чтобы сервис мог писать шаги; `s1-api-sse` передаст тот же
   sink в поток.
 - Удаление и HTTP-переименование - в `s1-api-sse`; здесь только формат и чтение.
+
+## Почему снова review
+`86c1d31 fix(web): keep the recent dialogues to the window and group them by day` изменил
+`packages/session-jsonl` уже после закрытия задачи: `log.py`, `__init__.py`, `tests/test_log.py`
+получили 66 строк. Код в PR смотрит `make arch-scope`, поэтому задача открыта, пока эти строки
+не прочитаны на ревью.
