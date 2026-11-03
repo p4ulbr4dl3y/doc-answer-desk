@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 
 import { useSessions } from '@/api/queries'
 import type { SessionInfo } from '@/api/types'
 import { formatTime } from '@/lib/format'
 import { groupByDay } from '@/lib/recent'
+import { useMoreBelow } from '@/lib/scroll'
 
 import { Button, ErrorNotice, Skeleton } from './ui'
 
@@ -54,10 +55,17 @@ export function RecentDialogs() {
     [sessions.data],
   )
   const groups = useMemo(() => groupByDay(rows), [rows])
+  // The list is cut by its ceiling, and a cut that does not say so reads as the end of the
+  // history. The mask is surface-agnostic and takes no room, so it can appear and go.
+  const listRef = useRef<HTMLDivElement>(null)
+  const more = useMoreBelow(listRef, `${rows.length}:${needle}`)
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-2 border-b border-rule pb-2">
+    // The rail is one bounded column: heading, search, list and pager share a ceiling, and
+    // the list is the only part that scrolls. A ceiling on the list alone meant the page
+    // grew by whatever sat around it — 31px of scrollbar under a screen that fits.
+    <div className="lg:flex lg:max-h-[calc(100dvh-10rem)] lg:flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule pb-2">
         <h2 className="rule-label">Недавние диалоги</h2>
         <Button
           variant="ghost"
@@ -84,7 +92,7 @@ export function RecentDialogs() {
         </Button>
       </div>
       {searchOpen ? (
-        <label className="block py-2">
+        <label className="block shrink-0 py-2">
           <span className="sr-only">Найти диалог</span>
           <input
             autoFocus
@@ -125,7 +133,12 @@ export function RecentDialogs() {
           <>
             {/* Below `lg` the column is a section of the page, not a pinned rail: nesting a
                 scroll area inside the page scroll on a phone traps the thumb. */}
-            <div className="lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto lg:overscroll-contain">
+            <div
+              ref={listRef}
+              className={`lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain ${
+                more ? 'scroll-shade' : ''
+              }`}
+            >
               {groups.map((group) =>
                 /* A heading over a single row is a heading over nothing: it costs a line to
                    say what the row could say itself. One dialogue in a day is a fact about
@@ -163,7 +176,12 @@ export function RecentDialogs() {
               )}
             </div>
             {sessions.hasNextPage ? (
-              <div className="border-t border-rule pt-3">
+              <div className="shrink-0 border-t border-rule pt-3">
+                {/* The pager sits outside the scroll, so it is visible before the reader
+                    reaches the list's end. It therefore says what it is — a fact about the
+                    whole rail — instead of reading as the list's last row: the newest
+                    `rows.length` are on screen, the rest are older. */}
+                <p className="mb-1 text-caption text-ink-faint">Показаны последние {rows.length}</p>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -177,6 +195,6 @@ export function RecentDialogs() {
           </>
         )
       ) : null}
-    </>
+    </div>
   )
 }

@@ -99,13 +99,13 @@ describe('RecentDialogs', () => {
     expect(screen.getByText('Без времени')).toBeInTheDocument()
   })
 
-  it('scrolls the list, not the page, once the column is pinned', () => {
+  it('bounds the whole rail, so the list is the only thing that scrolls', () => {
     const { container } = render(<RecentDialogs />)
 
-    // `lg:max-h` + `lg:overflow-y-auto` is the whole ceiling.
-    expect(container.querySelector('.lg\\:overflow-y-auto')).toHaveClass(
-      'lg:max-h-[calc(100dvh-13rem)]',
-    )
+    // The ceiling belongs to the rail — heading, search, list and pager — not to the list:
+    // a ceiling on the list alone let the page grow by whatever sat around it.
+    expect(container.firstElementChild).toHaveClass('lg:max-h-[calc(100dvh-10rem)]')
+    expect(container.querySelector('.lg\\:overflow-y-auto')).toHaveClass('lg:flex-1')
   })
 
   it('hides the field until it is asked for, then searches the whole history', async () => {
@@ -163,6 +163,9 @@ describe('RecentDialogs', () => {
 
     const more = screen.getByRole('button', { name: 'Показать ещё' })
     expect(more.closest('.lg\\:overflow-y-auto')).toBeNull()
+    // It is visible before the list is scrolled to its end, so it names the slice instead
+    // of pretending to be the last row.
+    expect(screen.getByText('Показаны последние 3')).toBeVisible()
 
     await userEvent.click(more)
     expect(history.fetchNextPage).toHaveBeenCalledOnce()
@@ -170,6 +173,7 @@ describe('RecentDialogs', () => {
     history.hasNextPage = false
     rerender(<RecentDialogs />)
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Показаны последние/)).not.toBeInTheDocument()
   })
 
   it('shows a page of rows as a few days, not as a wall of twenty', () => {
