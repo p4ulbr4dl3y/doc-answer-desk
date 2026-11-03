@@ -360,7 +360,7 @@ export function SearchScreen() {
                 size="sm"
                 onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
               >
-                Показать ещё {Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) - k}
+                Показать ещё
               </Button>
             </footer>
           ) : null}
