@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import threading
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,37 @@ def render(
 ) -> list[RenderedPage]:
     options = {"dpi": 72, "max_side": 1000, **overrides}
     return list(iter_pages(data, media_type=media_type, **options))
+
+
+# --- one engine, one thread -------------------------------------------------
+
+
+def test_the_engine_survives_pages_asked_for_at_once():
+    """PDFium is not thread safe and does not raise when two threads meet: it segfaults.
+
+    A page viewer asks for several pages at once, so this used to kill the whole API
+    process inside `FPDF_RenderPageBitmap`. The threads here are the ones that crashed it;
+    with the engine serialised they all answer, and all answer the same page.
+    """
+    data = fixture("single.pdf")
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def render_one() -> None:
+        try:
+            (page,) = render(data)
+            results.append(pixels(page))
+        except BaseException as exc:  # a crash here is the finding, not a test failure
+            errors.append(exc)
+
+    threads = [threading.Thread(target=render_one) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert errors == []
+    assert results == [SINGLE_PAGE_PIXELS_SHA256] * 8
 
 
 # --- parity ----------------------------------------------------------------

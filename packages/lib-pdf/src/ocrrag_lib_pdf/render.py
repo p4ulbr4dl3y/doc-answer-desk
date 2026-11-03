@@ -8,7 +8,9 @@ bbox relative to the raster the page viewer shows.
 from __future__ import annotations
 
 import io
+import threading
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import cast
 
@@ -17,6 +19,19 @@ from ocrrag_core import OcrFailed, UnsupportedFormat
 from PIL import Image
 
 PDF_MAGIC = b"%PDF-"
+
+# PDFium is not thread safe, and it does not raise when two threads meet: it segfaults.
+# A page viewer asks for several pages at once, so the second request used to abort the
+# whole API process inside `FPDF_RenderPageBitmap` (SIGSEGV in `GetGlyphsBBox`). The engine
+# is therefore serialised for the whole life of one document handle: correctness of a
+# process beats throughput of a raster that is cached after the first read anyway.
+_PDFIUM_LOCK = threading.RLock()
+
+
+@contextmanager
+def _engine() -> Iterator[None]:
+    with _PDFIUM_LOCK:
+        yield
 
 
 @dataclass(frozen=True)
@@ -53,11 +68,12 @@ def page_count(data: bytes, media_type: str) -> int:
     the caller asked for something this library cannot rasterise.
     """
     if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
-        document = _open_pdf(data)
-        try:
-            return len(document)
-        finally:
-            document.close()
+        with _engine():
+            document = _open_pdf(data)
+            try:
+                return len(document)
+            finally:
+                document.close()
     if media_type.startswith("image/"):
         return 1
     raise UnsupportedFormat(f"cannot rasterise {media_type!r} (pdf or image only)")
@@ -71,20 +87,28 @@ def _open_pdf(data: bytes) -> pdfium.PdfDocument:
 
 
 def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]:
-    document = _open_pdf(data)
+    with _engine():
+        document = _open_pdf(data)
     try:
-        for index in range(len(document)):
+        with _engine():
+            count = len(document)
+        for index in range(count):
             try:
-                # pypdfium2 5 leaves `scale` unannotated, so a type checker infers `int`
-                # from the default; the runtime documents float (dpi / 72).
-                render = cast("Callable[..., pdfium.PdfBitmap]", document[index].render)
-                bitmap = render(scale=dpi / 72)
+                # Every call into the engine is serialised, not the whole document: the
+                # generator must be able to yield a page and resume later, and a lock held
+                # across `yield` would be released by whoever collects the generator next.
+                with _engine():
+                    # pypdfium2 5 leaves `scale` unannotated, so a type checker infers
+                    # `int` from the default; the runtime documents float (dpi / 72).
+                    render = cast("Callable[..., pdfium.PdfBitmap]", document[index].render)
+                    bitmap = render(scale=dpi / 72)
                 image = bitmap.to_pil().convert("RGB")
             except Exception as exc:
                 raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
             yield _fit(image, index=index, max_side=max_side)
     finally:
-        document.close()
+        with _engine():
+            document.close()
 
 
 def _render_image(data: bytes, *, max_side: int) -> RenderedPage:
