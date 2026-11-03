@@ -452,6 +452,43 @@ def test_third_party_imports_must_be_declared_dependencies(tmp_path, monkeypatch
     assert arch._check_declared_dependencies(arch.Repo(root=tmp_path, packages=(declared,))) == []
 
 
+def test_an_import_offered_as_an_extra_is_declared(tmp_path, monkeypatch):
+    """A heavy optional dependency is still a dependency: `[paddle]` is a promise, not a wish."""
+    monkeypatch.setattr(arch, "_MODULE_DISTRIBUTIONS", {"paddleocr": frozenset({"paddleocr"})})
+    plugin = package(tmp_path, "plugin-demo")
+    backend = plugin.path / "src/ocrrag_plugin_demo/backend.py"
+    backend.parent.mkdir(parents=True)
+    backend.write_text(
+        "def load():\n    try:\n        import paddleocr\n    except ImportError:\n"
+        "        raise RuntimeError('no paddle')\n",
+        encoding="utf-8",
+    )
+    optional = arch.Package(
+        path=plugin.path,
+        dir_name="plugin-demo",
+        project_name="ocrrag-plugin-demo",
+        modules=("ocrrag_plugin_demo",),
+        entry_points=plugin.entry_points,
+        dependencies=(),
+        extras={"paddle": ("paddleocr>=3.7,<4",)},
+    )
+    assert arch._check_declared_dependencies(arch.Repo(root=tmp_path, packages=(optional,))) == []
+
+    # and the rule still bites when the import is in no extra at all
+    required = arch.Package(
+        path=plugin.path,
+        dir_name="plugin-demo",
+        project_name="ocrrag-plugin-demo",
+        modules=("ocrrag_plugin_demo",),
+        entry_points=plugin.entry_points,
+        dependencies=(),
+        extras={"paddle": ("paddlepaddle>=3.2,<3.3",)},
+    )
+    violations = arch._check_declared_dependencies(arch.Repo(root=tmp_path, packages=(required,)))
+    assert [v.code for v in violations] == ["ARCH028"]
+    assert "paddleocr" in violations[0].message
+
+
 def test_plugin_without_ocrrag_entry_points_is_reported(tmp_path):
     plugin = package(tmp_path, "plugin-demo", entry_points={"console_scripts": {"demo": "x:y"}})
     repo = arch.Repo(root=tmp_path, packages=(plugin,), ports=frozenset({"ocr"}))

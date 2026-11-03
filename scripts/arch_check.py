@@ -771,6 +771,9 @@ class Package:
     modules: tuple[str, ...]
     entry_points: Mapping[str, Mapping[str, str]]
     dependencies: tuple[str, ...]
+    # `[project.optional-dependencies]`: an import behind an `ImportError` guard is a real
+    # dependency, it just lives in an extra so the base wheel stays light. Paddle is ~1 GB.
+    extras: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> Package:
@@ -785,7 +788,19 @@ class Package:
             modules=modules,
             entry_points=project.get("entry-points", {}),
             dependencies=tuple(project.get("dependencies", [])),
+            extras={
+                extra: tuple(requirements)
+                for extra, requirements in project.get("optional-dependencies", {}).items()
+            },
         )
+
+    @property
+    def declared(self) -> frozenset[str]:
+        """Every distribution this package promises to install, required or optional."""
+        requirements = list(self.dependencies)
+        for extra in self.extras.values():
+            requirements.extend(extra)
+        return frozenset(_normalize_dist(_requirement_name(dep)) for dep in requirements)
 
     @property
     def ports(self) -> tuple[str, ...]:
@@ -1206,6 +1221,10 @@ def _check_declared_dependencies(repo: Repo) -> list[Violation]:
     `dependencies` entry passes locally and breaks a wheel install. The same is true for
     a third-party package that is only present as somebody else's transitive dependency:
     it works until that parent changes or the wheel is installed alone.
+
+    An extra counts as declared: `paddleocr` is imported inside `build_recognizer` behind
+    `except ImportError` and offered as `[paddle]`, which is a promise to the user, only a
+    lighter base install.
     """
     module_to_project = {
         module: package.project_name for package in repo.packages for module in package.modules
@@ -1213,7 +1232,7 @@ def _check_declared_dependencies(repo: Repo) -> list[Violation]:
     installed = _module_distributions()
     out: list[Violation] = []
     for package in repo.packages:
-        declared = {_normalize_dist(_requirement_name(dep)) for dep in package.dependencies}
+        declared = package.declared
         own = set(package.modules)
         for path in sorted((package.path / "src").rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
