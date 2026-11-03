@@ -5,8 +5,9 @@ import { can, useDocuments, useLiveAsk, useMe, useSessions } from '@/api/queries
 import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
+import { RecentDialogs } from '@/components/RecentDialogs'
 import { RequestSettings } from '@/components/RequestSettings'
-import { Button, EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
+import { EmptyState, ErrorNotice, Skeleton } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
 import { KEEP_PLACE } from '@/lib/nav'
@@ -16,7 +17,6 @@ import {
   documentsDative,
   documentOption,
   documentsLabel,
-  formatDate,
 } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
@@ -28,6 +28,10 @@ export function NewChatScreen() {
   const ask = useLiveAsk()
   const navigate = useNavigate()
   const sessions = useSessions(20)
+  const rows = useMemo(
+    () => sessions.data?.pages.flatMap((page) => page.sessions) ?? [],
+    [sessions.data],
+  )
   // The picker needs names, and one page covers a normal corpus; a document that is
   // missing from it still keeps its id in the link and is named honestly in the chip.
   const corpus = useDocuments(undefined, 200)
@@ -223,40 +227,12 @@ export function NewChatScreen() {
               Пока ни одного диалога. Первый вопрос появится здесь.
             </p>
           ) : (
-            <>
-              <ul className="divide-y divide-rule">
-                {sessions.data.pages.flatMap((page) =>
-                  page.sessions.map((session) => (
-                    <li key={session.session_id}>
-                      <Link
-                        to="/chat/$sessionId"
-                        params={{ sessionId: session.session_id }}
-                        className="group -mx-2 block min-h-14 rounded-control px-2 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
-                      >
-                        <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
-                          {session.title}
-                        </p>
-                        <p className="numeric mt-1 font-mono text-caption text-ink-faint">
-                          {formatDate(session.started_at)}
-                        </p>
-                      </Link>
-                    </li>
-                  )),
-                )}
-              </ul>
-              {sessions.hasNextPage ? (
-                <div className="border-t border-rule pt-3">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void sessions.fetchNextPage()}
-                    disabled={sessions.isFetchingNextPage}
-                  >
-                    {sessions.isFetchingNextPage ? 'Загружаю…' : 'Показать ещё'}
-                  </Button>
-                </div>
-              ) : null}
-            </>
+            <RecentDialogs
+              rows={rows}
+              hasNextPage={sessions.hasNextPage}
+              isFetchingNextPage={sessions.isFetchingNextPage}
+              onMore={() => void sessions.fetchNextPage()}
+            />
           )
         ) : null}
       </aside>

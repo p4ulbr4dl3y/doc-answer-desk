@@ -1,6 +1,7 @@
 """Append-only JSONL session log. App-level data, not a core port or plugin."""
 
 from .log import (
+    FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
     SESSION_ID_PATTERN,
     SUPPORTED_VERSIONS,
@@ -21,6 +22,7 @@ from .log import (
 )
 
 __all__ = [
+    "FALLBACK_TITLE_CHARS",
     "FORMAT_VERSION",
     "SESSION_ID_PATTERN",
     "SUPPORTED_VERSIONS",
