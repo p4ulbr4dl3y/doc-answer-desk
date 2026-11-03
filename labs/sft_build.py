@@ -378,6 +378,10 @@ class Builder:
             ).hexdigest()[:16],
         }
         self.pipeline = pipeline
+        # A refusal row costs a second teacher call per chunk. On a soak that doubles the wall
+        # clock, and the dataset only needs 30-35% refusals, not one per chunk. The choice is a
+        # hash of the chunk, so a resumed run makes exactly the same decisions.
+        self.negatives_share = 1.0
         self.run: sft_runs.Run | None = None
         # Only a provider that publishes a price can be charged in dollars.
         self.priced = bool(config.get("api_key"))
@@ -720,6 +724,8 @@ class Builder:
                     "reasoning": None,
                 }
             )
+            if self.skip_negative(chunk["chunk_id"]):
+                return records
             return await self.negative(chunk, question, reference, meta, records, window)
         with sft_runs.tag(f"answer:positive:{chunk['chunk_id']}"):
             answer = await self.pipeline.ask(question, hits=window)
@@ -772,8 +778,16 @@ class Builder:
                 "reasoning": None,
             }
         )
-
+        if self.skip_negative(chunk["chunk_id"]):
+            return records
         return await self.negative(chunk, question, reference, meta, records, window)
+
+    def skip_negative(self, chunk_id: str) -> bool:
+        """Deterministic per chunk, so a resumed run skips exactly the same refusals."""
+        if self.negatives_share >= 1.0:
+            return False
+        bucket = int(hashlib.sha256(chunk_id.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+        return bucket >= self.negatives_share
 
 
 def _resume_dir(value: str | None) -> Any:
@@ -808,6 +822,16 @@ async def build(args: argparse.Namespace) -> int:
     )
     exclude: set[str] = set()
     for path in sorted(Path(args.dataset_dir).expanduser().glob("plain-v1*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                exclude.add(json.loads(line)["meta"]["chunk_id"])
+    # Every earlier run is paid work too, and a top-up started from the dataset directory alone
+    # would happily re-ask the chunks a previous run already answered. The run being resumed is
+    # the single exception: its chunks are skipped by `run.done`, not by this filter.
+    resumed = Path(args.resume).expanduser() if args.resume and args.resume != "latest" else None
+    for path in sorted(sft_runs.ROOT.glob("*/records.jsonl")):
+        if resumed and path.parent == resumed:
+            continue
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 exclude.add(json.loads(line)["meta"]["chunk_id"])
@@ -853,6 +877,7 @@ async def build(args: argparse.Namespace) -> int:
         sft_cache.set_sink(run.call)
         print(f"run dir: {run.dir}")
         builder = Builder(spec, pipeline, teacher_config)
+        builder.negatives_share = max(0.0, min(1.0, args.negatives_share))
         builder.run = run
         builder.titles = sft_rig.document_titles(chunks[0]["ns"])
         print(f"titles loaded: {len(builder.titles)}")
@@ -1005,6 +1030,13 @@ def main() -> int:
     )
     parser.add_argument(
         "--max-chars", type=int, default=3200, dest="max_chars", help="longest fragment taken"
+    )
+    parser.add_argument(
+        "--negatives-share",
+        type=float,
+        default=1.0,
+        dest="negatives_share",
+        help="share of chunks that also get a refusal row (0.5 halves the teacher calls)",
     )
     parser.add_argument(
         "--dataset-dir",
