@@ -11,12 +11,14 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from ocrrag_core import Citation, Hit, Turn
+from ocrrag_core import SNIPPET_CHARS, Citation, Hit, Turn, citation_snippet
 
 CITATION_RE: Final = re.compile(r"\[([^\[\]\s]+)\]")
+# Where a sentence ends. A claim is the sentence that carries the marker, not the answer:
+# the dock checks one statement against one passage, and a whole answer has no anchor.
+SENTENCE_END: Final = re.compile(r"(?<=[.!?…])\s+|\n{2,}")
 FENCE_RE: Final = re.compile(r"```.*?```", re.DOTALL)
 MD_LINK_RE: Final = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
-SNIPPET_CHARS: Final = 280
 
 
 def citation_markers(text: str) -> list[str]:
@@ -53,14 +55,37 @@ def _strip_prose(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", prose)
 
 
-def citation(hit: Hit) -> Citation:
+def citing_sentence(text: str, marker: str) -> str | None:
+    """The sentence that carries `[marker]`, or None when the marker is not in `text`.
+
+    The citation is quoted against the sentence that asked for it: this is the window the
+    snippet is cut around, so the reader's highlight has a sentence to land on.
+    """
+    needle = f"[{marker}]"
+    at = text.find(needle)
+    if at < 0:
+        return None
+    start = 0
+    end = len(text)
+    for match in SENTENCE_END.finditer(text):
+        if match.end() <= at:
+            start = match.end()
+            continue
+        if match.start() >= at + len(needle) or match.start() > at:
+            end = match.start()
+            break
+    return strip_citation_markers(text[start:end]).strip() or None
+
+
+def citation(hit: Hit, claim: str | None = None) -> Citation:
+    """A citation of `hit`, quoted around the sentence `claim` that cited it."""
     chunk = hit.chunk
     return Citation(
         document_id=chunk.document_id,
         chunk_id=chunk.id,
         page_from=chunk.page_from,
         page_to=chunk.page_to,
-        snippet=chunk.text[:SNIPPET_CHARS],
+        snippet=citation_snippet(chunk.text, claim=claim, limit=SNIPPET_CHARS),
         source=hit.source,
         block_ids=chunk.block_ids,
     )
@@ -79,8 +104,14 @@ def resolve_citations(
     markers: Sequence[str],
     seen: Mapping[str, Hit],
     history: Mapping[str, Citation] | None = None,
+    text: str | None = None,
 ) -> list[Citation]:
-    """Markers in prose order, deduplicated, only for chunks the model saw."""
+    """Markers in prose order, deduplicated, only for chunks the model saw.
+
+    `text` is the prose the markers came from; each new citation is quoted around the
+    sentence that carries its marker, so the fragment the reader checks is the fragment
+    the answer leaned on.
+    """
     history = history or {}
     result: list[Citation] = []
     used: set[str] = set()
@@ -89,7 +120,8 @@ def resolve_citations(
             continue
         hit = seen.get(chunk_id)
         if hit is not None:
-            result.append(citation(hit))
+            claim = citing_sentence(text, chunk_id) if text else None
+            result.append(citation(hit, claim))
             used.add(chunk_id)
         elif chunk_id in history:
             result.append(history[chunk_id])
@@ -102,6 +134,7 @@ __all__ = [
     "SNIPPET_CHARS",
     "citation",
     "citation_markers",
+    "citing_sentence",
     "history_citations",
     "resolve_citations",
     "strip_citation_markers",

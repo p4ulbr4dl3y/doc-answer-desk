@@ -258,6 +258,9 @@ class Citation(Spec):
     chunk_id: str
     page_from: int
     page_to: int
+    # A window of the chunk around the sentence that cited it, not its head and not the
+    # page: the reader checks one statement against one passage. Cut at sentence bounds and
+    # bounded by `SNIPPET_CHARS`; an ellipsis on either side says the window was trimmed.
     snippet: str
     source: str = ""
     # The blocks of the cited chunk: the link between a citation and the scan it came

@@ -121,6 +121,25 @@ describe('VerificationDock', () => {
     expect(document.querySelectorAll('blockquote mark')).toHaveLength(0)
   })
 
+  it('admits a trimmed fragment instead of calling it wordless', () => {
+    // A window cut around the citing sentence carries an ellipsis on the side it lost: the
+    // words of the claim may be in the part that was cut, so "no matches" would be a guess.
+    const window = citation({
+      snippet: '…Общественные объединения равны перед законом. Никто не может быть принуждён…',
+    })
+    dock({
+      open: [window],
+      sources: new Map([
+        [
+          citationKey(window),
+          { number: 2, question: 'о чём конституция', claim: 'Государство платит налоги' },
+        ],
+      ]),
+    })
+    expect(screen.getByText(/Фрагмент обрезан — сверьте по смыслу/)).toBeInTheDocument()
+    expect(screen.queryByText(/Совпадений по словам нет/)).not.toBeInTheDocument()
+  })
+
   it('does not paint the whole passage when the claim is the passage', () => {
     // An answer that copied the page marks nothing: a sweep over half the fragment says
     // "everything here", which is the same as saying nothing.

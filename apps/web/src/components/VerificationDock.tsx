@@ -368,8 +368,11 @@ function CitationPanel({
   // The store keeps a fragment, not the page: a quote that stops mid-sentence is not the
   // source running out, and a reader who thinks it is will not go looking for the rest.
   // `snippetText` finishes every such quote with `…`, so the test is on what the server kept.
+  // A snippet cut around a sentence carries the ellipsis on the side it was cut: an ellipsis
+  // anywhere is the fragment admitting it is one, even when the sentence it ends on is whole.
   const stored = cleanSnippet(citation.snippet)
-  const cut = stored.length > 0 && !/[.!?…»)]\s*$/u.test(stored.trim())
+  const trimmed = stored.trim()
+  const cut = trimmed.length > 0 && (/^(…|\.\.\.)/u.test(trimmed) || !/[.!?…»)]$/u.test(trimmed))
 
   return (
     <div className="space-y-4">
@@ -403,10 +406,15 @@ function CitationPanel({
           </p>
         </blockquote>
 
-        {/* Silence would read as a broken highlighter; the panel says what it found. */}
+        {/* Silence would read as a broken highlighter; the panel says what it found.
+            An untrimmed fragment with no shared word says the claim is nowhere in the
+            passage. A trimmed one says nothing of the kind: the words may be in the part
+            that was cut, and "no matches" would then be the panel's guess, not its find. */}
         {overlap?.empty && claim ? (
           <p className="mt-2 text-caption leading-5 text-ink-faint">
-            Совпадений по словам нет — сверьте по смыслу.
+            {cut
+              ? 'Фрагмент обрезан — сверьте по смыслу.'
+              : 'Совпадений по словам нет — сверьте по смыслу.'}
           </p>
         ) : null}
 

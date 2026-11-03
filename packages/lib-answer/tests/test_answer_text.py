@@ -200,3 +200,37 @@ def test_verdict_rejects_a_partial_object() -> None:
 
     assert parse_verdict('{"answer": "500"}') is None
     assert parse_verdict("просто текст") is None
+
+
+# --- the fragment a citation is quoted around -----------------------------
+
+FILLER = "Вводная часть договора перечисляет стороны и их реквизиты. "
+
+
+def long_chunk(body: str) -> str:
+    return FILLER * 10 + body + FILLER * 10
+
+
+def test_a_citation_is_quoted_around_the_sentence_that_cited_it():
+    chunk = long_chunk("Арендатор платит сто рублей за квадратный метр в месяц.")
+    seen = {"a1": hit("a1", chunk)}
+    text = "Аренда склада стоит дорого [a1]."
+    snippet = resolve_citations(["a1"], seen, text=text)[0].snippet
+    assert "сто рублей" in snippet, "the words of the citing sentence must be in the quote"
+    assert snippet.startswith("…"), "the fragment says it was cut before its start"
+    assert len(snippet) <= 601
+
+
+def test_a_citation_without_prose_still_shows_the_head_of_the_chunk():
+    chunk = long_chunk("Арендатор платит сто рублей за квадратный метр в месяц.")
+    snippet = resolve_citations(["a1"], {"a1": hit("a1", chunk)})[0].snippet
+    assert snippet.startswith("Вводная часть")
+    assert len(snippet) <= 601
+
+
+def test_the_citing_sentence_never_carries_its_marker():
+    text = "Штраф пятьсот рублей [a1], срок тридцать дней [b2]."
+    seen = {"a1": hit("a1", FILLER * 20), "b2": hit("b2", FILLER * 20)}
+    resolved = resolve_citations(["a1", "b2"], seen, text=text)
+    assert all("[a1]" not in item.snippet and "[b2]" not in item.snippet for item in resolved)
+    assert "пятьсот рублей" not in resolved[1].snippet

@@ -306,7 +306,9 @@ class PlainAnswerer(Answerer):
         # structured verdict outranks that guess in both directions: a chunk quoted next to
         # "no data here" must not turn the refusal into a grounded answer.
         markers = citation_markers(denied if denied is not None else text)
-        citations = resolve_citations(markers, seen, earlier)[: opts.max_citations]
+        citations = resolve_citations(markers, seen, earlier, text=denied or text)[
+            : opts.max_citations
+        ]
         refused = denied is not None and not citations
         if denied is not None:
             text = denied or REFUSAL_FALLBACK

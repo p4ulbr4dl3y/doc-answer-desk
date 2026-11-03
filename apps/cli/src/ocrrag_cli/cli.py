@@ -20,7 +20,15 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import anyio
-from ocrrag_core import Answer, ConfigError, OcrRagError, Registry, StoreFilter
+from ocrrag_core import (
+    SNIPPET_CHARS,
+    Answer,
+    ConfigError,
+    OcrRagError,
+    Registry,
+    StoreFilter,
+    citation_snippet,
+)
 from ocrrag_services import (
     DEFAULT_SEARCH_K,
     DEFAULT_SESSIONS_ROOT,
@@ -38,10 +46,6 @@ from ocrrag_services import (
 EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
-
-# Same window as `Answer` citations in the core (`_finalize`): a reader should not see a
-# different snippet length depending on whether they asked or searched.
-SNIPPET_CHARS = 280
 
 
 def main(argv: Sequence[str] | None = None, *, registry: Registry | None = None) -> int:
@@ -291,7 +295,7 @@ async def _search(service: PipelineService, args: argparse.Namespace) -> int:
         sys.stdout.write(
             f"[{number}] {hit.document_id} {pages} ({hit.chunk_id}) "
             f"score={hit.score:.4f} kind={hit.score_kind}\n"
-            f"    {hit.text[:SNIPPET_CHARS]}\n"
+            f"    {citation_snippet(hit.text, claim=args.query, limit=SNIPPET_CHARS)}\n"
         )
     return EXIT_OK
 

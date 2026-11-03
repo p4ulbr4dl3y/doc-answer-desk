@@ -54,6 +54,7 @@ from .ports import (
 )
 from .registry import Registry
 from .rules import check_rules
+from .snippet import citation_snippet
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import INDEX_PORTS, STAGE_KINDS, validate_structure
 from .tables import attach_tables
@@ -992,7 +993,10 @@ class Pipeline:
                 chunk_id=hit.chunk.id,
                 page_from=hit.chunk.page_from,
                 page_to=hit.chunk.page_to,
-                snippet=hit.chunk.text[:280],
+                # Auto-citations have no marker, so the answer's own words pick the
+                # window; the head of a chunk is where the previous one stopped, not
+                # where this answer's evidence is.
+                snippet=citation_snippet(hit.chunk.text, claim=answer.text),
                 source=hit.source,
                 block_ids=hit.chunk.block_ids,
             )
