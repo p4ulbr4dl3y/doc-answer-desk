@@ -55,6 +55,12 @@ import { usePageTitle } from '@/lib/title'
  * the response that mints it, so the reveal is the only copy that will ever exist and it
  * says so.
  */
+/**
+ * The row's geometry, written once: the heading and the cells are the same six columns, and
+ * two copies of that list drift the first time a column changes.
+ */
+const COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_6.5rem_7rem_7rem_2.25rem]'
+
 export function AccessScreen() {
   usePageTitle('Доступ')
   const me = useMe()
@@ -126,7 +132,9 @@ export function AccessScreen() {
   const adminScope = SCOPE_CHOICES.find((choice) => choice.value === 'keys:admin')
 
   return (
-    <div className="space-y-6">
+    // The same work-screen column as the queue: a five-column table of ten-character cells
+    // does not need 1240px, and a narrow block must not stretch the canvas (ADR-0049).
+    <div className="mx-auto w-full max-w-5xl space-y-6">
       <PageHeader
         title="Доступ"
         description={
@@ -136,7 +144,172 @@ export function AccessScreen() {
             ? 'Приложение открыто локально и ключа не спрашивает. Ключи понадобятся, когда его откроют по сети.'
             : (summary ?? undefined)
         }
+        /* Issuing a key is the screen's action, so it stands in the screen's head — and it
+           is gone while the form is open, because two controls for one act is one too many.
+           Filled on the first run, quiet afterwards: with a list to read, the list is the
+           answer and the button is not the point. */
+        actions={
+          creating || secret ? null : (
+            <Button
+              variant={rows.length === 0 ? 'primary' : 'secondary'}
+              onClick={() => setCreating(true)}
+            >
+              Новый ключ
+            </Button>
+          )
+        }
       />
+
+      {/* The form and the secret stand above the list, next to the button that opened them:
+          a form that appears under a long table is a button that seems to do nothing. */}
+      {secret ? (
+        <section className="space-y-3 border-b border-rule pb-5">
+          <div className="space-y-1.5">
+            <h2 className="font-serif text-title-sm text-ink">Секрет ключа «{secret.name}»</h2>
+            <p className="text-small text-ink-soft">
+              Показывается один раз. Передайте тому, кому выдан ключ.
+            </p>
+          </div>
+          {/* The secret is a line of data, not a form: two rules across the page, no box.
+              `break-all` because a 48-character secret must wrap inside the column instead
+              of pushing the page sideways on a phone. */}
+          <code className="block w-full break-all border-y border-rule-strong py-3 font-mono text-body text-ink">
+            {secret.value}
+          </code>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Filled, because copying the secret is the act this screen exists for;
+                dismissing it is the quieter of the two. */}
+            <Button size="sm" onClick={() => void copy(secret.value)}>
+              {copyState === 'copied'
+                ? 'Скопировано'
+                : copyState === 'failed'
+                  ? 'Не скопировалось'
+                  : 'Скопировать'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSecret(null)
+                setCreating(false)
+              }}
+            >
+              Готово
+            </Button>
+            <span aria-live="polite" className="sr-only">
+              {copyState === 'copied' ? 'Секрет скопирован' : ''}
+            </span>
+          </div>
+        </section>
+      ) : creating ? (
+        <section className="space-y-4 border-b border-rule pb-5">
+          <h2 className="font-serif text-title-sm text-ink">Новый ключ</h2>
+          {/* Two columns on a desktop: what the key is and the act on one side, what it may
+              do on the other. The rights block is the tall one, so it sets the rows; each
+              side keeps its own rhythm inside them. */}
+          <form className="grid gap-4 md:grid-cols-2 md:gap-x-8" onSubmit={submit}>
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor={nameId} className="block text-small text-ink-soft">
+                  Имя
+                </label>
+                <input
+                  id={nameId}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Анна П."
+                  autoComplete="off"
+                  /* A name is a word or two: an input the width of half the screen
+                     invites a sentence, and reads as the largest field on the page. */
+                  className="field w-full max-w-sm"
+                />
+              </div>
+
+              <fieldset className="space-y-1.5">
+                <legend className="pb-1.5 text-small text-ink-soft">Срок</legend>
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  {(
+                    [
+                      ['never', 'Бессрочно'],
+                      ['90d', `${EXPIRY_HORIZON_DAYS} дней`],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label key={value} className="flex items-center gap-2 text-small text-ink-soft">
+                      <Radio
+                        name="expiry"
+                        checked={expiry === value}
+                        onChange={() => setExpiry(value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
+
+            <fieldset className="space-y-2 md:col-start-2 md:row-span-2 md:row-start-1">
+              <legend className="pb-1.5 text-small text-ink-soft">Права</legend>
+              {/* One column, in the order the rights grow: what a key reads, what it
+                  changes, and then the right that hands out other keys. */}
+              {otherScopes.map((choice) => (
+                <label key={choice.value} className="flex items-start gap-2">
+                  <Checkbox
+                    checked={scopes.includes(choice.value)}
+                    onChange={(next) => toggleScope(choice.value, next)}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-small text-ink">{choice.label}</span>
+                    {choice.detail ? (
+                      <span className="block text-caption text-ink-faint">{choice.detail}</span>
+                    ) : null}
+                  </span>
+                </label>
+              ))}
+              {/* The one right that can mint keys is not a sixth checkbox in a row of
+                  five: a line, and a sentence that names what it gives away. */}
+              {adminScope ? (
+                <label className="flex items-start gap-2 border-t border-rule pt-2">
+                  <Checkbox
+                    checked={scopes.includes('keys:admin')}
+                    onChange={(next) => toggleScope('keys:admin', next)}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-small text-ink">{adminScope.label}</span>
+                    <span className="block text-caption text-ink-faint">{adminScope.detail}</span>
+                  </span>
+                </label>
+              ) : null}
+            </fieldset>
+
+            {/* Under the fields it submits, not pinned to the bottom of the tall rights
+                column: an aligned bottom edge is worth less than a button 130px below the
+                field it belongs to. */}
+            <div className="flex flex-wrap items-center gap-2 md:col-start-1 md:row-start-2 md:self-start">
+              <Button
+                type="submit"
+                disabled={!name.trim() || scopes.length === 0 || create.isPending}
+              >
+                Создать ключ
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setCreating(false)
+                  setName('')
+                  setScopes(DEFAULT_SCOPES)
+                  setExpiry('never')
+                }}
+              >
+                Отмена
+              </Button>
+              {/* A disabled button that does not say why reads as a bug. */}
+              {scopes.length === 0 ? (
+                <span className="text-caption text-ink-faint">Отметьте хотя бы одно право.</span>
+              ) : null}
+            </div>
+          </form>
+        </section>
+      ) : null}
 
       {keys.isPending ? (
         <Skeleton rows={3} />
@@ -154,7 +327,9 @@ export function AccessScreen() {
             <div>
               {/* Sentence case, not tracked caps: a column heading is a word to glance at,
                   and the five of them set in mono caps out-shouted the keys under them. */}
-              <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_7rem_7rem_2rem] gap-3 border-b border-rule pb-1.5 text-caption text-ink-faint md:grid">
+              <div
+                className={`hidden gap-3 border-b border-rule pb-1.5 text-caption text-ink-faint md:grid ${COLUMNS}`}
+              >
                 <span>Имя</span>
                 <span>Права</span>
                 <span>Создан</span>
@@ -167,107 +342,164 @@ export function AccessScreen() {
                   const dead = key.status === 'revoked'
                   const usage = usageLine(key.usage)
                   return (
-                    <li
-                      key={key.id}
-                      className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-start gap-x-3 border-b border-rule py-2.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_7rem_7rem_2rem] md:items-center"
-                    >
-                      <div className="min-w-0 md:col-start-1 md:row-start-1">
-                        {renaming?.id === key.id ? (
-                          <form
-                            className="flex items-center gap-1"
-                            onSubmit={(event) => {
-                              event.preventDefault()
-                              const value = renaming.value.trim()
-                              if (!value) return
-                              update.mutate(
-                                { keyId: key.id, body: { name: value } },
-                                { onSuccess: () => setRenaming(null) },
-                              )
-                            }}
-                          >
-                            <input
-                              autoFocus
-                              value={renaming.value}
-                              aria-label={`Имя ключа «${key.name}»`}
-                              onChange={(event) =>
-                                setRenaming({ id: key.id, value: event.target.value })
-                              }
-                              onKeyDown={(event) => {
-                                if (event.key === 'Escape') setRenaming(null)
+                    <li key={key.id} className="border-b border-rule">
+                      <div
+                        className={`grid grid-cols-[minmax(0,1fr)_2.75rem] items-start gap-x-3 py-2.5 md:items-center ${COLUMNS}`}
+                      >
+                        <div className="min-w-0 md:col-start-1 md:row-start-1">
+                          {renaming?.id === key.id ? (
+                            <form
+                              className="flex items-center gap-1"
+                              onSubmit={(event) => {
+                                event.preventDefault()
+                                const value = renaming.value.trim()
+                                if (!value) return
+                                update.mutate(
+                                  { keyId: key.id, body: { name: value } },
+                                  { onSuccess: () => setRenaming(null) },
+                                )
                               }}
-                              className="field min-h-11 min-w-0 flex-1 md:min-h-8"
-                            />
-                            <Button type="submit" size="sm" disabled={update.isPending}>
-                              Сохранить
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>
-                              Отмена
-                            </Button>
-                          </form>
-                        ) : (
-                          <>
-                            {/* A key that no longer works is set in the faint ink: the row
-                                says so before the word "отозван" is reached. */}
-                            <p
-                              className={`truncate text-body ${dead ? 'text-ink-faint' : 'text-ink'}`}
                             >
-                              {key.name}
-                            </p>
-                            {usage ? (
-                              <p className="hidden text-caption text-ink-faint md:block">{usage}</p>
-                            ) : null}
-                          </>
-                        )}
-                        {/* The phone has no columns, so the same facts sit under the name as
+                              <input
+                                autoFocus
+                                value={renaming.value}
+                                aria-label={`Имя ключа «${key.name}»`}
+                                onChange={(event) =>
+                                  setRenaming({ id: key.id, value: event.target.value })
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Escape') setRenaming(null)
+                                }}
+                                className="field min-h-11 min-w-0 flex-1 md:min-h-8"
+                              />
+                              <Button type="submit" size="sm" disabled={update.isPending}>
+                                Сохранить
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>
+                                Отмена
+                              </Button>
+                            </form>
+                          ) : (
+                            <>
+                              {/* A key that no longer works is set in the faint ink: the row
+                                says so before the word "отозван" is reached. */}
+                              <p
+                                className={`truncate text-body ${dead ? 'text-ink-faint' : 'text-ink'}`}
+                              >
+                                {key.name}
+                              </p>
+                              {usage ? (
+                                <p className="hidden text-caption text-ink-faint md:block">
+                                  {usage}
+                                </p>
+                              ) : null}
+                            </>
+                          )}
+                          {/* The phone has no columns, so the same facts sit under the name as
                             captions - inside the cell, not across grid rows, or the 40px
                             menu button would set the height of the name's row and leave a
                             hole under it. */}
-                        <p className="text-caption text-ink-faint md:hidden">
-                          {rightsLabel(key.scopes)}
-                        </p>
-                        <p className="text-caption text-ink-faint md:hidden">
-                          {lastUsedLabel(key.last_used_at)} · {stateLabel(key)}
-                          {usage ? ` · ${usage}` : ''}
-                        </p>
-                      </div>
-                      {/* Desktop reads the four facts as columns under their headings; the
+                          <p className="text-caption text-ink-faint md:hidden">
+                            {rightsLabel(key.scopes)}
+                          </p>
+                          {/* The four facts the row calls its own: issued, last worked,
+                            still works. The phone has no columns, so the same four stand
+                            here - the issue date included, or the phone would read three. */}
+                          <p className="text-caption text-ink-faint md:hidden">
+                            {createdLabel(key)} · {lastUsedLabel(key.last_used_at)} ·{' '}
+                            {stateLabel(key)}
+                            {usage ? ` · ${usage}` : ''}
+                          </p>
+                        </div>
+                        {/* Desktop reads the four facts as columns under their headings; the
                           phone reads the same facts as two captions. One markup, two
                           geometries - each cell named so the grid does not have to guess
                           where it goes. */}
-                      <p className="hidden text-small text-ink-soft md:col-start-2 md:row-start-1 md:block">
-                        {rightsLabel(key.scopes)}
-                      </p>
-                      <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-3 md:row-start-1 md:block">
-                        {createdLabel(key)}
-                      </p>
-                      <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-4 md:row-start-1 md:block">
-                        {lastUsedLabel(key.last_used_at)}
-                      </p>
-                      <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-5 md:row-start-1 md:block">
-                        {stateLabel(key)}
-                      </p>
-                      <div className="col-start-2 row-start-1 justify-self-end md:col-start-6 md:row-start-1">
-                        {key.status === 'revoked' ? null : (
-                          <ActionsMenu
-                            label={`Действия с ключом «${key.name}»`}
-                            items={[
-                              {
-                                label: 'Переименовать',
-                                onSelect: () => setRenaming({ id: key.id, value: key.name }),
-                              },
-                              {
-                                label: 'Новый секрет',
-                                onSelect: () => setConfirm({ kind: 'rotate', key }),
-                              },
-                              {
-                                label: 'Отозвать',
-                                danger: true,
-                                onSelect: () => setConfirm({ kind: 'revoke', key }),
-                              },
-                            ]}
-                          />
-                        )}
+                        <p className="hidden text-small text-ink-soft md:col-start-2 md:row-start-1 md:block">
+                          {rightsLabel(key.scopes)}
+                        </p>
+                        <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-3 md:row-start-1 md:block">
+                          {createdLabel(key)}
+                        </p>
+                        <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-4 md:row-start-1 md:block">
+                          {lastUsedLabel(key.last_used_at)}
+                        </p>
+                        <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-5 md:row-start-1 md:block">
+                          {stateLabel(key)}
+                        </p>
+                        <div className="col-start-2 row-start-1 justify-self-end md:col-start-6 md:row-start-1">
+                          {key.status === 'revoked' ? null : (
+                            <ActionsMenu
+                              label={`Действия с ключом «${key.name}»`}
+                              items={[
+                                {
+                                  label: 'Переименовать',
+                                  onSelect: () => setRenaming({ id: key.id, value: key.name }),
+                                },
+                                {
+                                  label: 'Новый секрет',
+                                  onSelect: () => setConfirm({ kind: 'rotate', key }),
+                                },
+                                {
+                                  label: 'Отозвать',
+                                  danger: true,
+                                  onSelect: () => setConfirm({ kind: 'revoke', key }),
+                                },
+                              ]}
+                            />
+                          )}
+                        </div>
                       </div>
+
+                      {/* The second step stands under the row it is about: a band under a
+                          long table answers a click the reader made somewhere above the
+                          fold, and reads as nothing having happened. */}
+                      {confirm?.key.id === key.id ? (
+                        <section
+                          aria-label={confirm.kind === 'rotate' ? 'Смена секрета' : 'Отзыв ключа'}
+                          className="flex flex-col gap-2 border-t border-rule-strong py-3 md:flex-row md:items-center md:justify-between"
+                        >
+                          <p className="text-small text-ink-soft">
+                            {confirm.kind === 'rotate'
+                              ? `Новый секрет для «${confirm.key.name}». Прежний перестанет работать сразу, диалоги останутся.`
+                              : `«${confirm.key.name}» перестанет работать сразу. Диалоги и журнал останутся.`}
+                          </p>
+                          {/* 8px, not 4: two bordered buttons closer than that read as one
+                              control split in two, and the safe choice must not look like
+                              half of the dangerous one. */}
+                          <div className="flex shrink-0 gap-2">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              autoFocus
+                              onClick={() => setConfirm(null)}
+                            >
+                              Отмена
+                            </Button>
+                            <Button
+                              variant={confirm.kind === 'rotate' ? 'primary' : 'danger'}
+                              size="sm"
+                              disabled={rotate.isPending || revoke.isPending}
+                              onClick={() => {
+                                const { kind, key: target } = confirm
+                                if (kind === 'rotate') {
+                                  rotate.mutate(target.id, {
+                                    onSuccess: (result) => {
+                                      setConfirm(null)
+                                      setSecret({ name: result.key.name, value: result.secret })
+                                      setCreating(true)
+                                    },
+                                  })
+                                } else {
+                                  revoke.mutate(target.id, { onSuccess: () => setConfirm(null) })
+                                }
+                              }}
+                            >
+                              {confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'}
+                            </Button>
+                          </div>
+                        </section>
+                      ) : null}
                     </li>
                   )
                 })}
@@ -275,209 +507,7 @@ export function AccessScreen() {
             </div>
           )}
 
-          {confirm ? (
-            <section
-              aria-label={confirm.kind === 'rotate' ? 'Смена секрета' : 'Отзыв ключа'}
-              className="flex flex-col gap-2 border-y border-rule-strong py-3 md:flex-row md:items-center md:justify-between"
-            >
-              {/* A second step that says what happens next instead of asking "вы уверены?". */}
-              <p className="text-small text-ink-soft">
-                {confirm.kind === 'rotate'
-                  ? `Новый секрет для «${confirm.key.name}». Прежний перестанет работать сразу, диалоги останутся.`
-                  : `«${confirm.key.name}» перестанет работать сразу. Диалоги и журнал останутся.`}
-              </p>
-              {/* 8px, not 4: two bordered buttons closer than that read as one control split
-                  in two, and the safe choice must not look like half of the dangerous one. */}
-              <div className="flex shrink-0 gap-2">
-                <Button variant="secondary" size="sm" autoFocus onClick={() => setConfirm(null)}>
-                  Отмена
-                </Button>
-                <Button
-                  variant={confirm.kind === 'rotate' ? 'primary' : 'danger'}
-                  size="sm"
-                  disabled={rotate.isPending || revoke.isPending}
-                  onClick={() => {
-                    const { kind, key } = confirm
-                    if (kind === 'rotate') {
-                      rotate.mutate(key.id, {
-                        onSuccess: (result) => {
-                          setConfirm(null)
-                          setSecret({ name: result.key.name, value: result.secret })
-                          setCreating(true)
-                        },
-                      })
-                    } else {
-                      revoke.mutate(key.id, { onSuccess: () => setConfirm(null) })
-                    }
-                  }}
-                >
-                  {confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'}
-                </Button>
-              </div>
-            </section>
-          ) : null}
-
           {error ? <ErrorNotice error={error} title="Ключ не сохранён" /> : null}
-
-          {secret ? (
-            <section className="space-y-3">
-              <div className="space-y-1.5">
-                <h2 className="font-serif text-title-sm text-ink">Секрет ключа «{secret.name}»</h2>
-                <p className="text-small text-ink-soft">
-                  Показывается один раз. Передайте тому, кому выдан ключ.
-                </p>
-              </div>
-              {/* The secret is a line of data, not a form: two rules across the page, no
-                  box. `break-all` because a 47-character secret must wrap inside the sheet
-                  instead of pushing the page sideways on a phone. */}
-              <code className="block w-full break-all border-y border-rule-strong py-3 font-mono text-body text-ink">
-                {secret.value}
-              </code>
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Filled, because copying the secret is the act this screen exists for;
-                    dismissing it is the quieter of the two. */}
-                <Button size="sm" onClick={() => void copy(secret.value)}>
-                  {copyState === 'copied'
-                    ? 'Скопировано'
-                    : copyState === 'failed'
-                      ? 'Не скопировалось'
-                      : 'Скопировать'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setSecret(null)
-                    setCreating(false)
-                  }}
-                >
-                  Готово
-                </Button>
-                <span aria-live="polite" className="sr-only">
-                  {copyState === 'copied' ? 'Секрет скопирован' : ''}
-                </span>
-              </div>
-            </section>
-          ) : creating ? (
-            <section className="space-y-4">
-              <h2 className="font-serif text-title-sm text-ink">Новый ключ</h2>
-              {/* Two columns on a desktop: what the key is and the act on one side, what it
-                  may do on the other. A single 576px strip under a 1240px table reads as a
-                  column that lost its other half. The rights block is the tall one, so it
-                  sets the rows; each side keeps its own rhythm inside them. */}
-              <form className="grid gap-4 md:grid-cols-2 md:gap-x-8" onSubmit={submit}>
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label htmlFor={nameId} className="block text-small text-ink-soft">
-                      Имя
-                    </label>
-                    <input
-                      id={nameId}
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                      placeholder="Анна П."
-                      autoComplete="off"
-                      className="field"
-                    />
-                  </div>
-
-                  <fieldset className="space-y-1.5">
-                    <legend className="pb-1.5 text-small text-ink-soft">Срок</legend>
-                    <div className="flex flex-wrap gap-x-5 gap-y-2">
-                      {(
-                        [
-                          ['never', 'Бессрочно'],
-                          ['90d', `${EXPIRY_HORIZON_DAYS} дней`],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <label
-                          key={value}
-                          className="flex items-center gap-2 text-small text-ink-soft"
-                        >
-                          <Radio
-                            name="expiry"
-                            checked={expiry === value}
-                            onChange={() => setExpiry(value)}
-                          />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                </div>
-
-                <fieldset className="space-y-2 md:col-start-2 md:row-span-2 md:row-start-1">
-                  <legend className="pb-1.5 text-small text-ink-soft">Права</legend>
-                  {/* One column, in the order the rights grow: what a key reads, what it
-                      changes, and then the right that hands out other keys. Two columns put
-                      "Загрузка" beside "История" and made the reader zig-zag through a list
-                      that has an order. */}
-                  {otherScopes.map((choice) => (
-                    <label key={choice.value} className="flex items-start gap-2">
-                      <Checkbox
-                        checked={scopes.includes(choice.value)}
-                        onChange={(next) => toggleScope(choice.value, next)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-small text-ink">{choice.label}</span>
-                        {choice.detail ? (
-                          <span className="block text-caption text-ink-faint">{choice.detail}</span>
-                        ) : null}
-                      </span>
-                    </label>
-                  ))}
-                  {/* The one right that can mint keys is not a sixth checkbox in a row of
-                      five: a line, and a sentence that names what it gives away. */}
-                  {adminScope ? (
-                    <label className="flex items-start gap-2 border-t border-rule pt-2">
-                      <Checkbox
-                        checked={scopes.includes('keys:admin')}
-                        onChange={(next) => toggleScope('keys:admin', next)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-small text-ink">{adminScope.label}</span>
-                        <span className="block text-caption text-ink-faint">
-                          {adminScope.detail}
-                        </span>
-                      </span>
-                    </label>
-                  ) : null}
-                </fieldset>
-
-                <div className="flex flex-wrap items-center gap-2 md:col-start-1 md:row-start-2 md:self-end">
-                  <Button
-                    type="submit"
-                    disabled={!name.trim() || scopes.length === 0 || create.isPending}
-                  >
-                    Создать ключ
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      setCreating(false)
-                      setName('')
-                      setScopes(DEFAULT_SCOPES)
-                      setExpiry('never')
-                    }}
-                  >
-                    Отмена
-                  </Button>
-                  {/* A disabled button that does not say why reads as a bug. */}
-                  {scopes.length === 0 ? (
-                    <span className="text-caption text-ink-faint">
-                      Отметьте хотя бы одно право.
-                    </span>
-                  ) : null}
-                </div>
-              </form>
-            </section>
-          ) : (
-            <div>
-              <Button variant="ghost" size="sm" onClick={() => setCreating(true)}>
-                Новый ключ
-              </Button>
-            </div>
-          )}
         </section>
       )}
     </div>

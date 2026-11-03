@@ -153,6 +153,58 @@ describe('the list', () => {
   })
 })
 
+describe('where the acts stand', () => {
+  it('keeps the trigger in the head, and takes it away while the form is open', async () => {
+    const user = userEvent.setup()
+    given({})
+    render(<AccessScreen />)
+
+    // Nothing to read yet, so the only act on the screen is the filled one.
+    const trigger = screen.getByRole('button', { name: 'Новый ключ' })
+    expect(trigger.className).toContain('bg-ink')
+    await user.click(trigger)
+
+    // One act, one control: the head does not keep offering what is already on screen.
+    expect(screen.queryByRole('button', { name: 'Новый ключ' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Создать ключ' })).toBeDefined()
+  })
+
+  it('leaves the trigger quiet once there is a list to read', () => {
+    given({ keys: { keys: [keyView()], stale: 0 } })
+    render(<AccessScreen />)
+    const trigger = screen.getByRole('button', { name: 'Новый ключ' })
+    expect(trigger.className).not.toContain('bg-ink')
+    expect(trigger.className).toContain('bg-sheet')
+  })
+
+  it('asks the second question in the row it is about', async () => {
+    const user = userEvent.setup()
+    given({ keys: { keys: [keyView(), keyView({ id: 'b2', name: 'Борис' })], stale: 0 } })
+    render(<AccessScreen />)
+
+    await user.click(screen.getByRole('button', { name: 'Действия с ключом «Анна П.»' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Отозвать' }))
+
+    // A band under a long table answers a click made somewhere above the fold, and reads
+    // as nothing having happened; the question stands in the row that raised it.
+    const question = screen.getByText(/перестанет работать сразу/)
+    expect(question.closest('li')?.textContent).toContain('Анна П.')
+    expect(question.closest('li')?.textContent).not.toContain('Борис')
+  })
+})
+
+describe('what a phone reads', () => {
+  it('prints the same four facts under the name, issue date included', () => {
+    given({ keys: { keys: [keyView()], stale: 0 } })
+    render(<AccessScreen />)
+    const caption = screen.getByText(/ни разу · бессрочно/)
+    // The four facts the row calls its own are issued, last worked, still works - and the
+    // phone has no columns, so all of them stand in this caption.
+    expect(caption.className).toContain('md:hidden')
+    expect(caption.textContent).toContain('1 сентября')
+  })
+})
+
 describe('creating a key', () => {
   it('shows the secret once, then puts the form back', async () => {
     const user = userEvent.setup()
