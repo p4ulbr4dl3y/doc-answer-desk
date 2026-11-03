@@ -493,18 +493,26 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
  * `title` is optional because the card that holds an empty state already has a header:
  * two headings saying "nothing here" is one too many.
  */
+/**
+ * `titleAs="h1"` is for the verdict that *is* the screen — a route that was not found, a
+ * section the reader may not enter. Everywhere else the title sits under a page header and
+ * is a paragraph; the screen already has one name and this is a note inside it.
+ */
 export function EmptyState({
   title,
+  titleAs = 'p',
   children,
   action,
 }: {
   title?: string
+  titleAs?: 'p' | 'h1'
   children?: ReactNode
   action?: ReactNode
 }) {
+  const Title = titleAs
   return (
     <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
-      {title ? <p className="font-serif text-title-sm text-ink">{title}</p> : null}
+      {title ? <Title className="font-serif text-title-sm text-ink">{title}</Title> : null}
       {children ? <p className="max-w-sm text-small leading-5 text-ink-soft">{children}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>

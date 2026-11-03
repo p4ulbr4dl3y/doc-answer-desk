@@ -8,6 +8,7 @@ import {
 
 import { AppLayout } from '@/components/AppLayout'
 import { EmptyState, ErrorNotice } from '@/components/ui'
+import { usePageTitle } from '@/lib/title'
 import {
   chatSearch,
   corpusSearch,
@@ -39,9 +40,11 @@ function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
 }
 
 function NotFound() {
+  usePageTitle('Страница не найдена')
   return (
     <EmptyState
       title="Страница не найдена"
+      titleAs="h1"
       action={
         <Link
           to="/"
