@@ -64,9 +64,13 @@ stages:
       # A repair would resend an assistant turn without `reasoning_content`, which this
       # provider requires on assistant messages; a cut answer stays marked instead.
       repair_truncated: false
-      max_hits: 12
+      # Ровно то, что отдаёт прод (`configs/pipeline/plain.yaml`), иначе датасет учит одну
+      # задачу, а сервим другую. Замер по записанным окнам 1337 строк: при 24000 цитируемый
+      # фрагмент попадал в промпт в 91.2% случаев, при 12000 - в 90.1%, при 6000 - в 85.6%.
+      # 12000 покупает паритет с обучением за половину префилла.
+      max_hits: 8
       max_hit_chars: 3200
-      max_context_chars: 24000
+      max_context_chars: 12000
       max_history_tokens: 1500
       # __SYSTEM_PROMPT_BLOCK__
 

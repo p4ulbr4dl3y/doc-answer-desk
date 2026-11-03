@@ -51,6 +51,32 @@ def similarity(gold: str, answer: str) -> float:
     return SequenceMatcher(None, gold.lower(), answer.lower()).ratio()
 
 
+NUMBER = re.compile(r"\d[\d \u00a0]*(?:[.,]\d+)?")
+
+
+def numbers(text: str) -> set[str]:
+    """Every number with at least two digits, spaces and no-breaks removed.
+
+    One digit is not a fact ("3 пункта" comes from the question), two digits already are a
+    document value, and this is the only metric in the report that measures correctness
+    rather than resemblance to the teacher's phrasing.
+    """
+    found: set[str] = set()
+    for raw in NUMBER.findall(text or ""):
+        clean = re.sub(r"[^\d.,]", "", raw)
+        if len(re.sub(r"\D", "", clean)) >= 2:
+            found.add(clean)
+    return found
+
+
+def number_recall(gold: str, answer: str) -> float | None:
+    """Share of the gold's numbers that the answer actually contains."""
+    wanted = numbers(gold)
+    if not wanted:
+        return None
+    return len(wanted & numbers(answer)) / len(wanted)
+
+
 def percentile(values: list[float], share: float) -> float:
     if not values:
         return 0.0
@@ -109,19 +135,28 @@ def main() -> int:
             try:
                 got = ask(client, args.endpoint, query, args.timeout)
             except (httpx.HTTPError, RuntimeError) as error:
-                record = {"key": key, "error": str(error), "variant": row["meta"]["variant"]}
+                record = {
+                    "key": key,
+                    "error": str(error),
+                    "variant": row["meta"]["variant"],
+                    "category": row["meta"].get("category") or "unlabelled",
+                }
                 print(f"[{index}/{len(rows)}] {key} FAILED: {error}", flush=True)
             else:
                 record = {
                     "key": key,
                     "id": row["meta"]["id"],
                     "variant": row["meta"]["variant"],
+                    "category": row["meta"].get("category") or "unlabelled",
                     "query": query,
                     "gold": gold,
                     **got,
                 }
                 if gold:
                     record["similarity"] = round(similarity(gold, got["text"]), 3)
+                    recall = number_recall(gold, got["text"])
+                    if recall is not None:
+                        record["number_recall"] = round(recall, 3)
                 print(
                     f"[{index}/{len(rows)}] {key} {got['seconds']}s "
                     f"refused={got['refused']} cites={len(got['citations'])}",
@@ -154,7 +189,38 @@ def report(label: str, records: list[dict]) -> int:
     print(f"  similarity        mean {statistics.mean(similarity):.3f}" if similarity else "")
     print(f"  p50 {percentile(seconds, 0.5):.1f}s  p95 {percentile(seconds, 0.95):.1f}s")
     print(f"  cost ${cost:.4f} (list ${list_cost:.4f})")
+    recall = [r["number_recall"] for r in good if r.get("number_recall") is not None]
+    if recall:
+        exact = sum(1 for value in recall if value == 1.0)
+        print(
+            f"  number recall     mean {statistics.mean(recall):.3f}, exact {exact}/{len(recall)}"
+        )
+    _by_category(good)
     return 0 if not failed else 1
+
+
+def _by_category(records: list[dict]) -> None:
+    """The slice is the point: a dataset added for tables must show up in `table-cell`."""
+    groups: dict[str, list[dict]] = {}
+    for record in records:
+        groups.setdefault(record.get("category") or "unlabelled", []).append(record)
+    if len(groups) < 2:
+        return
+    print("  category            rows  refused  cites  similar  nrecall   p50")
+    for name in sorted(groups):
+        group = groups[name]
+        answerable = [record for record in group if record["variant"] not in REFUSING]
+        sim = [record["similarity"] for record in group if "similarity" in record]
+        recall = [record["number_recall"] for record in group if record.get("number_recall")]
+        cells = [
+            f"{len(group):5d}",
+            f"{sum(1 for record in answerable if record['refused']):8d}",
+            f"{sum(1 for record in answerable if record['citations']):6d}",
+            f"{statistics.mean(sim):8.3f}" if sim else "       -",
+            f"{statistics.mean(recall):8.3f}" if recall else "       -",
+            f"{percentile([record['seconds'] for record in group], 0.5):5.1f}s",
+        ]
+        print(f"  {name:19s} " + " ".join(cells))
 
 
 if __name__ == "__main__":

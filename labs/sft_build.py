@@ -34,6 +34,7 @@ from typing import Any
 import sft_cache
 import sft_rig
 import sft_runs
+import yaml
 from ocrrag_core import LlmFailed, load_spec, pack
 from ocrrag_core.pipeline import Pipeline
 from ocrrag_lib_answer import user_message
@@ -128,6 +129,24 @@ def split_of(document_id: str) -> str:
     return "train" if bucket < 80 else "val" if bucket < 90 else "test"
 
 
+def category_of(
+    *, kind: str, reference: str, variant: str, position: int | None, same_topic: bool
+) -> str:
+    """The slice this row will be measured on. Without it the spend is unauditable.
+
+    A refusal is the only place where "same topic" matters: the substitution window is built
+    from other documents of the same corpus, so a refusal that lands on a near neighbour is
+    the hard one, and a refusal on an unrelated document teaches nothing new.
+    """
+    if variant != "positive":
+        return "refusal-near-miss" if same_topic else "refusal-empty"
+    if kind == "table" and re.search(r"\d", reference):
+        return "table-cell"
+    if position is not None and position >= 2:
+        return "deep-window"
+    return "plain"
+
+
 def _list_usd(attrs: dict[str, str]) -> float | None:
     """List price of the call behind this answer, from the live reply or the cache record."""
     value = attrs.get("list_cost_usd")
@@ -142,6 +161,35 @@ def extract_json(text: str) -> dict[str, Any]:
     if not match:
         raise ValueError(f"no json in {text[:120]!r}")
     return json.loads(match.group(0))
+
+
+def shim_spec(path: Path, base_url: str, model: str, timeout_s: float) -> Path:
+    """The same spec with the primary answerer pointed at the `agy` shim.
+
+    Only the transport changes. The window, the prompt, the schema and the verdict parsing
+    stay the plugin's own, which is the whole reason the shim exists: a teacher reached by a
+    second code path would drift, and that drift has already cost a full dataset once.
+    """
+    data = yaml.safe_load(path.read_text())
+    stages = data.get("stages") or []
+    primary = next(
+        stage for stage in stages if stage.get("port") == "answerer" and "id" not in stage
+    )
+    config = dict(primary.get("config") or {})
+    # The shim takes no key and no vendor headers, and `ammends nothing`: `response_format`
+    # and `json_verdict` stay, so `agy --json-schema` is what enforces the shape.
+    for key in ("api_key", "headers", "repair_truncated"):
+        config.pop(key, None)
+    config["base_url"] = base_url
+    config["model"] = model
+    config["timeout_s"] = timeout_s
+    # Two retries of a 30 s teacher call must not look like a stuck run.
+    config["retry_attempts"] = 1
+    primary["config"] = config
+    out = path.with_name("spec.teacher.yaml")
+    out.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+    out.chmod(0o600)
+    return out
 
 
 class Builder:
@@ -164,6 +212,9 @@ class Builder:
         if extra:
             raise ValueError(f"answerer config has keys PlainSettings rejects: {sorted(extra)}")
         self.settings = PlainSettings(**{k: v for k, v in config.items() if k in known})
+        # Provenance per row: a dataset mixed from two teachers cannot be debugged without
+        # knowing which row came from which one.
+        self.answerer = str(config.get("model") or "")
         self.pipeline = pipeline
         self.run: sft_runs.Run | None = None
         self.cost = {"prompt": 0, "completion": 0, "calls": 0}
@@ -312,6 +363,10 @@ class Builder:
             "split": split_of(chunk["document_id"]),
             "source": "synthetic",
             "pipeline_ns": chunk["ns"],
+            "answerer": self.answerer,
+            "system_prompt_sha": hashlib.sha256(
+                served_system_prompt(self.settings).encode()
+            ).hexdigest()[:16],
         }
         if bad_question(question):
             # Keep the chunk and the question as a label: a rejected question is data about
@@ -343,6 +398,10 @@ class Builder:
         with sft_runs.tag(f"answer:positive:{chunk['chunk_id']}"):
             answer = await self.pipeline.ask(question, hits=window)
         messages, shown_ids = self.messages(question, window)
+        # Where in the served window the asked fragment sits. A teacher that only ever sees
+        # the fact in the first block teaches a model that never has to look for it: measured
+        # on the first 1356 rows, 70% of them had the source chunk at position 0.
+        position = shown_ids.index(chunk["chunk_id"]) if chunk["chunk_id"] in shown_ids else None
         attrs = answer.attrs or {}
         cost = self.meter(
             int(attrs.get("prompt_tokens") or 0), int(attrs.get("completion_tokens") or 0)
@@ -355,7 +414,19 @@ class Builder:
         variant = "positive" if not answer.refused or ref_in_window else "positive-refused"
         records.append(
             {
-                "meta": meta | {"variant": variant, "ref_in_window": ref_in_window},
+                "meta": meta
+                | {
+                    "variant": variant,
+                    "ref_in_window": ref_in_window,
+                    "source_position": position,
+                    "category": category_of(
+                        kind=chunk["kind"],
+                        reference=reference,
+                        variant=variant,
+                        position=position,
+                        same_topic=False,
+                    ),
+                },
                 "question": question,
                 "reference": reference,
                 "messages": messages,
@@ -437,6 +508,17 @@ class Builder:
                 "meta": meta
                 | {
                     "variant": "refusal",
+                    "category": category_of(
+                        kind=chunk["kind"],
+                        reference=reference,
+                        variant="refusal",
+                        position=None,
+                        same_topic=bool(substitutes)
+                        and sft_rig.topic_overlap(
+                            source_title, self.titles.get(substitutes[0].chunk.document_id, "")
+                        )
+                        >= 4,
+                    ),
                     "fact_elsewhere": elsewhere,
                     "judge_answerable": answerable,
                     "asked": True,
@@ -483,7 +565,13 @@ def _resume_dir(value: str | None) -> Any:
 
 async def build(args: argparse.Namespace) -> int:
     sft_cache.install()
-    spec = load_spec(sft_rig.render_spec())
+    rendered = sft_rig.render_spec()
+    if args.answerer_base_url:
+        rendered = shim_spec(
+            rendered, args.answerer_base_url, args.answerer_model, args.answerer_timeout
+        )
+        print(f"answerer: {args.answerer_model} at {args.answerer_base_url} (via the spec)")
+    spec = load_spec(rendered)
     chunks = sft_rig.pick_chunks(
         args.plain, args.table, args.per_document, (args.min_chars, args.max_chars)
     )
@@ -664,6 +752,25 @@ def main() -> int:
     )
     parser.add_argument(
         "--max-chars", type=int, default=3200, dest="max_chars", help="longest fragment taken"
+    )
+    parser.add_argument(
+        "--answerer-base-url",
+        default=None,
+        dest="answerer_base_url",
+        help="point the primary answerer at another OpenAI endpoint (the agy shim)",
+    )
+    parser.add_argument(
+        "--answerer-model",
+        default="gemini-3.8-flash-high",
+        dest="answerer_model",
+        help="model name the endpoint knows; the spec is rewritten, not the plugin",
+    )
+    parser.add_argument(
+        "--answerer-timeout",
+        type=float,
+        default=300.0,
+        dest="answerer_timeout",
+        help="seconds per answer call: a reasoning teacher takes ~30, a slow one 80",
     )
     parser.add_argument(
         "--resume",
