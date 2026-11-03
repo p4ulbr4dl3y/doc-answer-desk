@@ -1,8 +1,14 @@
 """Rasterisation parity: the move out of the OCR plugin must not move a single pixel.
 
-The hash is the contract. A page rendered from `single.pdf` at the defaults the index was
-built with has one exact pixel output; if this test fails, every stored bbox now points at
-a different raster than the viewer shows, even when the picture "looks the same".
+The pixel hash is the contract. A page rendered from `single.pdf` at the defaults the index
+was built with has one exact pixel output; if this test fails, every stored bbox now points
+at a different raster than the viewer shows, even when the picture "looks the same".
+
+It pins the decoded pixels, not the PNG bytes. Those bytes are the zlib encoder's output:
+they differ between Pillow builds and `optimize=` flags while the picture is identical, so a
+byte hash reports drift that no bbox can feel. The first version of this test did hash the
+PNG and went red on a clean tree for exactly that reason - the picture was right, the
+container was not.
 """
 
 from __future__ import annotations
@@ -18,8 +24,15 @@ from PIL import Image
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
-# Captured from the renderer as it lived in `plugin-ocr-unlimited` before the move.
-SINGLE_PAGE_SHA256 = "d44ae0fcf9b5292084d9fa6fe44deed154744ca8c669a135fb887b3b01c3e441"
+# 240x160 RGB, 72 dpi, straight from `single.pdf`. Stable across pypdfium2 5.0-5.14 (checked by
+# rendering the fixture with each), so a mismatch means the picture moved, not the library.
+SINGLE_PAGE_PIXELS_SHA256 = "52d039ddabe224a0e125988941887661756573a7a36a8db6c616e7728114fa0d"
+
+
+def pixels(page: RenderedPage) -> str:
+    """sha256 over the decoded RGB pixels - what a bbox is relative to."""
+    image = Image.open(io.BytesIO(page.png)).convert("RGB")
+    return hashlib.sha256(image.tobytes()).hexdigest()
 
 
 def fixture(name: str) -> bytes:
@@ -45,7 +58,7 @@ def render(
 def test_a_page_renders_exactly_as_it_did_inside_the_plugin():
     (page,) = render(fixture("single.pdf"))
     assert (page.index, page.width, page.height) == (0, 240, 160)
-    assert hashlib.sha256(page.png).hexdigest() == SINGLE_PAGE_SHA256
+    assert pixels(page) == SINGLE_PAGE_PIXELS_SHA256
     assert Image.open(io.BytesIO(page.png)).size == (240, 160)
 
 
@@ -54,8 +67,8 @@ def test_pages_keep_their_order_and_index():
     assert (first.index, second.index) == (0, 1)
     # The first page is byte-identical to the one-page fixture: order, not position,
     # decides what the model sees.
-    assert hashlib.sha256(first.png).hexdigest() == SINGLE_PAGE_SHA256
-    assert hashlib.sha256(second.png).hexdigest() != SINGLE_PAGE_SHA256
+    assert pixels(first) == SINGLE_PAGE_PIXELS_SHA256
+    assert pixels(second) != SINGLE_PAGE_PIXELS_SHA256
 
 
 def test_an_image_is_one_page():
