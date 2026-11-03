@@ -101,6 +101,7 @@ export function Composer({
   const pickerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [panelSide, setPanelSide] = useState<'up' | 'down' | null>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const settingsTriggerRef = useRef<HTMLButtonElement>(null)
 
@@ -111,6 +112,8 @@ export function Composer({
     const measure = () => {
       const panel = roomAt(settingsTriggerRef.current ?? triggerRef.current)
       setRoom({ picker: panel, settings: panel })
+      // The forecast is fresh again; the last measured side is what it replaces.
+      setPanelSide(null)
     }
     const frame = requestAnimationFrame(measure)
     window.addEventListener('resize', measure)
@@ -131,6 +134,16 @@ export function Composer({
     node.style.height = `${node.scrollHeight}px`
   }, [value])
 
+  // Where the panel actually stands, once it stands: the trigger and the panel are both in
+  // hand here, so the arrow is corrected rather than trusted.
+  useLayoutEffect(() => {
+    if (!settingsOpen) return
+    const panel = settingsRef.current?.getBoundingClientRect()
+    const trigger = settingsTriggerRef.current?.getBoundingClientRect()
+    if (!panel || !trigger) return
+    setPanelSide(panel.top + panel.height / 2 < trigger.top + trigger.height / 2 ? 'up' : 'down')
+  }, [settingsOpen])
+
   // A popover over the question, not a panel that pushes it down: attaching a document
   // is a detour, and the words already typed must stay where the reader left them.
   useDismiss(!!picker, () => setPicker(false), [pickerRef, triggerRef])
@@ -150,10 +163,12 @@ export function Composer({
 
   const offered = documents.filter((option) => !selected.some((doc) => doc.id === option.id))
 
-  // The settings arrow points where the panel will open, and the other way once it is open
-  // (that is a way back). `over` grows upwards over the card, so it reads as `up`.
-  const settingsUp = room.settings.side !== 'down'
-  const chevron = settingsOpen !== settingsUp ? 'md:rotate-180' : 'md:rotate-0'
+  // The settings arrow points at the panel and stays there. It used to turn the other way
+  // once the panel was open — as a "way back" — and on a wide screen that left an arrow
+  // pointing up over a panel that had dropped down: one glyph doing two jobs, and the open
+  // state doing them wrong. The side is measured from the panel itself while it is open,
+  // and remembered, because the forecast is only a forecast.
+  const settingsUp = panelSide ? panelSide === 'up' : room.settings.side !== 'down'
 
   function change(next: string) {
     onChange(next)
@@ -358,12 +373,12 @@ export function Composer({
               strokeLinejoin="round"
               aria-hidden="true"
               // On a phone the panel is part of the card and always sits above this row, so
-              // the arrow points up there and turns back when the panel is open. On a wide
-              // screen the edge is measured, and the arrow follows the side it found: an
-              // arrow pointing up over a panel that dropped down is worse than none.
-              className={`size-3 transition-transform duration-150 ease-out-quick ${
-                settingsOpen ? 'rotate-0' : 'rotate-180'
-              } ${chevron}`}
+              // the arrow points up there. On a wide screen the edge is measured, and the
+              // arrow follows the side the panel was found on: an arrow pointing up over a
+              // panel that dropped down is worse than none.
+              className={`size-3 rotate-180 transition-transform duration-150 ease-out-quick ${
+                settingsUp ? 'md:rotate-180' : 'md:rotate-0'
+              }`}
             >
               <path d="M1 1.5 6 6.5l5-5" />
             </svg>

@@ -3,14 +3,20 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react'
 
 import { useSessions } from '@/api/queries'
 import type { SessionInfo } from '@/api/types'
+import { highlight } from '@/lib/document'
 import { formatTime } from '@/lib/format'
 import { groupByDay } from '@/lib/recent'
 import { useMoreBelow } from '@/lib/scroll'
 
 import { Button, ErrorNotice, Skeleton } from './ui'
 
-/** One dialogue: its name, and the smallest true answer to "when". */
-function Row({ session, meta }: { session: SessionInfo; meta: string }) {
+/**
+ * One dialogue: its name, and the smallest true answer to "when". While the rail is
+ * searching, the row also says why it is here: the words that were asked for are marked in
+ * the name they were found in. A filtered list whose rows show no mark leaves the reader to
+ * guess, and the guess is usually "the search is broken".
+ */
+function Row({ session, meta, query }: { session: SessionInfo; meta: string; query: string }) {
   return (
     <li>
       <Link
@@ -21,7 +27,17 @@ function Row({ session, meta }: { session: SessionInfo; meta: string }) {
         className="group block min-h-14 rounded-control px-4 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
       >
         <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
-          {session.title}
+          {query
+            ? highlight(session.title, query).map((segment, index) =>
+                segment.hit ? (
+                  <mark key={index} className="highlight text-ink">
+                    {segment.text}
+                  </mark>
+                ) : (
+                  <span key={index}>{segment.text}</span>
+                ),
+              )
+            : session.title}
         </p>
         <p className="numeric mt-1 font-mono text-caption text-ink-faint">{meta}</p>
       </Link>
@@ -153,6 +169,7 @@ export function RecentDialogs() {
                         <Row
                           key={session.session_id}
                           session={session}
+                          query={needle}
                           meta={formatTime(session.started_at)}
                         />
                       ))}
@@ -166,6 +183,7 @@ export function RecentDialogs() {
                         session={session}
                         /* A row with no readable time is a date and nothing else — no
                            dangling separator. */
+                        query={needle}
                         meta={[group.label, formatTime(session.started_at)]
                           .filter(Boolean)
                           .join(' · ')}
@@ -178,10 +196,9 @@ export function RecentDialogs() {
             {sessions.hasNextPage ? (
               <div className="shrink-0 border-t border-rule pt-3">
                 {/* The pager sits outside the scroll, so it is visible before the reader
-                    reaches the list's end. It therefore says what it is — a fact about the
-                    whole rail — instead of reading as the list's last row: the newest
-                    `rows.length` are on screen, the rest are older. */}
-                <p className="mb-1 text-caption text-ink-faint">Показаны последние {rows.length}</p>
+                    reaches the list's end. The rule above it is what says it is not the
+                    list's last row; a caption counting the loaded rows said it a second
+                    time, in a number the reader has no use for. */}
                 <Button
                   variant="ghost"
                   size="sm"

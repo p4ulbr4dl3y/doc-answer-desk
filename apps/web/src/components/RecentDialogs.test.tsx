@@ -125,6 +125,18 @@ describe('RecentDialogs', () => {
     await waitFor(() => expect(history.q).toBe('приказ'))
   })
 
+  it('marks the words that brought the row here', async () => {
+    render(<RecentDialogs />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Найти диалог' }))
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Найти диалог' }), 'оплаты')
+
+    // A filtered row with no mark leaves the reader to guess why it survived the filter.
+    const marks = await screen.findAllByText('оплаты', { selector: 'mark' })
+    expect(marks).toHaveLength(1)
+    expect(marks[0]).toHaveClass('highlight')
+  })
+
   it('takes the field away and forgets the question on Escape', async () => {
     render(<RecentDialogs />)
 
@@ -163,9 +175,9 @@ describe('RecentDialogs', () => {
 
     const more = screen.getByRole('button', { name: 'Показать ещё' })
     expect(more.closest('.lg\\:overflow-y-auto')).toBeNull()
-    // It is visible before the list is scrolled to its end, so it names the slice instead
-    // of pretending to be the last row.
-    expect(screen.getByText('Показаны последние 3')).toBeVisible()
+    // The rule above the pager is what separates it from the list's last row; a caption
+    // counting the loaded rows would be the same fact said twice.
+    expect(screen.queryByText(/Показаны последние/)).not.toBeInTheDocument()
 
     await userEvent.click(more)
     expect(history.fetchNextPage).toHaveBeenCalledOnce()
@@ -173,7 +185,6 @@ describe('RecentDialogs', () => {
     history.hasNextPage = false
     rerender(<RecentDialogs />)
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/Показаны последние/)).not.toBeInTheDocument()
   })
 
   it('shows a page of rows as a few days, not as a wall of twenty', () => {

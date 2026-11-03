@@ -352,10 +352,13 @@
    * its ceiling and the question index taller than the window, and on a Mac the scrollbar is
    * an overlay that appears only while the wheel moves — so a word cut by the bottom edge
    * reads as a bug. This masks the last lines into transparency instead of painting a band
-   * over them: it needs no surface colour, and over empty space it hides nothing.
+   * over them: it needs no surface colour, and over empty space it hides nothing. The fade
+   * is three rem because what it hides is sometimes a row and not a line: a two-line row
+   * cut at the edge used to keep its name crisp and lose only its time, which reads as a
+   * rendering fault rather than as an edge.
    */
   .scroll-shade {
-    mask-image: linear-gradient(to top, transparent 0, black 1.75rem);
+    mask-image: linear-gradient(to top, transparent 0, black 3rem);
   }
 
   .cite {
