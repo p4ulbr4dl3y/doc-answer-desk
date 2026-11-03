@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Checkbox, Radio } from '@/components/ui'
+import { Checkbox, Radio, Select } from '@/components/ui'
 
 describe('the drawn checkbox', () => {
   it('keeps the platform role and reports the new answer', async () => {
@@ -60,5 +60,51 @@ describe('the drawn radio', () => {
     expect(radio.getAttribute('name')).toBe('expiry')
     await user.click(radio)
     expect(onChange).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('the drawn select', () => {
+  it('draws its list outside the panel that would clip it', async () => {
+    const user = userEvent.setup()
+    // The request settings cap the popover's height with `overflow-y-auto`; a list drawn
+    // inside that box loses its bottom rows and gains a scrollbar around itself.
+    render(
+      <div className="overflow-y-auto" data-testid="panel">
+        <Select
+          value="10"
+          options={[
+            { value: '5', label: '5' },
+            { value: '10', label: '10' },
+          ]}
+          onChange={vi.fn()}
+          label="Сколько фрагментов показать"
+        />
+      </div>,
+    )
+
+    await user.click(screen.getByRole('combobox', { name: 'Сколько фрагментов показать' }))
+    const list = screen.getByRole('listbox')
+
+    // The list scrolls itself; what must not be above it is the clamping panel.
+    expect(list.closest('[data-testid="panel"]')).toBeNull()
+    expect(list.parentElement).toBe(document.body)
+  })
+
+  it('closes on the click that lands outside it, list or not', async () => {
+    const user = userEvent.setup()
+    render(
+      <Select
+        value="10"
+        options={[{ value: '10', label: '10' }]}
+        onChange={vi.fn()}
+        label="Сколько фрагментов показать"
+      />,
+    )
+
+    const trigger = screen.getByRole('combobox', { name: 'Сколько фрагментов показать' })
+    await user.click(trigger)
+    // A click inside the portalled list belongs to the select, not to the page behind it.
+    await user.click(screen.getByRole('option', { name: '10' }))
+    expect(screen.queryByRole('listbox')).toBeNull()
   })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -101,6 +102,12 @@ const SELECT_TRIGGER: Record<SelectVariant, string> = {
     'flex min-h-11 items-center gap-1 rounded-control px-1.5 text-small text-ink transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 focus-visible:bg-rule/60 disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-8',
 }
 
+/** How much room a list needs under its control before it is worth flipping above it. */
+const LIST_ROOM = 200
+
+/** Where a popup sits, in window coordinates, so it can be drawn outside its own parent. */
+type Anchor = { top: number; bottom: number; left: number; right: number }
+
 /**
  * A select drawn by this interface, not by the operating system: the native popup cannot
  * inherit paper, ink or the marker, and on a Mac it lands in the middle of the page as a
@@ -127,7 +134,9 @@ export function Select({
 }) {
   const id = useId()
   const root = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
+  const [anchor, setAnchor] = useState<Anchor | null>(null)
   const selected = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -135,7 +144,29 @@ export function Select({
   const [active, setActive] = useState(selected)
   const optionId = (index: number) => `${id}-option-${index}`
 
-  useDismiss(open, () => setOpen(false), [root])
+  useDismiss(open, () => setOpen(false), [root, listRef])
+
+  // The list is drawn at the top of the document, not inside its own row: a popover that
+  // caps its height with `overflow-y-auto` — the request settings do — would slice a list
+  // that hangs below the control, and the reader would see half a menu and a scrollbar
+  // around it. The anchor is re-measured while it is open, so the list follows the panel
+  // it belongs to when that panel scrolls or the window changes.
+  useEffect(() => {
+    if (!open) return
+    function measure() {
+      const element = root.current
+      if (!element) return
+      const box = element.getBoundingClientRect()
+      setAnchor({ top: box.top, bottom: box.bottom, left: box.left, right: box.right })
+    }
+    measure()
+    window.addEventListener('scroll', measure, true)
+    window.addEventListener('resize', measure)
+    return () => {
+      window.removeEventListener('scroll', measure, true)
+      window.removeEventListener('resize', measure)
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -219,51 +250,62 @@ export function Select({
         </svg>
       </button>
 
-      {open ? (
-        <div
-          role="listbox"
-          id={`${id}-list`}
-          aria-label={label}
-          className={`absolute top-full z-40 mt-1 max-h-64 w-max min-w-full max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop ${
-            /* The list follows the edge its trigger is aligned to. */
-            variant === 'inline' ? 'right-0' : 'left-0'
-          }`}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          {options.map((option, index) => {
-            const isSelected = option.value === value
-            return (
-              <div
-                key={option.value}
-                id={optionId(index)}
-                role="option"
-                aria-selected={isSelected}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => choose(index)}
-                className={`flex cursor-pointer items-center justify-between gap-3 rounded-control px-2 py-1.5 text-small ${
-                  index === active ? 'bg-paper' : ''
-                } ${isSelected ? 'font-medium text-ink' : 'text-ink-soft'}`}
-              >
-                <span className="truncate">{option.label}</span>
-                {isSelected ? (
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0"
+      {open && anchor
+        ? createPortal(
+            <div
+              ref={listRef}
+              role="listbox"
+              id={`${id}-list`}
+              aria-label={label}
+              style={{
+                position: 'fixed',
+                minWidth: anchor.right - anchor.left,
+                ...(anchor.bottom + LIST_ROOM < window.innerHeight || anchor.top < LIST_ROOM
+                  ? { top: anchor.bottom + 4 }
+                  : { bottom: window.innerHeight - anchor.top + 4 }),
+                ...(variant === 'inline'
+                  ? { right: window.innerWidth - anchor.right }
+                  : { left: anchor.left }),
+              }}
+              className="z-40 max-h-64 w-max max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {options.map((option, index) => {
+                const isSelected = option.value === value
+                return (
+                  <div
+                    key={option.value}
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => choose(index)}
+                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-control px-2 py-1.5 text-small ${
+                      index === active ? 'bg-paper' : ''
+                    } ${isSelected ? 'font-medium text-ink' : 'text-ink-soft'}`}
                   >
-                    <path d="m5 12 4.5 4.5L19 7" />
-                  </svg>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      ) : null}
+                    <span className="truncate">{option.label}</span>
+                    {isSelected ? (
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0"
+                      >
+                        <path d="m5 12 4.5 4.5L19 7" />
+                      </svg>
+                    ) : null}
+                  </div>
+                )
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
