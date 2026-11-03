@@ -37,7 +37,10 @@ export function QuestionIndex({ items }: { items: readonly QuestionItem[] }) {
           return (
             <li
               key={item.seq}
-              className={`-mx-2 rounded-control px-2 py-1 transition-colors duration-150 ease-out-quick ${
+              /* The marker hangs into the margin on the left so the numbers stay on the
+                 column's edge with «Вопросы»; on the right it stops at the column and keeps
+                 a real inset, or the last word wraps flush against the edge. */
+              className={`-ml-4 rounded-control py-1 pr-4 pl-4 transition-colors duration-150 ease-out-quick ${
                 here ? 'bg-marker-soft/60' : ''
               }`}
             >

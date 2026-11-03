@@ -100,6 +100,19 @@ describe('QuestionIndex', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('keeps the marker off the text on both sides', () => {
+    // The block hangs 1rem into the left margin so the numbers stay on the column's edge,
+    // and stops at the column on the right so a full line is not flush against its edge.
+    placeTurns({ 1: -600 })
+    const { container } = render(<QuestionIndex items={ITEMS} />)
+
+    const row = container.querySelector('li')
+    expect(row?.className).toContain('-ml-4')
+    expect(row?.className).toContain('pl-4')
+    expect(row?.className).toContain('pr-4')
+    expect(row?.className).not.toContain('-mr-')
+  })
+
   it('scrolls inside itself so it can stay beside the text it indexes', () => {
     placeTurns({})
     const { container } = render(<QuestionIndex items={ITEMS} />)
