@@ -1280,7 +1280,10 @@ export function DocumentScreen() {
                 right: pagesAnchor.offset,
                 maxHeight: pagesAnchor.panel.size || undefined,
               }}
-              className="absolute top-full z-20 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
+              /* As wide as the form inside it, not as wide as a panel may be: one line
+                 («Страница · 1 · из 36») and one act need 200 px, and 320 left a third of
+                 the surface empty on both sides of the only thing it holds. */
+              className="absolute top-full z-20 mt-2 w-auto max-w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
             >
               <PageJumpForm
                 current={currentPage}
