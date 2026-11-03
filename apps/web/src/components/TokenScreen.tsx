@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { meWith } from '@/api/client'
@@ -18,6 +18,10 @@ export function TokenScreen() {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // A key is pasted, and a paste that lost its tail looks exactly like a wrong key. Revealing
+  // the field is how a reader checks the paste without leaving the product.
+  const [revealed, setRevealed] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -37,6 +41,9 @@ export function TokenScreen() {
           ? 'Ключ не подошёл. Проверьте, что скопировали его целиком.'
           : describeError(cause),
       )
+      // Back into the field, not on the button: the next thing the reader does is fix the
+      // key, and a caret in the button would make them aim again.
+      field.current?.focus()
     } finally {
       setBusy(false)
     }
@@ -51,19 +58,38 @@ export function TokenScreen() {
             said "ключ доступа", and the title said it a third time within forty pixels.
             The placeholder names the field, the accessible name keeps the label. */}
         <form onSubmit={submit} className="mt-4 space-y-3">
-          <input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            aria-label="Ключ доступа"
-            className="field bg-paper font-mono"
-            placeholder="ключ доступа"
-            aria-describedby={failure ? 'key-error' : undefined}
-            aria-invalid={failure ? true : undefined}
-          />
+          <div className="relative">
+            <input
+              ref={field}
+              type={revealed ? 'text' : 'password'}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              aria-label="Ключ доступа"
+              className="field bg-paper pr-16 font-mono"
+              placeholder="ключ доступа"
+              aria-describedby={failure ? 'key-error' : undefined}
+              aria-invalid={failure ? true : undefined}
+            />
+            {/* Only once there is something to check: an empty field has no paste to doubt. */}
+            {value.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-pressed={revealed}
+                onClick={() => {
+                  setRevealed((current) => !current)
+                  field.current?.focus()
+                }}
+                className="absolute inset-y-1 right-1"
+              >
+                {revealed ? 'Скрыть' : 'Показать'}
+              </Button>
+            ) : null}
+          </div>
           {failure ? (
             <p id="key-error" role="alert" className="text-small text-rust">
               {failure}

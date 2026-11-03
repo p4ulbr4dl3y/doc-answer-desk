@@ -36,4 +36,30 @@ describe('the key gate', () => {
     await userEvent.type(screen.getByLabelText('Ключ доступа'), 'demo')
     expect(screen.getByRole('button', { name: 'Продолжить' }).hasAttribute('disabled')).toBe(false)
   })
+
+  it('lets the reader look at the key before believing it', async () => {
+    gate()
+    const field = screen.getByLabelText('Ключ доступа') as HTMLInputElement
+    // Nothing to check in an empty field, so the offer is absent until there is a paste.
+    expect(screen.queryByRole('button', { name: 'Показать' })).toBeNull()
+
+    await userEvent.type(field, 'ocr_demo')
+    expect(field.type).toBe('password')
+    await userEvent.click(screen.getByRole('button', { name: 'Показать' }))
+    // A paste that lost its tail looks exactly like a wrong key; this is the only way to tell.
+    expect(field.type).toBe('text')
+    expect(screen.getByRole('button', { name: 'Скрыть' })).toBeDefined()
+  })
+
+  it('puts the caret back in the field when the key is refused', async () => {
+    const { meWith } = await import('@/api/client')
+    vi.mocked(meWith).mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 401 }))
+    gate()
+    const field = screen.getByLabelText('Ключ доступа')
+    await userEvent.type(field, 'ocr_wrong{Enter}')
+
+    // The next move is fixing the key, so the caret waits where the fix happens.
+    expect(document.activeElement).toBe(field)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+  })
 })

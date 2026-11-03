@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useMe } from '@/api/queries'
 import { signOut } from '@/lib/account'
@@ -8,6 +8,7 @@ import { setTheme } from '@/lib/theme'
 import { useThemeState } from '@/lib/useTheme'
 
 import { AccountPanel } from './AccountPanel'
+import { Sheet } from './Sheet'
 
 /**
  * Three dots, because the menu's subject is "the rest": the room and the way out. A key
@@ -77,6 +78,7 @@ export function AccountMenu() {
               onSignOut={signOut}
               onAccess={goAccess}
               onClose={close}
+              closeOnTab
             />
           </div>
         </>
@@ -96,6 +98,19 @@ export function AccountTab() {
   const { pref } = useThemeState()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  // The sheet takes focus for itself on arrival, so the caret is moved into the rows one
+  // frame later: the reader who opened this from the tab bar wants to walk it, not to tab
+  // into it from the panel's own edge.
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => {
+      const current = panelRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+      ;(current ?? panelRef.current)?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open])
 
   function close() {
     setOpen(false)
@@ -123,15 +138,14 @@ export function AccountTab() {
         Ещё
       </button>
       {open ? (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end">
-          <div aria-hidden="true" className="flex-1 bg-ink/25" onClick={close} />
-          {/* A sheet, and square like every other surface: the design has no rounded
-              corners, and a sheet that invented them would read as another product. */}
+        /* One sheet for the whole product: this surface used to carry its own scrim, its own
+           height and its own Escape, so it was the one bottom sheet a thumb could not drag
+           away and a keyboard could tab out of into the page behind. */
+        <Sheet label="Оформление и доступ" onDismiss={close} place="over">
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Оформление и доступ"
-            className="max-h-[80dvh] overflow-y-auto border-t border-rule-strong bg-sheet pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-pop"
+            ref={panelRef}
+            tabIndex={-1}
+            className="min-h-0 overflow-y-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] outline-none"
           >
             <AccountPanel
               me={me.data}
@@ -142,7 +156,7 @@ export function AccountTab() {
               onClose={close}
             />
           </div>
-        </div>
+        </Sheet>
       ) : null}
     </>
   )

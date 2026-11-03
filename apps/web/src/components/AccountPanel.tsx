@@ -12,6 +12,8 @@ type Props = {
   onSignOut: () => void
   onAccess: () => void
   onClose: () => void
+  /** True in the popover: a menu that can be tabbed out of must not stay open. */
+  closeOnTab?: boolean
 }
 
 /**
@@ -22,7 +24,15 @@ type Props = {
  * It is a plain list of rows with no chrome of its own: the desktop popover and the phone
  * sheet are the same body in two containers, which is why they cannot drift apart.
  */
-export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }: Props) {
+export function AccountPanel({
+  me,
+  pref,
+  onTheme,
+  onSignOut,
+  onAccess,
+  onClose,
+  closeOnTab = false,
+}: Props) {
   const facts = describeKey(me)
   const [confirming, setConfirming] = useState(false)
   const keepRef = useRef<HTMLButtonElement>(null)
@@ -35,6 +45,9 @@ export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }
       else onClose()
       return
     }
+    // `Tab` leaves a menu, and a menu left behind stays on top of the page it was opened
+    // over. A sheet traps `Tab` instead, which is why this is not the default.
+    if (event.key === 'Tab' && closeOnTab) onClose()
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     const rows = [
       ...event.currentTarget.querySelectorAll<HTMLElement>(
@@ -70,8 +83,11 @@ export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }
             type="button"
             role="menuitem"
             onClick={onAccess}
-            className="flex min-h-11 w-full items-center rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-paper focus-visible:bg-paper md:min-h-0"
+            className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-rule/40 focus-visible:bg-rule/40 md:min-h-0"
           >
+            {/* The same tick column the theme rows use, empty: one left edge for every word
+                in the menu, so the rows read as one list and not two. */}
+            <span aria-hidden="true" className="w-3 shrink-0" />
             Доступ
           </button>
           <div aria-hidden="true" className="my-1 border-t border-rule" />
@@ -87,7 +103,7 @@ export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }
           aria-checked={pref === option}
           autoFocus={pref === option}
           onClick={() => onTheme(option)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-paper focus-visible:bg-paper md:min-h-0"
+          className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-rule/40 focus-visible:bg-rule/40 md:min-h-0"
         >
           {/* The choice is a tick, not a fill: three rows of equal weight read as a list. */}
           <span aria-hidden="true" className="w-3 shrink-0 text-ink">
@@ -116,7 +132,7 @@ export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }
                   type="button"
                   autoFocus
                   onClick={() => setConfirming(false)}
-                  className="min-h-11 flex-1 rounded-control border border-rule-strong px-2 text-small text-ink transition-colors focus:outline-none can-hover:bg-paper md:min-h-8"
+                  className="min-h-11 flex-1 rounded-control border border-rule-strong px-2 text-small text-ink transition-colors focus:outline-none can-hover:bg-rule/40 md:min-h-8"
                 >
                   Остаться
                 </button>
@@ -138,8 +154,9 @@ export function AccountPanel({ me, pref, onTheme, onSignOut, onAccess, onClose }
                 // Focus moves to the safe choice, not to the destructive one.
                 requestAnimationFrame(() => keepRef.current?.focus())
               }}
-              className="flex min-h-11 w-full items-center rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-paper focus-visible:bg-paper md:min-h-0"
+              className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-rule/40 focus-visible:bg-rule/40 md:min-h-0"
             >
+              <span aria-hidden="true" className="w-3 shrink-0" />
               Выйти из сессии
             </button>
           )}
