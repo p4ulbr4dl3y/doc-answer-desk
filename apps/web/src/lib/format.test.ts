@@ -273,6 +273,16 @@ describe('jobGoalLabel', () => {
       jobGoalLabel({ kind: 'sources', targets: ['ecology__mnr-gov-ru__1-26-63c1f480.pdf'] }),
     ).toBe('Источник: 1-26.pdf')
   })
+
+  it('names a re-read by the document a person knows, never by its hash', () => {
+    expect(jobGoalLabel({ kind: 'reread', targets: ['Дивидендная политика'] })).toBe(
+      'Распознать заново: Дивидендная политика',
+    )
+  })
+
+  it('says a re-read is a re-read even when the name did not survive', () => {
+    expect(jobGoalLabel({ kind: 'reread', targets: [] })).toBe('Распознать заново документ')
+  })
 })
 
 describe('jobNameLabel', () => {
@@ -287,6 +297,13 @@ describe('jobNameLabel', () => {
     expect(jobNameLabel({ kind: 'paths', targets: [] })).toBe('Файлы на устройстве')
     expect(jobNameLabel({ kind: 'upload', targets: [] })).toBe('Документ с устройства')
     expect(jobNameLabel({ kind: 'corpus', targets: [] })).toBe('Все документы')
+  })
+
+  it('leaves a re-read row with just the name, because the row says the rest', () => {
+    expect(jobNameLabel({ kind: 'reread', targets: ['Дивидендная политика'] })).toBe(
+      'Дивидендная политика',
+    )
+    expect(jobNameLabel({ kind: 'reread', targets: [] })).toBe('Документ')
   })
 })
 

@@ -11,6 +11,7 @@ from ocrrag_core import (
     AnswerCompleted,
     AnswerDelta,
     AnswerOptions,
+    BBox,
     Block,
     CapabilityMismatch,
     Citation,
@@ -25,6 +26,7 @@ from ocrrag_core import (
     StageOptions,
     StepStarted,
 )
+from ocrrag_core.corrections import PageVersion, page_fingerprint
 from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeOcr, FakeStore
 
 
@@ -432,3 +434,190 @@ async def test_text_deltas_reach_the_listener_but_never_become_steps():
     completed = events[-1]
     assert isinstance(completed, AnswerCompleted)
     assert completed.answer.text == "Штраф 500"
+
+
+class _ReReadingOcr(FakeOcr):
+    """Reads the same file differently on a later pass, the way a changed engine would.
+
+    `round` is set by the test: a real re-read is the same bytes through a new model, and the
+    only way to see what happens to a correction is to make the second reading differ.
+    """
+
+    round = 1
+
+    async def to_document(self, raw: RawDoc):
+        doc = await super().to_document(raw)
+        if type(self).round == 1:
+            return doc
+        pages = tuple(
+            page.model_copy(
+                update={
+                    "blocks": tuple(
+                        block.model_copy(update={"text": f"{block.text} (перечитано)"})
+                        for block in page.blocks
+                    )
+                }
+            )
+            for page in doc.pages
+        )
+        return doc.model_copy(update={"pages": pages})
+
+
+async def test_a_re_read_keeps_the_page_a_person_corrected():
+    """Clause 4 and clause 18: a re-read replaces what the machine said, not what a person did."""
+    _ReReadingOcr.round = 1
+    pipeline = await Pipeline.build(make_spec(), make_registry(ocr={"fake": _ReReadingOcr}))
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        stored = await pipeline.document(first.document.id)
+        assert stored is not None
+        corrected_page = stored.pages[0]
+        version = PageVersion(
+            document_id=stored.id,
+            page=corrected_page.model_copy(
+                update={"blocks": (Block(id="human-1", text="исправлено человеком"),)}
+            ),
+            revision=1,
+            machine_hash=page_fingerprint(corrected_page),
+        )
+        _ReReadingOcr.round = 2
+        seen: list[str] = []
+        result = await pipeline.ingest_document(
+            SourceRef(uri=DOC_URI),
+            progress=seen.append,
+            versions_for=lambda _id: (version,),
+            keep_corrected=stored,
+        )
+        again = await pipeline.document(stored.id)
+    finally:
+        await pipeline.aclose()
+
+    assert result.kept_pages == (0,)
+    assert "1 страниц оставлены как есть" in " ".join(seen)
+    assert again is not None
+    # The machine may only replace what is still the machine's: page 0 was not re-read.
+    assert [block.text for block in again.pages[0].blocks] == [
+        block.text for block in corrected_page.blocks
+    ]
+    # The page nobody corrected took the new reading.
+    assert all("(перечитано)" in block.text for block in again.pages[1].blocks)
+    # And the person's page is what the index holds, not the machine's text.
+    assert any("исправлено человеком" in chunk.text for chunk in result.chunks)
+
+
+async def test_a_re_read_keeps_a_title_a_person_typed():
+    """A re-read is not a reason to lose a rename (titles are data, ADR-0033)."""
+    _ReReadingOcr.round = 1
+    pipeline = await Pipeline.build(make_spec(), make_registry(ocr={"fake": _ReReadingOcr}))
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI), title="Мой договор")
+        assert first.document.title == "Мой договор"
+        stored = await pipeline.document(first.document.id)
+        _ReReadingOcr.round = 2
+        result = await pipeline.ingest_document(
+            SourceRef(uri=DOC_URI),
+            title=stored.title,
+            versions_for=None,
+            keep_corrected=stored,
+        )
+    finally:
+        await pipeline.aclose()
+
+    assert result.document.title == "Мой договор"
+
+
+async def test_a_re_read_of_one_page_leaves_the_other_pages_alone():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        stored = await pipeline.document(first.document.id)
+        assert stored is not None
+        result = await pipeline.reread_page(
+            stored.id, 1, "совсем другая строка".encode(), versions_for=lambda _id: ()
+        )
+        again = await pipeline.document(stored.id)
+    finally:
+        await pipeline.aclose()
+
+    assert again is not None
+    assert [block.text for block in again.pages[1].blocks] == ["совсем другая строка"]
+    assert [block.text for block in again.pages[0].blocks] == [
+        block.text for block in stored.pages[0].blocks
+    ]
+    # A page's size belongs to the page: a block read from a raster in another frame would
+    # carry boxes measured against the wrong one.
+    assert (again.pages[1].width, again.pages[1].height) == (
+        stored.pages[1].width,
+        stored.pages[1].height,
+    )
+    assert any("совсем другая строка" in chunk.text for chunk in result.chunks)
+
+
+class _RasterOcr(FakeOcr):
+    """Answers in the frame of the image it was given, and the second image is downscaled."""
+
+    round = 1
+
+    async def to_document(self, raw: RawDoc):
+        doc = await super().to_document(raw)
+        # The same line, in the frame the caller sent: a page rasterised large comes back
+        # large, a page downscaled to `max_side` comes back small.
+        scale = 1 if type(self).round == 1 else 0.5
+        page = doc.pages[0].model_copy(
+            update={
+                "width": 1700 * scale,
+                "height": 2400 * scale,
+                "blocks": (
+                    Block(
+                        id="raster-1",
+                        text="строка из растра",
+                        bbox=BBox(
+                            x0=170 * scale,
+                            y0=240 * scale,
+                            x1=1360 * scale,
+                            y1=300 * scale,
+                        ),
+                    ),
+                ),
+            }
+        )
+        return doc.model_copy(update={"pages": (page,)})
+
+
+async def test_a_page_read_from_a_smaller_raster_keeps_the_page_s_own_units():
+    """The engine answers in pixels of what it was given; the page is kept in its own units.
+
+    Copying the boxes across unscaled is invisible on the editing screen — it shows no
+    geometry — and only surfaces where the boxes are used: the chunker orders blocks by
+    geometry, so a box a thousand units off re-reads the page in a different order.
+    """
+    _RasterOcr.round = 1
+    pipeline = await Pipeline.build(make_spec(), make_registry(ocr={"fake": _RasterOcr}))
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        stored = await pipeline.document(first.document.id)
+        assert stored is not None
+        assert stored.pages[0].blocks[0].bbox == BBox(x0=170, y0=240, x1=1360, y1=300)
+        _RasterOcr.round = 2
+        result = await pipeline.reread_page(
+            stored.id, 0, b"half-size-png", versions_for=lambda _id: ()
+        )
+    finally:
+        await pipeline.aclose()
+
+    page = result.document.pages[0]
+    # Half the raster, twice the scale: the line lands where it already was.
+    assert (page.width, page.height) == (stored.pages[0].width, stored.pages[0].height)
+    assert page.blocks[0].bbox == BBox(x0=170, y0=240, x1=1360, y1=300)
+
+
+async def test_a_re_read_of_a_page_that_is_not_there_says_so():
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        with pytest.raises(ConfigError, match="has no page"):
+            await pipeline.reread_page(first.document.id, 9, b"x", versions_for=lambda _id: ())
+        with pytest.raises(ConfigError, match="not in the store"):
+            await pipeline.reread_page("nope", 0, b"x", versions_for=lambda _id: ())
+    finally:
+        await pipeline.aclose()

@@ -183,6 +183,8 @@ class IngestReport(ServiceModel):
     `title`, `title_source`, `source_name` and `origin` are copied from the stored document,
     so a job card can name a document without asking the corpus or guessing from a uri
     (ADR-0033). `pages` is empty for a deduplicated upload that reported a stat instead.
+    `kept` counts the pages a re-read left as they were because a person corrected them: a
+    re-read that quietly keeps work must be as visible as one that quietly overwrote it.
     """
 
     document_id: str
@@ -195,6 +197,7 @@ class IngestReport(ServiceModel):
     title_source: TitleSource = ""
     heading: str = ""
     origin: SourceKind = ""
+    kept: int = 0
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
@@ -210,6 +213,7 @@ class IngestReport(ServiceModel):
             title_source=document.title_source,
             heading=document.heading,
             origin=document.origin,
+            kept=len(result.kept_pages),
         )
 
     @classmethod
@@ -272,6 +276,21 @@ class RegionReport(ServiceModel):
     index: int
     box: BBox
     blocks: tuple[Block, ...]
+
+
+class RereadPageReport(ServiceModel):
+    """One page read again: the machine's new reading replaced the old, chunks follow.
+
+    The blocks come back so the answer is checkable without a second request, and because
+    they are what changed: a page matching its old reading is a fact a caller may want to
+    see, not a silent no-op.
+    """
+
+    namespace: str
+    document_id: str
+    index: int
+    blocks: tuple[Block, ...]
+    chunks: int
 
 
 class StagedUpload(ServiceModel):
@@ -1290,6 +1309,105 @@ class PipelineService:
             box=_box(clipped, page_size=page_size, raster=size),
             blocks=blocks,
         )
+
+    async def reread_page(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+    ) -> RereadPageReport:
+        """Read one page again and keep the rest of the document as it is (ADR-0044).
+
+        A whole document is the wrong unit for a repair: a page the engine mangled into one
+        block costs one OCR call to fix, not 167. What comes back is the machine's reading of
+        that page — the correction layer is re-applied by the same write path, and the chunks
+        are rebuilt so search says the same thing.
+
+        A page a person corrected is refused, not overwritten: replacing the machine reading
+        under a version invalidates the version (its fingerprint no longer matches), which
+        would silently drop a person's work out of the index. The way back is the one the
+        screen already offers — return the machine's layout, then read again.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if index < 0:
+            raise ConfigError(f"page index must be >= 0, got {index}")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        if index >= len(document.pages):
+            raise DocumentNotFound(f"document {document_id!r} has no page {index}")
+        if index in corrected_pages(self._layouts.versions(document_id)):
+            raise ConfigError("страница исправлена человеком: сначала верните машинную разметку")
+        data, media_type, _ = await self._source_bytes(document_id)
+        png = await anyio.to_thread.run_sync(
+            self._render_png, data, media_type, index, MAX_PAGE_MAX_SIDE
+        )
+        result = await self._pipeline.reread_page(
+            document_id,
+            index,
+            png,
+            uri=f"{document_id}:p{index}",
+            versions_for=lambda _id: self._layouts.versions(document_id),
+        )
+        page = next(page for page in result.document.pages if page.index == index)
+        return RereadPageReport(
+            namespace=self.namespace,
+            document_id=document_id,
+            index=index,
+            blocks=page.blocks,
+            chunks=len(result.chunks),
+        )
+
+    async def reread_document(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        progress: Callable[[str], None] | None = None,
+    ) -> IngestReport:
+        """Read every page of one stored document again, over the bytes it was built from.
+
+        The reason this exists: the engine changed (a new model, a better prompt) and the
+        index should say what the engine says now — without losing a single page a person
+        took over. Hence `keep_corrected`: the pages a human corrected are not the machine's
+        to replace, and they keep the reading their version was written over, so the versions
+        stay applicable instead of going stale-and-dropped.
+
+        It is the ingest path with the stored document as the "previous reading" — one write
+        path, one announcement of what was left alone. Long enough to be a job, never a
+        request: the caller that needs one page uses `reread_page`.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        previous = await self._pipeline.document(document_id)
+        if previous is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        data, media_type, digest = await self._source_bytes(document_id)
+        raw = RawDoc(
+            uri=previous.source or f"{UPLOAD_URI_PREFIX}{digest}",
+            data=data,
+            media_type=media_type,
+            content_hash=previous.content_hash or digest,
+        )
+        result = await self._pipeline.ingest_document(
+            raw,
+            # A name a person chose is data; an OCR heading may improve with a new engine.
+            title=previous.title if previous.title_source == "uploader" else "",
+            source_name=previous.source_name,
+            origin=previous.origin,
+            progress=progress,
+            versions_for=lambda _id: self._layouts.versions(document_id),
+            keep_corrected=previous,
+        )
+        return IngestReport.from_result(result)
+
+    async def document_label(self, document_id: str) -> str:
+        """How a person names one document, for a job card that must not ask twice."""
+        stat = await self._document_stat(document_id)
+        return stat.title or stat.source_name or stat.source or document_id
 
     async def document_chunks(
         self,

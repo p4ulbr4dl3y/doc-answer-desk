@@ -6,6 +6,7 @@ from ocrrag_core.corrections import (
     PageVersion,
     apply_page_versions,
     corrected_pages,
+    keep_corrected_pages,
     page_fingerprint,
     stale_pages,
     versions_by_page,
@@ -144,3 +145,45 @@ def test_a_corrected_page_is_read_in_the_order_the_person_left_it() -> None:
     # reordered would silently undo the whole point of the correction.
     assert applied.pages[0].ordered is True
     assert document.pages[0].ordered is False
+
+
+def test_a_re_read_keeps_the_page_a_person_corrected() -> None:
+    previous = _doc(_page(0, "машинный"), _page(1, "второй прочитанный"))
+    fresh = _doc(_page(0, "новое чтение"), _page(1, "новое чтение второго"))
+    version = _version(0, "исправленный").model_copy(
+        update={"machine_hash": page_fingerprint(_page(0, "машинный"))}
+    )
+
+    kept, indexes = keep_corrected_pages(fresh, previous, [version])
+
+    # The machine may only replace what is still the machine's. Index 0 was not re-read at
+    # all: it keeps the page the correction was written over.
+    assert [block.text for block in kept.pages[0].blocks] == ["машинный"]
+    assert [block.text for block in kept.pages[1].blocks] == ["новое чтение второго"]
+    assert indexes == (0,)
+    # And because that page did not move, the correction still lands on it.
+    applied = apply_page_versions(kept, [version])
+    assert [block.text for block in applied.pages[0].blocks] == ["исправленный"]
+    assert stale_pages(kept, [version]) == frozenset()
+
+
+def test_a_re_read_that_changed_the_page_count_keeps_nothing() -> None:
+    previous = _doc(_page(0, "машинный"), _page(1, "второй"))
+    fresh = _doc(_page(0, "новое чтение"))
+
+    kept, indexes = keep_corrected_pages(fresh, previous, [_version(0, "исправленный")])
+
+    # An index is not a page: when the reading has a different shape, substituting by number
+    # would paste one page's machine text under another page's correction.
+    assert kept is fresh
+    assert indexes == ()
+
+
+def test_a_re_read_of_an_uncorrected_document_keeps_nothing() -> None:
+    previous = _doc(_page(0, "машинный"))
+    fresh = _doc(_page(0, "новое чтение"))
+
+    kept, indexes = keep_corrected_pages(fresh, previous, [])
+
+    assert kept is fresh
+    assert indexes == ()

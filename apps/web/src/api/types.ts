@@ -61,6 +61,9 @@ export type CorrectionPage = components['schemas']['PageReviewView']
 
 export type DocumentReview = components['schemas']['DocumentReview']
 
+/** A page read again: the machine's new reading, already the document's (ADR-0044). */
+export type RereadPageReport = components['schemas']['RereadPageReport']
+
 /** A rectangle of a page, read but not accepted: text for an editor, not text in the index. */
 export type RegionReport = components['schemas']['RegionReport']
 

@@ -43,7 +43,9 @@ export function PageEditor({
   onCancel,
   onRestore,
   onReload,
+  onReread,
   restoring = false,
+  rereading = false,
   seed,
 }: {
   page: Page
@@ -57,7 +59,15 @@ export function PageEditor({
   onRestore?: () => Promise<void> | void
   /** Fetch the page and its revision again — the only way out of a stale revision. */
   onReload?: () => void
+  /**
+   * Hand the page back to the OCR engine (ADR-0044).
+   *
+   * Only offered while the page is the machine's own reading: a page a person corrected is
+   * refused by the server, and the way through it is «Вернуть машинную разметку» above.
+   */
+  onReread?: () => Promise<void> | void
   restoring?: boolean
+  rereading?: boolean
   /** Lines read from a region of the scan, appended to the page on the way in. */
   seed?: readonly DraftBlock[]
 }) {
@@ -70,7 +80,9 @@ export function PageEditor({
     return { ...machine, blocks: [...machine.blocks, ...seed] }
   })
   const [conflict, setConflict] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+  // The headline is the outcome, and a re-read that failed wrote nothing: saying «Не сохранено»
+  // over a page nobody asked to save sends the reader looking for a save that never happened.
+  const [failure, setFailure] = useState<{ label: string; text: string } | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [saved, setSaved] = useState<number | null>(null)
   const dirty = useMemo(() => isDirty(draft, page), [draft, page])
@@ -97,7 +109,7 @@ export function PageEditor({
       }
       // A refused or failed save that says nothing is a button that does not work: the
       // reader gets the same sentence the rest of the app uses for this kind of failure.
-      setFailure(describeError(result.error))
+      setFailure({ label: 'Не сохранено', text: describeError(result.error) })
       return
     }
     // The draft becomes the revision the server just wrote: the page on screen and the
@@ -226,8 +238,8 @@ export function PageEditor({
 
       {failure ? (
         <p className="max-w-measure space-y-1" data-layout-failure>
-          <span className="rule-label block">Не сохранено</span>
-          <span className="block text-caption text-ink">{failure}</span>
+          <span className="rule-label block">{failure.label}</span>
+          <span className="block text-caption text-ink">{failure.text}</span>
         </p>
       ) : null}
 
@@ -261,6 +273,28 @@ export function PageEditor({
             Вернуть машинную разметку
           </Button>
         ) : null}
+        {/* A mangled page is repaired by reading it again, and the engine is the only one who
+            can: a draft with unsaved edits would be lost, so the offer waits for the draft to
+            be saved or dropped. */}
+        {revision === 0 && onReread && !dirty && !confirming ? (
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              setFailure(null)
+              try {
+                await onReread()
+                onCancel()
+              } catch (error) {
+                setFailure({ label: 'Не прочитано', text: describeError(error) })
+              }
+            }}
+            disabled={rereading}
+            data-layout-reread
+            className="ml-auto"
+          >
+            {rereading ? 'Читаю…' : 'Распознать заново'}
+          </Button>
+        ) : null}
         {confirming ? (
           // Two taps for an irreversible thing, in place: no dialog, no undo stack — the
           // sentence says what is lost, and the second button is the one that does it.
@@ -281,7 +315,7 @@ export function PageEditor({
                   onCancel()
                 } catch (error) {
                   setConfirming(false)
-                  setFailure(describeError(error))
+                  setFailure({ label: 'Не сохранено', text: describeError(error) })
                 }
               }}
             >

@@ -1,4 +1,4 @@
-import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   FormEvent,
@@ -18,6 +18,8 @@ import {
   usePutPageLayout,
   useRecognizeRegion,
   useReindexDocument,
+  useRereadDocument,
+  useRereadPage,
   useReview,
   useUpdateDocumentMeta,
 } from '@/api/queries'
@@ -340,6 +342,8 @@ export function DocumentScreen() {
   const review = useReview(documentId)
   const putLayout = usePutPageLayout(documentId)
   const recognize = useRecognizeRegion(documentId)
+  const rereadPage = useRereadPage(documentId)
+  const rereadDocument = useRereadDocument(documentId)
   const reindex = useReindexDocument(documentId)
   const restoreLayout = useDeletePageLayout(documentId)
   const remove = useDeleteDocument()
@@ -408,6 +412,9 @@ export function DocumentScreen() {
   }, [])
   const [pagesOpen, setPagesOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  /** A re-read of the whole document costs minutes, so it is asked for in place, twice. */
+  const [confirmReread, setConfirmReread] = useState(false)
+  const [rereadQueued, setRereadQueued] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
@@ -528,6 +535,8 @@ export function DocumentScreen() {
    * rule the list does not know about.
    */
   const corrections = useMemo(() => review.data?.pages ?? [], [review.data])
+  /** The server's count of pages a person has already corrected: what a re-read must keep. */
+  const correctedCount = review.data?.corrected ?? 0
   const correctionsByPage = useMemo(
     () => new Map(corrections.map((page) => [page.index, page])),
     [corrections],
@@ -569,6 +578,35 @@ export function DocumentScreen() {
   function closeEditor() {
     setEditing(null)
     setSeed(null)
+  }
+
+  /**
+   * Read one page again with the engine, in place.
+   *
+   * The page becomes the machine's new reading; the editor's draft was the old one, so it
+   * goes with it — which is why the editor offers this only while the draft is untouched.
+   */
+  function readAgain(index: number) {
+    return async () => {
+      await rereadPage.mutateAsync(index)
+    }
+  }
+
+  /**
+   * Hand the whole document back to the engine.
+   *
+   * A job, not a request: 168 pages cost minutes, and the queue is where a long thing is
+   * watched and cancelled. Pages a person corrected are skipped by the server and counted.
+   */
+  async function readDocumentAgain() {
+    try {
+      await rereadDocument.mutateAsync()
+    } catch {
+      // The notice above says why; the question stays open so the answer is not thrown away.
+      return
+    }
+    setConfirmReread(false)
+    setRereadQueued(true)
   }
 
   /** Take a page back to the machine's reading, or nothing when it is already the machine's. */
@@ -1043,6 +1081,13 @@ export function DocumentScreen() {
                         },
                       },
                       {
+                        // The engine is not always the same engine: a page read badly by an
+                        // old one is repaired by reading it again, and this is the whole
+                        // document at once (ADR-0044). Rare, so it lives in the menu.
+                        label: 'Распознать заново',
+                        onSelect: () => setConfirmReread(true),
+                      },
+                      {
                         label: 'Удалить документ',
                         danger: true,
                         onSelect: () => setConfirmDelete(true),
@@ -1173,6 +1218,47 @@ export function DocumentScreen() {
           </form>
         ) : null}
 
+        {confirmReread ? (
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1" data-confirm-reread>
+            {/* The count is the reason the answer is not simply «да»: the pages a person
+                corrected are exactly the ones a re-read must not touch. When there are none,
+                the screen has nothing to warn about and says only what it is about to do. */}
+            <span className="max-w-measure text-small text-ink-soft">
+              Прочитать заново все страницы?
+              {correctedCount > 0 ? (
+                <>
+                  {' '}
+                  Исправлено человеком: <span className="numeric">{correctedCount}</span> —
+                  останется как есть.
+                </>
+              ) : null}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void readDocumentAgain()}
+              disabled={rereadDocument.isPending}
+            >
+              {rereadDocument.isPending ? 'Ставлю в очередь…' : 'Распознать заново'}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmReread(false)}>
+              Оставить
+            </Button>
+          </div>
+        ) : null}
+
+        {rereadQueued ? (
+          <p className="text-caption text-ink-faint" data-reread-queued>
+            {/* A job was queued, not finished: the line says what happened, so it stays true
+                for as long as it is on screen. */}
+            Документ в очереди на перечитывание —{' '}
+            <Link to="/queue" className="underline decoration-rule-strong underline-offset-4">
+              очередь
+            </Link>
+            .
+          </p>
+        ) : null}
+
         {confirmDelete ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-small text-ink-soft">Удалить «{title}»?</span>
@@ -1193,6 +1279,9 @@ export function DocumentScreen() {
 
       {rename.isError ? <ErrorNotice error={rename.error} title="Название не сохранилось" /> : null}
       {remove.isError ? <ErrorNotice error={remove.error} title="Документ не удалился" /> : null}
+      {rereadDocument.isError ? (
+        <ErrorNotice error={rereadDocument.error} title="Документ не поставлен в очередь" />
+      ) : null}
 
       {searchOpen ? (
         <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14">
@@ -1377,6 +1466,8 @@ export function DocumentScreen() {
                           void review.refetch()
                         }}
                         onRestore={restorePage(page.index)}
+                        onReread={readAgain(page.index)}
+                        rereading={rereadPage.isPending}
                         seed={seed?.index === page.index ? seed.blocks : undefined}
                       >
                         {pageContent.length > 0 ? (
@@ -1508,6 +1599,8 @@ export function DocumentScreen() {
                         void review.refetch()
                       }}
                       onRestore={restorePage(page.index)}
+                      onReread={readAgain(page.index)}
+                      rereading={rereadPage.isPending}
                       seed={seed?.index === page.index ? seed.blocks : undefined}
                     >
                       {pageContent.length > 0 ? (

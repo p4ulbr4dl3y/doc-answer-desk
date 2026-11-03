@@ -78,6 +78,7 @@ from ocrrag_services import (
     Principal,
     RegionReport,
     ReindexReport,
+    RereadPageReport,
     ScanReport,
     SessionDetail,
     SessionInfo,
@@ -229,6 +230,8 @@ def create_app(
             put_page_layout,
             delete_page_layout,
             recognize_region,
+            reread_page,
+            reread_document,
             document_page_image,
             document_raw,
             sources,
@@ -903,6 +906,45 @@ async def recognize_region(
     """
     box = BBox(x0=data.box[0], y0=data.box[1], x1=data.box[2], y1=data.box[3])
     return await state.service.recognize_region(principal, document_id, index, box)
+
+
+@post("/documents/{document_id:str}/pages/{index:int}/reread", status_code=200)
+async def reread_page(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    index: Annotated[int, FromPath[int], Parameter(ge=0)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> RereadPageReport:
+    """Read one page again and replace only that page's machine reading (ADR-0044).
+
+    No body: the page and its scan name everything the call needs. A page a person corrected
+    is refused (`400`) — the machine reading under a correction is what its fingerprint
+    vouches for — and a page that is not there is a `404`, like the image route.
+
+    Why a request and not a job: this is one OCR call. The whole document is the slow thing,
+    and that one is a job.
+    """
+    return await state.service.reread_page(principal, document_id, index)
+
+
+@post("/documents/{document_id:str}/reread", status_code=202)
+async def reread_document(
+    document_id: Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> IngestAccepted:
+    """Queue a re-read of every page of one document; human pages are left alone.
+
+    The engine may have changed and the index should say what it says now. A document is
+    168 OCR calls, so this is a durable job like an upload; the pages a person corrected are
+    not re-read, and the job reports how many it kept.
+    """
+    # Authorize before looking anything up: a 404 for a document the caller may not read is
+    # an oracle, and a 403 for a missing one is not.
+    principal.require("ingest")
+    label = await state.service.document_label(document_id)
+    job = await state.jobs.submit(principal, reread_id=document_id, reread_label=label)
+    return IngestAccepted(job_id=job.id, state=job.state)
 
 
 @get("/documents/{document_id:str}/pages/{index:int}/image")

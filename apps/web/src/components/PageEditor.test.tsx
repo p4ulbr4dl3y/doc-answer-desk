@@ -225,3 +225,103 @@ describe('PageEditor', () => {
     expect(sent.page.blocks.map((item) => item.text)).toEqual(['вернули строку'])
   })
 })
+
+describe('PageEditor · reading a page again', () => {
+  it('offers the engine while the page is still the machine’s own reading', () => {
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt()}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 1 })}
+        onCancel={() => {}}
+        onReread={async () => {}}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Распознать заново' })).toBeInTheDocument()
+  })
+
+  it('hides it on a page a person already corrected', () => {
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt(2)}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 1 })}
+        onCancel={() => {}}
+        onReread={async () => {}}
+        onRestore={async () => {}}
+      />,
+    )
+    // The server refuses to re-read a corrected page; the screen must not offer what it
+    // refuses, and the way through is the button that is there instead.
+    expect(screen.queryByRole('button', { name: 'Распознать заново' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Вернуть машинную разметку' })).toBeInTheDocument()
+  })
+
+  it('waits for the draft to be saved or dropped before replacing it', async () => {
+    const user = userEvent.setup()
+    const onReread = vi.fn(async () => {})
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt()}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 1 })}
+        onCancel={() => {}}
+        onReread={onReread}
+      />,
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Текст блока 1' }), '!')
+
+    // A re-read replaces the page under the draft: offering it here would throw away typing
+    // the person has not decided to keep.
+    expect(screen.queryByRole('button', { name: 'Распознать заново' })).not.toBeInTheDocument()
+    expect(onReread).not.toHaveBeenCalled()
+  })
+
+  it('closes on the new reading, because the draft it held is the old one', async () => {
+    const user = userEvent.setup()
+    const onReread = vi.fn(async () => {})
+    const onCancel = vi.fn()
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt()}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 1 })}
+        onCancel={onCancel}
+        onReread={onReread}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Распознать заново' }))
+
+    expect(onReread).toHaveBeenCalledTimes(1)
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the page was not read when the engine fails', async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    render(
+      <PageEditor
+        page={PAGE}
+        doubt={doubt()}
+        saving={false}
+        onSave={async () => ({ saved: true, revision: 1 })}
+        onCancel={onCancel}
+        onReread={async () => {
+          throw new ApiError('движок недоступен', { code: 'TransientError', status: 503 })
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Распознать заново' }))
+
+    // Nothing was written, so the headline is not «Не сохранено»: it says what failed.
+    expect(await screen.findByText('Не прочитано')).toBeInTheDocument()
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Распознать заново' })).toBeEnabled()
+  })
+})

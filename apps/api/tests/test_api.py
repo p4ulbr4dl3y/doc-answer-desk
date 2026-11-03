@@ -1861,3 +1861,157 @@ def test_an_engine_that_cannot_read_a_raster_says_so(tmp_path: Path) -> None:
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "PermanentError"
+
+
+class _RereadingScan(_ScanOcr):
+    """A one-page scan that reads differently on a second pass, like a changed engine."""
+
+    passes = 0
+
+    async def to_document(self, raw):  # type: ignore[no-untyped-def]
+        type(self).passes += 1
+        document = await super().to_document(raw)
+        # An ingest hands over the file; a re-read hands over one rendered page.
+        count = 1 if raw.media_type.startswith("image/") else len(document.pages)
+        text = f"чтение {type(self).passes}"
+        pages = tuple(
+            page.model_copy(
+                update={
+                    "blocks": tuple(
+                        block.model_copy(update={"text": text}) for block in page.blocks
+                    )
+                }
+            )
+            for page in document.pages[:count]
+        )
+        return document.model_copy(update={"pages": pages})
+
+
+def test_a_page_can_be_read_again_one_page_at_a_time(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+        before = client.get(f"/documents/{document_id}/pages").json()
+
+        response = client.post(f"/documents/{document_id}/pages/0/reread")
+
+        assert response.status_code == 200, response.text
+        report = response.json()
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert report["index"] == 0
+    assert [block["text"] for block in report["blocks"]] == ["чтение 2"]
+    assert report["chunks"] > 0
+    # The reading is the page's now: a caller need not re-read to see the change.
+    assert after["pages"][0]["blocks"][0]["text"] == "чтение 2"
+    assert after["pages"][0]["blocks"][0]["text"] != before["pages"][0]["blocks"][0]["text"]
+
+
+def test_a_page_that_is_not_there_cannot_be_read_again(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+
+        missing = client.post(f"/documents/{document_id}/pages/7/reread")
+        unknown = client.post("/documents/nope/pages/0/reread")
+
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["error"]["code"] == "NotFound"
+    assert unknown.status_code == 404, unknown.text
+
+
+def test_a_page_a_person_corrected_is_not_read_again(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+        page = client.get(f"/documents/{document_id}/pages/0/layout").json()
+        saved = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json={
+                "page": {
+                    "index": 0,
+                    "blocks": [
+                        {
+                            "block_id": "human-1",
+                            "type": "text",
+                            "text": "исправлено человеком",
+                            "bbox": None,
+                        }
+                    ],
+                },
+                "expected_revision": 0,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        response = client.post(f"/documents/{document_id}/pages/0/reread")
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    # A re-read would replace the machine page the correction's fingerprint vouches for,
+    # which is how a person's work disappears from an index without anybody deleting it.
+    assert response.status_code == 400, response.text
+    assert "верните машинную разметку" in response.json()["error"]["message"]
+    assert after["pages"][0]["blocks"][0]["text"] == "исправлено человеком"
+    assert page["revision"] == 0
+
+
+def test_a_document_can_be_read_again_as_a_job_and_keeps_human_pages(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        document_id = _upload_scan(client)
+        client.patch(f"/documents/{document_id}", json={"title": "Мой договор"})
+        saved = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json={
+                "page": {
+                    "index": 0,
+                    "blocks": [
+                        {"block_id": "human-1", "type": "text", "text": "исправлено человеком"}
+                    ],
+                },
+                "expected_revision": 0,
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        accepted = client.post(f"/documents/{document_id}/reread")
+
+        assert accepted.status_code == 202, accepted.text
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        after = client.get(f"/documents/{document_id}/pages").json()
+
+    assert status["state"] == "done", status["error"]
+    assert status["kind"] == "reread"
+    # The card names the document the way a person does, not by its content hash.
+    assert status["targets"] == ["Мой договор"]
+    assert status["documents"][0]["kept"] == 1
+    assert after["pages"][0]["blocks"][0]["text"] == "исправлено человеком"
+
+
+def test_reading_a_document_again_needs_it_to_exist(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_RereadingScan()) as client:
+        response = client.post("/documents/no-such-document/reread")
+
+    # Queuing a re-read of nothing would be a job that fails later, after a person waited.
+    assert response.status_code == 404, response.text
+
+
+def test_a_re_read_job_survives_a_restart_with_its_document(tmp_path: Path) -> None:
+    jobs_root = tmp_path / "jobs"
+    uploads_root = tmp_path / "uploads"
+    with _client(
+        tmp_path, ocr=_RereadingScan(), uploads_root=uploads_root, jobs_root=jobs_root
+    ) as client:
+        document_id = _upload_scan(client)
+        client.patch(f"/documents/{document_id}", json={"title": "Мой договор"})
+        accepted = client.post(f"/documents/{document_id}/reread").json()
+        _wait_for_job(client, accepted["job_id"])
+
+    with _client(
+        tmp_path, ocr=_RereadingScan(), uploads_root=uploads_root, jobs_root=jobs_root
+    ) as client:
+        jobs = client.get("/jobs").json()["jobs"]
+
+    journal = json.loads((jobs_root / f"{accepted['job_id']}.json").read_text(encoding="utf-8"))
+    # A re-read names a document, and the journal keeps both halves: after a restart the card
+    # still says which document it was about and what a person calls it.
+    assert journal["reread_id"] == document_id
+    assert journal["reread_label"] == "Мой договор"
+    rereads = [job for job in jobs if job["kind"] == "reread"]
+    assert [job["targets"] for job in rereads] == [["Мой договор"]]

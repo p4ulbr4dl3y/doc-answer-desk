@@ -170,6 +170,10 @@ class IngestResult(Spec):
     document: Document
     chunks: tuple[Chunk, ...] = ()
     namespace: str = ""
+    # Pages a re-read left as they were because a person corrected them (ADR-0044). The
+    # caller counts them out loud: a re-read that quietly kept work is indistinguishable
+    # from one that quietly overwrote it.
+    kept_pages: tuple[int, ...] = ()
 
 
 class Chunk(Spec):

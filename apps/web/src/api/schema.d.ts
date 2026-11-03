@@ -161,6 +161,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/pages/{index}/reread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RereadPage */
+        post: operations["DocumentsDocumentIdPagesIndexRereadRereadPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/raw": {
         parameters: {
             query?: never;
@@ -189,6 +206,23 @@ export interface paths {
         put?: never;
         /** ReindexDocument */
         post: operations["DocumentsDocumentIdReindexReindexDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/reread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** RereadDocument */
+        post: operations["DocumentsDocumentIdRereadRereadDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -793,6 +827,8 @@ export interface components {
             document_id: string;
             /** @default  */
             heading: string;
+            /** @default 0 */
+            kept: number;
             namespace: string;
             /**
              * @default
@@ -828,7 +864,7 @@ export interface components {
          * @description What a job was asked to ingest; the client supplies the words for each kind.
          * @enum {string}
          */
-        JobKind: "upload" | "sources" | "paths" | "corpus";
+        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread";
         /**
          * JobState
          * @enum {string}
@@ -1031,6 +1067,14 @@ export interface components {
         /** RenameRequest */
         RenameRequest: {
             title: string;
+        };
+        /** RereadPageReport */
+        RereadPageReport: {
+            blocks: components["schemas"]["Block"][];
+            chunks: number;
+            document_id: string;
+            index: number;
+            namespace: string;
         };
         /** RowResponse */
         RowResponse: {
@@ -1723,6 +1767,44 @@ export interface operations {
             };
         };
     };
+    DocumentsDocumentIdPagesIndexRereadRereadPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RereadPageReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
     DocumentsDocumentIdRawDocumentRaw: {
         parameters: {
             query?: never;
@@ -1778,6 +1860,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReindexReport"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+        };
+    };
+    DocumentsDocumentIdRereadRereadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestAccepted"];
                 };
             };
             /** @description Bad request syntax or unsupported method */

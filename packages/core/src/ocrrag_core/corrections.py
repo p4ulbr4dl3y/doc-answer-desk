@@ -106,6 +106,34 @@ def stale_pages(
     )
 
 
+def keep_corrected_pages(
+    fresh: Document,
+    previous: Document,
+    versions: list[PageVersion] | tuple[PageVersion, ...],
+) -> tuple[Document, tuple[int, ...]]:
+    """`fresh` with the previous machine page kept wherever a person took the page over.
+
+    A re-read exists to replace what the machine said. A page a human corrected is not the
+    machine's to replace (clause 4), and there is no way to ask an engine for "every page but
+    these": the reading is whole-document. So the fresh reading is used for the pages that are
+    still the machine's, and the store keeps the old machine page for the rest.
+
+    Keeping it is also what keeps the correction *valid*: `PageVersion.machine_hash` was
+    written over the machine's page, so replacing that page would make every human version
+    stale and silently drop a person's work out of the index. The returned indexes are the
+    pages that were left alone, so the caller can say how many.
+
+    Only possible when both readings have the same number of pages: otherwise an index is not
+    a page, and the ordinary staleness rule has to speak instead of a guess.
+    """
+    corrected = corrected_pages(versions) & {page.index for page in previous.pages}
+    if not corrected or len(fresh.pages) != len(previous.pages):
+        return fresh, ()
+    kept = {page.index: page for page in previous.pages if page.index in corrected}
+    pages = tuple(kept.get(page.index, page) for page in fresh.pages)
+    return fresh.model_copy(update={"pages": pages}), tuple(sorted(corrected))
+
+
 def apply_page_versions(
     document: Document, versions: list[PageVersion] | tuple[PageVersion, ...]
 ) -> Document:
@@ -139,6 +167,7 @@ __all__ = [
     "PageVersion",
     "apply_page_versions",
     "corrected_pages",
+    "keep_corrected_pages",
     "page_fingerprint",
     "stale_pages",
     "versions_by_page",

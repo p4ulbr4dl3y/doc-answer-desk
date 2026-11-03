@@ -196,6 +196,34 @@ export function useReindexDocument(documentId: string) {
   })
 }
 
+/**
+ * Read one page again.
+ *
+ * Invalidate on settle, not on success: a refused re-read means this screen's copy of the
+ * page is old too, and a page that says "cannot" is exactly when someone reopens it.
+ */
+export function useRereadPage(documentId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (index: number) => api.rereadPage(documentId, index),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.pages(documentId) })
+      void client.invalidateQueries({ queryKey: queryKeys.review(documentId) })
+      void client.invalidateQueries({ queryKey: ['search'] })
+    },
+  })
+}
+
+/**
+ * Queue a re-read of the whole document.
+ *
+ * The work happens in a job, so nothing here can invalidate a result that does not exist
+ * yet; the queue screen is where it appears, and its units are documents, not pages.
+ */
+export function useRereadDocument(documentId: string) {
+  return useMutation({ mutationFn: () => api.rereadDocument(documentId) })
+}
+
 /** The smallest render the API allows: enough to learn whether a raster exists. */
 const SCAN_PROBE_SIDE = 64
 

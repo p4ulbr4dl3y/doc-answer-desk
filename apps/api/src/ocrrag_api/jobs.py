@@ -62,6 +62,9 @@ class JobKind(StrEnum):
     sources = "sources"
     paths = "paths"
     corpus = "corpus"
+    # One stored document read again: not an ingest, and the client says so differently —
+    # it replaced a machine reading instead of adding documents to the index (ADR-0044).
+    reread = "reread"
 
 
 class JobNotCancellable(Exception):
@@ -120,6 +123,10 @@ class Job:
     upload_id: str = ""
     upload_name: str = ""
     upload_title: str = ""
+    # A re-read names a document that is already in the index, and the label it was shown
+    # under: the card must say "Парадигма победы", not a content hash.
+    reread_id: str = ""
+    reread_label: str = ""
     # A retry is a new job: the failed parent stays honest history and every job id names
     # the work that was actually attempted (ADR-0037).
     retry_of: str = ""
@@ -149,6 +156,8 @@ class Job:
 
     @property
     def kind(self) -> JobKind:
+        if self.reread_id:
+            return JobKind.reread
         if self.upload_id:
             return JobKind.upload
         if self.sources:
@@ -160,6 +169,8 @@ class Job:
     @property
     def targets(self) -> tuple[str, ...]:
         """The entries the job names, in the vocabulary of its kind."""
+        if self.reread_id:
+            return (self.reread_label or self.reread_id,)
         if self.upload_id:
             return (self.upload_name,) if self.upload_name else ()
         if self.sources:
@@ -212,11 +223,15 @@ class JobRegistry:
         upload_id: str = "",
         upload_name: str = "",
         upload_title: str = "",
+        reread_id: str = "",
+        reread_label: str = "",
     ) -> Job:
         """Authorize at submission and make the job durable before answering 202."""
         principal.require("ingest")
         if upload_id and (paths or sources):
             raise ConfigError("an upload job cannot also name paths or sources")
+        if reread_id and (paths or sources or upload_id):
+            raise ConfigError("a re-read job names one document and nothing else")
         job = Job(
             id=secrets.token_hex(6),
             principal=principal,
@@ -225,6 +240,8 @@ class JobRegistry:
             upload_id=upload_id,
             upload_name=upload_name,
             upload_title=upload_title,
+            reread_id=reread_id,
+            reread_label=reread_label,
         )
         self._jobs[job.id] = job
         await self._journal(job)
@@ -306,6 +323,8 @@ class JobRegistry:
             upload_id=parent.upload_id,
             upload_name=parent.upload_name,
             upload_title=parent.upload_title,
+            reread_id=parent.reread_id,
+            reread_label=parent.reread_label,
             retry_of=parent.id,
             total=len(units) if units else None,
             units=units,
@@ -405,7 +424,13 @@ class JobRegistry:
         if job.units:
             _refresh_progress(job)
             return
-        if job.upload_id:
+        if job.reread_id:
+            # One unit, because a re-read is one document: the ledger exists so a restart
+            # redoes the whole document instead of half of it — a document write is atomic.
+            job.units = [
+                JobUnit(key=job.reread_id, label=job.reread_label or job.reread_id),
+            ]
+        elif job.upload_id:
             job.units = [
                 JobUnit(key=job.upload_id, label=job.upload_name or job.upload_id),
             ]
@@ -464,6 +489,10 @@ class JobRegistry:
         unit: JobUnit,
         progress: Callable[[str], None],
     ) -> IngestReport:
+        if job.reread_id:
+            return await self._service.reread_document(
+                job.principal, job.reread_id, progress=progress
+            )
         if job.upload_id:
             return await self._service.ingest_upload(
                 job.principal,
@@ -616,6 +645,8 @@ def _dump(job: Job) -> dict[str, Any]:
         "upload_id": job.upload_id,
         "upload_name": job.upload_name,
         "upload_title": job.upload_title,
+        "reread_id": job.reread_id,
+        "reread_label": job.reread_label,
         "retry_of": job.retry_of,
         "state": job.state.value,
         "total": job.total,
@@ -661,6 +692,8 @@ def _load(payload: dict[str, Any]) -> Job:
         upload_id=str(payload.get("upload_id") or ""),
         upload_name=str(payload.get("upload_name") or ""),
         upload_title=str(payload.get("upload_title") or ""),
+        reread_id=str(payload.get("reread_id") or ""),
+        reread_label=str(payload.get("reread_label") or ""),
         retry_of=str(payload.get("retry_of") or ""),
         state=state,
         total=None if payload.get("total") is None else int(payload["total"]),

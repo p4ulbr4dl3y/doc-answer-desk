@@ -25,6 +25,8 @@ export function PageCorrection({
   onCancel,
   onReload,
   onRestore,
+  onReread,
+  rereading = false,
   canEditWithoutRow = false,
   seed,
   children,
@@ -42,6 +44,9 @@ export function PageCorrection({
   onCancel: () => void
   onReload: () => void
   onRestore: (() => Promise<void>) | undefined
+  /** Read this page again with the OCR engine; the editor closes on the new reading. */
+  onReread?: () => Promise<void>
+  rereading?: boolean
   /** The report cannot mention a page with no text at all, but it can still be typed. */
   canEditWithoutRow?: boolean
   /** Lines read from a region of the scan; they arrive with the editor, not before it. */
@@ -67,6 +72,8 @@ export function PageCorrection({
         onCancel={onCancel}
         onReload={onReload}
         onRestore={onRestore}
+        onReread={onReread}
+        rereading={rereading}
         seed={seed}
       />
     )
