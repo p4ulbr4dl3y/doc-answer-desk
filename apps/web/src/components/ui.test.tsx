@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Checkbox, Radio, Select } from '@/components/ui'
+import { Button, Checkbox, Radio, Select } from '@/components/ui'
 
 describe('the drawn checkbox', () => {
   it('keeps the platform role and reports the new answer', async () => {
@@ -106,5 +106,25 @@ describe('the drawn select', () => {
     // A click inside the portalled list belongs to the select, not to the page behind it.
     await user.click(screen.getByRole('option', { name: '10' }))
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+})
+
+describe('the button', () => {
+  it('never lets a hover repaint a disabled control', () => {
+    // A disabled button sits exactly where the pointer is: under «Спросить» of an empty
+    // field. An unguarded `hover:bg` beats the `disabled:bg` beside it — `:hover` is one
+    // more pseudo-class — and the label disappears into its own background.
+    for (const variant of ['primary', 'secondary', 'ghost', 'quietDanger', 'danger'] as const) {
+      const { unmount } = render(
+        <Button variant={variant} disabled>
+          Спросить
+        </Button>,
+      )
+      const button = screen.getByRole('button', { name: 'Спросить' })
+      const hover = button.className.split(' ').filter((one) => one.includes('can-hover:'))
+      expect(hover.length).toBeGreaterThan(0)
+      for (const one of hover) expect(one.startsWith('enabled:can-hover:')).toBe(true)
+      unmount()
+    }
   })
 })
