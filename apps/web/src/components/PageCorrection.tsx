@@ -27,17 +27,28 @@ export function PageEditAction({
   onClick: () => void
   quiet?: boolean
 }) {
+  if (quiet) {
+    // The quiet voice wears the page's own type, not a button's box: the row it stands in is
+    // a line of chrome («СТР. 12»), and a 32px control in it made the line 41 px tall —
+    // fifteen pixels of air added to every page in the document by a word nobody pressed.
+    // It keeps the 44px target on a touch screen, where the line has no pointer to hide from.
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`Правка страницы ${index + 1}`}
+        className="-my-1 shrink-0 rounded-control px-1 min-h-11 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint transition-[background-color,color,opacity] duration-150 ease-out-quick enabled:can-hover:bg-rule/60 enabled:can-hover:text-ink focus-visible:bg-rule/60 focus-visible:text-ink md:min-h-6 hoverable:opacity-0 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within/page:opacity-100"
+      >
+        Правка
+      </button>
+    )
+  }
   return (
     <Button
-      variant={quiet ? 'ghost' : 'secondary'}
+      variant="secondary"
       size="sm"
       onClick={onClick}
       aria-label={`Правка страницы ${index + 1}`}
-      className={
-        quiet
-          ? 'hoverable:opacity-0 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within/page:opacity-100'
-          : ''
-      }
     >
       Правка
     </Button>
