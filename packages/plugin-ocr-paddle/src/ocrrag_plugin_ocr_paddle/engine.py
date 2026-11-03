@@ -16,6 +16,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from functools import partial
 from typing import Any, Final, Protocol, runtime_checkable
 
@@ -42,6 +43,10 @@ log = logging.getLogger(__name__)
 
 COORD_DIGITS = 2
 WORD_RE = re.compile(r"\w+", re.UNICODE)
+# Word-order agreement a table's markup must reach with the lines the detector read. Real
+# tables score 0.91-0.99: rows are read the same way by both. A whole page of prose that
+# the layout model labels a table scores 0.46-0.78 - same words, different order.
+TABLE_ORDER: Final = 0.85
 
 
 @dataclass(frozen=True)
@@ -444,26 +449,40 @@ def _runs(owners: Sequence[int | None]) -> list[list[int]]:
 def _table_covers(html: str, lines: Sequence[Line]) -> bool:
     """Whether the table markup carries the text the page detector read for the region.
 
-    Cell detection runs on the region crop and regularly drops rows the page-wide detector
-    saw, which turns a 1600-character form into a 1400-character one. Structure is only
-    worth having when it does not cost text, so a table that loses more than a couple of
-    tokens falls back to the lines.
+    Cell detection runs on the region crop, and it fails in three ways that all cost text:
+    it drops rows the page-wide detector saw (a 1600-character form became 1400), it
+    duplicates cells, and it reorders them. Structure is only worth having when it does not
+    cost text, so the markup must carry the same words in the same order as the lines;
+    anything else falls back to the lines with `type="table"`.
+
+    A region the layout model calls a table but that is really a page of prose fails on all
+    three counts, which is the point: markup is structure for a table, not a way to shuffle
+    a page.
     """
     markup = " ".join(table.text() for table in parse_tables(html))
     if not markup:
         return False
-    known = _tokens(markup)
-    seen = _tokens(_join_lines(lines))
+    known = _words(markup)
+    seen = _words(_join_lines(lines))
     if not seen:
         return False
-    missing = sum((seen - known).values())
-    total = sum(seen.values())
-    return missing <= max(1, total // 50)
+    tolerance = max(1, len(seen) // 50)
+    counts_known, counts_seen = Counter(known), Counter(seen)
+    if sum((counts_seen - counts_known).values()) > tolerance:
+        return False  # rows the page detector read are missing from the markup
+    if sum((counts_known - counts_seen).values()) > tolerance:
+        return False  # cells duplicated by the crop parser
+    return _similarity(seen, known) >= TABLE_ORDER
 
 
-def _tokens(text: str) -> Counter[str]:
+def _words(text: str) -> list[str]:
     """Words and numbers only: `« 14 »`, `14.` and `14` must not read as different."""
-    return Counter(WORD_RE.findall(text.casefold()))
+    return WORD_RE.findall(text.casefold())
+
+
+def _similarity(seen: Sequence[str], known: Sequence[str]) -> float:
+    """How much of the two word sequences matches, in order (difflib ratio)."""
+    return SequenceMatcher(None, seen, known, autojunk=False).ratio()
 
 
 def _by_position(blocks: Sequence[Block], box: BBox) -> int:

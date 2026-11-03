@@ -240,6 +240,47 @@ async def test_table_markup_that_drops_lines_falls_back_to_text() -> None:
     assert page.blocks[0].text == "Наименование показателя\nСведения о гражданстве"
 
 
+async def test_table_markup_that_reorders_cells_falls_back_to_text() -> None:
+    # The layout model calls a page of prose a table; the crop parser then fills rows
+    # column by column and the whole page is shuffled. Same words, wrong order, so the
+    # lines win.
+    layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
+    recognizer = FakeRecognizer(
+        reply=[
+            Line("левая колонка", (0, 10, 120, 30)),
+            Line("правая колонка", (130, 10, 250, 30)),
+            Line("вторая строка", (0, 40, 250, 60)),
+        ]
+    )
+    tables = FakeTableParser(
+        reply=(
+            "<table><tr><td>левая колонка</td></tr>"
+            "<tr><td>вторая строка</td></tr>"
+            "<tr><td>правая колонка</td></tr></table>"
+        )
+    )
+    engine = await _engine(recognizer, layout, tables)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert page.blocks[0].type == "table"
+    assert page.blocks[0].text == "левая колонка\nправая колонка\nвторая строка"
+
+
+async def test_table_markup_that_duplicates_cells_falls_back_to_text() -> None:
+    layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
+    recognizer = FakeRecognizer(reply=[Line("итого 37500.00", (0, 10, 200, 30))])
+    tables = FakeTableParser(
+        reply=('<table><tr><td rowspan="2">итого 37500.00</td><td>итого 37500.00</td></tr></table>')
+    )
+    engine = await _engine(recognizer, layout, tables)
+
+    page = (await engine.to_document(_pdf())).pages[0]
+
+    assert page.blocks[0].type == "table"
+    assert page.blocks[0].text == "итого 37500.00"
+
+
 async def test_unparsed_table_is_still_read_as_text() -> None:
     layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
     recognizer = FakeRecognizer(reply=[Line("ячейка", (0, 10, 80, 30))])
