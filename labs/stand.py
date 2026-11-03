@@ -1,0 +1,84 @@
+"""Two live specs on one Metal rig: `deepseek-v4.1-flash` and the local LFM3 adapter.
+
+The rig itself (embedder :8098, reranker :8090) is `sft_rig`; this script only rewrites the
+specs so the HTTP adapter can serve them. The specs keep the full stage list, OCR included:
+`ocrrag-api` validates that an ingest pipeline is complete before it serves anything, and
+`ocr: replay` is an entry point of `ocrrag_eval`, so it resolves without a custom launcher.
+
+    uv run python labs/stand.py            # writes the specs, prints their paths
+    uv run ocrrag-api --spec ~/.cache/ocrrag/stack/spec-deepseek.yaml --port 8000
+    uv run ocrrag-api --spec ~/.cache/ocrrag/stack/spec-lfm3.yaml     --port 8002
+
+The LFM3 variant serves exactly what the adapter was trained on: the same system prompt as
+production (`served_system_prompt`), `json_verdict: true` and `enable_thinking: false`.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import sft_rig  # noqa: E402
+
+OUT = Path("~/.cache/ocrrag/stack").expanduser()
+LFM3 = {"base_url": "http://127.0.0.1:8081", "model": "LFM3-1.7B"}
+
+
+def _lfm3(answerer: dict[str, Any]) -> dict[str, Any]:
+    """Swap the provider for the local server and drop every opencode-specific knob."""
+    config = dict(answerer["config"])
+    for key in ("api_key", "headers", "extra_body", "response_format", "repair_truncated"):
+        config.pop(key, None)
+    config.update(LFM3)
+    # The adapter was trained with `enable_thinking: false` and a JSON verdict; the server
+    # runs a chat template that honours both, so the served shape matches the training one.
+    config["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    config["json_verdict"] = True
+    config["max_tokens"] = 400
+    # A spec with a single answerer must not declare a fallback, and `escalate_to` is a
+    # string field: the key has to be absent, not null.
+    return {**{k: v for k, v in answerer.items() if k != "escalate_to"}, "config": config}
+
+
+def write(name: str, spec: dict[str, Any]) -> Path:
+    OUT.mkdir(parents=True, exist_ok=True)
+    path = OUT / name
+    path.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False))
+    path.chmod(0o600)
+    return path
+
+
+def main() -> int:
+    rendered = yaml.safe_load(sft_rig.render_spec().read_text())
+    base = rendered
+    stages = base["stages"]
+    answerers = [stage for stage in stages if stage.get("port") == "answerer"]
+    primary = next(stage for stage in answerers if "id" not in stage)
+
+    # Both answerers stay: the second one is only reachable by an explicit `escalation: auto`
+    # request, so the spec keeps the escalation chain the experiment measured.
+    deepseek = base
+    lfm3_answerer = _lfm3(primary)
+    # The local model is the whole point of the second spec: no escalation step behind it.
+    lfm3 = {
+        **base,
+        "stages": [
+            lfm3_answerer if stage is primary else stage
+            for stage in stages
+            if stage.get("port") != "answerer" or stage is primary
+        ]
+    }
+
+    for name, spec in (("spec-deepseek.yaml", deepseek), ("spec-lfm3.yaml", lfm3)):
+        print(write(name, spec))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

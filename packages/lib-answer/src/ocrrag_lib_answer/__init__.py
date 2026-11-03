@@ -13,6 +13,7 @@ from .citations import (
     citation_markers,
     history_citations,
     resolve_citations,
+    strip_citation_markers,
 )
 from .hits import (
     EMPTY_RESULT,
@@ -52,6 +53,7 @@ __all__ = [
     "refusal",
     "resolve_citations",
     "select_hits",
+    "strip_citation_markers",
     "strip_tool_markup",
     "truncate_chars",
     "user_message",

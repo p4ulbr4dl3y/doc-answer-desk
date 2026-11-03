@@ -26,6 +26,33 @@ def citation_markers(text: str) -> list[str]:
     return CITATION_RE.findall(prose)
 
 
+def strip_citation_markers(text: str) -> str:
+    """The same masking as `citation_markers`, but the markers come out of the prose.
+
+    A refusal cannot cite: it is the answer that resolves markers into `Citation`s, and a
+    structured verdict throws those away. Leaving the raw `[chunk_id]` in the text would
+    show the reader an id they cannot open - so the sentences stay and the markers go.
+    """
+    kept: list[str] = []
+    position = 0
+    for fence in FENCE_RE.finditer(text):
+        kept.append(_strip_prose(text[position : fence.start()]))
+        kept.append(fence.group(0))
+        position = fence.end()
+    kept.append(_strip_prose(text[position:]))
+    return "".join(kept)
+
+
+def _strip_prose(text: str) -> str:
+    prose = MD_LINK_RE.sub(r"\1", text)
+    prose = CITATION_RE.sub("", prose)
+    # Removing a marker that followed a word leaves the space that separated them;
+    # a marker at the end of a line leaves a trailing space.
+    prose = re.sub(r"[ \t]+([.,;:!?»”)\]])", r"\1", prose)
+    prose = re.sub(r"[ \t]+(?=\n|$)", "", prose)
+    return re.sub(r"[ \t]{2,}", " ", prose)
+
+
 def citation(hit: Hit) -> Citation:
     chunk = hit.chunk
     return Citation(
@@ -77,4 +104,5 @@ __all__ = [
     "citation_markers",
     "history_citations",
     "resolve_citations",
+    "strip_citation_markers",
 ]

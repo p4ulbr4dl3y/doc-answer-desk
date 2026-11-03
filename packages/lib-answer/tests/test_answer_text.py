@@ -15,6 +15,7 @@ from ocrrag_lib_answer import (
     refusal,
     resolve_citations,
     select_hits,
+    strip_citation_markers,
     strip_tool_markup,
     truncate_chars,
 )
@@ -101,6 +102,13 @@ def test_select_hits_ranks_by_score_not_by_incoming_order():
 def test_markers_come_from_prose_only():
     text = "Факт [a1].\n```\n[b2] в коде\n```\n[текст](https://example.org) [c3]"
     assert citation_markers(text) == ["a1", "c3"]
+
+
+def test_stripped_markers_leave_the_sentences_and_the_code_alone():
+    text = "Штраф [a1], срок [b2] .\n```\n[fenced] stays\n```\n[ссылка](https://example.org) [c3]"
+    assert strip_citation_markers(text) == (
+        "Штраф, срок.\n```\n[fenced] stays\n```\nссылка"
+    ), "prose markers go, code blocks and link labels do not"
 
 
 def test_citations_resolve_only_against_seen_chunks():

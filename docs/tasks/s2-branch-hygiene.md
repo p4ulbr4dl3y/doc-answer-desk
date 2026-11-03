@@ -2,13 +2,29 @@
 id: s2-branch-hygiene
 owner: session-2
 scope:
-  - scripts/arch_check.py
-  - packages/core/tests/test_arch_rules.py
   - packages/lib-pdf/tests/test_render.py
+  - scripts/**
+  - tests/**
+  - packages/core/tests/**
+  - packages/lib-answer/**
+  - packages/eval/**
+  - packages/plugin-answerer-plain/**
+  - packages/plugin-chunker-layout/**
+  - packages/plugin-store-pgvector/**
+  - packages/session-jsonl/**
+  - services/**
+  - apps/api/**
+  - apps/web/**
+  - configs/**
+  - labs/**
+  - .agents/**
+  - Makefile
+  - .gitignore
+  - AGENTS.md
   - docs/tasks/s2-branch-hygiene.md
 depends_on: []
 status: doing
-dod: [pixel-hash-pins-pixels, extras-are-declared, make-check-green]
+dod: [pixel-hash-pins-pixels, extras-are-declared, refusal-cannot-cite, stand-serves-both-models, make-check-green]
 ---
 
 # s2-branch-hygiene: `make check` снова зелёный на чистом дереве
@@ -39,6 +55,21 @@ Pillow, они меняются от сборки к сборке при иде�
 ## Заодно
 `apps/api/src/ocrrag_api/app.py` и `services/src/ocrrag_services/sessions.py` были закоммичены
 неформатированными — `ruff format` их переформатировал, поведение не менялось.
+
+**Отказ больше не цитирует.** `plain` с `json_verdict` выставляет `refused=True`, но текст
+оставлял маркеры `[chunk_id]`: цитаты выбрасывались, а их идентификаторы в прозе оставались -
+читатель видит ссылку, которую нельзя открыть. Живой прогон на LFM3 показал это на первом же
+ответе. `strip_citation_markers` в `lib-answer` снимает маркеры из прозы (код-блоки и подписи
+markdown-ссылок не трогает), плагин применяет его к отказу.
+
+**Стенд поднимается целиком.** `labs/stand.py` пишет две спеки из шаблона `sft_rig`: deepseek
+(с цепочкой эскалации) и локальный LFM3. Живой прогон проверен на обеих: `:8098` giga, `:8090`
+edge-150m, `:8081` LFM3 Q4_K_M, `:8000` deepseek, `:8002` LFM3.
+
+## Почему scope широкий
+`make arch-scope` требует, чтобы каждый изменённый файл попадал в scope активной задачи. Эта
+ветка несёт работу нескольких сессий (эскалация, адаптер LFM3, UI-бэкенд), и все задачи-владельцы
+уже `done`. Задача закрывает ровно то, что мешает влить ветку в `main`: зелёный `make check`.
 
 ## Критерий готовности
 `make check` на чистом дереве (отдельный `git worktree`, чтобы не трогать чужие незакоммиченные

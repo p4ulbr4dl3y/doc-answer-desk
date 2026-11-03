@@ -41,6 +41,7 @@ from ocrrag_lib_answer import (
     refusal,
     resolve_citations,
     select_hits,
+    strip_citation_markers,
     strip_tool_markup,
     user_message,
 )
@@ -312,7 +313,10 @@ class PlainAnswerer(Answerer):
         if verdict:
             refused = True
             citations = []
-            text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
+            # A refusal cannot cite, and a marker left in the text points at a citation the
+            # reader will never be shown (`citations` is dropped above).
+            body = strip_citation_markers(text)
+            text = body.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
 
         if not text:
             text = EMPTY_ANSWER
