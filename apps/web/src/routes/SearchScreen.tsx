@@ -131,7 +131,7 @@ export function SearchScreen() {
   // one, not an animation, and it disappears with the results. It is keyed by the query it
   // counts for, so a fast follow-up search cannot inherit the previous one's seconds.
   useEffect(() => {
-    if (!results.isPending) return
+    if (!results.isPending || q.length === 0) return
     startedAt.current = Date.now()
     const id = window.setInterval(() => {
       setProgress({ q, seconds: Math.round((Date.now() - startedAt.current) / 1000) })
@@ -187,15 +187,20 @@ export function SearchScreen() {
   const revealed = reveal === q
   const found = exact.length > 0
   const listings = found || revealed
-  const status = results.isError
-    ? 'Поиск не выполнился'
-    : results.isPending
-      ? 'Ищу в документах'
-      : found
-        ? `Найдено ${counts}`
-        : related.length > 0
-          ? 'В найденных фрагментах нет слов запроса'
-          : 'Ничего не найдено'
+  // A screen with nothing asked on it has nothing to announce. An idle query reports
+  // itself as pending — React Query's word for "no data yet" — so asking `isPending` first
+  // told every reader who had typed nothing that a search was under way.
+  const status = !q
+    ? ''
+    : results.isError
+      ? 'Поиск не выполнился'
+      : results.isPending
+        ? 'Ищу в документах'
+        : found
+          ? `Найдено ${counts}`
+          : related.length > 0
+            ? 'В найденных местах нет слов запроса'
+            : 'Ничего не найдено'
 
   return (
     // One centred column, exactly the reading measure plus its padding. The rows hold their
