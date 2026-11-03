@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 from typing import Any
 
 from ocrrag_core import (
@@ -47,6 +48,13 @@ class ReplaySettings(Spec):
     require_stop: bool = True
     skip_broken: bool = False
     strict_parse: bool = False
+    # Where the recording of *other* bytes lives. Empty means the raw document is the
+    # recording itself: the corpus arrived as one JSONL per document and the container is
+    # the only bytes there are. When set, the raw document is the real file (a PDF) and
+    # `<markup_dir>/<stem>.jsonl` is the page stream recorded for it. That mode is what
+    # makes the identity a PDF hash and the raster reachable: a document whose bytes are a
+    # container cannot render a page, and an editing client needs the page.
+    markup_dir: str = ""
 
 
 class ReplayOcr:
@@ -73,10 +81,7 @@ class ReplayOcr:
         self._settings = config if isinstance(config, ReplaySettings) else ReplaySettings()
 
     async def to_document(self, raw: RawDoc) -> Document:
-        if raw.media_type != REPLAY_MEDIA_TYPE:
-            raise OcrFailed(f"replay reads {REPLAY_MEDIA_TYPE!r}, not {raw.media_type!r}")
-
-        rows = _rows(raw)
+        rows = _rows(self._recording(raw))
         pages: list[Page] = []
         skipped = 0
         recovered = dropped = extra_forks = unknown = 0
@@ -117,14 +122,29 @@ class ReplayOcr:
             # The bytes the connector delivered are the identity; `doc_sha256` is a
             # dataset header and must not become a document's content hash.
             content_hash=digest,
-            source_name=_text(first.get("doc")),
-            media_type="application/pdf" if _is_pdf(first.get("doc")) else "",
+            source_name=_text(first.get("doc")) or Path(raw.uri).name,
+            media_type=_media_type(raw, first),
             pages=tuple(pages),
             attrs={"ocr": self.name} | _counters(skipped, recovered, dropped, extra_forks, unknown),
         )
 
     async def aclose(self) -> None:
         return None
+
+    def _recording(self, raw: RawDoc) -> bytes:
+        """The page stream for these bytes: the raw itself, or the recording beside it."""
+        if raw.media_type == REPLAY_MEDIA_TYPE:
+            return raw.data
+        if not self._settings.markup_dir:
+            raise OcrFailed(
+                f"replay reads {REPLAY_MEDIA_TYPE!r}, not {raw.media_type!r}; "
+                "set markup_dir to record real bytes"
+            )
+        path = Path(self._settings.markup_dir).expanduser() / f"{Path(raw.uri).stem}.jsonl"
+        try:
+            return path.read_bytes()
+        except OSError as exc:
+            raise OcrFailed(f"{raw.uri}: no recording at {path}") from exc
 
 
 def _counters(
@@ -145,13 +165,13 @@ def _counters(
     return {name: str(value) for name, value in counts.items() if value}
 
 
-def _rows(raw: RawDoc) -> list[dict[str, Any]]:
+def _rows(data: bytes) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in raw.data.decode("utf-8").splitlines():
+    for line in data.decode("utf-8").splitlines():
         if line.strip():
             rows.append(json.loads(line))
     if not rows:
-        raise OcrFailed(f"{raw.uri}: recorded document has no pages")
+        raise OcrFailed("recorded document has no pages")
     return sorted(rows, key=lambda row: int(row["page"]))
 
 
@@ -172,6 +192,13 @@ def _text(value: object) -> str:
 
 def _is_pdf(value: object) -> bool:
     return isinstance(value, str) and value.lower().endswith(".pdf")
+
+
+def _media_type(raw: RawDoc, first: dict[str, Any]) -> str:
+    """What the bytes are: the container's own type, or what the record says it stands for."""
+    if raw.media_type and raw.media_type != REPLAY_MEDIA_TYPE:
+        return raw.media_type
+    return "application/pdf" if _is_pdf(first.get("doc")) else ""
 
 
 def _page(parsed: parser.ParsedPage, *, width: int, height: int, seed: str) -> Page:

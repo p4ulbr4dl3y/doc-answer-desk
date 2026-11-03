@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import os
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, Protocol
@@ -21,16 +22,25 @@ from ocrrag_core import ConfigError
 from ocrrag_services import LOCAL_PRINCIPAL, Principal, Unauthenticated
 from pydantic import BaseModel, ConfigDict
 
+from .keys import DEFAULT_KEYS_PATH, KeyStore, digest_of
+
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
+# Where the managed keys live. A deployment owns this path: the file holds credentials and
+# an audit log, and both belong next to the process that reads them.
+KEYS_FILE_ENV: Final = "OCRAG_KEYS_FILE"
 SCOPES_ENV: Final = "OCRAG_AUTH_SCOPES"
 LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "::1", "localhost"})
+# A token in the deployment file is the root of trust: whoever can read that file already
+# runs the process, so it also gets to manage keys. Keys created through the API carry their
+# own scopes and never inherit this list.
 DEFAULT_SCOPES: Final[tuple[str, ...]] = (
     "ask",
     "search",
     "ingest",
     "sessions:read",
     "sessions:write",
+    "keys:admin",
 )
 
 
@@ -46,6 +56,7 @@ class AuthSettings(BaseModel):
 
     mode: AuthMode = AuthMode.off
     tokens_file: Path | None = None
+    keys_file: Path = DEFAULT_KEYS_PATH
     scopes: tuple[str, ...] = DEFAULT_SCOPES
 
     @classmethod
@@ -58,6 +69,7 @@ class AuthSettings(BaseModel):
             known = ", ".join(mode.value for mode in AuthMode)
             raise ConfigError(f"{MODE_ENV} must be one of {known}, got {raw_mode!r}") from exc
         raw_file = values.get(TOKENS_FILE_ENV)
+        raw_keys = values.get(KEYS_FILE_ENV)
         raw_scopes = values.get(SCOPES_ENV)
         if raw_scopes is None:
             scopes = DEFAULT_SCOPES
@@ -69,6 +81,7 @@ class AuthSettings(BaseModel):
         return cls(
             mode=mode,
             tokens_file=Path(raw_file).expanduser() if raw_file else None,
+            keys_file=Path(raw_keys).expanduser() if raw_keys else DEFAULT_KEYS_PATH,
             scopes=scopes,
         )
 
@@ -134,10 +147,56 @@ class BearerAuthenticator:
         )
 
 
-def build_authenticator(settings: AuthSettings) -> Authenticator:
+class KeyAuthenticator:
+    """Mode `token`: a key created through the API, with its own name, rights and life.
+
+    The subject is the key id, not the secret: renaming a key or rotating its secret leaves
+    the sessions it started where they were (ADR-0041). A revoked or expired key fails the
+    same way an unknown one does - the caller gets a 401 and asks for a new key.
+    """
+
+    def __init__(self, store: KeyStore) -> None:
+        self._store = store
+
+    async def authenticate(self, request: Request) -> Principal:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise Unauthenticated("missing bearer token")
+        record = self._store.by_digest(digest_of(token.strip()))
+        if record is None:
+            raise Unauthenticated("invalid token")
+        if not record.is_live(datetime.now(UTC)):
+            raise Unauthenticated("key is revoked or expired")
+        return Principal(
+            subject=record.subject,
+            scopes=frozenset(record.scopes),
+            kind="token",
+        )
+
+
+class CompositeAuthenticator:
+    """The deployment file first, then the managed keys: either may open the door."""
+
+    def __init__(self, parts: Sequence[Authenticator]) -> None:
+        self._parts = tuple(parts)
+
+    async def authenticate(self, request: Request) -> Principal:
+        last: Unauthenticated | None = None
+        for part in self._parts:
+            try:
+                return await part.authenticate(request)
+            except Unauthenticated as exc:
+                last = exc
+        raise last or Unauthenticated("missing bearer token")
+
+
+def build_authenticator(settings: AuthSettings, keys: KeyStore | None = None) -> Authenticator:
     if settings.mode is AuthMode.off:
         return LocalAuthenticator()
-    return BearerAuthenticator(settings.load_digests(), settings.scopes)
+    parts: list[Authenticator] = [BearerAuthenticator(settings.load_digests(), settings.scopes)]
+    if keys is not None:
+        parts.append(KeyAuthenticator(keys))
+    return parts[0] if len(parts) == 1 else CompositeAuthenticator(parts)
 
 
 def principal_of(request: Request) -> Principal:
@@ -154,6 +213,7 @@ def _digest(token: str) -> bytes:
 
 __all__ = [
     "DEFAULT_SCOPES",
+    "KEYS_FILE_ENV",
     "MODE_ENV",
     "SCOPES_ENV",
     "TOKENS_FILE_ENV",
@@ -161,6 +221,8 @@ __all__ = [
     "AuthSettings",
     "Authenticator",
     "BearerAuthenticator",
+    "CompositeAuthenticator",
+    "KeyAuthenticator",
     "LocalAuthenticator",
     "build_authenticator",
     "principal_of",

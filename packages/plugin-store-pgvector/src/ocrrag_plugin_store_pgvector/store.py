@@ -45,6 +45,11 @@ log = logging.getLogger(__name__)
 
 _DIM_RE = re.compile(r"^vector\((?P<dim>\d+)\)$")
 
+# How far past `k` the ANN window reaches. A namespace filter is applied after the graph
+# walk, so the window must be wider than the answer to survive it: five namespaces in one
+# table means roughly four of every five candidates are dropped.
+EF_OVERSAMPLE = 4
+
 _INSERT_SQL = sql.SQL(
     """
     INSERT INTO {table} (
@@ -270,7 +275,7 @@ class PgVectorStore:
             """
         ).format(table=sql.Identifier(self._table()), where=where)
         args = [self._vector_literal(vec), *params, k]
-        rows = await self._fetch_ann(stmt, args)
+        rows = await self._fetch_ann(stmt, args, k=k)
         return [self._hit(row, "cosine") for row in rows]
 
     async def replace_document(
@@ -1123,13 +1128,20 @@ class PgVectorStore:
             raise PermanentError(f"pgvector: {exc}") from exc
 
     async def _fetch_ann(
-        self, stmt: sql.SQL | sql.Composed, args: Sequence[Any]
+        self, stmt: sql.SQL | sql.Composed, args: Sequence[Any], *, k: int = 0
     ) -> list[tuple[Any, ...]]:
-        """ANN query: `hnsw.ef_search` is thread-local, so it must be set per transaction."""
+        """ANN query: `hnsw.ef_search` is thread-local, so it must be set per transaction.
+
+        The walk is over one index per table, and the namespace is a filter applied *after*
+        it, so a plain `ef_search = 40` answers a `LIMIT 40` with whatever survived the
+        filter — 29 rows on this corpus, not 40. A short pool is indistinguishable from a
+        worse ranking downstream, which is how a broken measurement gets read as a
+        regression, so the window is over-sampled by the size of the ask.
+        """
         async with self._connection() as conn, conn.cursor() as cur:
             await cur.execute(
                 "SELECT set_config('hnsw.ef_search', %s, true)",
-                (str(self._need_settings().hnsw_ef_search),),
+                (str(max(self._need_settings().hnsw_ef_search, k * EF_OVERSAMPLE)),),
             )
             await cur.execute(stmt, args)
             return await cur.fetchall()

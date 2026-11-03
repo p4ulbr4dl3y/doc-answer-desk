@@ -204,6 +204,17 @@ def test_scan_routes_need_the_search_scope(tmp_path: Path) -> None:
     assert raw.status_code == 403
 
 
+def test_re_reading_needs_the_ingest_scope(tmp_path: Path) -> None:
+    """A re-read writes the machine's reading: it is ingest work, not a read (ADR-0044)."""
+    with _client(tmp_path, scopes=("ask", "search")) as client:
+        page = client.post("/documents/d/pages/0/reread", headers=_bearer(ALICE))
+        document = client.post("/documents/d/reread", headers=_bearer(ALICE))
+
+    assert page.status_code == 403
+    assert document.status_code == 403
+    assert page.json()["error"]["code"] == "Forbidden"
+
+
 def test_off_mode_refuses_a_public_bind(tmp_path: Path) -> None:
     spec = tmp_path / "pipeline.yaml"
     spec.write_text(SPEC, encoding="utf-8")
@@ -326,3 +337,16 @@ def test_a_write_scope_without_read_cannot_rename(tmp_path: Path) -> None:
     assert created.status_code == 200
     assert listed.status_code == 403
     assert renamed.status_code == 200
+
+
+def test_the_keys_file_location_is_deployment_config(tmp_path: Path) -> None:
+    """The keys file holds credentials: a deployment decides where it lives (ADR-0041)."""
+    settings = AuthSettings.from_env(
+        {
+            "OCRAG_AUTH": "token",
+            "OCRAG_AUTH_TOKENS_FILE": "tokens.txt",
+            "OCRAG_KEYS_FILE": "~/k.json",
+        }
+    )
+    assert settings.keys_file == Path("~/k.json").expanduser()
+    assert AuthSettings.from_env({"OCRAG_AUTH": "token"}).keys_file.name == "keys.json"

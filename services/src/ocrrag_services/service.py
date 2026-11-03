@@ -18,6 +18,7 @@ import anyio
 import yaml
 from ocrrag_core import (
     Answer,
+    BBox,
     Block,
     Chunk,
     ConfigError,
@@ -36,6 +37,9 @@ from ocrrag_core import (
     SourceKind,
     SourceRef,
     StoreFilter,
+    TableCell,
+    TableData,
+    TableRow,
     TitleSource,
     Turn,
     UnsupportedFormat,
@@ -43,14 +47,27 @@ from ocrrag_core import (
     load_spec,
     normalize_title,
 )
+from ocrrag_core.corrections import (
+    apply_page_versions,
+    corrected_pages,
+    page_fingerprint,
+    stale_pages,
+    versions_by_page,
+)
+from ocrrag_core.review import Doubt, doubts_of
 from ocrrag_core.titles import MAX_TITLE_LENGTH
 from ocrrag_lib_pdf import iter_pages, page_count
 from PIL import Image
 from pydantic import Field, ValidationError
 
 from .documents import expand_paths, read_raw
+from .layouts import (
+    DEFAULT_LAYOUTS_PATH,
+    LayoutStore,
+)
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import Principal
+from .regions import crop_raster, page_rect, place_blocks, raster_box
 from .uploads import (
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
@@ -166,6 +183,8 @@ class IngestReport(ServiceModel):
     `title`, `title_source`, `source_name` and `origin` are copied from the stored document,
     so a job card can name a document without asking the corpus or guessing from a uri
     (ADR-0033). `pages` is empty for a deduplicated upload that reported a stat instead.
+    `kept` counts the pages a re-read left as they were because a person corrected them: a
+    re-read that quietly keeps work must be as visible as one that quietly overwrote it.
     """
 
     document_id: str
@@ -178,6 +197,7 @@ class IngestReport(ServiceModel):
     title_source: TitleSource = ""
     heading: str = ""
     origin: SourceKind = ""
+    kept: int = 0
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
@@ -193,6 +213,7 @@ class IngestReport(ServiceModel):
             title_source=document.title_source,
             heading=document.heading,
             origin=document.origin,
+            kept=len(result.kept_pages),
         )
 
     @classmethod
@@ -216,6 +237,59 @@ class DeleteReport(ServiceModel):
 
     namespace: str
     document_id: str
+    chunks: int
+
+
+class ReindexReport(ServiceModel):
+    """What re-chunking one document wrote: the count is the confirmation, not the promise."""
+
+    namespace: str
+    document_id: str
+    chunks: int
+
+
+def _box_tuple(box: BBox) -> tuple[float, float, float, float]:
+    """A `BBox` in the order the crop works in: left, top, right, bottom."""
+    return (box.x0, box.y0, box.x1, box.y1)
+
+
+def _box(
+    rect: tuple[float, float, float, float],
+    *,
+    page_size: tuple[float, float],
+    raster: tuple[int, int],
+) -> BBox:
+    """The clipped rectangle back in the page's units: the answer names what was read."""
+    x0, y0, x1, y1 = page_rect(rect, page_size=page_size, raster=raster)
+    return BBox(x0=x0, y0=y0, x1=x1, y1=y1)
+
+
+class RegionReport(ServiceModel):
+    """A rectangle of one page, read: text a person may accept, not text that is now true.
+
+    Nothing was written. The blocks are in the page's own units, so an editor can append them
+    to the page it is fixing and save it through the one write path.
+    """
+
+    namespace: str
+    document_id: str
+    index: int
+    box: BBox
+    blocks: tuple[Block, ...]
+
+
+class RereadPageReport(ServiceModel):
+    """One page read again: the machine's new reading replaced the old, chunks follow.
+
+    The blocks come back so the answer is checkable without a second request, and because
+    they are what changed: a page matching its old reading is a fact a caller may want to
+    see, not a silent no-op.
+    """
+
+    namespace: str
+    document_id: str
+    index: int
+    blocks: tuple[Block, ...]
     chunks: int
 
 
@@ -465,6 +539,46 @@ class PageView(ServiceModel):
             blocks=tuple(BlockView.from_block(block) for block in page.blocks),
         )
 
+    def to_page(self) -> Page:
+        """The correction travels in the shape the reader saw, so it is not a second format.
+
+        Block ids are kept when the client sent them and minted when it did not: a version
+        is read, not diffed, so an id only has to be unique inside the page.
+        """
+        blocks = tuple(
+            Block(
+                id=view.block_id or f"{self.index}:{position}",
+                type=view.type,  # type: ignore[arg-type]
+                text=view.text,
+                bbox=(
+                    BBox(x0=view.bbox[0], y0=view.bbox[1], x1=view.bbox[2], y1=view.bbox[3])
+                    if view.bbox is not None
+                    else None
+                ),
+                tables=tuple(
+                    TableData(
+                        rows=tuple(
+                            TableRow(
+                                cells=tuple(
+                                    TableCell(
+                                        text=cell.text,
+                                        rowspan=cell.rowspan,
+                                        colspan=cell.colspan,
+                                        header=cell.header,
+                                    )
+                                    for cell in row.cells
+                                )
+                            )
+                            for row in table.rows
+                        )
+                    )
+                    for table in view.tables
+                ),
+            )
+            for position, view in enumerate(self.blocks)
+        )
+        return Page(index=self.index, width=self.width, height=self.height, blocks=blocks)
+
 
 class DocumentPages(ServiceModel):
     """The canonical document: pages, blocks and its own title, untouched by chunking.
@@ -504,6 +618,50 @@ class DocumentPages(ServiceModel):
         )
 
 
+class PageReviewView(ServiceModel):
+    """One page a reader should check, and the revision a correction must echo back.
+
+    `revision` is 0 while the page is still the machine's: a client that writes without it
+    is writing over whatever it did not see, which is the one mistake `409` exists for.
+    """
+
+    index: int
+    reasons: tuple[Doubt, ...] = ()
+    words: str = ""
+    note: str = ""
+    revision: int = 0
+
+    @property
+    def corrected(self) -> bool:
+        return self.revision > 0
+
+
+class DocumentReview(ServiceModel):
+    """The doubt report for one document: a queue a person can act on, not every page."""
+
+    namespace: str
+    document_id: str
+    pages: tuple[PageReviewView, ...] = ()
+    checked: int = 0
+    corrected: int = 0
+
+
+class PageLayout(ServiceModel):
+    """The result of a correction: what the page is now, and what it costs the search.
+
+    `reindex_required` is not a warning to swallow: the page and every citation to it show
+    the correction immediately, but the chunks were built from the old reading, so search
+    will keep returning the old text until the document is ingested again. Saying it is the
+    difference between a correction and a correction the reader believes is indexed.
+    """
+
+    index: int
+    revision: int = 0
+    blocks: int = 0
+    reindex_required: bool = True
+    author: str = ""
+
+
 class PipelineService:
     """One spec, one pipeline, one lifecycle. Close it or use it as a context manager."""
 
@@ -513,10 +671,12 @@ class PipelineService:
         *,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
         page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
+        layouts_path: str | Path = DEFAULT_LAYOUTS_PATH,
     ) -> None:
         self._pipeline = pipeline
         self._blobs = BlobStore(uploads_root)
         self._pages = PageCache(page_cache_root)
+        self._layouts = LayoutStore(Path(layouts_path))
 
     @classmethod
     async def open(
@@ -526,6 +686,7 @@ class PipelineService:
         registry: Registry | None = None,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
         page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
+        layouts_path: str | Path = DEFAULT_LAYOUTS_PATH,
     ) -> Self:
         """Load the spec and build the pipeline; a registry is injectable for tests."""
         path = await anyio.to_thread.run_sync(_expand, Path(spec_path))
@@ -537,7 +698,12 @@ class PipelineService:
             registry if registry is not None else await anyio.to_thread.run_sync(_load_registry)
         )
         pipeline = await Pipeline.build(spec, active)
-        return cls(pipeline, uploads_root=uploads_root, page_cache_root=page_cache_root)
+        return cls(
+            pipeline,
+            uploads_root=uploads_root,
+            page_cache_root=page_cache_root,
+            layouts_path=layouts_path,
+        )
 
     async def __aenter__(self) -> Self:
         return self
@@ -599,7 +765,10 @@ class PipelineService:
         progress: Callable[[str], None] | None = None,
     ) -> IngestReport:
         result = await self._pipeline.ingest_document(
-            await read_raw(path), origin="path", progress=progress
+            await read_raw(path),
+            origin="path",
+            progress=progress,
+            versions_for=self._layouts.versions,
         )
         return IngestReport.from_result(result)
 
@@ -656,6 +825,7 @@ class PipelineService:
             source_name=safe_name(name) if name else "",
             origin="upload",
             progress=progress,
+            versions_for=self._layouts.versions,
         )
         return IngestReport.from_result(result)
 
@@ -701,7 +871,10 @@ class PipelineService:
         """
         principal.require("ingest")
         result = await self._pipeline.ingest_document(
-            SourceRef(uri=uri), origin="connector", progress=progress
+            SourceRef(uri=uri),
+            origin="connector",
+            progress=progress,
+            versions_for=self._layouts.versions,
         )
         report = IngestReport.from_result(result)
         await self._retire_superseded(uri, report.document_id)
@@ -733,6 +906,9 @@ class PipelineService:
         if await self._pipeline.document(document_id) is None:
             raise DocumentNotFound(f"document {document_id!r} not found")
         chunks = await self._pipeline.delete_document(document_id)
+        # An id is a content hash, so the same bytes come back as the same document. Its
+        # corrections must not: they belong to the document that was deleted.
+        self._layouts.forget(document_id)
         return DeleteReport(namespace=self.namespace, document_id=document_id, chunks=chunks)
 
     async def update_document_meta(
@@ -899,6 +1075,340 @@ class PipelineService:
             next_after=page[-1].document_id if len(stats) > len(page) else None,
         )
 
+    async def document_review(self, principal: Principal, document_id: str) -> DocumentReview:
+        """The pages of one document a person should check, worst first.
+
+        The rule is `ocrrag_core.review`: it mirrors the chunker and predicts the harm, so a
+        dense single column is not listed. `checked` is every page the report looked at, so a
+        client can say «6 из 168» without counting a second time.
+
+        A correction is reflected here before it reaches search: the report is built from the
+        pages a reader would see, not from the chunks.
+        """
+        principal.require("search")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            return DocumentReview(namespace=self.namespace, document_id=document_id)
+        versions = self._layouts.versions(document_id)
+        stale = stale_pages(document, versions)
+        document = apply_page_versions(document, versions)
+        revisions = {
+            page: version.revision for page, version in versions_by_page(list(versions)).items()
+        }
+        found = {review.index: review for review in doubts_of(list(document.pages))}
+        reviewed = []
+        for page in document.pages:
+            revision = revisions.get(page.index, 0)
+            review = found.get(page.index)
+            if page.index in stale:
+                # The page was re-recognised into something else: its correction is not
+                # shown and must not be presented as applied. It stays stored, and the
+                # report says the page is doubtful again — which is the truth of the screen.
+                revision = 0
+            if revision == 0 and review is None:
+                continue
+            # A doubt describes the machine's reading, and a page a person has read has no
+            # machine reading on screen any more. Keeping its doubts would leave the report
+            # shouting «порядок» at a page somebody already fixed, which is how a report
+            # stops being read. Such a page is here to be labelled, reopened and returned —
+            # hence `revision`, not `reasons`.
+            reviewed.append(
+                PageReviewView(
+                    index=page.index,
+                    reasons=() if revision else (review.reasons if review else ()),
+                    words="" if revision or review is None else review.words,
+                    note="" if revision or review is None else review.note,
+                    revision=revision,
+                )
+            )
+        return DocumentReview(
+            namespace=self.namespace,
+            document_id=document.id,
+            pages=reviewed,
+            checked=len(document.pages),
+            corrected=len(corrected_pages(versions) & {page.index for page in document.pages}),
+        )
+
+    async def page_layout(self, principal: Principal, document_id: str, index: int) -> PageLayout:
+        """One page's version: the revision a `PUT` must echo, and nothing more.
+
+        The page itself comes from `/pages`, which already applies the correction. Sending
+        the blocks twice would let two copies of one page disagree, so this route counts
+        them instead.
+        """
+        principal.require("search")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        if not 0 <= index < len(document.pages):
+            raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
+        version = next(
+            (
+                item
+                for item in reversed(self._layouts.versions(document_id))
+                if item.page_index == index
+            ),
+            None,
+        )
+        if version is None:
+            return PageLayout(
+                index=index,
+                revision=0,
+                blocks=len(document.pages[index].blocks),
+                reindex_required=False,
+            )
+        return PageLayout(
+            index=index,
+            revision=version.revision,
+            blocks=len(version.page.blocks),
+            reindex_required=False,
+            author=version.author,
+        )
+
+    async def put_page_layout(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        page: PageView,
+        *,
+        expected_revision: int,
+    ) -> PageLayout:
+        """Store a corrected page (ADR-0044): `ingest` is the right, a version is the unit.
+
+        A stale revision is a conflict, not an overwrite: two people correcting the same page
+        is exactly the case where silently keeping the last write loses work. Nothing is
+        re-chunked here — the page and every citation show the correction at once, and the
+        chunks catch up on the next ingest, which `reindex_required` says out loud.
+        """
+        principal.require("ingest")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        if page.index != index:
+            raise ConfigError(f"page index {page.index} does not match the path {index}")
+        if not 0 <= index < len(document.pages):
+            # A version for a page that does not exist would be accepted, counted in the
+            # revision, and never applied: a correction that silently is not one.
+            raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
+        stored = self._layouts.put(
+            document_id,
+            page.to_page(),
+            expected_revision=expected_revision,
+            author=principal.subject,
+            # The reading this version was written over, so a later re-recognition can tell
+            # «this page was corrected» from «index 7 is now a different page».
+            machine_hash=page_fingerprint(document.pages[index]),
+        )
+        return PageLayout(
+            index=stored.page_index,
+            revision=stored.revision,
+            blocks=len(stored.page.blocks),
+            reindex_required=True,
+            author=stored.author,
+        )
+
+    async def reindex_document(self, principal: Principal, document_id: str) -> ReindexReport:
+        """Rebuild one document's chunks from the pages the store already holds (ADR-0044).
+
+        The other half of a correction: the page and every citation change at once, and this
+        is what makes the chunk rows say the same thing. It does not re-read the source, so
+        it works for an upload whose bytes would only hash back to the document they came
+        from, and it applies the human pages exactly as an ingest does.
+        """
+        principal.require("ingest")
+        if await self._pipeline.document(document_id) is None:
+            raise DocumentNotFound(document_id)
+        chunks = await self._pipeline.reindex_document(
+            document_id, versions_for=lambda _id: self._layouts.versions(document_id)
+        )
+        return ReindexReport(namespace=self.namespace, document_id=document_id, chunks=chunks)
+
+    async def delete_page_layout(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        *,
+        expected_revision: int,
+    ) -> PageLayout:
+        """Return a page to the machine's reading: the version goes, the audit line stays."""
+        principal.require("ingest")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(document_id)
+        self._layouts.delete(document_id, index, expected_revision=expected_revision)
+        # The page on screen is the machine's again, so counting it is the machine's answer:
+        # «0 blocks» and «author rev 3» were both claims about a page that no longer exists.
+        blocks = len(document.pages[index].blocks) if 0 <= index < len(document.pages) else 0
+        return PageLayout(
+            index=index,
+            revision=0,
+            blocks=blocks,
+            reindex_required=True,
+        )
+
+    async def recognize_region(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+        box: BBox,
+    ) -> RegionReport:
+        """Read one rectangle of a page with the OCR engine. Nothing is written.
+
+        The rectangle arrives in the page's own units — the ones `/pages` reports and a `PUT`
+        expects — and comes back the same way, so an editor can append the blocks to the page
+        it is fixing. Rendering, cropping and the model call all happen here: the browser
+        never sends pixels, and the engine never learns that its page was cut out of one.
+
+        `ingest` is the scope: this is OCR work, and its only use is a page someone is about
+        to write. An engine that cannot read a raster answers with its own failure — a
+        replay-based rig says so instead of returning nothing.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if index < 0:
+            raise ConfigError(f"page index must be >= 0, got {index}")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        if index >= len(document.pages):
+            # The same answer the image route gives: a page that is not there is not a
+            # malformed request, it is a missing page.
+            raise DocumentNotFound(f"document {document_id!r} has no page {index}")
+        page = document.pages[index]
+        if page.width <= 0 or page.height <= 0:
+            raise ConfigError(f"page {index} of {document_id!r} has no size to crop")
+
+        data, media_type, _ = await self._source_bytes(document_id)
+        # The largest raster the viewer ever makes: a region is worth reading at full detail,
+        # or a figure's labels come back as the smudge they look like at page scale.
+        png = await anyio.to_thread.run_sync(
+            self._render_png, data, media_type, index, MAX_PAGE_MAX_SIDE
+        )
+        size = await anyio.to_thread.run_sync(lambda: Image.open(io.BytesIO(png)).size)
+        page_size = (page.width, page.height)
+        wanted = raster_box(_box_tuple(box), page_size=page_size, raster=size)
+        cropped, clipped = await anyio.to_thread.run_sync(crop_raster, png, wanted)
+        region = await self._pipeline.recognize_page(cropped, uri=f"{document_id}:p{index}")
+        blocks = place_blocks(
+            region,
+            box=clipped,
+            raster=size,
+            page_size=(int(page.width), int(page.height)),
+            prefix=f"{document_id[:8]}-p{index}",
+        )
+        return RegionReport(
+            namespace=self.namespace,
+            document_id=document_id,
+            index=index,
+            box=_box(clipped, page_size=page_size, raster=size),
+            blocks=blocks,
+        )
+
+    async def reread_page(
+        self,
+        principal: Principal,
+        document_id: str,
+        index: int,
+    ) -> RereadPageReport:
+        """Read one page again and keep the rest of the document as it is (ADR-0044).
+
+        A whole document is the wrong unit for a repair: a page the engine mangled into one
+        block costs one OCR call to fix, not 167. What comes back is the machine's reading of
+        that page — the correction layer is re-applied by the same write path, and the chunks
+        are rebuilt so search says the same thing.
+
+        A page a person corrected is refused, not overwritten: replacing the machine reading
+        under a version invalidates the version (its fingerprint no longer matches), which
+        would silently drop a person's work out of the index. The way back is the one the
+        screen already offers — return the machine's layout, then read again.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        if index < 0:
+            raise ConfigError(f"page index must be >= 0, got {index}")
+        document = await self._pipeline.document(document_id)
+        if document is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        if index >= len(document.pages):
+            raise DocumentNotFound(f"document {document_id!r} has no page {index}")
+        if index in corrected_pages(self._layouts.versions(document_id)):
+            raise ConfigError("страница исправлена человеком: сначала верните машинную разметку")
+        data, media_type, _ = await self._source_bytes(document_id)
+        png = await anyio.to_thread.run_sync(
+            self._render_png, data, media_type, index, MAX_PAGE_MAX_SIDE
+        )
+        result = await self._pipeline.reread_page(
+            document_id,
+            index,
+            png,
+            uri=f"{document_id}:p{index}",
+            versions_for=lambda _id: self._layouts.versions(document_id),
+        )
+        page = next(page for page in result.document.pages if page.index == index)
+        return RereadPageReport(
+            namespace=self.namespace,
+            document_id=document_id,
+            index=index,
+            blocks=page.blocks,
+            chunks=len(result.chunks),
+        )
+
+    async def reread_document(
+        self,
+        principal: Principal,
+        document_id: str,
+        *,
+        progress: Callable[[str], None] | None = None,
+    ) -> IngestReport:
+        """Read every page of one stored document again, over the bytes it was built from.
+
+        The reason this exists: the engine changed (a new model, a better prompt) and the
+        index should say what the engine says now — without losing a single page a person
+        took over. Hence `keep_corrected`: the pages a human corrected are not the machine's
+        to replace, and they keep the reading their version was written over, so the versions
+        stay applicable instead of going stale-and-dropped.
+
+        It is the ingest path with the stored document as the "previous reading" — one write
+        path, one announcement of what was left alone. Long enough to be a job, never a
+        request: the caller that needs one page uses `reread_page`.
+        """
+        principal.require("ingest")
+        if not document_id:
+            raise ConfigError("document_id is empty")
+        previous = await self._pipeline.document(document_id)
+        if previous is None:
+            raise DocumentNotFound(f"document {document_id!r} not found")
+        data, media_type, digest = await self._source_bytes(document_id)
+        raw = RawDoc(
+            uri=previous.source or f"{UPLOAD_URI_PREFIX}{digest}",
+            data=data,
+            media_type=media_type,
+            content_hash=previous.content_hash or digest,
+        )
+        result = await self._pipeline.ingest_document(
+            raw,
+            # A name a person chose is data; an OCR heading may improve with a new engine.
+            title=previous.title if previous.title_source == "uploader" else "",
+            source_name=previous.source_name,
+            origin=previous.origin,
+            progress=progress,
+            versions_for=lambda _id: self._layouts.versions(document_id),
+            keep_corrected=previous,
+        )
+        return IngestReport.from_result(result)
+
+    async def document_label(self, document_id: str) -> str:
+        """How a person names one document, for a job card that must not ask twice."""
+        stat = await self._document_stat(document_id)
+        return stat.title or stat.source_name or stat.source or document_id
+
     async def document_chunks(
         self,
         principal: Principal,
@@ -961,6 +1471,10 @@ class PipelineService:
         document = await self._pipeline.document(document_id)
         if document is None:
             return DocumentPages(namespace=self.namespace, document_id=document_id)
+        # The correction is applied on the way out, before a window is cut: a reader sees the
+        # page as a person left it, and a citation opened after the edit does not show text
+        # the document no longer says. Chunks catch up on the next ingest (ADR-0044).
+        document = apply_page_versions(document, self._layouts.versions(document_id))
         pages = tuple(
             PageView.from_page(page)
             for page in document.pages
@@ -1041,6 +1555,18 @@ class PipelineService:
             max_side=max_side,
             content_hash=digest,
         )
+
+    @staticmethod
+    def _render_png(data: bytes, media_type: str, index: int, max_side: int) -> bytes:
+        """Render one page as the engine's raster: PNG, uncropped, no re-encode.
+
+        The bytes never leave the server, so the viewer's WebP is the wrong shape here — and
+        a lossy re-encode would be a second distortion between the scan and the model.
+        """
+        for page in iter_pages(data, media_type=media_type, dpi=PAGE_DPI, max_side=max_side):
+            if page.index == index:
+                return page.png
+        raise SourceGone(f"the source has no renderable page {index}")
 
     @staticmethod
     def _render_page(data: bytes, media_type: str, index: int, max_side: int) -> bytes:

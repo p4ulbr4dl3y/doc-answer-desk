@@ -5,6 +5,14 @@ from __future__ import annotations
 from ocrrag_session_jsonl import SESSION_ID_PATTERN
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
+from .layouts import (
+    DEFAULT_LAYOUTS_PATH,
+    LayoutConflict,
+    LayoutFailure,
+    LayoutInvalid,
+    LayoutNotFound,
+    LayoutStore,
+)
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .service import (
@@ -31,10 +39,16 @@ from .service import (
     DocumentNotFound,
     DocumentPage,
     DocumentPages,
+    DocumentReview,
     IngestReport,
+    PageLayout,
+    PageReviewView,
     PageView,
     PipelineInfo,
     PipelineService,
+    RegionReport,
+    ReindexReport,
+    RereadPageReport,
     RowView,
     ScanReport,
     SearchHit,
@@ -80,6 +94,7 @@ from .uploads import (
 )
 
 __all__ = [
+    "DEFAULT_LAYOUTS_PATH",
     "DEFAULT_PAGE_CACHE_ROOT",
     "DEFAULT_PAGE_MAX_SIDE",
     "DEFAULT_PAGE_SIZE",
@@ -120,14 +135,25 @@ __all__ = [
     "DocumentNotFound",
     "DocumentPage",
     "DocumentPages",
+    "DocumentReview",
     "Forbidden",
     "IngestReport",
+    "LayoutConflict",
+    "LayoutFailure",
+    "LayoutInvalid",
+    "LayoutNotFound",
+    "LayoutStore",
     "PageCache",
     "PageImage",
+    "PageLayout",
+    "PageReviewView",
     "PageView",
     "PipelineInfo",
     "PipelineService",
     "Principal",
+    "RegionReport",
+    "ReindexReport",
+    "RereadPageReport",
     "RowView",
     "ScanReport",
     "SearchHit",

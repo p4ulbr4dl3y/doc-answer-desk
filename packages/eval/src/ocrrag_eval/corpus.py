@@ -1,19 +1,28 @@
-"""Read a recorded OCR corpus: one JSONL per document, one line per page.
+"""Read a corpus: either recorded JSONL pages, or the files those pages were read from.
 
-The corpus produced by the reference run (see `docs/adr/0005-model-baseline.md`) is the
-only ground material we have for real layouts, so both tuning and CI read it through
-this module and never through the model.
+Two shapes, one reader. `*.jsonl` is a recording: the bytes are the page stream and the
+replay OCR engine needs nothing else. A real document (say `*.pdf`) is the other way round:
+the bytes are what a user would upload and the replay engine finds the page stream beside
+the corpus through its own `markup_dir`, so a golden quote resolves against a `document_id`
+that is the hash of the real file.
 """
 
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 from dataclasses import dataclass
 from pathlib import Path
 
 from ocrrag_core import ConfigError
 
+from .replay import REPLAY_MEDIA_TYPE
+
 FIELDS = ("doc", "page", "px", "raw")
+
+# Only a recording is parseable here: any other container is opaque bytes to this module.
+RECORDING_PATTERN = "*.jsonl"
+PDF_MEDIA_TYPE = "application/pdf"
 
 
 @dataclass(frozen=True)
@@ -26,26 +35,34 @@ class CorpusDoc:
     pages: int
     category: str = ""
     content_hash: str = ""
+    media_type: str = REPLAY_MEDIA_TYPE
 
     @property
     def page_count(self) -> int:
         return self.pages
 
 
-def load_corpus(root: str | Path, *, limit: int | None = None) -> list[CorpusDoc]:
-    """Every `*.jsonl` under `root`, sorted by name; `limit` takes the first N documents."""
+def load_corpus(
+    root: str | Path, *, limit: int | None = None, pattern: str = RECORDING_PATTERN
+) -> list[CorpusDoc]:
+    """Every `pattern` file under `root`, sorted by name; `limit` takes the first N.
+
+    A recording carries its own page count and category in the first line; any other file
+    is opaque, so its page count stays 0 until an OCR engine says otherwise.
+    """
     path = Path(root)
     if not path.is_dir():
         raise ConfigError(f"corpus directory does not exist: {path}")
     if limit is not None and limit < 1:
         raise ConfigError(f"limit must be >= 1, got {limit}")
 
+    recording = pattern == RECORDING_PATTERN
     docs: list[CorpusDoc] = []
-    for file in sorted(path.glob("*.jsonl")):
+    for file in sorted(path.glob(pattern)):
         if limit is not None and len(docs) >= limit:
             break
         data = file.read_bytes()
-        header = _first_row(data, file)
+        header = _first_row(data, file) if recording else {}
         docs.append(
             CorpusDoc(
                 doc_id=file.stem,
@@ -54,11 +71,17 @@ def load_corpus(root: str | Path, *, limit: int | None = None) -> list[CorpusDoc
                 pages=_as_int(header.get("pages")),
                 category=_as_str(header.get("category")),
                 content_hash=hashlib.sha256(data).hexdigest(),
+                media_type=REPLAY_MEDIA_TYPE if recording else _media_type(file),
             )
         )
     if not docs:
-        raise ConfigError(f"no *.jsonl documents under {path}")
+        raise ConfigError(f"no {pattern} documents under {path}")
     return docs
+
+
+def _media_type(file: Path) -> str:
+    guessed, _ = mimetypes.guess_type(file.name)
+    return guessed or "application/octet-stream"
 
 
 def _as_int(value: object) -> int:

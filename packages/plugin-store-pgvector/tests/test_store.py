@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from types import MappingProxyType
 from typing import Any
 
@@ -23,6 +24,17 @@ def _with_attrs(item: ChunkVec, attrs: dict[str, str]) -> ChunkVec:
 
 def _with_text(item: ChunkVec, text: str) -> ChunkVec:
     return item.model_copy(update={"chunk": item.chunk.model_copy(update={"text": text})})
+
+
+def _crowded(doc_id: str, n: int, around: tuple[float, ...], *, seed: int) -> list[ChunkVec]:
+    """`n` chunk vectors crowded around one point: two namespaces then interleave in a walk."""
+    rng = random.Random(seed)
+    return [
+        item.model_copy(
+            update={"embedding": tuple(value + rng.uniform(-0.05, 0.05) for value in around)}
+        )
+        for item in seed_items(doc_id, n, len(around))
+    ]
 
 
 async def test_store_conformance(store: PgVectorStore, ns: str) -> None:
@@ -164,3 +176,23 @@ async def test_aclose_closes_pool(store: PgVectorStore, ns: str) -> None:
     await plugin.aclose()
     with pytest.raises(StoreUnavailable, match=r"not set up"):
         await plugin.count(ns)
+
+
+async def test_a_namespace_filter_does_not_shorten_the_window(
+    store: PgVectorStore, ns: str
+) -> None:
+    """`k` asked for is `k` returned: the namespace filter runs after the graph walk.
+
+    One HNSW index per table, one table for every namespace: the walk ranks candidates from
+    all of them and the filter discards the strangers afterwards, so a 40-row window answered
+    with about half. Downstream a short pool is indistinguishable from a worse ranking, which
+    is how a broken measurement reads as a regression.
+    """
+    query = seed_items("doc-a", 1, DIM)[0].embedding
+    await store.upsert(ns, _crowded("doc-a", 40, query, seed=1))
+    await store.upsert(f"{ns}-other", _crowded("doc-b", 400, query, seed=2))
+
+    hits = await store.query(ns, query, 40)
+
+    assert len(hits) == 40, "the namespace filter shortened the pool"
+    assert {hit.chunk.document_id for hit in hits} == {"doc-a"}

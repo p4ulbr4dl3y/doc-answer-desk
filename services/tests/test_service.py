@@ -5,15 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from ocrrag_core import (
-    Answer,
-    Block,
-    ConfigError,
-    Registry,
-    SourceRef,
-    StoreFilter,
-    registry_with,
-)
+from ocrrag_core import Block, ConfigError, Registry, SourceRef, StoreFilter, registry_with
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -27,6 +19,7 @@ from ocrrag_services import (
     MAX_READ_CHUNKS,
     DocumentNotFound,
     Forbidden,
+    PageView,
     PipelineService,
     Principal,
 )
@@ -608,70 +601,81 @@ async def test_a_changed_source_replaces_the_previous_document(tmp_path: Path) -
     assert [document.document_id for document in corpus.documents] == [second.document_id]
 
 
-CHAIN_SPEC = """
-version: "2"
-corpus: test
-corpus_version: v1
-options:
-  chunk: {min_tokens: 1}
-stages:
-  - {port: connector, plugin: fake}
-  - {port: ocr, plugin: fake}
-  - {port: chunker, plugin: fake}
-  - {port: embedder, plugin: fake}
-  - {port: store, plugin: fake}
-  - {port: answerer, plugin: primary, escalate_to: deep}
-  - {port: answerer, plugin: deep, id: deep}
-"""
+async def test_a_correction_survives_the_next_ingest(tmp_path: Path) -> None:
+    """ADR-0044: a human page is not something the next scan quietly overwrites.
 
-
-class RefusingAnswerer(FakeAnswerer):
-    """Says no, with the typed verdict the escalation trigger reads."""
-
-    async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
-        return Answer(text="ОТКАЗ: в найденных фрагментах нет ответа", refused=True)
-
-
-class DeepAnswerer(FakeAnswerer):
-    """Answers only when it is handed what the first pass already saw."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.priors: list[object] = []
-
-    async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
-        self.priors.append(opts.prior)
-        if opts.prior is None:
-            raise AssertionError("deep answerer ran without a prior attempt")
-        return Answer(text="глубокий ответ", refused=False)
-
-
-async def test_escalation_is_on_demand_and_needs_a_refusal(tmp_path: Path) -> None:
+    The correction is written as a whole page, then the very same file is ingested again.
+    The chunks that come out spell the person's text, and the run says out loud that it
+    skipped a page instead of replaying OCR over it.
+    """
     document = tmp_path / "act.txt"
     document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
-    deep = DeepAnswerer()
-    items = {
-        "connector": {"fake": lambda: FakeConnector({"act.txt": document.read_bytes()})},
-        "ocr": {"fake": FakeOcr},
-        "chunker": {"fake": FakeChunker},
-        "embedder": {"fake": FakeEmbedder},
-        "store": {"fake": FakeStore},
-        "answerer": {"primary": RefusingAnswerer, "deep": lambda: deep},
-    }
+
+    # `layouts_path` is per-test: a document id is a content hash, so a shared file would
+    # carry one test's revision into the next and turn a fresh page into a conflict.
     async with await PipelineService.open(
-        _spec(tmp_path, CHAIN_SPEC), registry=registry_with(items)
+        _spec(tmp_path), registry=_registry(), layouts_path=tmp_path / "layouts.json"
     ) as service:
-        await service.ingest_corpus(LOCAL_PRINCIPAL)
-        lazy = await service.ask(LOCAL_PRINCIPAL, "кто подписал акт")
-        assert lazy.refused is True
-        assert lazy.escalated is False
-        assert deep.priors == [], "escalation is off unless the caller asks for it"
+        first = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        page = (await service.document_pages(LOCAL_PRINCIPAL, first[0].document_id)).pages[0]
+        corrected = PageView.from_page(page.to_page()).model_copy(
+            update={
+                "blocks": (
+                    page.blocks[0].model_copy(update={"text": "Акт подписан Петровым."}),
+                    *page.blocks[1:],
+                )
+            }
+        )
+        await service.put_page_layout(
+            LOCAL_PRINCIPAL, first[0].document_id, 0, corrected, expected_revision=0
+        )
+        steps: list[str] = []
+        second = await service.ingest_file(LOCAL_PRINCIPAL, document, progress=steps.append)
+        chunks = await service.document_chunks(LOCAL_PRINCIPAL, first[0].document_id)
+        reader = await service.document_pages(LOCAL_PRINCIPAL, first[0].document_id)
 
-        answer = await service.ask(LOCAL_PRINCIPAL, "кто подписал акт", escalate=True)
+    assert second.document_id == first[0].document_id
+    assert "Акт подписан Петровым." in " ".join(chunk.text for chunk in chunks.chunks)
+    assert "Директором" not in " ".join(chunk.text for chunk in chunks.chunks).title()
+    assert any("исправлены человеком" in step for step in steps)
+    assert reader.pages[0].blocks[0].text == "Акт подписан Петровым."
 
-    assert answer.escalated is True
-    assert answer.text == "глубокий ответ"
-    assert answer.escalation is not None
-    assert answer.escalation.answerer == "deep"
-    assert answer.escalation.outcome == "answered"
-    assert len(deep.priors) == 1
+
+async def test_a_second_ingest_keeps_the_machine_reading_under_the_correction(
+    tmp_path: Path,
+) -> None:
+    """The store remembers what OCR read, even while the reader is shown the correction.
+
+    Keeping the human pages as the document's own text would make «вернуть машинную
+    разметку» return the very text the person had just removed — a delete that does nothing,
+    which is worse than a delete that says it is not allowed.
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(), layouts_path=tmp_path / "layouts.json"
+    ) as service:
+        first = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        document_id = first[0].document_id
+        page = (await service.document_pages(LOCAL_PRINCIPAL, document_id)).pages[0]
+        machine = page.blocks[0].text
+        corrected = PageView.from_page(page.to_page()).model_copy(
+            update={
+                "blocks": (
+                    page.blocks[0].model_copy(update={"text": "Акт подписан Петровым."}),
+                    *page.blocks[1:],
+                )
+            }
+        )
+        await service.put_page_layout(
+            LOCAL_PRINCIPAL, document_id, 0, corrected, expected_revision=0
+        )
+        await service.ingest_file(LOCAL_PRINCIPAL, document)
+        after_undo = await service.delete_page_layout(
+            LOCAL_PRINCIPAL, document_id, 0, expected_revision=1
+        )
+        reader = await service.document_pages(LOCAL_PRINCIPAL, document_id)
+
+    assert after_undo.revision == 0
+    assert reader.pages[0].blocks[0].text == machine
