@@ -88,6 +88,20 @@ export function Button({
 export type SelectOption = { value: string; label: string }
 
 /**
+ * `field` is a control with its own box; `inline` is the value of a labelled line —
+ * "Фрагментов в ответе 10" — where a second bordered rectangle would only repeat the
+ * label above it and take a row of its own.
+ */
+type SelectVariant = 'field' | 'inline'
+
+const SELECT_TRIGGER: Record<SelectVariant, string> = {
+  field:
+    'flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-rule-strong bg-sheet px-2.5 text-left text-small text-ink transition-colors duration-150 ease-out-quick can-hover:border-ink-faint focus-visible:border-ink disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-9',
+  inline:
+    'flex min-h-11 items-center gap-1 rounded-control px-1.5 text-small text-ink transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 focus-visible:bg-rule/60 disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-8',
+}
+
+/**
  * A select drawn by this interface, not by the operating system: the native popup cannot
  * inherit paper, ink or the marker, and on a Mac it lands in the middle of the page as a
  * dark blue menu. The keyboard and the ARIA contract are kept in full (combobox pattern),
@@ -100,6 +114,7 @@ export function Select({
   label,
   className = '',
   disabled = false,
+  variant = 'field',
 }: {
   value: string
   options: readonly SelectOption[]
@@ -108,6 +123,7 @@ export function Select({
   label: string
   className?: string
   disabled?: boolean
+  variant?: SelectVariant
 }) {
   const id = useId()
   const root = useRef<HTMLDivElement>(null)
@@ -184,7 +200,7 @@ export function Select({
           setOpen(true)
         }}
         onKeyDown={onKeyDown}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-rule-strong bg-sheet px-2.5 text-left text-small text-ink transition-colors duration-150 ease-out-quick can-hover:border-ink-faint focus-visible:border-ink disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-9"
+        className={SELECT_TRIGGER[variant]}
       >
         <span className="truncate">{options[selected]?.label ?? ''}</span>
         <svg
@@ -208,7 +224,10 @@ export function Select({
           role="listbox"
           id={`${id}-list`}
           aria-label={label}
-          className="absolute left-0 top-full z-40 mt-1 max-h-64 w-max min-w-full max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop"
+          className={`absolute top-full z-40 mt-1 max-h-64 w-max min-w-full max-w-64 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop ${
+            /* The list follows the edge its trigger is aligned to. */
+            variant === 'inline' ? 'right-0' : 'left-0'
+          }`}
           onMouseDown={(event) => event.preventDefault()}
         >
           {options.map((option, index) => {
@@ -281,7 +300,7 @@ function BoxGlyph({ variant }: { variant: 'tick' | 'dash' }) {
 }
 
 const BOX =
-  'peer size-4 shrink-0 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink indeterminate:border-ink indeterminate:bg-ink disabled:cursor-not-allowed disabled:border-rule-strong disabled:bg-sheet'
+  'peer size-4 shrink-0 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink indeterminate:border-ink indeterminate:bg-ink disabled:cursor-not-allowed disabled:border-rule disabled:bg-transparent'
 
 type BoxProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,

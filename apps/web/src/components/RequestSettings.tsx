@@ -1,22 +1,40 @@
+import type { ReactNode } from 'react'
+
 import type { ChatSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K } from '@/lib/search'
 
-import { Checkbox, Select } from './ui'
+import { Button, Checkbox, Select } from './ui'
 
 const K_OPTIONS = [5, 10, 20, 50]
 const PER_DOCUMENT_OPTIONS = [1, 2, 3, 5]
 
 const PLACES = K_OPTIONS.map((value) => ({ value: String(value), label: String(value) }))
+// The row is 264px wide: «без ограничения» and «Из одного документа» do not share a line,
+// and a knob that wraps its own label reads as two knobs. «любое» says the same thing in a
+// third of the room; the select's accessible name still spells the whole rule out.
 const PER_DOCUMENT = [
-  { value: '', label: 'без ограничения' },
+  { value: '', label: 'любое' },
   ...PER_DOCUMENT_OPTIONS.map((value) => ({ value: String(value), label: String(value) })),
 ]
 
+/** The line of a knob: what it is on the left, what it is set to on the right. */
+function Knob({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-small text-ink-soft">{label}</span>
+      {children}
+    </div>
+  )
+}
+
 /**
- * How wide the answer looks, in the reader's words. The defaults are the pipeline's, so
- * an untouched popover changes nothing; narrowing it is a deliberate, visible choice.
- * Retrieval knobs are not a reader's decision, so they live under "Дополнительно" and
- * stay closed until someone asks for them.
+ * How wide the answer looks, in the reader's words. The defaults are the pipeline's, so an
+ * untouched popover changes nothing; narrowing it is a deliberate, visible choice.
+ *
+ * The two knobs are the content of the popover, not something to disclose inside the thing
+ * that was already opened to reach them, and they read as lines rather than as two more
+ * form fields: the panel is 288px wide, and a full-width box around the number `10` takes a
+ * row to say what the label beside it already said.
  */
 export function RequestSettings({
   value,
@@ -32,6 +50,14 @@ export function RequestSettings({
 }) {
   const k = value.k ?? DEFAULT_SEARCH_K
   const strict = hasDocuments && value.strict !== false
+  const narrowed =
+    value.strict === false || value.k !== undefined || value.max_per_document !== undefined
+
+  function reset() {
+    // `undefined` is the pipeline's own value: sending it back is how "the default" is
+    // said, and it keeps the request free of numbers the reader never chose.
+    onChange({ strict: undefined, k: undefined, max_per_document: undefined })
+  }
 
   return (
     <div className="space-y-3">
@@ -58,46 +84,39 @@ export function RequestSettings({
         </div>
       ) : null}
 
-      <details className={`group ${showStrict ? 'border-t border-rule pt-2.5' : ''}`}>
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-small text-ink-soft transition-colors can-hover:text-ink [&::-webkit-details-marker]:hidden">
-          Дополнительно
-          <svg
-            viewBox="0 0 12 8"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="size-3 shrink-0 text-ink-faint transition-transform duration-150 ease-out-quick group-open:rotate-180"
-          >
-            <path d="M1 1.5 6 6.5l5-5" />
-          </svg>
-        </summary>
-        <div className="mt-3 space-y-3">
-          <div className="space-y-1">
-            <span className="block text-small text-ink-soft">Сколько фрагментов показать</span>
+      <div className={showStrict ? 'border-t border-rule pt-2.5' : ''}>
+        <p className="rule-label">Поиск</p>
+        <div className="mt-1">
+          <Knob label="Фрагментов в ответе">
             <Select
+              variant="inline"
               value={String(k)}
               onChange={(next) => onChange({ k: Number(next) })}
               label="Сколько фрагментов показать"
               options={PLACES}
             />
-          </div>
-
-          <div className="space-y-1">
-            <span className="block text-small text-ink-soft">
-              Не больше фрагментов из одного документа
-            </span>
+          </Knob>
+          <Knob label="Из одного документа">
             <Select
+              variant="inline"
               value={value.max_per_document?.toString() ?? ''}
               onChange={(next) => onChange({ max_per_document: next ? Number(next) : undefined })}
               label="Не больше фрагментов из одного документа"
               options={PER_DOCUMENT}
             />
-          </div>
+          </Knob>
         </div>
-      </details>
+      </div>
+
+      {/* Only when there is something to undo: a permanent «Сбросить» would be a button
+          that does nothing on every visit, and the panel is small enough to notice. */}
+      {narrowed ? (
+        <div className="border-t border-rule pt-2">
+          <Button variant="ghost" size="sm" onClick={reset} className="-ml-2">
+            Сбросить
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }
