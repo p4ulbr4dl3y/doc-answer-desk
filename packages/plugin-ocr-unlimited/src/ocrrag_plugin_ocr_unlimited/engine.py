@@ -146,6 +146,18 @@ class UnlimitedOcr:
         await cache.put(sha, self._fingerprint, document)
         return document
 
+    async def forget_document(self, content_hash: str) -> None:
+        """Drop every cached IR for these bytes, for a document being deleted.
+
+        This is the plugin-side half of `DELETE /documents/{id}` (ADR-0062). The core
+        `ocr@2` port has no cleanup method, so the use case cannot reach it without a
+        port bump; the method exists so the adapter that owns the cache can be wired
+        when that decision is made.
+        """
+        if not content_hash:
+            return
+        await self._require_cache().delete(content_hash)
+
     async def aclose(self) -> None:
         client, self._client = self._client, None
         cache, self._cache = self._cache, None

@@ -7,6 +7,7 @@ that only needs the hash: rendering is the thing under test, not recognition.
 
 from __future__ import annotations
 
+import hashlib
 import io
 from pathlib import Path
 
@@ -151,6 +152,63 @@ async def ingested_upload(service: PipelineService) -> tuple[str, bytes]:
     staged = await service.stage_upload(LOCAL_PRINCIPAL, name="scan.pdf", data=data)
     report = await service.ingest_upload(LOCAL_PRINCIPAL, staged.upload_id, name=staged.name)
     return report.document_id, data
+
+
+# --- deletion --------------------------------------------------------------
+
+
+async def test_delete_removes_the_blob_and_pages_of_only_that_document(tmp_path: Path) -> None:
+    first_data = pdf_bytes(1)
+    second_data = pdf_bytes(2)
+    async with await open_service(tmp_path) as service:
+        first_staged = await service.stage_upload(
+            LOCAL_PRINCIPAL, name="first.pdf", data=first_data
+        )
+        second_staged = await service.stage_upload(
+            LOCAL_PRINCIPAL, name="second.pdf", data=second_data
+        )
+        first = await service.ingest_upload(
+            LOCAL_PRINCIPAL, first_staged.upload_id, name=first_staged.name
+        )
+        second = await service.ingest_upload(
+            LOCAL_PRINCIPAL, second_staged.upload_id, name=second_staged.name
+        )
+        await service.page_image(LOCAL_PRINCIPAL, first.document_id, 0)
+        await service.page_image(LOCAL_PRINCIPAL, second.document_id, 0)
+
+        removed = await service.delete_document(LOCAL_PRINCIPAL, first.document_id)
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        still_there = await service.page_image(LOCAL_PRINCIPAL, second.document_id, 0)
+        with pytest.raises(DocumentNotFound, match="not found"):
+            await service.delete_document(LOCAL_PRINCIPAL, first.document_id)
+
+    first_digest = hashlib.sha256(first_data).hexdigest()
+    second_digest = hashlib.sha256(second_data).hexdigest()
+    first_blob = tmp_path / "uploads" / first_digest[:2] / first_digest
+    second_blob = tmp_path / "uploads" / second_digest[:2] / second_digest
+
+    assert removed.chunks == first.chunks
+    assert [item.document_id for item in corpus.documents] == [second.document_id]
+    assert not first_blob.exists(), "the deleted document's bytes are gone"
+    assert not list((tmp_path / "pages" / first_digest[:2]).glob(f"{first_digest}-*.webp"))
+    assert second_blob.is_file(), "another document keeps its bytes"
+    assert list((tmp_path / "pages" / second_digest[:2]).glob(f"{second_digest}-*.webp"))
+    assert still_there.content_hash == second_digest
+
+
+async def test_delete_succeeds_when_the_blob_and_page_cache_are_already_gone(
+    tmp_path: Path,
+) -> None:
+    async with await open_service(tmp_path) as service:
+        document_id, data = await ingested_upload(service)
+        digest = hashlib.sha256(data).hexdigest()
+        (tmp_path / "uploads" / digest[:2] / digest).unlink()
+
+        removed = await service.delete_document(LOCAL_PRINCIPAL, document_id)
+
+        assert removed.chunks > 0
+        with pytest.raises(DocumentNotFound, match="not found"):
+            await service.delete_document(LOCAL_PRINCIPAL, document_id)
 
 
 # --- rendering -------------------------------------------------------------

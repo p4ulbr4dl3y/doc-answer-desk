@@ -92,3 +92,17 @@ async def test_source_uri_is_stored_next_to_the_payload(cache: PgDocumentCache, 
         )
         row = await cursor.fetchone()
     assert row == ("акт.pdf", "акт.pdf")
+
+
+async def test_delete_drops_every_fingerprint_of_one_content_hash(cache: PgDocumentCache) -> None:
+    first, second = _document("a"), _document("b")
+    await cache.put(first.content_hash, "fp-1", first)
+    await cache.put(first.content_hash, "fp-2", first)
+    await cache.put(second.content_hash, "fp-1", second)
+
+    await cache.delete(first.content_hash)
+
+    assert await cache.get(first.content_hash, "fp-1") is None
+    assert await cache.get(first.content_hash, "fp-2") is None
+    assert await cache.get(second.content_hash, "fp-1") == second
+    await cache.delete(first.content_hash)  # a missing row is not an error

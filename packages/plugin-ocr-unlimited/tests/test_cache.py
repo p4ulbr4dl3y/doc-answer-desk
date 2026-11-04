@@ -24,6 +24,7 @@ class RecordingCache:
         self.stored = stored
         self.gets: list[tuple[str, str]] = []
         self.puts: list[tuple[str, str, Document]] = []
+        self.deletes: list[str] = []
         self.closed = False
 
     async def get(self, content_hash: str, engine_fp: str) -> Document | None:
@@ -33,6 +34,9 @@ class RecordingCache:
     async def put(self, content_hash: str, engine_fp: str, document: Document) -> None:
         self.puts.append((content_hash, engine_fp, document))
         self.stored = document
+
+    async def delete(self, content_hash: str) -> None:
+        self.deletes.append(content_hash)
 
     async def aclose(self) -> None:
         self.closed = True
@@ -110,8 +114,19 @@ async def test_null_cache_is_a_miss_without_side_effects() -> None:
     cache = NullCache()
     assert await cache.get("sha", "fp") is None
     await cache.put("sha", "fp", _document("sha"))
+    await cache.delete("sha")
     assert await cache.get("sha", "fp") is None
     await cache.aclose()
+
+
+async def test_forget_document_drops_every_cached_fingerprint() -> None:
+    cache = RecordingCache()
+    engine = await _engine(FakeClient(), cache)
+
+    await engine.forget_document("a" * 64)
+    await engine.forget_document("")
+
+    assert cache.deletes == ["a" * 64], "an empty hash is not a cache key"
 
 
 async def test_miss_ocris_and_stores_under_content_hash_and_fingerprint() -> None:

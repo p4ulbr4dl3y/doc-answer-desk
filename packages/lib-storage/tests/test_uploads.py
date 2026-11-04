@@ -70,8 +70,34 @@ async def test_a_missing_blob_is_a_dead_end_not_a_retry(tmp_path: Path) -> None:
         await BlobStore(tmp_path).read("a" * 64)
 
 
+async def test_deleting_a_blob_is_idempotent(tmp_path: Path) -> None:
+    store = BlobStore(tmp_path)
+    digest = await store.put(PDF)
+
+    assert await store.delete(digest) is True
+    assert not store.path_for(digest).exists()
+    assert await store.delete(digest) is False, "an absent blob is already deleted"
+    with pytest.raises(PermanentError, match="gone"):
+        await store.read(digest)
+
+
 async def test_a_page_cache_miss_is_none_not_an_error(tmp_path: Path) -> None:
     assert await PageCache(tmp_path).get("a" * 64, 0, 1600) is None
+
+
+async def test_deleting_a_document_removes_only_its_pages(tmp_path: Path) -> None:
+    cache = PageCache(tmp_path)
+    first, second = "a" * 64, "b" * 64
+    await cache.put(first, 0, 800, b"first-0")
+    await cache.put(first, 1, 1600, b"first-1")
+    await cache.put(second, 0, 800, b"second-0")
+
+    assert await cache.delete_document(first) == 2
+    assert await cache.get(first, 0, 800) is None
+    assert await cache.get(first, 1, 1600) is None
+    assert await cache.get(second, 0, 800) == b"second-0", "another document keeps its pages"
+    assert await cache.delete_document(first) == 0, "a repeated cleanup is a no-op"
+    assert await PageCache(tmp_path / "missing").delete_document(first) == 0
 
 
 async def test_a_page_cache_addresses_a_page_by_hash_index_and_side(tmp_path: Path) -> None:

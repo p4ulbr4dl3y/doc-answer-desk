@@ -79,6 +79,8 @@ class BlobStorage(Protocol):
 
     async def put(self, data: bytes) -> str: ...
 
+    async def delete(self, digest: str) -> bool: ...
+
 
 class BlobStore:
     """Content-addressed bytes under `root/<first two hash chars>/<hash>`.
@@ -125,6 +127,27 @@ class BlobStore:
             await anyio.to_thread.run_sync(self._write, target, data)
         return digest
 
+    async def delete(self, digest: str) -> bool:
+        """Remove one blob; an absent blob is already deleted, not an error.
+
+        A document is addressed by the hash of its bytes, so deleting the document must
+        delete those bytes too: a blob left behind is the same scan still on disk after
+        the index forgot it. The return value says whether a file was actually removed,
+        which makes a repeated cleanup a no-op instead of a failure.
+        """
+        path = self.path_for(digest)
+        try:
+            return await anyio.to_thread.run_sync(self._unlink, path)
+        except OSError as exc:
+            raise PermanentError(f"cannot delete blob {digest}: {exc}") from exc
+
+    def _unlink(self, path: Path) -> bool:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
     def _write(self, target: Path, data: bytes) -> None:
         """Write beside the target, fsync, then rename: a reader never sees a partial blob."""
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -150,6 +173,8 @@ class PageCacheStore(Protocol):
     async def get(self, digest: str, index: int, side: int) -> bytes | None: ...
 
     async def put(self, digest: str, index: int, side: int, data: bytes) -> None: ...
+
+    async def delete_document(self, digest: str) -> int: ...
 
 
 class PageCache:
@@ -189,6 +214,26 @@ class PageCache:
         path = self.path_for(digest, index, side)
         await anyio.to_thread.run_sync(self._write, path, data)
         await anyio.to_thread.run_sync(self._evict)
+
+    async def delete_document(self, digest: str) -> int:
+        """Drop every rendered page of one source, across indexes and long sides.
+
+        The cache is addressed by the source hash, not by the document id, so this is
+        the only key that can find all of a document's rasters. A missing directory is
+        an empty cache, not an error; the count lets a caller log what it scrubbed.
+        """
+        folder = self.path_for(digest, 0, 0).parent
+        return await anyio.to_thread.run_sync(self._delete_document, folder, digest)
+
+    def _delete_document(self, folder: Path, digest: str) -> int:
+        removed = 0
+        for path in folder.glob(f"{digest}-*.webp"):
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                continue
+            removed += 1
+        return removed
 
     def _touch(self, path: Path) -> None:
         with contextlib.suppress(OSError):

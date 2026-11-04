@@ -7,6 +7,7 @@ different reason to change from reading a page or ingesting bytes.
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -41,26 +42,62 @@ if TYPE_CHECKING:
     from ..service import PipelineService
 
 
+log = logging.getLogger(__name__)
+
+
 async def delete_document(
     service: PipelineService, principal: Principal, document_id: str
 ) -> DeleteReport:
-    """Remove a document from search and from the canonical store.
+    """Remove a document from search, the canonical store and the local caches.
 
     A hard delete, not a tombstone: the index is the only copy of the OCR result, and
-    keeping a hidden row would keep its text in every backup. Citations already written
-    to a session keep their stored snippet, so an old answer still shows what it cited;
-    the reader for this id becomes empty (ADR-0033).
+    keeping a hidden row would keep its text in every backup. The stored bytes and the
+    rendered pages go with it, because a scan left on disk is the same document after
+    the index forgot it. The layout audit keeps a `forget` line and the session journal
+    keeps its snippets: both are append-only history, not a second copy of the corpus
+    (ADR-0062). Citations already written to a session keep their stored snippet, so an
+    old answer still shows what it cited; the reader for this id becomes empty
+    (ADR-0033).
     """
     principal.require("ingest")
     if not document_id:
         raise ConfigError("document_id is empty")
-    if await service._pipeline.document(document_id) is None:
+    document = await service._pipeline.document(document_id)
+    if document is None:
         raise DocumentNotFound(f"document {document_id!r} not found")
     chunks = await service._pipeline.delete_document(document_id)
     # An id is a content hash, so the same bytes come back as the same document. Its
     # corrections must not: they belong to the document that was deleted.
     await anyio.to_thread.run_sync(service._layouts.forget, document_id)
+    await _forget_artifacts(service, document.content_hash, document_id)
     return DeleteReport(namespace=service.namespace, document_id=document_id, chunks=chunks)
+
+
+async def _forget_artifacts(service: PipelineService, content_hash: str, document_id: str) -> None:
+    """Drop the bytes and rendered pages of a deleted document.
+
+    The store row is already gone, so cleanup is best effort: a missing blob or page is
+    already the desired state, and an I/O failure is logged rather than reported as a
+    failed delete the client would retry into a 404. The OCR cache is not reachable
+    from this layer without a new port, so it is cleaned by the separate task named in
+    ADR-0062.
+    """
+    if not content_hash:
+        return
+    for name, forget in (
+        ("blob", service._blobs.delete),
+        ("page cache", service._pages.delete_document),
+    ):
+        try:
+            await forget(content_hash)
+        except (OcrRagError, OSError) as exc:
+            log.warning(
+                "document %s: %s cleanup failed: %s",
+                document_id,
+                name,
+                exc,
+                extra={"document_id": document_id, "artifact": name},
+            )
 
 
 async def update_document_meta(

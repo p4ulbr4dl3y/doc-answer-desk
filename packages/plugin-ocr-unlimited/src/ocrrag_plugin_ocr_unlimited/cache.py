@@ -85,6 +85,15 @@ _PUT_SQL = sql.SQL(
     """
 )
 
+# One row per fingerprint: deleting a document's bytes must drop every cached reading of
+# them, not only the one this process would ask for.
+_DELETE_SQL = sql.SQL(
+    """
+    DELETE FROM {table}
+    WHERE content_hash = %s
+    """
+)
+
 
 class DocumentCache(Protocol):
     """What the engine needs from a cache; `NullCache` is the disabled state."""
@@ -92,6 +101,8 @@ class DocumentCache(Protocol):
     async def get(self, content_hash: str, engine_fp: str) -> Document | None: ...
 
     async def put(self, content_hash: str, engine_fp: str, document: Document) -> None: ...
+
+    async def delete(self, content_hash: str) -> None: ...
 
     async def aclose(self) -> None: ...
 
@@ -105,6 +116,9 @@ class NullCache:
 
     async def put(self, content_hash: str, engine_fp: str, document: Document) -> None:
         del content_hash, engine_fp, document
+
+    async def delete(self, content_hash: str) -> None:
+        del content_hash
 
     async def aclose(self) -> None:
         return None
@@ -175,6 +189,19 @@ class PgDocumentCache:
                 )
         except psycopg.Error as exc:
             log.warning("ocr cache write failed, the IR stays uncached: %s", exc)
+
+    async def delete(self, content_hash: str) -> None:
+        """Drop every fingerprint cached for these bytes; a missing row is a no-op.
+
+        The cache is an accelerator, not the record: a database outage is logged and
+        the document deletion still succeeds, exactly like a failed read degrades to a
+        miss (ADR-0008).
+        """
+        try:
+            async with self._pool.connection() as conn:
+                await conn.execute(_DELETE_SQL.format(table=self._table), (content_hash,))
+        except psycopg.Error as exc:
+            log.warning("ocr cache delete failed, a stale IR may remain: %s", exc)
 
     async def aclose(self) -> None:
         await self._pool.close()
