@@ -32,6 +32,63 @@ def render(question: str, fragments: list[str], per_fragment_chars: int) -> str:
     return "\n\n".join(parts)
 
 
+def render_pair(question: str, fragment: str) -> str:
+    """One fragment against the question: the shape the base reranker was pretrained on.
+
+    The eight-fragment concatenation is a shape it has never seen, and it cost 0.539 on the test
+    split against 0.707 for the same base with its sign flipped. A reranker is trained to compare a
+    query with one passage; giving it the pairs it expects is not a refinement, it is the premise.
+    """
+    return f"Вопрос: {question}\n\nФрагмент: {fragment}"
+
+
+def build_pairs(split_dir: Path, out_dir: Path, per_fragment_chars: int) -> dict[str, int]:
+    """Rows of one fragment each, grouped by the row they came from.
+
+    The label stays the row's label: the dataset says "the teacher could not answer from these
+    fragments", not which of the eight held the answer. That makes a pair label noisy for positives,
+    which is exactly why the decision is taken over the group's scores and not per pair.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    counts: dict[str, int] = {}
+    for split in ("train", "val", "test"):
+        source = split_dir / f"{split}.jsonl"
+        if not source.exists():
+            continue
+        sink = out_dir / f"{split}.jsonl"
+        written = 0
+        with sink.open("w", encoding="utf-8") as handle:
+            for line in source.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                meta = row["meta"]
+                question, fragments = split_hits(row["prompt"])
+                if not fragments:
+                    continue
+                for index, fragment in enumerate(fragments, 1):
+                    handle.write(
+                        json.dumps(
+                            {
+                                # `id` alone is not unique: one question carries both a positive
+                                # and a refusal row, and collapsing them would put the same fragment
+                                # under two labels. The dataset's own dedup key is `id:variant`.
+                                "group": f"{meta['id']}:{meta['variant']}",
+                                "index": index,
+                                "of": len(fragments),
+                                "variant": meta["variant"],
+                                "document_id": meta["document_id"],
+                                "kind": meta["kind"],
+                                "label": int(meta["variant"] == "refusal"),
+                                "text": render_pair(question, fragment[:per_fragment_chars]),
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n"
+                    )
+                    written += 1
+        counts[split] = written
+    return counts
+
+
 def build(split_dir: Path, out_dir: Path, per_fragment_chars: int) -> dict[str, int]:
     out_dir.mkdir(parents=True, exist_ok=True)
     counts: dict[str, int] = {}
@@ -73,6 +130,14 @@ def main() -> int:
     source = Path(sys.argv[1]).expanduser()
     out = Path(sys.argv[2]).expanduser()
     per_fragment = int(sys.argv[3]) if len(sys.argv) > 3 else 700
+    if "--pairs" in sys.argv:
+        counts = build_pairs(source, out, per_fragment)
+        for split, count in counts.items():
+            rows = [json.loads(line) for line in (out / f"{split}.jsonl").read_text().splitlines()]
+            groups = {row["group"] for row in rows}
+            print(f"{split}: {count} pairs in {groups and len(groups)} groups")
+        print(out)
+        return 0
     counts = build(source, out, per_fragment)
     for split, count in counts.items():
         rows = [json.loads(line) for line in (out / f"{split}.jsonl").read_text().splitlines()]

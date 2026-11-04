@@ -32,7 +32,13 @@ def main() -> int:
     data_dir = Path(sys.argv[2]).expanduser()
     out = Path(sys.argv[3]).expanduser() if len(sys.argv) > 3 else None
 
-    tokenizer = AutoTokenizer.from_pretrained(str(model_dir))
+    # A `Trainer` checkpoint holds weights and optimizer state, not the tokenizer; only the final
+    # `save_model` directory has one. Scoring a mid-training checkpoint must not need vocabulary
+    # surgery, so the base's tokenizer is the fallback and it is the same vocabulary.
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(str(model_dir))
+    except (ValueError, OSError):
+        tokenizer = AutoTokenizer.from_pretrained("sshalimov04/ru-reranker-edge-150m")
     model = AutoModelForSequenceClassification.from_pretrained(str(model_dir))
     model.eval()
     device = "cuda" if torch.cuda.is_available() else "cpu"
