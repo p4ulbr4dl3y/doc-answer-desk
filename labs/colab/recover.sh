@@ -95,7 +95,9 @@ step() {  # name, seconds, remote command
     echo "[$(date +%H:%M)]   $name ok"
     return 0
   fi
-  echo "[$(date +%H:%M)]   $name FAILED: $(printf '%s' "$out" | tail -c 220)"
+  # An empty answer is not an empty reason: at 12:35 `put` returned nothing at all because the
+  # session had already died, and the log said "token on the VM FAILED:" with nothing after it.
+  echo "[$(date +%H:%M)]   $name FAILED: ${out:+$(printf '%s' "$out" | tail -c 220)}${out:-the VM answered nothing}"
   return 1
 }
 
