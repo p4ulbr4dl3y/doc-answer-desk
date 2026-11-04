@@ -93,6 +93,11 @@ def _parser() -> argparse.ArgumentParser:
         help="sqlite file of cached embeddings: reuse vectors across runs of the same corpus",
     )
     run.add_argument(
+        "--rerank-cache",
+        default="",
+        help="sqlite file of cached rerank scores: reuse (query, chunk) pairs across runs",
+    )
+    run.add_argument(
         "--scores-out",
         default="",
         help="JSONL of per-question metric values, for a paired bootstrap",
@@ -155,6 +160,7 @@ class _Report(Spec):
     answer_metrics: dict[str, float] | None = None
     answer_metrics_missing: list[str] | None = None
     cache: dict[str, float | int | str] | None = None
+    rerank_cache: dict[str, float | int | str] | None = None
 
 
 def _with_paths(args: argparse.Namespace) -> argparse.Namespace:
@@ -185,6 +191,7 @@ async def _run(args: argparse.Namespace) -> int:
         strict_parse=args.strict_parse,
         k=args.k,
         embed_cache=args.embed_cache or None,
+        rerank_cache=args.rerank_cache or None,
         split=args.split,
         answers=args.answers,
         trace_out=args.trace_out,
@@ -214,6 +221,7 @@ async def _run(args: argparse.Namespace) -> int:
         answer_metrics_missing=_missing_answer_metrics(result.answer_metrics),
         snapshot=str(args.out),
         cache=_cache_report(result),
+        rerank_cache=_rerank_cache_report(result),
     )
     sys.stdout.write(
         json.dumps(report.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
@@ -286,6 +294,20 @@ def _cache_report(result: EvalRun) -> dict[str, float | int | str] | None:
         "path": cache.path,
         "scope": cache.scope,
         "texts": cache.texts,
+        "hits": cache.hits,
+        "misses": cache.misses,
+        "hit_rate": round(cache.hit_rate, 4),
+    }
+
+
+def _rerank_cache_report(result: EvalRun) -> dict[str, float | int | str] | None:
+    cache = result.rerank_cache
+    if cache is None:
+        return None
+    return {
+        "path": cache.path,
+        "scope": cache.scope,
+        "pairs": cache.pairs,
         "hits": cache.hits,
         "misses": cache.misses,
         "hit_rate": round(cache.hit_rate, 4),

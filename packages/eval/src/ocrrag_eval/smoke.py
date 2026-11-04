@@ -17,6 +17,8 @@ from ocrrag_core import (
     Embedding,
     EmbedKind,
     EmbedOptions,
+    Hit,
+    RerankOptions,
     Spec,
 )
 from ocrrag_core.ports import PluginDeps
@@ -54,6 +56,39 @@ class SmokeEmbedder:
     ) -> list[Embedding]:
         del opts, kind  # symmetric on purpose: the smoke run measures plumbing, not asymmetry
         return [_vector(text) for text in texts]
+
+
+class SmokeReranker:
+    """Longest text first, and the reported score is what produced the order.
+
+    A cache can only reproduce a reranker that sorts by the scores it returns; ordering by
+    length while leaving the incoming score untouched would change after a cache round-trip.
+    The tiny id-derived fraction breaks length ties the same way on every run.
+    """
+
+    name = "smoke"
+    protocol_version = "reranker@2"
+    settings_model: type[BaseModel] = SmokeSettings
+    capabilities = Capabilities(extra={"backend": "smoke", "score": "length"})
+
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
+        del config, deps
+
+    async def aclose(self) -> None:
+        return None
+
+    async def rerank(self, query: str, hits: Sequence[Hit], opts: RerankOptions) -> list[Hit]:
+        del query
+        ordered = sorted(hits, key=lambda hit: -_rerank_score(hit))[: opts.top_n]
+        return [
+            hit.model_copy(update={"score": _rerank_score(hit), "score_kind": "rerank"})
+            for hit in ordered
+        ]
+
+
+def _rerank_score(hit: Hit) -> float:
+    tie = int.from_bytes(hashlib.blake2b(hit.chunk.id.encode(), digest_size=8).digest()[:4])
+    return float(len(hit.chunk.text)) + tie / 2**40
 
 
 def _vector(text: str) -> Embedding:

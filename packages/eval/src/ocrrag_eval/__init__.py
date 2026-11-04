@@ -7,6 +7,7 @@ questions, `metrics` the versioned definitions of "worse", `snapshot` the gate.
 
 from __future__ import annotations
 
+from .caching import CachingRegistry
 from .corpus import CorpusDoc, load_corpus
 from .dataset import (
     AnswerRecord,
@@ -24,7 +25,6 @@ from .dataset import (
     write_predictions,
 )
 from .embed_cache import (
-    CachingRegistry,
     EmbedCacheStats,
     EmbeddingCache,
     EmbeddingCacheStore,
@@ -44,6 +44,7 @@ from .metrics import (
     write_question_scores,
 )
 from .replay import REPLAY_MEDIA_TYPE, ReplayOcr, ReplaySettings
+from .rerank_cache import RerankCache, RerankCacheStats, RerankCacheStore, pair_key
 from .runner import (
     EvalRun,
     build_registry,
@@ -53,7 +54,7 @@ from .runner import (
     predict_retrieval,
     run_eval,
 )
-from .smoke import SmokeEmbedder, SmokeSettings
+from .smoke import SmokeEmbedder, SmokeReranker, SmokeSettings
 from .snapshot import (
     DROP_TOLERANCE,
     EvalRegression,
@@ -89,7 +90,11 @@ __all__ = [
     "Regression",
     "ReplayOcr",
     "ReplaySettings",
+    "RerankCache",
+    "RerankCacheStats",
+    "RerankCacheStore",
     "SmokeEmbedder",
+    "SmokeReranker",
     "SmokeSettings",
     "Snapshot",
     "applicable_answer_metrics",
@@ -106,6 +111,7 @@ __all__ = [
     "load_snapshot",
     "load_spec_with_overrides",
     "make_snapshot",
+    "pair_key",
     "per_answer_scores",
     "per_question_scores",
     "predict_answers",

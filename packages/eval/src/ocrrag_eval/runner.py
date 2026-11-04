@@ -29,6 +29,7 @@ from ocrrag_core import (
 from ocrrag_core.spec import load_spec
 from ocrrag_core.testing import FakeStore
 
+from .caching import CachingRegistry
 from .corpus import RECORDING_PATTERN, CorpusDoc, load_corpus
 from .dataset import (
     AnswerRecord,
@@ -40,7 +41,7 @@ from .dataset import (
     resolve_evidence,
     select_split,
 )
-from .embed_cache import CachingRegistry, EmbedCacheStats, EmbeddingCache
+from .embed_cache import EmbedCacheStats, EmbeddingCache
 from .metrics import (
     QuestionScore,
     applicable_answer_metrics,
@@ -50,7 +51,8 @@ from .metrics import (
     per_question_scores,
 )
 from .replay import ReplayOcr
-from .smoke import DIM, SmokeEmbedder
+from .rerank_cache import RerankCache, RerankCacheStats
+from .smoke import DIM, SmokeEmbedder, SmokeReranker
 from .snapshot import Snapshot, make_snapshot
 
 log = logging.getLogger(__name__)
@@ -74,6 +76,7 @@ class EvalRun(Spec):
     answer_metrics: dict[str, float] | None = None
     answer_per_question: tuple[QuestionScore, ...] = ()
     cache: EmbedCacheStats | None = None
+    rerank_cache: RerankCacheStats | None = None
 
 
 async def ingest_corpus(
@@ -181,6 +184,7 @@ async def run_eval(
     strict_parse: bool = False,
     k: int = 0,
     embed_cache: str | Path | None = None,
+    rerank_cache: str | Path | None = None,
     split: str = "",
     answers: bool = False,
     trace_out: str | Path | None = None,
@@ -195,8 +199,8 @@ async def run_eval(
     corpus_dir = _as_path(corpus_path)
     registry: Registry = build_registry(smoke=smoke)
     caching: CachingRegistry | None = None
-    if embed_cache is not None:
-        caching = CachingRegistry(registry, embed_cache)
+    if embed_cache is not None or rerank_cache is not None:
+        caching = CachingRegistry(registry, embed_cache, rerank_cache)
         registry = caching
     spec = load_spec_with_overrides(
         spec_path,
@@ -213,6 +217,7 @@ async def run_eval(
         _as_path(trace_out).unlink(missing_ok=True)
     pipeline = await Pipeline.build(spec, registry)
     cache: EmbeddingCache | None = caching.cache if caching is not None else None
+    rerank_cache_obj: RerankCache | None = caching.rerank_cache if caching is not None else None
     try:
         corpus = load_corpus(corpus_dir, limit=limit, pattern=corpus_pattern)
         documents, chunks = await ingest_corpus(pipeline, corpus)
@@ -269,6 +274,7 @@ async def run_eval(
         answer_per_question=answer_rows,
         snapshot=snapshot,
         cache=cache.stats if cache is not None else None,
+        rerank_cache=rerank_cache_obj.stats if rerank_cache_obj is not None else None,
     )
 
 
@@ -292,6 +298,7 @@ def build_registry(*, smoke: bool) -> Registry:
     if smoke:
         registry.register("embedder", "smoke", SmokeEmbedder)
         registry.register("store", "fake", lambda: FakeStore(dim=DIM))
+        registry.register("reranker", "smoke", SmokeReranker)
     return registry
 
 

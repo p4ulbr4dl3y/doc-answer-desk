@@ -27,7 +27,6 @@ from ocrrag_core import (
     EmbedFailed,
     EmbedKind,
     EmbedOptions,
-    Registry,
     Spec,
 )
 from ocrrag_core.ports import PluginDeps
@@ -208,36 +207,6 @@ class EmbeddingCache:
         return self._store
 
 
-class CachingRegistry(Registry):
-    """Registry that decorates the embedder stage with a cache and leaves the rest alone.
-
-    Wrapping at `create` keeps `Pipeline` free of measurement hooks: the pipeline sees a
-    plugin that declares the same name, width and capabilities as the one in the spec.
-    """
-
-    def __init__(self, base: Registry, path: str | Path) -> None:
-        super().__init__()
-        self._base = base
-        self._path = Path(path).expanduser()
-        self.cache: EmbeddingCache | None = None
-
-    def load(self) -> int:
-        return self._base.load()
-
-    def register(self, port: str, name: str, factory: Any) -> None:
-        self._base.register(port, name, factory)
-
-    def register_instance(self, port: str, plugin: Any) -> None:
-        self._base.register_instance(port, plugin)
-
-    def create(self, port: str, name: str) -> Any:
-        plugin = self._base.create(port, name)
-        if port != "embedder":
-            return plugin
-        self.cache = EmbeddingCache(plugin, self._path)
-        return self.cache
-
-
 def _encode(vector: Embedding) -> bytes:
     return struct.pack(f"<{len(vector)}f", *vector)
 
@@ -250,7 +219,6 @@ def _decode(blob: bytes, dim: int) -> Embedding | None:
 
 
 __all__ = [
-    "CachingRegistry",
     "EmbedCacheStats",
     "EmbeddingCache",
     "EmbeddingCacheStore",
