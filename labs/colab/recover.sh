@@ -80,13 +80,23 @@ umask 077; printf '%s' "${HF_TOKEN:?set HF_TOKEN}" > /tmp/hf_token
 cx 180 put /tmp/hf_token /content/.hf_token >/dev/null 2>&1; rm -f /tmp/hf_token
 labs/colab/pack.sh >/dev/null
 cx 300 put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
-cx 1000 sh 'cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -qqq torchao 2>/dev/null; pip install -qqq "trl==1.16.0" bitsandbytes 2>&1 | tail -1' --timeout 900 >/dev/null 2>&1
-# The install is silent and its failure is not: the job starts, writes its CONFIG line and dies on
-# `No module named trl`, which the verifier below happily confirms as the right run. Ask the VM.
-if ! cx 200 sh 'python3 -c "import trl, transformers, torch"' --timeout 180 >/dev/null 2>&1; then
-  echo "[$(date +%H:%M)] training deps missing on the VM: $(cx 200 sh 'python3 -c "import trl" 2>&1 | tail -1' --timeout 180 2>&1 | tail -c 200)"
-  exit 1
-fi
+# `-qqq` hid the whole story: a fresh VM spent 4 minutes downloading torch, the install timed out,
+# and the only symptom was an empty "deps missing" line that woke the operator at 03:32 for a thing
+# a retry fixes. Install with output, then ask the VM rather than the install's exit code.
+DEPLOY='cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -q torchao >/dev/null 2>&1; pip install "trl==1.16.0" bitsandbytes 2>&1 | tail -3'
+cx 1500 sh "$DEPLOY" --timeout 1400 >/tmp/recover-$RUN.pip 2>&1
+for attempt in 1 2 3; do
+  if cx 200 sh 'python3 -c "import trl, transformers, torch"' --timeout 180 >/dev/null 2>&1; then
+    break
+  fi
+  [ "$attempt" = 3 ] && {
+    echo "[$(date +%H:%M)] training deps will not install after $attempt tries; not a night problem"
+    echo "[$(date +%H:%M)] pip said: $(tail -c 300 /tmp/recover-$RUN.pip | tr -d '\n')"
+    exit 1
+  }
+  echo "[$(date +%H:%M)] deps missing, retrying install ($attempt/3)"
+  cx 1500 sh "$DEPLOY" --timeout 1400 >/tmp/recover-$RUN.pip 2>&1
+done
 # The config travels as a file, because `colabx job start` forwards no environment: a recovery
 # that relied on exported variables started v3 on a fresh VM while the operator watched v4.
 cx 180 put labs/colab/run.env /content/run.env >/tmp/recover-$RUN.put 2>&1 || {
