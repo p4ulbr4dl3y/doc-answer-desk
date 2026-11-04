@@ -151,8 +151,9 @@ def pages(
             width=int(width),
             height=int(height),
             blocks=tuple(blocks_by_page.get(int(page_no), ())),
+            ordered=bool(ordered),
         )
-        for page_no, width, height in page_rows
+        for page_no, width, height, ordered in page_rows
     )
 
 

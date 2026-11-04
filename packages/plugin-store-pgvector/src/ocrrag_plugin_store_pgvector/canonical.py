@@ -32,8 +32,8 @@ async def document(store: PgVectorStore, ns: str, document_id: str) -> Document 
         """
     ).format(documents=sql.Identifier(schema.documents_table(store)))
     sql_pages = sql.SQL(
-        "SELECT page_no, width, height FROM {pages} WHERE ns = %s AND document_id = %s "
-        "ORDER BY page_no"
+        "SELECT page_no, width, height, ordered FROM {pages} "
+        "WHERE ns = %s AND document_id = %s ORDER BY page_no"
     ).format(pages=sql.Identifier(schema.pages_table(store)))
     sql_blocks = sql.SQL(
         """
@@ -112,7 +112,9 @@ def _canonical_rows(
     tables_: list[tuple[Any, ...]] = []
     cells_: list[tuple[Any, ...]] = []
     for page in document.pages:
-        pages_.append((ns, document.id, page.index, page.width, page.height, page.text))
+        pages_.append(
+            (ns, document.id, page.index, page.width, page.height, page.text, page.ordered)
+        )
         for order, block in enumerate(page.blocks):
             blocks_.append(
                 (
@@ -203,8 +205,9 @@ async def write_document(
     if pages_:
         await cur.executemany(
             sql.SQL(
-                "INSERT INTO {pages} (ns, document_id, page_no, width, height, text) "
-                "VALUES (%s, %s, %s, %s, %s, %s)"
+                "INSERT INTO {pages} "
+                "(ns, document_id, page_no, width, height, text, ordered) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)"
             ).format(pages=sql.Identifier(schema.pages_table(store))),
             pages_,
         )

@@ -96,6 +96,9 @@ def seed_document(document_id: str) -> Document:
                 index=0,
                 width=2480,
                 height=3508,
+                # The engine's own reading order: a store that drops it hands the page to
+                # a geometry sort and silently undoes the edit (ADR-0044, store@8).
+                ordered=True,
                 blocks=(
                     Block(
                         id=f"{document_id}-p0-b0",

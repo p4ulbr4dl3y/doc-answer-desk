@@ -122,6 +122,8 @@ def _base_ddl(settings: PgVectorSettings) -> tuple[sql.SQL | sql.Composed, ...]:
                 width integer NOT NULL DEFAULT 0,
                 height integer NOT NULL DEFAULT 0,
                 text text NOT NULL DEFAULT '',
+                -- Whether the engine already emitted the reading order (ADR-0044).
+                ordered boolean NOT NULL DEFAULT false,
                 PRIMARY KEY (ns, document_id, page_no)
             )
             """
@@ -270,6 +272,16 @@ async def _migration_ddl(
                 WHERE d.title <> '' AND d.title_source = ''
                 """
             ).format(documents=sql.Identifier(documents)),
+        )
+    if not await has_column(store, "ordered", table=f"{settings.table}_pages"):
+        # store@8 adds `Page.ordered`: the engine's own reading order, which a chunker
+        # must not rebuild (ADR-0044, ADR-0059). Pages written before the column have no
+        # such claim, so `false` is the honest default and not a guess.
+        ddl += (
+            sql.SQL(
+                "ALTER TABLE {pages} "
+                "ADD COLUMN IF NOT EXISTS ordered boolean NOT NULL DEFAULT false"
+            ).format(pages=sql.Identifier(f"{settings.table}_pages")),
         )
     return ddl
 
