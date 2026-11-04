@@ -26,9 +26,13 @@ Registration: entry point group `ocrrag.<port>` (name = plugin name) or `Registr
 
 port: connector
 ```python
+def describe() -> ConnectorInfo
 def discover() -> AsyncIterator[SourceRef]
 async def fetch(ref: SourceRef) -> RawDoc
 ```
+`describe()` names the place the connector reads (`ConnectorInfo(name, location)`) in its
+own words, so a list or an error can say where the corpus is without scraping stage config.
+`discover()` enumerates entries; `fetch()` returns bytes and never parses them.
 
 port: ocr
 ```python
@@ -73,15 +77,13 @@ chooses it (ingest vs retrieve), the plugin owns the template (instruction prefi
 asymmetric models). Both kinds must share one space and one `dim`; conformance calls both.
 
 port: store
-```python
-dim: int
-async def upsert(ns: str, items: Sequence[ChunkVec]) -> None
-async def query(ns: str, vec: Embedding, k: int, flt: StoreFilter | None) -> list[Hit]
-async def delete_document(ns: str, document_id: str) -> int
-async def count(ns: str) -> int
-```
-Upsert idempotent per chunk id; hits sorted by score desc; filter = `document_ids` + flat `attrs` equality only.
-Namespace encodes the corpus, the embedding space and the index fingerprint:
+The current store contract is `store@8`: see `docs/contracts/ports@8.md`. It covers
+`replace_document`, canonical pages (`Page.ordered`), hash lookup, document stats, chunk
+windows, `update_document_meta` and the shared `setup(config, deps: PluginDeps)` change;
+this page does not restate it.
+
+Hits are sorted by score descending; `StoreFilter(document_ids, attrs)` keeps `@>`
+semantics. The namespace encodes the corpus, the embedding space and the index fingerprint:
 `<corpus>_<corpus_version>_<model>_<dim>_<index_hash[:8]>`. It is derived from the ingest
 stages only, so changing an answerer or a reranker does not orphan the index (ADR-0020).
 

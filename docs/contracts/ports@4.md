@@ -6,6 +6,8 @@ status: accepted
 
 # Contracts: store@4
 
+> Superseded by `store@8` (`ports@8.md`); this page is kept for history.
+
 Source of truth: `packages/core/src/ocrrag_core/ports.py`, `types.py`,
 `tables.py` and `conformance/store.py`. This page supersedes the `store` section of
 `ports@1`, `ports@2` and `ports@3`; every other port stays at major 1. A plugin declares

@@ -46,7 +46,7 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 | layer direction | `scripts/arch_check.py` ARCH001/002/003/017/018/021/022/024/030/031 | core importing a plugin or an upper layer, a plugin importing another plugin or the runtime, eval importing a plugin, an app importing another app or a plugin, UI/heavy libs |
 | port table | `scripts/arch_check.py` ARCH019/011/012/023/026/027 | a port with no stage, a stage with no port, a missing conformance suite, a plugin that never runs it, a broken entry point |
 | config surface | `scripts/arch_check.py` ARCH020 | an `*Options` field nobody reads |
-| import weight | `tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core transitively |
+| import weight | `packages/core/tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core transitively |
 | task scope | `scripts/arch_check.py --scope` ARCH013 | a change outside the active task scope |
 | AST rules | `scripts/arch_check.py` | see ARCH codes below |
 | rule self-tests | `packages/core/tests/test_arch_rules.py` | a rule that silently stops firing, a code missing from this table |

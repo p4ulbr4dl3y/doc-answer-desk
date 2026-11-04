@@ -14,13 +14,19 @@ scan, журнал заданий).
 | scope | что открывает |
 |---|---|
 | `ask` | `POST /ask`, `POST /ask/stream` |
-| `search` | `GET /documents`, `/documents/{id}/chunks`, `POST /search` |
-| `ingest` | `POST /documents`, `DELETE /documents/{id}`, `GET /sources`, `POST /sources/scan`, `POST /ingest`, `/jobs`, `/jobs/stream` |
+| `search` | `GET /documents`, `GET /documents/{id}/chunks`, `/pages`, `/review`, `/pages/{index}/layout`, `/image`, `/raw`, `POST /search` |
+| `ingest` | `POST /documents`, `PATCH /documents/{id}`, `DELETE /documents/{id}`, `/reindex`, `/reread`, `PUT`/`DELETE /documents/{id}/pages/{index}/layout`, `GET /sources`, `POST /sources/scan`, `POST /ingest`, `/jobs` |
 | `sessions:read` | `GET /sessions`, `GET /sessions/{id}` |
 | `sessions:write` | `PATCH /sessions/{id}`, `DELETE /sessions/{id}` |
+| `keys:admin` | `GET`/`POST /keys`, `GET`/`PATCH`/`DELETE /keys/{id}`, `POST /keys/{id}/rotate`, `GET /keys/audit` |
 
-`GET /me` возвращает `{kind, scopes}`: клиент скрывает действия, которые ему недоступны,
-вместо того, чтобы ловить 403.
+`POST /documents/{id}/pages/{index}/recognize` и `POST /documents/{id}/pages/{index}/reread`
+требуют оба scope: `search` (ответ - текст документа) и `ingest` (вызов пишет разметку или
+тратит OCR). Проверка идёт до дорогой работы.
+
+`GET /me` возвращает `{kind, scopes, name}`: клиент скрывает действия, которые ему
+недоступны, вместо того, чтобы ловить 403. `kind` - `local` или `token`; `name` - имя ключа,
+если запрос пришёл с ключом, иначе `null`.
 
 ## Документы
 
@@ -28,9 +34,10 @@ scan, журнал заданий).
 |---|---|---|---|
 | `GET` | `/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`) | `{namespace, documents[], total, next_after}` |
 | `POST` | `/documents` | `multipart/form-data`: `file` (PDF/PNG/JPEG), `title` (необязательно) | `202 {job_id, state}` |
+| `PATCH` | `/documents/{id}` | `{title?, attrs?}` | `{document_id, chunks, page_from, page_to, source, source_name, content_hash, title, title_source, heading, origin, attrs}` |
 | `DELETE` | `/documents/{id}` | - | `{namespace, document_id, chunks}` |
-| `GET` | `/documents/{id}/chunks` | `page_from`, `page_to` | `{document_id, source, chunks[]}` |
-| `GET` | `/documents/{id}/pages` | `page_from`, `page_to` | `{document_id, title, title_source, heading, origin, page_count, pages[]}` |
+| `POST` | `/documents/{id}/reindex` | - | `{namespace, document_id, chunks}` |
+| `POST` | `/documents/{id}/reread` | - | `202 {job_id, state}` |
 
 `document` в списке и читателе - это данные стора: `title` (что показывать),
 `title_source` (`uploader` или `ocr`), `heading` (всегда OCR-заголовок), `origin`
@@ -59,9 +66,78 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
   -F "title=Договор аренды № 14"
 ```
 
-`DELETE` - жёсткое удаление из индекса и канонического стора. Неизвестный id и повторное
-удаление дают `404 NotFound`. Старые цитаты в сессиях сохраняют свой сниппет; читатель
-удалённого документа отдаёт `page_count: 0` и пустые `pages`.
+`DELETE` - жёсткое удаление из индекса, канонического стора, блобов и кеша страниц;
+версии правок документа забываются (ADR-0062). Неизвестный id и повторное удаление дают
+`404 NotFound`. Старые цитаты в сессиях сохраняют свой сниппет; читатель удалённого
+документа отдаёт `page_count: 0` и пустые `pages`.
+
+`PATCH /documents/{id}` меняет имя и теги без переиндексации:
+
+- `title` (1…300 символов после нормализации) заменяет отображаемое имя и ставит
+  `title_source: uploader`; `heading` остаётся OCR-заголовком. Пустое имя отклоняется
+  (`400`), а не откатывается молча к OCR;
+- `attrs` - слияние: меняются только названные ключи, пустое значение удаляет тег. Лимиты -
+  32 тега, ключ и значение до 64 символов; невалидный тег даёт `400`;
+- ответ - свежая строка корпуса, поэтому клиенту не нужен повторный `GET`. Неизвестный id -
+  `404`, как у удаления.
+
+`POST /documents/{id}/reindex` пересобирает чанки из страниц, которые уже лежат в store,
+включая человеческие правки, и не запускает OCR. Это путь после правки разметки: страница и
+цитаты уже показывают исправление, а поиск догоняет по этой команде. Ответ сообщает, сколько
+чанков записано; неизвестный id - `404`.
+
+`POST /documents/{id}/reread` ставит задание `kind: reread`, которое читает заново каждую
+страницу одного документа поверх исходных байтов. Страницы, исправленные человеком, не
+перечитываются; задание сообщает их число в `documents[].kept`. Это очередь, а не один
+вызов: документ - это сотни OCR-запросов.
+
+## Чтение и правка разметки
+
+| метод | путь | тело / параметры | ответ |
+|---|---|---|---|
+| `GET` | `/documents/{id}/chunks` | `page_from`, `page_to` (нулевые, включительно) | `{namespace, document_id, source, chunks[]}`: `{chunk_id, document_id, page_from, page_to, text}` |
+| `GET` | `/documents/{id}/pages` | `page_from`, `page_to` | `{namespace, document_id, source, source_name, content_hash, media_type, title, title_source, heading, origin, page_count, pages[]}` |
+| `GET` | `/documents/{id}/review` | - | `{namespace, document_id, pages[], checked, corrected}` |
+| `GET` | `/documents/{id}/pages/{index}/layout` | - | `{index, revision, blocks, reindex_required, author}` |
+| `PUT` | `/documents/{id}/pages/{index}/layout` | `{page, expected_revision}` | `{index, revision, blocks, reindex_required, author}` |
+| `DELETE` | `/documents/{id}/pages/{index}/layout` | `expected_revision` (обязателен) | `{index, revision, blocks, reindex_required, author}` |
+| `POST` | `/documents/{id}/pages/{index}/recognize` | `{box: [x0, y0, x1, y1]}` | `{namespace, document_id, index, box, blocks[]}` |
+| `POST` | `/documents/{id}/pages/{index}/reread` | - | `{namespace, document_id, index, blocks[], chunks}` |
+| `GET` | `/documents/{id}/pages/{index}/image` | `max_side` (64…2400, по умолчанию 1600) | WebP-байты |
+| `GET` | `/documents/{id}/raw` | - | исходные байты (`application/pdf`, `image/png`, `image/jpeg`) |
+
+`pages[]` - канонический документ, а не окно чанков: `{index, width, height, blocks[]}`, где
+блок - `{block_id, type, text, bbox, tables[]}`, таблица - `{rows[]}`, строка - `{cells[]}`,
+ячейка - `{text, rowspan, colspan, header}`. `chunks[]` - то, что проиндексировано, и его
+окно выбирает чанки с пересечением страниц. Оба окна нулевые и включительные; неизвестный
+документ - пустой список, а не `404` (ADR-0029, ADR-0031).
+
+`/review` - очередь сомнений, а не отчёт по всем страницам: `pages[]` содержит
+`{index, reasons[], words, note, revision}`. `reasons` - `empty`, `order`, `text`, `boxes`;
+`words` и `note` - готовые формулировки для строки; `revision: 0` значит, что страница ещё
+машинная, а положительная ревизия - что её правил человек. `checked` - сколько страниц
+просмотрел отчёт, `corrected` - сколько из них человеческие.
+
+Правка - это версия страницы, а не патч (ADR-0044):
+
+- `GET .../layout` отдаёт ревизию, которую обязан прислать `PUT`, и число блоков; сами блоки
+  не дублируются - их уже вернул `/pages`;
+- `PUT` принимает страницу в той же форме, что отдал `/pages` (`page`), и
+  `expected_revision`. Устаревшая ревизия - `409 LayoutConflict`; `page.index` вне пути или за
+  пределами документа - `400`; неизвестный документ - `404`;
+- `DELETE .../layout?expected_revision=N` возвращает машинную разметку; версия исчезает,
+  строка аудита остаётся. Нет правки или ревизия не та - `404`/`409`;
+- `reindex_required: true` в ответе `PUT`/`DELETE` говорит, что чанки ещё построены по старому
+  чтению: страница и цитаты уже исправлены, поиск догоняет через `/reindex`;
+- `recognize` читает прямоугольник в единицах страницы и ничего не пишет: ответ - текст,
+  который человек может принять через `PUT`. `reread` перечитывает одну страницу и заменяет
+  только машинное чтение; страницу, исправленную человеком, он отклоняет (`400`), а
+  отсутствующую - `404`.
+
+`image` отдаёт страницу как WebP с `ETag` и `Cache-Control: private, max-age=31536000,
+immutable`: URL адресует хеш источника, номер страницы и длинную сторону. `raw` отдаёт
+исходный файл без перекодирования; тип определяется по байтам, поэтому не-PDF/PNG/JPEG -
+`415`, а недоступный источник - `410 SourceGone`.
 
 ## Источники и индексация
 
@@ -69,10 +145,10 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 |---|---|---|---|
 | `GET` | `/sources` | - | `{namespace, connector, location, sources[]}`: `{uri, document_id, title, pages, chunks, size}` |
 | `POST` | `/sources/scan` | - | `{namespace, scanned_at, added[], changed[], unchanged[], missing[]}` |
-| `POST` | `/ingest` | `{paths[], sources[]}` (ровно одно из двух) | `202 {job_id, state}` |
+| `POST` | `/ingest` | `{paths[], sources[]}` (не более одного; пусто - весь корпус) | `202 {job_id, state}` |
 | `GET` | `/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
 | `GET` | `/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
-| `GET` | `/jobs/{id}` | - | `{job_id, state, kind, targets[], current, total, processed, error, retry_of, failures[], created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, failures[], created_at, started_at, finished_at, documents[]}` |
 | `POST` | `/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 | `POST` | `/jobs/{id}/retry` | - | `202 JobStatus` нового job; `409 JobConflict`, если повтор уже идёт или job не повторяем |
 
@@ -92,6 +168,21 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 (кроме id из `changed`/`unchanged`: переименование не считается удалением). Клиент сам
 решает, что индексировать и что удалять.
 
+`POST /ingest` называет работу не более чем одним способом:
+
+- нет тела, `{}` или пустые `paths`/`sources` - индексация всего корпуса коннектора, как
+  `ocrrag index`; задание получает `kind: corpus`;
+- `sources` - конкретные uri коннектора (`kind: sources`);
+- `paths` - файлы и каталоги на хосте (`kind: paths`), доступны только локальному
+  principal: токен получает `403`, потому что иначе он прочитал бы файл, который назвал;
+- оба списка непустые - `400`: порядок двух потоков ингеста не должен становиться частью
+  контракта;
+- пустой коннектор не создаёт пустое задание: `corpus`-job завершается `failed` с
+  `ConfigError`, потому что индексировать нечего.
+
+`reread` - не вход `/ingest`, а отдельный роут документа; его задание имеет `kind: reread`.
+`upload` создаётся только `POST /documents`.
+
 Задание - файл `<jobs_root>/<id>.json` (version 2), записываемый атомарно при каждом
 изменении состояния. Журнал хранит единицы работы (`pending`, `running`, `done`,
 `failed`); `total` и `processed` считаются по ним. После рестарта `queued`/`running`
@@ -99,9 +190,11 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 больше трёх. `MAX_JOBS = 100` ограничивает только завершённую историю. Журнал v1
 читается и мигрирует в памяти (ADR-0037).
 
-`kind` (`upload`, `sources`, `paths`, `corpus`) и `targets` описывают цель задания
-данными; формулировки остаются клиенту. `current` - файл или uri, который читается
-сейчас, пустой между документами и после завершения. `POST /jobs/{id}/cancel` прерывает
+`kind` (`upload`, `sources`, `paths`, `corpus`, `reread`) и `targets` описывают цель
+задания данными; формулировки остаются клиенту. `current` - файл или uri, который читается
+сейчас, пустой между документами и после завершения. `stage` - шаг пайплайна для `current`
+(`ocr`, `chunking`, `contextualizer`, `embedding`, `indexing`); клиент переводит токен в
+слова, а пустая строка значит «шаг не объявлен». `POST /jobs/{id}/cancel` прерывает
 текущий OCR через cancel scope: `queued` становится `cancelled` сразу, `running` - на
 следующем await. Повторная отмена идемпотентна, завершённое задание даёт `409 JobConflict`.
 Отмена записывается в журнал (`cancel_requested`), поэтому после рестарта отменённое
@@ -120,12 +213,35 @@ curl -sS -X POST http://127.0.0.1:8000/documents \
 | метод | путь | тело | ответ |
 |---|---|---|---|
 | `POST` | `/search` | `{query, k?, candidates?, document_ids?, max_per_document?}` | `{namespace, hits[]}` |
-| `POST` | `/ask` | `{query, session?, document_ids?, k?, candidates?}` | `{answer, citations[], session}` |
+| `POST` | `/ask` | `{query, session?, document_ids?, k?, candidates?, max_per_document?, escalation?}` | `{namespace, answer, session}` |
 | `POST` | `/ask/stream` | то же | SSE: `step`, `hits`, `delta...`, `answer`; при сбое - `error` |
 
 `/search` возвращает те же хиты, что видит answerer, без генерации ответа: это инструмент
-проверки retrieval. `session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в
-`data/sessions`, а не в процессе.
+проверки retrieval. Хит - `{chunk_id, document_id, page_from, page_to, text, score,
+score_kind, source, snippet}`. `score_kind` (`cosine`, `lexical`, `bm25`, `rrf`, `rerank`,
+`other`) говорит, с чем сравним `score`; `snippet` - окно `text` вокруг совпадения.
+`max_per_document` ограничивает число хитов одного документа и в `/search`, и в `/ask`.
+`session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в `data/sessions`, а не в
+процессе.
+
+`answer` - `{text, citations[], grounding, refused, truncated, steps[], escalation, attrs}`:
+
+- `citations[]` - `{document_id, chunk_id, page_from, page_to, snippet, source, block_ids[]}`;
+  `block_ids` связывает цитату с блоком скана, пустой список значит «подсветки нет»;
+- `refused` - утверждение answerer о корпусе, а не догадка по формулировке: `true` -
+  ответа в корпусе нет, `false` - ответ есть, `null` - answerer не сказал;
+- `truncated` - модель упёрлась в лимит токенов; `grounding` - `answerer`, если цитаты
+  поставил плагин, или `auto`, если их подобрал core после ответа;
+- `steps[]` - `{step, kind, query, hits, duration_ms}`, где `kind` из `retrieve`,
+  `tool_search`, `rerank`, `generate`, `escalate`;
+- `attrs` - свободная диагностика для оператора; клиент не ветвится по её ключам.
+
+`escalation: "auto"` разрешает второму, «глубокому» answerer запуститься, но только если
+первый отказал (`refused: true`); по умолчанию `off`, потому что это второй цикл модели.
+Состоявшийся запуск описан в `answer.escalation` - `{answerer, outcome, first_refusal,
+prior_chunks, seconds, error}`, где `outcome` из `answered`, `refused`, `failed`. При
+`failed` текст остаётся первым отказом, а `error` называет причину; `answer.grounding`
+тогда не меняется.
 
 `/ask/stream` отдаёт тот же ход, что `/ask`, по мере выполнения. `delta` - только новый
 кусок текста, его нужно дописывать; финальный `answer` содержит полный `AskResponse`,
@@ -148,14 +264,56 @@ JSON-конверт ошибки, а не `200 text/event-stream`.
 
 | метод | путь | параметры | ответ |
 |---|---|---|---|
-| `GET` | `/sessions` | `limit`, `before` | `{sessions[], next_before}` |
-| `GET` | `/sessions/{id}` | `limit`, `before` | `{session, messages[], next_before}` |
+| `GET` | `/sessions` | `limit`, `before`, `q` (до 200 символов) | `{sessions[], next_before}` |
+| `GET` | `/sessions/{id}` | `limit`, `before` (seq) | `{session, messages[], next_before, questions_before}` |
 | `PATCH` | `/sessions/{id}` | `{title}` (1…80 символов) | `{session_id, title, ...}` |
 | `DELETE` | `/sessions/{id}` | - | `204` |
+
+`q` ищет по имени, которое печатает список, на сервере и до курсора: история, отфильтрованная
+только по загруженной странице, отвечала бы «не найдено» о диалогах, которых не видела.
+`questions_before` - сколько вопросов диалог задал **до** этой страницы, поэтому нумерация
+«1, 2, 3» не начинается заново после подгрузки старых сообщений.
 
 В режиме `token` вызывающий видит только свои сессии (по subject); чужой id - `404`.
 Переименование дописывает событие в журнал и не меняет заголовок файла: старый читатель
 видит исходное имя, список - последнее. Удаление убирает файл целиком.
+
+## Ключи доступа
+
+Все маршруты требуют scope `keys:admin` (ADR-0041).
+
+| метод | путь | тело / параметры | ответ |
+|---|---|---|---|
+| `GET` | `/keys` | - | `{keys[], stale}` |
+| `POST` | `/keys` | `{name, scopes[], expires_at?}` | `201 {key, secret}` |
+| `GET` | `/keys/{id}` | - | `KeyView` |
+| `PATCH` | `/keys/{id}` | `{name?, scopes?, expires_at?}` | `KeyView` |
+| `DELETE` | `/keys/{id}` | - | `204` |
+| `POST` | `/keys/{id}/rotate` | - | `201 {key, secret}` |
+| `GET` | `/keys/audit` | - | `{events[]}` |
+
+`KeyView` - `{id, name, hint, scopes[], status, created_at, created_by, expires_at,
+revoked_at, last_used_at, usage}`. `status` - `active`, `expired` или `revoked`. `hint` -
+начало и конец секрета, достаточно, чтобы найти ключ в логе, но не воспользоваться им.
+`usage` - агрегаты `{requests, questions, searches, uploads, refusals}`: что ключ делал, но
+не какие документы или вопросы он видел.
+
+Секрет возвращается только в ответе `POST /keys` и `POST /keys/{id}/rotate` (поле
+`secret`); в файле лежит лишь его дайджест, поэтому потерянный секрет не восстанавливают, а
+ротируют. Ротация сохраняет `id` и права, поэтому диалоги и аудит продолжают называть тот
+же ключ. `DELETE` отзывает ключ, а не стирает запись: аудит и сессии должны уметь назвать
+того, кто действовал. Повторный отзыв идемпотентен, а ротация отозванного - `409 KeyConflict`.
+
+`PATCH` различает отсутствие поля и `null`: отсутствующее поле не меняется, а
+`"expires_at": null` значит «бессрочно». Пустые `name`/`scopes`, неизвестный scope,
+просроченная или беззонная дата - `400 KeyInvalid`. Сужение или отзыв последнего ключа с
+`keys:admin` - `409 KeyConflict`: иначе управлять ключами станет некому. Неизвестный id -
+`404`.
+
+`GET /keys` отдаёт `stale` - число живых ключей, которыми не пользовались 30 дней (ключ без
+`last_used_at` считается от `created_at`, а не от эпохи). `GET /keys/audit` - последние 50
+событий `{at, actor, action, key_id, name, detail}`, новые сверху; журнал append-only, и
+маршрута, который его очищает, нет.
 
 ## Ограничение частоты
 
@@ -194,12 +352,14 @@ principal.
 
 | статус | причина |
 |---|---|
-| `400` | `ConfigError`, `ValidationError` (включая отсутствующую multipart-часть) |
+| `400` | `ConfigError`, `ValidationError` (включая отсутствующую multipart-часть), `KeyInvalid`, `LayoutInvalid` |
 | `401` | нет или неверный токен, `WWW-Authenticate: Bearer` |
 | `403` | у токена нет scope |
-| `404` | неизвестный документ, задание или сессия |
-| `409` | задание уже завершено, отменять нечего |
+| `404` | неизвестный документ, задание, сессия или ключ; нет правки страницы |
+| `409` | `JobConflict` (задание уже завершено), `KeyConflict` (последний admin или ротация отозванного), `LayoutConflict` (устаревшая ревизия) |
+| `410` | `SourceGone`: текст документа цел, но исходных байтов больше нет |
 | `413` | тело больше `request_max_body_size` |
+| `415` | `GET /documents/{id}/raw`: исходные байты не PDF, PNG или JPEG |
 | `422` | `PermanentError`, например неподдерживаемый формат загрузки |
 | `429` | превышен лимит частоты; с `Retry-After` |
 | `503` | `TransientError`, `DeadlineExceeded`; с `Retry-After` |
