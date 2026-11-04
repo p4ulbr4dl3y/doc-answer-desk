@@ -54,5 +54,5 @@ export function buttonClass({
   size?: ButtonSize
   className?: string
 } = {}): string {
-  return `inline-flex cursor-pointer items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${VARIANTS[variant]} ${SIZES[size]} ${className}`
+  return `inline-flex cursor-pointer items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink disabled:cursor-not-allowed motion-safe:active:scale-[0.97] disabled:active:scale-100 ${VARIANTS[variant]} ${SIZES[size]} ${className}`
 }

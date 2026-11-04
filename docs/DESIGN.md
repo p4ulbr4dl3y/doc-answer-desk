@@ -742,6 +742,16 @@ lg:flex-col`), а список — её единственная тянущая�
 apps/web/src/styles.css        токены, .page-sheet, .cite, .field, .tab-current
 apps/web/src/components/ui.tsx примитивы: Card, EmptyState, PageHeader, Button, Kbd, Progress,
                                 Checkbox + Radio (единственная коробка в приложении)
+apps/web/src/components/button.ts  buttonClass: одна коробка кнопки для <button> и <label>
+apps/web/src/hooks/            поведение, которым пользуются и экран, и компонент:
+                               useDismiss, useCopy, useMoreBelow, useScrolledPast, usePanelAnchor
+apps/web/src/features/document/  маршрут документа: hooks (страницы, панели, оглавление,
+                               поиск, правка, навигация) и components (шапка, инструменты,
+                               колонка чтения, сравнение)
+apps/web/src/features/session/   маршрут диалога: turns, sources, citation tabs, scroll, scope
+apps/web/src/api/queries/      запросы по агрегату (me, documents, pages, sessions, jobs, search,
+                               access); queries.ts — стабильный реэкспорт для экранов
+apps/web/src/api/stream/       SSE: parse (разбор кадра), events (события), transport (запрос)
 apps/web/src/lib/popover.ts    позиционирование всплывающего
 apps/web/src/lib/listbox.ts    курсор списка: классы строки, шаг стрелок, прокрутка к активной
 apps/web/src/lib/rank.ts       одно ранжирование запроса: префикс, слово, подстрока, по полям строки
@@ -763,9 +773,13 @@ apps/web/src/components/PageDoubt.tsx   причина сомнения одно
 apps/web/src/lib/dismiss.ts один уход по клику вне — для всех всплывающих
 apps/web/src/lib/useCopy.ts    одна обратная связь копирования (галочка 1.6s, отказ 3.2s)
 apps/web/src/routes/AccessScreen.tsx  список ключей, форма под раскрытием, одноразовый секрет
-apps/web/src/routes/DocumentScreen.tsx  документ: липкая полоса инструментов, колонка оглавления, поиск
+apps/web/src/routes/DocumentScreen.tsx  документ: композиция шапки, инструментов и чтения
+apps/web/src/routes/SessionScreen.tsx   диалог: композиция хода, источников, дока и композера
 apps/web/src/lib/document.ts   OCR-блоки, шаг строки, измеренный кегль заголовка и разрыв секции
+apps/web/src/lib/panes.ts      арифметика сравнения: доля панели, минимум, высота под головой
+apps/web/src/lib/session.ts    пара живого хода и цитаты живого хода
 scripts/design_check.py        make design — машинная часть этих правил
+scripts/web_size_check.py      make web-size — бюджет 400 строк (600 в тестах), baseline — ratchet
 ```
 
 ## 14. Переиспользование: правило двух
@@ -784,8 +798,8 @@ scripts/design_check.py        make design — машинная часть эт�
   сделает обе хуже: у неё появится пропс ровно под то, чем они различаются.
 
 Что уже общее и почему: `ui.tsx` (Button, Select, Checkbox/Radio, EmptyState, PageHeader…),
-`lib/useDismiss` (один уход по клику вне — и клик при этом попадает туда, куда целились),
-`lib/useCopy` (одна длительность галочки и один текст отказа), `lib/format` (одна дата
+`hooks/useDismiss` (один уход по клику вне — и клик при этом попадает туда, куда целились),
+`hooks/useCopy` (одна длительность галочки и один текст отказа), `lib/format` (одна дата
 словами, один счёт дней), `lib/listbox` (один курсор списка), `lib/format`
 (когда строка печатает свой файл и как называется документ), `lib/rank` (одно
 ранжирование запроса для всех списков, по всем напечатанным полям строки), `lib/format`
@@ -794,7 +808,7 @@ scripts/design_check.py        make design — машинная часть эт�
 (одно копирование для ответа и для цитаты), `lib/nav` (`KEEP_PLACE` — экран,
 который ходит сам в себя, не сбрасывает прокрутку), `components/panel` (одна обвязка плавающих
 поверхностей: голова, поле поиска, голос подсказок — тело своё), `components/button`
-(`buttonClass` — метка файлового поля как кнопка), `lib/jobs` (тон, ожидание, «можно ли
+(`buttonClass` — одна коробка кнопки: и `<button>`, и метка файлового поля), `lib/jobs` (тон, ожидание, «можно ли
 повторить» — одно чтение состояния задания), `lib/uploads` (черновики и бросок файлов на
 страницу: два хука, одно поведение на весь продукт). Что намеренно не общее: таблицы корпуса, очереди и доступа;
 форма ключа. Настройки запроса — исключение не по вкусу, а по вопросу: у корпуса, очереди и

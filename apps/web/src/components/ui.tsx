@@ -5,7 +5,7 @@ import type { InputHTMLAttributes, KeyboardEvent, ReactNode } from 'react'
 import { useDismiss } from '@/hooks/useDismiss'
 import { describeError } from '@/lib/errors'
 import type { ButtonProps } from './button'
-import { VARIANTS, SIZES } from './button'
+import { buttonClass } from './button'
 
 /**
  * The close affordance of a floating panel. It is a square target on a phone and a
@@ -41,12 +41,7 @@ export function Button({
   ...rest
 }: ButtonProps) {
   return (
-    <button
-      ref={ref}
-      type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick disabled:cursor-not-allowed motion-safe:active:scale-[0.97] disabled:active:scale-100 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
-      {...rest}
-    />
+    <button ref={ref} type={type} className={buttonClass({ variant, size, className })} {...rest} />
   )
 }
 
