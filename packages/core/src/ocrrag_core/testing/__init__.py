@@ -27,6 +27,7 @@ from ..types import (
     Chunk,
     ChunkOptions,
     ChunkVec,
+    Citation,
     ConnectorInfo,
     Document,
     DocumentChunks,
@@ -116,7 +117,12 @@ def _merge_attrs(base: Mapping[str, str], changes: Mapping[str, str]) -> dict[st
 
 
 class FakeOcr:
-    """Splits raw utf-8 bytes into pages on \\f and into blocks on newlines."""
+    """Splits raw utf-8 bytes into pages on \\f and into blocks on newlines.
+
+    A line starting with `# ` becomes a `title` block and `<table>` markup becomes a
+    `table` block: the fake declares `layout=True`, so it has to carry the structure the
+    conformance suite checks for.
+    """
 
     name = "fake"
     protocol_version = "ocr@2"
@@ -145,11 +151,16 @@ class FakeOcr:
                 if not line.strip():
                     continue
                 text = line.strip()
+                tables = _tables(text)
+                block_type = "table" if tables else ("title" if text.startswith("# ") else "text")
+                if block_type == "title":
+                    text = text.removeprefix("# ").strip()
                 blocks.append(
                     Block(
                         id=f"p{page_index}-b{line_index}",
+                        type=block_type,
                         text=text,
-                        tables=_tables(text),
+                        tables=tables,
                         bbox=BBox(
                             x0=0.0,
                             y0=float(line_index * 20),
@@ -533,7 +544,7 @@ class FakeStore:
 
 
 class FakeAnswerer:
-    """Echoes the best hit. Never calls a model, so tests stay offline."""
+    """Echoes the best hit and cites every hit it was shown. Never calls a model."""
 
     name = "fake"
     protocol_version = "answerer@2"
@@ -552,7 +563,19 @@ class FakeAnswerer:
 
     async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
         best = hits[0].chunk.text if hits else ""
-        return Answer(text=f"[{opts.prompt}] {query} -> {best}")
+        citations = tuple(
+            Citation(
+                document_id=hit.chunk.document_id,
+                chunk_id=hit.chunk.id,
+                page_from=hit.chunk.page_from,
+                page_to=hit.chunk.page_to,
+                snippet=hit.chunk.text,
+                source=hit.source,
+                block_ids=hit.chunk.block_ids,
+            )
+            for hit in hits[: opts.max_citations]
+        )
+        return Answer(text=f"[{opts.prompt}] {query} -> {best}", citations=citations)
 
 
 class FakeAgentAnswerer:

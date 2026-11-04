@@ -1,7 +1,8 @@
-"""Embedder conformance: shape, dim, determinism, both kinds, finiteness."""
+"""Embedder conformance: shape, dim, determinism, both kinds, finiteness, unit norm."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from ..ports import Embedder
@@ -22,7 +23,6 @@ async def check_embedder(
     assert isinstance(embedder.dim, int), "dim must be an int"
     assert embedder.dim > 0, "dim must be positive"
 
-    per_kind: dict[EmbedKind, list[tuple[float, ...]]] = {}
     for kind in KINDS:
         vectors = await embedder.embed(list(texts), opts, kind=kind)
         assert len(vectors) == len(texts), (
@@ -36,14 +36,15 @@ async def check_embedder(
             assert all(v == v and abs(v) != float("inf") for v in vec), (
                 f"kind={kind}: vector has NaN/Inf"
             )
+            # ports@1: vectors are unit-normalised; cosine is the only supported metric.
+            # An unnormalised vector silently skews every ranking in the store.
+            norm = math.hypot(*vec)
+            assert math.isclose(norm, 1.0, rel_tol=1e-5, abs_tol=1e-6), (
+                f"kind={kind}: vector L2 norm {norm!r} != 1.0; return unit vectors"
+            )
 
         again = await embedder.embed(list(texts), opts, kind=kind)
         assert again == vectors, f"kind={kind}: embedding must be deterministic for same input"
 
         empty = await embedder.embed([], opts, kind=kind)
         assert empty == [], f"kind={kind}: empty input must yield empty output"
-
-        per_kind[kind] = vectors
-
-    dims = {len(vec) for vectors in per_kind.values() for vec in vectors}
-    assert dims == {embedder.dim}, f"both kinds must return dim={embedder.dim}, got {dims}"

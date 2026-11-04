@@ -8,6 +8,7 @@ import anyio
 import pytest
 from helpers import DOC_URI, factories, make_registry, make_spec
 from ocrrag_core import (
+    Answer,
     AnswerOptions,
     BudgetOptions,
     CapabilityMismatch,
@@ -366,6 +367,13 @@ async def test_fused_hits_are_tagged_rrf():
         await pipeline.aclose()
 
 
+class _SilentAnswerer(FakeAnswerer):
+    """Returns no citations: proves the core fills (or refuses to fill) them itself."""
+
+    async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+        return Answer(text=f"silent: {query}")
+
+
 async def test_auto_citations_are_marked_as_auto():
     class BlockedChunker(FakeChunker):
         async def chunk(self, doc, opts):  # type: ignore[no-untyped-def]
@@ -375,12 +383,12 @@ async def test_auto_citations_are_marked_as_auto():
                 item.model_copy(update={"block_ids": blocks[item.page_from]}) for item in chunks
             ]
 
-    registry = make_registry(chunker={"fake": BlockedChunker})
+    registry = make_registry(chunker={"fake": BlockedChunker}, answerer={"fake": _SilentAnswerer})
     pipeline = await Pipeline.build(make_spec(), registry)
     try:
         await pipeline.ingest(SourceRef(uri=DOC_URI))
         answer = await pipeline.ask("аренда")
-        assert answer.citations, "fake answerer returned none, core must fill them"
+        assert answer.citations, "the answerer returned none, core must fill them"
         assert answer.grounding == "auto"
         # The auto citation points at the same blocks as the chunk it cites.
         assert answer.citations[0].block_ids
@@ -394,7 +402,9 @@ async def test_auto_citations_can_be_disabled():
         chunk=make_spec().options.chunk,
         retrieve=make_spec().options.retrieve,
     )
-    pipeline = await Pipeline.build(make_spec(options=options), make_registry())
+    pipeline = await Pipeline.build(
+        make_spec(options=options), make_registry(answerer={"fake": _SilentAnswerer})
+    )
     try:
         await pipeline.ingest(SourceRef(uri=DOC_URI))
         answer = await pipeline.ask("аренда")

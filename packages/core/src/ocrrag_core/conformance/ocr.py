@@ -1,4 +1,4 @@
-"""OCR conformance: geometry, ids, determinism, failure modes."""
+"""OCR conformance: geometry, ids, determinism, layout, tables, failure modes."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ async def check_ocr(
     check_plugin_identity("ocr", engine)
     assert samples, "need at least one RawDoc sample"
     table_blocks = 0
+    layout_signal = False
 
     for raw in samples:
         doc = await engine.to_document(raw)
@@ -31,6 +32,8 @@ async def check_ocr(
         assert all(block_ids), "empty block id"
 
         for page in doc.pages:
+            if page.ordered or any(block.type != "text" for block in page.blocks):
+                layout_signal = True
             for block in page.blocks:
                 if block.tables:
                     table_blocks += 1
@@ -52,14 +55,23 @@ async def check_ocr(
 
         if deterministic:
             again = await engine.to_document(raw)
-            assert again.text == doc.text, "OCR must be deterministic for the same input"
+            assert again == doc, (
+                "OCR must be deterministic for the same input: block ids, bbox, tables, "
+                "types and attrs must match, not only the joined text"
+            )
 
-    if engine.capabilities.tables and any(
-        not raw.media_type.startswith("text/") for raw in samples
-    ):
-        # A `text/plain` sample is already text: there is no raster for a table detector
-        # to find, and the core's text fake is fed exactly that. A `tables=True` claim is
-        # only provable on pixel-bearing media, so those samples must yield a table.
+    if engine.capabilities.layout:
+        # `layout=True` is what lets a chunker keep `Page.ordered` and the block types it
+        # reads (ADR-0059). An engine that declares it and returns only flat text has
+        # nothing for the chunker to respect, so at least one sample must carry structure.
+        assert layout_signal, (
+            "engine declares capabilities.layout=True, but no page is ordered and no block "
+            "has a non-text type: add a structured sample or drop the claim"
+        )
+    if engine.capabilities.tables:
+        # A `text/plain` sample is text, but it can still carry `<table>` markup: the fake
+        # engine parses exactly that. The claim is only provable when some sample yields a
+        # structured table, whatever its media type.
         assert table_blocks, (
             "engine declares capabilities.tables=True, but no sample produced a non-empty "
             "Block.tables: add a table sample to the conformance suite"

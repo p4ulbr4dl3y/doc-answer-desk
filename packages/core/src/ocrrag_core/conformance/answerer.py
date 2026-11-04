@@ -45,7 +45,16 @@ async def check_answerer(
     chunks = {hit.chunk.id: hit.chunk for hit in (*hits, *seen_hits)}
     for item in answer.citations:
         chunk = chunks.get(item.chunk_id)
-        if chunk is not None and chunk.block_ids:
+        assert chunk is not None, f"answerer cited a chunk it never saw: {item.chunk_id}"
+        assert item.document_id == chunk.document_id, (
+            f"citation {item.chunk_id} names document {item.document_id!r}, "
+            f"not {chunk.document_id!r}"
+        )
+        assert (item.page_from, item.page_to) == (chunk.page_from, chunk.page_to), (
+            f"citation {item.chunk_id} points at pages "
+            f"{item.page_from}..{item.page_to}, not {chunk.page_from}..{chunk.page_to}"
+        )
+        if chunk.block_ids:
             assert item.block_ids == chunk.block_ids, (
                 f"citation {item.chunk_id} lost its blocks: "
                 f"{item.block_ids!r} != {chunk.block_ids!r}"

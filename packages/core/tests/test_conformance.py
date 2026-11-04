@@ -28,16 +28,23 @@ from ocrrag_core.testing import (
 from ocrrag_core.types import ChunkOptions, ConnectorInfo, RawDoc
 from pydantic import BaseModel, ConfigDict
 
-SAMPLE = "страница один\nвторая строка\n\fстраница два\nтретья строка"
+SAMPLE = "# Заголовок\nстраница один\nвторая строка\n\fстраница два\nтретья строка"
+TABLE = "<table><tr><th>Код</th><th>Сумма</th></tr><tr><td>1</td><td>100</td></tr></table>"
+
+
+def _ocr_samples() -> list[RawDoc]:
+    return [
+        RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain"),
+        RawDoc(uri="table.txt", data=TABLE.encode(), media_type="text/plain"),
+    ]
 
 
 async def test_ocr_conformance():
-    await check_ocr(FakeOcr(), [RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain")])
+    await check_ocr(FakeOcr(), _ocr_samples())
 
 
 async def test_ocr_conformance_parses_the_tables_the_fake_claims():
-    markup = "<table><tr><th>Код</th><th>Сумма</th></tr><tr><td>1</td><td>100</td></tr></table>"
-    raw = RawDoc(uri="table.txt", data=markup.encode(), media_type="text/plain")
+    raw = RawDoc(uri="table.txt", data=TABLE.encode(), media_type="text/plain")
     engine = FakeOcr()
 
     await check_ocr(engine, [raw])
@@ -51,6 +58,77 @@ async def test_ocr_conformance_parses_the_tables_the_fake_claims():
     assert tables[0].rows[0].cells[0].header is True
 
 
+async def test_ocr_conformance_rejects_a_non_deterministic_document():
+    from ocrrag_core.types import Capabilities
+
+    class DriftingOcr(FakeOcr):
+        capabilities = Capabilities(languages=("ru", "en"), bbox=True, tables=False, layout=True)
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls = 0
+
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            doc = await super().to_document(raw)
+            self.calls += 1
+            return doc.model_copy(update={"attrs": {"call": str(self.calls)}})
+
+    with pytest.raises(AssertionError, match="deterministic"):
+        await check_ocr(
+            DriftingOcr(), [RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain")]
+        )
+
+
+async def test_ocr_conformance_rejects_a_layout_claim_without_structure():
+    from ocrrag_core.types import Capabilities
+
+    class FlatOcr(FakeOcr):
+        capabilities = Capabilities(languages=("ru", "en"), bbox=True, layout=True)
+
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            doc = await super().to_document(raw)
+            pages = tuple(
+                page.model_copy(
+                    update={
+                        "ordered": False,
+                        "blocks": tuple(
+                            block.model_copy(update={"type": "text"}) for block in page.blocks
+                        ),
+                    }
+                )
+                for page in doc.pages
+            )
+            return doc.model_copy(update={"pages": pages})
+
+    with pytest.raises(AssertionError, match=r"capabilities\.layout=True"):
+        await check_ocr(
+            FlatOcr(), [RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain")]
+        )
+
+
+async def test_ocr_conformance_rejects_a_tables_claim_without_a_table():
+    class TableLiar(FakeOcr):
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            doc = await super().to_document(raw)
+            pages = tuple(
+                page.model_copy(
+                    update={
+                        "blocks": tuple(
+                            block.model_copy(update={"text": "plain", "tables": ()})
+                            for block in page.blocks
+                        )
+                    }
+                )
+                for page in doc.pages
+            )
+            return doc.model_copy(update={"pages": pages})
+
+    with pytest.raises(AssertionError, match="no sample produced"):
+        await check_ocr(
+            TableLiar(), [RawDoc(uri="table.txt", data=TABLE.encode(), media_type="text/plain")]
+        )
+
+
 async def test_chunker_conformance():
     engine = FakeOcr()
     doc = await engine.to_document(
@@ -58,6 +136,39 @@ async def test_chunker_conformance():
     )
     doc = doc.model_copy(update={"id": "doc-a"})
     await check_chunker(FakeChunker(), doc, ChunkOptions(max_tokens=4, overlap=1, min_tokens=1))
+
+
+async def test_chunker_conformance_rejects_a_non_deterministic_chunk():
+    class DriftingChunker(FakeChunker):
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls = 0
+
+        async def chunk(self, doc, opts):  # type: ignore[no-untyped-def]
+            chunks = await super().chunk(doc, opts)
+            self.calls += 1
+            if not chunks:
+                return chunks
+            return [
+                chunk.model_copy(update={"text": f"{chunk.text} call-{self.calls}"})
+                for chunk in chunks
+            ]
+
+    with pytest.raises(AssertionError, match="deterministic"):
+        await check_chunker(DriftingChunker(), await sample_document(), ChunkOptions(max_tokens=4))
+
+
+async def test_chunker_conformance_rejects_a_chunk_over_the_budget():
+    class IgnoringBudget(FakeChunker):
+        async def chunk(self, doc, opts):  # type: ignore[no-untyped-def]
+            chunks = await super().chunk(doc, opts)
+            if not chunks:
+                return chunks
+            text = " ".join(["abc"] * (opts.max_tokens * 4))
+            return [chunks[0].model_copy(update={"text": text})]
+
+    with pytest.raises(AssertionError, match=r"ignored ChunkOptions\.max_tokens"):
+        await check_chunker(IgnoringBudget(), await sample_document(), ChunkOptions(max_tokens=4))
 
 
 async def sample_document():
@@ -96,6 +207,16 @@ async def test_contextualizer_conformance_rejects_a_drifting_fresh_instance():
 
 async def test_embedder_conformance():
     await check_embedder(FakeEmbedder())
+
+
+async def test_embedder_conformance_rejects_a_non_unit_vector():
+    class Unnormalised(FakeEmbedder):
+        async def embed(self, texts, opts, *, kind="document"):  # type: ignore[no-untyped-def]
+            vectors = await super().embed(texts, opts, kind=kind)
+            return [tuple(value * 2.0 for value in vec) for vec in vectors]
+
+    with pytest.raises(AssertionError, match="L2 norm"):
+        await check_embedder(Unnormalised())
 
 
 async def test_store_conformance():
@@ -208,13 +329,67 @@ async def test_reranker_conformance():
     await check_reranker(FakeReranker(), [hit("d:1", "aa"), hit("d:2", "bbbb")])
 
 
+async def test_reranker_conformance_rejects_ascending_scores():
+    from ocrrag_core.conformance import check_reranker
+    from ocrrag_core.testing import FakeReranker
+    from ocrrag_core.types import Chunk, Hit
+
+    def hit(chunk_id: str, text: str) -> Hit:
+        chunk = Chunk(id=chunk_id, document_id="d", text=text, order=0, page_from=0, page_to=0)
+        return Hit(chunk=chunk, score=1.0, score_kind="cosine")
+
+    class Ascending(FakeReranker):
+        async def rerank(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            out = await super().rerank(query, hits, opts)
+            return [
+                ranked.model_copy(update={"score": float(index)})
+                for index, ranked in enumerate(out)
+            ]
+
+    with pytest.raises(AssertionError, match="descending score"):
+        await check_reranker(Ascending(), [hit("d:1", "aa"), hit("d:2", "bbbb")])
+
+
 async def test_answerer_conformance():
     from ocrrag_core.conformance import check_answerer
     from ocrrag_core.testing import FakeAnswerer
-    from ocrrag_core.types import Chunk, Hit
+    from ocrrag_core.types import AnswerOptions, Chunk, Hit
 
     chunk = Chunk(id="d:1", document_id="d", text="аренда 100", order=0, page_from=0, page_to=0)
-    await check_answerer(FakeAnswerer(), [Hit(chunk=chunk, score=1.0, score_kind="cosine")])
+    hit = Hit(chunk=chunk, score=1.0, score_kind="cosine")
+    answerer = FakeAnswerer()
+    fake_answer = await answerer.answer("сколько", [hit], AnswerOptions())
+    assert fake_answer.citations, "the fake must cite hits or the citation check is dead"
+    assert fake_answer.citations[0].chunk_id == hit.chunk.id
+
+    await check_answerer(answerer, [hit])
+
+
+async def test_answerer_conformance_rejects_a_citation_outside_hits():
+    from ocrrag_core.conformance import check_answerer
+    from ocrrag_core.testing import FakeAnswerer
+    from ocrrag_core.types import Answer, Chunk, Citation, Hit
+
+    chunk = Chunk(id="d:1", document_id="d", text="аренда 100", order=0, page_from=0, page_to=0)
+    hit = Hit(chunk=chunk, score=1.0, score_kind="cosine")
+
+    class Inventing(FakeAnswerer):
+        async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            return Answer(
+                text="аренда 100",
+                citations=(
+                    Citation(
+                        document_id="d",
+                        chunk_id="ghost",
+                        page_from=0,
+                        page_to=0,
+                        snippet="аренда 100",
+                    ),
+                ),
+            )
+
+    with pytest.raises(AssertionError, match="never saw"):
+        await check_answerer(Inventing(), [hit])
 
 
 async def test_answerer_conformance_checks_the_blocks_of_a_citation():
