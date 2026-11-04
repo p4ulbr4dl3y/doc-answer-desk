@@ -206,7 +206,9 @@ export function toLayoutBody(draft: PageDraft): PageLayoutBody {
       height: draft.height,
       blocks: draft.blocks.map((block) => ({
         block_id: block.id,
-        type: block.type,
+        // The read endpoint types `type` loosely; the save endpoint names the closed list
+        // the editor offers. The cast records that contract instead of guessing a new one.
+        type: block.type as PageView['blocks'][number]['type'],
         text: block.text,
         bbox: block.bbox,
         tables: block.tables,

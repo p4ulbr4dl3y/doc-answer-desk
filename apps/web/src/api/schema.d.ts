@@ -698,7 +698,8 @@ export interface components {
             /** @default [] */
             tables: components["schemas"]["TableView"][];
             text: string;
-            type: string;
+            /** @enum {string} */
+            type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
         };
         /** CellResponse */
         CellResponse: {
