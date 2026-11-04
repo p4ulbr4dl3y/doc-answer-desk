@@ -16,10 +16,6 @@ from ocrrag_services import (
     Principal,
     SessionDetail,
     SessionInfo,
-    delete_session,
-    list_session_page,
-    read_session,
-    rename_session,
 )
 
 from ..schemas import RenameRequest, SessionsResponse
@@ -41,7 +37,7 @@ async def list_recorded_sessions(
     search that only looked at the page the client happened to load would report «не
     найдено» about dialogues it never looked at.
     """
-    page = await list_session_page(principal, state.sessions_root, limit=limit, before=before, q=q)
+    page = await state.chat.list_session_page(principal, limit=limit, before=before, q=q)
     return SessionsResponse(sessions=page.sessions, next_before=page.next_before)
 
 
@@ -54,9 +50,7 @@ async def recorded_session(
     before: Annotated[int | None, Parameter(ge=0)] = None,
 ) -> SessionDetail:
     """One dialogue, oldest message first; `before` walks towards the start."""
-    return await read_session(
-        principal, session_id, state.sessions_root, limit=limit, before=before
-    )
+    return await state.chat.read_session(principal, session_id, limit=limit, before=before)
 
 
 @patch("/sessions/{session_id:str}", status_code=200)
@@ -71,7 +65,7 @@ async def rename_recorded_session(
     Renaming is journaled as an event, so a list screen shows the latest name and an old
     reader still parses the file it already understands.
     """
-    return await rename_session(principal, session_id, data.title, state.sessions_root)
+    return await state.chat.rename_session(principal, session_id, data.title)
 
 
 @delete("/sessions/{session_id:str}", status_code=204)
@@ -81,4 +75,4 @@ async def delete_recorded_session(
     state: State,
 ) -> None:
     """Remove one dialogue; a foreign id is a 404, never a delete."""
-    await delete_session(principal, session_id, state.sessions_root)
+    await state.chat.delete_session(principal, session_id)

@@ -19,6 +19,7 @@ from ocrrag_session_jsonl import (
     SessionNotFound,
     SessionRenamed,
     SessionStarted,
+    SessionStore,
     ToolCallEvent,
     ToolResultEvent,
     UserMessage,
@@ -121,6 +122,20 @@ async def test_duplicate_start_and_missing_session_are_typed(tmp_path: Path):
         await log.read("missing")
     with pytest.raises(SessionNotFound):
         await log.append("missing", UserMessage(seq=1, text="q"))
+
+
+async def test_delete_removes_the_journal_and_missing_is_typed(tmp_path: Path):
+    log = SessionLog(tmp_path)
+    assert isinstance(log, SessionStore)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+
+    await log.delete("s")
+
+    assert await log.list_sessions() == []
+    with pytest.raises(SessionNotFound):
+        await log.read("s")
+    with pytest.raises(SessionNotFound):
+        await log.delete("s")
 
 
 async def test_append_assigns_monotonic_seq(tmp_path: Path):

@@ -171,7 +171,6 @@ def create_app(
                 app.state.keyring = keys
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
-                app.state.sessions_root = Path(sessions_root)
                 app.state.jobs = await JobRegistry.open(service, tasks, root=jobs_root)
                 yield
                 tasks.cancel_scope.cancel()

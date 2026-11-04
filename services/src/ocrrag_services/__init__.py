@@ -88,11 +88,7 @@ from .sessions import (
     SessionMessage,
     SessionNotFound,
     SessionPage,
-    delete_session,
-    list_session_page,
     list_sessions,
-    read_session,
-    rename_session,
 )
 
 __all__ = [
@@ -175,14 +171,10 @@ __all__ = [
     "TableView",
     "Unauthenticated",
     "UploadStore",
-    "delete_session",
     "expand_paths",
-    "list_session_page",
     "list_sessions",
     "media_type_for",
     "read_raw",
-    "read_session",
-    "rename_session",
     "safe_name",
     "sniff_media_type",
 ]

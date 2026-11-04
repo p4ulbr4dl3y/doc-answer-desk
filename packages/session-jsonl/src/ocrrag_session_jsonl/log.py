@@ -282,6 +282,10 @@ class SessionLog:
     async def list_sessions(self) -> list[SessionStarted]:
         return await anyio.to_thread.run_sync(self._list_sync)
 
+    async def delete(self, session_id: str) -> None:
+        """Remove one journal. A missing file is a typed error, like `read`."""
+        await anyio.to_thread.run_sync(self._delete_sync, self.path(session_id))
+
     # --- sync internals (thread offload) -----------------------------------
 
     def _start_sync(self, path: Path, line: str) -> None:
@@ -342,6 +346,12 @@ class SessionLog:
                 )
             events.append(event)
         return events
+
+    def _delete_sync(self, path: Path) -> None:
+        try:
+            path.unlink()
+        except FileNotFoundError as exc:
+            raise SessionNotFound(f"session not found: {path.name}") from exc
 
     def _list_sync(self) -> list[SessionStarted]:
         if not self.root.exists():

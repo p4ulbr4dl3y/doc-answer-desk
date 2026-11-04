@@ -33,13 +33,20 @@ from ocrrag_services import (
     PipelineService,
     Principal,
     SessionNotFound,
-    delete_session,
-    list_session_page,
     list_sessions,
-    read_session,
-    rename_session,
 )
-from ocrrag_session_jsonl import SessionError, SessionLog, SessionRenamed, SessionStarted
+from ocrrag_session_jsonl import (
+    AssistantMessage,
+    Event,
+    SessionError,
+    SessionExists,
+    SessionLog,
+    SessionRenamed,
+    SessionStarted,
+    SessionStore,
+    UserMessage,
+    effective_title,
+)
 
 SPEC = """
 version: "2"
@@ -82,6 +89,79 @@ def _registry(answerer: FakeAnswerer) -> Registry:
     return registry
 
 
+class MemorySessionStore:
+    """A `SessionStore` without a filesystem: the use case must depend on the protocol."""
+
+    def __init__(self) -> None:
+        self._journals: dict[str, list[Event]] = {}
+
+    async def start(
+        self,
+        session_id: str,
+        *,
+        namespace: str,
+        pipeline_hash: str,
+        model: str = "",
+        title: str = "",
+        attrs: dict[str, str] | None = None,
+    ) -> SessionStarted:
+        if session_id in self._journals:
+            raise SessionExists(f"session already exists: {session_id}")
+        started = SessionStarted(
+            session_id=session_id,
+            namespace=namespace,
+            pipeline_hash=pipeline_hash,
+            model=model,
+            title=title,
+            attrs=dict(attrs or {}),
+        )
+        self._journals[session_id] = [started]
+        return started
+
+    async def append(self, session_id: str, event: Event) -> Event:
+        journal = self._journal(session_id)
+        stored = event.model_copy(update={"seq": len(journal)})
+        journal.append(stored)
+        return stored
+
+    async def read(self, session_id: str) -> list[Event]:
+        return list(self._journal(session_id))
+
+    async def history(self, session_id: str, *, limit: int = 10) -> tuple[Turn, ...]:
+        turns: list[Turn] = []
+        for event in self._journal(session_id):
+            if isinstance(event, UserMessage):
+                turns.append(Turn(role="user", text=event.text))
+            elif isinstance(event, AssistantMessage):
+                turns.append(Turn(role="assistant", text=event.text, citations=event.citations))
+        if limit <= 0:
+            return ()
+        return tuple(turns[-limit:])
+
+    async def list_sessions(self) -> list[SessionStarted]:
+        entries: list[SessionStarted] = []
+        for journal in self._journals.values():
+            if not journal or not isinstance(journal[0], SessionStarted):
+                continue
+            started = journal[0]
+            entries.append(
+                started.model_copy(update={"title": effective_title(journal, started.title)})
+            )
+        return sorted(entries, key=lambda event: event.ts, reverse=True)
+
+    async def delete(self, session_id: str) -> None:
+        try:
+            del self._journals[session_id]
+        except KeyError as exc:
+            raise SessionNotFound(f"session not found: {session_id}") from exc
+
+    def _journal(self, session_id: str) -> list[Event]:
+        try:
+            return self._journals[session_id]
+        except KeyError as exc:
+            raise SessionNotFound(f"session not found: {session_id}") from exc
+
+
 async def test_ask_journals_turns_and_passes_history(tmp_path: Path) -> None:
     answerer = RecordingAnswerer()
     document = tmp_path / "act.txt"
@@ -114,7 +194,7 @@ async def test_ask_journals_turns_and_passes_history(tmp_path: Path) -> None:
     ]
     assert events[0].title == "кто подписал акт"
 
-    listed = await list_sessions(LOCAL_PRINCIPAL, sessions)
+    listed = await chat.list_sessions(LOCAL_PRINCIPAL)
     assert [item.session_id for item in listed] == ["s1"]
     assert listed[0].namespace == chat.namespace
 
@@ -131,7 +211,37 @@ async def test_attach_reuses_an_already_open_pipeline(tmp_path: Path) -> None:
         assert answer.text
         assert chat.namespace == pipeline.namespace
 
-    assert [item.session_id for item in await list_sessions(LOCAL_PRINCIPAL, sessions)] == ["s1"]
+    assert [item.session_id for item in await chat.list_sessions(LOCAL_PRINCIPAL)] == ["s1"]
+
+
+async def test_session_operations_run_on_an_injected_store(tmp_path: Path) -> None:
+    """The use case talks to `SessionStore`; an in-memory adapter must be enough."""
+    log = MemorySessionStore()
+    assert isinstance(log, SessionStore)
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(FakeAnswerer())
+    ) as pipeline:
+        chat = ChatService(pipeline, log)
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "первый вопрос")
+        await chat.ask(LOCAL_PRINCIPAL, "s1", "второй вопрос")
+
+        assert [item.session_id for item in await chat.list_sessions(LOCAL_PRINCIPAL)] == ["s1"]
+        detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
+        assert [message.role for message in detail.messages] == [
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+        ]
+
+        renamed = await chat.rename_session(LOCAL_PRINCIPAL, "s1", "про акт")
+        assert renamed.title == "про акт"
+        await chat.delete_session(LOCAL_PRINCIPAL, "s1")
+
+        with pytest.raises(SessionNotFound):
+            await chat.read_session(LOCAL_PRINCIPAL, "s1")
+        assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
 
 
 async def test_session_survives_a_pipeline_revision_with_the_same_index(tmp_path: Path) -> None:
@@ -180,7 +290,7 @@ async def test_empty_query_does_not_create_a_session(tmp_path: Path) -> None:
         with pytest.raises(ConfigError, match="query is empty"):
             await chat.ask(LOCAL_PRINCIPAL, "s1", "   ")
 
-    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+    assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
 
 
 async def test_an_oversized_filter_does_not_create_a_session(tmp_path: Path) -> None:
@@ -192,7 +302,7 @@ async def test_an_oversized_filter_does_not_create_a_session(tmp_path: Path) -> 
         with pytest.raises(ConfigError, match="at most 200 document ids"):
             await chat.ask(LOCAL_PRINCIPAL, "s1", "акт", flt=flt)
 
-    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+    assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
 
 
 async def test_invalid_session_id_is_a_typed_error(tmp_path: Path) -> None:
@@ -226,10 +336,10 @@ async def test_a_token_principal_does_not_see_a_foreign_session(tmp_path: Path) 
         with pytest.raises(SessionNotFound):
             await chat.ask(BOB, "s1", "а что там?")
 
-    assert [item.session_id for item in await list_sessions(ALICE, sessions)] == ["s1"]
-    assert await list_sessions(BOB, sessions) == ()
+    assert [item.session_id for item in await chat.list_sessions(ALICE)] == ["s1"]
+    assert await chat.list_sessions(BOB) == ()
     # The local principal owns the node: the CLI keeps listing everything.
-    assert [item.session_id for item in await list_sessions(LOCAL_PRINCIPAL, sessions)] == ["s1"]
+    assert [item.session_id for item in await chat.list_sessions(LOCAL_PRINCIPAL)] == ["s1"]
 
 
 async def test_a_journal_without_an_owner_stays_local(tmp_path: Path) -> None:
@@ -243,9 +353,7 @@ async def test_a_journal_without_an_owner_stays_local(tmp_path: Path) -> None:
         with pytest.raises(SessionNotFound):
             await chat.ask(ALICE, "legacy", "вопрос")
 
-    assert [item.session_id for item in await list_sessions(LOCAL_PRINCIPAL, sessions)] == [
-        "legacy"
-    ]
+    assert [item.session_id for item in await chat.list_sessions(LOCAL_PRINCIPAL)] == ["legacy"]
 
 
 async def test_a_missing_scope_fails_before_writing(tmp_path: Path) -> None:
@@ -257,7 +365,7 @@ async def test_a_missing_scope_fails_before_writing(tmp_path: Path) -> None:
         with pytest.raises(Forbidden, match="ask"):
             await chat.ask(reader, "s1", "вопрос")
 
-    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+    assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
 
 
 async def test_a_foreign_session_in_another_namespace_is_404_not_400(tmp_path: Path) -> None:
@@ -291,7 +399,7 @@ async def test_read_session_returns_the_dialogue_in_order(tmp_path: Path) -> Non
         first = await chat.ask(LOCAL_PRINCIPAL, "s1", "кто подписал акт")
         await chat.ask(LOCAL_PRINCIPAL, "s1", "а когда?")
 
-    detail = await read_session(LOCAL_PRINCIPAL, "s1", sessions)
+    detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
 
     assert detail.session.session_id == "s1"
     assert [message.role for message in detail.messages] == [
@@ -314,9 +422,9 @@ async def test_read_session_pages_towards_the_start(tmp_path: Path) -> None:
         for query in ("первый", "второй", "третий"):
             await chat.ask(LOCAL_PRINCIPAL, "s1", query)
 
-    newest = await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=2)
-    older = await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=2, before=newest.next_before)
-    start = await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=2, before=older.next_before)
+    newest = await chat.read_session(LOCAL_PRINCIPAL, "s1", limit=2)
+    older = await chat.read_session(LOCAL_PRINCIPAL, "s1", limit=2, before=newest.next_before)
+    start = await chat.read_session(LOCAL_PRINCIPAL, "s1", limit=2, before=older.next_before)
 
     assert [message.role for message in newest.messages] == ["user", "assistant"]
     assert newest.messages[0].text == "третий"
@@ -340,8 +448,8 @@ async def test_list_session_page_walks_backwards_by_cursor(tmp_path: Path) -> No
         for session_id in ("s1", "s2", "s3"):
             await chat.ask(LOCAL_PRINCIPAL, session_id, "вопрос")
 
-    first = await list_session_page(LOCAL_PRINCIPAL, sessions, limit=2)
-    second = await list_session_page(LOCAL_PRINCIPAL, sessions, limit=2, before=first.next_before)
+    first = await chat.list_session_page(LOCAL_PRINCIPAL, limit=2)
+    second = await chat.list_session_page(LOCAL_PRINCIPAL, limit=2, before=first.next_before)
 
     assert [item.session_id for item in first.sessions] == ["s3", "s2"]
     assert first.next_before == "s2"
@@ -357,7 +465,7 @@ async def test_an_unknown_cursor_is_rejected(tmp_path: Path) -> None:
         await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос")
 
     with pytest.raises(ConfigError, match="unknown session cursor"):
-        await list_session_page(LOCAL_PRINCIPAL, sessions, before="missing")
+        await chat.list_session_page(LOCAL_PRINCIPAL, before="missing")
 
 
 async def test_the_history_is_searchable_by_the_name_it_prints(tmp_path: Path) -> None:
@@ -369,14 +477,14 @@ async def test_the_history_is_searchable_by_the_name_it_prints(tmp_path: Path) -
         await chat.ask(LOCAL_PRINCIPAL, "s2", "кто подписал приказ о премии?")
         await chat.ask(LOCAL_PRINCIPAL, "s3", "ПРИКАЗ об отпуске")
 
-    found = await list_session_page(LOCAL_PRINCIPAL, sessions, q="прик")
+    found = await chat.list_session_page(LOCAL_PRINCIPAL, q="прик")
 
     # Case does not matter, and the answer is the whole history, not the first page.
     assert [item.session_id for item in found.sessions] == ["s3", "s2"]
     assert found.next_before is None
 
     # Words may be typed in any order and need not be adjacent.
-    words = await list_session_page(LOCAL_PRINCIPAL, sessions, q="ПРИКАЗ отпуск")
+    words = await chat.list_session_page(LOCAL_PRINCIPAL, q="ПРИКАЗ отпуск")
     assert [item.session_id for item in words.sessions] == ["s3"]
 
 
@@ -393,9 +501,9 @@ async def test_a_search_narrows_the_set_before_the_cursor(tmp_path: Path) -> Non
         ):
             await chat.ask(LOCAL_PRINCIPAL, session_id, question)
 
-    first = await list_session_page(LOCAL_PRINCIPAL, sessions, q="приказ", limit=2)
-    second = await list_session_page(
-        LOCAL_PRINCIPAL, sessions, q="приказ", limit=2, before=first.next_before
+    first = await chat.list_session_page(LOCAL_PRINCIPAL, q="приказ", limit=2)
+    second = await chat.list_session_page(
+        LOCAL_PRINCIPAL, q="приказ", limit=2, before=first.next_before
     )
 
     # Three matches, two pages: the cursor walks the filtered set, so a non-matching
@@ -414,7 +522,7 @@ async def test_an_empty_search_returns_everything(tmp_path: Path) -> None:
         await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос")
 
     for query in ("", "   ", None):
-        page = await list_session_page(LOCAL_PRINCIPAL, sessions, q=query)
+        page = await chat.list_session_page(LOCAL_PRINCIPAL, q=query)
         assert [item.session_id for item in page.sessions] == ["s1"]
 
 
@@ -425,23 +533,30 @@ async def test_a_search_that_matches_nothing_is_an_empty_page(tmp_path: Path) ->
     ) as chat:
         await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос про отпуск")
 
-    page = await list_session_page(LOCAL_PRINCIPAL, sessions, q="газпром")
+    page = await chat.list_session_page(LOCAL_PRINCIPAL, q="газпром")
 
     assert page.sessions == ()
     assert page.next_before is None
 
 
 async def test_an_oversized_search_is_rejected(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="q must be at most"):
-        await list_session_page(LOCAL_PRINCIPAL, tmp_path / "sessions", q="я" * 201)
+    sessions = tmp_path / "sessions"
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        with pytest.raises(ConfigError, match="q must be at most"):
+            await chat.list_session_page(LOCAL_PRINCIPAL, q="я" * 201)
 
 
 async def test_a_page_limit_is_bounded(tmp_path: Path) -> None:
     sessions = tmp_path / "sessions"
-    with pytest.raises(ConfigError, match="limit"):
-        await list_session_page(LOCAL_PRINCIPAL, sessions, limit=0)
-    with pytest.raises(ConfigError, match="limit"):
-        await read_session(LOCAL_PRINCIPAL, "s1", sessions, limit=201)
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
+    ) as chat:
+        with pytest.raises(ConfigError, match="limit"):
+            await chat.list_session_page(LOCAL_PRINCIPAL, limit=0)
+        with pytest.raises(ConfigError, match="limit"):
+            await chat.read_session(LOCAL_PRINCIPAL, "s1", limit=201)
 
 
 async def test_a_foreign_session_cannot_be_read(tmp_path: Path) -> None:
@@ -452,19 +567,20 @@ async def test_a_foreign_session_cannot_be_read(tmp_path: Path) -> None:
         await chat.ask(ALICE, "s1", "вопрос")
 
     with pytest.raises(SessionNotFound):
-        await read_session(BOB, "s1", sessions)
-    assert (await list_session_page(BOB, sessions)).sessions == ()
-    assert [item.session_id for item in (await list_session_page(ALICE, sessions)).sessions] == [
-        "s1"
-    ]
+        await chat.read_session(BOB, "s1")
+    assert (await chat.list_session_page(BOB)).sessions == ()
+    assert [item.session_id for item in (await chat.list_session_page(ALICE)).sessions] == ["s1"]
 
 
 async def test_reading_sessions_needs_the_scope(tmp_path: Path) -> None:
     reader = Principal(subject="token:reader", scopes=frozenset(), kind="token")
-    with pytest.raises(Forbidden, match="sessions:read"):
-        await read_session(reader, "s1", tmp_path / "sessions")
-    with pytest.raises(Forbidden, match="sessions:read"):
-        await list_session_page(reader, tmp_path / "sessions")
+    async with await ChatService.open(
+        _spec(tmp_path), sessions_root=tmp_path / "sessions", registry=_registry(FakeAnswerer())
+    ) as chat:
+        with pytest.raises(Forbidden, match="sessions:read"):
+            await chat.read_session(reader, "s1")
+        with pytest.raises(Forbidden, match="sessions:read"):
+            await chat.list_session_page(reader)
 
 
 class WindowAnswerer(FakeAnswerer):
@@ -506,7 +622,7 @@ async def test_a_bad_window_does_not_create_a_session(tmp_path: Path) -> None:
         with pytest.raises(ConfigError, match="candidates must be"):
             await chat.ask(LOCAL_PRINCIPAL, "s1", "вопрос", candidates=201)
 
-    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+    assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
 
 
 class SearchingAnswerer(FakeAnswerer):
@@ -556,7 +672,7 @@ async def test_steps_survive_a_reload(tmp_path: Path) -> None:
         "assistant",
     ]
 
-    detail = await read_session(LOCAL_PRINCIPAL, "s1", sessions)
+    detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
     answer = detail.messages[-1]
     assert answer.role == "assistant"
     assert answer.steps == (
@@ -576,9 +692,9 @@ async def test_a_rename_changes_the_listed_title_but_not_the_header(tmp_path: Pa
 
     await SessionLog(sessions).append("s1", SessionRenamed(title="про акт"))
 
-    listed = await list_sessions(LOCAL_PRINCIPAL, sessions)
+    listed = await chat.list_sessions(LOCAL_PRINCIPAL)
     assert [item.title for item in listed] == ["про акт"]
-    detail = await read_session(LOCAL_PRINCIPAL, "s1", sessions)
+    detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
     assert detail.session.title == "про акт"
 
     events = await SessionLog(sessions).read("s1")
@@ -606,10 +722,10 @@ async def test_rename_session_journals_the_name_without_rewriting_the_header(
         _spec(tmp_path), sessions_root=sessions, registry=_registry(FakeAnswerer())
     ) as chat:
         await chat.ask(WRITER, "s1", "первый вопрос")
-        info = await rename_session(WRITER, "s1", "  Договор аренды  ", sessions)
+        info = await chat.rename_session(WRITER, "s1", "  Договор аренды  ")
 
     assert info.title == "Договор аренды"
-    assert [item.title for item in await list_sessions(WRITER, sessions)] == ["Договор аренды"]
+    assert [item.title for item in await chat.list_sessions(WRITER)] == ["Договор аренды"]
     events = await SessionLog(sessions).read("s1")
     assert isinstance(events[0], SessionStarted)
     assert events[0].title == "первый вопрос"
@@ -624,14 +740,14 @@ async def test_delete_session_removes_the_dialogue_only_for_its_owner(tmp_path: 
         await chat.ask(WRITER, "s1", "вопрос")
 
         with pytest.raises(SessionNotFound):
-            await delete_session(OTHER_WRITER, "s1", sessions)
-        assert [item.session_id for item in await list_sessions(WRITER, sessions)] == ["s1"]
+            await chat.delete_session(OTHER_WRITER, "s1")
+        assert [item.session_id for item in await chat.list_sessions(WRITER)] == ["s1"]
 
-        await delete_session(WRITER, "s1", sessions)
+        await chat.delete_session(WRITER, "s1")
 
-    assert await list_sessions(LOCAL_PRINCIPAL, sessions) == ()
+    assert await chat.list_sessions(LOCAL_PRINCIPAL) == ()
     with pytest.raises(SessionNotFound):
-        await delete_session(WRITER, "s1", sessions)
+        await chat.delete_session(WRITER, "s1")
 
 
 async def test_renaming_a_foreign_session_is_a_404(tmp_path: Path) -> None:
@@ -642,8 +758,8 @@ async def test_renaming_a_foreign_session_is_a_404(tmp_path: Path) -> None:
         await chat.ask(WRITER, "s1", "вопрос")
 
     with pytest.raises(SessionNotFound):
-        await rename_session(OTHER_WRITER, "s1", "Чужое", sessions)
-    assert [item.title for item in await list_sessions(WRITER, sessions)] == ["вопрос"]
+        await chat.rename_session(OTHER_WRITER, "s1", "Чужое")
+    assert [item.title for item in await chat.list_sessions(WRITER)] == ["вопрос"]
 
 
 async def test_renaming_and_deleting_need_the_write_scope(tmp_path: Path) -> None:
@@ -654,9 +770,9 @@ async def test_renaming_and_deleting_need_the_write_scope(tmp_path: Path) -> Non
         await chat.ask(ALICE, "s1", "вопрос")
 
     with pytest.raises(Forbidden, match="sessions:write"):
-        await rename_session(ALICE, "s1", "Новое", sessions)
+        await chat.rename_session(ALICE, "s1", "Новое")
     with pytest.raises(Forbidden, match="sessions:write"):
-        await delete_session(ALICE, "s1", sessions)
+        await chat.delete_session(ALICE, "s1")
 
 
 async def test_a_blank_or_oversized_title_is_rejected_before_the_journal(tmp_path: Path) -> None:
@@ -667,7 +783,7 @@ async def test_a_blank_or_oversized_title_is_rejected_before_the_journal(tmp_pat
         await chat.ask(WRITER, "s1", "вопрос")
 
     with pytest.raises(ConfigError, match="title"):
-        await rename_session(WRITER, "s1", "   ", sessions)
+        await chat.rename_session(WRITER, "s1", "   ")
     with pytest.raises(ConfigError, match="title"):
-        await rename_session(WRITER, "s1", "x" * 81, sessions)
-    assert [item.title for item in await list_sessions(WRITER, sessions)] == ["вопрос"]
+        await chat.rename_session(WRITER, "s1", "x" * 81)
+    assert [item.title for item in await chat.list_sessions(WRITER)] == ["вопрос"]

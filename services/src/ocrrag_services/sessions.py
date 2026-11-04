@@ -12,7 +12,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Self
 
-import anyio
 from ocrrag_core import (
     Answer,
     Citation,
@@ -120,8 +119,10 @@ class SessionDetail(ServiceModel):
     questions_before: int = 0
 
 
+# Every session read and write goes through the injected `SessionStore`; only the
+# `open`/`attach` factories and the CLI `list_sessions` shim know about a filesystem root.
 class ChatService:
-    """One pipeline and one journal root; a session is the unit of continuity."""
+    """One pipeline and one injected journal; a session is the unit of continuity."""
 
     def __init__(
         self,
@@ -140,11 +141,12 @@ class ChatService:
         spec_path: str | Path,
         *,
         sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
+        log: SessionStore | None = None,
         registry: Registry | None = None,
         history_limit: int = 10,
     ) -> Self:
         pipeline = await PipelineService.open(spec_path, registry=registry)
-        return cls(pipeline, SessionLog(sessions_root), history_limit=history_limit)
+        return cls(pipeline, log or SessionLog(sessions_root), history_limit=history_limit)
 
     @classmethod
     def attach(
@@ -152,10 +154,14 @@ class ChatService:
         pipeline: PipelineService,
         sessions_root: str | Path = DEFAULT_SESSIONS_ROOT,
         *,
+        log: SessionStore | None = None,
         history_limit: int = 10,
     ) -> Self:
-        """Build the chat use case on an already opened service, e.g. shared by HTTP routes."""
-        return cls(pipeline, SessionLog(sessions_root), history_limit=history_limit)
+        """Build the chat use case on an already opened service, e.g. shared by HTTP routes.
+
+        `log` replaces the filesystem default: an app that keeps sessions elsewhere injects it.
+        """
+        return cls(pipeline, log or SessionLog(sessions_root), history_limit=history_limit)
 
     async def __aenter__(self) -> Self:
         return self
@@ -263,6 +269,133 @@ class ChatService:
     async def aclose(self) -> None:
         await self._pipeline.aclose()
 
+    async def list_sessions(self, principal: Principal) -> tuple[SessionInfo, ...]:
+        """Every visible session, newest first, header only.
+
+        Unbounded on purpose: this is the CLI view; HTTP pages through `list_session_page`.
+        A token principal sees only its own sessions, never another client's dialogues.
+        """
+        principal.require("sessions:read")
+        entries = _visible(principal, await self._log.list_sessions())
+        return tuple(_to_info(entry) for entry in entries)
+
+    async def list_session_page(
+        self,
+        principal: Principal,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        before: str | None = None,
+        q: str | None = None,
+    ) -> SessionPage:
+        """One page of visible sessions, newest first.
+
+        `before` is the `session_id` of the last item of the previous page: keyset, not offset,
+        so a session started between two requests cannot shift an item across a page boundary.
+
+        `q` filters by the name the list prints — the header, a rename, or the first question —
+        and is applied **before** the cursor, so the page and the search describe one set. A
+        client-side filter over the first loaded page would lie about the rest of the history.
+        """
+        principal.require("sessions:read")
+        _check_limit(limit)
+        if q is not None and len(q) > MAX_CORPUS_QUERY_CHARS:
+            raise ConfigError(f"q must be at most {MAX_CORPUS_QUERY_CHARS} characters")
+        entries = _visible(principal, await self._log.list_sessions())
+        # Every word must be there, in any order: «приказ премия» is how a person remembers a
+        # dialogue, and demanding the words be contiguous would answer «не найдено» to a name
+        # the list prints in full.
+        needles = (q or "").casefold().split()
+        if needles:
+            entries = [
+                entry
+                for entry in entries
+                if all(needle in entry.title.casefold() for needle in needles)
+            ]
+        if before is not None:
+            position = next(
+                (index for index, entry in enumerate(entries) if entry.session_id == before),
+                None,
+            )
+            if position is None:
+                # A deleted or foreign cursor is an unknown cursor: the next page is defined
+                # relative to an item this caller can see.
+                raise ConfigError(f"unknown session cursor {before!r}")
+            entries = entries[position + 1 :]
+        page = entries[:limit]
+        return SessionPage(
+            sessions=tuple(_to_info(entry) for entry in page),
+            next_before=page[-1].session_id if len(entries) > len(page) else None,
+        )
+
+    async def read_session(
+        self,
+        principal: Principal,
+        session_id: str,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        before: int | None = None,
+    ) -> SessionDetail:
+        """Read one dialogue, oldest message first, without requiring the current pipeline.
+
+        A journal belongs to an index, not a pipeline revision (ADR-0020), so history stays
+        readable after the answerer changes; `before` pages towards the start.
+        """
+        principal.require("sessions:read")
+        _check_limit(limit)
+        events = await self._log.read(session_id)
+        if not events or not isinstance(events[0], SessionStarted):
+            raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+        started = events[0]
+        check_session_owner(principal, session_id, started)
+        steps = _steps_by_answer(events)
+        messages = [event for event in events if isinstance(event, UserMessage | AssistantMessage)]
+        if before is not None:
+            messages = [message for message in messages if message.seq < before]
+        page = messages[-limit:]
+        # Questions older than this page, counted on the dialogue: a page is a window onto a
+        # conversation, and the window does not get to renumber what it does not hold.
+        older = messages[: len(messages) - len(page)]
+        return SessionDetail(
+            session=_to_info(started, title=effective_title(events, started.title)),
+            messages=tuple(_to_message(message, steps.get(message.seq, ())) for message in page),
+            next_before=page[0].seq if len(messages) > len(page) else None,
+            questions_before=sum(1 for message in older if isinstance(message, UserMessage)),
+        )
+
+    async def rename_session(
+        self,
+        principal: Principal,
+        session_id: str,
+        title: str,
+    ) -> SessionInfo:
+        """Give a dialogue a name a person chose; the header in the file never changes.
+
+        A rename is an event, not a rewrite: the journal stays append-only, an old reader
+        still sees the original title, and the latest rename wins for every list screen.
+        """
+        principal.require("sessions:write")
+        clean = title.strip()
+        if not clean:
+            raise ConfigError("title must not be empty")
+        if len(clean) > TITLE_CHARS:
+            raise ConfigError(f"title must be at most {TITLE_CHARS} characters")
+        events = await self._log.read(session_id)
+        if not events or not isinstance(events[0], SessionStarted):
+            raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+        started = events[0]
+        check_session_owner(principal, session_id, started)
+        await self._log.append(session_id, SessionRenamed(title=clean))
+        return _to_info(started, title=clean)
+
+    async def delete_session(self, principal: Principal, session_id: str) -> None:
+        """Remove one dialogue. The check comes first, so a foreign id is a 404, not a delete."""
+        principal.require("sessions:write")
+        events = await self._log.read(session_id)
+        if not events or not isinstance(events[0], SessionStarted):
+            raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
+        check_session_owner(principal, session_id, events[0])
+        await self._log.delete(session_id)
+
     async def _ensure_session(
         self, principal: Principal, session_id: str, title: str
     ) -> SessionStarted:
@@ -325,137 +458,6 @@ async def list_sessions(
     principal.require("sessions:read")
     entries = _visible(principal, await SessionLog(root).list_sessions())
     return tuple(_to_info(entry) for entry in entries)
-
-
-async def list_session_page(
-    principal: Principal,
-    root: str | Path = DEFAULT_SESSIONS_ROOT,
-    *,
-    limit: int = DEFAULT_PAGE_SIZE,
-    before: str | None = None,
-    q: str | None = None,
-) -> SessionPage:
-    """One page of visible sessions, newest first.
-
-    `before` is the `session_id` of the last item of the previous page: keyset, not offset,
-    so a session started between two requests cannot shift an item across a page boundary.
-
-    `q` filters by the name the list prints — the header, a rename, or the first question —
-    and is applied **before** the cursor, so the page and the search describe one set. A
-    filter on the client over the first page it loaded would answer «не найдено» about
-    twenty dialogues out of a hundred, which is a lie, not a search.
-    """
-    principal.require("sessions:read")
-    _check_limit(limit)
-    if q is not None and len(q) > MAX_CORPUS_QUERY_CHARS:
-        raise ConfigError(f"q must be at most {MAX_CORPUS_QUERY_CHARS} characters")
-    entries = _visible(principal, await SessionLog(root).list_sessions())
-    # Every word must be there, in any order: «приказ премия» is how a person remembers a
-    # dialogue, and demanding the words be contiguous would answer «не найдено» to a name
-    # the list prints in full.
-    needles = (q or "").casefold().split()
-    if needles:
-        entries = [
-            entry
-            for entry in entries
-            if all(needle in entry.title.casefold() for needle in needles)
-        ]
-    if before is not None:
-        position = next(
-            (index for index, entry in enumerate(entries) if entry.session_id == before), None
-        )
-        if position is None:
-            # A deleted or foreign cursor is an unknown cursor: the next page is defined
-            # relative to an item this caller can see.
-            raise ConfigError(f"unknown session cursor {before!r}")
-        entries = entries[position + 1 :]
-    page = entries[:limit]
-    return SessionPage(
-        sessions=tuple(_to_info(entry) for entry in page),
-        next_before=page[-1].session_id if len(entries) > len(page) else None,
-    )
-
-
-async def read_session(
-    principal: Principal,
-    session_id: str,
-    root: str | Path = DEFAULT_SESSIONS_ROOT,
-    *,
-    limit: int = DEFAULT_PAGE_SIZE,
-    before: int | None = None,
-) -> SessionDetail:
-    """Read one dialogue, oldest message first, without requiring the current pipeline.
-
-    A journal belongs to an index, not to a pipeline revision (ADR-0020), so history stays
-    readable after the answerer or reranker changes. `before` is the `seq` of the oldest
-    message of the previous page; `next_before` says how to get older ones.
-    """
-    principal.require("sessions:read")
-    _check_limit(limit)
-    events = await SessionLog(root).read(session_id)
-    if not events or not isinstance(events[0], SessionStarted):
-        raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
-    started = events[0]
-    check_session_owner(principal, session_id, started)
-    steps = _steps_by_answer(events)
-    messages = [event for event in events if isinstance(event, UserMessage | AssistantMessage)]
-    if before is not None:
-        messages = [message for message in messages if message.seq < before]
-    page = messages[-limit:]
-    # Questions older than this page, counted on the dialogue: a page is a window onto a
-    # conversation, and the window does not get to renumber what it does not hold.
-    older = messages[: len(messages) - len(page)]
-    return SessionDetail(
-        session=_to_info(started, title=effective_title(events, started.title)),
-        messages=tuple(_to_message(message, steps.get(message.seq, ())) for message in page),
-        next_before=page[0].seq if len(messages) > len(page) else None,
-        questions_before=sum(1 for message in older if isinstance(message, UserMessage)),
-    )
-
-
-async def rename_session(
-    principal: Principal,
-    session_id: str,
-    title: str,
-    root: str | Path = DEFAULT_SESSIONS_ROOT,
-) -> SessionInfo:
-    """Give a dialogue a name a person chose; the header in the file never changes.
-
-    A rename is an event, not a rewrite: the journal stays append-only, an old reader
-    still sees the original title, and the latest rename wins for every list screen.
-    """
-    principal.require("sessions:write")
-    clean = title.strip()
-    if not clean:
-        raise ConfigError("title must not be empty")
-    if len(clean) > TITLE_CHARS:
-        raise ConfigError(f"title must be at most {TITLE_CHARS} characters")
-    log = SessionLog(root)
-    events = await log.read(session_id)
-    if not events or not isinstance(events[0], SessionStarted):
-        raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
-    started = events[0]
-    check_session_owner(principal, session_id, started)
-    await log.append(session_id, SessionRenamed(title=clean))
-    return _to_info(started, title=clean)
-
-
-async def delete_session(
-    principal: Principal,
-    session_id: str,
-    root: str | Path = DEFAULT_SESSIONS_ROOT,
-) -> None:
-    """Remove one dialogue. The check comes first, so a foreign id is a 404, not a delete."""
-    principal.require("sessions:write")
-    log = SessionLog(root)
-    events = await log.read(session_id)
-    if not events or not isinstance(events[0], SessionStarted):
-        raise SessionCorrupt(f"{session_id}: journal does not start with a session event")
-    check_session_owner(principal, session_id, events[0])
-    try:
-        await anyio.to_thread.run_sync(log.path(session_id).unlink)
-    except FileNotFoundError as exc:
-        raise SessionNotFound(f"session {session_id!r} not found") from exc
 
 
 def check_session_owner(principal: Principal, session_id: str, started: SessionStarted) -> None:
@@ -558,7 +560,5 @@ __all__ = [
     "SessionNotFound",
     "SessionPage",
     "check_session_owner",
-    "list_session_page",
     "list_sessions",
-    "read_session",
 ]
