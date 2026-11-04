@@ -32,8 +32,11 @@ RERANK_PORT="${RERANK_PORT:-8090}"
 start() {
   local port="$1" name="$2"
   shift 2
-  if lsof -ti ":$port" >/dev/null 2>&1; then
-    echo "$name: порт $port занят, не запускаю" >&2
+  # `lsof -ti :$port` is not the question: it also reports clients and sockets in TIME_WAIT, and
+  # it refused to start the reranker while nothing was listening at all. Ask the port whether it
+  # serves, and let `bind` be the authority if it does not.
+  if curl -sf -m 2 "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
+    echo "$name: на :$port уже кто-то отвечает, не запускаю" >&2
     return 1
   fi
   "$BIN" "$@" --port "$port" --host 127.0.0.1 &
