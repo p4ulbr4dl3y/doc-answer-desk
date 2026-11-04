@@ -5,9 +5,13 @@
 # has stopped or finished. Everything else is a line in the log.
 #
 # Exit codes:
-#   0 = alive and moving (or already known-finished-in-a-previous-tick)
+#   0 = alive and moving
 #   1 = the run finished, or it is broken in a way no retry will fix - wake the operator
 #   2 = nothing is wrong except the last half hour (dead session, 503 capacity) - retry, stay quiet
+#
+# Freshness comes from the metrics file's own mtime, not from a field in its last line: the raw
+# `metrics.jsonl` that `lfm3_sft.py` writes has no `stale_min` - that number is computed by
+# `snap.py` for the watchdog - so reading it here quietly returned "nothing is wrong" forever.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
@@ -19,39 +23,52 @@ STATUS=$(timeout 120 colabx status 2>/dev/null | tail -1)
 python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print("session",list(d.get("live") or {}) or "none","account",(d.get("account") or {}).get("name"))' "$STATUS" 2>/dev/null \
   || say "session state unreadable: $(printf '%s' "$STATUS" | tail -c 120)"
 
-# One ssh round trip: the metrics line, the job's exit code and the merged model, in one question.
-PROBE=$(timeout 200 colabx sh "
-  tail -c 400 $RUN_DIR/metrics.jsonl 2>/dev/null | tail -1
-  echo '---exit'
-  cat /content/.colabx/jobs/resume/exit 2>/dev/null || echo none
-  echo '---merged'
-  test -d $RUN_DIR/merged && echo yes || echo no
-  echo '---ps'
-  ps -eo etime,args | grep -c '[l]fm3_sft'
-" --timeout 150 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["stdout"])' 2>/dev/null)
+# One ssh round trip, and one retry: a single failed exec channel is not a dead VM. At 04:09 one
+# failed probe made this script announce an abandoned run that was on step 165 and healthy.
+probe() {
+  timeout 200 colabx sh "
+    tail -1 $RUN_DIR/metrics.jsonl 2>/dev/null
+    echo '---mtime'
+    stat -c %Y $RUN_DIR/metrics.jsonl 2>/dev/null || echo 0
+    echo '---now'
+    date +%s
+    echo '---exit'
+    cat /content/.colabx/jobs/resume/exit 2>/dev/null || echo none
+    echo '---merged'
+    test -d $RUN_DIR/merged && echo yes || echo no
+    echo '---procs'
+    ps -eo args | grep -c '[l]fm3_sft'
+    echo '---disk'
+    df -h /content | tail -1 | tr -s ' ' | cut -d' ' -f5
+  " --timeout 150 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["stdout"])' 2>/dev/null
+}
 
+PROBE=$(probe)
+[ -z "$PROBE" ] && { sleep 45; PROBE=$(probe); }
 if [ -z "$PROBE" ]; then
-  say "VM answers nothing - the watchdog owns this, going quiet"
+  say "VM answers nothing twice - the watchdog owns this, going quiet"
   exit 2
 fi
 
+field() { printf '%s\n' "$PROBE" | sed -n "/^---$1\$/,/^---/p" | sed -n '2p'; }
 METRICS=$(printf '%s\n' "$PROBE" | sed -n '1p')
-EXIT_CODE=$(printf '%s\n' "$PROBE" | sed -n '/^---exit$/,/^---merged$/p' | sed -n '2p')
-MERGED=$(printf '%s\n' "$PROBE" | sed -n '/^---merged$/,/^---ps$/p' | sed -n '2p')
-PROCS=$(printf '%s' "$PROBE" | tail -1)
+EXIT_CODE=$(field exit)
+MERGED=$(field merged)
+PROCS=$(field procs)
+DISK=$(field disk)
+MTIME=$(field mtime)
+NOW=$(field now)
+STALE=$(( (${NOW:-0} - ${MTIME:-0}) / 60 ))
+[ "${MTIME:-0}" = 0 ] && STALE=0
 
-# A finished run is the whole point of the night: say so once, loudly.
 if [ "$MERGED" = yes ] || [ "${EXIT_CODE:-none}" != none ]; then
   say "FINISHED merged=$MERGED job_exit=${EXIT_CODE:-none}"
-  printf '%s\n' "$METRICS" | python3 -c '
-import json, sys
+  printf '%s' "$METRICS" | python3 -c 'import json,sys
 line = sys.stdin.read().strip()
-if not line:
-    raise SystemExit(0)
-d = json.loads(line)
-print("last metrics: step", d.get("step"), "loss", d.get("loss"), "eval", d.get("eval_loss"),
-      "elapsed_min", round(d.get("elapsed_min") or 0, 1))
-' 2>/dev/null
+if line:
+    d = json.loads(line)
+    print("last metrics: step", d.get("step"), "loss", d.get("loss"),
+          "eval", d.get("eval_loss"), "elapsed_min", round(d.get("elapsed_min") or 0, 1))' 2>/dev/null
   exit 1
 fi
 
@@ -60,34 +77,19 @@ if [ "${PROCS:-0}" = 0 ]; then
   exit 2
 fi
 
-printf '%s\n' "$METRICS" | python3 -c '
-import json, sys
+printf '%s' "$METRICS" | python3 -c 'import json,sys
 line = sys.stdin.read().strip()
 if not line:
     print("no metrics line yet")
     raise SystemExit(0)
 d = json.loads(line)
-step, total = d.get("step") or 0, d.get("total") or 0
-evals = d.get("eval_trail") or []
-print("step", step, "/", total, "ep", d.get("epoch"), "loss", d.get("loss"),
-      "eval", [round(x, 5) for x in evals[-3:]] or "none",
-      "vram", d.get("vram"), "elapsed_min", round(d.get("elapsed_min") or 0, 1),
-      "stale_min", d.get("stale_min"))
-' 2>/dev/null
+print("step", d.get("step"), "ep", d.get("epoch"), "loss", d.get("loss"),
+      "eval", d.get("eval_loss"), "gn", d.get("grad_norm"),
+      "vram", d.get("peak_vram_gib"), "elapsed_min", round(d.get("elapsed_min") or 0, 1))' 2>/dev/null
 
-# Freshness is the one number that separates "learning slowly" from "not learning".
-STALE=$(printf '%s' "$METRICS" | python3 -c '
-import json, sys
-line = sys.stdin.read().strip()
-print(int(json.loads(line).get("stale_min") or 0) if line else 0)
-' 2>/dev/null || echo 0)
-if [ "${STALE:-0}" -gt 25 ]; then
-  say "metrics are ${STALE} min old - the run has stopped moving"
+if [ "$STALE" -gt 20 ]; then
+  say "metrics untouched for ${STALE} min - the run has stopped moving"
   exit 2
 fi
-
-# Disk is a real morning-ruiner: a full /content loses the checkpoint the hub has not taken yet.
-DISK=$(timeout 120 colabx sh 'df -h /content | tail -1 | tr -s " " | cut -d" " -f5' --timeout 90 2>/dev/null \
-  | python3 -c 'import json,sys;print(json.load(sys.stdin)["stdout"].strip())' 2>/dev/null)
-say "healthy, disk ${DISK:-?} used"
+say "healthy, metrics ${STALE} min old, disk ${DISK:-?} used"
 exit 0
