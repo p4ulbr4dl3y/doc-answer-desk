@@ -5,8 +5,7 @@ import type { InputHTMLAttributes, KeyboardEvent, ReactNode } from 'react'
 import { useDismiss } from '@/hooks/useDismiss'
 import { describeError } from '@/lib/errors'
 import { optionTone } from '@/lib/listbox'
-import type { ButtonProps } from './button'
-import { buttonClass } from './button'
+import { buttonClass, HOVER_STEP, type ButtonProps } from './button'
 
 /**
  * The close affordance of a floating panel. It is a square target on a phone and a
@@ -32,7 +31,7 @@ export function CloseButton({
       aria-label={label}
       title={title}
       disabled={disabled}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink disabled:opacity-40 md:size-8 ${className}`}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:${HOVER_STEP} can-hover:text-ink disabled:opacity-40 md:size-8 ${className}`}
     >
       ×
     </button>
@@ -64,8 +63,7 @@ type SelectVariant = 'field' | 'inline'
 const SELECT_TRIGGER: Record<SelectVariant, string> = {
   field:
     'flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-rule-strong bg-sheet px-2.5 text-left text-small text-ink transition-colors duration-150 ease-out-quick enabled:can-hover:border-ink-faint focus-visible:border-ink disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-9',
-  inline:
-    'flex min-h-11 items-center gap-1 rounded-control px-1.5 text-small text-ink transition-colors duration-150 ease-out-quick enabled:can-hover:bg-rule/60 focus-visible:bg-rule/60 disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-8',
+  inline: `flex min-h-11 items-center gap-1 rounded-control px-1.5 text-small text-ink transition-colors duration-150 ease-out-quick enabled:can-hover:${HOVER_STEP} focus-visible:${HOVER_STEP} disabled:cursor-not-allowed disabled:text-ink-faint md:min-h-8`,
 }
 
 /** How much room a list needs under its control before it is worth flipping above it. */
@@ -301,6 +299,10 @@ function BoxGlyph({ variant }: { variant: 'tick' | 'dash' }) {
 const BOX =
   'peer size-4 shrink-0 appearance-none rounded-control border border-rule-strong bg-sheet transition-colors checked:border-ink checked:bg-ink indeterminate:border-ink indeterminate:bg-ink disabled:cursor-not-allowed disabled:border-rule disabled:bg-transparent'
 
+// A radio is a ring: the border shows the answer and the sheet stays visible in the middle.
+// The selected border is the only 2px line in the system; a hairline ring is invisible.
+const RADIO = `${BOX.replace('rounded-control', 'rounded-full')} checked:border-2 checked:border-ink checked:bg-sheet` // design-allow: radius
+
 type BoxProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
   'type' | 'checked' | 'onChange' | 'className'
@@ -348,7 +350,7 @@ export function Radio({ checked, onChange, ...rest }: BoxProps) {
         type="radio"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className={`${BOX.replace('rounded-control', 'rounded-full')} checked:border-[5px]`} // design-allow: radius
+        className={RADIO}
         {...rest}
       />
     </span>
@@ -414,9 +416,7 @@ export function PageHeader({
       <div className="min-w-0 space-y-1.5">
         {back ? <div className="mb-1">{back}</div> : null}
         {eyebrow ? <p className="rule-label">{eyebrow}</p> : null}
-        <h1 className="font-serif text-heading tracking-[-0.01em] text-ink sm:text-display">
-          {title}
-        </h1>
+        <h1 className="font-serif text-heading tracking-[-0.01em] text-ink">{title}</h1>
         {description ? (
           <p className="max-w-xl text-body leading-6 text-ink-soft">{description}</p>
         ) : null}
@@ -459,13 +459,13 @@ export function Card({
   )
 }
 
-type BadgeTone = 'neutral' | 'green' | 'amber' | 'red' | 'blue'
+type BadgeTone = 'neutral' | 'green' | 'red' | 'blue'
 
 // Squared, monospaced and bordered: a label from a filing cabinet, not a status pill.
+// Attention is information (`blue`) or an error (`red`); the marker is only "here now".
 const TONES: Record<BadgeTone, string> = {
   neutral: 'border-rule-strong text-ink-soft',
   green: 'border-jade/25 bg-jade-soft text-jade',
-  amber: 'border-marker bg-marker-soft text-ink',
   red: 'border-rust/25 bg-rust-soft text-rust',
   blue: 'border-azure/20 bg-azure-soft text-azure',
 }

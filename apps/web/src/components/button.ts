@@ -9,6 +9,13 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   ref?: Ref<HTMLButtonElement>
 }
 
+/**
+ * The one step a surface takes when the pointer arrives: towards the ink, never towards
+ * the page. `bg-paper` cuts a hole in the dark theme because the page is darker than the
+ * sheet there; a rule tint moves in the same direction in both themes.
+ */
+export const HOVER_STEP = 'bg-rule/60'
+
 /*
  * Every hover is guarded by `enabled:`. A disabled button is still under the pointer — it
  * is disabled precisely where the reader is looking — and an unguarded `hover:bg` outranks
@@ -25,10 +32,8 @@ export const VARIANTS: Record<ButtonVariant, string> = {
     // Disabled keeps a legible label: a word nobody can read is not a calmer action, it is
     // a missing one. The tone drops below `ink`, not under `ink-soft`.
     'bg-ink text-sheet enabled:can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-soft disabled:active:translate-y-0',
-  secondary:
-    'border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:bg-rule/40 disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet',
-  ghost:
-    'text-ink-soft enabled:can-hover:bg-rule/60 enabled:can-hover:text-ink disabled:text-ink-faint',
+  secondary: `border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:${HOVER_STEP} disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet`,
+  ghost: `text-ink-soft enabled:can-hover:${HOVER_STEP} enabled:can-hover:text-ink disabled:text-ink-faint`,
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust enabled:can-hover:bg-rust-soft disabled:text-rust/40',
   danger: 'bg-rust-fill text-on-danger enabled:can-hover:bg-rust-fill/90 disabled:bg-rust-fill/40',
@@ -54,5 +59,5 @@ export function buttonClass({
   size?: ButtonSize
   className?: string
 } = {}): string {
-  return `inline-flex cursor-pointer items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink disabled:cursor-not-allowed motion-safe:active:scale-[0.97] disabled:active:scale-100 ${VARIANTS[variant]} ${SIZES[size]} ${className}`
+  return `inline-flex cursor-pointer items-center justify-center gap-2 rounded-control font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out-quick focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink disabled:cursor-not-allowed motion-safe:active:scale-[0.97] disabled:active:scale-100 ${VARIANTS[variant]} ${SIZES[size]} ${className}`
 }

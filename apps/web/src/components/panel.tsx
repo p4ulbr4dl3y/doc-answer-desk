@@ -56,7 +56,7 @@ export function SearchField({
   return (
     <label className="block border-b border-rule px-4 py-2.5">
       <span className="sr-only">{label}</span>
-      <span className="flex items-center gap-2 rounded-control border border-rule-strong bg-paper px-3 transition-colors focus-within:border-ink">
+      <span className="flex items-center gap-2 rounded-control border border-rule-strong bg-sheet px-3 transition-colors can-hover:border-ink-faint focus-within:border-ink">
         <svg
           viewBox="0 0 24 24"
           fill="none"
@@ -74,7 +74,7 @@ export function SearchField({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           aria-label={label}
-          className="min-h-10 w-full border-0 bg-transparent text-body text-ink outline-none placeholder:text-ink-faint"
+          className="min-h-11 w-full border-0 bg-transparent text-read text-ink outline-none placeholder:text-ink-faint md:min-h-9 md:text-body"
           {...aria}
         />
       </span>

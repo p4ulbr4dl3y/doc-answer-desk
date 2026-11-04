@@ -26,7 +26,7 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /*
-   * One scale, six steps. Every size in the product comes from here; a new screen picks a
+   * One scale, ten steps. Every size in the product comes from here; a new screen picks a
    * step instead of inventing a fifth flavour of 13px.
    */
   --text-micro: 0.6875rem; /* 11px: mono numerals inside dense rows only */
@@ -301,16 +301,9 @@
   /* Anything a person reads at length is serif. Answers and document pages share it. */
   .prose-text {
     @apply whitespace-pre-wrap font-serif text-read text-ink;
-    max-width: 68ch;
+    max-width: var(--container-measure);
     /* A pasted URL or an OCR hash has no space to break at; it must break rather than
        push the whole page sideways. */
-    overflow-wrap: anywhere;
-  }
-
-  .prose-doc {
-    @apply whitespace-pre-wrap font-serif text-read text-ink;
-    max-width: 68ch;
-    line-height: 1.8;
     overflow-wrap: anywhere;
   }
 
@@ -399,6 +392,12 @@
      together they read as one wide marker with a seam, and the reader counts one source. */
   .cite + .cite {
     margin-inline-start: 0.14em;
+  }
+
+  /* A run of anchors belongs to the sentence it supports: the number and its marker never
+     break across lines, or the reader pairs a citation with the wrong word. */
+  .cite-run {
+    white-space: nowrap;
   }
 
   /* A tap target larger than the stroke, without moving the text around it. */
