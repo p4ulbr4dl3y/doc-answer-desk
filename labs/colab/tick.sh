@@ -20,13 +20,20 @@ RUN_DIR=${RUN_DIR:-/content/runs/$RUN}
 say() { echo "[$(date +%H:%M)] $*"; }
 
 STATUS=$(timeout 120 colabx status 2>/dev/null | tail -1)
+ACCOUNT=$(python3 -c 'import json,sys;print((json.loads(sys.argv[1]).get("account") or {}).get("name") or "")' "$STATUS" 2>/dev/null)
+SESSION=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("current") or "")' "$STATUS" 2>/dev/null)
 python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print("session",list(d.get("live") or {}) or "none","account",(d.get("account") or {}).get("name"))' "$STATUS" 2>/dev/null \
   || say "session state unreadable: $(printf '%s' "$STATUS" | tail -c 120)"
+# Address the session by name and account: a human logging into another profile moves colabx's
+# "current" pointer, and a probe that follows it reports the wrong VM as dead.
+CXARGS=()
+[ -n "$ACCOUNT" ] && CXARGS+=(-a "$ACCOUNT")
+[ -n "$SESSION" ] && CXARGS+=(-s "$SESSION")
 
 # One ssh round trip, and one retry: a single failed exec channel is not a dead VM. At 04:09 one
 # failed probe made this script announce an abandoned run that was on step 165 and healthy.
 probe() {
-  timeout 200 colabx sh "
+  timeout 200 colabx "${CXARGS[@]}" sh "
     tail -1 $RUN_DIR/metrics.jsonl 2>/dev/null
     echo '---mtime'
     stat -c %Y $RUN_DIR/metrics.jsonl 2>/dev/null || echo 0
