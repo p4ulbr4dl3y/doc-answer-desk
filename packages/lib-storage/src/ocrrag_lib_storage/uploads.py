@@ -75,7 +75,13 @@ def safe_name(filename: str) -> str:
 
 @runtime_checkable
 class BlobStorage(Protocol):
-    """Bytes by SHA-256: an upload today, S3 or a database tomorrow."""
+    """Bytes by SHA-256: an upload today, S3 or a database tomorrow.
+
+    `put` returns the SHA-256 of the bytes and never rewrites an existing address.
+    `delete` returns True when it removed a blob and False when the blob was already
+    absent. `read` raises `PermanentError` for a missing blob instead of returning empty
+    bytes: an empty document is a different thing from a lost one.
+    """
 
     async def read(self, digest: str) -> bytes: ...
 
@@ -176,7 +182,12 @@ UploadStore = BlobStore
 
 @runtime_checkable
 class PageCacheStore(Protocol):
-    """Rendered pages, addressed by source hash, index and long side."""
+    """Rendered pages, addressed by source hash, index and long side.
+
+    `get` returns None on a miss. `put` replaces the page at that address. `delete_document`
+    removes every page of one source and returns the count; a missing source is 0 and
+    another source keeps its pages.
+    """
 
     async def get(self, digest: str, index: int, side: int) -> bytes | None: ...
 

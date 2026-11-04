@@ -7,6 +7,7 @@ import hashlib
 import pytest
 from ocr_unlimited_fakes import FakeClient, pdf_bytes
 from ocrrag_core import Document, Page, RawDoc
+from ocrrag_core.conformance import check_document_cache
 from ocrrag_plugin_ocr_unlimited import UnlimitedOcr, UnlimitedSettings
 from ocrrag_plugin_ocr_unlimited.cache import CACHE_VERSION, NullCache, engine_fingerprint
 from pydantic import ValidationError
@@ -40,6 +41,52 @@ class RecordingCache:
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+class MemoryDocumentCache:
+    """A faithful `DocumentCache`: one row per (content hash, engine fingerprint)."""
+
+    def __init__(self) -> None:
+        self._rows: dict[tuple[str, str], Document] = {}
+
+    async def get(self, content_hash: str, engine_fp: str) -> Document | None:
+        return self._rows.get((content_hash, engine_fp))
+
+    async def put(self, content_hash: str, engine_fp: str, document: Document) -> None:
+        self._rows[(content_hash, engine_fp)] = document
+
+    async def delete(self, content_hash: str) -> None:
+        for key in [key for key in self._rows if key[0] == content_hash]:
+            del self._rows[key]
+
+    async def aclose(self) -> None:
+        self._rows.clear()
+
+
+class _FirstWriteWinsCache(MemoryDocumentCache):
+    """A second put for the same key is ignored: the old IR shadows the new one."""
+
+    async def put(self, content_hash: str, engine_fp: str, document: Document) -> None:
+        self._rows.setdefault((content_hash, engine_fp), document)
+
+
+class _LeakyDeleteCache(MemoryDocumentCache):
+    """delete() clears every document, not only the content hash it was given."""
+
+    async def delete(self, content_hash: str) -> None:
+        del content_hash
+        self._rows.clear()
+
+
+class _StrictDeleteCache(MemoryDocumentCache):
+    """A repeated delete raises: a cleanup retry turns into a failed ingest."""
+
+    async def delete(self, content_hash: str) -> None:
+        keys = [key for key in self._rows if key[0] == content_hash]
+        if not keys:
+            raise KeyError(content_hash)
+        for key in keys:
+            del self._rows[key]
 
 
 def _document(sha: str, source: str = "акт.pdf") -> Document:
@@ -177,3 +224,22 @@ async def test_aclose_leaves_an_injected_cache_open() -> None:
     engine = await _engine(FakeClient(), cache)
     await engine.aclose()
     assert cache.closed is False
+
+
+async def test_document_cache_conforms() -> None:
+    await check_document_cache(MemoryDocumentCache())
+
+
+async def test_cache_conformance_catches_a_lost_overwrite() -> None:
+    with pytest.raises(AssertionError, match="replace the row"):
+        await check_document_cache(_FirstWriteWinsCache())
+
+
+async def test_cache_conformance_catches_a_leaked_document() -> None:
+    with pytest.raises(AssertionError, match="leaked another document"):
+        await check_document_cache(_LeakyDeleteCache())
+
+
+async def test_cache_conformance_catches_a_delete_that_is_not_idempotent() -> None:
+    with pytest.raises(KeyError):
+        await check_document_cache(_StrictDeleteCache())

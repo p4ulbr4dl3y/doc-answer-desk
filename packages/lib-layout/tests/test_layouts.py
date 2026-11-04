@@ -8,7 +8,15 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from ocrrag_core import Block, Document, OcrRagError, Page, apply_page_versions
+from ocrrag_core import (
+    Block,
+    Document,
+    OcrRagError,
+    Page,
+    PageVersion,
+    apply_page_versions,
+)
+from ocrrag_core.conformance import check_layout_store
 from ocrrag_lib_layout import (
     FileLayoutStore as LayoutStore,
 )
@@ -232,3 +240,78 @@ def test_rewriting_a_permissive_versions_file_and_audit_tightens_them(
 
     assert _mode(path) == 0o600
     assert _mode(audit) == 0o600
+
+
+def test_layout_store_conforms(tmp_path: Path) -> None:
+    check_layout_store(LayoutStore(tmp_path / "layouts.json"))
+
+
+class _NullVersionsLayoutStore(LayoutStore):
+    """versions() returns None for an unknown document: a caller iterating it crashes."""
+
+    def versions(self, document_id: str) -> tuple[PageVersion, ...]:
+        found = super().versions(document_id)
+        return found if found else None  # type: ignore[return-value]
+
+
+class _AlwaysOverwriteLayoutStore(LayoutStore):
+    """A stale writer is accepted: the correction the caller never saw disappears."""
+
+    def put(
+        self,
+        document_id: str,
+        page: Page,
+        *,
+        expected_revision: int,
+        author: str,
+        machine_hash: str = "",
+        provenance: str = "human",
+    ) -> PageVersion:
+        del expected_revision
+        return super().put(
+            document_id,
+            page,
+            expected_revision=self.revision(document_id, page.index),
+            author=author,
+            machine_hash=machine_hash,
+            provenance=provenance,
+        )
+
+
+class _LeakyForgetLayoutStore(LayoutStore):
+    """forget() drops every corrected document, not only the one that was deleted."""
+
+    def forget(self, document_id: str) -> int:
+        dropped = super().forget(document_id)
+        for event in super().history(500):
+            if event.action == "put" and event.document_id != document_id:
+                super().forget(event.document_id)
+        return dropped
+
+
+class _RepeatingForgetLayoutStore(LayoutStore):
+    """forget() reports a drop every time: a retry cannot be told from a first try."""
+
+    def forget(self, document_id: str) -> int:
+        dropped = super().forget(document_id)
+        return dropped or 1
+
+
+def test_layout_conformance_catches_none_instead_of_an_empty_tuple(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="not None"):
+        check_layout_store(_NullVersionsLayoutStore(tmp_path / "layouts.json"))
+
+
+def test_layout_conformance_catches_a_stale_write_that_overwrites(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="stale expected_revision"):
+        check_layout_store(_AlwaysOverwriteLayoutStore(tmp_path / "layouts.json"))
+
+
+def test_layout_conformance_catches_a_leaked_document(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="leaked another document"):
+        check_layout_store(_LeakyForgetLayoutStore(tmp_path / "layouts.json"))
+
+
+def test_layout_conformance_catches_a_forget_that_is_not_idempotent(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="repeated forget"):
+        check_layout_store(_RepeatingForgetLayoutStore(tmp_path / "layouts.json"))

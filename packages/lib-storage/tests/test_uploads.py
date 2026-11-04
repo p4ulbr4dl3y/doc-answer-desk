@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
+from ocrrag_core.conformance import check_blob_store, check_page_cache
 from ocrrag_lib_storage import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
 from ocrrag_lib_storage import uploads as uploads_module
 from ocrrag_lib_storage.private_fs import open_private
@@ -186,3 +187,127 @@ def test_replace_keeps_the_temporary_files_private_mode(tmp_path: Path, leaky_um
     os.replace(temporary, target)
 
     assert _mode(target) == 0o600
+
+
+async def test_blob_store_conforms(tmp_path: Path) -> None:
+    await check_blob_store(BlobStore(tmp_path))
+
+
+async def test_page_cache_conforms(tmp_path: Path) -> None:
+    await check_page_cache(PageCache(tmp_path))
+
+
+class _SingleSlotBlobStore:
+    """A blob store with one address: the second upload replaces the first."""
+
+    def __init__(self) -> None:
+        self._data = b""
+
+    async def read(self, digest: str) -> bytes:
+        del digest
+        if not self._data:
+            raise PermanentError("gone")
+        return self._data
+
+    async def put(self, data: bytes) -> str:
+        self._data = data
+        return hashlib.sha256(data).hexdigest()
+
+    async def delete(self, digest: str) -> bool:
+        del digest
+        had_data = bool(self._data)
+        self._data = b""
+        return had_data
+
+
+class _AlwaysReportsDeleteBlobStore:
+    """A delete that claims a removal every time, so a retry cannot be detected."""
+
+    def __init__(self, root: Path) -> None:
+        self._inner = BlobStore(root)
+
+    async def read(self, digest: str) -> bytes:
+        return await self._inner.read(digest)
+
+    async def put(self, data: bytes) -> str:
+        return await self._inner.put(data)
+
+    async def delete(self, digest: str) -> bool:
+        await self._inner.delete(digest)
+        return True
+
+
+class _FirstWriteWinsPageCache:
+    """A redraw is ignored: the viewer keeps the page that was replaced."""
+
+    def __init__(self, root: Path) -> None:
+        self._inner = PageCache(root)
+
+    async def get(self, digest: str, index: int, side: int) -> bytes | None:
+        return await self._inner.get(digest, index, side)
+
+    async def put(self, digest: str, index: int, side: int, data: bytes) -> None:
+        if await self._inner.get(digest, index, side) is None:
+            await self._inner.put(digest, index, side, data)
+
+    async def delete_document(self, digest: str) -> int:
+        return await self._inner.delete_document(digest)
+
+
+class _LeakyPageCache:
+    """delete_document clears the whole cache instead of one document's pages."""
+
+    def __init__(self) -> None:
+        self._pages: dict[tuple[str, int, int], bytes] = {}
+
+    async def get(self, digest: str, index: int, side: int) -> bytes | None:
+        return self._pages.get((digest, index, side))
+
+    async def put(self, digest: str, index: int, side: int, data: bytes) -> None:
+        self._pages[(digest, index, side)] = data
+
+    async def delete_document(self, digest: str) -> int:
+        removed = sum(1 for key in self._pages if key[0] == digest)
+        self._pages.clear()
+        return removed
+
+
+class _SilentDeletePageCache:
+    """delete_document returns None: the caller cannot log what it scrubbed."""
+
+    def __init__(self) -> None:
+        self._pages: dict[tuple[str, int, int], bytes] = {}
+
+    async def get(self, digest: str, index: int, side: int) -> bytes | None:
+        return self._pages.get((digest, index, side))
+
+    async def put(self, digest: str, index: int, side: int, data: bytes) -> None:
+        self._pages[(digest, index, side)] = data
+
+    async def delete_document(self, digest: str) -> None:
+        del digest
+
+
+async def test_blob_conformance_catches_an_overwritten_address() -> None:
+    with pytest.raises(AssertionError, match="overwrite the first blob"):
+        await check_blob_store(_SingleSlotBlobStore())
+
+
+async def test_blob_conformance_catches_a_delete_that_is_not_idempotent(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="repeated delete"):
+        await check_blob_store(_AlwaysReportsDeleteBlobStore(tmp_path))
+
+
+async def test_page_cache_conformance_catches_a_lost_redraw(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="replace the page"):
+        await check_page_cache(_FirstWriteWinsPageCache(tmp_path))
+
+
+async def test_page_cache_conformance_catches_a_leaked_document() -> None:
+    with pytest.raises(AssertionError, match="leaked another document"):
+        await check_page_cache(_LeakyPageCache())
+
+
+async def test_page_cache_conformance_catches_a_silent_delete() -> None:
+    with pytest.raises(AssertionError, match="number of pages"):
+        await check_page_cache(_SilentDeletePageCache())

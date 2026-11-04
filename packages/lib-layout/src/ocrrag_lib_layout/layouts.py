@@ -73,7 +73,13 @@ class AuditEvent(BaseModel):
 
 @runtime_checkable
 class LayoutStore(Protocol):
-    """Page versions and their audit trail; the file below is one adapter."""
+    """Page versions and their audit trail; the file below is one adapter.
+
+    `versions` returns an empty tuple for an unknown document, never None. `put` stores
+    `expected_revision + 1` and refuses a stale revision instead of overwriting the page.
+    `delete` returns the revision it dropped; `forget` returns the number of versions it
+    dropped. Both leave the other pages and documents alone.
+    """
 
     def versions(self, document_id: str) -> tuple[PageVersion, ...]: ...
 

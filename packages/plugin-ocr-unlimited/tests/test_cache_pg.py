@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 import psycopg
 import pytest
 from ocrrag_core import Document, Page
+from ocrrag_core.conformance import check_document_cache
 from ocrrag_core.errors import StoreUnavailable
 from ocrrag_plugin_ocr_unlimited.cache import PgDocumentCache
 from psycopg import sql
@@ -92,6 +93,10 @@ async def test_source_uri_is_stored_next_to_the_payload(cache: PgDocumentCache, 
         )
         row = await cursor.fetchone()
     assert row == ("акт.pdf", "акт.pdf")
+
+
+async def test_document_cache_conformance(cache: PgDocumentCache) -> None:
+    await check_document_cache(cache)
 
 
 async def test_delete_drops_every_fingerprint_of_one_content_hash(cache: PgDocumentCache) -> None:

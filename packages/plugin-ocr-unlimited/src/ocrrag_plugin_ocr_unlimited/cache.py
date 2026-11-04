@@ -96,7 +96,13 @@ _DELETE_SQL = sql.SQL(
 
 
 class DocumentCache(Protocol):
-    """What the engine needs from a cache; `NullCache` is the disabled state."""
+    """What the engine needs from a cache; `NullCache` is the disabled state.
+
+    A row is keyed by `(content_hash, engine_fp)`. `put` replaces the row for the same key.
+    `delete` drops every fingerprint of one content hash, is a no-op when the hash is
+    absent and leaves the other hashes alone. `NullCache` is deliberately a miss on every
+    call: the disabled state does not pretend to store anything.
+    """
 
     async def get(self, content_hash: str, engine_fp: str) -> Document | None: ...
 
