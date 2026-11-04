@@ -64,6 +64,9 @@ export function useCorpusIndex(q = '', sort: CorpusSort = 'id', limit = 50, enab
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_after ?? undefined,
     enabled,
+    // A new query or order keeps the current page on screen while the next one travels:
+    // replacing the list with a skeleton on every letter reads as a lost corpus.
+    placeholderData: keepPreviousData,
   })
 }
 

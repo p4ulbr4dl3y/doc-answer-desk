@@ -98,11 +98,16 @@ export function AppLayout() {
   const running = (jobs.data?.jobs ?? []).filter(
     (job) => job.state === 'queued' || job.state === 'running',
   )
-  const processed = running.reduce(
-    (sum, job) => sum + Math.min(job.processed, job.total ?? job.processed),
-    0,
-  )
-  const total = running.reduce((sum, job) => sum + (job.total ?? job.processed), 0)
+  // A fraction is a fact only when every running job has a total the server confirmed. A
+  // job with `total: null` used to contribute `processed` to both sides, so a running job
+  // read "5 из 5" at 100% — a number nobody sent. Otherwise the strip says that work is
+  // happening and nothing more.
+  const counted = running.length > 0 && running.every((job) => job.total !== null)
+  const processed = counted
+    ? running.reduce((sum, job) => sum + Math.min(job.processed, job.total ?? 0), 0)
+    : 0
+  const total = counted ? running.reduce((sum, job) => sum + (job.total ?? 0), 0) : 0
+  const fraction = counted && total > 0
 
   // A section owns everything under its path. Matching the route exactly left the tab bar
   // with no current tab the moment the reader opened anything: a document page is still
@@ -179,13 +184,15 @@ export function AppLayout() {
           className="print-hide relative flex min-h-11 items-center gap-2 border-b border-marker bg-marker-soft px-4 pt-[env(safe-area-inset-top)] text-caption text-ink md:hidden"
         >
           <span className="font-medium">Идёт обработка</span>
-          <span className="numeric ml-auto font-mono text-ink-soft">
-            {total > 0 ? `${processed} из ${total}` : `${running.length}`}
-          </span>
-          <span aria-hidden="true" className="text-ink-faint">
+          {fraction ? (
+            <span className="numeric ml-auto font-mono text-ink-soft">
+              {processed} из {total}
+            </span>
+          ) : null}
+          <span aria-hidden="true" className={`text-ink-faint ${fraction ? '' : 'ml-auto'}`}>
             ›
           </span>
-          {total > 0 ? (
+          {fraction ? (
             <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-ink/10">
               <span
                 className="block h-full bg-ink/60 transition-[width] duration-500 ease-out-quick"
@@ -232,7 +239,7 @@ export function AppLayout() {
                     className="ml-1.5 size-1.5 rounded-full bg-marker" // design-allow: radius
                   />
                   <span className="sr-only">
-                    {total > 0 ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
+                    {fraction ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
                   </span>
                 </>
               ) : null}

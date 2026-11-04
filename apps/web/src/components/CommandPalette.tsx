@@ -126,12 +126,17 @@ export function CommandPalette() {
     return [...page, ...(search.data?.documents ?? []).filter((doc) => !known.has(doc.document_id))]
   }, [documents.data, needle, search.data])
 
+  // An empty list and a failed list are not the same fact: the palette must not answer
+  // «Ничего не нашлось» about a corpus it never received.
+  const failed = documents.isError || search.isError || sessions.isError
+
   if (!open) return null
   return (
     <PaletteDialog
       documents={found}
       sessions={sessions.data?.pages.flatMap((page) => page.sessions) ?? []}
       loading={documents.isPending || sessions.isPending}
+      failed={failed}
       onQuery={setQuery}
       onPick={pick}
       onClose={close}
@@ -143,6 +148,8 @@ type DialogProps = {
   documents: readonly DocumentInfo[]
   sessions: readonly SessionInfo[]
   loading: boolean
+  /** Documents, the index or dialogues failed to load: an empty list is not a verdict. */
+  failed?: boolean
   /** What was typed, so the caller can ask the index for documents this page never held. */
   onQuery?: (query: string) => void
   onPick: (item: PaletteItem) => void
@@ -157,6 +164,7 @@ export function PaletteDialog({
   documents,
   sessions,
   loading,
+  failed = false,
   onQuery,
   onPick,
   onClose,
@@ -293,7 +301,9 @@ export function PaletteDialog({
           aria-label="Результаты"
           className={`max-h-[60vh] overflow-y-auto py-1 ${listMore ? 'scroll-shade' : ''}`}
         >
-          {!loading && groups.length === 0 ? (
+          {!loading && failed ? (
+            <p className="px-4 py-6 text-small text-ink-faint">Список не загрузился.</p>
+          ) : !loading && groups.length === 0 ? (
             <p className="px-4 py-6 text-small text-ink-faint">Ничего не нашлось.</p>
           ) : null}
           {groups.map((group) => (
@@ -323,9 +333,14 @@ export function PaletteDialog({
                       onPick(item)
                     }}
                   >
-                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    <span className="min-w-0 flex-1 truncate" title={item.title}>
+                      {item.title}
+                    </span>
                     {item.subtitle ? (
-                      <span className="numeric max-w-40 shrink-0 truncate font-mono text-caption text-ink-faint">
+                      <span
+                        title={subtitles.get(item.id) ?? item.subtitle}
+                        className="numeric max-w-40 shrink-0 truncate font-mono text-caption text-ink-faint"
+                      >
                         {subtitles.get(item.id) ?? item.subtitle}
                       </span>
                     ) : null}

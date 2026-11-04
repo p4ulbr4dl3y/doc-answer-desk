@@ -159,6 +159,9 @@ describe('JobList', () => {
         retrying={false}
       />,
     )
-    expect(screen.getByText('в работе: 1 · завершено: 1')).toBeTruthy()
+    // Only the count the screen answers for: a finished entry is in the list the reader can
+    // count, and «завершено» was a second number about a list that was already on screen.
+    expect(screen.getByText('в работе: 1')).toBeTruthy()
+    expect(screen.queryByText(/завершено/)).toBeNull()
   })
 })

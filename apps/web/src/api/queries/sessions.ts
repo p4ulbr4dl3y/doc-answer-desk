@@ -11,7 +11,7 @@ import { sessionKeys } from '@/api/keys'
 import { askStream } from '@/api/stream'
 import type { AskStreamBody, AskStreamEvent, StepKind } from '@/api/stream'
 import type { AskResponse, Citation } from '@/api/types'
-import { isCancelled } from '@/lib/errors'
+import { ApiError, isCancelled } from '@/lib/errors'
 
 /** Newest dialogues first; `before` walks the whole journal, not a fixed tail.
  *
@@ -158,9 +158,16 @@ export function useLiveAsk() {
         }
         if (inFlight.current !== controller) return null
         if (!answer) {
-          // A stream that ended without an answer is a failure, not an empty answer.
+          // A stream that ended without an answer is a failure, not an empty answer. The
+          // code is what `describeError` reads; a bare `Error` fell back to the generic
+          // sentence and this one never reached the screen.
           setLive(null)
-          setError(new Error('Ответ не пришёл. Попробуйте ещё раз.'))
+          setError(
+            new ApiError('Ответ не пришёл. Попробуйте ещё раз.', {
+              code: 'StreamEnded',
+              status: 0,
+            }),
+          )
           return null
         }
         // The journal is written before the stream closes, so the refetch sees the turn.

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JobStatus, SourceInfo } from '@/api/types'
+import { ApiError } from '@/lib/errors'
 import { QueueScreen } from '@/routes/QueueScreen'
 
 const hooks = vi.hoisted(() => ({
+  navigate: vi.fn(),
   useMe: vi.fn(),
   useJobs: vi.fn(),
   useJob: vi.fn(),
@@ -40,7 +43,7 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 
 vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => hooks.navigate,
   useSearch: hooks.useSearch,
   Link: ({ children }: { children: React.ReactNode }) => <a href="#">{children}</a>,
 }))
@@ -126,6 +129,26 @@ describe('QueueScreen', () => {
     render(<QueueScreen />)
     expect(screen.getByRole('button', { expanded: true })).toBeTruthy()
     expect(screen.getByText('Сервис распознавания не ответил. Повторите позже.')).toBeTruthy()
+  })
+
+  it('offers the queue, not a retry, when the server has forgotten the job', async () => {
+    const user = userEvent.setup()
+    given({})
+    hooks.useSearch.mockReturnValue({ job: 'old-job' })
+    hooks.useJob.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new ApiError('NotFound', { code: 'NotFound', status: 404 }),
+    })
+    render(<QueueScreen />)
+
+    expect(screen.getByText('Задание не найдено')).toBeTruthy()
+    // Retrying the same address can only fail again; the way out is the queue without it.
+    expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'К очереди' }))
+    expect(hooks.navigate).toHaveBeenCalledWith({ to: '/queue', search: {} })
   })
 
   it('sums the folder up in one line instead of a wall of checkboxes', () => {

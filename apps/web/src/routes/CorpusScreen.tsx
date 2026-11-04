@@ -133,14 +133,22 @@ export function CorpusScreen() {
   const scope = filtering ? shown : documents
   const pages = whole ? corpusPages(scope, scope.length) : null
 
+  // Filters and facet counts run over the pages already loaded. While the server still has
+  // another page, neither the count on a chip nor the count under the heading describes the
+  // whole corpus, so neither is printed as if it did.
+  const hasMore = Boolean(index.hasNextPage) || documents.length < total
+
   // The head of the list names its scope: the whole corpus, the count behind the search,
   // or what the filters left. While loading it can only name the screen — the count is not
-  // known yet, and a number that appears later moves the list under the reader's eyes.
+  // known yet, and a number that appears later moves the list under the reader's eyes. The
+  // page header already says «Документы»; saying it again here was a second h1/h2.
   const heading =
     index.isPending || index.isError
-      ? 'Документы'
+      ? null
       : filtering
-        ? `Найдено: ${documentsLabel(shown.length)}`
+        ? hasMore
+          ? `Найдено: ${documentsLabel(shown.length)} из загруженных`
+          : `Найдено: ${documentsLabel(shown.length)}`
         : needle && total > 0
           ? `Найдено: ${documentsLabel(total)}`
           : documentsLabel(total)
@@ -300,7 +308,13 @@ export function CorpusScreen() {
                 className={chipClass(active)}
               >
                 {originLabel(facet.origin)}
-                <span className="numeric ml-1.5 font-mono text-ink-faint">{facet.count}</span>
+                {!hasMore ? (
+                  <span
+                    className={`numeric ml-1.5 font-mono ${active ? 'text-sheet/70' : 'text-ink-faint'}`}
+                  >
+                    {facet.count}
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -316,7 +330,13 @@ export function CorpusScreen() {
                 className={chipClass(active)}
               >
                 {tagLabel(facet)}
-                <span className="numeric ml-1.5 font-mono text-ink-faint">{facet.count}</span>
+                {!hasMore ? (
+                  <span
+                    className={`numeric ml-1.5 font-mono ${active ? 'text-sheet/70' : 'text-ink-faint'}`}
+                  >
+                    {facet.count}
+                  </span>
+                ) : null}
               </button>
             )
           })}
@@ -489,7 +509,7 @@ export function CorpusScreen() {
         the sentence already gives. So the verdict stands on the page, where the search
         screen's emptiness stands too.
       */}
-      {!index.isPending && !index.isError && shown.length === 0 ? (
+      {!index.isPending && !index.isError && shown.length === 0 && !hasMore ? (
         filtering ? (
           <EmptyState title="Под фильтр ничего не подошло">
             Попробуйте другой тег или снимите фильтры.
@@ -508,10 +528,18 @@ export function CorpusScreen() {
         ) : (
           <EmptyState
             title="Документов пока нет"
+            // Only a reader who may upload is invited to: everyone else would land on
+            // «Загрузка недоступна».
             action={
-              <Button variant="secondary" size="sm" onClick={() => void navigate({ to: '/queue' })}>
-                Загрузить
-              </Button>
+              canEdit ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void navigate({ to: '/queue' })}
+                >
+                  Загрузить
+                </Button>
+              ) : undefined
             }
           >
             Подойдут PDF, PNG и JPEG.
@@ -524,7 +552,7 @@ export function CorpusScreen() {
         controls, and the count sits where the titles start, so the two edges of the list
         line up with the rows under them.
       */}
-      {index.isPending || index.isError || shown.length > 0 ? (
+      {index.isPending || index.isError || shown.length > 0 || hasMore ? (
         <section className="rounded-panel border border-rule bg-sheet">
           <header className="flex items-center gap-3 border-b border-rule px-4 py-2.5">
             {shown.length > 0 ? (
@@ -540,9 +568,16 @@ export function CorpusScreen() {
                 <span className="sr-only">Выбрать все на этой странице</span>
               </label>
             ) : null}
-            <h2 className="min-w-0 flex-1 truncate text-small font-medium tracking-tight text-ink">
-              {heading}
-            </h2>
+            {heading ? (
+              <h2
+                title={heading}
+                className="min-w-0 flex-1 truncate text-small font-medium tracking-tight text-ink"
+              >
+                {heading}
+              </h2>
+            ) : (
+              <span className="flex-1" />
+            )}
             {pages ? (
               <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
                 {pages}
@@ -594,7 +629,7 @@ export function CorpusScreen() {
           {/* The skip link above lands here, whether or not there is another page. */}
           <div id="corpus-end" />
 
-          {documents.length < total ? (
+          {hasMore ? (
             <footer className="flex items-center justify-end border-t border-rule px-4 py-2">
               <Button
                 variant="ghost"
@@ -605,7 +640,12 @@ export function CorpusScreen() {
               >
                 {index.isFetchingNextPage
                   ? 'Загружаю…'
-                  : `Показать ещё (${total - documents.length})`}
+                  : // With a filter, the remainder is not the number of matches: those
+                    // are counted as pages arrive, and the footer says only that more
+                    // can be loaded.
+                    filtering
+                    ? 'Показать ещё'
+                    : `Показать ещё (${total - documents.length})`}
               </Button>
             </footer>
           ) : null}

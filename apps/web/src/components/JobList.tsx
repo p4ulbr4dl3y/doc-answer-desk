@@ -53,7 +53,8 @@ export function JobRow({
   const count =
     job.total === null
       ? job.processed > 0
-        ? `${job.processed}`
+        ? // A bare number next to a running job reads as a total it does not have.
+          `${job.processed} обработано`
         : ''
       : `${job.processed} из ${job.total}`
 
@@ -301,14 +302,9 @@ export function JobList({
   notice?: ReactNode
 }) {
   const running = jobs.filter(isRunning).length
-  const settled = jobs.length - running
-  // One entry needs no census: "завершено: 1" counts a list the reader can count.
-  const scope =
-    jobs.length < 2
-      ? null
-      : [running > 0 ? `в работе: ${running}` : null, settled > 0 ? `завершено: ${settled}` : null]
-          .filter(Boolean)
-          .join(' · ')
+  // One entry needs no census, and a finished one needs no running count: «завершено: N»
+  // counted a list the reader can count, and it is not the question the screen answers.
+  const scope = jobs.length < 2 || running === 0 ? null : `в работе: ${running}`
 
   return (
     <Card title="Очередь" subtitle={scope ? <span className="numeric">{scope}</span> : null}>

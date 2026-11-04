@@ -8,7 +8,7 @@ import { QuestionIndex } from '@/components/QuestionIndex'
 import { QuestionMap } from '@/components/QuestionMap'
 import { RequestSettings } from '@/components/RequestSettings'
 import { SessionHeader } from '@/components/SessionHeader'
-import { Button, Card, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { VerificationDock } from '@/components/VerificationDock'
 import { useCitationTabs } from '@/features/session/hooks/useCitationTabs'
 import { useDocumentScope } from '@/features/session/hooks/useDocumentScope'
@@ -18,7 +18,7 @@ import { useSessionTurns } from '@/features/session/hooks/useSessionTurns'
 import { useIndexWorthIt } from '@/hooks/useIndexWorthIt'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { isCancelled } from '@/lib/errors'
-import { documentsDative, documentsLabel } from '@/lib/format'
+import { documentsLabel } from '@/lib/format'
 import { KEEP_PLACE } from '@/lib/nav'
 
 /**
@@ -172,6 +172,14 @@ export function SessionScreen() {
           />
         ) : null}
 
+        {corpus.isError ? (
+          <ErrorNotice
+            error={corpus.error}
+            title="Документы не загрузились"
+            onRetry={() => void corpus.refetch()}
+          />
+        ) : null}
+
         {detail.data ? (
           <>
             {detail.hasNextPage ? (
@@ -239,11 +247,12 @@ export function SessionScreen() {
             }`}
           >
             <div className="mx-auto w-full max-w-7xl">
-              {scope.docs.length > 0 ? (
+              {/* The chips already name the selected documents. Only the mode where they
+                  stay as context while the question goes over the whole corpus needs a
+                  sentence. */}
+              {scope.docs.length > 0 && !scope.strict ? (
                 <p className="mb-1 px-1 text-caption text-ink-soft">
-                  {scope.strict
-                    ? `Вопрос только по ${documentsDative(scope.docs.length)}.`
-                    : `Выбрано: ${documentsLabel(scope.docs.length)}, но вопрос идёт по всем документам.`}
+                  Выбрано: {documentsLabel(scope.docs.length)}, но вопрос идёт по всем документам.
                 </p>
               ) : null}
               <Composer
@@ -268,12 +277,10 @@ export function SessionScreen() {
             </div>
           </div>
         ) : (
-          <Card>
-            <EmptyState title="Нельзя задавать вопросы">
-              Вы можете читать диалог, но не задавать вопросы. Попросите администратора расширить
-              доступ.
-            </EmptyState>
-          </Card>
+          <EmptyState title="Нельзя задавать вопросы">
+            Вы можете читать диалог, но не задавать вопросы. Попросите администратора расширить
+            доступ.
+          </EmptyState>
         )}
 
         {/* The last answer scrolls clear of the phone composer, not under it. On a wide

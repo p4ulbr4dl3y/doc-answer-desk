@@ -35,6 +35,7 @@ import {
   usageLine,
 } from '@/lib/access'
 import type { ExpiryChoice, Scope } from '@/lib/access'
+import { describeError } from '@/lib/errors'
 import { useCopy } from '@/hooks/useCopy'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
@@ -92,22 +93,34 @@ export function AccessScreen() {
   // address anyway is told why, next to nothing else.
   if (me.data && !admin) {
     return (
-      <EmptyState title="Раздел недоступен">
+      <EmptyState title="Раздел недоступен" titleAs="h1">
         Ключи выдаёт тот, у кого есть право управлять доступом.
       </EmptyState>
     )
   }
 
   const rows = sortKeys(keys.data?.keys ?? [])
-  // A failed read is not a failed write: the list has its own notice above, and printing
-  // its error again under "Ключ не сохранён" says the reader lost something they never sent.
-  const error = create.error ?? update.error ?? rotate.error ?? revoke.error
   const summary = summaryLine(rows, keys.data?.stale ?? 0)
+  // The open confirmation owns the failure of its own act; an older error from another
+  // mutation is not news about this row and was already cleared by `resetErrors`.
+  const confirmError =
+    confirm?.kind === 'rotate' ? rotate.error : confirm?.kind === 'revoke' ? revoke.error : null
+
+  // One failed write is one message, next to the control that sent it. A shared
+  // `create.error ?? revoke.error` kept the first failure on screen and let it speak for a
+  // later, unrelated action; every new mutation clears the others before it starts.
+  function resetErrors() {
+    create.reset()
+    update.reset()
+    rotate.reset()
+    revoke.reset()
+  }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const trimmed = name.trim()
     if (!trimmed || scopes.length === 0) return
+    resetErrors()
     create.mutate(
       { name: trimmed, scopes: [...scopes], expires_at: expiryFrom(expiry) },
       {
@@ -153,7 +166,10 @@ export function AccessScreen() {
           creating || secret ? null : (
             <Button
               variant={rows.length === 0 ? 'primary' : 'secondary'}
-              onClick={() => setCreating(true)}
+              onClick={() => {
+                resetErrors()
+                setCreating(true)
+              }}
             >
               Новый ключ
             </Button>
@@ -309,6 +325,7 @@ export function AccessScreen() {
               ) : null}
             </div>
           </form>
+          {create.isError ? <ErrorNotice error={create.error} title="Ключ не сохранён" /> : null}
         </section>
       ) : null}
 
@@ -349,42 +366,51 @@ export function AccessScreen() {
                       >
                         <div className="min-w-0 md:col-start-1 md:row-start-1">
                           {renaming?.id === key.id ? (
-                            <form
-                              className="flex items-center gap-1"
-                              onSubmit={(event) => {
-                                event.preventDefault()
-                                const value = renaming.value.trim()
-                                if (!value) return
-                                update.mutate(
-                                  { keyId: key.id, body: { name: value } },
-                                  { onSuccess: () => setRenaming(null) },
-                                )
-                              }}
-                            >
-                              <input
-                                autoFocus
-                                value={renaming.value}
-                                aria-label={`Имя ключа «${key.name}»`}
-                                onChange={(event) =>
-                                  setRenaming({ id: key.id, value: event.target.value })
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Escape') setRenaming(null)
+                            <>
+                              <form
+                                className="flex items-center gap-1"
+                                onSubmit={(event) => {
+                                  event.preventDefault()
+                                  const value = renaming.value.trim()
+                                  if (!value) return
+                                  resetErrors()
+                                  update.mutate(
+                                    { keyId: key.id, body: { name: value } },
+                                    { onSuccess: () => setRenaming(null) },
+                                  )
                                 }}
-                                className="field min-h-11 min-w-0 flex-1 md:min-h-8"
-                              />
-                              <Button type="submit" size="sm" disabled={update.isPending}>
-                                Сохранить
-                              </Button>
-                              <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>
-                                Отмена
-                              </Button>
-                            </form>
+                              >
+                                <input
+                                  autoFocus
+                                  value={renaming.value}
+                                  aria-label={`Имя ключа «${key.name}»`}
+                                  onChange={(event) =>
+                                    setRenaming({ id: key.id, value: event.target.value })
+                                  }
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Escape') setRenaming(null)
+                                  }}
+                                  className="field min-h-11 min-w-0 flex-1 md:min-h-8"
+                                />
+                                <Button type="submit" size="sm" disabled={update.isPending}>
+                                  Сохранить
+                                </Button>
+                                <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>
+                                  Отмена
+                                </Button>
+                              </form>
+                              {update.isError ? (
+                                <p role="alert" className="mt-1 text-caption text-rust">
+                                  {describeError(update.error)}
+                                </p>
+                              ) : null}
+                            </>
                           ) : (
                             <>
                               {/* A key that no longer works is set in the faint ink: the row
                                 says so before the word "отозван" is reached. */}
                               <p
+                                title={key.name}
                                 className={`truncate text-body ${dead ? 'text-ink-faint' : 'text-ink'}`}
                               >
                                 {key.name}
@@ -435,16 +461,25 @@ export function AccessScreen() {
                               items={[
                                 {
                                   label: 'Переименовать',
-                                  onSelect: () => setRenaming({ id: key.id, value: key.name }),
+                                  onSelect: () => {
+                                    resetErrors()
+                                    setRenaming({ id: key.id, value: key.name })
+                                  },
                                 },
                                 {
                                   label: 'Новый секрет',
-                                  onSelect: () => setConfirm({ kind: 'rotate', key }),
+                                  onSelect: () => {
+                                    resetErrors()
+                                    setConfirm({ kind: 'rotate', key })
+                                  },
                                 },
                                 {
                                   label: 'Отозвать',
                                   danger: true,
-                                  onSelect: () => setConfirm({ kind: 'revoke', key }),
+                                  onSelect: () => {
+                                    resetErrors()
+                                    setConfirm({ kind: 'revoke', key })
+                                  },
                                 },
                               ]}
                             />
@@ -458,40 +493,46 @@ export function AccessScreen() {
                       {confirm?.key.id === key.id ? (
                         <section
                           aria-label={confirm.kind === 'rotate' ? 'Смена секрета' : 'Отзыв ключа'}
-                          className="flex flex-col gap-2 border-t border-rule-strong py-3 md:flex-row md:items-center md:justify-between"
+                          className="space-y-2 border-t border-rule-strong py-3"
                         >
-                          <p className="text-small text-ink-soft">
-                            {confirm.kind === 'rotate'
-                              ? `Новый секрет для «${confirm.key.name}». Прежний перестанет работать сразу, диалоги останутся.`
-                              : `«${confirm.key.name}» перестанет работать сразу. Диалоги и журнал останутся.`}
-                          </p>
-                          {/* 8px, not 4: two bordered buttons closer than that read as one
-                              control split in two, and the safe choice must not look like
-                              half of the dangerous one. */}
-                          <div className="flex shrink-0 gap-2">
-                            <ConfirmInline
-                              actionLabel={
-                                confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'
-                              }
-                              variant={confirm.kind === 'rotate' ? 'primary' : 'danger'}
-                              busy={rotate.isPending || revoke.isPending}
-                              onCancel={() => setConfirm(null)}
-                              onConfirm={() => {
-                                const { kind, key: target } = confirm
-                                if (kind === 'rotate') {
-                                  rotate.mutate(target.id, {
-                                    onSuccess: (result) => {
-                                      setConfirm(null)
-                                      setSecret({ name: result.key.name, value: result.secret })
-                                      setCreating(true)
-                                    },
-                                  })
-                                } else {
-                                  revoke.mutate(target.id, { onSuccess: () => setConfirm(null) })
+                          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                            <p className="text-small text-ink-soft">
+                              {confirm.kind === 'rotate'
+                                ? `Новый секрет для «${confirm.key.name}». Прежний перестанет работать сразу, диалоги останутся.`
+                                : `«${confirm.key.name}» перестанет работать сразу. Диалоги и журнал останутся.`}
+                            </p>
+                            {/* 8px, not 4: two bordered buttons closer than that read as one
+                                control split in two, and the safe choice must not look like
+                                half of the dangerous one. */}
+                            <div className="flex shrink-0 gap-2">
+                              <ConfirmInline
+                                actionLabel={
+                                  confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'
                                 }
-                              }}
-                            />
+                                variant={confirm.kind === 'rotate' ? 'primary' : 'danger'}
+                                busy={rotate.isPending || revoke.isPending}
+                                onCancel={() => setConfirm(null)}
+                                onConfirm={() => {
+                                  const { kind, key: target } = confirm
+                                  resetErrors()
+                                  if (kind === 'rotate') {
+                                    rotate.mutate(target.id, {
+                                      onSuccess: (result) => {
+                                        setConfirm(null)
+                                        setSecret({ name: result.key.name, value: result.secret })
+                                        setCreating(true)
+                                      },
+                                    })
+                                  } else {
+                                    revoke.mutate(target.id, { onSuccess: () => setConfirm(null) })
+                                  }
+                                }}
+                              />
+                            </div>
                           </div>
+                          {confirmError ? (
+                            <ErrorNotice error={confirmError} title="Ключ не сохранён" />
+                          ) : null}
                         </section>
                       ) : null}
                     </li>
@@ -500,8 +541,6 @@ export function AccessScreen() {
               </ul>
             </div>
           )}
-
-          {error ? <ErrorNotice error={error} title="Ключ не сохранён" /> : null}
         </section>
       )}
     </div>

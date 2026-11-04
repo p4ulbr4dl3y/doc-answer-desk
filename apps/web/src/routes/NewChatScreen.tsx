@@ -11,13 +11,7 @@ import { EmptyState, ErrorNotice } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
 import { KEEP_PLACE } from '@/lib/nav'
-import {
-  corpusPages,
-  documentName,
-  documentsDative,
-  documentOption,
-  documentsLabel,
-} from '@/lib/format'
+import { corpusPages, documentName, documentOption, documentsLabel } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
 import { usePageTitle } from '@/hooks/usePageTitle'
@@ -36,6 +30,7 @@ export function NewChatScreen() {
   const [query, setQuery] = useState(params.q ?? '')
 
   const allowed = can(me.data, 'ask')
+  const canEdit = can(me.data, 'ingest')
   const corpusEmpty = corpus.data?.total === 0
   // One mapping for every document row: the picker, the chips and the index all name a
   // document the same way (`lib/format`).
@@ -174,32 +169,44 @@ export function NewChatScreen() {
         {corpusEmpty ? (
           <p className="text-body text-ink-soft">
             Документов пока нет.{' '}
-            <Link
-              to="/queue"
-              className="font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 can-hover:decoration-ink"
-            >
-              Добавьте документы
-            </Link>
-            , и ассистент сможет по ним отвечать.
+            {canEdit ? (
+              <>
+                <Link
+                  to="/queue"
+                  className="font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 can-hover:decoration-ink"
+                >
+                  Добавьте документы
+                </Link>
+                , и ассистент сможет по ним отвечать.
+              </>
+            ) : (
+              'Их загружает тот, у кого есть право загрузки.'
+            )}
           </p>
         ) : null}
 
-        {docs.length > 0 ? (
+        {corpus.isError ? (
+          <ErrorNotice
+            error={corpus.error}
+            title="Документы не загрузились"
+            onRetry={() => void corpus.refetch()}
+          />
+        ) : null}
+
+        {/* The chips already say which documents are selected; only the mode that keeps
+            them as context while asking the whole corpus needs a sentence. */}
+        {docs.length > 0 && !strict ? (
           <p className="text-small text-ink-soft">
-            {strict
-              ? `Вопрос только по ${documentsDative(docs.length)}.`
-              : `Выбрано: ${documentsLabel(docs.length)}, но вопрос идёт по всем документам.`}
+            Выбрано: {documentsLabel(docs.length)}, но вопрос идёт по всем документам.
           </p>
         ) : null}
 
         {allowed && !asking ? composer : null}
 
         {!allowed ? (
-          <div className="rounded-panel border border-rule bg-sheet">
-            <EmptyState title="Нельзя задавать вопросы">
-              Ваш доступ не включает вопросы к документам. Попросите администратора его расширить.
-            </EmptyState>
-          </div>
+          <EmptyState title="Нельзя задавать вопросы">
+            Ваш доступ не включает вопросы к документам. Попросите администратора его расширить.
+          </EmptyState>
         ) : null}
 
         {ask.error && !isCancelled(ask.error) ? (

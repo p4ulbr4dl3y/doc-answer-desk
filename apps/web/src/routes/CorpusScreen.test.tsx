@@ -13,7 +13,8 @@ const hooks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/queries', () => ({
-  can: () => true,
+  can: (me: { scopes?: string[] } | undefined, scope: string) =>
+    Boolean(me?.scopes?.some((value) => value === '*' || value === scope)),
   documentsOf: (data: { pages: { documents: DocumentInfo[] }[] } | undefined) =>
     data?.pages.flatMap((page) => page.documents) ?? [],
   useMe: hooks.useMe,
@@ -22,9 +23,11 @@ vi.mock('@/api/queries', () => ({
   useUpdateDocumentMeta: hooks.useUpdateDocumentMeta,
 }))
 
+const params = vi.hoisted(() => ({ search: {} as Record<string, unknown> }))
+
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
-  useSearch: () => ({}),
+  useSearch: () => params.search,
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
     <a href={to}>{children}</a>
   ),
@@ -49,8 +52,17 @@ function document(id: string): DocumentInfo {
   } as DocumentInfo
 }
 
-function given(documents: DocumentInfo[], total = documents.length): void {
-  hooks.useMe.mockReturnValue({ data: { kind: 'token', scopes: ['search', 'ingest'] } })
+function given(
+  documents: DocumentInfo[],
+  total = documents.length,
+  {
+    hasNextPage = total > documents.length,
+    canIngest = true,
+  }: { hasNextPage?: boolean; canIngest?: boolean } = {},
+): void {
+  hooks.useMe.mockReturnValue({
+    data: { kind: 'token', scopes: canIngest ? ['search', 'ingest'] : ['search'] },
+  })
   hooks.useCorpusIndex.mockReturnValue({
     data: { pages: [{ namespace: 'n', documents, total, next_after: null }] },
     isPending: false,
@@ -59,6 +71,7 @@ function given(documents: DocumentInfo[], total = documents.length): void {
     refetch: vi.fn(),
     fetchNextPage: vi.fn(),
     isFetchingNextPage: false,
+    hasNextPage,
   })
   hooks.useDeleteDocument.mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn() })
   hooks.useUpdateDocumentMeta.mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn() })
@@ -67,6 +80,7 @@ function given(documents: DocumentInfo[], total = documents.length): void {
 describe('the documents screen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    params.search = {}
   })
 
   it('prints the verdict on the page when there is nothing to be in a card', () => {
@@ -103,5 +117,34 @@ describe('the documents screen', () => {
     render(<CorpusScreen />)
 
     expect(screen.getByRole('button', { name: 'Показать ещё (4)' })).toBeTruthy()
+  })
+
+  it('does not call a filtered, partly loaded corpus empty', () => {
+    // 250 documents exist; this page holds two and neither carries the tag. The match may
+    // still be on a page nobody loaded, so the screen may not print a verdict at all.
+    params.search = { tags: ['collection=2027'] }
+    given([document('a1'), { ...document('b2'), origin: 'connector' }], 250, {
+      hasNextPage: true,
+    })
+    render(<CorpusScreen />)
+
+    expect(screen.queryByText('Под фильтр ничего не подошло')).toBeNull()
+    // The way to the rest of the corpus stays, even with nothing to show yet.
+    expect(screen.getByRole('button', { name: 'Показать ещё' })).toBeTruthy()
+    // A chip count would describe two rows and claim to describe the corpus.
+    expect(screen.getByRole('button', { name: 'Загруженные' }).querySelector('.numeric')).toBeNull()
+    // The heading says what it counted: the loaded pages.
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
+      'Найдено: 0 документов из загруженных',
+    )
+  })
+
+  it('invites only a reader who may upload an empty corpus', () => {
+    given([], 0, { canIngest: false })
+    render(<CorpusScreen />)
+
+    expect(screen.getByText('Документов пока нет')).toBeTruthy()
+    // Everyone else would land on «Загрузка недоступна»: no button for an act they lack.
+    expect(screen.queryByRole('button', { name: 'Загрузить' })).toBeNull()
   })
 })

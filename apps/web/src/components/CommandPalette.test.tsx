@@ -176,6 +176,14 @@ describe('PaletteDialog', () => {
     expect(screen.getByText('…42.pdf')).toBeInTheDocument()
   })
 
+  it('does not call a failed list an empty search', () => {
+    // A corpus that never arrived is not a corpus with nothing in it: «Ничего не нашлось»
+    // sends the reader looking for another word instead of telling them to retry.
+    dialog({ documents: [], sessions: [], failed: true })
+    expect(screen.getByText('Список не загрузился.')).toBeInTheDocument()
+    expect(screen.queryByText('Ничего не нашлось.')).not.toBeInTheDocument()
+  })
+
   it('tells a reader when a query matches nothing', async () => {
     dialog()
     const input = screen.getByRole('combobox')

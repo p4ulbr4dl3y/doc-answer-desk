@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CreatedKey, KeysResponse, KeyView, MeResponse } from '@/api/types'
+import { ApiError } from '@/lib/errors'
 import { AccessScreen } from '@/routes/AccessScreen'
 
 const hooks = vi.hoisted(() => ({
@@ -47,13 +48,15 @@ function keyView(overrides: Partial<KeyView> = {}): KeyView {
 }
 
 function mutation(overrides: Record<string, unknown> = {}) {
-  return { mutate: vi.fn(), isPending: false, error: null, ...overrides }
+  return { mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null, ...overrides }
 }
 
 function given(options: {
   me?: MeResponse
   keys?: KeysResponse
   create?: Record<string, unknown>
+  update?: Record<string, unknown>
+  rotate?: Record<string, unknown>
   revoke?: Record<string, unknown>
 }): void {
   hooks.useMe.mockReturnValue({
@@ -70,8 +73,8 @@ function given(options: {
     refetch: vi.fn(),
   })
   hooks.useCreateKey.mockReturnValue(mutation(options.create))
-  hooks.useUpdateKey.mockReturnValue(mutation())
-  hooks.useRotateKey.mockReturnValue(mutation())
+  hooks.useUpdateKey.mockReturnValue(mutation(options.update))
+  hooks.useRotateKey.mockReturnValue(mutation(options.rotate))
   hooks.useRevokeKey.mockReturnValue(mutation(options.revoke))
 }
 
@@ -83,7 +86,8 @@ describe('who may open the screen', () => {
   it('turns a key without the admin scope away, in one sentence', () => {
     given({ me: READER })
     render(<AccessScreen />)
-    expect(screen.getByText('Раздел недоступен')).toBeDefined()
+    // The verdict is the screen, so it is the page's only h1 rather than a note under one.
+    expect(screen.getByRole('heading', { level: 1, name: 'Раздел недоступен' })).toBeDefined()
     expect(
       screen.getByText('Ключи выдаёт тот, у кого есть право управлять доступом.'),
     ).toBeDefined()
@@ -285,6 +289,65 @@ describe('destructive actions', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Отозвать' }))
     await user.click(screen.getByRole('button', { name: 'Отозвать' }))
     expect(revoke.mutate).toHaveBeenCalledWith('a1b2c3d4e5f60708', expect.anything())
+  })
+})
+
+describe('one failure, one place', () => {
+  it('clears an older failure before the next act', async () => {
+    const user = userEvent.setup()
+    const create = mutation()
+    const update = mutation()
+    const rotate = mutation()
+    const revoke = mutation()
+    given({ keys: { keys: [keyView()], stale: 0 }, create, update, rotate, revoke })
+    render(<AccessScreen />)
+
+    await user.click(screen.getByRole('button', { name: 'Действия с ключом «Анна П.»' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Переименовать' }))
+
+    // A failure from a different act is not news about this one, so each start clears all
+    // four: the screen can only show the error of the mutation that is actually open.
+    for (const act of [create, update, rotate, revoke]) {
+      expect(act.reset).toHaveBeenCalled()
+    }
+  })
+
+  it('keeps a create failure beside the form that sent it', async () => {
+    const user = userEvent.setup()
+    given({
+      keys: { keys: [keyView()], stale: 0 },
+      create: {
+        isError: true,
+        error: new ApiError('ValidationError', { code: 'ValidationError', status: 422 }),
+      },
+    })
+    render(<AccessScreen />)
+
+    await user.click(screen.getByRole('button', { name: 'Новый ключ' }))
+
+    const sentence = screen.getByText('Проверьте введённые данные и повторите.')
+    expect(sentence.closest('section')?.textContent).toContain('Создать ключ')
+    expect(sentence.closest('section')?.textContent).not.toContain('Анна П.')
+  })
+
+  it('keeps a failed revoke in the row it is about', async () => {
+    const user = userEvent.setup()
+    given({
+      keys: { keys: [keyView(), keyView({ id: 'b2', name: 'Борис' })], stale: 0 },
+      revoke: {
+        isError: true,
+        error: new ApiError('NotFound', { code: 'NotFound', status: 404 }),
+      },
+    })
+    render(<AccessScreen />)
+
+    await user.click(screen.getByRole('button', { name: 'Действия с ключом «Анна П.»' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Отозвать' }))
+
+    const sentence = screen.getByText('Не найдено: возможно, это уже удалили.')
+    const row = sentence.closest('li')
+    expect(row?.textContent).toContain('Анна П.')
+    expect(row?.textContent).not.toContain('Борис')
   })
 })
 

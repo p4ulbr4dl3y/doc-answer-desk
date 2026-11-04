@@ -17,8 +17,10 @@ import type { JobStatus } from '@/api/types'
 import { JobList } from '@/components/JobList'
 import { SourceLine } from '@/components/SourceLine'
 import { DraftList, UploadButton } from '@/components/Uploads'
-import { Card, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
+import { Button, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
 import { ApiError, isConfigError } from '@/lib/errors'
+import { formatBytes } from '@/lib/format'
+import { MAX_UPLOAD_BYTES } from '@/lib/upload'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { usePageDrop, useUploads } from '@/hooks/uploads'
 
@@ -74,6 +76,9 @@ export function QueueScreen() {
   const dragging = usePageDrop(uploads.add)
 
   const open = list.find((job) => job.job_id === openId)
+  // An old `?job=` link that the server has forgotten is not a transient failure: retrying
+  // the same address can only fail again. The way out is the queue without that id.
+  const missingJob = deepLinked.error instanceof ApiError && deepLinked.error.status === 404
   const settled = isSettled(open?.state)
   useEffect(() => {
     if (!settled) return
@@ -117,12 +122,10 @@ export function QueueScreen() {
     return (
       <div className="space-y-4">
         <PageHeader title="Загрузка документов" />
-        <Card>
-          <EmptyState title="Загрузка недоступна">
-            Ваш доступ не включает загрузку документов. Задать вопросы по уже загруженным можно в
-            чате.
-          </EmptyState>
-        </Card>
+        <EmptyState title="Загрузка недоступна">
+          Ваш доступ не включает загрузку документов. Задать вопросы по уже загруженным можно в
+          чате.
+        </EmptyState>
       </div>
     )
   }
@@ -173,7 +176,7 @@ export function QueueScreen() {
           </svg>
           <p className="text-body text-ink">Перетащите файлы в любое место страницы</p>
           <p className="text-caption text-ink-faint">
-            Или вставьте скриншот · PDF, PNG или JPEG до 64 МБ каждый
+            Или вставьте скриншот · PDF, PNG или JPEG до {formatBytes(MAX_UPLOAD_BYTES)} каждый
           </p>
         </div>
       ) : null}
@@ -232,11 +235,24 @@ export function QueueScreen() {
 
       {openId && !open && deepLinked.isPending ? <Spinner label="Загружаю сведения…" /> : null}
       {openId && !open && deepLinked.isError ? (
-        <ErrorNotice
-          error={deepLinked.error}
-          title="Не удалось загрузить сведения"
-          onRetry={() => void deepLinked.refetch()}
-        />
+        missingJob ? (
+          <div className="space-y-3">
+            <ErrorNotice error={deepLinked.error} title="Задание не найдено" />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void navigate({ to: '/queue', search: {} })}
+            >
+              К очереди
+            </Button>
+          </div>
+        ) : (
+          <ErrorNotice
+            error={deepLinked.error}
+            title="Не удалось загрузить сведения"
+            onRetry={() => void deepLinked.refetch()}
+          />
+        )
       ) : null}
 
       {dragging ? (
