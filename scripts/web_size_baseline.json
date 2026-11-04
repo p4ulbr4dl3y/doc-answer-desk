@@ -1,0 +1,13 @@
+{
+  "apps/web/src/api/client.ts": 466,
+  "apps/web/src/api/queries.ts": 768,
+  "apps/web/src/components/Composer.tsx": 408,
+  "apps/web/src/components/SourceLine.tsx": 425,
+  "apps/web/src/components/ui.tsx": 570,
+  "apps/web/src/lib/answer.ts": 564,
+  "apps/web/src/lib/format.ts": 558,
+  "apps/web/src/routes/AccessScreen.tsx": 515,
+  "apps/web/src/routes/CorpusScreen.tsx": 655,
+  "apps/web/src/routes/DocumentScreen.tsx": 1965,
+  "apps/web/src/routes/SessionScreen.tsx": 696
+}

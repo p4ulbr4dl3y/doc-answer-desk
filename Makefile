@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e
+.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e web-size web-size-baseline
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -68,7 +68,7 @@ ui-types: deps
 	uv run python scripts/export_openapi.py > $(UI)/openapi.json
 	cd $(UI) && npm run api:types
 
-ui-check: ui-deps ui-types design
+ui-check: ui-deps ui-types design web-size
 	@git diff --exit-code -- $(UI)/src/api/schema.d.ts || \
 		(echo "ui-check: schema.d.ts is stale, run make ui-types"; exit 1)
 	cd $(UI) && npm run format
@@ -77,6 +77,14 @@ ui-check: ui-deps ui-types design
 	cd $(UI) && npm test
 	cd $(UI) && npm run build
 	@echo "ui-check: ok"
+
+# The web equivalent of `make size` (ADR-0060): a screen or a data module that keeps
+# several reasons to change may not grow, and no new one may appear.
+web-size:
+	uv run python scripts/web_size_check.py
+
+web-size-baseline:
+	uv run python scripts/web_size_check.py --write
 
 # Browser smoke: the built SPA with intercepted API responses. No backend, no OCR fixtures.
 ui-e2e: ui-deps ui-types
