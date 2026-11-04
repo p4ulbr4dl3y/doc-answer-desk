@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from ocrrag_core.ports import LexicalIndex, Store
 from ocrrag_core.registry import Registry
+from ocrrag_plugin_store_pgvector.mapping import hit
 from ocrrag_plugin_store_pgvector.settings import PgVectorSettings
 from pydantic import ValidationError
 
@@ -23,6 +24,23 @@ def test_the_store_is_also_the_lexical_capability() -> None:
     assert store.settings_model is PgVectorSettings
     assert store.capabilities.incremental
     assert store.capabilities.extra["analyzer"] == "russian"
+
+
+def test_a_hit_carries_the_document_uri_not_the_store_name() -> None:
+    """`source` is what a citation opens, not which plugin produced the row."""
+    row = (
+        "chunk-1",
+        "doc-1",
+        "текст",
+        0,
+        0,
+        0,
+        (),
+        {},
+        0.5,
+        "s3://corpus/scan.pdf",
+    )
+    assert hit(row, "cosine").source == "s3://corpus/scan.pdf"
 
 
 def test_settings_require_dim_and_a_safe_table_name() -> None:

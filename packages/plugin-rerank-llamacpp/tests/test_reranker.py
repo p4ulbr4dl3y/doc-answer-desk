@@ -103,7 +103,7 @@ async def test_sorts_descending_and_truncates_to_top_n():
     assert [h.score for h in out] == [0.9, 0.5]
 
 
-async def test_marks_score_kind_and_provenance():
+async def test_marks_score_kind_and_keeps_the_document_source():
     handler, _ = recording()
     reranker = await make(handler, model="edge150m-Q8_0.gguf")
     try:
@@ -111,7 +111,7 @@ async def test_marks_score_kind_and_provenance():
     finally:
         await reranker.aclose()
     assert out[0].score_kind == "rerank"
-    assert out[0].source == "llamacpp:edge150m-Q8_0.gguf"
+    assert out[0].source == "pgvector", "a reranker scores a chunk, it does not own its uri"
     assert out[0].chunk == hit(0).chunk
 
 

@@ -13,6 +13,8 @@ from ocrrag_core import (
     PluginDeps,
     RerankOptions,
     RetrievalRequest,
+    RetrieveOptions,
+    StageOptions,
     StageRef,
 )
 from ocrrag_core.testing import FakeRetriever, FakeSettings
@@ -46,6 +48,17 @@ class _PerQueryRetriever(FakeRetriever):
         return [_hit(f"c-{request.query}")]
 
 
+class _PoolRetriever(FakeRetriever):
+    """Returns a ranked pool of `request.k` chunks, like a real store."""
+
+    def __init__(self, size: int = 40) -> None:
+        super().__init__()
+        self.size = size
+
+    async def retrieve(self, request: RetrievalRequest) -> Sequence[Hit]:  # type: ignore[override]
+        return [_hit(f"c{index}") for index in range(min(request.k, self.size))]
+
+
 class _AnchorReranker:
     name = "anchor"
     protocol_version = "reranker@2"
@@ -54,6 +67,7 @@ class _AnchorReranker:
 
     def __init__(self) -> None:
         self.anchors: list[str] = []
+        self.sizes: list[int] = []
 
     async def setup(self, config: Any, deps: PluginDeps) -> None:
         return None
@@ -63,11 +77,25 @@ class _AnchorReranker:
 
     async def rerank(self, query: str, hits: Sequence[Hit], opts: RerankOptions) -> list[Hit]:
         self.anchors.append(query)
-        return list(hits)
+        self.sizes.append(len(hits))
+        return list(hits)[: opts.top_n]
 
 
-async def _pipeline(retriever: _PerQueryRetriever, reranker: _AnchorReranker) -> Pipeline:
-    spec = default_options()
+def _wide_options() -> StageOptions:
+    """The production split: 40 candidates retrieved, 8 shown by the rerank window."""
+
+    return default_options().model_copy(
+        update={"retrieve": RetrieveOptions(k=40), "rerank": RerankOptions(top_n=8)}
+    )
+
+
+async def _pipeline(
+    retriever: _PerQueryRetriever | _PoolRetriever,
+    reranker: _AnchorReranker,
+    *,
+    options: StageOptions | None = None,
+) -> Pipeline:
+    spec = options or default_options()
     stages = (
         StageRef(port="embedder", plugin="fake"),
         StageRef(port="retriever", plugin="fake"),
@@ -148,3 +176,34 @@ async def test_a_deep_pass_can_run_out_of_fresh_chunks() -> None:
         await pipeline.aclose()
 
     assert hits == [], "the answerer gets an empty result, not a repeat dressed as new"
+
+
+async def test_a_second_pass_reaches_ranks_below_the_rerank_window() -> None:
+    """Excluding the first 8 must return ranks 9..16, not an empty list."""
+    retriever = _PoolRetriever()
+    reranker = _AnchorReranker()
+    pipeline = await _pipeline(retriever, reranker, options=_wide_options())
+    first = tuple(f"c{index}" for index in range(8))
+    try:
+        hits = await pipeline.retrieve_many(["пени"], k=8, anchor="вопрос", exclude=first)
+    finally:
+        await pipeline.aclose()
+
+    assert [hit.chunk.id for hit in hits] == [f"c{index}" for index in range(8, 16)]
+    assert reranker.sizes == [32], "the reranker saw the pool minus the shown chunks"
+
+
+async def test_a_narrow_k_does_not_shrink_the_candidate_pool() -> None:
+    """`k=3` cuts the answer, not the 40 candidates the reranker scores."""
+    retriever = _PoolRetriever()
+    reranker = _AnchorReranker()
+    pipeline = await _pipeline(retriever, reranker, options=_wide_options())
+    try:
+        hits = await pipeline.retrieve("пени", k=3)
+        many = await pipeline.retrieve_many(["пени"], k=3, anchor="вопрос")
+    finally:
+        await pipeline.aclose()
+
+    assert [hit.chunk.id for hit in hits] == ["c0", "c1", "c2"]
+    assert [hit.chunk.id for hit in many] == ["c0", "c1", "c2"]
+    assert reranker.sizes == [40, 40], "both facades asked the store for retrieve.k"

@@ -244,7 +244,7 @@ async def test_sources_without_a_connector_is_a_config_error():
 
 
 async def test_ask_retrieves_the_requested_window():
-    """`k` is the pool depth, `candidates` may widen it; neither changes stored bytes."""
+    """`k` cuts the result, `retrieve.k` is the pool, `candidates` overrides it."""
 
     class RecordingStore(FakeStore):
         def __init__(self) -> None:
@@ -265,7 +265,7 @@ async def test_ask_retrieves_the_requested_window():
     finally:
         await pipeline.aclose()
 
-    assert store.depths == [2, 5, 3], "spec retrieve.k is the default, candidates widens"
+    assert store.depths == [3, 5, 3], "k does not shrink the pool; candidates overrides it"
 
 
 async def test_ingest_names_the_document_from_its_own_heading():

@@ -77,6 +77,21 @@ async def test_query_filters_k0_and_scores(store: PgVectorStore, ns: str) -> Non
     assert by_attr[0].chunk.attrs == {"lang": "ru"}
 
 
+async def test_hits_carry_the_document_uri(store: PgVectorStore, ns: str) -> None:
+    """Dense and lexical hits name the document, not the store that read the row."""
+    document = seed_document("doc-src")
+    items = seed_items(document.id, 2, DIM)
+    await store.replace_document(ns, document.id, items, source=document.source, document=document)
+
+    dense = await store.query(ns, items[0].embedding, 5)
+    assert dense
+    assert all(item.source == document.source for item in dense)
+
+    lexical = await store.search_lexical(ns, "chunk", 5)
+    assert lexical
+    assert all(item.source == document.source for item in lexical)
+
+
 async def test_update_document_meta_writes_document_and_chunks(
     store: PgVectorStore, ns: str
 ) -> None:

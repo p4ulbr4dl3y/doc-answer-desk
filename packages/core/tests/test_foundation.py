@@ -352,6 +352,37 @@ async def test_hit_score_kind_is_never_ambiguous():
         await pipeline.aclose()
 
 
+async def test_hits_and_citations_carry_the_document_uri_not_the_plugin_name():
+    class SourcedStore(FakeStore):
+        """FakeStore that reports the uri, like the pgvector store does."""
+
+        async def query(self, ns, vec, k, flt=None):  # type: ignore[no-untyped-def]
+            hits = await super().query(ns, vec, k, flt)
+            return [
+                hit.model_copy(
+                    update={"source": self._sources.get((ns, hit.chunk.document_id), "")}
+                )
+                for hit in hits
+            ]
+
+    pipeline = await Pipeline.build(
+        make_spec(extra=("reranker",)), make_registry(store={"fake": SourcedStore})
+    )
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        hits = await pipeline.retrieve("аренда")
+        assert hits
+        assert all(hit.source == DOC_URI for hit in hits), (
+            "a store or reranker name is not where the chunk came from"
+        )
+
+        answer = await pipeline.ask("аренда")
+        assert answer.citations
+        assert all(citation.source == DOC_URI for citation in answer.citations)
+    finally:
+        await pipeline.aclose()
+
+
 async def test_fused_hits_are_tagged_rrf():
     options = StageOptions(
         chunk=make_spec().options.chunk,

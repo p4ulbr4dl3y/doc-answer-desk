@@ -318,9 +318,10 @@ class Pipeline:
         query: str,
         *,
         k: int | None = None,
+        candidates: int | None = None,
         flt: StoreFilter | None = None,
     ) -> list[Hit]:
-        return await retrieve(self, query, k=k, flt=flt)
+        return await retrieve(self, query, k=k, candidates=candidates, flt=flt)
 
     async def retrieve_many(
         self,

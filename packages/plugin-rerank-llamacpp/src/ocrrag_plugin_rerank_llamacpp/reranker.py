@@ -104,11 +104,13 @@ class LlamaCppReranker:
     # --- internals ---------------------------------------------------------
 
     def _reranked(self, score: float, hit: Hit) -> Hit:
+        # `source` is the document uri the store attached: a reranker changes the score,
+        # not where the chunk came from. Overwriting it with the plugin name made every
+        # citation point at `llamacpp:<model>` instead of the document.
         return hit.model_copy(
             update={
                 "score": score,
                 "score_kind": RERANK_SCORE_KIND,
-                "source": f"{self.name}:{self._settings.model}",
             }
         )
 

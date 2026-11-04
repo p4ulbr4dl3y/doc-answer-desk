@@ -15,10 +15,37 @@ from typing import TYPE_CHECKING
 from .errors import CapabilityMismatch, ConfigError, EmbedFailed
 from .fusion import reciprocal_rank_fusion
 from .ports import LexicalIndex, Reranker, Retriever
-from .types import Embedding, Hit, RetrievalRequest, StoreFilter
+from .types import Embedding, Hit, RetrievalRequest, StageOptions, StoreFilter
 
 if TYPE_CHECKING:
     from .pipeline import Pipeline
+
+
+def _window(pipeline: Pipeline, k: int | None) -> int:
+    """How many hits the caller sees when it did not name `k`.
+
+    A reranked pipeline shows the rerank window; without a reranker there is no such
+    stage, so the configured retrieval window is the answer.
+    """
+    if k is not None:
+        return k
+    opts = pipeline.spec.options
+    return opts.rerank.top_n if pipeline._parts.get("reranker") is not None else opts.retrieve.k
+
+
+def _pool(opts: StageOptions, wanted: int, candidates: int | None = None) -> int:
+    """The candidate window the reranker sees, never the final `k`.
+
+    `retrieve.k` is how deep the store is asked to search; `k` only cuts the ranked
+    list afterwards. A caller asking for a narrow window still gets the configured
+    pool, so a chunk dense retrieval ranked below `k` can be promoted. An explicit
+    `candidates` replaces the configured pool; a spec that leaves `retrieve.k` at
+    zero falls back to the rerank window.
+    """
+    if candidates is not None:
+        return max(wanted, candidates)
+    configured = opts.retrieve.k
+    return max(wanted, configured) if configured > 0 else max(wanted, opts.rerank.top_n)
 
 
 async def retrieve(
@@ -26,10 +53,19 @@ async def retrieve(
     query: str,
     *,
     k: int | None = None,
+    candidates: int | None = None,
     flt: StoreFilter | None = None,
 ) -> list[Hit]:
-    """Embed -> dense/hybrid search -> optional rerank. Public for eval and debugging."""
+    """Embed -> dense/hybrid search -> rerank -> the requested window.
+
+    `k` is the number of hits to return; without it the rerank window (`top_n`) is the
+    answer. `candidates` overrides the pre-rerank pool; without it the store is asked
+    for `retrieve.k`, so `k < retrieve.k` does not shrink what the reranker can see.
+    """
     opts = pipeline.spec.options
+    wanted = _window(pipeline, k)
+    if wanted <= 0:
+        return []
     embedder = pipeline._need("embedder")
     vectors = await pipeline._stage(
         "embedder", "embed", lambda: embedder.embed([query], opts.embed, kind="query")
@@ -37,9 +73,8 @@ async def retrieve(
     if len(vectors) != 1:
         raise EmbedFailed(f"embedder returned {len(vectors)} vectors for one query")
     vec = vectors[0]
-    wanted = k or opts.retrieve.k
-    hits = await pipeline._search_vec(query, vec, wanted, flt)
-    return await pipeline._rerank(query, hits)
+    hits = await pipeline._search_vec(query, vec, _pool(opts, wanted, candidates), flt)
+    return (await pipeline._rerank(query, hits))[:wanted]
 
 
 async def retrieve_many(
@@ -59,15 +94,20 @@ async def retrieve_many(
     scores it against the wrong thing. The rerank pool is capped, so three queries
     cost three embeddings and one rerank, not three reranks.
 
-    `exclude` drops already-shown chunks after reranking: the model asked again
-    because the answer was not in what it saw, so the next slice is the useful one.
+    `exclude` drops already-shown chunks before reranking: the model asked again
+    because the answer was not in what it saw, so the next slice is the useful one,
+    and the reranker spends its scores on fresh evidence instead of re-reading the
+    window it already returned. The pool is `retrieve.k`, independent of `k`, so a
+    second pass can walk down ranks below the first pass's `top_n`.
     """
     cleaned = [query.strip() for query in queries if query.strip()]
     if not cleaned:
         return []
     opts = pipeline.spec.options
-    wanted = k or opts.retrieve.k
-    pool = max(wanted, opts.rerank.top_n)
+    wanted = _window(pipeline, k)
+    if wanted <= 0:
+        return []
+    pool = _pool(opts, wanted)
     vectors = await pipeline._embed_queries(cleaned)
     lists: list[list[Hit]] = []
     for query, vec in zip(cleaned, vectors, strict=True):
@@ -75,10 +115,10 @@ async def retrieve_many(
     fused = (
         lists[0] if len(lists) == 1 else reciprocal_rank_fusion(lists, k=opts.retrieve.rrf_k)[:pool]
     )
-    reranked = await pipeline._rerank(anchor or cleaned[0], fused)
     if exclude:
         shown = set(exclude)
-        reranked = [hit for hit in reranked if hit.chunk.id not in shown]
+        fused = [hit for hit in fused if hit.chunk.id not in shown]
+    reranked = await pipeline._rerank(anchor or cleaned[0], fused)
     return reranked[:wanted]
 
 
@@ -137,13 +177,21 @@ async def _search_vec(
 
 
 async def _rerank(pipeline: Pipeline, query: str, hits: list[Hit]) -> list[Hit]:
+    """Score every candidate and let the caller cut the window.
+
+    `rerank.top_n` is the stage's own output cap, but the caller's `k` and the
+    `exclude` list decide what is useful: asking the plugin for the whole pool keeps
+    ranks below `top_n` available to a second pass. The plugin still sorts and
+    honours `top_n`, so conformance is unchanged.
+    """
     reranker = pipeline._parts.get("reranker")
     if reranker is None:
         return hits
     if not isinstance(reranker, Reranker):
         raise ConfigError("reranker stage does not implement Reranker")
+    if not hits:
+        return []
+    opts = pipeline.spec.options.rerank.model_copy(update={"top_n": len(hits)})
     return list(
-        await pipeline._stage(
-            "reranker", "rerank", lambda: reranker.rerank(query, hits, pipeline.spec.options.rerank)
-        )
+        await pipeline._stage("reranker", "rerank", lambda: reranker.rerank(query, hits, opts))
     )

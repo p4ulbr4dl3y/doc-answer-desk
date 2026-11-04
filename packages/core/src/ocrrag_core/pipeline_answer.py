@@ -19,6 +19,7 @@ import anyio
 
 from .errors import DeadlineExceeded, OcrRagError
 from .packing import pack
+from .pipeline_retrieval import _window
 from .ports import MultiSearchFn, SearchFn
 from .snippet import citation_snippet
 from .types import (
@@ -141,10 +142,12 @@ async def ask(
 ) -> Answer:
     """One question. `history` is earlier dialogue, passed through to the answerer.
 
-    `k` is the retrieval window the answerer sees; the spec's `retrieve.k` is the
-    default. `candidates` widens the pre-rerank pool, the same split `/search` exposes:
-    a chunk dense retrieval ranks below `k` can still reach the reranker. Both are
-    per-request because they change cost, not stored bytes.
+    `k` is the retrieval window the answerer sees; the spec's `rerank.top_n` is the
+    default when a reranker is configured, otherwise `retrieve.k`. `candidates`
+    overrides the pre-rerank pool, the same split `/search` exposes: a chunk dense
+    retrieval ranks below `k` can still reach the reranker. Without `candidates` the
+    pool is the spec's `retrieve.k`, independent of `k`. Both are per-request because
+    they change cost, not stored bytes.
 
     `hits` reuses a retrieval the caller already did, so a harness that scores
     retrieval ids does not pay for the same search twice; when it is given, `k` and
@@ -195,12 +198,16 @@ async def ask(
         answer_opts = opts.answer.model_copy(
             update={"history": tuple(history), "progress": collect, "flt": flt}
         )
-        wanted = k if k is not None else opts.retrieve.k
+        wanted = _window(pipeline, k)
         if hits is not None:
             found = list(hits)
         else:
-            pool = wanted if candidates is None else max(wanted, candidates)
-            found = (await pipeline.retrieve(query, k=pool, flt=flt))[:wanted]
+            # The pool is the configured retrieval window, not `k`: a narrow answer
+            # window must not shrink what the reranker can promote. `candidates` is
+            # the caller's explicit override, never narrower than the window.
+            found = (await pipeline.retrieve(query, k=wanted, candidates=candidates, flt=flt))[
+                :wanted
+            ]
         found = pack(
             found,
             max_per_document=(

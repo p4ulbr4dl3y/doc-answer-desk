@@ -94,9 +94,10 @@ _LEXICAL_SQL = sql.SQL(
         SELECT chunk_id, score FROM scored ORDER BY score DESC, chunk_id LIMIT %s
     )
     SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
-           c.block_ids, c.attrs, best.score
+           c.block_ids, c.attrs, best.score, coalesce(d.source, '') AS source
     FROM best
     JOIN {table} AS c ON c.ns = %s AND c.chunk_id = best.chunk_id
+    LEFT JOIN {documents} AS d ON d.ns = c.ns AND d.document_id = c.document_id
     ORDER BY best.score DESC, best.chunk_id
     """
 )
@@ -134,7 +135,11 @@ async def search_lexical(
         return []
     settings = store._need_settings()
     where, params = mapping.where(ns, flt)
-    stmt = _LEXICAL_SQL.format(table=sql.Identifier(schema.table(store)), where=where)
+    stmt = _LEXICAL_SQL.format(
+        table=sql.Identifier(schema.table(store)),
+        documents=sql.Identifier(schema.documents_table(store)),
+        where=where,
+    )
     async with store._connection() as conn, conn.cursor() as cur:
         await backfill_doc_len(store, conn, ns)
         # Order follows the statement: scope, the `where` clause, BM25 weights, the limit

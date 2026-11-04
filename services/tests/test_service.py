@@ -454,7 +454,7 @@ async def test_ask_forwards_the_retrieval_window(tmp_path: Path) -> None:
         narrow = await service.ask(LOCAL_PRINCIPAL, "акт", k=1)
         await service.ask(LOCAL_PRINCIPAL, "акт", k=2, candidates=5)
 
-    assert store.depths == [1, 5], "candidates widens the pool before the k cut"
+    assert store.depths == [40, 5], "k cuts the result; candidates overrides the pool"
     assert len(narrow.citations) == 1, "the answerer must see the requested window"
 
 

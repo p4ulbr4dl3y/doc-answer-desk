@@ -82,11 +82,12 @@ def vector_literal(store: PgVectorStore, vec: Sequence[float]) -> str:
 
 
 def hit(row: tuple[Any, ...], score_kind: ScoreKind) -> Hit:
+    """A chunk row plus its document's uri: `Hit.source` is an address, not a stage name."""
     return Hit(
         chunk=chunk(row[:8]),
         score=float(row[8]),
         score_kind=score_kind,
-        source="pgvector",
+        source=str(row[9] or ""),
     )
 
 

@@ -219,15 +219,19 @@ immutable`: URL адресует хеш источника, номер стра�
 `/search` возвращает те же хиты, что видит answerer, без генерации ответа: это инструмент
 проверки retrieval. Хит - `{chunk_id, document_id, page_from, page_to, text, score,
 score_kind, source, snippet}`. `score_kind` (`cosine`, `lexical`, `bm25`, `rrf`, `rerank`,
-`other`) говорит, с чем сравним `score`; `snippet` - окно `text` вокруг совпадения.
-`max_per_document` ограничивает число хитов одного документа и в `/search`, и в `/ask`.
+`other`) говорит, с чем сравним `score`; `snippet` - окно `text` вокруг совпадения, а
+`source` - uri документа из store, не имя плагина (ADR-0063). `k` - сколько хитов
+вернуть; `candidates` - пул, который видит реранкер (по умолчанию `retrieve.k`), и `k`
+его не сужает. `max_per_document` ограничивает число хитов одного документа и в
+`/search`, и в `/ask`.
 `session` минтит клиент по `SESSION_ID_PATTERN`; история хранится в `data/sessions`, а не в
 процессе.
 
 `answer` - `{text, citations[], grounding, refused, truncated, steps[], escalation, attrs}`:
 
 - `citations[]` - `{document_id, chunk_id, page_from, page_to, snippet, source, block_ids[]}`;
-  `block_ids` связывает цитату с блоком скана, пустой список значит «подсветки нет»;
+  `source` - тот же uri документа, что у хита; `block_ids` связывает цитату с блоком
+  скана, пустой список значит «подсветки нет»;
 - `refused` - утверждение answerer о корпусе, а не догадка по формулировке: `true` -
   ответа в корпусе нет, `false` - ответ есть, `null` - answerer не сказал;
 - `truncated` - модель упёрлась в лимит токенов; `grounding` - `answerer`, если цитаты

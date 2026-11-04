@@ -99,13 +99,21 @@ async def query(
         """
         WITH q AS (SELECT %s::vector AS vec)
         SELECT c.chunk_id, c.document_id, c.text, c.page_from, c.page_to, c.order_idx,
-               c.block_ids, c.attrs, 1 - (c.embedding <=> q.vec) AS score
-        FROM {table} AS c, q
+               c.block_ids, c.attrs, 1 - (c.embedding <=> q.vec) AS score,
+               coalesce(d.source, '') AS source
+        FROM {table} AS c
+        CROSS JOIN q
+        LEFT JOIN {documents} AS d
+               ON d.ns = c.ns AND d.document_id = c.document_id
         WHERE {where}
         ORDER BY c.embedding <=> q.vec, c.chunk_id
         LIMIT %s
         """
-    ).format(table=sql.Identifier(schema.table(store)), where=where)
+    ).format(
+        table=sql.Identifier(schema.table(store)),
+        documents=sql.Identifier(schema.documents_table(store)),
+        where=where,
+    )
     args = [mapping.vector_literal(store, vec), *params, k]
     rows = await fetch_ann(store, stmt, args, k=k)
     return [mapping.hit(row, "cosine") for row in rows]

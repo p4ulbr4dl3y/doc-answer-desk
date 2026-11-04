@@ -52,7 +52,7 @@ async def search(
     _check_range("candidates", pool, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
     if max_per_document is not None:
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
-    hits = await service._pipeline.retrieve(query, k=pool, flt=flt)
+    hits = await service._pipeline.retrieve(query, k=pool, candidates=candidates, flt=flt)
     kept = dedupe_by_document(hits, max_per_document) if max_per_document else list(hits)
     return tuple(SearchHit.from_hit(hit, claim=query) for hit in kept[:k])
 
