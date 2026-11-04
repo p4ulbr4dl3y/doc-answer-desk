@@ -12,13 +12,13 @@ tens of megabytes and would be re-read on every backup of the vector table (ADR-
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import os
 import re
+import threading
 import unicodedata
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import NamedTuple, Protocol, runtime_checkable
 
 import anyio
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
@@ -196,12 +196,25 @@ class PageCacheStore(Protocol):
     async def delete_document(self, digest: str) -> int: ...
 
 
+class _PageEntry(NamedTuple):
+    """What the cache knows about one page without asking the disk again."""
+
+    size: int
+    mtime: float
+
+
 class PageCache:
     """Rendered pages on disk, bounded by total size and evicted by last use.
 
     A page is addressed by the source hash, its index and the long side, so a second
     viewer opening the same citation is a file read, not a rasterisation. The cache never
     raises on a miss or an unreadable file: a broken cache is still a miss.
+
+    Size and last-use time live in an index: it is read from the directory once, on
+    construction, and then kept current by `get`, `put` and `delete_document`. A save is
+    therefore one file write plus one eviction pass over the index, not a recursive walk
+    with a `stat()` per cached page. A restart rebuilds the same index from the disk: a
+    page's mtime is its last use, so the LRU order survives the process too.
     """
 
     def __init__(
@@ -212,6 +225,21 @@ class PageCache:
     ) -> None:
         self.root = Path(root).expanduser()
         self.max_bytes = max_bytes
+        self._lock = threading.Lock()
+        self._entries: dict[Path, _PageEntry] = self._scan()
+
+    def _scan(self) -> dict[Path, _PageEntry]:
+        """Read the whole cache once; every later write updates the result in memory."""
+        entries: dict[Path, _PageEntry] = {}
+        if not self.root.exists():
+            return entries
+        for path in self.root.rglob("*.webp"):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            entries[path] = _PageEntry(stat.st_size, stat.st_mtime)
+        return entries
 
     def path_for(self, digest: str, index: int, side: int) -> Path:
         if not _SHA256_RE.fullmatch(digest):
@@ -224,6 +252,11 @@ class PageCache:
         path = self.path_for(digest, index, side)
         try:
             data = await anyio.to_thread.run_sync(path.read_bytes)
+        except FileNotFoundError:
+            # Somebody removed the page behind the cache's back: forget it rather than
+            # let a dead entry keep occupying the byte budget.
+            await anyio.to_thread.run_sync(self._forget, path)
+            return None
         except OSError:
             return None
         await anyio.to_thread.run_sync(self._touch, path)
@@ -250,13 +283,35 @@ class PageCache:
             try:
                 path.unlink()
             except FileNotFoundError:
+                self._forget(path)
                 continue
+            except OSError:
+                continue
+            self._forget(path)
             removed += 1
         return removed
 
     def _touch(self, path: Path) -> None:
-        with contextlib.suppress(OSError):
+        """Move a page to the newest end of the LRU order, on disk and in the index."""
+        try:
             os.utime(path, None)
+            stat = path.stat()
+        except OSError:
+            return
+        with self._lock:
+            self._entries[path] = _PageEntry(stat.st_size, stat.st_mtime)
+
+    def _remember(self, path: Path) -> None:
+        try:
+            stat = path.stat()
+        except OSError:
+            return
+        with self._lock:
+            self._entries[path] = _PageEntry(stat.st_size, stat.st_mtime)
+
+    def _forget(self, path: Path) -> None:
+        with self._lock:
+            self._entries.pop(path, None)
 
     def _write(self, target: Path, data: bytes) -> None:
         ensure_private_dir(self.root)
@@ -269,32 +324,32 @@ class PageCache:
                 os.fsync(file.fileno())
             # The temp file is already 0600, so the rename cannot widen the cached page.
             os.replace(temporary, target)
+            self._remember(target)
         finally:
             temporary.unlink(missing_ok=True)
 
     def _evict(self) -> None:
-        """Drop least recently opened files until the cache fits its ceiling."""
-        if not self.root.exists():
-            return
-        entries: list[tuple[float, int, Path]] = []
-        total = 0
-        for path in self.root.rglob("*.webp"):
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            entries.append((stat.st_mtime, stat.st_size, path))
-            total += stat.st_size
-        if total <= self.max_bytes:
-            return
-        for _, size, path in sorted(entries):
+        """Drop least recently opened files until the cache fits its ceiling.
+
+        The total and the order come from the index, so this is one pass over the pages
+        the cache knows about, with no directory walk and no extra `stat()` per page.
+        """
+        with self._lock:
+            total = sum(entry.size for entry in self._entries.values())
+            if total <= self.max_bytes:
+                return
+            victims = sorted(self._entries.items(), key=lambda item: (item[1].mtime, item[0]))
+        for path, entry in victims:
             if total <= self.max_bytes:
                 break
             try:
                 path.unlink()
-            except OSError:
-                continue
-            total -= size
+            except OSError as exc:
+                # Already gone counts as evicted; any other failure leaves it on disk.
+                if not isinstance(exc, FileNotFoundError):
+                    continue
+            self._forget(path)
+            total -= entry.size
 
 
 __all__ = [

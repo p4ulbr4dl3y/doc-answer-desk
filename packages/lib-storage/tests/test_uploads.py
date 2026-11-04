@@ -141,6 +141,70 @@ async def test_the_cache_evicts_least_recently_opened_pages(tmp_path: Path) -> N
     assert await cache.get(digest, 1, 100) == b"123456"
 
 
+async def test_eviction_drops_the_page_not_opened_recently(tmp_path: Path) -> None:
+    cache = PageCache(tmp_path, max_bytes=10)
+    digest = "e" * 64
+
+    await cache.put(digest, 1, 100, b"12345")
+    await cache.put(digest, 0, 100, b"12345")
+    assert await cache.get(digest, 0, 100) == b"12345", "page 0 is now the newest"
+
+    await cache.put(digest, 2, 100, b"12345")
+
+    assert await cache.get(digest, 1, 100) is None, "the untouched page goes first"
+    assert await cache.get(digest, 0, 100) == b"12345"
+    assert await cache.get(digest, 2, 100) == b"12345"
+
+
+async def test_saving_a_page_does_not_walk_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = PageCache(tmp_path)
+    digest = "d" * 64
+    await cache.put(digest, 0, 100, b"first")
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a page save must not scan the cache directory")
+
+    monkeypatch.setattr(Path, "rglob", forbidden)
+    monkeypatch.setattr(os, "scandir", forbidden)
+
+    await cache.put(digest, 1, 100, b"second")
+
+    assert await cache.get(digest, 1, 100) == b"second"
+    assert await cache.get(digest, 0, 100) == b"first"
+
+
+async def test_a_new_instance_restores_sizes_and_lru_order(tmp_path: Path) -> None:
+    digest = "c" * 64
+    cache = PageCache(tmp_path, max_bytes=20)
+    await cache.put(digest, 0, 100, b"123456")
+    await cache.put(digest, 1, 100, b"123456")
+    # Simulate last use across a restart: the rebuild reads these mtimes, not the order
+    # the files were created in, so page 0 is newer than page 1.
+    os.utime(cache.path_for(digest, 0, 100), (2_000_000, 2_000_000))
+    os.utime(cache.path_for(digest, 1, 100), (1_000_000, 1_000_000))
+
+    restarted = PageCache(tmp_path, max_bytes=20)
+    await restarted.put(digest, 2, 100, b"x" * 12)
+
+    assert await restarted.get(digest, 1, 100) is None, "the restored index knows both sizes"
+    assert await restarted.get(digest, 0, 100) == b"123456", "and keeps the newest page"
+    assert await restarted.get(digest, 2, 100) == b"x" * 12
+
+
+async def test_a_page_removed_behind_the_cache_is_a_miss(tmp_path: Path) -> None:
+    cache = PageCache(tmp_path)
+    digest = "f" * 64
+    await cache.put(digest, 0, 100, b"data")
+
+    cache.path_for(digest, 0, 100).unlink()
+
+    assert await cache.get(digest, 0, 100) is None
+    await cache.put(digest, 1, 100, b"next")
+    assert await cache.get(digest, 1, 100) == b"next"
+
+
 async def test_an_uploaded_blob_and_its_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
