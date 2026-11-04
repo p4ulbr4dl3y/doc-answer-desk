@@ -37,6 +37,7 @@ from typing import Final, Literal
 import anyio
 from pydantic import BaseModel, ConfigDict, Field
 
+from .data_paths import DEFAULT_KEYS_PATH, KEYS_FILE_ENV, default_keys_path
 from .private_fs import ensure_private_dir, open_private
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,6 @@ KNOWN_SCOPES: Final[tuple[str, ...]] = (
     ADMIN_SCOPE,
 )
 MAX_KEY_NAME: Final[int] = 80
-DEFAULT_KEYS_PATH: Final[Path] = Path.home() / ".local" / "share" / "ocrrag" / "keys.json"
 # Usage counters move on every request; writing the whole file that often would turn a
 # read-only screen into disk churn. A crash can lose a few seconds of counters, never a key.
 FLUSH_INTERVAL_S: Final[float] = 5.0
@@ -182,15 +182,16 @@ class KeyStore:
     # --- lifecycle ----------------------------------------------------------
 
     @classmethod
-    def open(cls, path: str | Path = DEFAULT_KEYS_PATH) -> KeyStore:
+    def open(cls, path: str | Path | None = None) -> KeyStore:
         """Load the file, or start an empty store. A broken file stops the API.
 
+        `path=None` follows `OCRAG_KEYS_FILE` at call time; an explicit path always wins.
         Silently starting empty would look identical to "all keys were deleted" and would
         hand a fresh deployment an empty key list with working tokens missing, so a
         read or parse failure is a configuration error, not a default. Runs before the first
         request, so this one read stays synchronous.
         """
-        resolved = Path(path).expanduser()
+        resolved = Path(path).expanduser() if path is not None else default_keys_path()
         store = cls(resolved, {}, resolved.with_name(AUDIT_NAME))
         if not resolved.exists():
             return store
@@ -476,6 +477,7 @@ __all__ = [
     "ADMIN_SCOPE",
     "AUDIT_NAME",
     "DEFAULT_KEYS_PATH",
+    "KEYS_FILE_ENV",
     "KEY_PREFIX",
     "KNOWN_SCOPES",
     "MAX_KEY_NAME",
@@ -490,6 +492,7 @@ __all__ = [
     "KeyStatus",
     "KeyStore",
     "KeyUsage",
+    "default_keys_path",
     "digest_of",
     "hint_of",
     "mint_secret",

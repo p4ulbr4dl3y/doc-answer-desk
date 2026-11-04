@@ -6,16 +6,14 @@ import uuid
 
 import psycopg
 import pytest
-from conftest import make_store
+from conftest import DSN, TABLE, drop_tables, make_store
 from ocrrag_core.conformance.lexical import check_lexical
 from ocrrag_core.types import Chunk, ChunkVec, StoreFilter
-from ocrrag_plugin_store_pgvector.settings import LOCAL_DSN
 from ocrrag_plugin_store_pgvector.store import PgVectorStore
 
 DIM = 8
-TABLE = "chunks"
 
-pytestmark = [pytest.mark.integration]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 def _seed(doc_id: str, texts: list[str]) -> list[ChunkVec]:
@@ -121,7 +119,7 @@ async def test_idf_weighs_a_rare_term_above_a_common_one(store: PgVectorStore, n
     )
 
 
-async def test_term_frequency_saturates(ns: str) -> None:
+async def test_term_frequency_saturates(pg_available: bool, ns: str) -> None:
     """Repeating a term adds less and less, so one chunk cannot win by repetition alone."""
     store = await make_store(bm25_b=0.0)  # no length normalisation: isolate the tf part
     try:
@@ -159,7 +157,7 @@ async def test_length_normalisation_prefers_the_short_chunk(store: PgVectorStore
 
 
 def _doc_lengths(ns: str, table: str = TABLE) -> dict[str, int]:
-    with psycopg.connect(LOCAL_DSN, autocommit=True) as conn:
+    with psycopg.connect(DSN, autocommit=True) as conn:
         rows = conn.execute(
             f"SELECT chunk_id, doc_len FROM {table} WHERE ns = %s ORDER BY chunk_id", (ns,)
         ).fetchall()
@@ -176,7 +174,7 @@ async def test_doc_len_backfill_restores_rows_written_before_bm25(
     ingested = _doc_lengths(ns)
     assert all(length > 0 for length in ingested.values()), "upsert did not record doc_len"
 
-    with psycopg.connect(LOCAL_DSN, autocommit=True) as conn:
+    with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute(f"UPDATE {TABLE} SET doc_len = -1 WHERE ns = %s", (ns,))
 
     hits = await store.search_lexical(ns, "помещение", 5)
@@ -187,7 +185,7 @@ async def test_doc_len_backfill_restores_rows_written_before_bm25(
 async def test_doc_len_equals_the_term_count(store: PgVectorStore, ns: str) -> None:
     """`doc_len` is what `ts_stat` reports, so scores cannot drift from the analyzer."""
     await store.upsert(ns, _seed("doc-len", ["мама мыла раму мама"]))
-    with psycopg.connect(LOCAL_DSN, autocommit=True) as conn:
+    with psycopg.connect(DSN, autocommit=True) as conn:
         row = conn.execute(
             f"""
             SELECT c.doc_len,
@@ -207,7 +205,7 @@ async def test_table_without_doc_len_is_migrated_on_setup(pg_available: bool) ->
     """A deployment that predates BM25 must gain the column, not fail on the missing one."""
     table = f"bm25_old_{uuid.uuid4().hex[:8]}"
     first = await make_store(table=table)
-    with psycopg.connect(LOCAL_DSN, autocommit=True) as conn:
+    with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute(f"ALTER TABLE {table} DROP COLUMN doc_len")
     await first.aclose()
 
@@ -220,5 +218,4 @@ async def test_table_without_doc_len_is_migrated_on_setup(pg_available: bool) ->
         assert [hit.chunk.id for hit in hits] == ["doc-old:0"]
     finally:
         await second.aclose()
-        with psycopg.connect(LOCAL_DSN, autocommit=True) as conn:
-            conn.execute(f"DROP TABLE {table}")
+        drop_tables(table)

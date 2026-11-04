@@ -25,7 +25,7 @@ from ocrrag_core import (
     Turn,
     load_spec,
 )
-from ocrrag_lib_layout import DEFAULT_LAYOUTS_PATH, FileLayoutStore, LayoutStore
+from ocrrag_lib_layout import FileLayoutStore, LayoutStore
 from ocrrag_lib_storage import (
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
@@ -114,9 +114,7 @@ class PipelineService:
         self._pages: PageCacheStore = (
             pages if pages is not None else PageCache(DEFAULT_PAGE_CACHE_ROOT)
         )
-        self._layouts: LayoutStore = (
-            layouts if layouts is not None else FileLayoutStore(DEFAULT_LAYOUTS_PATH)
-        )
+        self._layouts: LayoutStore = layouts if layouts is not None else FileLayoutStore()
 
     @classmethod
     async def open(
@@ -126,7 +124,7 @@ class PipelineService:
         registry: Registry | None = None,
         uploads_root: str | Path = DEFAULT_UPLOADS_ROOT,
         page_cache_root: str | Path = DEFAULT_PAGE_CACHE_ROOT,
-        layouts_path: str | Path = DEFAULT_LAYOUTS_PATH,
+        layouts_path: str | Path | None = None,
         blobs: BlobStorage | None = None,
         pages: PageCacheStore | None = None,
         layouts: LayoutStore | None = None,
@@ -145,7 +143,11 @@ class PipelineService:
             pipeline,
             blobs=blobs if blobs is not None else BlobStore(uploads_root),
             pages=pages if pages is not None else PageCache(page_cache_root),
-            layouts=layouts if layouts is not None else FileLayoutStore(Path(layouts_path)),
+            layouts=(
+                layouts
+                if layouts is not None
+                else FileLayoutStore(Path(layouts_path) if layouts_path is not None else None)
+            ),
         )
 
     async def __aenter__(self) -> Self:

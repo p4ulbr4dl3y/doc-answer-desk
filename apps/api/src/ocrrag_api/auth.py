@@ -20,15 +20,14 @@ from typing import Final, Protocol
 from litestar import Request
 from ocrrag_core import ConfigError
 from ocrrag_services import LOCAL_PRINCIPAL, Principal, Unauthenticated
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from .keys import DEFAULT_KEYS_PATH, KeyStore, digest_of
+from .keys import KEYS_FILE_ENV, KeyStore, default_keys_path, digest_of
 
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
-# Where the managed keys live. A deployment owns this path: the file holds credentials and
-# an audit log, and both belong next to the process that reads them.
-KEYS_FILE_ENV: Final = "OCRAG_KEYS_FILE"
+# `KEYS_FILE_ENV` is re-exported from `keys`: the keys file holds credentials and an audit
+# log, and both belong next to the process that reads them.
 SCOPES_ENV: Final = "OCRAG_AUTH_SCOPES"
 LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "::1", "localhost"})
 # A token in the deployment file is the root of trust: whoever can read that file already
@@ -56,7 +55,9 @@ class AuthSettings(BaseModel):
 
     mode: AuthMode = AuthMode.off
     tokens_file: Path | None = None
-    keys_file: Path = DEFAULT_KEYS_PATH
+    # `default_factory`, not a bound default: a test or a supervisor sets `OCRAG_KEYS_FILE`
+    # for the process and every app built without an explicit path follows it.
+    keys_file: Path = Field(default_factory=default_keys_path)
     scopes: tuple[str, ...] = DEFAULT_SCOPES
 
     @classmethod
@@ -81,7 +82,7 @@ class AuthSettings(BaseModel):
         return cls(
             mode=mode,
             tokens_file=Path(raw_file).expanduser() if raw_file else None,
-            keys_file=Path(raw_keys).expanduser() if raw_keys else DEFAULT_KEYS_PATH,
+            keys_file=Path(raw_keys).expanduser() if raw_keys else default_keys_path(),
             scopes=scopes,
         )
 

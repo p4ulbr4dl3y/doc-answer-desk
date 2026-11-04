@@ -7,7 +7,6 @@ never appear here (ARCH030). Routes live in `routes/`, one module per resource.
 
 from __future__ import annotations
 
-import os
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -26,7 +25,6 @@ from litestar.exceptions import (
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import OcrRagError, Registry
 from ocrrag_services import (
-    DEFAULT_LAYOUTS_PATH,
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_SESSIONS_ROOT,
     DEFAULT_UPLOADS_ROOT,
@@ -42,6 +40,7 @@ from ocrrag_services import (
     SessionNotFound,
     SourceGone,
     Unauthenticated,
+    default_layouts_path,
 )
 from pydantic import ValidationError as ModelValidationError
 
@@ -183,7 +182,7 @@ def create_app(
             registry=registry,
             uploads_root=uploads_root,
             page_cache_root=page_cache_root,
-            layouts_path=layouts_path or _layouts_path(),
+            layouts_path=layouts_path or default_layouts_path(),
         )
         try:
             async with anyio.create_task_group() as tasks:
@@ -273,16 +272,6 @@ def create_app(
             LayoutInvalid: _layout_invalid,
         },
     )
-
-
-def _layouts_path() -> Path:
-    """Where corrected pages live: `OCRAG_LAYOUTS_FILE`, else the service default.
-
-    A deployment that keeps its keys somewhere specific keeps its corrections next to them,
-    so the variable exists; a laptop needs to set nothing.
-    """
-    configured = os.environ.get("OCRAG_LAYOUTS_FILE", "").strip()
-    return Path(configured).expanduser() if configured else DEFAULT_LAYOUTS_PATH
 
 
 def request_id_middleware(app: ASGIApp) -> ASGIApp:

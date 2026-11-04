@@ -66,13 +66,17 @@ class RereadingOcr(FakeOcr):
     correction is for the second pass to say something else.
     """
 
-    passes = 0
+    def __init__(self) -> None:
+        super().__init__()
+        # Per instance: a class counter carries one test's passes into the next, so the
+        # exact "чтение 2" assertion below only held in the order the module happened to run.
+        self.passes = 0
 
     async def to_document(self, raw):  # type: ignore[no-untyped-def]
         # A re-read hands the engine one rendered page; an ingest hands it the file.
         count = 1 if raw.media_type.startswith("image/") else 2
-        RereadingOcr.passes += 1
-        reading = f"чтение {RereadingOcr.passes}"
+        self.passes += 1
+        reading = f"чтение {self.passes}"
         return Document(
             id="",
             source=raw.uri,
@@ -212,8 +216,8 @@ async def test_a_document_re_read_keeps_the_page_a_person_corrected(tmp_path: Pa
     # The corrected page is still there, at its revision, and the machine did not touch it.
     assert [block.text for block in after.pages[0].blocks] == ["исправлено человеком"]
     assert review.corrected == 1
-    # The page nobody corrected took the second reading.
-    assert "чтение" in after.pages[1].blocks[0].text
+    # The page nobody corrected took the second reading, not the first one again.
+    assert after.pages[1].blocks[0].text == "чтение 2 страницы 1"
 
 
 async def test_a_document_re_read_of_an_unknown_document_is_not_found(tmp_path: Path) -> None:

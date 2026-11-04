@@ -50,6 +50,7 @@ testpaths = ["packages", "apps", "services", "tests"]
 addopts = "-q"
 markers = [
     "integration: requires external services (docker, real engines)",
+    "postgres: requires a real Postgres service; skips only when none was configured",
     "bench: benchmark, excluded from PR gate",
     "e2e: walking skeleton across apps, run by `make e2e`",
 ]

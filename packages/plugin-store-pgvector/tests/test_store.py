@@ -7,15 +7,16 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
+from conftest import DSN, TABLE
 from ocrrag_core.conformance.store import check_store, seed_document, seed_items
 from ocrrag_core.errors import StoreUnavailable
 from ocrrag_core.types import ChunkVec, StoreFilter
-from ocrrag_plugin_store_pgvector.settings import LOCAL_DSN, PgVectorSettings
+from ocrrag_plugin_store_pgvector.settings import PgVectorSettings
 from ocrrag_plugin_store_pgvector.store import PgVectorStore
 
 DIM = 8
 
-pytestmark = [pytest.mark.integration]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 def _with_attrs(item: ChunkVec, attrs: dict[str, str]) -> ChunkVec:
@@ -154,7 +155,7 @@ async def test_setup_is_idempotent_and_namespaces_are_isolated(
 ) -> None:
     await store.upsert(ns, seed_items("doc-a", 2, DIM))
     again = PgVectorStore()
-    await again.setup(PgVectorSettings(dsn=LOCAL_DSN, dim=DIM), MappingProxyType({}))
+    await again.setup(PgVectorSettings(dsn=DSN, dim=DIM, table=TABLE), MappingProxyType({}))
     try:
         assert await again.count(ns) == 2, "re-running setup lost data"
         assert await again.count(f"{ns}_other") == 0, "namespaces are not isolated"
@@ -164,7 +165,7 @@ async def test_setup_is_idempotent_and_namespaces_are_isolated(
 
 async def test_dim_mismatch_raises_store_unavailable(store: PgVectorStore) -> None:
     wrong = PgVectorStore()
-    settings = PgVectorSettings(dsn=LOCAL_DSN, dim=DIM + 1)
+    settings = PgVectorSettings(dsn=DSN, dim=DIM + 1, table=TABLE)
     with pytest.raises(StoreUnavailable, match=r"store\.dim"):
         await wrong.setup(settings, MappingProxyType({}))
     await wrong.aclose()
@@ -172,7 +173,7 @@ async def test_dim_mismatch_raises_store_unavailable(store: PgVectorStore) -> No
 
 async def test_aclose_closes_pool(store: PgVectorStore, ns: str) -> None:
     plugin = PgVectorStore()
-    await plugin.setup(PgVectorSettings(dsn=LOCAL_DSN, dim=DIM), MappingProxyType({}))
+    await plugin.setup(PgVectorSettings(dsn=DSN, dim=DIM, table=TABLE), MappingProxyType({}))
     await plugin.aclose()
     with pytest.raises(StoreUnavailable, match=r"not set up"):
         await plugin.count(ns)

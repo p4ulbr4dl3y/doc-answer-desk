@@ -8,6 +8,7 @@ from ocrrag_lib_layout import (
     LayoutFailure,
     LayoutInvalid,
     LayoutNotFound,
+    default_layouts_path,
 )
 from ocrrag_lib_layout import (
     FileLayoutStore as LayoutStore,
@@ -171,6 +172,7 @@ __all__ = [
     "TableView",
     "Unauthenticated",
     "UploadStore",
+    "default_layouts_path",
     "expand_paths",
     "list_sessions",
     "media_type_for",

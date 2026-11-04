@@ -1,7 +1,9 @@
 """`PgDocumentCache` against a real Postgres: round-trip, key isolation, self-repair.
 
-Skipped when the database is not reachable. The DSN comes from
-`OCR_UNLIMITED_CACHE_DSN`; by default it is the postgres service from
+An absent database is skipped only when nothing asked for one; `CI=true` or an explicit
+`OCR_UNLIMITED_CACHE_DSN` makes an unreachable database a failure. Once the probe passes,
+a `StoreUnavailable` from `connect()` is a broken schema, not a missing service. The DSN
+comes from `OCR_UNLIMITED_CACHE_DSN`; by default it is the postgres service from
 `packages/plugin-store-pgvector/docker-compose.yml` (same instance, different table).
 """
 
@@ -19,13 +21,36 @@ from ocrrag_core.errors import StoreUnavailable
 from ocrrag_plugin_ocr_unlimited.cache import PgDocumentCache
 from psycopg import sql
 
-pytestmark = [pytest.mark.integration]
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 DSN = os.environ.get(
     "OCR_UNLIMITED_CACHE_DSN",
     "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag",
 )
-SKIP_REASON = "postgres is not reachable: docker compose -f packages/plugin-store-pgvector up -d"
+SKIP_REASON = (
+    "postgres is not configured: set OCR_UNLIMITED_CACHE_DSN or run "
+    "docker compose -f packages/plugin-store-pgvector up -d"
+)
+
+
+def _required() -> bool:
+    """True when the environment promised a database: CI, or an explicit DSN."""
+    return bool(os.environ.get("OCR_UNLIMITED_CACHE_DSN")) or os.environ.get("CI", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def _require_postgres() -> None:
+    """Probe before `connect()`: only an absent database is skippable."""
+    try:
+        with psycopg.connect(DSN, connect_timeout=2) as conn:
+            conn.execute("SELECT 1")
+    except psycopg.Error as exc:
+        if _required():
+            pytest.fail(f"postgres is configured at {DSN} but unreachable: {exc}", pytrace=False)
+        pytest.skip(f"{SKIP_REASON} ({exc})")
 
 
 def _document(hash_suffix: str, text: str = "страница") -> Document:
@@ -52,10 +77,12 @@ async def table() -> AsyncIterator[str]:
 
 @pytest.fixture
 async def cache(table: str) -> AsyncIterator[PgDocumentCache]:
+    _require_postgres()
     try:
         instance = await PgDocumentCache.connect(DSN, table)
     except StoreUnavailable as exc:
-        pytest.skip(f"{SKIP_REASON} ({exc})")
+        # The probe passed, so the database is there: this is the schema failing.
+        pytest.fail(f"postgres is reachable at {DSN} but the cache schema failed: {exc}")
     try:
         yield instance
     finally:

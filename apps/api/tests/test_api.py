@@ -2005,14 +2005,18 @@ def test_an_engine_that_cannot_read_a_raster_says_so(tmp_path: Path) -> None:
 class _RereadingScan(_ScanOcr):
     """A one-page scan that reads differently on a second pass, like a changed engine."""
 
-    passes = 0
+    def __init__(self) -> None:
+        super().__init__()
+        # Per instance: each test builds its own scan, and a class counter would make the
+        # expected pass number depend on which test ran before it.
+        self.passes = 0
 
     async def to_document(self, raw):  # type: ignore[no-untyped-def]
-        type(self).passes += 1
+        self.passes += 1
         document = await super().to_document(raw)
         # An ingest hands over the file; a re-read hands over one rendered page.
         count = 1 if raw.media_type.startswith("image/") else len(document.pages)
-        text = f"чтение {type(self).passes}"
+        text = f"чтение {self.passes}"
         pages = tuple(
             page.model_copy(
                 update={

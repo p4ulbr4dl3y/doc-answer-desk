@@ -5,6 +5,7 @@ from __future__ import annotations
 from .layouts import (
     AUDIT_NAME,
     DEFAULT_LAYOUTS_PATH,
+    LAYOUTS_FILE_ENV,
     AuditEvent,
     FileLayoutStore,
     LayoutConflict,
@@ -12,6 +13,7 @@ from .layouts import (
     LayoutInvalid,
     LayoutNotFound,
     LayoutStore,
+    default_layouts_path,
     versions_for_pages,
 )
 from .reading_order import DEFAULT_GAP_RATIO, reading_order
@@ -44,6 +46,7 @@ __all__ = [
     "DOUBT_ORDER",
     "DOUBT_WORD",
     "GAP_RATIO",
+    "LAYOUTS_FILE_ENV",
     "LONG_TEXT",
     "MIN_BLOCKS",
     "AuditEvent",
@@ -55,6 +58,7 @@ __all__ = [
     "LayoutNotFound",
     "LayoutStore",
     "PageReview",
+    "default_layouts_path",
     "doubt_note",
     "doubt_words",
     "doubts_of",

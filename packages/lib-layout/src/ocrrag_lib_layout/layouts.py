@@ -33,8 +33,21 @@ from .private_fs import ensure_private_dir, open_private
 
 logger = logging.getLogger(__name__)
 
+LAYOUTS_FILE_ENV: Final[str] = "OCRAG_LAYOUTS_FILE"
 DEFAULT_LAYOUTS_PATH: Final[Path] = Path.home() / ".local" / "share" / "ocrrag" / "layouts.json"
 AUDIT_NAME: Final[str] = "layout-audit.jsonl"
+
+
+def default_layouts_path() -> Path:
+    """Where corrected pages live: `OCRAG_LAYOUTS_FILE`, else the user's data directory.
+
+    Resolved at call time, so a test or a supervisor can redirect the whole process without
+    reloading the module. An explicit path passed to a store always wins.
+    """
+    configured = os.environ.get(LAYOUTS_FILE_ENV, "").strip()
+    return Path(configured).expanduser() if configured else DEFAULT_LAYOUTS_PATH
+
+
 MAX_BLOCKS: Final[int] = 5000
 MAX_AUDIT: Final[int] = 500
 
@@ -107,7 +120,7 @@ class FileLayoutStore:
     """Versions in memory, one file on disk, one line per write in the audit log."""
 
     def __init__(self, path: Path | None = None) -> None:
-        self._path = Path(path) if path is not None else DEFAULT_LAYOUTS_PATH
+        self._path = Path(path) if path is not None else default_layouts_path()
         self._audit_path = self._path.with_name(AUDIT_NAME)
         self._versions: list[PageVersion] = []
         self._loaded = False
@@ -311,6 +324,7 @@ def versions_for_pages(
 
 __all__ = [
     "DEFAULT_LAYOUTS_PATH",
+    "LAYOUTS_FILE_ENV",
     "AuditEvent",
     "FileLayoutStore",
     "LayoutConflict",
@@ -318,5 +332,6 @@ __all__ = [
     "LayoutInvalid",
     "LayoutNotFound",
     "LayoutStore",
+    "default_layouts_path",
     "versions_for_pages",
 ]
