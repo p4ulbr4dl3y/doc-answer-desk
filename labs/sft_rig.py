@@ -88,11 +88,29 @@ def render_spec(prompt_file: Path | None = None) -> Path:
     )
     if not prompt.strip():
         raise ValueError(f"system prompt is empty: {prompt_file or 'plugin default'}")
-    body = "\n".join("        " + line for line in prompt.splitlines())
-    text = text.replace("      # __SYSTEM_PROMPT_BLOCK__", "      system_prompt: |\n" + body)
+    # A YAML block scalar brings its own trailing newline, so `|` turned a 2272-byte prompt into
+    # 2273. `served_system_prompt` then joined "Формат ответа" after that extra newline, and the
+    # spec produced a prompt one blank line away from the one the dataset pinned: same rules, a
+    # different hash, and a target that no longer matches what production sends. Chomping is the
+    # difference between a prompt and a prompt-shaped string.
+    body = "\n".join("        " + line for line in prompt.rstrip("\n").splitlines())
+    text = text.replace("      # __SYSTEM_PROMPT_BLOCK__", "      system_prompt: |-\n" + body)
     leftover = re.findall(r"__[A-Z_]+__", text)
     if leftover:
         raise ValueError(f"spec placeholders left unfilled: {sorted(set(leftover))}")
+    # The prompt must survive the round trip byte for byte: the dataset pins its sha, and a spec
+    # that seeds a one-byte-different prompt makes every row it builds unmatchable against serving.
+    stages = yaml.safe_load(text).get("stages") or []
+    loaded = next(
+        (st.get("config") or {}).get("system_prompt")
+        for st in stages
+        if st.get("port") == "answerer" and st.get("plugin") == "plain"
+    )
+    if loaded != prompt.rstrip("\n"):
+        raise ValueError(
+            f"system prompt changed on the way into the spec: {len(loaded or '')} bytes, "
+            f"expected {len(prompt.rstrip(chr(10)))}"
+        )
     path = STATE / "spec.generated.yaml"
     path.write_text(text)
     path.chmod(0o600)
