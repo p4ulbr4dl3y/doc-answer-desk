@@ -1637,6 +1637,7 @@ dependencies = [
     { name = "numpy" },
     { name = "ocrrag-core" },
     { name = "ocrrag-lib-pdf" },
+    { name = "ocrrag-lib-uocr-format" },
     { name = "pillow" },
     { name = "pydantic" },
 ]
@@ -1654,6 +1655,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26,<3" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "ocrrag-lib-pdf", editable = "packages/lib-pdf" },
+    { name = "ocrrag-lib-uocr-format", editable = "packages/lib-uocr-format" },
     { name = "paddleocr", marker = "extra == 'paddle'", specifier = ">=3.7,<4" },
     { name = "paddlepaddle", marker = "extra == 'paddle'", specifier = ">=3.2.2,<3.3" },
     { name = "pillow", specifier = ">=10,<12" },

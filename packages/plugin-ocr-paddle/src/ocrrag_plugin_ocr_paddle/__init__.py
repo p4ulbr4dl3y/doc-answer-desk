@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
-from .engine import Line, LineRecognizer, PaddleOcr
+from .engine import (
+    LayoutAnalyzer,
+    Line,
+    LineRecognizer,
+    PaddleOcr,
+    Region,
+    TableParser,
+)
 from .settings import PaddleSettings
 
-__all__ = ["Line", "LineRecognizer", "PaddleOcr", "PaddleSettings"]
+__all__ = [
+    "LayoutAnalyzer",
+    "Line",
+    "LineRecognizer",
+    "PaddleOcr",
+    "PaddleSettings",
+    "Region",
+    "TableParser",
+]

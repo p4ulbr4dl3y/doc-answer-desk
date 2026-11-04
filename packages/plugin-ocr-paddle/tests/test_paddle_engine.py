@@ -8,7 +8,14 @@ import sys
 import pytest
 from ocrrag_core import ConfigError, OcrFailed, RawDoc, UnsupportedFormat
 from ocrrag_plugin_ocr_paddle import Line, PaddleOcr, PaddleSettings
-from paddle_fakes import LINE_TEXT, FakeRecognizer, pdf_bytes, png_bytes
+from paddle_fakes import (
+    LINE_TEXT,
+    FakeLayout,
+    FakeRecognizer,
+    FakeTableParser,
+    pdf_bytes,
+    png_bytes,
+)
 
 
 def _settings(**overrides: object) -> PaddleSettings:
@@ -128,13 +135,21 @@ async def test_built_recognizer_is_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     built = FakeRecognizer()
+    layout = FakeLayout()
+    tables = FakeTableParser()
     monkeypatch.setattr("ocrrag_plugin_ocr_paddle.backend.build_recognizer", lambda settings: built)
+    monkeypatch.setattr("ocrrag_plugin_ocr_paddle.backend.build_layout", lambda settings: layout)
+    monkeypatch.setattr(
+        "ocrrag_plugin_ocr_paddle.backend.build_table_parser", lambda settings: tables
+    )
     engine = PaddleOcr()
     await engine.setup(_settings(), {})
 
     await engine.aclose()
 
     assert built.closed is True
+    assert layout.closed is True
+    assert tables.closed is True
 
 
 async def test_setup_without_paddle_says_which_extra_to_install(
@@ -146,6 +161,51 @@ async def test_setup_without_paddle_says_which_extra_to_install(
 
     with pytest.raises(ConfigError, match="--extra paddle"):
         build_recognizer(_settings())
+
+
+async def test_missing_layout_model_degrades_to_line_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = FakeRecognizer()
+
+    def no_layout(settings: PaddleSettings) -> FakeLayout:
+        raise ConfigError("cannot build the layout model")
+
+    monkeypatch.setattr("ocrrag_plugin_ocr_paddle.backend.build_recognizer", lambda settings: built)
+    monkeypatch.setattr("ocrrag_plugin_ocr_paddle.backend.build_layout", no_layout)
+    engine = PaddleOcr()
+    await engine.setup(_settings(), {})
+
+    doc = await engine.to_document(_pdf(1))
+
+    assert doc.pages[0].ordered is False
+    assert "layout" not in doc.attrs
+    await engine.aclose()
+    assert built.closed is True
+
+
+async def test_missing_table_model_keeps_layout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    layout = FakeLayout()
+
+    def no_tables(settings: PaddleSettings) -> FakeTableParser:
+        raise ConfigError("cannot build the table pipeline")
+
+    monkeypatch.setattr(
+        "ocrrag_plugin_ocr_paddle.backend.build_recognizer", lambda s: FakeRecognizer()
+    )
+    monkeypatch.setattr("ocrrag_plugin_ocr_paddle.backend.build_layout", lambda s: layout)
+    monkeypatch.setattr("ocrrag_plugin_ocr_paddle.backend.build_table_parser", no_tables)
+    engine = PaddleOcr()
+    await engine.setup(_settings(), {})
+
+    doc = await engine.to_document(_pdf(1))
+
+    assert doc.pages[0].ordered is True
+    assert "tables" not in doc.attrs
+    await engine.aclose()
+    assert layout.closed is True
 
 
 async def test_to_document_before_setup_is_a_config_error() -> None:
