@@ -9,6 +9,7 @@ lock the deployment out (ADR-0041).
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import pytest
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
 from ocrrag_api.auth import KeyAuthenticator
-from ocrrag_api.keys import KeyConflict, KeyInvalid, KeyStore
+from ocrrag_api.keys import Bucket, KeyConflict, KeyInvalid, KeyStore
 from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -395,28 +396,28 @@ def test_a_broken_keys_file_stops_the_app_instead_of_starting_empty(tmp_path: Pa
 # --- store-level rules ------------------------------------------------------
 
 
-def test_the_store_refuses_the_last_administrator_on_its_own(tmp_path: Path) -> None:
+async def test_the_store_refuses_the_last_administrator_on_its_own(tmp_path: Path) -> None:
     store = KeyStore.open(tmp_path / "keys.json")
-    created = store.create(name="Анна", scopes=("keys:admin",), expires_at=None, actor="root")
+    created = await store.create(name="Анна", scopes=("keys:admin",), expires_at=None, actor="root")
     with pytest.raises(KeyConflict):
-        store.revoke(created.key.id, actor="root")
+        await store.revoke(created.key.id, actor="root")
     with pytest.raises(KeyConflict):
-        store.update(created.key.id, scopes=("ask",), actor="root")
+        await store.update(created.key.id, scopes=("ask",), actor="root")
 
 
-def test_a_revoked_key_cannot_be_rotated(tmp_path: Path) -> None:
+async def test_a_revoked_key_cannot_be_rotated(tmp_path: Path) -> None:
     store = KeyStore.open(tmp_path / "keys.json")
-    first = store.create(name="Анна", scopes=("keys:admin",), expires_at=None, actor="root")
-    second = store.create(name="Борис", scopes=("ask",), expires_at=None, actor="root")
-    store.revoke(second.key.id, actor="root")
+    first = await store.create(name="Анна", scopes=("keys:admin",), expires_at=None, actor="root")
+    second = await store.create(name="Борис", scopes=("ask",), expires_at=None, actor="root")
+    await store.revoke(second.key.id, actor="root")
     with pytest.raises(KeyConflict):
-        store.rotate(second.key.id, actor="root")
+        await store.rotate(second.key.id, actor="root")
     assert first.key.id != second.key.id
 
 
-def test_an_expired_key_fails_authentication_directly(tmp_path: Path) -> None:
+async def test_an_expired_key_fails_authentication_directly(tmp_path: Path) -> None:
     store = KeyStore.open(tmp_path / "keys.json")
-    created = store.create(name="вчера", scopes=("ask",), expires_at=None, actor="root")
+    created = await store.create(name="вчера", scopes=("ask",), expires_at=None, actor="root")
     payload = json.loads((tmp_path / "keys.json").read_text(encoding="utf-8"))
     payload["keys"][0]["expires_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     (tmp_path / "keys.json").write_text(json.dumps(payload), encoding="utf-8")
@@ -429,4 +430,84 @@ def test_an_expired_key_fails_authentication_directly(tmp_path: Path) -> None:
     from ocrrag_services import Unauthenticated
 
     with pytest.raises(Unauthenticated):
-        anyio.run(authenticator.authenticate, Request())
+        await authenticator.authenticate(Request())
+
+
+# --- concurrent writers and the event loop ----------------------------------
+
+
+async def test_parallel_creates_keep_every_key(tmp_path: Path) -> None:
+    """Two flushes racing must not let an older snapshot replace a newer one."""
+    store = KeyStore.open(tmp_path / "keys.json")
+    ids: list[str] = []
+
+    async def mint(index: int) -> None:
+        created = await store.create(
+            name=f"key {index}", scopes=("ask",), expires_at=None, actor="root"
+        )
+        ids.append(created.key.id)
+
+    async with anyio.create_task_group() as tasks:
+        for index in range(25):
+            tasks.start_soon(mint, index)
+    await store.aclose()
+
+    reopened = KeyStore.open(tmp_path / "keys.json")
+    assert len(ids) == 25
+    assert {record.id for record in reopened.list()} == set(ids)
+    # Every create is also one audit line: the log never loses an operation.
+    assert len(await reopened.audit(limit=100)) == 25
+
+
+async def test_parallel_touches_count_every_request(tmp_path: Path) -> None:
+    store = KeyStore.open(tmp_path / "keys.json")
+    created = await store.create(name="Анна", scopes=("ask",), expires_at=None, actor="root")
+
+    async def hit(bucket: Bucket) -> None:
+        await store.touch(created.key.id, bucket)
+
+    async with anyio.create_task_group() as tasks:
+        for _ in range(40):
+            tasks.start_soon(hit, "searches")
+        for _ in range(10):
+            tasks.start_soon(hit, "questions")
+    await store.aclose()
+
+    reopened = KeyStore.open(tmp_path / "keys.json")
+    usage = reopened.get(created.key.id).usage
+    assert usage.requests == 50
+    assert usage.searches == 40
+    assert usage.questions == 10
+    assert reopened.get(created.key.id).last_used_at is not None
+
+
+async def test_a_slow_fsync_does_not_stall_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`fsync` runs in a worker thread: the loop keeps serving while the disk is busy."""
+    started = anyio.Event()
+    release = anyio.Event()
+    real_fsync = os.fsync
+
+    def slow_fsync(fd: int) -> None:
+        anyio.from_thread.run_sync(started.set)
+        anyio.from_thread.run(release.wait)
+        real_fsync(fd)
+
+    monkeypatch.setattr("ocrrag_api.keys.os.fsync", slow_fsync)
+    store = KeyStore.open(tmp_path / "keys.json")
+    ticks = 0
+
+    async def other_work() -> None:
+        nonlocal ticks
+        await started.wait()
+        ticks += 1
+        release.set()
+
+    with anyio.fail_after(5):
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(other_work)
+            await store.create(name="Анна", scopes=("ask",), expires_at=None, actor="root")
+
+    assert ticks == 1
+    assert KeyStore.open(tmp_path / "keys.json").list()

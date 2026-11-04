@@ -176,7 +176,7 @@ def create_app(
                 yield
                 tasks.cancel_scope.cancel()
         finally:
-            keys.close()
+            await keys.aclose()
             await service.aclose()
 
     return Litestar(
@@ -352,7 +352,7 @@ def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
     async def count(request: Request) -> None:
         key_id: str | None = getattr(request.state, "key_id", None)
         if key_id is not None:
-            keys.touch(key_id, _usage_bucket(request))
+            await keys.touch(key_id, _usage_bucket(request))
 
     return count
 

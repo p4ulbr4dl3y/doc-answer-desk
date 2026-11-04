@@ -67,7 +67,7 @@ async def create_key(
 ) -> CreatedKeyResponse:
     """Mint a key. The secret is generated here, shown once, and never stored in readable form."""
     principal.require(ADMIN_SCOPE)
-    created = state.keyring.create(
+    created = await state.keyring.create(
         name=data.name,
         scopes=data.scopes,
         expires_at=data.expires_at,
@@ -90,7 +90,7 @@ async def update_key(
         raise KeyInvalid("a key needs a name")
     if "scopes" in sent and not data.scopes:
         raise KeyInvalid("a key needs at least one scope")
-    record = state.keyring.update(
+    record = await state.keyring.update(
         key_id,
         actor=principal.subject,
         name=data.name,
@@ -108,7 +108,7 @@ async def rotate_key(
 ) -> CreatedKeyResponse:
     """A new secret for the same key: same id, so the dialogues it started stay put."""
     principal.require(ADMIN_SCOPE)
-    created = state.keyring.rotate(key_id, actor=principal.subject)
+    created = await state.keyring.rotate(key_id, actor=principal.subject)
     return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
 
 
@@ -116,7 +116,7 @@ async def rotate_key(
 async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> None:
     """Revoke, not delete: the audit log and the dialogues keep naming a key that existed."""
     principal.require(ADMIN_SCOPE)
-    state.keyring.revoke(key_id, actor=principal.subject)
+    await state.keyring.revoke(key_id, actor=principal.subject)
     return None
 
 
@@ -124,6 +124,7 @@ async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Pri
 async def key_audit(state: State, principal: NamedDependency[Principal]) -> KeyAuditResponse:
     """Who did what to which key, newest first, append-only: no endpoint empties it."""
     principal.require(ADMIN_SCOPE)
+    events = await state.keyring.audit()
     return KeyAuditResponse(
         events=tuple(
             AuditEventResponse(
@@ -134,6 +135,6 @@ async def key_audit(state: State, principal: NamedDependency[Principal]) -> KeyA
                 name=event.name,
                 detail=event.detail,
             )
-            for event in state.keyring.audit()
+            for event in events
         )
     )

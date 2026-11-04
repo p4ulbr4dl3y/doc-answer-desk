@@ -17,6 +17,8 @@ exists at all:
 Storage is one JSON document replaced atomically, next to an append-only audit log. The API
 is a single process with an in-process job queue, so this is consistent for it; a
 multi-replica deployment needs a database-backed store and that is a different decision.
+Disk work never runs on the event loop: writes, `fsync`, `replace` and the audit read go
+through `anyio.to_thread.run_sync`, serialised by one `anyio.Lock` per store.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal
 
+import anyio
 from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
@@ -56,6 +59,7 @@ AUDIT_NAME: Final[str] = "audit.jsonl"
 
 Bucket = Literal["requests", "questions", "searches", "uploads", "refusals"]
 KeyStatus = Literal["active", "expired", "revoked"]
+AuditAction = Literal["create", "update", "rotate", "revoke"]
 
 _UNSET: Final = object()
 
@@ -130,7 +134,7 @@ class KeyRecord(KeyModel):
 class AuditEvent(KeyModel):
     at: datetime
     actor: str
-    action: Literal["create", "update", "rotate", "revoke"]
+    action: AuditAction
     key_id: str
     name: str
     detail: str = ""
@@ -162,14 +166,16 @@ def _now() -> datetime:
 
 
 class KeyStore:
-    """The keys file and its audit log. Single writer, atomic replacement."""
+    """The keys file and its audit log. Single writer, atomic replacement, async disk work."""
 
     def __init__(self, path: Path, records: dict[str, KeyRecord], audit_path: Path) -> None:
         self._path = path
         self._audit_path = audit_path
         self._records = records
-        self._dirty = False
         self._flushed_at = 0.0
+        self._lock: anyio.Lock | None = None
+        # Per-instance temp name: two stores or two processes never share one temp file.
+        self._temporary = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
 
     # --- lifecycle ----------------------------------------------------------
 
@@ -179,7 +185,8 @@ class KeyStore:
 
         Silently starting empty would look identical to "all keys were deleted" and would
         hand a fresh deployment an empty key list with working tokens missing, so a
-        read or parse failure is a configuration error, not a default.
+        read or parse failure is a configuration error, not a default. Runs before the first
+        request, so this one read stays synchronous.
         """
         resolved = Path(path).expanduser()
         store = cls(resolved, {}, resolved.with_name(AUDIT_NAME))
@@ -197,9 +204,9 @@ class KeyStore:
             store._records[record.id] = record
         return store
 
-    def close(self) -> None:
+    async def aclose(self) -> None:
         """Flush pending counters; a clean shutdown must not lose usage."""
-        self._flush(force=True)
+        await self._flush()
 
     # --- reads --------------------------------------------------------------
 
@@ -242,14 +249,17 @@ class KeyStore:
             and (record.last_used_at or record.created_at).timestamp() < cutoff
         )
 
-    def audit(self, limit: int = 50) -> tuple[AuditEvent, ...]:
+    async def audit(self, limit: int = 50) -> tuple[AuditEvent, ...]:
+        return await anyio.to_thread.run_sync(self._read_audit, limit)
+
+    def _read_audit(self, limit: int) -> tuple[AuditEvent, ...]:
         if not self._audit_path.exists():
             return ()
         try:
             lines = self._audit_path.read_text(encoding="utf-8").splitlines()
         except OSError:
             return ()
-        events: list[AuditEvent] = []
+        events = []
         for line in reversed(lines[-limit:]):
             try:
                 events.append(AuditEvent.model_validate_json(line))
@@ -259,7 +269,7 @@ class KeyStore:
 
     # --- writes -------------------------------------------------------------
 
-    def create(
+    async def create(
         self,
         *,
         name: str,
@@ -282,11 +292,10 @@ class KeyStore:
             expires_at=expires_at,
         )
         self._records[record.id] = record
-        self._audit("create", record, actor, f"scopes={','.join(clean_scopes)}")
-        self._flush(force=True)
+        await self._commit("create", record, actor, f"scopes={','.join(clean_scopes)}")
         return CreatedKey(key=record, secret=secret)
 
-    def update(
+    async def update(
         self,
         key_id: str,
         *,
@@ -320,11 +329,10 @@ class KeyStore:
         updated = record.model_copy(update=changes)
         self._records[key_id] = updated
         detail = ", ".join(f"{field}={value}" for field, value in changes.items())
-        self._audit("update", updated, actor, detail)
-        self._flush(force=True)
+        await self._commit("update", updated, actor, detail)
         return updated
 
-    def rotate(self, key_id: str, *, actor: str) -> CreatedKey:
+    async def rotate(self, key_id: str, *, actor: str) -> CreatedKey:
         """A new secret for the same key: same id, same rights, same dialogues."""
         record = self.get(key_id)
         if record.revoked_at is not None:
@@ -332,40 +340,31 @@ class KeyStore:
         secret = mint_secret()
         updated = record.model_copy(update={"hint": hint_of(secret), "digest": digest_of(secret)})
         self._records[key_id] = updated
-        self._audit("rotate", updated, actor, f"hint={updated.hint}")
-        self._flush(force=True)
+        await self._commit("rotate", updated, actor, f"hint={updated.hint}")
         return CreatedKey(key=updated, secret=secret)
 
-    def revoke(self, key_id: str, *, actor: str) -> KeyRecord:
+    async def revoke(self, key_id: str, *, actor: str) -> KeyRecord:
         record = self.get(key_id)
         if record.revoked_at is not None:
             return record
         self._refuse_last_admin(key_id, "revoking")
         updated = record.model_copy(update={"revoked_at": _now()})
         self._records[key_id] = updated
-        self._audit("revoke", updated, actor)
-        self._flush(force=True)
+        await self._commit("revoke", updated, actor)
         return updated
 
-    def touch(self, key_id: str, bucket: Bucket | None = None) -> None:
-        """Record use. Called on the request path, so it stays to two integer adds."""
+    async def touch(self, key_id: str, bucket: Bucket | None = None) -> None:
+        """Record use: two integer adds, plus a flush at most every `FLUSH_INTERVAL_S`."""
         record = self._records.get(key_id)
         if record is None:
             return
-        usage = record.usage.model_copy(
-            update={
-                "requests": record.usage.requests + 1,
-                **(
-                    {bucket: getattr(record.usage, bucket) + 1}
-                    if bucket is not None and bucket != "requests"
-                    else {}
-                ),
-            }
-        )
+        counters = {"requests": record.usage.requests + 1}
+        if bucket is not None and bucket != "requests":
+            counters[bucket] = getattr(record.usage, bucket) + 1
+        usage = record.usage.model_copy(update=counters)
         self._records[key_id] = record.model_copy(update={"last_used_at": _now(), "usage": usage})
-        self._dirty = True
         if time.monotonic() - self._flushed_at >= FLUSH_INTERVAL_S:
-            self._flush()
+            await self._flush()
 
     def count_refusal(self, key_id: str) -> None:
         record = self._records.get(key_id)
@@ -373,7 +372,6 @@ class KeyStore:
             return
         usage = record.usage.model_copy(update={"refusals": record.usage.refusals + 1})
         self._records[key_id] = record.model_copy(update={"usage": usage})
-        self._dirty = True
 
     # --- internals ----------------------------------------------------------
 
@@ -391,27 +389,38 @@ class KeyStore:
                 f"{action} the last key with {ADMIN_SCOPE} would leave nobody able to manage keys"
             )
 
-    def _audit(self, action: str, record: KeyRecord, actor: str, detail: str = "") -> None:
+    async def _commit(
+        self, action: AuditAction, record: KeyRecord, actor: str, detail: str = ""
+    ) -> None:
+        """One critical section: the audit line and the keys file land in that order."""
         event = AuditEvent(
             at=_now(),
             actor=actor or "unknown",
-            action=action,  # type: ignore[arg-type]
+            action=action,
             key_id=record.id,
             name=record.name,
             detail=detail,
         )
-        try:
-            self._audit_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._audit_path.open("a", encoding="utf-8") as handle:
-                handle.write(event.model_dump_json() + "\n")
-        except OSError as exc:
-            # A key operation that succeeded must not fail on its log line. The keys file is
-            # the record; a missing audit entry is visible as a gap, and the warning names it.
-            logger.warning("audit entry not written: %s", exc)
+        self._lock = self._lock or anyio.Lock()
+        async with self._lock:
+            try:
+                await anyio.to_thread.run_sync(self._append_audit, event.model_dump_json() + "\n")
+            except OSError as exc:
+                # A key operation that succeeded must not fail on its log line; the gap is visible.
+                logger.warning("audit entry not written: %s", exc)
+            await self._write_locked()
 
-    def _flush(self, force: bool = False) -> None:
-        if not self._dirty and not force and self._path.exists():
-            return
+    def _append_audit(self, line: str) -> None:
+        self._audit_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._audit_path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
+
+    async def _flush(self) -> None:
+        self._lock = self._lock or anyio.Lock()
+        async with self._lock:
+            await self._write_locked()
+
+    async def _write_locked(self) -> None:
         payload = {
             "version": 1,
             "keys": [
@@ -419,15 +428,17 @@ class KeyStore:
                 for record in sorted(self._records.values(), key=lambda item: item.created_at)
             ],
         }
+        await anyio.to_thread.run_sync(self._write_payload, payload)
+        self._flushed_at = time.monotonic()
+
+    def _write_payload(self, payload: dict[str, object]) -> None:
+        """Write-then-rename, all of it off the event loop: readers see old or new, never half."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self._path.with_suffix(".json.tmp")
-        with temporary.open("w", encoding="utf-8") as handle:
+        with self._temporary.open("w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, self._path)
-        self._dirty = False
-        self._flushed_at = time.monotonic()
+        os.replace(self._temporary, self._path)
 
 
 def _clean_name(name: str) -> str:
