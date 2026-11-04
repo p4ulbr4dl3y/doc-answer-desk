@@ -123,8 +123,13 @@ async def main() -> int:
                     reasons["no question"] += 1
                     continue
                 hits = await pipeline.retrieve(question, k=spec.options.retrieve.k)
-                window = builder.shown_text(hits)
-                asked, fragments = split_hits(window)
+                # The window is the served prompt, not a text this probe assembles: `messages()`
+                # is the same helper the dataset and serving use, and `split_hits` reads fragments
+                # back out of the user turn. Handing it the assembled text instead of the message
+                # list was the first version, and it died on the first row.
+                messages, _shown = builder.messages(question, hits)
+                asked, fragments = split_hits(messages)
+                window = messages[1]["content"]
                 if not fragments:
                     reasons["empty window"] += 1
                     continue

@@ -30,14 +30,22 @@ from decimal import Decimal, InvalidOperation
 
 # Citations are the ids of retrieved fragments: `[3f9c1d2e7b6a4c50]`, sometimes two in a row.
 CITATION = re.compile(r"\[[0-9a-f]{6,}(?:\s*,\s*[0-9a-f]{6,})*\]", re.I)
+# The same id written without brackets, which the model does: on the v3 test rows one answer said
+# "(ed4afe725313ba84)" and every group of digits inside it was counted as a stated figure. A bare
+# token is an id only when it is 16 hex characters *and* carries a letter: a plain 16-digit number
+# is a number, and no id is all digits often enough to matter.
+BARE_ID = re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{16}\b", re.I)
 # A number as a document writes it: digits, then groups of digits separated by spaces or thin
 # spaces, then an optional decimal part. The unit does not matter and is not captured.
-RAW_NUMBER = re.compile(r"\d[\d \u00a0\u202f]*(?:[.,]\d+)?")
+# The space class must include every space a PDF uses as a thousands separator: a non-breaking
+# space was handled first, and a thin space (U+2009) still split "1 234" into two numbers that
+# no answer could match.
+RAW_NUMBER = re.compile(r"\d[\d \u00a0\u2007\u2009\u202f]*(?:[.,]\d+)?")
 MIN_DIGITS = 2
 
 
 def strip_citations(text: str) -> str:
-    return CITATION.sub(" ", text or "")
+    return BARE_ID.sub(" ", CITATION.sub(" ", text or ""))
 
 
 def canonical(raw: str) -> str | None:
@@ -81,6 +89,20 @@ def number_recall(gold: str, answer: str, question: str = "") -> float | None:
     if not wanted:
         return None
     return len(wanted & numbers(answer)) / len(wanted)
+
+
+def figures_outside(answer: str, window: str) -> set[str]:
+    """Numbers the answer states that no fragment states - the only fabrication this can prove.
+
+    `invented` above compares with the gold and the question, which cannot tell a wrong figure from
+    a quoted one: a number taken from the second row of a table is grounded and still missing from
+    the gold. On the v3 test rows that reading reported 35 invented figures in 19 rows; comparing
+    with the window instead, with the same normalisation, leaves one number in one row, and that
+    number (69,2) is arithmetic on two figures the window does state (71,5 and +2,3%).
+
+    Needs the fragment text, so the eval file has to keep it - `labs/lfm3_eval.py` writes `window`.
+    """
+    return numbers(answer) - numbers(window)
 
 
 def invented(gold: str, question: str, answer: str) -> set[str]:

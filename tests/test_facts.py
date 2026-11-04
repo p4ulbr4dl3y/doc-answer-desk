@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "labs"))
 
-from facts import invented, number_recall, numbers
+from facts import figures_outside, invented, number_recall, numbers
 
 
 def test_a_citation_id_is_not_a_fact():
@@ -63,3 +63,28 @@ def test_invented_is_measured_against_the_question_too():
     # own. Here 2023 comes from the question, 15 does not.
     assert invented("12,0%", "ставка в августе 2023 года?", "15,0% в 2023 году") == {"15"}
     assert invented("12,0%", "ставка в августе 2023 года?", "12% в 2023 году") == set()
+
+
+def test_a_number_the_window_states_is_not_a_fabrication() -> None:
+    """The window decides, not the gold: v3 quoted "+345 млрд руб., или 8,1%" verbatim."""
+    window = "Кредиты от Банка России выросли более умеренно (+345 млрд руб., или 8,1%)."
+    answer = "Кредиты от Банка России выросли более умеренно (+345 млрд руб., или 8,1%) [96b4ee08]."
+    assert figures_outside(answer, window) == set()
+    # The same answer against a window that says something else is exactly what it must catch.
+    other = window.replace("345", "346").replace("8,1", "8,2")
+    assert figures_outside(answer, other) == {"345", "8.1"}
+
+
+def test_a_number_derived_from_the_window_is_flagged_but_a_hex_id_is_not() -> None:
+    """69,2 is 71,5 minus 2,3%: arithmetic, so it is flagged - and an id is never a figure."""
+    window = "портфель в сентябре 71,5 трлн руб., рост на +2,3% [2fd4965f150e3c9a]"
+    answer = "(71,5 трлн руб. против 69,2 трлн руб.) [2fd4965f150e3c9a]"
+    assert figures_outside(answer, window) == {"69.2"}
+    # The model also writes the id without brackets, and that is not a stated figure either.
+    assert figures_outside("см. (ed4afe725313ba84) и [2fd4965f150e3c9a]", window) == set()
+    # A plain long number stays a number: no id is all digits.
+    assert figures_outside("1234567890123456", window) == {"1234567890123456"}
+
+
+def test_thin_space_inside_a_number_does_not_split_it() -> None:
+    assert numbers("1\u2009234 руб.") == {"1234"}
