@@ -18,11 +18,12 @@ from collections.abc import Sequence
 from typing import Final
 
 SNIPPET_CHARS: Final = 600
-ELLIPSIS: Final = "…"
+# Punctuation, not a translated string; escaped so the core stays ASCII-only (ARCH033).
+ELLIPSIS: Final = "\u2026"
 
 # A sentence, a table row, a heading: a unit is short enough to be a citation's context and
 # long enough that cutting between two of them never splits a word.
-_UNIT_RE: Final = re.compile(r"[^.!?…\n]+(?:[.!?…]+|\n|$)")
+_UNIT_RE: Final = re.compile(r"[^.!?\u2026\n]+(?:[.!?\u2026]+|\n|$)")
 _WORD_RE: Final = re.compile(r"\w+", re.UNICODE)
 # Russian inflects the ends of words, not the starts: four characters are enough to match
 # "поставк" in "поставки", "поставку" and "поставками".
@@ -52,14 +53,14 @@ def _head(text: str, limit: int) -> str:
         return text.strip()
     head = text[:limit]
     # A sentence end reads as a passage cut; a word end reads as a word cut in half.
-    for mark in (". ", "! ", "? ", "… ", "\n"):
+    for mark in (". ", "! ", "? ", "\u2026 ", "\n"):
         stop = head.rfind(mark)
         if stop >= limit // 2:
             return head[: stop + 1].rstrip() + ELLIPSIS
     stop = head.rfind(" ")
     if stop >= limit // 2:
         head = head[:stop]
-    return head.rstrip(" ,;:—-") + ELLIPSIS
+    return head.rstrip(" ,;:-") + ELLIPSIS
 
 
 def _match_offset(piece: str, claim: str) -> int | None:
@@ -191,7 +192,7 @@ def match_window(
     if start > 0:
         # Only inside the lead: a sentence start further back would push the words down the
         # window, which is the defect this function exists to avoid.
-        for mark in (". ", "! ", "? ", "… ", "\n"):
+        for mark in (". ", "! ", "? ", "\u2026 ", "\n"):
             stop = body.rfind(mark, start, offset)
             if stop >= start:
                 start = stop + 2

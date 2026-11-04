@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from ocrrag_core.review import (
+from ocrrag_core import Block, Page
+from ocrrag_lib_layout import (
     DOUBT_NOTE,
     DOUBT_ORDER,
     doubt_words,
     doubts_of,
     page_doubts,
 )
-from ocrrag_core.types import Block, Page
 
 SIZE = 1000
 
@@ -151,7 +151,7 @@ def test_lists_only_the_pages_with_a_reason_worst_first() -> None:
         (3, ("text",)),
         (2, ("boxes",)),
     ]
-    assert found[1].words == "текст"
+    assert doubt_words(found[1].reasons) == "текст"
 
 
 def test_words_read_in_the_order_the_report_uses_not_the_order_asked() -> None:

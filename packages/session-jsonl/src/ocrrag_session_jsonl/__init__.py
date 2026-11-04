@@ -20,6 +20,7 @@ from .log import (
     UserMessage,
     effective_title,
 )
+from .store import SessionStore
 
 __all__ = [
     "FALLBACK_TITLE_CHARS",
@@ -36,6 +37,7 @@ __all__ = [
     "SessionNotFound",
     "SessionRenamed",
     "SessionStarted",
+    "SessionStore",
     "ToolCallEvent",
     "ToolResultEvent",
     "UserMessage",

@@ -15,6 +15,7 @@ from ocrrag_core import (
     HitsFound,
     LlmFailed,
     PermanentError,
+    PluginDeps,
     PriorAttempt,
     ProgressEvent,
     Turn,
@@ -127,9 +128,7 @@ async def make_plugin(
     search_many=None,
 ) -> AgentAnswerer:
     plugin = AgentAnswerer(transport=httpx.MockTransport(handler), clock=clock)
-    deps: dict[str, Any] = {"search": search}
-    if search_many is not None:
-        deps["search_many"] = search_many
+    deps = PluginDeps(search=search, search_many=search_many)
     await plugin.setup(settings or AgentSettings(base_url="http://test"), deps)
     return plugin
 
@@ -358,7 +357,7 @@ async def test_http_errors_are_typed(status, error):
 async def test_setup_requires_search_facade():
     plugin = AgentAnswerer(transport=httpx.MockTransport(lambda request: httpx.Response(200)))
     with pytest.raises(PermanentError, match="search"):
-        await plugin.setup(AgentSettings(), {})
+        await plugin.setup(AgentSettings(), PluginDeps())
 
 
 async def test_agent_passes_answerer_conformance_with_tool_citations():

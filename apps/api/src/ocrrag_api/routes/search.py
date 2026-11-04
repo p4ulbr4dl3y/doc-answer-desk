@@ -1,0 +1,29 @@
+"""Retrieval route: ranked chunks without an answerer."""
+
+from __future__ import annotations
+
+from litestar import post
+from litestar.datastructures import State
+from litestar.di import NamedDependency
+from litestar.params import JSONBody
+from ocrrag_core import StoreFilter
+from ocrrag_services import Principal
+
+from ..schemas import SearchRequest, SearchResponse
+
+
+@post("/search", status_code=200)
+async def search(
+    data: JSONBody[SearchRequest], principal: NamedDependency[Principal], state: State
+) -> SearchResponse:
+    """Ranked chunks, no answerer: the retrieval behind `/ask`, exposed for inspection."""
+    flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
+    hits = await state.service.search(
+        principal,
+        data.query,
+        k=data.k,
+        candidates=data.candidates,
+        max_per_document=data.max_per_document,
+        flt=flt,
+    )
+    return SearchResponse(namespace=state.service.namespace, hits=hits)

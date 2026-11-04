@@ -22,7 +22,7 @@ scope:
   - apps/web/src/api/schema.d.ts
   - docs/contracts/ports@1.md
   - docs/tasks/s1-answerer-escalation.md
-  - docs/adr/0037-answerer-escalation.md
+  - docs/adr/0058-answerer-escalation.md
   - docs/experiments/2026-11-01-escalation-on-metal.md
 depends_on: [s1-answer-events-and-flags, contract-core-citation-blocks]
 status: doing

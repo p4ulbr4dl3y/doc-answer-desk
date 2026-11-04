@@ -11,7 +11,17 @@ import io
 from pathlib import Path
 
 import pytest
-from ocrrag_core import BBox, Block, ConfigError, Document, Page, Registry, registry_with
+from ocrrag_core import (
+    BBox,
+    Block,
+    ConfigError,
+    Document,
+    IngestEvent,
+    IngestNoticeKind,
+    Page,
+    Registry,
+    registry_with,
+)
 from ocrrag_core.testing import (
     FakeAnswerer,
     FakeChunker,
@@ -185,7 +195,7 @@ async def test_a_document_re_read_keeps_the_page_a_person_corrected(tmp_path: Pa
             corrected(pages.pages[0], 0, "исправлено человеком"),
             expected_revision=0,
         )
-        heard: list[str] = []
+        heard: list[IngestEvent] = []
 
         report = await service.reread_document(LOCAL_PRINCIPAL, document_id, progress=heard.append)
 
@@ -193,7 +203,12 @@ async def test_a_document_re_read_keeps_the_page_a_person_corrected(tmp_path: Pa
         review = await service.document_review(LOCAL_PRINCIPAL, document_id)
 
     assert report.kept == 1, "a re-read must say how much of a person's work it kept"
-    assert any("оставлены как есть" in line for line in heard)
+    assert any(
+        event.notice is not None
+        and event.notice.kind == IngestNoticeKind.KEPT_CORRECTED
+        and event.notice.count == 1
+        for event in heard
+    )
     # The corrected page is still there, at its revision, and the machine did not touch it.
     assert [block.text for block in after.pages[0].blocks] == ["исправлено человеком"]
     assert review.corrected == 1

@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 
 import pytest
-from ocrrag_core.corrections import apply_page_versions
-from ocrrag_core.types import Block, Document, Page
-from ocrrag_services.layouts import (
+from ocrrag_core import Block, Document, Page, apply_page_versions
+from ocrrag_lib_layout import (
+    FileLayoutStore as LayoutStore,
+)
+from ocrrag_lib_layout import (
     LayoutConflict,
     LayoutInvalid,
     LayoutNotFound,
-    LayoutStore,
     versions_for_pages,
 )
 

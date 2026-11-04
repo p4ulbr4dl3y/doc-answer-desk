@@ -32,7 +32,7 @@ from ocrrag_core import (
     PermanentError,
     ProgressSink,
 )
-from ocrrag_core.ports import Answerer
+from ocrrag_core.ports import Answerer, PluginDeps
 from ocrrag_lib_answer import (
     append_history,
     citation_markers,
@@ -81,7 +81,7 @@ class PlainAnswerer(Answerer):
     """One retrieval, one answer: no tool loop, no second search by construction."""
 
     name = "plain"
-    protocol_version = "answerer@1"
+    protocol_version = "answerer@2"
     settings_model = PlainSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -98,7 +98,7 @@ class PlainAnswerer(Answerer):
         self._client: ChatClient | None = None
         self._textual: ChatClient | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         # `deps` is deliberately unread: the plain mode has nothing to search with, so a
         # spec that wires one retrieval cannot turn it into a loop.
         self._settings = PlainSettings.model_validate(config)

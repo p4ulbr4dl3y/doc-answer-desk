@@ -1,0 +1,52 @@
+"""Wire-level policy: the bounds every adapter must enforce identically.
+
+They live outside `service.py` because the use cases and the HTTP/CLI adapters both read
+them. Keeping them in the facade made `use_cases -> service` a runtime import, which turned
+the facade into a circular dependency held together by import order and `noqa: E402`.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from ocrrag_core import MAX_TITLE_LENGTH
+
+# Search limits are policy, not a wire detail: both adapters must reject the same inputs.
+# They also bound the cost of one call: embed + rerank over a wide pool is not cheap.
+MIN_SEARCH_K = 1
+DEFAULT_SEARCH_K = 10
+MAX_SEARCH_K = 50
+# Characters a search row carries: four lines at the reading measure, six on a phone. Long
+# enough for the matched sentence and the one after it, short enough that a row is a glance
+# rather than a page.
+SEARCH_SNIPPET_CHARS = 220
+MAX_SEARCH_CANDIDATES = 200
+MAX_QUERY_CHARS = 2000
+# A filter is a list of ids, so it must be bounded like every other list on the wire:
+# an unbounded one becomes an unbounded SQL parameter list downstream.
+MAX_FILTER_DOCUMENTS = 200
+# An ingest request names paths or sources; both are lists, so both are bounded.
+MAX_INGEST_ITEMS = 100
+# A cited page read is a window, not a dump of the document: the caller picks the window,
+# so the server bounds how many chunks one response can carry. The bound is enforced, not
+# applied silently: a truncated answer would look complete while hiding text.
+MAX_READ_CHUNKS = 100
+# A page is bounded for the same reason every other list is (ADR-0023): a response whose
+# size the caller did not choose becomes an outage waiting for a big corpus or journal.
+DEFAULT_PAGE_SIZE = 50
+# The viewer asks for a long side, not a DPI: the raster only has to fit the column. The
+# ceiling stops one request from rendering a poster-sized scan nobody can display.
+DEFAULT_PAGE_MAX_SIDE = 1600
+MAX_PAGE_MAX_SIDE = 2400
+# A stored page is addressed by (hash, index, side), so the renderer's DPI is a constant
+# of the cache key, not a request parameter. It must stay below the service limit (200).
+MAX_PAGE_DPI = 200
+MAX_PAGE_SIZE = 200
+# A corpus filter is a substring typed by a person, not a query language.
+MAX_CORPUS_QUERY_CHARS = 200
+# Document metadata (store@7): a name is one visible line, and tags are short labels. Both
+# bounds exist because an unbounded map becomes an unbounded row and an unbounded filter.
+MAX_DOCUMENT_TITLE_CHARS = MAX_TITLE_LENGTH
+MAX_DOCUMENT_ATTRS = 32
+MAX_DOCUMENT_ATTR_CHARS = 64
+CorpusSort = Literal["id", "title", "pages", "chunks"]

@@ -1,0 +1,233 @@
+"""Page-shaped views: blocks, tables, canonical pages and correction results.
+
+They change with the reader's idea of a page, not with how a document enters or leaves
+the index, so they live apart from the corpus and ingest views.
+"""
+
+from __future__ import annotations
+
+from typing import Self
+
+from ocrrag_core import (
+    BBox,
+    Block,
+    Document,
+    Page,
+    SourceKind,
+    TableCell,
+    TableData,
+    TableRow,
+    TitleSource,
+)
+from ocrrag_lib_layout import Doubt
+
+from .models import ServiceModel
+
+
+class CellView(ServiceModel):
+    """One table cell: text and declared spans, exactly as the store kept them."""
+
+    text: str = ""
+    rowspan: int = 1
+    colspan: int = 1
+    header: bool = False
+
+
+class RowView(ServiceModel):
+    cells: tuple[CellView, ...] = ()
+
+
+class TableView(ServiceModel):
+    rows: tuple[RowView, ...] = ()
+
+
+class BlockView(ServiceModel):
+    """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031)."""
+
+    block_id: str
+    type: str
+    text: str
+    bbox: tuple[float, float, float, float] | None = None
+    tables: tuple[TableView, ...] = ()
+
+    @classmethod
+    def from_block(cls, block: Block) -> Self:
+        bbox = block.bbox
+        return cls(
+            block_id=block.id,
+            type=block.type,
+            text=block.text,
+            bbox=((bbox.x0, bbox.y0, bbox.x1, bbox.y1) if bbox is not None else None),
+            tables=tuple(
+                TableView(
+                    rows=tuple(
+                        RowView(
+                            cells=tuple(
+                                CellView(
+                                    text=cell.text,
+                                    rowspan=cell.rowspan,
+                                    colspan=cell.colspan,
+                                    header=cell.header,
+                                )
+                                for cell in row.cells
+                            )
+                        )
+                        for row in table.rows
+                    )
+                )
+                for table in block.tables
+            ),
+        )
+
+
+class PageView(ServiceModel):
+    """One canonical page: its geometry and every block the OCR produced."""
+
+    index: int
+    width: int = 0
+    height: int = 0
+    blocks: tuple[BlockView, ...] = ()
+
+    @classmethod
+    def from_page(cls, page: Page) -> Self:
+        return cls(
+            index=page.index,
+            width=page.width,
+            height=page.height,
+            blocks=tuple(BlockView.from_block(block) for block in page.blocks),
+        )
+
+    def to_page(self) -> Page:
+        """The correction travels in the shape the reader saw, so it is not a second format.
+
+        Block ids are kept when the client sent them and minted when it did not: a version
+        is read, not diffed, so an id only has to be unique inside the page.
+        """
+        blocks = tuple(
+            Block(
+                id=view.block_id or f"{self.index}:{position}",
+                type=view.type,  # type: ignore[arg-type]
+                text=view.text,
+                bbox=(
+                    BBox(x0=view.bbox[0], y0=view.bbox[1], x1=view.bbox[2], y1=view.bbox[3])
+                    if view.bbox is not None
+                    else None
+                ),
+                tables=tuple(
+                    TableData(
+                        rows=tuple(
+                            TableRow(
+                                cells=tuple(
+                                    TableCell(
+                                        text=cell.text,
+                                        rowspan=cell.rowspan,
+                                        colspan=cell.colspan,
+                                        header=cell.header,
+                                    )
+                                    for cell in row.cells
+                                )
+                            )
+                            for row in table.rows
+                        )
+                    )
+                    for table in view.tables
+                ),
+            )
+            for position, view in enumerate(self.blocks)
+        )
+        return Page(index=self.index, width=self.width, height=self.height, blocks=blocks)
+
+
+class DocumentPages(ServiceModel):
+    """The canonical document: pages, blocks and its own title, untouched by chunking.
+
+    `pages` is empty for an unknown id (or a chunk-only document): an empty reader, not
+    invented text. `title` is what a client shows; `heading` is always the OCR heading.
+    """
+
+    namespace: str
+    document_id: str
+    source: str = ""
+    source_name: str = ""
+    content_hash: str = ""
+    media_type: str = ""
+    title: str = ""
+    title_source: TitleSource = ""
+    heading: str = ""
+    origin: SourceKind = ""
+    page_count: int = 0
+    pages: tuple[PageView, ...] = ()
+
+    @classmethod
+    def from_document(cls, namespace: str, document: Document) -> Self:
+        return cls(
+            namespace=namespace,
+            document_id=document.id,
+            source=document.source,
+            source_name=document.source_name,
+            content_hash=document.content_hash,
+            media_type=document.media_type,
+            title=document.title,
+            title_source=document.title_source,
+            heading=document.heading,
+            origin=document.origin,
+            page_count=len(document.pages),
+            pages=tuple(PageView.from_page(page) for page in document.pages),
+        )
+
+
+class PageReviewView(ServiceModel):
+    """One page a reader should check, and the revision a correction must echo back.
+
+    `revision` is 0 while the page is still the machine's: a client that writes without it
+    is writing over whatever it did not see, which is the one mistake `409` exists for.
+    """
+
+    index: int
+    reasons: tuple[Doubt, ...] = ()
+    words: str = ""
+    note: str = ""
+    revision: int = 0
+
+    @property
+    def corrected(self) -> bool:
+        return self.revision > 0
+
+
+class DocumentReview(ServiceModel):
+    """The doubt report for one document: a queue a person can act on, not every page."""
+
+    namespace: str
+    document_id: str
+    pages: tuple[PageReviewView, ...] = ()
+    checked: int = 0
+    corrected: int = 0
+
+
+class PageLayout(ServiceModel):
+    """The result of a correction: what the page is now, and what it costs the search.
+
+    `reindex_required` is not a warning to swallow: the page and every citation to it show
+    the correction immediately, but the chunks were built from the old reading, so search
+    will keep returning the old text until the document is ingested again. Saying it is the
+    difference between a correction and a correction the reader believes is indexed.
+    """
+
+    index: int
+    revision: int = 0
+    blocks: int = 0
+    reindex_required: bool = True
+    author: str = ""
+
+
+__all__ = [
+    "BlockView",
+    "CellView",
+    "DocumentPages",
+    "DocumentReview",
+    "PageLayout",
+    "PageReviewView",
+    "PageView",
+    "RowView",
+    "TableView",
+]

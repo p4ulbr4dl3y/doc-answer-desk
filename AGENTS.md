@@ -30,9 +30,10 @@ docs/{contracts,adr,tasks}/
 
 ## Команды
 ```
-make check    # lint + arch + types + unit + conformance + docs-check  (перед PR)
+make check    # lint + arch + size + types + unit + conformance + docs-check  (перед PR)
 make arch     # scripts/arch_check.py (--list: все правила и коды)
+make size     # scripts/size_check.py (файлы >500 строк не растут)
 make test-all # + integration + e2e
-make bench    # бенч стадий против baseline
+make bench    # необязательные bench-тесты (тайминги не PR-гейт)
 make eval     # качество на golden-set
 ```

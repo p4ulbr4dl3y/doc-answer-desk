@@ -10,7 +10,7 @@ are derived from it, so a new stage cannot half-exist in one list and not anothe
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from .errors import ConfigError
 
@@ -29,7 +29,7 @@ class StageKind:
     # Changes what is stored: chunks, vectors, or the index that holds them. Such a stage
     # is part of the index identity, so changing its config must not reuse an old index.
     index: bool = False
-    injects: tuple[str, ...] = ()  # deps handed to setup(); e.g. the search facade
+    injects: tuple[Literal["search", "search_many", "store"], ...] = ()
     # A stage may repeat when one instance is not the whole story: a pipeline has one
     # answerer that answers and an optional deeper one it escalates to.
     chained: bool = False
@@ -44,7 +44,7 @@ STAGE_KINDS: dict[str, StageKind] = {
         "embedder", ("contextualizer",), ingest_required=True, query_required=True, index=True
     ),
     "store": StageKind("store", ("embedder",), ingest_required=True, index=True),
-    "retriever": StageKind("retriever", ("embedder",)),
+    "retriever": StageKind("retriever", ("embedder",), injects=("store",)),
     "reranker": StageKind("reranker", ("embedder",)),
     "answerer": StageKind(
         "answerer",

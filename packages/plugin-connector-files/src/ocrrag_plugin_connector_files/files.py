@@ -6,12 +6,11 @@ import hashlib
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
 
 import anyio
 from ocrrag_core.errors import ConfigError, PermanentError, UnsupportedFormat
-from ocrrag_core.ports import Connector
-from ocrrag_core.types import Capabilities, RawDoc, SourceRef
+from ocrrag_core.ports import Connector, PluginDeps
+from ocrrag_core.types import Capabilities, ConnectorInfo, RawDoc, SourceRef
 from pydantic import BaseModel, ConfigDict
 
 DEFAULT_PATTERNS: tuple[str, ...] = (
@@ -53,7 +52,7 @@ class FilesConnector(Connector):
     """Serves every matching file under `root`; uris are root-relative posix paths."""
 
     name = "files"
-    protocol_version = "connector@1"
+    protocol_version = "connector@2"
     settings_model = FilesSettings
     capabilities = Capabilities()
 
@@ -61,7 +60,7 @@ class FilesConnector(Connector):
         self._root = Path(".")
         self._patterns: tuple[str, ...] = DEFAULT_PATTERNS
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         settings = FilesSettings.model_validate(config)
         root = settings.root.expanduser().resolve()
         if not await anyio.to_thread.run_sync(root.is_dir):
@@ -71,6 +70,9 @@ class FilesConnector(Connector):
 
     async def aclose(self) -> None:
         """No handles are held: every fetch opens and closes its own file."""
+
+    def describe(self) -> ConnectorInfo:
+        return ConnectorInfo(name=self.name, location=str(self._root))
 
     async def discover(self) -> AsyncIterator[SourceRef]:
         for ref in await anyio.to_thread.run_sync(self._scan):

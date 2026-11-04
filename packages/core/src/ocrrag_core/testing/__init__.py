@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from ocrrag_core.ports import PluginDeps
+
 from ..ports import (
     Answerer,
     Chunker,
@@ -35,6 +37,7 @@ from ..types import (
     Chunk,
     ChunkOptions,
     ChunkVec,
+    ConnectorInfo,
     Document,
     DocumentChunks,
     DocumentStat,
@@ -89,7 +92,7 @@ class FakeOcr(OcrEngine):
     """Splits raw utf-8 bytes into pages on \\f and into blocks on newlines."""
 
     name = "fake"
-    protocol_version = "ocr@1"
+    protocol_version = "ocr@2"
     settings_model = FakeSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -101,7 +104,7 @@ class FakeOcr(OcrEngine):
     def __init__(self) -> None:
         self.closed = False
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
@@ -134,14 +137,14 @@ class FakeChunker(Chunker):
     """Word windows per page, deterministic ids."""
 
     name = "fake"
-    protocol_version = "chunker@1"
+    protocol_version = "chunker@2"
     settings_model = FakeSettings
     capabilities = Capabilities(layout=True)
 
     def __init__(self) -> None:
         self.closed = False
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
@@ -175,11 +178,11 @@ class FakeContextualizer(Contextualizer):
     """Prefixes every chunk with its document source. Deterministic, no I/O."""
 
     name = "fake"
-    protocol_version = "contextualizer@1"
+    protocol_version = "contextualizer@2"
     settings_model = FakeSettings
     capabilities = Capabilities(languages=("ru", "en"), extra={"prefix": "source"})
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         return None
 
     async def aclose(self) -> None:
@@ -194,7 +197,7 @@ class FakeEmbedder(Embedder):
     """Hash-derived unit vectors. Records the kind it was asked for, ignores it in the math."""
 
     name = "fake"
-    protocol_version = "embedder@1"
+    protocol_version = "embedder@2"
     settings_model = FakeSettings
     capabilities = Capabilities(extra={"dim": "8", "context_window": "128000"})
 
@@ -204,7 +207,7 @@ class FakeEmbedder(Embedder):
         self.last_kind: EmbedKind | None = None
         self.kinds: list[EmbedKind] = []
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
@@ -231,7 +234,7 @@ class FakeStore(Store):
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@7"
+    protocol_version = "store@8"
     settings_model = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -242,7 +245,7 @@ class FakeStore(Store):
         self._sources: dict[tuple[str, str], str] = {}
         self._documents: dict[tuple[str, str], Document] = {}
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
@@ -504,7 +507,7 @@ class FakeAnswerer(Answerer):
     """Echoes the best hit. Never calls a model, so tests stay offline."""
 
     name = "fake"
-    protocol_version = "answerer@1"
+    protocol_version = "answerer@2"
     settings_model = FakeSettings
     capabilities = Capabilities(extra={"context_window": "128000"})
 
@@ -512,7 +515,7 @@ class FakeAnswerer(Answerer):
         self.closed = False
         self.capabilities = Capabilities(extra={"context_window": str(context_window)})
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
@@ -531,7 +534,7 @@ class FakeAgentAnswerer(Answerer):
     """
 
     name = "fake-agent"
-    protocol_version = "answerer@1"
+    protocol_version = "answerer@2"
     settings_model = FakeSettings
     capabilities = Capabilities(extra={"context_window": "128000", "agentic": "true"})
 
@@ -540,8 +543,8 @@ class FakeAgentAnswerer(Answerer):
         self.searches: list[str] = []
         self._search = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
-        self._search = deps.get("search")
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
+        self._search = deps.search
         self.closed = False
 
     async def aclose(self) -> None:
@@ -562,7 +565,7 @@ class FakeRetriever(Retriever):
     """Delegates to the store from deps; exists to exercise the optional stage."""
 
     name = "fake"
-    protocol_version = "retriever@1"
+    protocol_version = "retriever@2"
     settings_model = FakeSettings
     capabilities = Capabilities(extra={"mode": "hybrid"})
 
@@ -570,8 +573,8 @@ class FakeRetriever(Retriever):
         self.closed = False
         self._store: Store | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
-        self._store = deps.get("store")
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
+        self._store = deps.store
         self.closed = False
 
     async def aclose(self) -> None:
@@ -587,14 +590,14 @@ class FakeReranker(Reranker):
     """Longest chunk first: stable and obviously different from score order."""
 
     name = "fake"
-    protocol_version = "reranker@1"
+    protocol_version = "reranker@2"
     settings_model = FakeSettings
     capabilities = Capabilities()
 
     def __init__(self) -> None:
         self.closed = False
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
@@ -609,7 +612,7 @@ class FakeConnector(Connector):
     """Serves in-memory documents by uri."""
 
     name = "fake"
-    protocol_version = "connector@1"
+    protocol_version = "connector@2"
     settings_model = FakeSettings
     capabilities = Capabilities()
 
@@ -617,11 +620,14 @@ class FakeConnector(Connector):
         self.closed = False
         self._docs: dict[str, bytes] = dict(docs or {})
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
 
     async def aclose(self) -> None:
         self.closed = True
+
+    def describe(self) -> ConnectorInfo:
+        return ConnectorInfo(name=self.name)
 
     async def discover(self) -> AsyncIterator[SourceRef]:
         for uri in sorted(self._docs):

@@ -10,9 +10,10 @@ configs/pipeline/  пайплайн как данные (yaml)
 docs/              CONVENTIONS, contracts, adr, tasks
 ```
 
-Начало работы: `AGENTS.md` -> `docs/CONVENTIONS.md` -> `docs/contracts/ports@1.md`.
+Начало работы: `AGENTS.md` -> `docs/CONVENTIONS.md` -> `docs/contracts/ports@2.md`.
 
 ```
-make check     # lint + types + unit + conformance + docs-check
+make check     # lint + arch + size + types + unit + conformance + docs-check
 make test-all  # + integration + e2e
+make bench     # optional bench tests; timings are not a PR gate
 ```

@@ -1,0 +1,251 @@
+"""Document use cases: the corpus list, metadata, deletion and scanning.
+
+They answer "what does the index hold and what may be changed about it", which is a
+different reason to change from reading a page or ingesting bytes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from ocrrag_core import (
+    ConfigError,
+    DocumentStat,
+    OcrRagError,
+    PermanentError,
+    SourceRef,
+    normalize_title,
+)
+from ocrrag_lib_storage import UPLOAD_URI_PREFIX, sniff_media_type
+
+from ..policy import DEFAULT_PAGE_SIZE, MAX_CORPUS_QUERY_CHARS, MAX_PAGE_SIZE, CorpusSort
+from ..principal import Principal
+from ..views import (
+    DeleteReport,
+    DocumentInfo,
+    DocumentNotFound,
+    DocumentPage,
+    ScanReport,
+    SourceChange,
+    SourceGone,
+    _corpus_name,
+)
+from .checks import _check_document_attrs, _check_range
+from .ingest import _indexed_by_source
+
+if TYPE_CHECKING:
+    from ..service import PipelineService
+
+
+async def delete_document(
+    service: PipelineService, principal: Principal, document_id: str
+) -> DeleteReport:
+    """Remove a document from search and from the canonical store.
+
+    A hard delete, not a tombstone: the index is the only copy of the OCR result, and
+    keeping a hidden row would keep its text in every backup. Citations already written
+    to a session keep their stored snippet, so an old answer still shows what it cited;
+    the reader for this id becomes empty (ADR-0033).
+    """
+    principal.require("ingest")
+    if not document_id:
+        raise ConfigError("document_id is empty")
+    if await service._pipeline.document(document_id) is None:
+        raise DocumentNotFound(f"document {document_id!r} not found")
+    chunks = await service._pipeline.delete_document(document_id)
+    # An id is a content hash, so the same bytes come back as the same document. Its
+    # corrections must not: they belong to the document that was deleted.
+    service._layouts.forget(document_id)
+    return DeleteReport(namespace=service.namespace, document_id=document_id, chunks=chunks)
+
+
+async def update_document_meta(
+    service: PipelineService,
+    principal: Principal,
+    document_id: str,
+    *,
+    title: str | None = None,
+    attrs: Mapping[str, str] | None = None,
+) -> DocumentInfo:
+    """Rename a document and set or remove its tags, without a re-ingest.
+
+    `ingest` is the write scope: metadata is part of the indexed corpus, so a token
+    that may only search must not rename what other callers cite (ADR-0036). An empty
+    title is refused rather than silently reverted to the OCR heading: a cleared name
+    would otherwise look like a successful save.
+    """
+    principal.require("ingest")
+    if not document_id:
+        raise ConfigError("document_id is empty")
+    if title is not None:
+        clean = normalize_title(title)
+        if not clean:
+            raise ConfigError("title must be a visible line of text")
+        title = clean
+    if attrs is not None:
+        _check_document_attrs(attrs)
+    stat = await service._pipeline.update_document_meta(document_id, title=title, attrs=attrs)
+    if stat is None:
+        raise DocumentNotFound(f"document {document_id!r} not found")
+    return DocumentInfo.from_stat(stat)
+
+
+async def scan_sources(service: PipelineService, principal: Principal) -> ScanReport:
+    """Compare what the connector offers with what the index holds; change nothing.
+
+    A source is `unchanged` when its bytes are already indexed, `changed` when the uri
+    is indexed with other bytes, and `added` when neither holds. `missing` is a
+    connector document whose uri discovery no longer offers, excluding an id that also
+    appears above: a renamed file is one document, not a deletion (ADR-0033).
+
+    `changed` looks at every document with that uri, not only connector ones: the list
+    of a legacy index predates `origin`, and "this address is indexed" is a fact about
+    the address. Only `missing` is scoped to `origin = "connector"`, because that is
+    the group a client offers to delete.
+    """
+    principal.require("ingest")
+    refs = await service._pipeline.sources()
+    indexed = _indexed_by_source(await service._pipeline.document_stats())
+    discovered = {ref.uri for ref in refs}
+    added: list[SourceChange] = []
+    changed: list[SourceChange] = []
+    unchanged: list[SourceChange] = []
+    for ref in refs:
+        by_hash = await service._pipeline.document_by_hash(await service._pipeline.source_hash(ref))
+        if by_hash is not None:
+            unchanged.append(
+                SourceChange(uri=ref.uri, state="unchanged", document_id=by_hash.document_id)
+            )
+            continue
+        stale = indexed.get(ref.uri)
+        if stale is None:
+            added.append(SourceChange(uri=ref.uri, state="added"))
+        else:
+            changed.append(
+                SourceChange(uri=ref.uri, state="changed", document_id=stale.document_id)
+            )
+    live_ids = {change.document_id for change in (*changed, *unchanged) if change.document_id}
+    missing = tuple(
+        SourceChange(uri=stat.source, state="missing", document_id=stat.document_id)
+        for stat in sorted(indexed.values(), key=lambda item: item.source)
+        if stat.origin == "connector"
+        and stat.source not in discovered
+        and stat.document_id not in live_ids
+    )
+    return ScanReport(
+        namespace=service.namespace,
+        added=tuple(added),
+        changed=tuple(changed),
+        unchanged=tuple(unchanged),
+        missing=missing,
+        scanned_at=datetime.now(UTC),
+    )
+
+
+async def document_page(
+    service: PipelineService,
+    principal: Principal,
+    *,
+    limit: int = DEFAULT_PAGE_SIZE,
+    after: str | None = None,
+    q: str | None = None,
+    sort: CorpusSort = "id",
+) -> DocumentPage:
+    """Indexed documents, keyset-paginated: the source of values for `document_ids`.
+
+    `search` is the read-corpus scope: listing ids and chunk counts reveals the
+    corpus, just as ranked chunks do, so the two belong to one privilege. The cursor
+    is a `document_id`, like the sessions page uses a `session_id`: a document
+    ingested between two requests cannot shift an item across a page boundary.
+
+    `q` and `sort` are applied before the cursor, so `total`, the pages and the search
+    describe one set. Filtering on the client over the first page silently hid the
+    rest of a large corpus.
+    """
+    principal.require("search")
+    _check_range("limit", limit, 1, MAX_PAGE_SIZE)
+    if q is not None and len(q) > MAX_CORPUS_QUERY_CHARS:
+        raise ConfigError(f"q must be at most {MAX_CORPUS_QUERY_CHARS} characters")
+    stats = list(await service._pipeline.document_stats())
+    needle = (q or "").strip().casefold()
+    if needle:
+        stats = [
+            stat
+            for stat in stats
+            if needle
+            in " ".join((stat.title, stat.source_name, stat.source, stat.heading)).casefold()
+        ]
+    if sort == "title":
+        stats.sort(key=lambda stat: (_corpus_name(stat).casefold(), stat.document_id))
+    elif sort == "pages":
+        stats.sort(
+            key=lambda stat: (
+                -(stat.page_to - stat.page_from),
+                _corpus_name(stat).casefold(),
+                stat.document_id,
+            )
+        )
+    elif sort == "chunks":
+        stats.sort(key=lambda stat: (-stat.chunks, _corpus_name(stat).casefold(), stat.document_id))
+    total = len(stats)
+    if after is not None:
+        position = next(
+            (index for index, stat in enumerate(stats) if stat.document_id == after), None
+        )
+        if position is None:
+            raise ConfigError(f"unknown document cursor {after!r}")
+        stats = stats[position + 1 :]
+    page = stats[:limit]
+    return DocumentPage(
+        namespace=service.namespace,
+        documents=tuple(DocumentInfo.from_stat(stat) for stat in page),
+        total=total,
+        next_after=page[-1].document_id if len(stats) > len(page) else None,
+    )
+
+
+async def document_label(service: PipelineService, document_id: str) -> str:
+    """How a person names one document, for a job card that must not ask twice."""
+    stat = await _document_stat(service, document_id)
+    return stat.title or stat.source_name or stat.source or document_id
+
+
+async def _document_stat(service: PipelineService, document_id: str) -> DocumentStat:
+    for stat in await service._pipeline.document_stats():
+        if stat.document_id == document_id:
+            return stat
+    raise DocumentNotFound(f"document {document_id!r} not found")
+
+
+async def _source_bytes(service: PipelineService, document_id: str) -> tuple[bytes, str, str]:
+    """Bytes, sniffed media type and the hash they are addressed by.
+
+    The blob store is checked first; only a connector document whose blob is missing
+    is fetched again, and the bytes are stored so the next request is local. A hash
+    that no longer matches the indexed one means the file changed under its citation:
+    the stored text and the scan would disagree, so the scan is not offered.
+    """
+    stat = await _document_stat(service, document_id)
+    if stat.content_hash:
+        try:
+            data = await service._blobs.read(stat.content_hash)
+        except PermanentError:
+            data = None
+        else:
+            return data, sniff_media_type(data), stat.content_hash
+    if stat.origin == "upload" or stat.source.startswith(UPLOAD_URI_PREFIX):
+        raise SourceGone(f"the stored bytes of document {document_id!r} are gone")
+    if not stat.source:
+        raise SourceGone(f"document {document_id!r} has no source to read from")
+    try:
+        raw = await service._pipeline.fetch_raw(SourceRef(uri=stat.source))
+    except (OcrRagError, OSError) as exc:
+        raise SourceGone(f"cannot read the source of document {document_id!r}: {exc}") from exc
+    digest = raw.content_hash or hashlib.sha256(raw.data).hexdigest()
+    if stat.content_hash and digest != stat.content_hash:
+        raise SourceGone(f"the source of document {document_id!r} changed after indexing")
+    await service._blobs.put(raw.data)
+    return raw.data, sniff_media_type(raw.data), digest

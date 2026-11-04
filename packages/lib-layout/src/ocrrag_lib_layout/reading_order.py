@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import cast
 
-from ocrrag_core.types import BBox, Block
+from ocrrag_core import BBox, Block
 
 DEFAULT_GAP_RATIO = 0.02
 

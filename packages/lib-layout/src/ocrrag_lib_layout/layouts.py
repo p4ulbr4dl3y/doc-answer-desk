@@ -24,10 +24,9 @@ import os
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol, runtime_checkable
 
-from ocrrag_core.corrections import PageVersion
-from ocrrag_core.types import Page
+from ocrrag_core import Page, PageVersion
 from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
@@ -66,7 +65,33 @@ class AuditEvent(BaseModel):
     blocks: int = 0
 
 
-class LayoutStore:
+@runtime_checkable
+class LayoutStore(Protocol):
+    """Page versions and their audit trail; the file below is one adapter."""
+
+    def versions(self, document_id: str) -> tuple[PageVersion, ...]: ...
+
+    def revision(self, document_id: str, page_index: int) -> int: ...
+
+    def history(self, limit: int = 50) -> tuple[AuditEvent, ...]: ...
+
+    def put(
+        self,
+        document_id: str,
+        page: Page,
+        *,
+        expected_revision: int,
+        author: str,
+        machine_hash: str = "",
+        provenance: str = "human",
+    ) -> PageVersion: ...
+
+    def delete(self, document_id: str, page_index: int, *, expected_revision: int) -> int: ...
+
+    def forget(self, document_id: str) -> int: ...
+
+
+class FileLayoutStore:
     """Versions in memory, one file on disk, one line per write in the audit log."""
 
     def __init__(self, path: Path | None = None) -> None:
@@ -274,6 +299,7 @@ def versions_for_pages(
 __all__ = [
     "DEFAULT_LAYOUTS_PATH",
     "AuditEvent",
+    "FileLayoutStore",
     "LayoutConflict",
     "LayoutFailure",
     "LayoutInvalid",

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
@@ -27,7 +27,7 @@ from ocrrag_core import (
     RerankOptions,
     TransientError,
 )
-from ocrrag_core.ports import Reranker
+from ocrrag_core.ports import PluginDeps, Reranker
 from pydantic import BaseModel
 
 from .settings import LlamaCppRerankSettings
@@ -45,7 +45,7 @@ class LlamaCppReranker(Reranker):
     """Batch cross-encoder scores from an OpenAI-compatible rerank endpoint."""
 
     name = "llamacpp"
-    protocol_version = "reranker@1"
+    protocol_version = "reranker@2"
     settings_model = LlamaCppRerankSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -64,7 +64,7 @@ class LlamaCppReranker(Reranker):
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self._settings = LlamaCppRerankSettings.model_validate(config)
         headers = {"Content-Type": "application/json"}
         if self._settings.api_key:

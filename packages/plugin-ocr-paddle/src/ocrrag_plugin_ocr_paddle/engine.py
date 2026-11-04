@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 import anyio
 from ocrrag_core import (
@@ -24,6 +24,7 @@ from ocrrag_core import (
     Page,
     RawDoc,
 )
+from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_pdf import RenderedPage, iter_pages
 from pydantic import BaseModel, ValidationError
 
@@ -56,7 +57,7 @@ class PaddleOcr:
     """PP-OCRv6 on CPU: per-line text and geometry, no layout or table model."""
 
     name = "paddle"
-    protocol_version = "ocr@1"
+    protocol_version = "ocr@2"
     settings_model = PaddleSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -72,7 +73,7 @@ class PaddleOcr:
         self._owns_recognizer = False
         self._settings: PaddleSettings | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         """Store settings and load the pipeline, unless a test injected a recogniser."""
         del deps  # the OCR stage depends on no other stage
         self._settings = _as_settings(config)

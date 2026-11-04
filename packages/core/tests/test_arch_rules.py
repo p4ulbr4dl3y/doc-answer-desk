@@ -133,7 +133,10 @@ def test_port_signatures_must_not_be_any():
     ports = "packages/core/src/ocrrag_core/ports.py"
     assert codes("def search(query: Any) -> None: ...\n", ports) == ["ARCH010"]
     assert codes("def search(query: str) -> Any: ...\n", ports) == ["ARCH010"]
-    assert codes("def setup(settings: Any, deps: Mapping[str, Any]) -> None: ...\n", ports) == []
+    assert codes("def setup(settings: Any, deps: Mapping[str, Any]) -> None: ...\n", ports) == [
+        "ARCH010"
+    ]
+    assert codes("def setup(settings: BaseModel, deps: PluginDeps) -> None: ...\n", ports) == []
 
 
 def test_core_cannot_use_asyncio_directly():
@@ -565,6 +568,82 @@ def test_violation_formats_are_stable():
 
 
 # --- the table, the CLI and the docs stay in sync --------------------------
+
+
+def test_core_returns_codes_not_words():
+    assert codes('RAISED = "ничего не распознано"\n') == ["ARCH033"]
+    assert codes('"""Docstrings may stay in Russian: they are for developers."""\n') == []
+    # A one-character range bound is not prose; a message is.
+    assert codes('SPAN = ("\\u0400", "\\u04ff")\n') == []
+
+
+def test_plugin_deps_and_injects_must_agree(tmp_path):
+    repo = arch.Repo(
+        root=tmp_path,
+        plugin_deps_fields=frozenset({"search", "store", "dead"}),
+        stage_injects={"answerer": ("search",), "retriever": ("store", "ghost")},
+    )
+    violations = arch._check_plugin_deps(repo)
+    assert {v.code for v in violations} == {"ARCH032"}
+    assert sorted(v.message for v in violations) == [
+        "PluginDeps.dead is never injected - wire it in stage_kinds or delete it",
+        "stage injects 'ghost' but PluginDeps has no such field",
+    ]
+    consistent = arch.Repo(
+        root=tmp_path,
+        plugin_deps_fields=frozenset({"search", "store"}),
+        stage_injects={"answerer": ("search",), "retriever": ("store",)},
+    )
+    assert arch._check_plugin_deps(consistent) == []
+
+
+def test_services_must_not_read_the_spec(tmp_path):
+    src = tmp_path / "services/src/ocrrag_services"
+    src.mkdir(parents=True)
+    (src / "service.py").write_text(
+        "def root(pipeline):\n    return pipeline.spec.stage('connector')\n", encoding="utf-8"
+    )
+    repo = arch.Repo(root=tmp_path)
+    assert [v.code for v in arch._check_service_spec_access(repo)] == ["ARCH034"]
+
+
+def test_services_import_the_public_core_surface(tmp_path):
+    src = tmp_path / "services/src/ocrrag_services"
+    src.mkdir(parents=True)
+    (src / "service.py").write_text(
+        "from ocrrag_core.review import doubts_of\nfrom ocrrag_core import Page\n",
+        encoding="utf-8",
+    )
+    repo = arch.Repo(root=tmp_path)
+    violations = arch._check_service_core_imports(repo)
+    assert {v.code for v in violations} == {"ARCH035"}
+    assert [v.message for v in violations] == [
+        "services import 'ocrrag_core.review' - use the ocrrag_core root"
+    ]
+
+
+def test_use_cases_import_the_facade_only_for_types():
+    runtime = "from ..service import MAX_SEARCH_K\n"
+    assert codes(runtime, "services/src/ocrrag_services/use_cases/sample.py") == ["ARCH036"]
+    typed = (
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from ..service import PipelineService\n"
+    )
+    assert codes(typed, "services/src/ocrrag_services/use_cases/sample.py") == []
+
+
+def test_the_newest_core_contract_wins_over_a_single_port_page(tmp_path):
+    docs = tmp_path / "docs/contracts"
+    docs.mkdir(parents=True)
+    (docs / "ports@2.md").write_text(
+        "---\nport: core\n---\n## Ports\n\nport: ocr\n", encoding="utf-8"
+    )
+    (docs / "ports@7.md").write_text(
+        "---\nport: store\n---\n## Ports\n\nport: store\n", encoding="utf-8"
+    )
+    repo = arch.Repo(root=tmp_path, ports=frozenset({"ocr"}))
+    assert arch._check_contract_docs(repo) == []
 
 
 def test_every_rule_is_exercised_by_a_test():

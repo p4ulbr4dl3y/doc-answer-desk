@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -44,12 +46,18 @@ def row(at: str, status: str = "ERROR", tail: str = "") -> dict:
 
 def run_check(log: pathlib.Path, minutes: int = 10) -> str:
     """The shell wrapper, because the exit code is the contract and only the script knows it."""
+    # The Mac's PATH is the point of the test; the interpreter that runs pytest may live
+    # outside it, so add `uv`'s own directory rather than widen the whole environment.
+    uv = shutil.which("uv")
+    path = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    if uv:
+        path = f"{path}:{os.path.dirname(uv)}"
     result = subprocess.run(
         ["bash", str(WATCH)],
         capture_output=True,
         text=True,
         env={
-            "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PATH": path,
             "HOME": str(pathlib.Path.home()),
             "WINDOW_MIN": str(minutes),
             "LIMIT": "4",

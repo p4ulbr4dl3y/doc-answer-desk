@@ -12,9 +12,9 @@ import hashlib
 import itertools
 import logging
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Final
 
 import anyio
 from ocrrag_core import (
@@ -27,8 +27,9 @@ from ocrrag_core import (
     Page,
     RawDoc,
 )
+from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_pdf import RenderedPage, iter_pages
-from ocrrag_lib_uocr_format import parser
+from ocrrag_lib_uocr_format import attach_tables, parser
 from pydantic import BaseModel, ValidationError
 
 from .cache import DocumentCache, NullCache, PgDocumentCache, engine_fingerprint
@@ -53,7 +54,7 @@ class UnlimitedOcr:
     """Multi-page OCR of PDFs and images; needs a live server, hence `needs_gpu`."""
 
     name = "unlimited"
-    protocol_version = "ocr@1"
+    protocol_version = "ocr@2"
     settings_model = UnlimitedSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -76,7 +77,7 @@ class UnlimitedOcr:
         self._fingerprint = ""
         self._settings: UnlimitedSettings | None = None
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         """Store validated settings; build the HTTP client unless a test injected one."""
         del deps  # the OCR stage depends on no other stage
         settings = _as_settings(config)
@@ -132,13 +133,15 @@ class UnlimitedOcr:
             if not window:
                 break
             pages.extend(await _ocr_window(client, window, settings, sha, recovery))
-        document = Document(
-            id=sha[:16],
-            source=raw.uri,
-            content_hash=sha,
-            pages=tuple(pages),
-            attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)}
-            | recovery.attrs(),
+        document = attach_tables(
+            Document(
+                id=sha[:16],
+                source=raw.uri,
+                content_hash=sha,
+                pages=tuple(pages),
+                attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)}
+                | recovery.attrs(),
+            )
         )
         await cache.put(sha, self._fingerprint, document)
         return document

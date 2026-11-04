@@ -33,6 +33,7 @@ from ocrrag_session_jsonl import (
     SessionNotFound,
     SessionRenamed,
     SessionStarted,
+    SessionStore,
     ToolCallEvent,
     ToolResultEvent,
     UserMessage,
@@ -40,18 +41,15 @@ from ocrrag_session_jsonl import (
 )
 
 from .models import ServiceModel
-from .principal import Principal
-from .service import (
+from .policy import (
     DEFAULT_PAGE_SIZE,
     MAX_CORPUS_QUERY_CHARS,
     MAX_PAGE_SIZE,
     MAX_SEARCH_K,
-    PipelineService,
-    _check_range,
-    check_filter,
-    check_query,
-    check_window,
 )
+from .principal import Principal
+from .service import PipelineService
+from .use_cases.checks import _check_range, check_filter, check_query, check_window
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
@@ -128,7 +126,7 @@ class ChatService:
     def __init__(
         self,
         pipeline: PipelineService,
-        log: SessionLog,
+        log: SessionStore,
         *,
         history_limit: int = 10,
     ) -> None:

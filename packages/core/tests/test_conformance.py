@@ -6,6 +6,7 @@ If a fake fails here, the suite is wrong or the contract is wrong — both block
 from __future__ import annotations
 
 import pytest
+from ocrrag_core import PluginDeps
 from ocrrag_core.conformance import (
     check_chunker,
     check_contextualizer,
@@ -99,7 +100,7 @@ async def test_retriever_conformance():
 
     store = FakeStore()
     retriever = FakeRetriever()
-    await retriever.setup(object(), {"store": store})  # type: ignore[arg-type]
+    await retriever.setup(object(), PluginDeps(store=store))  # type: ignore[arg-type]
     await check_retriever(retriever, store, ns="conf-retriever")
 
 
@@ -182,7 +183,7 @@ async def test_answerer_conformance_allows_citations_from_tool_search():
     class ToolCitingAnswerer(FakeAnswerer):
         async def setup(self, config, deps):
             await super().setup(config, deps)
-            self._search = deps["search"]
+            self._search = deps.search
 
         async def answer(self, query, hits, opts):
             chunk = (await self._search(query))[0].chunk
@@ -200,7 +201,7 @@ async def test_answerer_conformance_allows_citations_from_tool_search():
             )
 
     plugin = ToolCitingAnswerer()
-    await plugin.setup(FakeSettings(), {"search": search})
+    await plugin.setup(FakeSettings(), PluginDeps(search=search))
 
     await check_answerer(plugin, [initial], seen_hits=[tool_found])
     with pytest.raises(AssertionError, match="never saw"):

@@ -3,8 +3,8 @@
 A report, not a chunker. It mirrors what the chunker runs — a page is ordered by geometry
 only when a band separates it, text of a boilerplate type is dropped — and adds the one case
 the chunker cannot see at all: a block with no box. The agreement between this module and
-`reading_order` is checked from `packages/plugin-chunker-layout/tests/test_review.py`, so a
-changed chunker threshold cannot leave the report describing the old one.
+`reading_order` lives in this same package, so the report and the chunker read one
+threshold instead of two copies that a test has to keep in step.
 
 The order rule predicts the harm, not the symptom. «No band» is not the doubt: a dense
 single column has no band and sorts correctly anyway. The doubt is a page whose fallback
@@ -22,7 +22,7 @@ from collections.abc import Iterable, Sequence
 from types import MappingProxyType
 from typing import Final, Literal
 
-from .types import BBox, Page, Spec
+from ocrrag_core import BBox, Page, Spec
 
 Doubt = Literal["empty", "order", "text", "boxes"]
 
@@ -62,15 +62,10 @@ Rect = tuple[float, float, float, float]
 
 
 class PageReview(Spec):
-    """One page worth a look: the reason in words, and the reason in one quiet line."""
+    """One page worth a look: the codes, never the words (ADR-0056)."""
 
     index: int
     reasons: tuple[Doubt, ...]
-    words: str
-
-    @property
-    def note(self) -> str:
-        return " · ".join(DOUBT_NOTE[reason] for reason in self.reasons if reason in DOUBT_NOTE)
 
 
 def is_body(block_text: str, block_type: str) -> bool:
@@ -184,7 +179,7 @@ def page_doubts(page: Page) -> tuple[Doubt, ...]:
 def doubts_of(pages: Sequence[Page]) -> tuple[PageReview, ...]:
     """Every page that needs a reader, worst first, in document order within a reason."""
     found = [
-        PageReview(index=page.index, reasons=reasons, words=doubt_words(reasons))
+        PageReview(index=page.index, reasons=reasons)
         for page in pages
         if (reasons := page_doubts(page))
     ]
@@ -198,6 +193,11 @@ def doubt_words(reasons: Sequence[Doubt]) -> str:
     return " · ".join(DOUBT_WORD[reason] for reason in DOUBT_ORDER if reason in reasons)
 
 
+def doubt_note(reasons: Sequence[Doubt]) -> str:
+    """One sentence per reason, for the page a reader lands on."""
+    return " · ".join(DOUBT_NOTE[reason] for reason in DOUBT_ORDER if reason in reasons)
+
+
 __all__ = [
     "BOILERPLATE",
     "DOUBT_NOTE",
@@ -208,6 +208,7 @@ __all__ = [
     "MIN_BLOCKS",
     "Doubt",
     "PageReview",
+    "doubt_note",
     "doubt_words",
     "doubts_of",
     "finds_a_cut",

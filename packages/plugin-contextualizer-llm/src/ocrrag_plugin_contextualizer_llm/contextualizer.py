@@ -21,12 +21,11 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 import anyio
 import httpx
 from ocrrag_core import Capabilities, Chunk, Document, LlmFailed, PermanentError
-from ocrrag_core.ports import Contextualizer
+from ocrrag_core.ports import Contextualizer, PluginDeps
 from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
@@ -43,7 +42,7 @@ class LlmContextualizer(Contextualizer):
     """Prefixes every chunk with a model-written sentence about its place in the document."""
 
     name = "llm"
-    protocol_version = "contextualizer@1"
+    protocol_version = "contextualizer@2"
     settings_model = ContextualizerSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
@@ -57,7 +56,7 @@ class LlmContextualizer(Contextualizer):
         self._client: ChatClient | None = None
         self._cache = ContextCache()
 
-    async def setup(self, config: BaseModel, deps: Mapping[str, Any]) -> None:
+    async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self._settings = ContextualizerSettings.model_validate(config)
         self._cache = ContextCache(self._settings.cache_path)
         self._client = ChatClient(

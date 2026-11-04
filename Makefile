@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope design fmt test e2e typecheck docs-check docs-index test-all bench eval eval-baseline clean ui-deps ui-types ui-check ui-e2e
+.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -10,7 +10,7 @@ UI := apps/web
 deps:
 	uv sync --all-packages --quiet
 
-check: deps lint arch arch-scope typecheck test docs-check
+check: deps lint arch arch-scope size typecheck test docs-check
 	@echo "check: ok"
 
 lint:
@@ -27,6 +27,12 @@ design:
 arch-scope:
 	uv run python scripts/arch_check.py --scope $(if $(BASE),--base $(BASE),)
 
+size:
+	uv run python scripts/size_check.py
+
+size-baseline:
+	uv run python scripts/size_check.py --write
+
 fmt:
 	uv run ruff format .
 	uv run ruff check --fix .
@@ -40,6 +46,9 @@ test:
 
 e2e: deps
 	uv run pytest -q -m e2e
+
+test-integration: deps
+	uv run pytest -q -m integration
 
 test-all:
 	uv run pytest -q
@@ -75,7 +84,11 @@ ui-e2e: ui-deps ui-types
 	@echo "ui-e2e: ok"
 
 bench:
-	uv run pytest -q -m bench --benchmark-only || true
+	@if uv run pytest --collect-only -q -m bench >/dev/null 2>&1; then \
+		uv run pytest -q -m bench; \
+	else \
+		echo "bench: no bench tests; manual measurements live in docs/bench"; \
+	fi
 
 # CI eval: replay OCR + the real layout chunker + deterministic stand-ins. No model, no DB.
 # The gate compares against the committed snapshot and fails on a drop beyond 2 pp.

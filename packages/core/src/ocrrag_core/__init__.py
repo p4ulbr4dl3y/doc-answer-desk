@@ -3,6 +3,15 @@
 from __future__ import annotations
 
 from .blocks import PAGE_NUMBER_MAX_DIGITS, refine_type, refine_types
+from .corrections import (
+    PageVersion,
+    apply_page_versions,
+    corrected_pages,
+    keep_corrected_pages,
+    page_fingerprint,
+    stale_pages,
+    versions_by_page,
+)
 from .errors import (
     CapabilityMismatch,
     ConfigError,
@@ -25,14 +34,13 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
-from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, SearchFn
+from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .snippet import ELLIPSIS, LEAD_CHARS, SNIPPET_CHARS, citation_snippet, match_window
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
-from .tables import attach_tables, parse_tables
-from .titles import document_title, normalize_title, resolve_title
+from .titles import MAX_TITLE_LENGTH, document_title, normalize_title, resolve_title
 from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
     AgentStep,
@@ -48,6 +56,7 @@ from .types import (
     ChunkOptions,
     ChunkVec,
     Citation,
+    ConnectorInfo,
     ContextOptions,
     Document,
     DocumentChunks,
@@ -58,9 +67,14 @@ from .types import (
     EscalationInfo,
     Hit,
     HitsFound,
+    IngestEvent,
+    IngestNotice,
+    IngestNoticeKind,
     IngestResult,
+    IngestStage,
     OcrOptions,
     Page,
+    PipelineDescription,
     PriorAttempt,
     ProgressEvent,
     ProgressSink,
@@ -73,6 +87,7 @@ from .types import (
     SourceKind,
     SourceRef,
     Spec,
+    StageDescription,
     StageOptions,
     StepKind,
     StepStarted,
@@ -87,6 +102,7 @@ from .types import (
 __all__ = [
     "ELLIPSIS",
     "LEAD_CHARS",
+    "MAX_TITLE_LENGTH",
     "NULL_TRACER",
     "PAGE_NUMBER_MAX_DIGITS",
     "PORTS",
@@ -109,6 +125,7 @@ __all__ = [
     "ChunkVec",
     "Citation",
     "ConfigError",
+    "ConnectorInfo",
     "ContextFailed",
     "ContextOptions",
     "ContextOverflow",
@@ -123,7 +140,11 @@ __all__ = [
     "EscalationInfo",
     "Hit",
     "HitsFound",
+    "IngestEvent",
+    "IngestNotice",
+    "IngestNoticeKind",
     "IngestResult",
+    "IngestStage",
     "LlmFailed",
     "MultiSearchFn",
     "NullTracer",
@@ -132,9 +153,12 @@ __all__ = [
     "OcrRagError",
     "OcrTimeout",
     "Page",
+    "PageVersion",
     "PermanentError",
     "Pipeline",
+    "PipelineDescription",
     "PipelineSpec",
+    "PluginDeps",
     "PluginLoadError",
     "PluginNotFound",
     "PriorAttempt",
@@ -152,6 +176,7 @@ __all__ = [
     "SourceKind",
     "SourceRef",
     "Spec",
+    "StageDescription",
     "StageKind",
     "StageOptions",
     "StageRef",
@@ -167,26 +192,30 @@ __all__ = [
     "TransientError",
     "Turn",
     "UnsupportedFormat",
-    "attach_tables",
+    "apply_page_versions",
     "check_rules",
     "citation_snippet",
+    "corrected_pages",
     "dedupe_by_document",
     "derive_namespace",
     "document_title",
     "estimate_tokens",
     "hash_spec",
     "index_hash",
+    "keep_corrected_pages",
     "load_spec",
     "make_search",
     "match_window",
     "normalize_title",
     "pack",
-    "parse_tables",
+    "page_fingerprint",
     "reciprocal_rank_fusion",
     "refine_type",
     "refine_types",
     "registry_with",
     "resolve_title",
     "source_name",
+    "stale_pages",
     "validate_structure",
+    "versions_by_page",
 ]
