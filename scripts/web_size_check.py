@@ -34,9 +34,7 @@ def is_test(path: Path) -> bool:
 
 def source_files() -> list[Path]:
     files = [
-        path
-        for path in SOURCE.rglob("*")
-        if path.is_file() and path.suffix in {".ts", ".tsx"}
+        path for path in SOURCE.rglob("*") if path.is_file() and path.suffix in {".ts", ".tsx"}
     ]
     return sorted(path for path in files if path.relative_to(SOURCE).as_posix() not in GENERATED)
 
