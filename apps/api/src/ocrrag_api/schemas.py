@@ -317,7 +317,7 @@ class PageLayoutRequest(ApiModel):
     """
 
     page: PageView
-    expected_revision: int = 0
+    expected_revision: int = Field(default=0, ge=0)
 
 
 class MeResponse(ApiModel):

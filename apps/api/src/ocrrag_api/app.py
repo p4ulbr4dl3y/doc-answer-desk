@@ -43,6 +43,7 @@ from ocrrag_services import (
     SourceGone,
     Unauthenticated,
 )
+from pydantic import ValidationError as ModelValidationError
 
 from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
 from .jobs import (
@@ -85,6 +86,7 @@ from .routes.errors import (
     _layout_conflict,
     _layout_invalid,
     _layout_not_found,
+    _model_validation_error,
     _not_found,
     _ocrrag_error,
     _session_not_found,
@@ -237,6 +239,7 @@ def create_app(
             ClientException: _client_error,
             NotFoundException: _not_found,
             ValidationException: _validation_error,
+            ModelValidationError: _model_validation_error,
             SessionNotFound: _session_not_found,
             DocumentNotFound: _document_not_found,
             SourceGone: _source_gone,

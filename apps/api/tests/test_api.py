@@ -1724,6 +1724,72 @@ def test_a_page_index_that_does_not_match_the_path_is_refused(tmp_path: Path) ->
         response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
 
     assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ConfigError"
+    assert "Traceback" not in response.text
+
+
+def test_an_unknown_block_type_is_a_bad_request(tmp_path: Path) -> None:
+    """The closed IR type is checked before `to_page()`, not after it crashes."""
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "неизвестный блок")
+        body["page"]["blocks"][0]["type"] = "handwriting"
+        response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ValidationError"
+    assert "Traceback" not in response.text
+    assert "page_views.py" not in response.text
+
+
+def test_a_zero_rowspan_is_a_bad_request(tmp_path: Path) -> None:
+    """`TableCell` refuses a span below one; the request model must say so first."""
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "нулевой rowspan")
+        body["page"]["blocks"][0]["tables"] = [
+            {"rows": [{"cells": [{"text": "ячейка", "rowspan": 0}]}]}
+        ]
+        response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
+def test_a_zero_colspan_is_a_bad_request(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "нулевой colspan")
+        body["page"]["blocks"][0]["tables"] = [
+            {"rows": [{"cells": [{"text": "ячейка", "colspan": 0}]}]}
+        ]
+        response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
+def test_a_negative_expected_revision_is_a_bad_request(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        body = _corrected(pages["pages"][0], "отрицательная ревизия")
+        body["expected_revision"] = -1
+        response = client.put(f"/documents/{document_id}/pages/0/layout", json=body)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ValidationError"
+
+
+def test_a_valid_correction_still_passes_after_validation_tightening(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, pages = _first_document(client)
+        response = client.put(
+            f"/documents/{document_id}/pages/0/layout",
+            json=_corrected(pages["pages"][0], "валидная правка"),
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["revision"] == 1
 
 
 def test_a_corrected_page_stays_in_the_report_so_it_can_be_undone(tmp_path: Path) -> None:

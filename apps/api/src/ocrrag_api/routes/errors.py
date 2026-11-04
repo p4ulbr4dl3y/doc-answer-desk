@@ -26,6 +26,7 @@ from ocrrag_services import (
     SourceGone,
     Unauthenticated,
 )
+from pydantic import ValidationError as ModelValidationError
 
 from ..jobs import JobNotCancellable
 from ..keys import KeyConflict, KeyInvalid, KeyNotFound, KeyStore
@@ -65,6 +66,34 @@ def _validation_error(request: Request, exc: ValidationException) -> Response[di
         {"key": str(item.get("key", "")), "message": str(item.get("message", ""))}
         for item in extra
         if isinstance(item, dict)
+    ]
+    return Response(
+        {
+            "error": {
+                "code": "ValidationError",
+                "message": "invalid request",
+                "fields": fields,
+            }
+        },
+        status_code=400,
+    )
+
+
+def _model_validation_error(
+    request: Request, exc: ModelValidationError
+) -> Response[dict[str, object]]:
+    """A value a model refused is a bad request, not a server fault.
+
+    The exception can escape a use case (a page built from a shape the model already
+    accepted), so it is caught at the adapter boundary. Only the field path and the
+    reason leave: the traceback and the source path stay in the log.
+    """
+    fields = [
+        {
+            "key": ".".join(str(part) for part in error.get("loc", ())),
+            "message": str(error.get("msg", "")),
+        }
+        for error in exc.errors()
     ]
     return Response(
         {

@@ -11,6 +11,7 @@ from typing import Self
 from ocrrag_core import (
     BBox,
     Block,
+    BlockType,
     Document,
     Page,
     SourceKind,
@@ -20,6 +21,7 @@ from ocrrag_core import (
     TitleSource,
 )
 from ocrrag_lib_layout import Doubt
+from pydantic import Field
 
 from .models import ServiceModel
 
@@ -28,8 +30,8 @@ class CellView(ServiceModel):
     """One table cell: text and declared spans, exactly as the store kept them."""
 
     text: str = ""
-    rowspan: int = 1
-    colspan: int = 1
+    rowspan: int = Field(default=1, ge=1)
+    colspan: int = Field(default=1, ge=1)
     header: bool = False
 
 
@@ -45,7 +47,7 @@ class BlockView(ServiceModel):
     """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031)."""
 
     block_id: str
-    type: str
+    type: BlockType
     text: str
     bbox: tuple[float, float, float, float] | None = None
     tables: tuple[TableView, ...] = ()
@@ -83,9 +85,9 @@ class BlockView(ServiceModel):
 class PageView(ServiceModel):
     """One canonical page: its geometry and every block the OCR produced."""
 
-    index: int
-    width: int = 0
-    height: int = 0
+    index: int = Field(ge=0)
+    width: int = Field(default=0, ge=0)
+    height: int = Field(default=0, ge=0)
     blocks: tuple[BlockView, ...] = ()
 
     @classmethod
@@ -106,7 +108,7 @@ class PageView(ServiceModel):
         blocks = tuple(
             Block(
                 id=view.block_id or f"{self.index}:{position}",
-                type=view.type,  # type: ignore[arg-type]
+                type=view.type,
                 text=view.text,
                 bbox=(
                     BBox(x0=view.bbox[0], y0=view.bbox[1], x1=view.bbox[2], y1=view.bbox[3])
