@@ -11,7 +11,7 @@ from litestar.datastructures import State
 from litestar.di import NamedDependency
 from litestar.exceptions import NotFoundException
 from litestar.params import FromPath, JSONBody, Parameter
-from litestar.response import ServerSentEvent
+from litestar.response import ServerSentEvent, ServerSentEventMessage
 from ocrrag_services import Principal
 
 from ..jobs import Job, JobRegistry
@@ -23,6 +23,14 @@ from ..schemas import (
     JobStatus,
 )
 from .common import JOB_STREAM_POLL_S, SSE_HEADERS, _json
+
+# A stream must not turn `poll=0` into a busy loop on the event loop. The screen already
+# polls at half a second, so the floor is invisible to a normal client and still fast
+# enough to feel live.
+JOB_STREAM_MIN_POLL_S = 0.25
+# An idle queue has nothing to say; a comment keeps a proxy or browser from dropping the
+# connection without inventing an event that a client would have to ignore.
+JOB_STREAM_KEEP_ALIVE_S = 15.0
 
 
 @post("/ingest", status_code=202)
@@ -150,18 +158,23 @@ def _job_change(previous: JobStatus | None, current: JobStatus) -> tuple[str, st
 
 async def _stream_jobs(
     registry: JobRegistry, principal: Principal, poll: float
-) -> AsyncIterator[dict[str, str]]:
+) -> AsyncIterator[dict[str, str] | ServerSentEventMessage]:
     """Push the queue: one snapshot on connect, then only what changed.
 
     The snapshot exists because a screen may attach mid-upload and has no history to
-    diff against; after it, an idle queue sends nothing at all.
+    diff against; after it, an idle queue sends nothing but a periodic keep-alive comment.
+    `poll` is floored so a caller cannot turn the stream into a busy loop.
     """
+    delay = max(poll, JOB_STREAM_MIN_POLL_S)
     seen: dict[str, JobStatus] = {}
     snapshot_sent = False
+    last_sent = anyio.current_time()
     while True:
         current = {job.id: _job_status(job) for job in registry.list(principal)}
+        sent = False
         if not snapshot_sent:
             snapshot_sent = True
+            sent = True
             yield {
                 "event": "snapshot",
                 "data": JobsResponse(jobs=tuple(current.values())).model_dump_json(),
@@ -171,8 +184,17 @@ async def _stream_jobs(
                 change = _job_change(seen.get(job_id), status)
                 if change is not None:
                     name, data = change
+                    sent = True
                     yield {"event": name, "data": data}
         # A job that fell out of `MAX_JOBS` disappears from the list without an event:
         # the snapshot is a window, not a ledger, and the screen already has its result.
         seen = current
-        await anyio.sleep(poll)
+        now = anyio.current_time()
+        if sent:
+            last_sent = now
+        elif now - last_sent >= JOB_STREAM_KEEP_ALIVE_S:
+            # `comment` is part of SSE: browsers ignore it, so existing clients see the
+            # same protocol while a silent queue no longer looks like a dead connection.
+            yield ServerSentEventMessage(comment="keep-alive", data=None)
+            last_sent = now
+        await anyio.sleep(delay)

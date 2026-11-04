@@ -1,0 +1,249 @@
+"""Job recovery: honest outcomes, durable cancellation, per-caller history and attempts."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import anyio
+import pytest
+from ocrrag_api.jobs import (
+    MAX_ATTEMPTS,
+    MAX_JOBS,
+    Job,
+    JobRegistry,
+    JobState,
+    JobUnit,
+    UnitState,
+    _dump,
+)
+from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
+
+ALICE = Principal(subject="alice", scopes=frozenset({"*"}), kind="token")
+BOB = Principal(subject="bob", scopes=frozenset({"*"}), kind="token")
+
+
+class _UnusedService:
+    """A resume that still needs OCR is a failure of the test, not of the job."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def ingest_source(self, principal, uri, *, progress=None):  # type: ignore[no-untyped-def]
+        self.calls.append(uri)
+        raise AssertionError(f"unexpected OCR for {uri}")
+
+
+class _CrashingService:
+    """The process dies inside OCR: the attempt must already be on disk."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def ingest_source(self, principal, uri, *, progress=None):  # type: ignore[no-untyped-def]
+        self.calls.append(uri)
+        raise SystemExit("simulated process death")
+
+
+class _BlockingService:
+    """OCR waits until cancelled, so a cancel can arrive while the worker is in flight."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.entered = anyio.Event()
+        self.left = anyio.Event()
+
+    async def ingest_source(self, principal, uri, *, progress=None):  # type: ignore[no-untyped-def]
+        self.calls.append(uri)
+        self.entered.set()
+        try:
+            await anyio.sleep_forever()
+        finally:
+            self.left.set()
+
+
+def _write_journal(root: Path, job: Job) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(_dump(job), ensure_ascii=False)
+    (root / f"{job.id}.json").write_text(payload, encoding="utf-8")
+
+
+def _read_journal(root: Path, job_id: str) -> dict:
+    return json.loads((root / f"{job_id}.json").read_text(encoding="utf-8"))
+
+
+def _running_job(
+    job_id: str,
+    *,
+    attempts: int,
+    units: list[JobUnit],
+    created_at: datetime | None = None,
+) -> Job:
+    return Job(
+        id=job_id,
+        principal=LOCAL_PRINCIPAL,
+        sources=tuple(unit.key for unit in units),
+        state=JobState.running,
+        attempts=attempts,
+        units=units,
+        created_at=created_at or datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+
+async def test_exhausted_attempts_keep_a_partial_job_and_its_failures(tmp_path: Path) -> None:
+    job = _running_job(
+        "cafe01",
+        attempts=MAX_ATTEMPTS,
+        units=[
+            JobUnit(key="done.txt", label="done.txt", state=UnitState.done, document_id="d1"),
+            JobUnit(key="lost.txt", label="lost.txt", state=UnitState.running),
+            JobUnit(key="queued.txt", label="queued.txt"),
+        ],
+    )
+    _write_journal(tmp_path, job)
+    service = _UnusedService()
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
+        restored = registry.get(job.id)
+
+    assert restored is not None
+    assert restored.state is JobState.partial, "a job that indexed one file did not fail"
+    assert [unit.label for unit in restored.failures] == ["lost.txt", "queued.txt"]
+    assert all("interrupted" in (unit.error or "") for unit in restored.failures)
+    assert service.calls == []
+    payload = _read_journal(tmp_path, job.id)
+    assert payload["state"] == "partial"
+    assert [unit["label"] for unit in payload["units"] if unit["state"] == "failed"] == [
+        "lost.txt",
+        "queued.txt",
+    ]
+
+
+async def test_exhausted_attempts_with_nothing_done_is_failed(tmp_path: Path) -> None:
+    job = _running_job(
+        "cafe02",
+        attempts=MAX_ATTEMPTS,
+        units=[JobUnit(key="lost.txt", label="lost.txt", state=UnitState.running)],
+    )
+    _write_journal(tmp_path, job)
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        restored = registry.get(job.id)
+
+    assert restored is not None
+    assert restored.state is JobState.failed
+    assert [unit.label for unit in restored.failures] == ["lost.txt"]
+
+
+async def test_cancel_reaches_the_journal_before_the_worker_stops(tmp_path: Path) -> None:
+    service = _BlockingService()
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
+        job = await registry.submit(LOCAL_PRINCIPAL, sources=("a.txt",))
+        await service.entered.wait()
+
+        returned = await registry.cancel(LOCAL_PRINCIPAL, job.id)
+
+        # No await between the cancel and this read: the worker is still inside OCR, so
+        # the journal is the only thing that can carry the intent across a restart.
+        assert returned is not None
+        assert returned.cancel_requested is True
+        payload = _read_journal(tmp_path, job.id)
+        assert payload["cancel_requested"] is True
+        assert payload["state"] == "running"
+
+        await service.left.wait()
+        tasks.cancel_scope.cancel()
+
+    resumed = _UnusedService()
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(cast(PipelineService, resumed), tasks, root=tmp_path)
+        restored = registry.get(job.id)
+        assert resumed.calls == []
+
+    assert restored is not None
+    assert restored.state is JobState.cancelled
+
+
+async def test_a_cancelled_running_journal_is_not_resumed(tmp_path: Path) -> None:
+    """The crash window between the journal write and the cancel scope must be safe."""
+    job = _running_job(
+        "cafe03",
+        attempts=1,
+        units=[JobUnit(key="a.txt", label="a.txt", state=UnitState.running)],
+    )
+    job.cancel_requested = True
+    _write_journal(tmp_path, job)
+    service = _UnusedService()
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
+        restored = registry.get(job.id)
+
+    assert restored is not None
+    assert restored.state is JobState.cancelled
+    assert service.calls == []
+
+
+async def test_the_history_limit_does_not_evict_another_principal(tmp_path: Path) -> None:
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    # Bob's only job is the oldest one: a global newest-100 cap would drop it first.
+    _write_journal(
+        tmp_path,
+        Job(
+            id="bob-job",
+            principal=BOB,
+            state=JobState.done,
+            created_at=base,
+            units=[JobUnit(key="b.txt", label="b.txt", state=UnitState.done)],
+        ),
+    )
+    for index in range(MAX_JOBS + 1):
+        _write_journal(
+            tmp_path,
+            Job(
+                id=f"alice-{index:03d}",
+                principal=ALICE,
+                state=JobState.done,
+                created_at=base + timedelta(seconds=index + 1),
+                units=[JobUnit(key="a.txt", label="a.txt", state=UnitState.done)],
+            ),
+        )
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        bob = registry.get("bob-job")
+        oldest_alice = registry.get("alice-000")
+        alice_jobs = registry.list(ALICE)
+
+    assert bob is not None, "another caller's finished job is not ours to evict"
+    assert (tmp_path / "bob-job.json").exists()
+    assert oldest_alice is None, "a caller's own history still has a cap"
+    assert not (tmp_path / "alice-000.json").exists()
+    assert len(alice_jobs) == MAX_JOBS
+
+
+async def test_an_attempt_is_journaled_before_ocr_runs(tmp_path: Path) -> None:
+    service = _CrashingService()
+
+    async with anyio.create_task_group() as tasks:
+        registry = JobRegistry(cast(PipelineService, service), tasks, root=tmp_path)
+        job = Job(id="dead01", principal=LOCAL_PRINCIPAL, sources=("a.txt",))
+        registry._jobs[job.id] = job
+
+        with pytest.raises(SystemExit):
+            await registry._run(job)
+
+    payload = _read_journal(tmp_path, "dead01")
+    assert service.calls == ["a.txt"]
+    assert payload["attempts"] == 1, "the crash still spends the attempt"
+    assert payload["state"] == "running", "the process died before the job could finish"

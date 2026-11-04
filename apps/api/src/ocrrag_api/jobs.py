@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import anyio
 from anyio.abc import TaskGroup
@@ -53,6 +53,12 @@ class UnitState(StrEnum):
     running = "running"
     done = "done"
     failed = "failed"
+
+
+# A finished job is history; an unfinished one is work someone is still waiting for.
+TERMINAL_STATES: Final[frozenset[JobState]] = frozenset(
+    {JobState.done, JobState.partial, JobState.failed, JobState.cancelled}
+)
 
 
 class JobKind(StrEnum):
@@ -198,6 +204,8 @@ class JobRegistry:
         self._tasks = tasks
         self._jobs: dict[str, Job] = {}
         self._lock = anyio.Lock()
+        # One journal writer at a time: a cancel must not be overwritten by a unit write.
+        self._journal_lock = anyio.Lock()
         self._scopes: dict[str, anyio.CancelScope] = {}
         self._root = None if root is None else Path(root).expanduser()
 
@@ -272,11 +280,12 @@ class JobRegistry:
         job.cancel_requested = True
         scope = self._scopes.get(job.id)
         if scope is not None:
+            await self._journal(job, strict=True)
             scope.cancel()
         else:
             job.state = JobState.cancelled
             job.finished_at = _now()
-            await self._journal(job)
+            await self._journal(job, strict=True)
         return job
 
     async def retry(self, principal: Principal, job_id: str) -> Job | None:
@@ -365,12 +374,12 @@ class JobRegistry:
                     except OcrRagError as exc:
                         job.error = _describe(exc)
                         self._fail_running(job, job.error)
-                        job.state = JobState.failed
+                        job.state = self._outcome(job)
                     except Exception as exc:  # boundary: fail the job, not the server
                         log.exception("ingest job %s crashed", job.id)
                         job.error = f"internal error: {type(exc).__name__}"
                         self._fail_running(job, job.error)
-                        job.state = JobState.failed
+                        job.state = self._outcome(job)
                     else:
                         job.state = self._outcome(job)
                     finally:
@@ -381,12 +390,7 @@ class JobRegistry:
                             job.state = JobState.cancelled
                 finally:
                     self._scopes.pop(job.id, None)
-                    if job.state in (
-                        JobState.done,
-                        JobState.partial,
-                        JobState.failed,
-                        JobState.cancelled,
-                    ):
+                    if job.state in TERMINAL_STATES:
                         job.current = ""
                         job.stage = ""
                         job.finished_at = _now()
@@ -394,12 +398,13 @@ class JobRegistry:
                             await self._journal(job)
 
     @staticmethod
-    def _fail_running(job: Job, error: str) -> None:
-        """A systemic failure belongs to the unit in flight as much as to the job."""
+    def _fail_running(job: Job, error: str, *, pending: bool = False) -> None:
+        """A systemic failure belongs to the unit in flight; giving up also fails pending."""
+        states = (UnitState.running, UnitState.pending) if pending else (UnitState.running,)
         for unit in job.units:
-            if unit.state is UnitState.running:
+            if unit.state in states:
                 unit.state = UnitState.failed
-                unit.error = error
+                unit.error = unit.error or error
         _refresh_progress(job)
 
     @staticmethod
@@ -545,9 +550,11 @@ class JobRegistry:
         job.stage = ""
         _refresh_progress(job)
         if job.attempts >= MAX_ATTEMPTS:
-            job.state = JobState.failed
+            # Giving up is not the same as failing everything: keep the units that did
+            # land in the index and report the rest, instead of dropping the ledger.
             job.error = f"interrupted {job.attempts} times, not retrying"
-            self._fail_running(job, job.error)
+            self._fail_running(job, job.error, pending=True)
+            job.state = self._outcome(job)
             job.finished_at = _now()
             await self._journal(job)
             return
@@ -559,13 +566,14 @@ class JobRegistry:
         """Write the whole job atomically; a failure while running is logged, not fatal."""
         if self._root is None:
             return
-        payload = _dump(job)
-        try:
-            await anyio.to_thread.run_sync(self._write, job.id, payload)
-        except OSError as exc:
-            if strict:
-                raise
-            log.exception("cannot journal job %s: %s", job.id, exc)
+        async with self._journal_lock:
+            payload = _dump(job)
+            try:
+                await anyio.to_thread.run_sync(self._write, job.id, payload)
+            except OSError as exc:
+                if strict:
+                    raise
+                log.exception("cannot journal job %s: %s", job.id, exc)
 
     def _write(self, job_id: str, payload: dict[str, Any]) -> None:
         root = self._root
@@ -573,7 +581,7 @@ class JobRegistry:
             return
         root.mkdir(parents=True, exist_ok=True)
         target = root / f"{job_id}.json"
-        temporary = root / f".{job_id}.json.tmp"
+        temporary = root / f".{job_id}.{secrets.token_hex(4)}.json.tmp"
         try:
             with temporary.open("w", encoding="utf-8") as file:
                 json.dump(payload, file, ensure_ascii=False, separators=(",", ":"))
@@ -600,23 +608,15 @@ class JobRegistry:
         return payloads
 
     async def _prune(self) -> None:
-        """Cap the finished history; an unfinished job is never dropped."""
-        finished = sorted(
-            (
-                job
-                for job in self._jobs.values()
-                if job.state
-                in (
-                    JobState.done,
-                    JobState.partial,
-                    JobState.failed,
-                    JobState.cancelled,
-                )
-            ),
-            key=lambda job: (job.created_at, job.id),
-            reverse=True,
-        )
-        stale = [job.id for job in finished[MAX_JOBS:]]
+        """Cap each caller's finished history; another caller's jobs are not ours to drop."""
+        by_subject: dict[str, list[Job]] = {}
+        for job in self._jobs.values():
+            if job.state in TERMINAL_STATES:
+                by_subject.setdefault(job.subject, []).append(job)
+        stale: list[str] = []
+        for finished in by_subject.values():
+            finished.sort(key=lambda job: (job.created_at, job.id), reverse=True)
+            stale.extend(job.id for job in finished[MAX_JOBS:])
         for job_id in stale:
             self._jobs.pop(job_id, None)
         if stale:
