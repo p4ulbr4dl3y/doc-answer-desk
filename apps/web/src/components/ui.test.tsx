@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Button, Checkbox, Radio, Select } from '@/components/ui'
+import { ConfirmInline } from '@/components/ConfirmInline'
 
 describe('the drawn checkbox', () => {
   it('keeps the platform role and reports the new answer', async () => {
@@ -106,6 +107,48 @@ describe('the drawn select', () => {
     // A click inside the portalled list belongs to the select, not to the page behind it.
     await user.click(screen.getByRole('option', { name: '10' }))
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+})
+
+describe('the inline confirmation', () => {
+  it('puts the safe choice first, focused, and the act last', async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    const onConfirm = vi.fn()
+    render(
+      <ConfirmInline
+        actionLabel="Удалить"
+        busyLabel="Удаляю…"
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    )
+
+    const cancel = screen.getByRole('button', { name: 'Отмена' })
+    const act = screen.getByRole('button', { name: 'Удалить' })
+    expect(cancel).toHaveFocus()
+    // The safe control comes before the act in the reading order, not after it.
+    expect(cancel.compareDocumentPosition(act) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    await user.click(act)
+    expect(onConfirm).toHaveBeenCalled()
+    await user.click(cancel)
+    expect(onCancel).toHaveBeenCalled()
+  })
+
+  it('says what it is doing while it runs and cannot be pressed twice', () => {
+    render(
+      <ConfirmInline
+        actionLabel="Удалить"
+        busyLabel="Удаляю…"
+        busy
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Удаляю…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeDisabled()
   })
 })
 

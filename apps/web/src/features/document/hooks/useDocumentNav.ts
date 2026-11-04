@@ -5,6 +5,7 @@ import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { isTypingTarget } from '@/lib/keys'
 import { KEEP_PLACE } from '@/lib/nav'
+import { scrollBehavior } from '@/lib/scroll'
 
 /**
  * The cards the document is drawn on, one per page, whichever copy comes first.
@@ -23,7 +24,7 @@ function pageCards(): HTMLElement[] {
 }
 
 /** Put every copy of a page under the sticky toolbar. */
-function scrollToPage(index: number, behavior: ScrollBehavior = 'smooth') {
+function scrollToPage(index: number, behavior: ScrollBehavior = scrollBehavior()) {
   document
     .querySelectorAll<HTMLElement>(`[data-page-index="${index}"]`)
     .forEach((card) => card.scrollIntoView({ block: 'start', behavior }))

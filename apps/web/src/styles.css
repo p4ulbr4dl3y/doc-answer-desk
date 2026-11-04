@@ -77,6 +77,8 @@
 
   --color-marker: #f2d64b;
   --color-marker-soft: #f7f0c4;
+  /* Ink on a highlighter stroke is dark in both themes: the stroke stays yellow. */
+  --color-on-marker: #191a14;
 
   /* Status colours stay muted: an error is not brighter than the answer. */
   --color-jade: #2b6749;
@@ -321,7 +323,7 @@
   /* A highlighter stroke has square ends; so does every surface in this interface. */
   .marker {
     background: var(--color-marker);
-    color: #191a14;
+    color: var(--color-on-marker);
     padding: 0 0.2em;
   }
 
@@ -381,7 +383,7 @@
     height: 1.15em;
     padding: 0 0.14em;
     background: var(--color-marker);
-    color: #191a14;
+    color: var(--color-on-marker);
     font-family: var(--font-mono);
     font-size: 0.72em;
     font-weight: 500;
@@ -490,7 +492,7 @@
    * focus treatment, so a select and an input cannot drift apart.
    */
   .field {
-    @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-[16px] text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body;
+    @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-read text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint can-hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body;
   }
 
   /*

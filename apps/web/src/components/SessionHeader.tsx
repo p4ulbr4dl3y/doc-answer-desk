@@ -4,6 +4,7 @@ import { useDeleteSession, useRenameSession } from '@/api/queries'
 import { formatDate } from '@/lib/format'
 
 import { ActionsMenu } from './ActionsMenu'
+import { ConfirmInline } from './ConfirmInline'
 import { Button, ErrorNotice } from './ui'
 
 /**
@@ -117,17 +118,13 @@ export function SessionHeader({
           {confirming ? (
             <div className="flex flex-wrap items-center gap-1">
               <span className="text-caption text-ink-soft">Удалить диалог?</span>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={() => void destroy()}
-                disabled={remove.isPending}
-              >
-                {remove.isPending ? 'Удаляю…' : 'Удалить'}
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-                Отмена
-              </Button>
+              <ConfirmInline
+                actionLabel="Удалить"
+                busyLabel="Удаляю…"
+                busy={remove.isPending}
+                onCancel={() => setConfirming(false)}
+                onConfirm={() => void destroy()}
+              />
             </div>
           ) : canWrite ? (
             <ActionsMenu

@@ -238,7 +238,7 @@ function JobDetail({ job }: { job: JobStatus }) {
         {jobStageLabel(job.stage) ? (
           <>
             <dt className="text-ink-faint">этап</dt>
-            <dd className="text-ink-soft">{jobStageLabel(job.stage)}</dd>
+            <dd className="min-w-0 break-words text-ink-soft">{jobStageLabel(job.stage)}</dd>
           </>
         ) : null}
         {/* With one file the row's own name is its name: a third copy is a line that reads

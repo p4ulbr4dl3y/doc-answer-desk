@@ -13,7 +13,8 @@ import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { setTheme } from '@/lib/theme'
 
 import { PanelHead, PanelHints, SearchField } from '@/components/panel'
-import { Kbd, Spinner } from '@/components/ui'
+import { Kbd } from '@/components/Kbd'
+import { Spinner } from '@/components/ui'
 
 function optionId(item: PaletteItem): string {
   return `palette-option-${item.id}`

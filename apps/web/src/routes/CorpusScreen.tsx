@@ -9,6 +9,7 @@ import {
   useMe,
   useUpdateDocumentMeta,
 } from '@/api/queries'
+import { ConfirmInline } from '@/components/ConfirmInline'
 import { DocumentRow } from '@/components/DocumentRow'
 import { Button, Checkbox, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
 import {
@@ -299,7 +300,7 @@ export function CorpusScreen() {
                 className={chipClass(active)}
               >
                 {originLabel(facet.origin)}
-                <span className="ml-1.5 text-ink-faint">{facet.count}</span>
+                <span className="numeric ml-1.5 font-mono text-ink-faint">{facet.count}</span>
               </button>
             )
           })}
@@ -315,7 +316,7 @@ export function CorpusScreen() {
                 className={chipClass(active)}
               >
                 {tagLabel(facet)}
-                <span className="ml-1.5 text-ink-faint">{facet.count}</span>
+                <span className="numeric ml-1.5 font-mono text-ink-faint">{facet.count}</span>
               </button>
             )
           })}
@@ -352,7 +353,7 @@ export function CorpusScreen() {
             }}
           >
             <p className="text-small font-medium text-ink">
-              Выбрано: {documentsLabel(selectedIds.length)}
+              Выбрано: <span className="numeric">{documentsLabel(selectedIds.length)}</span>
             </p>
             <Button
               variant="ghost"
@@ -370,25 +371,16 @@ export function CorpusScreen() {
             {confirmDelete ? (
               <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
                 <p className="text-caption text-ink-soft">
-                  Удалить {selectedIds.length} без возврата?
+                  Удалить <span className="numeric">{selectedIds.length}</span> без возврата?
                 </p>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => void deleteSelected()}
-                  disabled={busy}
-                  className="max-md:flex-1"
-                >
-                  {busy ? 'Удаляю…' : 'Да, удалить'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setConfirmDelete(false)}
-                  disabled={busy}
-                >
-                  Отмена
-                </Button>
+                <ConfirmInline
+                  actionLabel="Да, удалить"
+                  busyLabel="Удаляю…"
+                  busy={busy}
+                  onCancel={() => setConfirmDelete(false)}
+                  onConfirm={() => void deleteSelected()}
+                  className="max-md:w-full"
+                />
               </div>
             ) : (
               <div className="ml-auto flex items-center gap-2 max-md:w-full">
@@ -607,7 +599,7 @@ export function CorpusScreen() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="-mr-3 md:-mr-2.5"
+                className="-mr-3 numeric md:-mr-2.5"
                 onClick={() => void index.fetchNextPage()}
                 disabled={index.isFetchingNextPage}
               >

@@ -77,7 +77,7 @@ function Hit({
             params={{ documentId: hit.document_id }}
             search={{ page_from: hit.page_from, page_to: hit.page_to }}
             title={name}
-            className="line-clamp-3 min-w-0 font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] group-hover:underline group-hover:decoration-marker group-hover:decoration-2"
+            className="line-clamp-3 min-w-0 font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] hoverable:group-hover:underline hoverable:group-hover:decoration-marker hoverable:group-hover:decoration-2"
           >
             {name}
           </Link>
@@ -282,7 +282,7 @@ export function SearchScreen() {
               <Link
                 to="/"
                 search={{ q, docs: citationsOf(shown), k }}
-                className="text-caption leading-5 text-ink-soft underline decoration-rule-strong underline-offset-4 can-hover:hover:text-ink can-hover:hover:decoration-marker can-hover:hover:decoration-2"
+                className="text-caption leading-5 text-ink-soft underline decoration-rule-strong underline-offset-4 can-hover:text-ink can-hover:decoration-marker can-hover:decoration-2"
               >
                 Спросить по этим документам
               </Link>

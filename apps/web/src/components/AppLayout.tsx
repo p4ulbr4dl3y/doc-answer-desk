@@ -10,7 +10,8 @@ import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { CommandPalette } from './CommandPalette'
 import { AccountMenu, AccountTab } from './AccountMenu'
 import { TokenScreen } from './TokenScreen'
-import { ErrorNotice, Kbd, Spinner } from './ui'
+import { Kbd } from './Kbd'
+import { ErrorNotice, Spinner } from './ui'
 
 /** The active tab is underlined at the header's own rule, so the nav reads as a tab set. */
 function navClass(isActive: boolean): string {
@@ -197,7 +198,7 @@ export function AppLayout() {
 
       <header
         data-app-header="true"
-        className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper/92 backdrop-blur md:block"
+        className="print-hide sticky top-0 z-20 hidden border-b border-rule bg-paper md:block"
       >
         <div className="mx-auto flex w-full max-w-7xl items-center gap-2 px-4 sm:px-5">
           <nav aria-label="Основная навигация" className="flex items-center">
@@ -226,7 +227,10 @@ export function AppLayout() {
               Загрузка
               {running.length > 0 ? (
                 <>
-                  <span aria-hidden="true" className="ml-1.5 size-1.5 rounded-full bg-marker" />
+                  <span
+                    aria-hidden="true"
+                    className="ml-1.5 size-1.5 rounded-full bg-marker" // design-allow: radius
+                  />
                   <span className="sr-only">
                     {total > 0 ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
                   </span>
@@ -251,7 +255,7 @@ export function AppLayout() {
               <span>Перейти</span>
               <span
                 aria-hidden="true"
-                className="hidden items-center gap-0.5 group-hover:flex group-focus-visible:flex"
+                className="hidden items-center gap-0.5 hoverable:group-hover:flex group-focus-visible:flex"
               >
                 <Kbd>{chord('K')}</Kbd>
               </span>

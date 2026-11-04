@@ -165,11 +165,11 @@ export function SplitPanes({
         onPointerCancel={onResizeEnd}
         onKeyDown={onResizeKey}
         onDoubleClick={onResetSplit}
-        className="group flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper outline-none focus-visible:ring-2 focus-visible:ring-ink/40 lg:hidden"
+        className="group flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper lg:hidden"
       >
         <span
           aria-hidden="true"
-          className="h-0.5 w-9 rounded-full bg-rule-strong transition-colors duration-150 ease-out-quick group-hover:bg-ink-faint"
+          className="h-0.5 w-9 bg-rule-strong transition-colors duration-150 ease-out-quick hoverable:group-hover:bg-ink-faint"
         />
       </div>
       <div

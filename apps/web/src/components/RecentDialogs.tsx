@@ -26,7 +26,7 @@ function Row({ session, meta, query }: { session: SessionInfo; meta: string; que
         title={session.title}
         className="group block min-h-14 rounded-control px-4 py-3 transition-colors duration-150 ease-out-quick can-hover:bg-sheet"
       >
-        <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
+        <p className="line-clamp-2 text-small leading-5 text-ink hoverable:group-hover:underline hoverable:group-hover:decoration-marker hoverable:group-hover:decoration-2 hoverable:group-hover:underline-offset-4">
           {query
             ? highlight(session.title, query).map((segment, index) =>
                 segment.hit ? (

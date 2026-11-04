@@ -5,6 +5,7 @@ import type { Page } from '@/api/types'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import type { Block } from '@/lib/document'
 import { sectionBreak } from '@/lib/document'
+import { scrollBehavior } from '@/lib/scroll'
 
 /** Below this a list of headings fits under the eye; above it, it needs its own filter. */
 const OUTLINE_FILTER_AFTER = 25
@@ -203,7 +204,9 @@ export function useOutlineReadingLine({
     // The outline closes in the same click; scrolling after that commit lands on the heading
     // instead of where the open panel used to push it.
     requestAnimationFrame(() => {
-      document.getElementById(`block-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      document
+        .getElementById(`block-${id}`)
+        ?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
     })
   }
 

@@ -1,4 +1,16 @@
 /**
+ * How a programmatic jump should move.
+ *
+ * Smooth scrolling is motion, and a reader who asked the system for less motion meant this
+ * scroll too. An environment without the query — a test, a server render — gets the
+ * instant move rather than a guess about the reader's preference.
+ */
+export function scrollBehavior(): ScrollBehavior {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'auto'
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+}
+
+/**
  * Whether a box is hiding something under its bottom edge.
  *
  * The source panel and the question index both hold more than they show, and a cut word at

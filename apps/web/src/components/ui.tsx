@@ -4,6 +4,7 @@ import type { InputHTMLAttributes, KeyboardEvent, ReactNode } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
 import { describeError } from '@/lib/errors'
+import { optionTone } from '@/lib/listbox'
 import type { ButtonProps } from './button'
 import { buttonClass } from './button'
 
@@ -15,17 +16,23 @@ export function CloseButton({
   label,
   onClick,
   className = '',
+  disabled = false,
+  title,
 }: {
   label: string
   onClick: () => void
   className?: string
+  disabled?: boolean
+  title?: string
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8 ${className}`}
+      title={title}
+      disabled={disabled}
+      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink disabled:opacity-40 md:size-8 ${className}`}
     >
       ×
     </button>
@@ -239,9 +246,9 @@ export function Select({
                     aria-selected={isSelected}
                     onMouseEnter={() => setActive(index)}
                     onClick={() => choose(index)}
-                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-control px-2 py-1.5 text-small ${
-                      index === active ? 'bg-paper' : ''
-                    } ${isSelected ? 'font-medium text-ink' : 'text-ink-soft'}`}
+                    className={`flex cursor-pointer items-center justify-between gap-3 border-l-2 px-2 py-1.5 text-small ${optionTone(
+                      index === active,
+                    )} ${isSelected ? 'font-medium' : ''}`}
                   >
                     <span className="truncate">{option.label}</span>
                     {isSelected ? (
@@ -267,15 +274,6 @@ export function Select({
         : null}
     </div>
   )
-}
-
-/**
- * A key, not a box: the frame belongs to the control the hint sits in, so a bordered keycap
- * inside a bordered button was a third hairline in a 32px object. Mono and faint is enough
- * to read as a key, and it stops shouting from the masthead.
- */
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="font-mono text-micro leading-4 text-ink-faint">{children}</kbd>
 }
 
 /** The tick and the dash: the only two things a box can say besides "empty". */
@@ -350,7 +348,7 @@ export function Radio({ checked, onChange, ...rest }: BoxProps) {
         type="radio"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className={`${BOX.replace('rounded-control', 'rounded-full')} checked:border-[5px]`}
+        className={`${BOX.replace('rounded-control', 'rounded-full')} checked:border-[5px]`} // design-allow: radius
         {...rest}
       />
     </span>
@@ -546,14 +544,14 @@ export function Progress({ done, total }: { done: number; total: number | null }
   return (
     <div className="space-y-1.5">
       <div
-        className="h-1 overflow-hidden rounded-full bg-rule"
+        className="h-1 overflow-hidden rounded-full bg-rule" // design-allow: radius
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={total ?? undefined}
         aria-valuenow={total ? Math.min(done, total) : undefined}
       >
         <div
-          className="h-full rounded-full bg-ink transition-[width] duration-300 ease-out-quick"
+          className="h-full rounded-full bg-ink transition-[width] duration-300 ease-out-quick" // design-allow: radius
           style={{ width: `${percent}%` }}
         />
       </div>

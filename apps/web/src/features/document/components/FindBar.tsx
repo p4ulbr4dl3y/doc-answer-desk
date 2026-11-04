@@ -25,7 +25,7 @@ export function FindBar({
   onClose: () => void
 }) {
   return (
-    <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14">
+    <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper px-1 py-2 md:top-14">
       <div className="flex flex-wrap items-center gap-2">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Найти в тексте документа</span>
@@ -43,13 +43,25 @@ export function FindBar({
         </label>
         {query.trim().length >= 2 ? (
           <div className="flex items-center gap-1 text-caption text-ink-soft">
-            <span className="px-1" aria-live="polite">
+            <span className="numeric px-1 font-mono" aria-live="polite">
               {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
             </span>
-            <Button variant="ghost" size="sm" onClick={() => onJump(hit - 1)} disabled={hits === 0}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onJump(hit - 1)}
+              disabled={hits === 0}
+              title={hits === 0 ? 'Совпадений нет' : 'Предыдущее совпадение'}
+            >
               ↑
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => onJump(hit + 1)} disabled={hits === 0}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onJump(hit + 1)}
+              disabled={hits === 0}
+              title={hits === 0 ? 'Совпадений нет' : 'Следующее совпадение'}
+            >
               ↓
             </Button>
           </div>

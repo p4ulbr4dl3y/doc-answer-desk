@@ -11,6 +11,7 @@ import {
 } from '@/api/queries'
 import type { KeyView } from '@/api/types'
 import { ActionsMenu } from '@/components/ActionsMenu'
+import { ConfirmInline } from '@/components/ConfirmInline'
 import {
   Button,
   Checkbox,
@@ -405,7 +406,7 @@ export function AccessScreen() {
                           {/* The four facts the row calls its own: issued, last worked,
                             still works. The phone has no columns, so the same four stand
                             here - the issue date included, or the phone would read three. */}
-                          <p className="text-caption text-ink-faint md:hidden">
+                          <p className="numeric font-mono text-caption text-ink-faint md:hidden">
                             {createdLabel(key)} · {lastUsedLabel(key.last_used_at)} ·{' '}
                             {stateLabel(key)}
                             {usage ? ` · ${usage}` : ''}
@@ -418,13 +419,13 @@ export function AccessScreen() {
                         <p className="hidden text-small text-ink-soft md:col-start-2 md:row-start-1 md:block">
                           {rightsLabel(key.scopes)}
                         </p>
-                        <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-3 md:row-start-1 md:block">
+                        <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-3 md:row-start-1 md:block">
                           {createdLabel(key)}
                         </p>
-                        <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-4 md:row-start-1 md:block">
+                        <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-4 md:row-start-1 md:block">
                           {lastUsedLabel(key.last_used_at)}
                         </p>
-                        <p className="hidden whitespace-nowrap text-small text-ink-soft md:col-start-5 md:row-start-1 md:block">
+                        <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-5 md:row-start-1 md:block">
                           {stateLabel(key)}
                         </p>
                         <div className="col-start-2 row-start-1 justify-self-end md:col-start-6 md:row-start-1">
@@ -468,19 +469,14 @@ export function AccessScreen() {
                               control split in two, and the safe choice must not look like
                               half of the dangerous one. */}
                           <div className="flex shrink-0 gap-2">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              autoFocus
-                              onClick={() => setConfirm(null)}
-                            >
-                              Отмена
-                            </Button>
-                            <Button
+                            <ConfirmInline
+                              actionLabel={
+                                confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'
+                              }
                               variant={confirm.kind === 'rotate' ? 'primary' : 'danger'}
-                              size="sm"
-                              disabled={rotate.isPending || revoke.isPending}
-                              onClick={() => {
+                              busy={rotate.isPending || revoke.isPending}
+                              onCancel={() => setConfirm(null)}
+                              onConfirm={() => {
                                 const { kind, key: target } = confirm
                                 if (kind === 'rotate') {
                                   rotate.mutate(target.id, {
@@ -494,9 +490,7 @@ export function AccessScreen() {
                                   revoke.mutate(target.id, { onSuccess: () => setConfirm(null) })
                                 }
                               }}
-                            >
-                              {confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'}
-                            </Button>
+                            />
                           </div>
                         </section>
                       ) : null}

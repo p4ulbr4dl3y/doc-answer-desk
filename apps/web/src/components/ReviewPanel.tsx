@@ -118,7 +118,7 @@ export function ReviewPanel({
                   <button
                     key={index}
                     type="button"
-                    className="numeric rounded-control px-1 text-ink-soft underline decoration-rule-strong decoration-dotted underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink"
+                    className="numeric inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-1.5 text-ink-soft underline decoration-rule-strong decoration-dotted underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink md:min-h-7 md:min-w-0"
                     onClick={() => onGoToPage(index)}
                     aria-label={`Страница ${index + 1}`}
                     data-review-page={index}

@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
 
 /**
@@ -141,12 +142,13 @@ export function DocumentHeader({
       {confirmDelete ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-small text-ink-soft">Удалить «{title}»?</span>
-          <Button variant="danger" size="sm" onClick={onDelete} disabled={deletePending}>
-            {deletePending ? 'Удаляю…' : 'Удалить'}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onCancelDelete}>
-            Отмена
-          </Button>
+          <ConfirmInline
+            actionLabel="Удалить"
+            busyLabel="Удаляю…"
+            busy={deletePending}
+            onCancel={onCancelDelete}
+            onConfirm={onDelete}
+          />
         </div>
       ) : null}
     </header>

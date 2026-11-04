@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 import { useActiveTurn } from '@/hooks/useActiveTurn'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
-import { revealInBox } from '@/lib/scroll'
+import { revealInBox, scrollBehavior } from '@/lib/scroll'
 
 export type QuestionItem = {
   seq: number
@@ -18,11 +18,7 @@ export type QuestionItem = {
 /** Scroll like a person: smooth unless it has been asked not to move things. */
 function jumpTo(seq: number) {
   const turn = document.getElementById(`turn-${seq}`)
-  // Not every environment has the query (and a test one has no reason to answer it).
-  const still =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  turn?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' })
+  turn?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
   // The address keeps pointing at the question — a reload or a shared link lands there —
   // but walking the index must not fill the browser history: Back belongs to the dialogue,
   // not to the last eight questions visited.

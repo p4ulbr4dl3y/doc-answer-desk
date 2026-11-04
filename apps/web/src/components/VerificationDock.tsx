@@ -13,6 +13,7 @@ import { useMoreBelow } from '@/hooks/useMoreBelow'
 import type { DocumentRef } from './Answer'
 import { CopyButton } from './CopyButton'
 import { Sheet } from './Sheet'
+import { CloseButton } from './ui'
 
 /** Which source the answer called this one, and the question the fragment answered. */
 export type SourceMeta = {
@@ -180,14 +181,7 @@ export function VerificationDock({
             {open.length > 1 ? ` · ${activeIndex + 1} из ${open.length}` : ''}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onClose(key)}
-          aria-label="Закрыть источник"
-          className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-title leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
-        >
-          ×
-        </button>
+        <CloseButton label="Закрыть источник" onClick={() => onClose(key)} className="-mr-2" />
       </header>
 
       {open.length > 1 ? (
@@ -199,7 +193,7 @@ export function VerificationDock({
               aria-label="Предыдущий источник"
               aria-keyshortcuts="K"
               title="Предыдущий источник (K)"
-              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-paper can-hover:text-ink lg:size-8"
+              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink lg:size-8"
             >
               ‹
             </button>
@@ -209,7 +203,7 @@ export function VerificationDock({
               aria-label="Следующий источник"
               aria-keyshortcuts="J"
               title="Следующий источник (J)"
-              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-paper can-hover:text-ink lg:size-8"
+              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink lg:size-8"
             >
               ›
             </button>

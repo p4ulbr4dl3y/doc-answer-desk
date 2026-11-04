@@ -1,6 +1,6 @@
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 
-import { CloseButton, Kbd } from './ui'
+import { CloseButton } from './ui'
 
 /**
  * The chrome of a surface that floats over the page.
@@ -91,4 +91,4 @@ export function PanelHints({ children }: { children: ReactNode }) {
   )
 }
 
-export { Kbd }
+export { Kbd } from './Kbd'

@@ -106,7 +106,7 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
           long && !expanded ? 'max-h-80 overflow-y-hidden' : ''
         }`}
       >
-        <table className="w-full border-collapse text-left text-body">
+        <table className="numeric w-full border-collapse text-left text-body">
           {header ? (
             <thead className="bg-paper">
               <tr>
@@ -276,7 +276,7 @@ export function ViewSwitch({
           className={`inline-flex min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
             mode === option.value
               ? 'bg-ink text-sheet'
-              : 'text-ink-soft can-hover:bg-paper can-hover:text-ink'
+              : 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
           }`}
         >
           {option.label}

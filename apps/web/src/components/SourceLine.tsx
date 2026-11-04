@@ -7,6 +7,7 @@ import { formatWhen, plural, sourceLabel } from '@/lib/format'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { Kbd, PanelHead, SearchField } from './panel'
 import { Sheet } from './Sheet'
+import { ConfirmInline } from './ConfirmInline'
 import { Badge, Button, Checkbox, ErrorNotice } from './ui'
 
 type RowState = 'new' | 'changed' | 'indexed' | 'same'
@@ -211,7 +212,7 @@ export function SourceLine({
               onClick={() => void runScan()}
               disabled={scan.isPending || !sources.data}
               title="Сравнивает папку с добавленными документами. Ничего не добавляет и не меняет."
-              className="min-h-11 rounded-control px-2 text-caption text-ink-faint underline-offset-4 transition-colors can-hover:enabled:hover:text-ink enabled:can-hover:hover:underline enabled:can-hover:hover:decoration-marker disabled:opacity-50 md:min-h-8"
+              className="min-h-11 rounded-control px-2 text-caption text-ink-faint underline-offset-4 transition-colors enabled:can-hover:text-ink enabled:can-hover:underline enabled:can-hover:decoration-marker disabled:opacity-50 md:min-h-8"
             >
               {scan.isPending ? 'Ищу изменения…' : 'Найти изменения'}
             </button>
@@ -268,15 +269,13 @@ export function SourceLine({
             {missing.map((change) => change.uri.split('/').pop() ?? change.uri).join(', ')}
           </p>
           {confirmRemove ? (
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => void removeMissing()}
-              disabled={remove.isPending}
-              onBlur={() => setConfirmRemove(false)}
-            >
-              {remove.isPending ? 'Удаляю…' : 'Точно удалить? Нажмите ещё раз'}
-            </Button>
+            <ConfirmInline
+              actionLabel={`Удалить отсутствующие (${missing.length})`}
+              busyLabel="Удаляю…"
+              busy={remove.isPending}
+              onCancel={() => setConfirmRemove(false)}
+              onConfirm={() => void removeMissing()}
+            />
           ) : (
             <Button variant="secondary" size="sm" onClick={() => setConfirmRemove(true)}>
               Удалить отсутствующие ({missing.length})

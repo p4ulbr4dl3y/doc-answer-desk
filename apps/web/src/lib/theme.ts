@@ -24,8 +24,9 @@ export const SCAN_TONE_KEY = 'ocrrag.scan'
 
 /** The colours the browser paints its own chrome with, kept in step with the theme. */
 const THEME_COLOUR: Record<ResolvedTheme, string> = {
-  light: '#e9eae3',
-  dark: '#14150e',
+  // The browser paints its own chrome, so it needs the value, not the variable.
+  light: '#e9eae3', // design-allow: colour
+  dark: '#14150e', // design-allow: colour
 }
 
 export const THEME_LABELS: Record<Theme, string> = {

@@ -204,7 +204,7 @@ export function ScanPage({
                  keyboard arrives: the scan is evidence, and a badge sitting on the page's
                  own ink is furniture on top of the thing being read. A touch screen has no
                  hover to reveal it, so there it is simply there. */
-              className="absolute right-2 top-2 z-10 inline-flex min-h-9 items-center gap-1 rounded-control border border-rule bg-sheet/95 px-2 text-caption text-ink-soft shadow-sm backdrop-blur transition-[opacity,color] duration-150 ease-out-quick hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100"
+              className="absolute right-2 top-2 z-10 inline-flex min-h-11 items-center gap-1 rounded-control border border-rule bg-sheet px-2 text-caption text-ink-soft transition-[opacity,color] duration-150 ease-out-quick can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100 md:min-h-8"
             >
               <svg
                 viewBox="0 0 24 24"

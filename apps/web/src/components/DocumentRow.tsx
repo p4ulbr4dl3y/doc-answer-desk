@@ -207,7 +207,7 @@ export function DocumentRow({
           onClick={startEditing}
           aria-label={`Переименовать «${name}»`}
           title="Переименовать"
-          className="relative z-10 hidden shrink-0 items-center justify-center rounded-control text-ink-faint transition-opacity duration-150 ease-out-quick hover:bg-paper hover:text-ink focus-visible:opacity-100 md:flex md:size-8 md:opacity-50 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          className="relative z-10 hidden shrink-0 items-center justify-center rounded-control text-ink-faint transition-opacity duration-150 ease-out-quick can-hover:bg-rule/40 can-hover:text-ink focus-visible:opacity-100 md:flex md:size-8 md:opacity-50 md:hoverable:group-hover:opacity-100 md:group-focus-within:opacity-100"
         >
           <svg
             viewBox="0 0 24 24"

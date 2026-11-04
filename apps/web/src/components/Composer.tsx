@@ -238,7 +238,8 @@ export function Composer({
                   type="button"
                   onClick={() => onRemoveDocument?.(doc.id)}
                   aria-label={`Убрать ${doc.name}`}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:bg-rule can-hover:text-ink"
+                  // A 32px glyph, a 44px target on touch.
+                  className="relative flex size-8 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors after:absolute after:-inset-1.5 after:content-[''] can-hover:bg-rule can-hover:text-ink md:after:hidden"
                 >
                   ×
                 </button>
@@ -247,7 +248,6 @@ export function Composer({
           ))}
         </ul>
       ) : null}
-
       {/* On a phone the picker opens inside the composer, where the keyboard leaves no
           room for a floating panel; on a wide screen it is a popover above the field. */}
       {picker ? (
@@ -393,7 +393,7 @@ export function Composer({
             variant="ghost"
             onClick={onCancel}
             disabled={!onCancel}
-            aria-label={onCancel ? 'Остановить ответ' : undefined}
+            title={onCancel ? 'Остановить ответ' : undefined}
           >
             {onCancel ? 'Стоп' : 'Отвечаю…'}
           </Button>

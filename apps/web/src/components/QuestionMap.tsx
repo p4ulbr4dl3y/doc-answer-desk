@@ -5,6 +5,7 @@ import { useChromeInset } from '@/hooks/useChromeInset'
 import type { QuestionItem } from './QuestionIndex'
 import { QuestionIndex } from './QuestionIndex'
 import { Sheet } from './Sheet'
+import { CloseButton } from './ui'
 
 /**
  * The dialogue's map on a phone, where there is no margin to put it in.
@@ -38,7 +39,7 @@ export function QuestionMap({
         /* On a phone the strip runs edge to edge, because there the column does too; from
            `sm` up the column is narrower than the window and a strip wider than the text it
            covers is a bar with no reason for its extra inches. */
-        className="sticky z-10 -mx-4 flex min-h-11 items-center gap-3 border-b border-rule bg-paper/92 px-4 pt-[env(safe-area-inset-top)] backdrop-blur sm:mx-0 sm:px-0 lg:hidden"
+        className="sticky z-10 -mx-4 flex min-h-11 items-center gap-3 border-b border-rule bg-paper px-4 pt-[env(safe-area-inset-top)] sm:mx-0 sm:px-0 lg:hidden"
       >
         {/* The name is always in place, so it cannot move the strip when it arrives; only
             its ink does. `truncate` keeps one line whatever the dialogue is called. */}
@@ -70,14 +71,7 @@ export function QuestionMap({
               words twice within one screen. */}
           <header className="flex items-center gap-2 border-b border-rule px-4 py-2">
             <p className="rule-label min-w-0 flex-1 truncate">Вопросы диалога</p>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Закрыть вопросы"
-              className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-title leading-none text-ink-faint can-hover:bg-paper can-hover:text-ink lg:size-8"
-            >
-              ×
-            </button>
+            <CloseButton label="Закрыть вопросы" onClick={() => setOpen(false)} className="-mr-2" />
           </header>
           <div className="flex min-h-0 flex-1 flex-col px-4 py-3">
             <QuestionIndex items={items} variant="sheet" onJump={() => setOpen(false)} />

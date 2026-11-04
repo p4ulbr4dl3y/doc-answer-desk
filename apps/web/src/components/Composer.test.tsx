@@ -10,8 +10,10 @@ describe('Composer', () => {
   it('puts the way out where the send button was while the answer runs', () => {
     render(<Composer {...idle} pending onCancel={vi.fn()} />)
 
-    const stop = screen.getByRole('button', { name: 'Остановить ответ' })
+    // The visible word is the accessible name (WCAG 2.5.3); the tooltip carries the rest.
+    const stop = screen.getByRole('button', { name: 'Стоп' })
     expect(stop).toHaveTextContent('Стоп')
+    expect(stop).toHaveAttribute('title', 'Остановить ответ')
     // The wait has one action and no second progress line: the stage list above the answer
     // says what is happening, and a clock here counted the same seconds again.
     expect(screen.queryByText('Отвечаю…')).not.toBeInTheDocument()

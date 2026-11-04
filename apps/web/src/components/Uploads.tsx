@@ -4,7 +4,7 @@ import { fileName, formatBytes, plural } from '@/lib/format'
 import type { Uploads } from '@/hooks/uploads'
 
 import { buttonClass } from './button'
-import { Button, ErrorNotice } from './ui'
+import { Button, CloseButton, ErrorNotice } from './ui'
 
 const ACCEPTED = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg'
 
@@ -76,15 +76,13 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
                   {formatBytes(draft.file.size)}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => uploads.remove(draft.id)}
+              <CloseButton
+                label={`Убрать ${draft.file.name}`}
+                title={uploads.busy ? 'Идёт отправка файлов' : undefined}
                 disabled={uploads.busy}
-                aria-label={`Убрать ${draft.file.name}`}
-                className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:hover:bg-rule/60 can-hover:hover:text-ink disabled:opacity-40 md:size-8"
-              >
-                ×
-              </button>
+                onClick={() => uploads.remove(draft.id)}
+                className="-mr-2"
+              />
             </div>
             <label className="block">
               <span className="sr-only">Название для {draft.file.name}</span>
@@ -93,6 +91,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
                 value={draft.title}
                 maxLength={300}
                 disabled={uploads.busy}
+                title={uploads.busy ? 'Идёт отправка файлов' : undefined}
                 onChange={(event) => uploads.retitle(draft.id, event.target.value)}
                 placeholder="Название (необязательно)"
                 className="field max-w-md"

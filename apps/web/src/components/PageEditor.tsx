@@ -161,6 +161,7 @@ export function PageEditor({
                 variant="ghost"
                 size="sm"
                 aria-label={`Поднять блок ${position + 1}`}
+                title={position === 0 ? 'Первый блок на странице' : 'Выше'}
                 disabled={position === 0}
                 onClick={() => setDraft((current) => moveBlock(current, block.id, position - 1))}
               >
@@ -170,6 +171,7 @@ export function PageEditor({
                 variant="ghost"
                 size="sm"
                 aria-label={`Опустить блок ${position + 1}`}
+                title={position === draft.blocks.length - 1 ? 'Последний блок на странице' : 'Ниже'}
                 disabled={position === draft.blocks.length - 1}
                 onClick={() => setDraft((current) => moveBlock(current, block.id, position + 1))}
               >

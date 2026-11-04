@@ -5,6 +5,8 @@ import { canManageAccess, canSignOut, describeKey } from '@/lib/account'
 import { THEME_LABELS } from '@/lib/theme'
 import type { Theme } from '@/lib/theme'
 
+import { Button } from './ui'
+
 type Props = {
   me: MeResponse | undefined
   pref: Theme
@@ -127,22 +129,19 @@ export function AccountPanel({
                 Ключ будет забыт. Войти снова можно только с ним.
               </p>
               <div className="flex gap-1">
-                <button
+                <Button
                   ref={keepRef}
-                  type="button"
+                  variant="secondary"
+                  size="sm"
                   autoFocus
                   onClick={() => setConfirming(false)}
-                  className="min-h-11 flex-1 rounded-control border border-rule-strong px-2 text-small text-ink transition-colors focus:outline-none can-hover:bg-rule/40 md:min-h-8"
+                  className="flex-1"
                 >
                   Остаться
-                </button>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="min-h-11 flex-1 rounded-control bg-rust-fill px-2 text-small text-on-danger transition-colors focus:outline-none can-hover:bg-rust-fill/90 md:min-h-8"
-                >
+                </Button>
+                <Button variant="danger" size="sm" onClick={onSignOut} className="flex-1">
                   Выйти
-                </button>
+                </Button>
               </div>
             </div>
           ) : (

@@ -26,7 +26,7 @@ export const VARIANTS: Record<ButtonVariant, string> = {
     // a missing one. The tone drops below `ink`, not under `ink-soft`.
     'bg-ink text-sheet enabled:can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-soft disabled:active:translate-y-0',
   secondary:
-    'border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:bg-paper disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet',
+    'border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:bg-rule/40 disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet',
   ghost:
     'text-ink-soft enabled:can-hover:bg-rule/60 enabled:can-hover:text-ink disabled:text-ink-faint',
   // A rare destructive action stays reachable without competing with reading actions.

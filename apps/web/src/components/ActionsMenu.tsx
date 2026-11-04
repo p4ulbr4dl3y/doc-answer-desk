@@ -102,7 +102,7 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control px-2.5 py-2 text-left text-small transition-colors focus:outline-none md:min-h-0 ${
                   item.danger
                     ? 'text-rust can-hover:bg-rust-soft focus-visible:bg-rust-soft'
-                    : 'text-ink can-hover:bg-paper focus-visible:bg-paper'
+                    : 'text-ink can-hover:bg-rule/40 focus-visible:bg-rule/40'
                 }`}
               >
                 {item.label}
