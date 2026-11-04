@@ -119,6 +119,26 @@ def search_tool(*, max_k: int, max_queries: int = MAX_QUERIES) -> dict[str, Any]
     return tool
 
 
+def _tool_filter(args: SearchArgs, flt: StoreFilter | None) -> StoreFilter | None:
+    """Narrow the caller's filter by the model's `document_ids`; `None` = nothing visible.
+
+    The model may only intersect, never replace: naming a document outside the turn's
+    filter must not fall back to the whole corpus. A caller filter without document ids
+    still carries its attrs, which the tool has no way to express and must preserve.
+    """
+    requested = StoreFilter(document_ids=args.document_ids) if args.document_ids else None
+    if flt is None:
+        return requested
+    if requested is None:
+        return flt
+    if not flt.document_ids:
+        return StoreFilter(document_ids=requested.document_ids, attrs=dict(flt.attrs))
+    ids = tuple(doc for doc in requested.document_ids if doc in flt.document_ids)
+    if not ids:
+        return None
+    return StoreFilter(document_ids=ids, attrs=dict(flt.attrs))
+
+
 async def run_search(
     search: SearchFn,
     search_many: MultiSearchFn | None,
@@ -129,12 +149,17 @@ async def run_search(
     candidates: int | None = None,
     seen_ids: Collection[str] = (),
     anchor: str = "",
+    flt: StoreFilter | None = None,
 ) -> tuple[str, list[Hit]]:
     # Reranking can only reorder what retrieval returned: ask for a wider pool and show
     # the model only the top `k`, otherwise a chunk that dense ranks 9-40 is lost before
     # the reranker sees it.
     want = max(args.k, candidates or args.k)
-    flt = StoreFilter(document_ids=args.document_ids) if args.document_ids else None
+    tool_filter = _tool_filter(args, flt)
+    if tool_filter is None and (flt is not None or args.document_ids):
+        # The model asked for documents the caller's filter excludes: an empty result is
+        # the honest answer, not a search of the whole corpus.
+        return EMPTY_RESULT, []
     queries = [query for query in args.queries if query.strip()]
     if not queries:
         return EMPTY_RESULT, []
@@ -143,15 +168,15 @@ async def run_search(
         # before truncation, so the model walks down the ranking instead of re-reading it.
         hits = list(
             await search_many(
-                queries, want, flt, anchor=anchor or queries[0], exclude=tuple(seen_ids)
+                queries, want, tool_filter, anchor=anchor or queries[0], exclude=tuple(seen_ids)
             )
         )[: args.k]
     else:
         # No fused facade (a hand-built pipeline in a test): ask one query at a time and
         # keep the first list's order, so behaviour degrades instead of breaking.
-        merged = await search(queries[0], want, flt)
+        merged = await search(queries[0], want, tool_filter)
         for query in queries[1:]:
-            merged = [*merged, *(await search(query, want, flt))]
+            merged = [*merged, *(await search(query, want, tool_filter))]
         unique: dict[str, Hit] = {}
         for hit in merged:
             unique.setdefault(hit.chunk.id, hit)

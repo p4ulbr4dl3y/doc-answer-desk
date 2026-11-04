@@ -26,6 +26,8 @@ from .errors import ConfigError, DeadlineExceeded, TransientError
 from .pipeline_answer import (
     _escalate,
     _finalize,
+    _scoped_multi_search,
+    _scoped_search,
     ask,
 )
 from .pipeline_catalog import (
@@ -449,31 +451,12 @@ class Pipeline:
 
 def make_multi_search(pipeline: Pipeline) -> MultiSearchFn:
     """Facade for a plugin whose tool takes several reformulations in one call."""
-
-    async def search_many(
-        queries: Sequence[str],
-        k: int | None = None,
-        flt: StoreFilter | None = None,
-        *,
-        anchor: str | None = None,
-        exclude: Collection[str] = (),
-    ) -> list[Hit]:
-        return await pipeline.retrieve_many(queries, k=k, flt=flt, anchor=anchor, exclude=exclude)
-
-    return search_many
+    return _scoped_multi_search(pipeline)
 
 
 def make_search(pipeline: Pipeline) -> SearchFn:
     """Retrieval facade for plugins that search from inside a loop (agentic answerers)."""
-
-    async def search(
-        query: str,
-        k: int | None = None,
-        flt: StoreFilter | None = None,
-    ) -> list[Hit]:
-        return await pipeline.retrieve(query, k=k, flt=flt)
-
-    return search
+    return _scoped_search(pipeline)
 
 
 async def _aclose_all(parts: Mapping[str, Plugin]) -> None:

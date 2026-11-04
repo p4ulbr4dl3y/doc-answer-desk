@@ -18,6 +18,7 @@ from ocrrag_core import (
     PluginDeps,
     PriorAttempt,
     ProgressEvent,
+    StoreFilter,
     Turn,
     estimate_tokens,
 )
@@ -1180,6 +1181,55 @@ def test_default_hit_window_fits_a_whole_chunk():
     settings = AgentSettings()
 
     assert format_hits([hit("d:1", text)], max_chars=settings.max_hit_chars).endswith(text)
+
+
+async def test_tool_cannot_request_documents_outside_the_request_filter():
+    calls: list[tuple[str, int | None, Any]] = []
+
+    text, found = await run_search(
+        fake_search([hit("d:1", "чужой фрагмент")], calls),
+        None,
+        SearchArgs(queries=("q",), document_ids=("doc-b",)),
+        max_hit_chars=1000,
+        max_total_chars=4000,
+        flt=StoreFilter(document_ids=("doc-a",)),
+    )
+
+    assert found == []
+    assert text == EMPTY_RESULT
+    assert calls == [], "a contradicting filter must not fall back to the whole corpus"
+
+
+async def test_tool_search_without_document_ids_inherits_the_request_filter():
+    calls: list[tuple[str, int | None, Any]] = []
+
+    _, found = await run_search(
+        fake_search([hit("d:1", "свой фрагмент")], calls),
+        None,
+        SearchArgs(queries=("q",)),
+        max_hit_chars=1000,
+        max_total_chars=4000,
+        flt=StoreFilter(document_ids=("doc-a",), attrs={"tenant": "x"}),
+    )
+
+    assert [item.chunk.id for item in found] == ["d:1"]
+    assert calls[0][2] == StoreFilter(document_ids=("doc-a",), attrs={"tenant": "x"})
+
+
+async def test_tool_search_narrows_to_the_intersection_of_both_filters():
+    calls: list[tuple[str, int | None, Any]] = []
+
+    _, found = await run_search(
+        fake_search([hit("d:1", "свой фрагмент")], calls),
+        None,
+        SearchArgs(queries=("q",), document_ids=("doc-a", "doc-b")),
+        max_hit_chars=1000,
+        max_total_chars=4000,
+        flt=StoreFilter(document_ids=("doc-a", "doc-c")),
+    )
+
+    assert [item.chunk.id for item in found] == ["d:1"]
+    assert calls[0][2] == StoreFilter(document_ids=("doc-a",))
 
 
 async def test_search_result_budget_is_shared_by_every_hit():

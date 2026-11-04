@@ -534,20 +534,25 @@ class Turn(Spec):
     citations: tuple[Citation, ...] = ()
 
 
+class StoreFilter(Spec):
+    document_ids: tuple[str, ...] = ()
+    attrs: dict[str, str] = Field(default_factory=dict)
+
+
 class AnswerOptions(Spec):
     max_citations: int = 5
     prompt: str = "cite_v1"
     context: ContextOptions = ContextOptions()
     auto_citations: bool = True
     history: tuple[Turn, ...] = ()
-    # Set by the core only when an escalation runs: the second answerer is told what the
-    # first one saw and why it gave up. A caller never sets this field.
+    # The caller's filter for this question: a tool search may narrow it, never widen it.
+    flt: StoreFilter | None = Field(default=None, exclude=True)
+    # Set by the core for an escalation: what the first answerer saw and why it gave up.
     prior: PriorAttempt | None = None
     # An observer, not a port method: `Answerer.answer` keeps its signature (ADR-0035),
     # and a plugin that has nothing to report simply ignores the callback. The pipeline
     # always installs one to collect `Answer.steps`; an app may wrap it to stream events.
-    # Excluded from dumps: a callback is runtime machinery, has no JSON form, and must
-    # not enter a pipeline fingerprint.
+    # Excluded from dumps: runtime machinery has no JSON form and no pipeline identity.
     progress: ProgressSink | None = Field(default=None, exclude=True)
 
 
@@ -562,11 +567,6 @@ class StageOptions(Spec):
     retrieve: RetrieveOptions = RetrieveOptions()
     rerank: RerankOptions = RerankOptions()
     answer: AnswerOptions = AnswerOptions()
-
-
-class StoreFilter(Spec):
-    document_ids: tuple[str, ...] = ()
-    attrs: dict[str, str] = Field(default_factory=dict)
 
 
 class RetrievalRequest(Spec):

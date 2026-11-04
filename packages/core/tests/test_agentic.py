@@ -7,16 +7,25 @@ import pytest
 from helpers import DOC_URI, make_registry, make_spec
 from ocrrag_core import (
     Answer,
+    AnswerOptions,
     BudgetOptions,
     Citation,
     DeadlineExceeded,
+    Hit,
     Pipeline,
     SourceRef,
     StageOptions,
+    StoreFilter,
     Turn,
     hash_spec,
 )
-from ocrrag_core.testing import FakeAgentAnswerer, FakeAnswerer, FakeSettings
+from ocrrag_core.pipeline_answer import intersect_filters
+from ocrrag_core.testing import (
+    FakeAgentAnswerer,
+    FakeAnswerer,
+    FakeConnector,
+    FakeSettings,
+)
 
 
 async def test_agentic_answerer_uses_injected_search():
@@ -153,3 +162,81 @@ async def test_ask_passes_history_to_answerer():
         assert answerer.history == (), "history comes from the request, not from the spec"
     finally:
         await pipeline.aclose()
+
+
+TWO_DOCS = {
+    "doc-a": "аренда помещения оплата по договору".encode(),
+    "doc-b": "секретная инструкция оплата чужих счетов".encode(),
+}
+
+
+def _two_doc_registry(answerer: FakeAgentAnswerer):
+    return make_registry(
+        connector={"fake": lambda: FakeConnector(TWO_DOCS)},
+        answerer={"fake": lambda: answerer},
+    )
+
+
+async def test_agent_tool_search_stays_inside_the_request_filter():
+    class RecordingAgent(FakeAgentAnswerer):
+        def __init__(self) -> None:
+            super().__init__()
+            self.seen: list[Hit] = []
+            self.opts: AnswerOptions | None = None
+
+        async def answer(self, query, hits, opts) -> Answer:  # type: ignore[override]
+            self.opts = opts
+            assert self._search is not None
+            self.seen.extend(await self._search(query, 10))
+            return await super().answer(query, hits, opts)
+
+    agent = RecordingAgent()
+    pipeline = await Pipeline.build(make_spec(), _two_doc_registry(agent))
+    try:
+        doc_a = await pipeline.ingest(SourceRef(uri="doc-a"))
+        doc_b = await pipeline.ingest(SourceRef(uri="doc-b"))
+        unfiltered = await pipeline.retrieve("оплата", k=10)
+        assert {hit.chunk.document_id for hit in unfiltered} == {doc_a.id, doc_b.id}
+
+        await pipeline.ask("оплата", StoreFilter(document_ids=(doc_a.id,)))
+        assert agent.seen, "the tool search did not run"
+        assert {hit.chunk.document_id for hit in agent.seen} == {doc_a.id}
+        assert agent.opts is not None
+        assert agent.opts.flt == StoreFilter(document_ids=(doc_a.id,))
+    finally:
+        await pipeline.aclose()
+
+
+async def test_agent_tool_cannot_widen_the_filter_by_naming_another_document():
+    class ForeignAgent(FakeAgentAnswerer):
+        def __init__(self) -> None:
+            super().__init__()
+            self.foreign = ""
+            self.found: list[Hit] = []
+
+        async def answer(self, query, hits, opts) -> Answer:  # type: ignore[override]
+            assert self._search is not None
+            self.found = await self._search(query, 10, StoreFilter(document_ids=(self.foreign,)))
+            return Answer(text=f"foreign={len(self.found)}")
+
+    agent = ForeignAgent()
+    pipeline = await Pipeline.build(make_spec(), _two_doc_registry(agent))
+    try:
+        doc_a = await pipeline.ingest(SourceRef(uri="doc-a"))
+        doc_b = await pipeline.ingest(SourceRef(uri="doc-b"))
+        agent.foreign = doc_b.id
+        answer = await pipeline.ask("оплата", StoreFilter(document_ids=(doc_a.id,)))
+        assert agent.found == [], "a tool call must not read a document outside the filter"
+        assert answer.text == "foreign=0"
+    finally:
+        await pipeline.aclose()
+
+
+def test_filter_intersection_narrows_ids_and_merges_attrs():
+    left = StoreFilter(document_ids=("a", "b"), attrs={"tenant": "x"})
+    right = StoreFilter(document_ids=("b", "c"), attrs={"year": "2024"})
+    assert intersect_filters(left, right) == StoreFilter(
+        document_ids=("b",), attrs={"tenant": "x", "year": "2024"}
+    )
+    assert intersect_filters(left, StoreFilter(document_ids=("c",))) is None
+    assert intersect_filters(left, StoreFilter(attrs={"tenant": "y"})) is None

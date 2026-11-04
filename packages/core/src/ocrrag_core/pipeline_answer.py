@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 import anyio
 
 from .errors import DeadlineExceeded, OcrRagError
 from .packing import pack
+from .ports import MultiSearchFn, SearchFn
 from .snippet import citation_snippet
 from .types import (
     AgentStep,
@@ -40,6 +42,88 @@ if TYPE_CHECKING:
     from .pipeline import Pipeline
 
 log = logging.getLogger(__name__)
+
+# The filter one `ask()` must obey, visible to the search facades for the duration of the
+# turn. A plugin can narrow it in a tool call, never widen it; a ContextVar keeps
+# concurrent turns apart without threading the filter through every facade signature.
+_REQUEST_FILTER: ContextVar[StoreFilter | None] = ContextVar("ocrrag_request_filter", default=None)
+
+
+def request_filter() -> StoreFilter | None:
+    """The filter the current answer turn must obey, or `None` outside a turn."""
+    return _REQUEST_FILTER.get()
+
+
+def intersect_filters(left: StoreFilter, right: StoreFilter) -> StoreFilter | None:
+    """The filter that satisfies both, or `None` when no chunk can satisfy both.
+
+    A caller-wide filter can only be narrowed inside the turn, never widened. Document
+    ids are intersected - an empty intersection means nothing is visible - and attribute
+    constraints are merged; one key with two values is a contradiction, not a choice.
+    """
+    ids = left.document_ids
+    if ids and right.document_ids:
+        allowed = set(right.document_ids)
+        ids = tuple(doc for doc in ids if doc in allowed)
+        if not ids:
+            return None
+    elif not ids:
+        ids = right.document_ids
+    attrs = dict(left.attrs)
+    for key, value in right.attrs.items():
+        if key in attrs and attrs[key] != value:
+            return None
+        attrs[key] = value
+    return StoreFilter(document_ids=ids, attrs=attrs)
+
+
+def _narrow_filter(requested: StoreFilter | None) -> tuple[StoreFilter | None, bool]:
+    """Apply the turn-wide filter to what a plugin asked for.
+
+    Returns `(effective, allowed)`. `allowed=False` means the two filters contradict,
+    so no chunk can match and the facade answers `[]` without paying for an embedding.
+    A plugin that passes no filter inherits the turn's filter, never the whole corpus.
+    """
+    base = request_filter()
+    if base is None:
+        return requested, True
+    if requested is None:
+        return base, True
+    merged = intersect_filters(base, requested)
+    return merged, merged is not None
+
+
+def _scoped_search(pipeline: Pipeline) -> SearchFn:
+    """Retrieval facade that cannot leave the filter of the turn it runs in."""
+
+    async def search(query: str, k: int | None = None, flt: StoreFilter | None = None) -> list[Hit]:
+        effective, allowed = _narrow_filter(flt)
+        if not allowed:
+            return []
+        return await pipeline.retrieve(query, k=k, flt=effective)
+
+    return search
+
+
+def _scoped_multi_search(pipeline: Pipeline) -> MultiSearchFn:
+    """Fused facade with the same bound: a reformulation cannot widen the filter."""
+
+    async def search_many(
+        queries: Sequence[str],
+        k: int | None = None,
+        flt: StoreFilter | None = None,
+        *,
+        anchor: str | None = None,
+        exclude: Collection[str] = (),
+    ) -> list[Hit]:
+        effective, allowed = _narrow_filter(flt)
+        if not allowed:
+            return []
+        return await pipeline.retrieve_many(
+            queries, k=k, flt=effective, anchor=anchor, exclude=exclude
+        )
+
+    return search_many
 
 
 async def ask(
@@ -104,9 +188,12 @@ async def ask(
             if progress is not None:
                 progress(event)
 
-        # History comes from the request only; anything in the spec is ignored.
+        # History and the filter come from the request only; anything in the spec is
+        # ignored. `flt` travels with the options so a plugin that searches on its own
+        # can narrow its tool calls to the same documents, and the core facades enforce
+        # it regardless.
         answer_opts = opts.answer.model_copy(
-            update={"history": tuple(history), "progress": collect}
+            update={"history": tuple(history), "progress": collect, "flt": flt}
         )
         wanted = k if k is not None else opts.retrieve.k
         if hits is not None:
@@ -125,19 +212,26 @@ async def ask(
         )
 
         answerer = pipeline._need("answerer")
-        with pipeline._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
-            try:
-                with anyio.fail_after(opts.budget.deadline_s):
-                    answer = await answerer.answer(query, found, answer_opts)
-            except TimeoutError as exc:
-                raise DeadlineExceeded(
-                    f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
-                ) from exc
-        answer = pipeline._finalize(answer, found)
-        if escalate and answer.refused is True:
-            answer = await pipeline._escalate(
-                query, answer, found, answer_opts, collect, searched, steps=steps
-            )
+        # The filter outlives the initial retrieval: every tool search an agentic answerer
+        # runs inside this turn must stay inside the same documents (ADR-0010). The facade
+        # reads it from the context, so a plugin that forgets `opts.flt` cannot widen it.
+        token = _REQUEST_FILTER.set(answer_opts.flt)
+        try:
+            with pipeline._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
+                try:
+                    with anyio.fail_after(opts.budget.deadline_s):
+                        answer = await answerer.answer(query, found, answer_opts)
+                except TimeoutError as exc:
+                    raise DeadlineExceeded(
+                        f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
+                    ) from exc
+            answer = pipeline._finalize(answer, found)
+            if escalate and answer.refused is True:
+                answer = await pipeline._escalate(
+                    query, answer, found, answer_opts, collect, searched, steps=steps
+                )
+        finally:
+            _REQUEST_FILTER.reset(token)
         collected = tuple(steps[key] for key in sorted(steps))
         if collected:
             answer = answer.model_copy(update={"steps": collected})
