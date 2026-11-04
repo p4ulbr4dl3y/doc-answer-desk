@@ -45,7 +45,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="#">{children}</a>,
 }))
 
-vi.mock('@/lib/title', () => ({ usePageTitle: () => {} }))
+vi.mock('@/hooks/usePageTitle', () => ({ usePageTitle: () => {} }))
 
 function job(overrides: Partial<JobStatus> = {}): JobStatus {
   return {

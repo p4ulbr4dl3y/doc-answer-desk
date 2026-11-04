@@ -8,7 +8,7 @@ import { highlight } from '@/lib/document'
 import { evidenceOverlap } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
 import { isTypingTarget } from '@/lib/keys'
-import { useMoreBelow } from '@/lib/scroll'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
 
 import type { DocumentRef } from './Answer'
 import { CopyButton } from './CopyButton'

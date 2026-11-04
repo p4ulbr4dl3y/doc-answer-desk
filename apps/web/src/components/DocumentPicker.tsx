@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'r
 import type { KeyboardEvent } from 'react'
 
 import { useDocumentSearch } from '@/api/queries'
-import { useMoreBelow } from '@/lib/scroll'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { collidingNames, documentOption, elideUnderNames } from '@/lib/format'
 import type { DocumentOption } from '@/lib/format'
 import { OPTION_BASE, nextIndex, optionTone, revealOption } from '@/lib/listbox'

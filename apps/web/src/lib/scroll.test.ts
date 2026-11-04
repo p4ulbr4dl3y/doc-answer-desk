@@ -1,13 +1,6 @@
-// @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
-import { useRef } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { atEnd, followOnLoad, moreBelow, revealInBox, useMoreBelow } from './scroll'
-
-afterEach(() => {
-  vi.restoreAllMocks()
-})
+import { atEnd, followOnLoad, moreBelow, revealInBox } from './scroll'
 
 describe('followOnLoad', () => {
   it('carries a reader who is at the top of a fresh dialogue', () => {
@@ -67,31 +60,5 @@ describe('revealInBox', () => {
 
   it('scrolls back for a row above the top edge, in the negative direction', () => {
     expect(revealInBox(box, { top: 80, bottom: 110 }, 200)).toBe(176)
-  })
-})
-
-/** A box that overflows, as jsdom reports every box: the sizes are stubbed, not laid out. */
-function stubOverflow(scrollHeight: number, clientHeight: number) {
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scrollHeight)
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(clientHeight)
-}
-
-function Box() {
-  const ref = useRef<HTMLDivElement>(null)
-  const more = useMoreBelow(ref)
-  return <div ref={ref} data-testid="box" data-more={more ? 'yes' : 'no'} />
-}
-
-describe('useMoreBelow', () => {
-  it('reports a box that hides something the first time it is measured', () => {
-    stubOverflow(800, 400)
-    render(<Box />)
-    expect(screen.getByTestId('box').dataset.more).toBe('yes')
-  })
-
-  it('reports nothing for a box whose content fits', () => {
-    stubOverflow(400, 400)
-    render(<Box />)
-    expect(screen.getByTestId('box').dataset.more).toBe('no')
   })
 })

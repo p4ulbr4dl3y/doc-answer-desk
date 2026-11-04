@@ -28,7 +28,7 @@ vi.mock('@/api/queries', () => ({
   useDocumentNames: () => new Map(),
 }))
 
-vi.mock('@/lib/title', () => ({ usePageTitle: () => undefined }))
+vi.mock('@/hooks/usePageTitle', () => ({ usePageTitle: () => undefined }))
 
 beforeEach(() => {
   params.q = undefined

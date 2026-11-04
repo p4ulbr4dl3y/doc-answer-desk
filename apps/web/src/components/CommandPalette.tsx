@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useMoreBelow } from '@/lib/scroll'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDocumentSearch, useDocuments, useSessions } from '@/api/queries'

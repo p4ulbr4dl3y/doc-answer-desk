@@ -2,10 +2,10 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { copyText } from './clipboard'
+import { copyText } from '@/lib/clipboard'
 import { useCopy } from './useCopy'
 
-vi.mock('./clipboard', () => ({ copyText: vi.fn() }))
+vi.mock('@/lib/clipboard', () => ({ copyText: vi.fn() }))
 
 const copyMock = vi.mocked(copyText)
 

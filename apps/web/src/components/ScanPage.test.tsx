@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { usePageImage } from '@/api/queries'
 import type { Page } from '@/api/types'
-import { useBlobUrl } from '@/lib/blobUrl'
+import { useBlobUrl } from '@/hooks/useBlobUrl'
 import { ApiError } from '@/lib/errors'
 
 import { ScanPage } from './ScanPage'
 
 vi.mock('@/api/queries', () => ({ usePageImage: vi.fn() }))
-vi.mock('@/lib/blobUrl', () => ({ useBlobUrl: vi.fn() }))
+vi.mock('@/hooks/useBlobUrl', () => ({ useBlobUrl: vi.fn() }))
 
 const PAGE: Page = {
   index: 0,

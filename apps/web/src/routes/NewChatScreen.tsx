@@ -20,7 +20,7 @@ import {
 } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
-import { usePageTitle } from '@/lib/title'
+import { usePageTitle } from '@/hooks/usePageTitle'
 
 export function NewChatScreen() {
   usePageTitle()

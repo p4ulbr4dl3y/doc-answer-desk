@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 
-import { revealInBox, useMoreBelow } from '@/lib/scroll'
-import { useActiveTurn } from '@/lib/toc'
+import { useActiveTurn } from '@/hooks/useActiveTurn'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
+import { revealInBox } from '@/lib/scroll'
 
 export type QuestionItem = {
   seq: number

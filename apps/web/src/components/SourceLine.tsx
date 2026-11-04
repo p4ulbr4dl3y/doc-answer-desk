@@ -4,7 +4,7 @@ import { useDeleteDocument, useIngest, useScanSources, useSources } from '@/api/
 import type { ScanReport, SourceChange, SourceInfo } from '@/api/types'
 import { formatWhen, plural, sourceLabel } from '@/lib/format'
 
-import { useMoreBelow } from '@/lib/scroll'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { Kbd, PanelHead, SearchField } from './panel'
 import { Sheet } from './Sheet'
 import { Badge, Button, Checkbox, ErrorNotice } from './ui'

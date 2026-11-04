@@ -19,8 +19,8 @@ import { SourceLine } from '@/components/SourceLine'
 import { DraftList, UploadButton } from '@/components/Uploads'
 import { Card, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
 import { ApiError, isConfigError } from '@/lib/errors'
-import { usePageTitle } from '@/lib/title'
-import { usePageDrop, useUploads } from '@/lib/uploads'
+import { usePageTitle } from '@/hooks/usePageTitle'
+import { usePageDrop, useUploads } from '@/hooks/uploads'
 
 function isSettled(state: JobStatus['state'] | undefined): boolean {
   return state === 'done' || state === 'partial' || state === 'failed' || state === 'cancelled'

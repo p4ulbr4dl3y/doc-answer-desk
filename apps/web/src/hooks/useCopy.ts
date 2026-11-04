@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { copyText } from './clipboard'
+import { copyText } from '@/lib/clipboard'
 
 export type CopyState = 'idle' | 'copied' | 'failed'
 

@@ -1,6 +1,6 @@
 import type { Ref } from 'react'
 
-import { useCopy } from '@/lib/useCopy'
+import { useCopy } from '@/hooks/useCopy'
 
 /**
  * One copy, one feedback, wherever it is used.

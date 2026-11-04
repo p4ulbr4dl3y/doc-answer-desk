@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { useChromeInset } from '@/lib/popover'
+import { useChromeInset } from '@/hooks/useChromeInset'
 
 import type { QuestionItem } from './QuestionIndex'
 import { QuestionIndex } from './QuestionIndex'

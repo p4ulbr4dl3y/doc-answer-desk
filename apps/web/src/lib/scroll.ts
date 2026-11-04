@@ -1,5 +1,3 @@
-import { useEffect, useState, type RefObject } from 'react'
-
 /**
  * Whether a box is hiding something under its bottom edge.
  *
@@ -41,52 +39,6 @@ export function revealInBox(
   return scrollTop
 }
 
-/**
- * `moreBelow` for a live element: re-measured when it scrolls, when the window resizes, and
- * when its content changes size — a source panel keeps the same box while the passage inside
- * it grows, and the answer arrives after the panel opens.
- *
- * `key` re-measures on demand: a different source is a different amount of text.
- */
-export function useMoreBelow(ref: RefObject<HTMLElement | null>, key?: unknown): boolean {
-  const [more, setMore] = useState(false)
-
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-
-    let frame = 0
-    const measure = () => {
-      frame = 0
-      setMore(moreBelow(element))
-    }
-    // One measure per frame: a scroll fires dozens of events and reads layout in each.
-    const schedule = () => {
-      if (frame) return
-      frame = window.requestAnimationFrame(measure)
-    }
-
-    measure()
-    element.addEventListener('scroll', schedule, { passive: true })
-    window.addEventListener('resize', schedule)
-
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : undefined
-    observer?.observe(element)
-    // The scroller's own box rarely changes; what grows when an answer arrives is inside it.
-    const inner = element.firstElementChild
-    if (observer && inner) observer.observe(inner)
-
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame)
-      element.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
-      observer?.disconnect()
-    }
-  }, [ref, key])
-
-  return more
-}
-
 /** How close to the last pixel still counts as reading the end of the dialogue. */
 export const FOLLOW_SLACK = 160
 
@@ -115,36 +67,4 @@ export function followOnLoad(
 ): boolean {
   if (scrollY <= 0) return true
   return atEnd(scrollY, scrollHeight, viewportHeight, slack)
-}
-
-/**
- * Whether the thing at the top of the page has left the window.
- *
- * Sticky chrome that repeats the page's title is only worth its line once the title it
- * repeats is gone — before that it is the same words twice, eight pixels apart. The
- * observer is on the title itself rather than on the scroll position, so a title of two
- * lines and a title of one line both hand over at the same moment.
- */
-export function useScrolledPast(ref: RefObject<HTMLElement | null>): boolean {
-  const [past, setPast] = useState(false)
-
-  useEffect(() => {
-    const element = ref.current
-    if (!element) return
-    if (typeof IntersectionObserver !== 'function') return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0]
-        if (!entry) return
-        // Out of the window on the top side, not merely intersecting less.
-        setPast(!entry.isIntersecting && entry.boundingClientRect.bottom <= 0)
-      },
-      { threshold: 0 },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref])
-
-  return past
 }

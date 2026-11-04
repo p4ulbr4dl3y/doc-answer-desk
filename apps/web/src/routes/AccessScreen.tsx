@@ -34,8 +34,8 @@ import {
   usageLine,
 } from '@/lib/access'
 import type { ExpiryChoice, Scope } from '@/lib/access'
-import { useCopy } from '@/lib/useCopy'
-import { usePageTitle } from '@/lib/title'
+import { useCopy } from '@/hooks/useCopy'
+import { usePageTitle } from '@/hooks/usePageTitle'
 
 /**
  * A table and, behind one word, the form that adds a row to it.

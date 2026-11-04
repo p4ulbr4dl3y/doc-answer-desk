@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useMe } from '@/api/queries'
 import { signOut } from '@/lib/account'
-import { useDismiss } from '@/lib/dismiss'
+import { useDismiss } from '@/hooks/useDismiss'
 import { setTheme } from '@/lib/theme'
-import { useThemeState } from '@/lib/useTheme'
+import { useThemeState } from '@/hooks/useTheme'
 
 import { AccountPanel } from './AccountPanel'
 import { Sheet } from './Sheet'

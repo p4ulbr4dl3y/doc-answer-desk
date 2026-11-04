@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { InputHTMLAttributes, KeyboardEvent, ReactNode } from 'react'
 
-import { useDismiss } from '@/lib/dismiss'
+import { useDismiss } from '@/hooks/useDismiss'
 import { describeError } from '@/lib/errors'
 import type { ButtonProps } from './button'
 import { VARIANTS, SIZES } from './button'

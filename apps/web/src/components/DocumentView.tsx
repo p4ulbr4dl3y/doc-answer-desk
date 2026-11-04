@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 
 import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
-import { useCopy } from '@/lib/useCopy'
+import { useCopy } from '@/hooks/useCopy'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight, NOTE_CHARS } from '@/lib/document'
 import { charsLabel } from '@/lib/format'

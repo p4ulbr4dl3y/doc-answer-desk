@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { fileName, formatBytes, plural } from '@/lib/format'
-import type { Uploads } from '@/lib/uploads'
+import type { Uploads } from '@/hooks/uploads'
 
 import { buttonClass } from './button'
 import { Button, ErrorNotice } from './ui'

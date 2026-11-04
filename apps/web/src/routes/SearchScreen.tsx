@@ -11,7 +11,7 @@ import { highlight } from '@/lib/document'
 import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K, MAX_SEARCH_K, splitHits } from '@/lib/search'
-import { usePageTitle } from '@/lib/title'
+import { usePageTitle } from '@/hooks/usePageTitle'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
 function Snippet({ text, query }: { text: string; query: string }) {

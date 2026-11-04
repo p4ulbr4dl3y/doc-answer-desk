@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
-import { useDismiss } from '@/lib/dismiss'
+import { useDismiss } from '@/hooks/useDismiss'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { anchorOffset, coverOwnCard, roomAround, stickyTopInset } from '@/lib/popover'
 

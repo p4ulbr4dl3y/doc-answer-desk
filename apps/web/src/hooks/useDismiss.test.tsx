@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { useDismiss } from './dismiss'
+import { useDismiss } from './useDismiss'
 
 function Menu({ open, onDismiss }: { open: boolean; onDismiss: () => void }) {
   const panel = useRef<HTMLDivElement>(null)

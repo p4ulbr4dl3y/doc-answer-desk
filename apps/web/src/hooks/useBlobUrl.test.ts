@@ -2,7 +2,7 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useBlobUrl } from './blobUrl'
+import { useBlobUrl } from './useBlobUrl'
 
 beforeEach(() => {
   vi.useFakeTimers()

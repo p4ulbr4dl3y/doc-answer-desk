@@ -9,7 +9,7 @@ import {
 import { AppLayout } from '@/components/AppLayout'
 import { ScreenError } from '@/components/ScreenError'
 import { EmptyState } from '@/components/ui'
-import { usePageTitle } from '@/lib/title'
+import { usePageTitle } from '@/hooks/usePageTitle'
 import {
   chatSearch,
   corpusSearch,

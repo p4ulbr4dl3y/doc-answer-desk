@@ -6,7 +6,7 @@ import type { SessionInfo } from '@/api/types'
 import { highlight } from '@/lib/document'
 import { formatTime } from '@/lib/format'
 import { groupByDay } from '@/lib/recent'
-import { useMoreBelow } from '@/lib/scroll'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
 
 import { Button, ErrorNotice, Skeleton } from './ui'
 

@@ -35,8 +35,8 @@ import {
 } from '@/lib/format'
 import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
 import type { CorpusSortOption } from '@/lib/search'
-import { useChromeInset } from '@/lib/popover'
-import { usePageTitle } from '@/lib/title'
+import { useChromeInset } from '@/hooks/useChromeInset'
+import { usePageTitle } from '@/hooks/usePageTitle'
 
 const SORTS: Record<CorpusSortOption, string> = {
   title: 'По названию',

@@ -30,8 +30,8 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
-vi.mock('@/lib/popover', () => ({ useChromeInset: () => 0 }))
-vi.mock('@/lib/title', () => ({ usePageTitle: () => {} }))
+vi.mock('@/hooks/useChromeInset', () => ({ useChromeInset: () => 0 }))
+vi.mock('@/hooks/usePageTitle', () => ({ usePageTitle: () => {} }))
 
 function document(id: string): DocumentInfo {
   return {

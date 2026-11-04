@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 
-import { useDismiss } from '@/lib/dismiss'
+import { useDismiss } from '@/hooks/useDismiss'
 
 export type MenuItem = {
   label: string
