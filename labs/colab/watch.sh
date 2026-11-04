@@ -32,11 +32,20 @@ recover() {
   esac
 }
 
-if ! timeout 150 colabx sh 'true' --timeout 90 >/dev/null 2>&1; then
+# Which account holds the session, not which account the CLI happens to be pointing at. A session on
+# `pb` addressed through the current account `alt` answers `exit_code 127` with empty output, which
+# this script used to read as "the session is gone" - and then tore down a healthy T4 that had just
+# started training. Ask the registry where the session actually is.
+CXFLAGS=$(bash labs/colab/who.sh) || CXFLAGS=""
+if [ -z "$CXFLAGS" ]; then
+  recover "no live session on any account"; exit $?
+fi
+
+if ! timeout 150 colabx $CXFLAGS sh 'true' --timeout 90 >/dev/null 2>&1; then
   recover "session gone"; exit $?
 fi
 
-SNAP=$(timeout 300 colabx exec --timeout 240 labs/colab/snap.py 2>/dev/null | python3 -c \
+SNAP=$(timeout 300 colabx $CXFLAGS exec --timeout 240 labs/colab/snap.py 2>/dev/null | python3 -c \
   'import json,sys;print(json.load(sys.stdin)["stdout"])' 2>/dev/null)
 # A snapshot that cannot be read is a VM that is not answering - the same class as a dead session,
 # and it used to wake the operator as if the run itself had broken.
@@ -50,13 +59,13 @@ printf '[%s] %s\n' "$(date +%H:%M)" "$SNAP"
 # the run itself first: a merged model or an exit code means it is over, not stuck.
 STALE=$(printf '%s' "$SNAP" | python3 -c 'import json,sys;print(int(json.load(sys.stdin)["stale_min"]))' 2>/dev/null || echo 0)
 if [ "$STALE" -gt 20 ]; then
-  STATE=$(colabx sh "test -d $RUN_DIR/merged && echo finished || cat /content/.colabx/jobs/resume/exit 2>/dev/null || echo running" --timeout 120 2>/dev/null | tail -c 40)
+  STATE=$(colabx $CXFLAGS sh "test -d $RUN_DIR/merged && echo finished || cat /content/.colabx/jobs/resume/exit 2>/dev/null || echo running" --timeout 120 2>/dev/null | tail -c 40)
   case "$STATE" in
     *finished*) echo "DONE run is finished (merged model present); not restarting"; exit 1 ;;
     *[0-9]*) echo "DONE job exited with code $(printf '%s' "$STATE" | tr -dc 0-9); not restarting"; exit 1 ;;
   esac
   echo "RESTART run frozen for ${STALE} min with no exit and no merged model; starting a resume job"
-  RUN="$RUN" RUN_DIR="$RUN_DIR" colabx job start --name resume labs/colab/resume.py 2>&1 | tail -1
+  RUN="$RUN" RUN_DIR="$RUN_DIR" colabx $CXFLAGS job start --name resume labs/colab/resume.py 2>&1 | tail -1
   exit 0
 fi
 

@@ -19,17 +19,15 @@ RUN=${RUN:-plain-lfm3-v4}
 RUN_DIR=${RUN_DIR:-/content/runs/$RUN}
 say() { echo "[$(date +%H:%M)] $*"; }
 
-STATUS=$(timeout 120 colabx status 2>/dev/null | tail -1)
-ACCOUNT=$(python3 -c 'import json,sys;print((json.loads(sys.argv[1]).get("account") or {}).get("name") or "")' "$STATUS" 2>/dev/null)
-SESSION=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("current") or "")' "$STATUS" 2>/dev/null)
-python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print("session",list(d.get("live") or {}) or "none","account",(d.get("account") or {}).get("name"))' "$STATUS" 2>/dev/null \
-  || say "session state unreadable: $(printf '%s' "$STATUS" | tail -c 120)"
-# Address the session by name and account: a human logging into another profile moves colabx's
-# "current" pointer, and a probe that follows it reports the wrong VM as dead. A string, not an
-# array - bash 3.2 treats an empty array under `set -u` as an unbound variable and exits.
-CXFLAGS=""
-[ -n "$ACCOUNT" ] && CXFLAGS="-a $ACCOUNT"
-[ -n "$SESSION" ] && CXFLAGS="$CXFLAGS -s $SESSION"
+# Ask the registry which account holds the session: `colabx status` only reports the current one, and
+# on 4 November the training session lived on `pb` while the CLI pointed at `alt`, so every probe
+# said "the VM answers nothing" about a VM that was working.
+CXFLAGS=$(bash labs/colab/who.sh) || CXFLAGS=""
+if [ -z "$CXFLAGS" ]; then
+  say "no live session on any account - the watchdog owns this, going quiet"
+  exit 2
+fi
+say "session lfm3 on account $(printf '%s' "$CXFLAGS" | awk '{print $2}')"
 
 # One ssh round trip, and one retry: a single failed exec channel is not a dead VM. At 04:09 one
 # failed probe made this script announce an abandoned run that was on step 165 and healthy.
