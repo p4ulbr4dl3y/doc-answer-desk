@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ocrrag_core import Spec
+from ocrrag_core import ConfigError, Spec
 from ocrrag_lib_answer import JSON_INSTRUCTION, json_schema_body
 from pydantic import Field, model_validator
 
@@ -101,11 +101,23 @@ _JSON_SWAPS = (
     (_REFUSAL_EXAMPLE_TXT, _REFUSAL_EXAMPLE_JSON),
     (_REFUSAL_RULES_TXT, _REFUSAL_RULES_JSON),
 )
-for _old, _new in _JSON_SWAPS:
-    if DEFAULT_SYSTEM_PROMPT.count(_old) != 1:
-        raise RuntimeError(
-            f"the text prompt lost a fragment, so the json variant cannot derive: {_old[:60]!r}"
-        )
+
+
+def _require_swaps(prompt: str, swaps: tuple[tuple[str, str], ...]) -> None:
+    """Fail at import when an edit to the text prompt breaks the json derivation.
+
+    A `ConfigError`, not a builtin: the registry wraps an import failure in
+    `PluginLoadError`, and a caller that logs domain errors should not need a second path
+    for one plugin whose shipped prompt disagrees with itself.
+    """
+    for old, _new in swaps:
+        if prompt.count(old) != 1:
+            raise ConfigError(
+                f"the text prompt lost a fragment, so the json variant cannot derive: {old[:60]!r}"
+            )
+
+
+_require_swaps(DEFAULT_SYSTEM_PROMPT, _JSON_SWAPS)
 
 
 def default_system_prompt(json_verdict: bool) -> str:

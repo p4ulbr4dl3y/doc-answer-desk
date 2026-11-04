@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Final
 
 import anyio
+from ocrrag_core import ConfigError
 
 SCHEMA: Final = "CREATE TABLE IF NOT EXISTS context (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
 
@@ -57,7 +58,9 @@ class ContextCache:
     def _connect(self) -> sqlite3.Connection:
         path = self._path
         if path is None:
-            raise RuntimeError("context cache has no file")
+            # `get`/`put` never reach here on a memory-only cache; a future refactor that
+            # does must still fail with a type the core can classify, not a builtin.
+            raise ConfigError("context cache has no file")
         path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(path, timeout=30.0)
         if not self._ready:

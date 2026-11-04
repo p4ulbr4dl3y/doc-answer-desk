@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
-from ocrrag_core import Page, PageVersion
+from ocrrag_core import OcrRagError, Page, PageVersion
 from pydantic import BaseModel, ConfigDict
 
 from .private_fs import ensure_private_dir, open_private
@@ -39,8 +39,12 @@ MAX_BLOCKS: Final[int] = 5000
 MAX_AUDIT: Final[int] = 500
 
 
-class LayoutFailure(Exception):
-    """Base for the ways a layout write can be refused."""
+class LayoutFailure(OcrRagError):
+    """Base for the ways a layout write can be refused.
+
+    A domain error, not a bare `Exception`: the API maps failures by type, and a caller
+    that catches `OcrRagError` must not silently miss a stale revision or a broken file.
+    """
 
 
 class LayoutNotFound(LayoutFailure):

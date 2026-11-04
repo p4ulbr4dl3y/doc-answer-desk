@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from ocrrag_core import Block, Document, Page, apply_page_versions
+from ocrrag_core import Block, Document, OcrRagError, Page, apply_page_versions
 from ocrrag_lib_layout import (
     FileLayoutStore as LayoutStore,
 )
@@ -109,6 +109,14 @@ def test_delete_with_a_stale_revision_is_a_conflict(store: LayoutStore) -> None:
 def test_an_empty_page_is_not_a_correction(store: LayoutStore) -> None:
     with pytest.raises(LayoutInvalid):
         store.put("doc-1", _page(0), expected_revision=0, author="key:k1")
+
+
+def test_a_layout_refusal_is_a_domain_error(store: LayoutStore) -> None:
+    """The API maps failures by type; a bare `Exception` would bypass every handler."""
+    with pytest.raises(OcrRagError) as caught:
+        store.put("doc-1", _page(0), expected_revision=0, author="key:k1")
+
+    assert isinstance(caught.value, LayoutInvalid)
 
 
 def test_every_write_leaves_one_audit_line(tmp_path: Path) -> None:

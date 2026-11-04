@@ -9,7 +9,7 @@ import json
 
 import httpx
 import pytest
-from ocrrag_core import Block, Chunk, Document, LlmFailed, Page, PermanentError
+from ocrrag_core import Block, Chunk, ConfigError, Document, LlmFailed, Page, PermanentError
 from ocrrag_core.conformance import check_contextualizer
 from ocrrag_core.ports import Contextualizer
 from ocrrag_plugin_contextualizer_llm import (
@@ -17,6 +17,7 @@ from ocrrag_plugin_contextualizer_llm import (
     ContextualizerSettings,
     LlmContextualizer,
 )
+from ocrrag_plugin_contextualizer_llm.cache import ContextCache
 from ocrrag_plugin_contextualizer_llm.contextualizer import (
     DATA_NOTICE,
     DOCUMENT_CLOSE,
@@ -391,3 +392,9 @@ async def test_cache_file_survives_the_process(tmp_path):
         await second.aclose()
 
     assert after == before, "a new process must reuse the generated context"
+
+
+def test_a_file_cache_without_a_path_is_a_config_error():
+    """`get`/`put` guard a memory-only cache; a later caller must still get a typed error."""
+    with pytest.raises(ConfigError, match="no file"):
+        ContextCache()._connect()

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from ocrrag_core import AnswerDelta, AnswerOptions, Citation, Hit, PermanentError, Turn
+from ocrrag_core import AnswerDelta, AnswerOptions, Citation, ConfigError, Hit, PermanentError, Turn
 from ocrrag_core.types import Chunk
 from ocrrag_lib_answer import JSON_INSTRUCTION
 from ocrrag_plugin_answerer_plain import (
@@ -22,6 +22,7 @@ from ocrrag_plugin_answerer_plain.answerer import (
     REPAIR_PROMPT,
     TRUNCATED_MARKER,
 )
+from ocrrag_plugin_answerer_plain.settings import _JSON_SWAPS, _require_swaps
 
 
 def hit(chunk_id: str, text: str, *, page: int = 0, score: float = 0.5) -> Hit:
@@ -729,6 +730,14 @@ def test_text_mode_prompt_keeps_the_marker_and_json_mode_drops_it():
 def test_empty_system_prompt_means_the_default_for_the_served_mode():
     assert PlainSettings().system_prompt == ""
     assert PlainSettings(json_verdict=True).system_prompt == ""
+
+
+def test_a_lost_prompt_fragment_is_a_config_error():
+    """The import-time check that the json variant is derivable must fail with a typed error."""
+    _require_swaps(DEFAULT_SYSTEM_PROMPT, _JSON_SWAPS)
+
+    with pytest.raises(ConfigError, match="lost a fragment"):
+        _require_swaps("prompt without the refusal fragments", _JSON_SWAPS)
 
 
 def test_served_system_prompt_is_what_the_builder_asks_for():
