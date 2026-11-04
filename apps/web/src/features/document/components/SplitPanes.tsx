@@ -1,0 +1,242 @@
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+} from 'react'
+
+import { CloseButton } from '@/components/ui'
+import { PageDoubt } from '@/components/PageDoubt'
+import { RegionRead } from '@/components/RegionRead'
+import { ScanPage } from '@/components/ScanPage'
+import type { RegionBox } from '@/lib/region'
+
+import { PageEdit, PageMark } from './parts'
+import { PageText } from './PageText'
+import type { PageEditing, PageRow } from './ReadingList'
+
+/**
+ * The comparison: every page twice, once as text and once as a scan.
+ *
+ * The panes are their own scroll windows on a wide screen, so their height is measured
+ * from the document rather than taken as a fraction of the window — a fraction ignores how
+ * much room the head took and leaves the page itself with a third scrollbar. On a phone
+ * they stack and fill the screen, and the drag handle between them is the only divider.
+ */
+export function SplitPanes({
+  pages,
+  multiPage,
+  editing,
+  title,
+  documentId,
+  activeBlockIds,
+  region,
+  regionBusy,
+  regionError,
+  regionTexts,
+  splitRef,
+  textPaneRef,
+  scanPaneRef,
+  paneRoom,
+  paneCancel,
+  splitRatio,
+  textMore,
+  scanMore,
+  minSplit,
+  maxSplit,
+  onExit,
+  onReadRegion,
+  onInsertRegion,
+  onDismissRegion,
+  onResizeStart,
+  onResizeMove,
+  onResizeEnd,
+  onResizeKey,
+  onResetSplit,
+}: {
+  pages: PageRow[]
+  multiPage: boolean
+  editing: PageEditing
+  title: string
+  documentId: string
+  activeBlockIds: string[]
+  region: { index: number; box: RegionBox } | null
+  regionBusy: boolean
+  regionError: unknown
+  regionTexts: string[]
+  splitRef: RefObject<HTMLDivElement | null>
+  textPaneRef: RefObject<HTMLDivElement | null>
+  scanPaneRef: RefObject<HTMLDivElement | null>
+  paneRoom: number | null
+  paneCancel: number
+  splitRatio: number
+  textMore: boolean
+  scanMore: boolean
+  minSplit: number
+  maxSplit: number
+  onExit: () => void
+  onReadRegion: (index: number, box: RegionBox) => void
+  onInsertRegion: (index: number) => void
+  onDismissRegion: () => void
+  onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void
+  onResizeMove: (event: ReactPointerEvent<HTMLDivElement>) => void
+  onResizeEnd: (event: ReactPointerEvent<HTMLDivElement>) => void
+  onResizeKey: (event: ReactKeyboardEvent<HTMLDivElement>) => void
+  onResetSplit: () => void
+}) {
+  return (
+    <div
+      ref={splitRef}
+      aria-label="Сравнение текста и скана"
+      style={paneRoom === null ? undefined : { marginBottom: paneCancel }}
+      className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
+        <p className="min-w-0 flex-1 truncate text-small font-medium text-ink">
+          {title}
+          <span className="text-ink-faint"> · сравнение</span>
+        </p>
+        <CloseButton label="Выйти из сравнения" onClick={onExit} />
+      </div>
+      {/* `none`, not `contain`: iOS still rubber-bands the pane itself, and the bounce
+          opens a gap between the sheet and the pane edge. */}
+      <div
+        ref={textPaneRef}
+        data-pane="text"
+        style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
+        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
+      >
+        {pages.map(({ page, blocks }) => (
+          <section
+            key={page.index}
+            id={`text-page-${page.index}`}
+            data-page-index={page.index}
+            className="group/page page-sheet page-sheet-tight scroll-mt-16"
+          >
+            {multiPage && editing.editing !== page.index ? (
+              <PageMark
+                index={page.index}
+                action={
+                  <PageEdit
+                    editing={editing}
+                    multiPage={multiPage}
+                    index={page.index}
+                    empty={blocks.length === 0}
+                  />
+                }
+              />
+            ) : null}
+            <PageText
+              page={page}
+              blocks={blocks}
+              row={editing.correctionsByPage.get(page.index)}
+              allowed={editing.allowed}
+              editing={editing.editing === page.index}
+              saving={editing.saving}
+              restoring={editing.restoring}
+              rereading={editing.rereading}
+              seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
+              query={editing.query}
+              mode="text"
+              scanAvailable={false}
+              documentId={documentId}
+              line={multiPage}
+              onModeChange={editing.onModeChange}
+              onEdit={() => editing.onOpenEditor(page.index)}
+              onSave={(body) => editing.onSave(page.index, body)}
+              onCancel={editing.onCancel}
+              onReload={editing.onReload}
+              onRestore={editing.onRestore(page.index)}
+              onReread={editing.onReread(page.index)}
+            />
+          </section>
+        ))}
+      </div>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Изменить высоту панелей"
+        aria-valuemin={minSplit * 100}
+        aria-valuemax={maxSplit * 100}
+        aria-valuenow={Math.round(splitRatio * 100)}
+        tabIndex={0}
+        onPointerDown={onResizeStart}
+        onPointerMove={onResizeMove}
+        onPointerUp={onResizeEnd}
+        onPointerCancel={onResizeEnd}
+        onKeyDown={onResizeKey}
+        onDoubleClick={onResetSplit}
+        className="group flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper outline-none focus-visible:ring-2 focus-visible:ring-ink/40 lg:hidden"
+      >
+        <span
+          aria-hidden="true"
+          className="h-0.5 w-9 rounded-full bg-rule-strong transition-colors duration-150 ease-out-quick group-hover:bg-ink-faint"
+        />
+      </div>
+      <div
+        ref={scanPaneRef}
+        data-pane="scan"
+        style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
+        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 ${scanMore ? 'scroll-shade' : ''}`}
+      >
+        {pages.map(({ page, blocks }) => (
+          <section
+            key={page.index}
+            id={`scan-page-${page.index}`}
+            data-page-index={page.index}
+            className="group/page page-sheet page-sheet-tight scroll-mt-16"
+          >
+            {multiPage && editing.editing !== page.index ? (
+              <PageMark
+                index={page.index}
+                action={
+                  <PageEdit
+                    editing={editing}
+                    multiPage={multiPage}
+                    index={page.index}
+                    empty={blocks.length === 0}
+                  />
+                }
+              />
+            ) : null}
+            {/* The scan is not edited here, but the page it shows is: the note steps aside
+                while the text is open, and the editor carries the reason instead of
+                stacking a second row of capitals. */}
+            {editing.editing === page.index ? null : (
+              <PageDoubt
+                reasons={editing.correctionsByPage.get(page.index)?.reasons ?? []}
+                revision={editing.correctionsByPage.get(page.index)?.revision ?? 0}
+              />
+            )}
+            <ScanPage
+              documentId={documentId}
+              page={page}
+              expandable
+              flat
+              activeBlockIds={activeBlockIds}
+              scrollToActive={false}
+              region={region?.index === page.index ? region.box : null}
+              onSelectRegion={
+                editing.allowed && editing.editing === null
+                  ? (box) => onReadRegion(page.index, box)
+                  : undefined
+              }
+            />
+            {/* The read belongs under the scan it came from: it is addressed to this
+                rectangle, and putting it in a dialog would hide the figure a person is
+                trying to read. */}
+            {region?.index === page.index ? (
+              <RegionRead
+                box={region.box}
+                busy={regionBusy}
+                error={regionError}
+                texts={regionTexts}
+                onInsert={() => onInsertRegion(page.index)}
+                onDismiss={onDismissRegion}
+              />
+            ) : null}
+          </section>
+        ))}
+      </div>
+    </div>
+  )
+}

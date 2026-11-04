@@ -1,0 +1,138 @@
+import { useState } from 'react'
+
+import {
+  useDeletePageLayout,
+  usePutPageLayout,
+  useRecognizeRegion,
+  useRereadPage,
+} from '@/api/queries'
+import type { PageLayoutBody } from '@/api/types'
+import type { RegionBox } from '@/lib/region'
+import { regionDraft } from '@/lib/region'
+import type { DraftBlock } from '@/lib/corrections'
+
+/**
+ * One page at a time is what a person corrects (ADR-0044), so the editor has one page's
+ * state: which page is open, the lines a region read lent it, and the rectangle being read.
+ *
+ * Saving is a value, not a throw: a refused save (409, a lost connection) is something the
+ * page prints in place, and the caller must be able to keep the draft.
+ */
+export function usePageEditor({
+  documentId,
+  correctionsByPage,
+  refetchReview,
+}: {
+  documentId: string
+  correctionsByPage: Map<number, { revision: number }>
+  refetchReview: () => void
+}) {
+  const putLayout = usePutPageLayout(documentId)
+  const recognize = useRecognizeRegion(documentId)
+  const rereadPage = useRereadPage(documentId)
+  const restoreLayout = useDeletePageLayout(documentId)
+
+  /** One page at a time: a page is the unit a person corrects (ADR-0044). */
+  const [editing, setEditing] = useState<number | null>(null)
+  /** The rectangle a person drew on the scan and the read that answers it, one page's. */
+  const [region, setRegion] = useState<{ index: number; box: RegionBox } | null>(null)
+  /** Lines waiting for the editor: they are not on the page until it saves. */
+  const [seed, setSeed] = useState<{ index: number; blocks: DraftBlock[] } | null>(null)
+
+  /** Write one page and say which revision it became; a refusal is a value, not a throw. */
+  async function savePage(index: number, body: PageLayoutBody) {
+    try {
+      const layout = await putLayout.mutateAsync({ index, body })
+      return { saved: true as const, revision: layout.revision }
+    } catch (error) {
+      return { saved: false as const, error }
+    }
+  }
+
+  /**
+   * Read a rectangle of a scan.
+   *
+   * One gesture is one act: drawing the box asks the question, so there is no second
+   * «прочитать» to press. Nothing is written — the answer waits in `RegionRead` until a
+   * person puts it into the editor.
+   */
+  function readRegion(index: number, box: RegionBox) {
+    setSeed(null)
+    setRegion({ index, box })
+    recognize.mutate({ index, box })
+  }
+
+  /** Hand the read lines to the editor of the page they were cut from. */
+  function insertRegion(index: number) {
+    const blocks = regionDraft(recognize.data?.blocks ?? [], `${index}:${region?.box.y0 ?? 0}`)
+    if (blocks.length === 0) return
+    setSeed({ index, blocks })
+    setEditing(index)
+    setRegion(null)
+    recognize.reset()
+  }
+
+  function closeEditor() {
+    setEditing(null)
+    setSeed(null)
+  }
+
+  /** Open the editor on one page, with no lines borrowed from a region read. */
+  function openEditor(index: number) {
+    setSeed(null)
+    setEditing(index)
+  }
+
+  function dismissRegion() {
+    setRegion(null)
+    recognize.reset()
+  }
+
+  function reloadPage() {
+    setEditing(null)
+    refetchReview()
+  }
+
+  /**
+   * Read one page again with the engine, in place.
+   *
+   * The page becomes the machine's new reading; the editor's draft was the old one, so it
+   * goes with it — which is why the editor offers this only while the draft is untouched.
+   */
+  function readAgain(index: number) {
+    return async () => {
+      await rereadPage.mutateAsync(index)
+    }
+  }
+
+  /** Take a page back to the machine's reading, or nothing when it is already the machine's. */
+  function restorePage(index: number) {
+    const revision = correctionsByPage.get(index)?.revision ?? 0
+    if (revision === 0) return undefined
+    return async () => {
+      await restoreLayout.mutateAsync({ index, expectedRevision: revision })
+      setEditing(null)
+    }
+  }
+
+  return {
+    editing,
+    seed,
+    region,
+    openEditor,
+    closeEditor,
+    reloadPage,
+    savePage,
+    readRegion,
+    insertRegion,
+    dismissRegion,
+    readAgain,
+    restorePage,
+    saving: putLayout.isPending,
+    restoring: restoreLayout.isPending,
+    rereading: rereadPage.isPending,
+    recognizing: recognize.isPending,
+    recognizeData: recognize.data,
+    recognizeError: recognize.error,
+  }
+}

@@ -1,0 +1,237 @@
+import type { RefObject } from 'react'
+
+import { ActionsMenu } from '@/components/ActionsMenu'
+import { Button } from '@/components/ui'
+import type { Panel } from '@/lib/popover'
+
+import { OutlinePanel } from './Outline'
+import { PageJumpForm } from './parts'
+import type { OutlineItem } from '../hooks/useOutline'
+
+type Anchor = { offset: number; width: number; panel: Panel }
+
+/**
+ * The document's own tools, on a strip of their own.
+ *
+ * A document is tens of thousands of pixels tall, and its tools — find, contents, pages,
+ * actions — used to leave with the title. `sticky` is bounded by its parent, so tools
+ * nested in a fifty-pixel header could only ever be fifty pixels of help. While the find bar
+ * is open it is the one thing that sticks, so the two never stack into a second header.
+ */
+export function DocumentToolbar({
+  comparing,
+  searchOpen,
+  onToggleSearch,
+  outline,
+  outlineOpen,
+  onToggleOutline,
+  outlineButtonRef,
+  outlineAnchor,
+  outlinePanelRef,
+  outlinePanelMore,
+  outlineBreak,
+  outlineCurrent,
+  outlineFilter,
+  onOutlineFilter,
+  showOutlineFilter,
+  onJumpToBlock,
+  jumpable,
+  pagesOpen,
+  onTogglePages,
+  pagesButtonRef,
+  pagesAnchor,
+  pagesRef,
+  pageCount,
+  currentPage,
+  onGoToPage,
+  allowed,
+  onLeave,
+  onRename,
+  onReread,
+  onDelete,
+}: {
+  comparing: boolean
+  searchOpen: boolean
+  onToggleSearch: () => void
+  outline: OutlineItem[]
+  outlineOpen: boolean
+  onToggleOutline: () => void
+  outlineButtonRef: RefObject<HTMLButtonElement | null>
+  outlineAnchor: Anchor
+  outlinePanelRef: RefObject<HTMLDivElement | null>
+  outlinePanelMore: boolean
+  outlineBreak: number
+  outlineCurrent: string | null
+  outlineFilter: string
+  onOutlineFilter: (value: string) => void
+  showOutlineFilter: boolean
+  onJumpToBlock: (id: string) => void
+  jumpable: boolean
+  pagesOpen: boolean
+  onTogglePages: () => void
+  pagesButtonRef: RefObject<HTMLButtonElement | null>
+  pagesAnchor: Anchor
+  pagesRef: RefObject<HTMLDivElement | null>
+  pageCount: number
+  currentPage: number
+  onGoToPage: (index: number) => void
+  allowed: boolean
+  onLeave: () => void
+  onRename: () => void
+  onReread: () => void
+  onDelete: () => void
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-2 ${
+        searchOpen
+          ? ''
+          : 'sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onLeave}
+        className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors can-hover:text-ink md:min-h-6"
+      >
+        <span aria-hidden="true">←</span> Назад
+      </button>
+      {/* `relative` here, so the popovers below hang from this row and not from the masthead. */}
+      <div className="relative flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={searchOpen}
+          aria-label="Найти в тексте документа"
+          onClick={onToggleSearch}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            className="size-4"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4.5 4.5" />
+          </svg>
+          <span className="hidden sm:inline">В тексте</span>
+        </Button>
+        {outline.length > 1 ? (
+          <Button
+            ref={outlineButtonRef}
+            variant="ghost"
+            size="sm"
+            aria-expanded={outlineOpen}
+            aria-label="Содержание"
+            onClick={onToggleOutline}
+            className={comparing ? '' : 'xl:hidden'}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              className="size-4"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+            <span className="hidden sm:inline">Содержание</span>
+          </Button>
+        ) : null}
+        {jumpable ? (
+          <Button
+            ref={pagesButtonRef}
+            variant="ghost"
+            size="sm"
+            aria-expanded={pagesOpen}
+            onClick={onTogglePages}
+          >
+            Страницы
+            <svg
+              viewBox="0 0 12 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={`size-3 transition-transform duration-150 ease-out-quick ${
+                pagesOpen ? 'rotate-180' : ''
+              }`}
+            >
+              <path d="M1 1.5 6 6.5l5-5" />
+            </svg>
+          </Button>
+        ) : null}
+        <ActionsMenu
+          label="Действия с документом"
+          items={[
+            { label: 'Печать', onSelect: () => window.print() },
+            ...(allowed
+              ? [
+                  { label: 'Переименовать', onSelect: onRename },
+                  {
+                    // The engine is not always the same engine: a page read badly by an
+                    // old one is repaired by reading it again, and this is the whole
+                    // document at once (ADR-0044). Rare, so it lives in the menu.
+                    label: 'Распознать заново',
+                    onSelect: onReread,
+                  },
+                  { label: 'Удалить документ', danger: true, onSelect: onDelete },
+                ]
+              : []),
+          ]}
+        />
+        {pagesOpen && jumpable ? (
+          <div
+            ref={pagesRef}
+            style={{
+              right: pagesAnchor.offset,
+              maxHeight: pagesAnchor.panel.size || undefined,
+            }}
+            /* As wide as the form inside it, not as wide as a panel may be: one line
+               («Страница · 1 · из 36») and one act need 200 px, and 320 left a third of
+               the surface empty on both sides of the only thing it holds. */
+            className="absolute top-full z-20 mt-2 w-auto max-w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-3 shadow-pop"
+          >
+            <PageJumpForm
+              current={currentPage}
+              pageCount={pageCount}
+              onSubmit={(index) => {
+                onGoToPage(index)
+              }}
+            />
+          </div>
+        ) : null}
+        {outlineOpen && outline.length > 1 ? (
+          <div
+            ref={outlinePanelRef}
+            style={{
+              right: outlineAnchor.offset,
+              width: outlineAnchor.width,
+              maxHeight: outlineAnchor.panel.size || undefined,
+            }}
+            className={`absolute top-full z-20 mt-2 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
+              comparing ? '' : 'xl:hidden'
+            } ${outlinePanelMore ? 'scroll-shade' : ''}`}
+          >
+            <OutlinePanel
+              items={outline}
+              current={outlineCurrent}
+              breakSize={outlineBreak}
+              filter={outlineFilter}
+              onFilter={onOutlineFilter}
+              showFilter={showOutlineFilter}
+              onJump={onJumpToBlock}
+            />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,107 @@
+import { useState } from 'react'
+
+import {
+  useDeleteDocument,
+  useReindexDocument,
+  useRereadDocument,
+  useUpdateDocumentMeta,
+} from '@/api/queries'
+
+/**
+ * The document as a whole: its name, its deletion, and the one re-read that costs minutes.
+ *
+ * A re-read of the whole document is a job, not a request (ADR-0044): it is asked for in
+ * place, twice, and then the queue is where it is watched and cancelled. Pages a person
+ * corrected are skipped by the server and counted, which is why the count is part of the
+ * question rather than a footnote to it.
+ */
+export function useDocumentActions({
+  documentId,
+  title,
+  onDeleted,
+}: {
+  documentId: string
+  title: string
+  onDeleted: () => Promise<void> | void
+}) {
+  const rename = useUpdateDocumentMeta()
+  const remove = useDeleteDocument()
+  const rereadDocument = useRereadDocument(documentId)
+  const reindex = useReindexDocument(documentId)
+
+  const [renaming, setRenaming] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  /** A re-read of the whole document costs minutes, so it is asked for in place, twice. */
+  const [confirmReread, setConfirmReread] = useState(false)
+  const [rereadQueued, setRereadQueued] = useState(false)
+
+  function startRename() {
+    setDraft(title)
+    setRenaming(true)
+  }
+
+  async function saveTitle() {
+    const next = draft.trim()
+    if (!next || rename.isPending) return
+    if (next === title) {
+      setRenaming(false)
+      return
+    }
+    try {
+      await rename.mutateAsync({ documentId, title: next })
+      setRenaming(false)
+    } catch {
+      // The old name stays on screen; the failure is shown under the header.
+    }
+  }
+
+  async function deleteDocument() {
+    try {
+      await remove.mutateAsync(documentId)
+      await onDeleted()
+    } catch {
+      // Rendered below; the reader stays so the failure is visible next to the document.
+    }
+  }
+
+  /**
+   * Hand the whole document back to the engine.
+   *
+   * A job, not a request: 168 pages cost minutes, and the queue is where a long thing is
+   * watched and cancelled. Pages a person corrected are skipped by the server and counted.
+   */
+  async function readDocumentAgain() {
+    try {
+      await rereadDocument.mutateAsync()
+    } catch {
+      // The notice above says why; the question stays open so the answer is not thrown away.
+      return
+    }
+    setConfirmReread(false)
+    setRereadQueued(true)
+  }
+
+  return {
+    renaming,
+    setRenaming,
+    draft,
+    setDraft,
+    startRename,
+    saveTitle,
+    confirmDelete,
+    setConfirmDelete,
+    deleteDocument,
+    deleting: remove.isPending,
+    deleteError: remove.error,
+    renamingPending: rename.isPending,
+    renameError: rename.error,
+    confirmReread,
+    setConfirmReread,
+    readDocumentAgain,
+    rereadQueued,
+    rereadingDocument: rereadDocument.isPending,
+    rereadError: rereadDocument.error,
+    reindex,
+  }
+}
