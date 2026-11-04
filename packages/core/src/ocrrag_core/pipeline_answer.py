@@ -78,6 +78,10 @@ async def ask(
     with pipeline._tracer.span("pipeline.ask", {"namespace": pipeline.namespace}):
         opts = pipeline.spec.options
         steps: dict[int, AgentStep] = {}
+        # Chunks the answerer's own searches surfaced. `Answer.steps` keeps only their
+        # count, so the ids a deeper answerer needs must be collected while the turn is
+        # live: without them the second pass re-reads fragments the first one already saw.
+        searched: list[str] = []
 
         def collect(event: ProgressEvent) -> None:
             # Events are the source of truth: a plugin announces a step, then fills
@@ -94,6 +98,9 @@ async def ask(
                     hits=len(event.hits),
                     duration_ms=event.duration_ms,
                 )
+                for citation in event.hits:
+                    if citation.chunk_id not in searched:
+                        searched.append(citation.chunk_id)
             if progress is not None:
                 progress(event)
 
@@ -129,7 +136,7 @@ async def ask(
         answer = pipeline._finalize(answer, found)
         if escalate and answer.refused is True:
             answer = await pipeline._escalate(
-                query, answer, found, answer_opts, collect, steps=steps
+                query, answer, found, answer_opts, collect, searched, steps=steps
             )
         collected = tuple(steps[key] for key in sorted(steps))
         if collected:
@@ -146,10 +153,15 @@ async def _escalate(
     found: list[Hit],
     answer_opts: AnswerOptions,
     collect: Callable[[ProgressEvent], None],
-    *,
+    searched: Sequence[str],
     steps: dict[int, AgentStep],
 ) -> Answer:
     """Run the deeper answerer with what the first one already saw.
+
+    `prior` carries the refusal, every chunk the first pass saw - the retrieved `found`
+    plus what its own tool searches surfaced (`searched`) - and the queries it already
+    ran. Without the queries a deeper model repeats them blind; without the tool hits it
+    re-reads fragments the first pass paid for.
 
     The first answer stays the fallback: a deeper answerer that fails, times out or
     exceeds its slice of the budget must not turn an honest refusal into an error. Its
@@ -163,9 +175,11 @@ async def _escalate(
     if deeper is None:
         return first
 
+    ordered = tuple(steps[key] for key in sorted(steps))
     prior = PriorAttempt(
         refusal_text=first.text,
-        chunk_ids=tuple(hit.chunk.id for hit in found),
+        chunk_ids=tuple(dict.fromkeys([*(hit.chunk.id for hit in found), *searched])),
+        queries=tuple(step.query for step in ordered if step.query),
     )
     # The refusal enters history as an assistant turn: the deeper plugin builds its
     # own messages, and a system-side kick in the middle would ignore the dialogue.

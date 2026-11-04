@@ -373,10 +373,11 @@ class Pipeline:
         found: list[Hit],
         answer_opts: AnswerOptions,
         collect: Callable[[ProgressEvent], None],
+        searched: Sequence[str] = (),
         *,
         steps: dict[int, AgentStep],
     ) -> Answer:
-        return await _escalate(self, query, first, found, answer_opts, collect, steps=steps)
+        return await _escalate(self, query, first, found, answer_opts, collect, searched, steps)
 
     def _finalize(self, answer: Answer, hits: list[Hit]) -> Answer:
         return _finalize(self, answer, hits)

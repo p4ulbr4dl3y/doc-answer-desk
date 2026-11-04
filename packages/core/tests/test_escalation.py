@@ -8,12 +8,15 @@ from helpers import default_options, make_registry
 from ocrrag_core import (
     Answer,
     AnswerOptions,
+    Citation,
     ConfigError,
+    HitsFound,
     OcrRagError,
     Pipeline,
     PipelineSpec,
     PriorAttempt,
     StageRef,
+    StepStarted,
     validate_structure,
 )
 from ocrrag_core.testing import FakeAnswerer
@@ -43,6 +46,31 @@ class _RecordingAnswerer(FakeAnswerer):
         return Answer(text=self.text, refused=self.refused)
 
 
+class _SearchingRefusal(_RecordingAnswerer):
+    """Refuses after two tool searches, the way the agent plugin reports them."""
+
+    def __init__(self) -> None:
+        super().__init__(refused=True, text="ОТКАЗ: нет данных")
+
+    async def answer(self, query: str, hits: list[Hit], opts: AnswerOptions) -> Answer:  # type: ignore[override]
+        answer = await super().answer(query, hits, opts)
+        sink = opts.progress
+        assert sink is not None, "the pipeline must always install a collector"
+        for step, (term, found) in enumerate(
+            (("штраф", ("tool-1",)), ("оплата", ("tool-2", "a"))), 1
+        ):
+            sink(StepStarted(step=step, kind="tool_search", query=term))
+            sink(
+                HitsFound(
+                    step=step,
+                    kind="tool_search",
+                    query=term,
+                    hits=_citations(*found),
+                )
+            )
+        return answer
+
+
 def _hits(*ids: str) -> list[Hit]:
     return [
         Hit(
@@ -59,6 +87,19 @@ def _hits(*ids: str) -> list[Hit]:
         )
         for index, chunk_id in enumerate(ids)
     ]
+
+
+def _citations(*ids: str) -> tuple[Citation, ...]:
+    return tuple(
+        Citation(
+            document_id="d",
+            chunk_id=chunk_id,
+            page_from=0,
+            page_to=0,
+            snippet=f"фрагмент {chunk_id}",
+        )
+        for chunk_id in ids
+    )
 
 
 def _spec(*, escalate_to: str = "deep", target_id: str = "deep") -> PipelineSpec:
@@ -144,10 +185,34 @@ async def test_escalation_runs_only_when_asked_and_refused() -> None:
     assert isinstance(prior, PriorAttempt)
     assert prior.refusal_text == "ОТКАЗ: нет данных"
     assert prior.chunk_ids == ("a", "b"), "the deeper answerer must know what was read"
+    assert PriorAttempt.model_validate(prior.model_dump()) == prior, (
+        "prior crosses the port as plain data"
+    )
     assert deep.calls[0].history[-1].role == "assistant"
     assert deep.calls[0].history[-1].text == "ОТКАЗ: нет данных"
     kinds = [step.kind for step in deep_answer.steps]
     assert "escalate" in kinds
+
+
+async def test_the_deep_pass_gets_the_queries_and_chunks_of_the_first_one() -> None:
+    """A deeper model told what was searched and read does not repeat it blind."""
+    primary = _SearchingRefusal()
+    deep = _RecordingAnswerer(refused=False, text="нашёл")
+    pipeline = await _build(primary, deep)
+    try:
+        answer = await pipeline.ask("аренда", hits=_hits("a", "b"), escalate=True)
+    finally:
+        await pipeline.aclose()
+
+    assert answer.escalated is True
+    prior = deep.calls[0].prior
+    assert prior is not None
+    assert prior.queries == ("штраф", "оплата"), (
+        "the second pass must know which queries the first one already ran"
+    )
+    assert prior.chunk_ids == ("a", "b", "tool-1", "tool-2"), (
+        "retrieved chunks first, then the tool hits, without duplicates"
+    )
 
 
 async def test_an_answer_without_refusal_is_not_escalated() -> None:
