@@ -108,10 +108,17 @@ cx 300 put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
 step "labs unpacked" 400 'cd /content && tar xzf labs-current.tgz && ls -d labs' || exit 2
 # `pip install -qqq` hid the whole story: a fresh VM spent minutes pulling torch and the only
 # symptom was "deps missing". Install with output, then ask the VM rather than the exit code.
-DEPLOY='pip install "trl==1.16.0" bitsandbytes 2>&1 | tail -3'
+# torchao is thrown out on purpose. A fresh Colab image ships 0.10.0, and the transformers that trl
+# 1.16 pulls refuses to load beside it: "ImportError: Found an incompatible version of torchao.
+# Found version 0.10.0, but only versions above 0.16.0 are supported". Nothing here quantizes, so the
+# package is dead weight that can only break an import.
+DEPLOY='pip install "trl==1.16.0" bitsandbytes 2>&1 | tail -3; pip uninstall -y torchao 2>&1 | tail -1'
+# Ask for the import the trainer actually performs, not a cheaper cousin: `import trl, transformers`
+# passes while `AutoModelForCausalLM` is where the torchao check blows up.
+IMPORTS='python3 -c "import trl, torch, transformers; from transformers import AutoModelForCausalLM; print(1)"'
 for attempt in 1 2 3; do
   step "deps install ($attempt/3)" 1400 "$DEPLOY" || true
-  step "deps import" 200 'python3 -c "import trl, transformers, torch"' && break
+  step "deps import" 300 "$IMPORTS" && break
   [ "$attempt" = 3 ] && { echo "[$(date +%H:%M)] deps will not install; this is not a night problem"; exit 1; }
 done
 # The config travels as a file, because `colabx job start` forwards no environment: a recovery
