@@ -59,6 +59,29 @@ def iter_pages(
     raise UnsupportedFormat(f"cannot rasterise {media_type!r} (pdf or image only)")
 
 
+def render_page(
+    data: bytes,
+    *,
+    media_type: str,
+    index: int,
+    dpi: int,
+    max_side: int,
+) -> RenderedPage:
+    """Rasterise exactly one page, without rendering the pages before it.
+
+    `iter_pages` is a stream: reaching page `index` costs `index + 1` rasters, so a viewer
+    asking for page 200 of a scan paid for 200 pages to show one. Opening the document and
+    indexing the page tree is cheap; only the requested page is rasterised here.
+    """
+    if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
+        return _render_pdf_page(data, index=index, dpi=dpi, max_side=max_side)
+    if media_type.startswith("image/"):
+        if index != 0:
+            raise IndexError(f"an image has no page {index}")
+        return _render_image(data, max_side=max_side)
+    raise UnsupportedFormat(f"cannot rasterise {media_type!r} (pdf or image only)")
+
+
 def page_count(data: bytes, media_type: str) -> int:
     """How many pages a document has, without rendering any of them.
 
@@ -86,6 +109,38 @@ def _open_pdf(data: bytes) -> pdfium.PdfDocument:
         raise OcrFailed(f"cannot open PDF: {exc}") from exc
 
 
+def _render_pdf_page(data: bytes, *, index: int, dpi: int, max_side: int) -> RenderedPage:
+    if index < 0:
+        raise IndexError(f"a document has no page {index}")
+    with _engine():
+        document = _open_pdf(data)
+    try:
+        with _engine():
+            count = len(document)
+        if index >= count:
+            raise IndexError(f"the document has {count} pages, not {index + 1}")
+        try:
+            image = _rasterise(document, index, dpi=dpi)
+        except Exception as exc:
+            raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
+        return _fit(image, index=index, max_side=max_side)
+    finally:
+        with _engine():
+            document.close()
+
+
+def _rasterise(document: pdfium.PdfDocument, index: int, *, dpi: int) -> Image.Image:
+    # Every call into the engine is serialised, not the whole document: the generator must
+    # be able to yield a page and resume later, and a lock held across `yield` would be
+    # released by whoever collects the generator next.
+    with _engine():
+        # pypdfium2 5 leaves `scale` unannotated, so a type checker infers `int` from the
+        # default; the runtime documents float (dpi / 72).
+        render = cast("Callable[..., pdfium.PdfBitmap]", document[index].render)
+        bitmap = render(scale=dpi / 72)
+    return bitmap.to_pil().convert("RGB")
+
+
 def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]:
     with _engine():
         document = _open_pdf(data)
@@ -94,15 +149,7 @@ def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]
             count = len(document)
         for index in range(count):
             try:
-                # Every call into the engine is serialised, not the whole document: the
-                # generator must be able to yield a page and resume later, and a lock held
-                # across `yield` would be released by whoever collects the generator next.
-                with _engine():
-                    # pypdfium2 5 leaves `scale` unannotated, so a type checker infers
-                    # `int` from the default; the runtime documents float (dpi / 72).
-                    render = cast("Callable[..., pdfium.PdfBitmap]", document[index].render)
-                    bitmap = render(scale=dpi / 72)
-                image = bitmap.to_pil().convert("RGB")
+                image = _rasterise(document, index, dpi=dpi)
             except Exception as exc:
                 raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
             yield _fit(image, index=index, max_side=max_side)

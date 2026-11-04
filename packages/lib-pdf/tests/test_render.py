@@ -20,7 +20,8 @@ from pathlib import Path
 
 import pytest
 from ocrrag_core import OcrFailed, UnsupportedFormat
-from ocrrag_lib_pdf import RenderedPage, iter_pages, page_count
+from ocrrag_lib_pdf import RenderedPage, iter_pages, page_count, render_page
+from ocrrag_lib_pdf import render as render_module
 from PIL import Image
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -111,6 +112,71 @@ def test_an_image_is_one_page():
 def test_the_long_side_is_capped_without_changing_the_ratio():
     (page,) = render(png_bytes(), media_type="image/png", max_side=100)
     assert (page.width, page.height) == (75, 100)
+
+
+# --- one page, not the prefix ----------------------------------------------
+
+
+def test_render_page_does_not_rasterise_the_pages_before_it(monkeypatch):
+    """Page 40 of a scan costs one raster, not forty: the viewer asks for one page."""
+    touched: list[int] = []
+    rendered: list[int] = []
+
+    class Bitmap:
+        def to_pil(self):
+            return Image.new("RGB", (24, 16), "white")
+
+    class Page:
+        def __init__(self, index: int) -> None:
+            self.index = index
+
+        def render(self, *, scale):
+            rendered.append(self.index)
+            return Bitmap()
+
+    class Document:
+        def __len__(self) -> int:
+            return 50
+
+        def __getitem__(self, index: int) -> Page:
+            touched.append(index)
+            return Page(index)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(render_module, "_open_pdf", lambda data: Document())
+
+    page = render_page(
+        b"not read: the engine is faked",
+        media_type="application/pdf",
+        index=40,
+        dpi=72,
+        max_side=1000,
+    )
+
+    assert page.index == 40
+    assert touched == [40], "only the requested page is taken from the document"
+    assert rendered == [40], "no page before the requested one is rasterised"
+
+
+def test_render_page_matches_the_page_the_stream_produces():
+    data = fixture("two-pages.pdf")
+    streamed = render(data)
+
+    second = render_page(data, media_type="application/pdf", index=1, dpi=72, max_side=1000)
+
+    assert second.index == 1
+    assert pixels(second) == pixels(streamed[1])
+
+
+def test_render_page_refuses_an_index_the_document_does_not_have():
+    with pytest.raises(IndexError):
+        render_page(
+            fixture("single.pdf"), media_type="application/pdf", index=1, dpi=72, max_side=1000
+        )
+    with pytest.raises(IndexError):
+        render_page(png_bytes(), media_type="image/png", index=1, dpi=72, max_side=1000)
 
 
 # --- page count ------------------------------------------------------------

@@ -24,7 +24,7 @@ from ocrrag_core import (
     versions_by_page,
 )
 from ocrrag_lib_layout import doubt_note, doubt_words, doubts_of
-from ocrrag_lib_pdf import iter_pages, page_count
+from ocrrag_lib_pdf import page_count, render_page
 from ocrrag_lib_storage import PAGE_DPI, UPLOAD_URI_PREFIX
 from PIL import Image
 
@@ -71,7 +71,7 @@ async def document_review(
     document = await service._pipeline.document(document_id)
     if document is None:
         return DocumentReview(namespace=service.namespace, document_id=document_id)
-    versions = service._layouts.versions(document_id)
+    versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
     stale = stale_pages(document, versions)
     document = apply_page_versions(document, versions)
     revisions = {
@@ -127,12 +127,9 @@ async def page_layout(
         raise DocumentNotFound(document_id)
     if not 0 <= index < len(document.pages):
         raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
+    versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
     version = next(
-        (
-            item
-            for item in reversed(service._layouts.versions(document_id))
-            if item.page_index == index
-        ),
+        (item for item in reversed(versions) if item.page_index == index),
         None,
     )
     if version is None:
@@ -177,14 +174,16 @@ async def put_page_layout(
         # A version for a page that does not exist would be accepted, counted in the
         # revision, and never applied: a correction that silently is not one.
         raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
-    stored = service._layouts.put(
-        document_id,
-        page.to_page(),
-        expected_revision=expected_revision,
-        author=principal.subject,
-        # The reading this version was written over, so a later re-recognition can tell
-        # «this page was corrected» from «index 7 is now a different page».
-        machine_hash=page_fingerprint(document.pages[index]),
+    stored = await anyio.to_thread.run_sync(
+        lambda: service._layouts.put(
+            document_id,
+            page.to_page(),
+            expected_revision=expected_revision,
+            author=principal.subject,
+            # The reading this version was written over, so a later re-recognition can
+            # tell «this page was corrected» from «index 7 is now a different page».
+            machine_hash=page_fingerprint(document.pages[index]),
+        )
     )
     return PageLayout(
         index=stored.page_index,
@@ -227,7 +226,9 @@ async def delete_page_layout(
     document = await service._pipeline.document(document_id)
     if document is None:
         raise DocumentNotFound(document_id)
-    service._layouts.delete(document_id, index, expected_revision=expected_revision)
+    await anyio.to_thread.run_sync(
+        lambda: service._layouts.delete(document_id, index, expected_revision=expected_revision)
+    )
     # The page on screen is the machine's again, so counting it is the machine's answer:
     # «0 blocks» and «author rev 3» were both claims about a page that no longer exists.
     blocks = len(document.pages[index].blocks) if 0 <= index < len(document.pages) else 0
@@ -326,7 +327,8 @@ async def reread_page(
         raise DocumentNotFound(f"document {document_id!r} not found")
     if index >= len(document.pages):
         raise DocumentNotFound(f"document {document_id!r} has no page {index}")
-    if index in corrected_pages(service._layouts.versions(document_id)):
+    versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
+    if index in corrected_pages(versions):
         raise ConfigError("страница исправлена человеком: сначала верните машинную разметку")
     data, media_type, _ = await _source_bytes(service, document_id)
     png = await anyio.to_thread.run_sync(_render_png, data, media_type, index, MAX_PAGE_MAX_SIDE)
@@ -438,20 +440,22 @@ def _render_png(data: bytes, media_type: str, index: int, max_side: int) -> byte
 
     The bytes never leave the server, so the viewer's WebP is the wrong shape here — and
     a lossy re-encode would be a second distortion between the scan and the model.
+    `render_page` opens the document and rasterises only this page, so the cost does not
+    grow with the pages before it.
     """
-    for page in iter_pages(data, media_type=media_type, dpi=PAGE_DPI, max_side=max_side):
-        if page.index == index:
-            return page.png
-    raise SourceGone(f"the source has no renderable page {index}")
+    try:
+        page = render_page(
+            data, media_type=media_type, index=index, dpi=PAGE_DPI, max_side=max_side
+        )
+    except IndexError as exc:
+        raise SourceGone(f"the source has no renderable page {index}") from exc
+    return page.png
 
 
 def _render_page(data: bytes, media_type: str, index: int, max_side: int) -> bytes:
     """Render one page and re-encode it once; the cache stores this exact byte string."""
-    for page in iter_pages(data, media_type=media_type, dpi=PAGE_DPI, max_side=max_side):
-        if page.index != index:
-            continue
-        image = Image.open(io.BytesIO(page.png)).convert("RGB")
-        buffer = io.BytesIO()
-        image.save(buffer, "WEBP", quality=80, method=4)
-        return buffer.getvalue()
-    raise SourceGone(f"the source has no renderable page {index}")
+    png = _render_png(data, media_type, index, max_side)
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    buffer = io.BytesIO()
+    image.save(buffer, "WEBP", quality=80, method=4)
+    return buffer.getvalue()

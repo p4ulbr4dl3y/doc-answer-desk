@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import anyio
 from ocrrag_core import ConfigError, apply_page_versions
 
 from ..models import SourceBytes
@@ -87,7 +88,8 @@ async def document_pages(
     # The correction is applied on the way out, before a window is cut: a reader sees the
     # page as a person left it, and a citation opened after the edit does not show text
     # the document no longer says. Chunks catch up on the next ingest (ADR-0044).
-    document = apply_page_versions(document, service._layouts.versions(document_id))
+    versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
+    document = apply_page_versions(document, versions)
     pages = tuple(
         PageView.from_page(page)
         for page in document.pages

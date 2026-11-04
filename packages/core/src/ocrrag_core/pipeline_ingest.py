@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+import anyio
+
 from .blocks import refine_types
 from .corrections import (
     PageVersion,
@@ -126,7 +128,11 @@ async def ingest_document(
         if updates:
             doc = doc.model_copy(update=updates)
         doc = refine_types(doc)
-        versions = () if versions_for is None else tuple(versions_for(doc.id))
+        versions = (
+            ()
+            if versions_for is None
+            else tuple(await anyio.to_thread.run_sync(versions_for, doc.id))
+        )
         kept: tuple[int, ...] = ()
         if versions and keep_corrected is not None:
             doc, kept = keep_corrected_pages(doc, keep_corrected, versions)
@@ -257,7 +263,11 @@ async def reindex_document(
     document = await pipeline.document(document_id)
     if document is None:
         raise ConfigError(f"document {document_id!r} is not in the store")
-    versions = () if versions_for is None else tuple(versions_for(document.id))
+    versions = (
+        ()
+        if versions_for is None
+        else tuple(await anyio.to_thread.run_sync(versions_for, document.id))
+    )
     corrected = apply_page_versions(document, versions) if versions else document
     with pipeline._tracer.span("pipeline.reindex", {"namespace": pipeline.namespace}):
         # `document` is what the store keeps — the machine's reading — and `corrected` is
@@ -313,7 +323,11 @@ async def reread_page(
             "pages": tuple(replaced if page.index == index else page for page in previous.pages)
         }
     )
-    versions = () if versions_for is None else tuple(versions_for(previous.id))
+    versions = (
+        ()
+        if versions_for is None
+        else tuple(await anyio.to_thread.run_sync(versions_for, previous.id))
+    )
     doc = apply_page_versions(machine, versions) if versions else machine
     with pipeline._tracer.span("pipeline.reread_page", {"namespace": pipeline.namespace}):
         # `machine` is the new reading and what the store keeps; `doc` is what a reader

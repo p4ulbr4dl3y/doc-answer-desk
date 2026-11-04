@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+import anyio
 from ocrrag_core import (
     ConfigError,
     DocumentStat,
@@ -58,7 +59,7 @@ async def delete_document(
     chunks = await service._pipeline.delete_document(document_id)
     # An id is a content hash, so the same bytes come back as the same document. Its
     # corrections must not: they belong to the document that was deleted.
-    service._layouts.forget(document_id)
+    await anyio.to_thread.run_sync(service._layouts.forget, document_id)
     return DeleteReport(namespace=service.namespace, document_id=document_id, chunks=chunks)
 
 
