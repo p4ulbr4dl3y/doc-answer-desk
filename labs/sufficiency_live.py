@@ -34,7 +34,6 @@ import sft_build
 import sft_rig
 from ocrrag_core import load_spec
 from ocrrag_core.pipeline import Pipeline
-from prompt_parts import split_hits
 
 
 def auc(pairs: list[tuple[float, int]]) -> float:
@@ -47,20 +46,6 @@ def auc(pairs: list[tuple[float, int]]) -> float:
         for low in negative:
             wins += 1.0 if high > low else 0.5 if high == low else 0.0
     return wins / (len(positive) * len(negative))
-
-
-def rerank(url: str, question: str, fragments: list[str]) -> float:
-    import httpx
-
-    reply = httpx.post(
-        f"{url.rstrip('/')}/v1/rerank",
-        json={"query": question, "documents": fragments, "top_n": len(fragments)},
-        timeout=600.0,
-    )
-    reply.raise_for_status()
-    # Higher relevance means "this fragment answers the question", so the refusal signal is the
-    # negation of the best score - the same single sign flip every other judge measurement uses.
-    return -max(float(item["relevance_score"]) for item in reply.json()["results"])
 
 
 def load_labels(rows_path: pathlib.Path, split: str) -> list[dict[str, object]]:
@@ -124,22 +109,22 @@ async def main() -> int:
                     continue
                 hits = await pipeline.retrieve(question, k=spec.options.retrieve.k)
                 # The window is the served prompt, not a text this probe assembles: `messages()`
-                # is the same helper the dataset and serving use, and `split_hits` reads fragments
-                # back out of the user turn. Handing it the assembled text instead of the message
-                # list was the first version, and it died on the first row.
-                messages, _shown = builder.messages(question, hits)
-                asked, fragments = split_hits(messages)
-                window = messages[1]["content"]
-                if not fragments:
+                # is the same helper the dataset and serving use, and it reports which chunks
+                # survived the budget. Those chunks were already scored by the reranker on the way
+                # in - the same server, the same text - so asking it again is not a second
+                # measurement, only a second wait: two minutes per row, four hours for the split.
+                messages, shown = builder.messages(question, hits)
+                survived = set(shown)
+                kept = [hit.score for hit in hits if hit.chunk.id in survived]
+                if not kept:
                     reasons["empty window"] += 1
                     continue
-                score = rerank(args.rerank, asked or question, fragments)
                 record = {
                     "key": row["key"],
                     "gold": row["gold"],
-                    "max": score,
-                    "fragments": len(fragments),
-                    "chars": len(window),
+                    "max": -max(kept),
+                    "fragments": len(kept),
+                    "chars": len(messages[1]["content"]),
                 }
                 sink.write(json.dumps(record, ensure_ascii=False) + "\n")
                 sink.flush()
