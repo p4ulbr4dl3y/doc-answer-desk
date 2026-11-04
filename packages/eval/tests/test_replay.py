@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from ocrrag_core import ConfigError, OcrFailed, RawDoc
 from ocrrag_core.conformance.ocr import check_ocr
+from ocrrag_core.ports import PluginDeps
 from ocrrag_eval import REPLAY_MEDIA_TYPE, ReplayOcr, ReplaySettings, load_corpus
 
 DATA = Path(__file__).parent / "data"
@@ -21,7 +22,7 @@ def _raw(doc: str = "ecology__mnr-gov-ru__1-26-63c1f480") -> RawDoc:
 
 async def _engine(**overrides: object) -> ReplayOcr:
     engine = ReplayOcr()
-    await engine.setup(ReplaySettings.model_validate(overrides), {})
+    await engine.setup(ReplaySettings.model_validate(overrides), PluginDeps())
     return engine
 
 

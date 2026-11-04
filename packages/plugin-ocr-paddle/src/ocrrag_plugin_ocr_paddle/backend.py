@@ -212,6 +212,7 @@ class PaddleLayout:
         model, self._model = self._model, None
         if model is not None:
             del model
+        self._worker.aclose()
 
     def _analyze(self, png: bytes) -> tuple[Region, ...]:
         model = self._model

@@ -29,6 +29,7 @@ from ocrrag_core import (
 from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import BlockType
 from ocrrag_lib_pdf import RenderedPage, iter_pages
+from ocrrag_lib_uocr_format import parse_tables
 from PIL import Image
 from pydantic import BaseModel, ValidationError
 
@@ -335,7 +336,10 @@ class PaddleOcr:
                         log.warning(
                             "table failed on page %s block %s: %s", rendered.index, block_id, exc
                         )
-                if html and _table_covers(html, region_lines):
+                # The engine declares `tables=True`, so the markup is parsed here, not
+                # left for the pipeline: a consumer must never see `<table>` in the IR.
+                tables = parse_tables(html) if html else ()
+                if html and tables and _table_covers(html, region_lines):
                     blocks.append(
                         Block(
                             id=block_id,
@@ -343,6 +347,7 @@ class PaddleOcr:
                             text=html,
                             bbox=boxes[owner],
                             confidence=_clamp01(region.confidence),
+                            tables=tables,
                         )
                     )
                     continue

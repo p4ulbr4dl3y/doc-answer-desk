@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from ocrrag_core import OcrFailed, RawDoc
 from ocrrag_core.conformance import check_ocr
-from ocrrag_lib_uocr_format import attach_tables
+from ocrrag_core.ports import PluginDeps
 from ocrrag_plugin_ocr_paddle import Line, PaddleOcr, PaddleSettings, Region
 from paddle_fakes import (
     LINE_TEXT,
@@ -34,7 +34,7 @@ async def _engine(
     **overrides: object,
 ) -> PaddleOcr:
     engine = PaddleOcr(recognizer=recognizer, layout=analyzer, tables=table_parser)
-    await engine.setup(_settings(**overrides), {})
+    await engine.setup(_settings(**overrides), PluginDeps())
     return engine
 
 
@@ -84,9 +84,46 @@ async def test_layout_emits_typed_blocks_in_reading_order() -> None:
     assert doc.attrs["layout"] == "PP-DocLayoutV3"
     assert doc.attrs["tables"] == "SLANet"
 
-    attached = attach_tables(doc)
-    table = attached.pages[0].blocks[3]
+    table = page.blocks[3]
     assert table.tables[0].rows[0].cells[0].text == "ячейка"
+
+
+async def test_table_markup_is_parsed_into_structured_cells() -> None:
+    # The engine declares `tables=True`, so it owns the HTML -> TableData conversion:
+    # consumers must never have to parse `<table>` out of `Block.text` themselves.
+    layout = FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 250, 200))])
+    recognizer = FakeRecognizer(
+        reply=[
+            Line("Наименование", (0, 10, 100, 30)),
+            Line("Количество", (120, 10, 200, 30)),
+            Line("Яблоки", (0, 40, 100, 60)),
+            Line("1", (120, 40, 140, 60)),
+            Line("2", (120, 70, 140, 90)),
+        ]
+    )
+    tables = FakeTableParser(
+        reply=(
+            "<table><tr><th>Наименование</th><th>Количество</th></tr>"
+            '<tr><td rowspan="2">Яблоки</td><td>1</td></tr>'
+            "<tr><td>2</td></tr></table>"
+        )
+    )
+    engine = await _engine(recognizer, layout, tables)
+
+    block = (await engine.to_document(_pdf())).pages[0].blocks[0]
+
+    assert block.type == "table"
+    assert block.text.startswith("<table>"), "markup stays for debugging"
+    assert len(block.tables) == 1
+    table = block.tables[0]
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["Наименование", "Количество"],
+        ["Яблоки", "1"],
+        ["2"],
+    ]
+    assert table.rows[1].cells[0].rowspan == 2
+    assert table.rows[0].cells[0].header is True
+    assert table.rows[1].cells[0].header is False
 
 
 async def test_consecutive_lines_of_one_region_become_one_block() -> None:
@@ -335,7 +372,11 @@ async def test_tables_require_layout() -> None:
 
 
 async def test_conformance_ocr_with_layout() -> None:
-    engine = await _engine(FakeRecognizer(), FakeLayout(), FakeTableParser())
+    engine = await _engine(
+        FakeRecognizer(reply=[Line("ячейка", (10, 20, 100, 40))]),
+        FakeLayout(regions=[Region(kind="table", bbox=(0, 0, 300, 400))]),
+        FakeTableParser(),
+    )
 
     await check_ocr(
         engine,

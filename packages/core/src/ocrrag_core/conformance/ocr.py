@@ -19,6 +19,7 @@ async def check_ocr(
 ) -> None:
     check_plugin_identity("ocr", engine)
     assert samples, "need at least one RawDoc sample"
+    table_blocks = 0
 
     for raw in samples:
         doc = await engine.to_document(raw)
@@ -31,6 +32,8 @@ async def check_ocr(
 
         for page in doc.pages:
             for block in page.blocks:
+                if block.tables:
+                    table_blocks += 1
                 if engine.capabilities.tables and "<table" in block.text.lower():
                     assert block.tables, (
                         f"table markup leaked past {block.id}: parse it into Block.tables"
@@ -50,3 +53,14 @@ async def check_ocr(
         if deterministic:
             again = await engine.to_document(raw)
             assert again.text == doc.text, "OCR must be deterministic for the same input"
+
+    if engine.capabilities.tables and any(
+        not raw.media_type.startswith("text/") for raw in samples
+    ):
+        # A `text/plain` sample is already text: there is no raster for a table detector
+        # to find, and the core's text fake is fed exactly that. A `tables=True` claim is
+        # only provable on pixel-bearing media, so those samples must yield a table.
+        assert table_blocks, (
+            "engine declares capabilities.tables=True, but no sample produced a non-empty "
+            "Block.tables: add a table sample to the conformance suite"
+        )
