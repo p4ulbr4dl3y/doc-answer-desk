@@ -12,6 +12,7 @@ import { toCsv, toTsv } from '@/lib/table'
 
 import { ActionsMenu } from './ActionsMenu'
 import { ScanPage } from './ScanPage'
+import { HOVER_STEP } from './button'
 import { Button } from './ui'
 
 /**
@@ -299,7 +300,7 @@ export function ViewSwitch({
           className={`inline-flex min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
             mode === option.value
               ? 'bg-ink text-sheet'
-              : 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
+              : `text-ink-soft can-hover:${HOVER_STEP} can-hover:text-ink`
           }`}
         >
           {option.label}

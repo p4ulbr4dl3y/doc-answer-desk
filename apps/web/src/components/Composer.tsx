@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
+import { chipClass } from '@/lib/chip'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { anchorOffset, coverOwnCard, roomAround, stickyTopInset } from '@/lib/popover'
 
@@ -238,7 +239,7 @@ export function Composer({
             // item's automatic minimum is its content, so `truncate` inside never had a
             // width to truncate to and the chip hung past the composer's edge.
             <li key={doc.id} className="min-w-0">
-              <span className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-1 rounded-control border border-rule bg-paper pl-2 pr-0.5 text-caption text-ink-soft md:min-h-9">
+              <span className={chipClass(false, 'max-w-full min-w-0 gap-1')}>
                 {/* The full title stays reachable where the chip cuts it, and the remove
                     button already names it for a screen reader. */}
                 <span className="truncate" title={doc.name}>

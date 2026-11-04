@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
 
+import { HOVER_STEP } from './button'
+
 export type MenuItem = {
   label: string
   onSelect: () => void
@@ -64,6 +66,9 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
             }`}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
+                // The menu closes, not the surface that holds it: an Escape that closed
+                // both at once would take the reader two steps back for one key.
+                event.stopPropagation()
                 close()
                 return
               }
@@ -106,10 +111,10 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 // The first item takes focus so the keyboard works at once, but a menu opened
                 // by a mouse must not look as if something in it is already chosen: the fill
                 // follows `:focus-visible`, which a click does not set and an Enter does.
-                className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control border-l-2 border-transparent px-2.5 py-2 text-left text-small transition-colors focus:outline-none md:min-h-0 ${
+                className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control border-l-2 border-transparent px-2.5 py-2 text-left text-small transition-colors md:min-h-0 ${
                   item.danger
                     ? 'text-rust can-hover:bg-rust-soft focus-visible:border-rust focus-visible:bg-rust-soft'
-                    : 'text-ink can-hover:bg-rule/60 focus-visible:border-marker focus-visible:bg-marker-soft/60'
+                    : `text-ink can-hover:${HOVER_STEP} focus-visible:border-marker focus-visible:bg-marker-soft/60`
                 }`}
               >
                 {item.label}

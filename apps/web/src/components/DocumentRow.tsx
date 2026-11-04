@@ -3,9 +3,12 @@ import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
 import { Button, Checkbox } from '@/components/ui'
+import { chipClass } from '@/lib/chip'
 import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
+
+import { HOVER_STEP } from './button'
 
 type Props = {
   document: DocumentInfo
@@ -180,11 +183,7 @@ export function DocumentRow({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onFilterTag(tag)}
-                    className={`inline-flex min-h-11 items-center rounded-control border px-2 font-mono text-caption transition-colors duration-150 ease-out-quick md:min-h-7 ${
-                      active
-                        ? 'border-ink bg-ink text-sheet'
-                        : 'border-rule bg-paper text-ink-soft can-hover:border-ink-faint can-hover:text-ink'
-                    }`}
+                    className={chipClass(active)}
                   >
                     {tagLabel(tag)}
                   </button>
@@ -207,7 +206,7 @@ export function DocumentRow({
           onClick={startEditing}
           aria-label={`Переименовать «${name}»`}
           title="Переименовать"
-          className="relative z-10 hidden shrink-0 items-center justify-center rounded-control text-ink-faint transition-opacity duration-150 ease-out-quick can-hover:bg-rule/40 can-hover:text-ink focus-visible:opacity-100 md:flex md:size-8 md:opacity-50 md:hoverable:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          className={`relative z-10 hidden shrink-0 items-center justify-center rounded-control text-ink-faint transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink md:flex md:size-8`}
         >
           <svg
             viewBox="0 0 24 24"

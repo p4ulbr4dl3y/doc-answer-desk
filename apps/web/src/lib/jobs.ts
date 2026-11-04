@@ -9,11 +9,13 @@ export function jobTone(state: JobState) {
     case 'queued':
       return 'neutral' as const
     case 'running':
-      return 'amber' as const
+      // The badge already says «идёт»; a colour would make work look like a warning.
+      return 'neutral' as const
     case 'done':
       return 'green' as const
     case 'partial':
-      return 'amber' as const
+      // A partly read document is a result that needs attention, not a neutral state.
+      return 'red' as const
     case 'failed':
       return 'red' as const
     case 'cancelled':

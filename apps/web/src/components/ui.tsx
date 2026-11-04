@@ -197,7 +197,9 @@ export function Select({
         onKeyDown={onKeyDown}
         className={SELECT_TRIGGER[variant]}
       >
-        <span className="truncate">{options[selected]?.label ?? ''}</span>
+        <span className="truncate" title={options[selected]?.label}>
+          {options[selected]?.label ?? ''}
+        </span>
         <svg
           viewBox="0 0 12 8"
           fill="none"
@@ -248,7 +250,9 @@ export function Select({
                       index === active,
                     )} ${isSelected ? 'font-medium' : ''}`}
                   >
-                    <span className="truncate">{option.label}</span>
+                    <span className="truncate" title={option.label}>
+                      {option.label}
+                    </span>
                     {isSelected ? (
                       <svg
                         viewBox="0 0 24 24"
@@ -430,27 +434,39 @@ export function Card({
   title,
   subtitle,
   actions,
+  leading,
   children,
   className = '',
+  label,
 }: {
   title?: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
+  /** A control that belongs to the whole section, before its name: select-all, an icon. */
+  leading?: ReactNode
   children: ReactNode
   className?: string
+  /** The section's name when it has no visible heading. */
+  label?: string
 }) {
   return (
-    <section className={`rounded-panel border border-rule bg-sheet ${className}`}>
-      {title || subtitle || actions ? (
+    <section aria-label={label} className={`rounded-panel border border-rule bg-sheet ${className}`}>
+      {title || subtitle || actions || leading ? (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
-          <div className="min-w-0">
-            {title ? (
-              <h2 className="text-small font-medium tracking-tight text-ink">{title}</h2>
-            ) : (
-              <span />
-            )}
-            {subtitle ? <p className="text-caption text-ink-faint">{subtitle}</p> : null}
-          </div>
+          {leading}
+          {title || subtitle ? (
+            <div className="min-w-0 flex-1">
+              {title ? (
+                <h2
+                  title={typeof title === 'string' ? title : undefined}
+                  className="truncate font-serif text-title-sm text-ink"
+                >
+                  {title}
+                </h2>
+              ) : null}
+              {subtitle ? <p className="text-caption text-ink-faint">{subtitle}</p> : null}
+            </div>
+          ) : null}
           {actions}
         </header>
       ) : null}

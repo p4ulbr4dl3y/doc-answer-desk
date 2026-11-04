@@ -117,7 +117,7 @@ export function SessionHeader({
 
           {confirming ? (
             <div className="flex flex-wrap items-center gap-1">
-              <span className="text-caption text-ink-soft">Удалить диалог?</span>
+              <span className="text-caption text-ink-soft">Удалить диалог без возврата?</span>
               <ConfirmInline
                 actionLabel="Удалить"
                 busyLabel="Удаляю…"

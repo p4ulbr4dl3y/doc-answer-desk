@@ -162,7 +162,7 @@ export function DocumentHeader({
 
       {confirmDelete ? (
         <div ref={deleteRef} className="flex flex-wrap items-center gap-2">
-          <span className="text-small text-ink-soft">Удалить «{title}»?</span>
+          <span className="text-small text-ink-soft">Удалить «{title}» без возврата?</span>
           <ConfirmInline
             actionLabel="Удалить"
             busyLabel="Удаляю…"

@@ -100,6 +100,8 @@ export function SplitPanes({
   return (
     <div
       ref={splitRef}
+      id="doc-start"
+      tabIndex={-1}
       role="group"
       aria-label="Сравнение текста и скана"
       style={paneRoom === null ? undefined : { marginBottom: paneCancel }}

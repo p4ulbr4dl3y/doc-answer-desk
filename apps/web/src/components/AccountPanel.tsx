@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 
 import type { MeResponse } from '@/api/types'
 import { canManageAccess, canSignOut, describeKey } from '@/lib/account'
 import { THEME_LABELS } from '@/lib/theme'
 import type { Theme } from '@/lib/theme'
 
-import { Button } from './ui'
+import { ConfirmInline } from './ConfirmInline'
+import { HOVER_STEP } from './button'
 
 type Props = {
   me: MeResponse | undefined
@@ -37,9 +38,10 @@ export function AccountPanel({
 }: Props) {
   const facts = describeKey(me)
   const [confirming, setConfirming] = useState(false)
-  const keepRef = useRef<HTMLButtonElement>(null)
 
-  /** Arrow keys walk the rows; the menu is opened from a keyboard as often as from a mouse. */
+  // The popover and the row menu close the same way: Escape goes back one step — the
+  // question first, then the menu — and Tab leaves. A sheet keeps Tab inside itself, so
+  // its panel is told not to close there; the keys are otherwise identical.
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
       event.stopPropagation()
@@ -47,9 +49,11 @@ export function AccountPanel({
       else onClose()
       return
     }
-    // `Tab` leaves a menu, and a menu left behind stays on top of the page it was opened
-    // over. A sheet traps `Tab` instead, which is why this is not the default.
-    if (event.key === 'Tab' && closeOnTab) onClose()
+    if (event.key === 'Tab' && closeOnTab) {
+      event.preventDefault()
+      onClose()
+      return
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     const rows = [
       ...event.currentTarget.querySelectorAll<HTMLElement>(
@@ -85,7 +89,7 @@ export function AccountPanel({
             type="button"
             role="menuitem"
             onClick={onAccess}
-            className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-rule/40 focus-visible:bg-rule/40 md:min-h-0"
+            className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 md:min-h-0 md:px-2.5`}
           >
             {/* The same tick column the theme rows use, empty: one left edge for every word
                 in the menu, so the rows read as one list and not two. */}
@@ -105,7 +109,7 @@ export function AccountPanel({
           aria-checked={pref === option}
           autoFocus={pref === option}
           onClick={() => onTheme(option)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-rule/40 focus-visible:bg-rule/40 md:min-h-0"
+          className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 md:min-h-0 md:px-2.5`}
         >
           {/* The choice is a tick, not a fill: three rows of equal weight read as a list. */}
           <span aria-hidden="true" className="w-3 shrink-0 text-ink">
@@ -128,32 +132,19 @@ export function AccountPanel({
               <p className="pb-2 text-caption text-ink-soft">
                 Ключ будет забыт. Войти снова можно только с ним.
               </p>
-              <div className="flex gap-1">
-                <Button
-                  ref={keepRef}
-                  variant="secondary"
-                  size="sm"
-                  autoFocus
-                  onClick={() => setConfirming(false)}
-                  className="flex-1"
-                >
-                  Остаться
-                </Button>
-                <Button variant="danger" size="sm" onClick={onSignOut} className="flex-1">
-                  Выйти
-                </Button>
-              </div>
+              <ConfirmInline
+                cancelLabel="Остаться"
+                actionLabel="Выйти"
+                onCancel={() => setConfirming(false)}
+                onConfirm={onSignOut}
+              />
             </div>
           ) : (
             <button
               type="button"
               role="menuitem"
-              onClick={() => {
-                setConfirming(true)
-                // Focus moves to the safe choice, not to the destructive one.
-                requestAnimationFrame(() => keepRef.current?.focus())
-              }}
-              className="flex min-h-11 w-full items-center gap-2 rounded-control px-4 py-2 text-left text-small text-ink-soft md:px-2.5 transition-colors focus:outline-none can-hover:bg-rule/40 focus-visible:bg-rule/40 md:min-h-0"
+              onClick={() => setConfirming(true)}
+              className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 md:min-h-0 md:px-2.5`}
             >
               <span aria-hidden="true" className="w-3 shrink-0" />
               Выйти из сессии

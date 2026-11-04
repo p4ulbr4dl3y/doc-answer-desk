@@ -499,7 +499,7 @@ export function AccessScreen() {
                             <p className="text-small text-ink-soft">
                               {confirm.kind === 'rotate'
                                 ? `Новый секрет для «${confirm.key.name}». Прежний перестанет работать сразу, диалоги останутся.`
-                                : `«${confirm.key.name}» перестанет работать сразу. Диалоги и журнал останутся.`}
+                                : `«${confirm.key.name}» перестанет работать сразу, без возврата. Диалоги и журнал останутся.`}
                             </p>
                             {/* 8px, not 4: two bordered buttons closer than that read as one
                                 control split in two, and the safe choice must not look like

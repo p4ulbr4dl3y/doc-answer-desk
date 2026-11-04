@@ -18,6 +18,7 @@ import {
 import { ApiError, describeError } from '@/lib/errors'
 import { plural } from '@/lib/format'
 
+import { ConfirmInline } from './ConfirmInline'
 import { Button, Select } from './ui'
 
 /** What the server answered: the new revision, or the reason the write was refused. */
@@ -298,16 +299,18 @@ export function PageEditor({
         {confirming ? (
           // Two taps for an irreversible thing, in place: no dialog, no undo stack — the
           // sentence says what is lost, and the second button is the one that does it.
-          <span
+          <div
             className="ml-auto flex flex-wrap items-baseline gap-x-2 gap-y-1"
             data-layout-restore-confirm
           >
             <span className="text-caption text-ink">Правка страницы исчезнет.</span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={restoring}
-              onClick={async () => {
+            <ConfirmInline
+              cancelLabel="Оставить"
+              actionLabel="Вернуть"
+              busyLabel="Возвращаю…"
+              busy={restoring}
+              onCancel={() => setConfirming(false)}
+              onConfirm={async () => {
                 setFailure(null)
                 try {
                   await onRestore?.()
@@ -318,13 +321,8 @@ export function PageEditor({
                   setFailure({ label: 'Не сохранено', text: describeError(error) })
                 }
               }}
-            >
-              {restoring ? 'Возвращаю…' : 'Вернуть'}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-              Оставить
-            </Button>
-          </span>
+            />
+          </div>
         ) : null}
       </div>
     </div>

@@ -11,7 +11,8 @@ import {
 } from '@/api/queries'
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Button, Checkbox, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
+import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
+import { chipClass } from '@/lib/chip'
 import {
   encodeTag,
   filterDocuments,
@@ -553,9 +554,9 @@ export function CorpusScreen() {
         line up with the rows under them.
       */}
       {index.isPending || index.isError || shown.length > 0 || hasMore ? (
-        <section className="rounded-panel border border-rule bg-sheet">
-          <header className="flex items-center gap-3 border-b border-rule px-4 py-2.5">
-            {shown.length > 0 ? (
+        <Card
+          leading={
+            shown.length > 0 ? (
               <label
                 title="Выбрать все на этой странице"
                 className="flex size-11 shrink-0 items-center justify-center"
@@ -567,24 +568,17 @@ export function CorpusScreen() {
                 />
                 <span className="sr-only">Выбрать все на этой странице</span>
               </label>
-            ) : null}
-            {heading ? (
-              <h2
-                title={heading}
-                className="min-w-0 flex-1 truncate text-small font-medium tracking-tight text-ink"
-              >
-                {heading}
-              </h2>
-            ) : (
-              <span className="flex-1" />
-            )}
-            {pages ? (
+            ) : null
+          }
+          title={heading ?? undefined}
+          actions={
+            pages ? (
               <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
                 {pages}
               </span>
-            ) : null}
-          </header>
-
+            ) : null
+          }
+        >
           {index.isPending ? <ListSkeleton /> : null}
 
           {index.isError ? (
@@ -649,7 +643,7 @@ export function CorpusScreen() {
               </Button>
             </footer>
           ) : null}
-        </section>
+        </Card>
       ) : null}
     </div>
   )
@@ -676,12 +670,4 @@ function ListSkeleton() {
       ))}
     </ul>
   )
-}
-
-function chipClass(active: boolean): string {
-  return `min-h-11 rounded-control border px-2.5 py-1 font-mono text-caption transition-colors duration-150 ease-out-quick md:min-h-9 ${
-    active
-      ? 'border-ink bg-ink text-sheet'
-      : 'border-rule bg-sheet text-ink-soft can-hover:border-ink-faint can-hover:text-ink'
-  }`
 }

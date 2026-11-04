@@ -279,7 +279,9 @@ describe('destructive actions', () => {
 
     expect(revoke.mutate).not.toHaveBeenCalled()
     expect(
-      screen.getByText('«Анна П.» перестанет работать сразу. Диалоги и журнал останутся.'),
+      screen.getByText(
+        '«Анна П.» перестанет работать сразу, без возврата. Диалоги и журнал останутся.',
+      ),
     ).toBeDefined()
 
     await user.click(screen.getByRole('button', { name: 'Отмена' }))

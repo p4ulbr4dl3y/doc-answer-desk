@@ -4,7 +4,7 @@ import { fileName, formatBytes, plural } from '@/lib/format'
 import type { Uploads } from '@/hooks/uploads'
 
 import { buttonClass } from './button'
-import { Button, CloseButton, ErrorNotice } from './ui'
+import { Button, Card, CloseButton, ErrorNotice } from './ui'
 
 const ACCEPTED = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg'
 
@@ -58,7 +58,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
   const countLabel = `${drafts.length} ${plural(drafts.length, 'файл', 'файла', 'файлов')}`
 
   return (
-    <section aria-label="Файлы к загрузке" className="rounded-panel border border-rule bg-sheet">
+    <Card label="Файлы к загрузке">
       <ul className="divide-y divide-rule">
         {drafts.map((draft) => (
           <li key={draft.id} className="space-y-1 px-4 py-2.5">
@@ -139,6 +139,6 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
           <ErrorNotice error={uploads.error} title="Файл не загрузился" />
         </div>
       ) : null}
-    </section>
+    </Card>
   )
 }

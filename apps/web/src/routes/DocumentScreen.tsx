@@ -211,6 +211,7 @@ export function DocumentScreen() {
         onRename={actions.startRename}
         onReread={() => actions.setConfirmReread(true)}
         onDelete={() => actions.setConfirmDelete(true)}
+        source={source}
       />
 
       <DocumentHeader

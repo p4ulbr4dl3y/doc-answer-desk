@@ -2,6 +2,8 @@ import type { RefObject } from 'react'
 
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { Button } from '@/components/ui'
+import { useCopy } from '@/hooks/useCopy'
+import { fileName } from '@/lib/format'
 import type { Panel } from '@/lib/popover'
 
 import { OutlinePanel } from './Outline'
@@ -50,6 +52,7 @@ export function DocumentToolbar({
   onRename,
   onReread,
   onDelete,
+  source,
 }: {
   comparing: boolean
   searchOpen: boolean
@@ -83,7 +86,18 @@ export function DocumentToolbar({
   onRename: () => void
   onReread: () => void
   onDelete: () => void
+  /** The stored source line: its last segment is the file name copied from the menu. */
+  source: string
 }) {
+  const { state: copyState, copy } = useCopy()
+  const file = fileName(source)
+  const copyLabel =
+    copyState === 'copied'
+      ? 'Имя файла скопировано'
+      : copyState === 'failed'
+        ? 'Имя файла не скопировалось'
+        : 'Копировать имя файла'
+
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-2 ${
@@ -176,6 +190,7 @@ export function DocumentToolbar({
           label="Действия с документом"
           items={[
             { label: 'Печать', onSelect: () => window.print() },
+            ...(file ? [{ label: copyLabel, onSelect: () => void copy(file) }] : []),
             ...(allowed
               ? [
                   { label: 'Переименовать', onSelect: onRename },
@@ -236,6 +251,13 @@ export function DocumentToolbar({
           </div>
         ) : null}
       </div>
+      <span role="status" className="sr-only">
+        {copyState === 'copied'
+          ? 'Имя файла скопировано'
+          : copyState === 'failed'
+            ? 'Имя файла не скопировалось'
+            : ''}
+      </span>
     </div>
   )
 }

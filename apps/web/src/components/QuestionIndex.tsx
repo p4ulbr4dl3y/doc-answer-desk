@@ -4,6 +4,8 @@ import { useActiveTurn } from '@/hooks/useActiveTurn'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { revealInBox, scrollBehavior } from '@/lib/scroll'
 
+import { HOVER_STEP } from './button'
+
 export type QuestionItem = {
   seq: number
   text: string
@@ -136,9 +138,9 @@ export function QuestionIndex({
                   }}
                   /* The whole row is the target on a touch screen; under a mouse the line
                      itself is enough, so the row keeps its compact height there. */
-                  className={`flex min-h-11 min-w-0 flex-1 items-center text-caption leading-4 transition-colors duration-150 ease-out-quick md:min-h-7 ${
-                    here ? 'text-ink' : 'text-ink-soft'
-                  } can-hover:text-ink`}
+                  className={`flex min-h-11 min-w-0 flex-1 items-center rounded-control text-caption leading-4 transition-colors duration-150 ease-out-quick md:min-h-7 ${
+                    here ? 'text-ink' : `text-ink-soft can-hover:${HOVER_STEP} can-hover:text-ink`
+                  }`}
                 >
                   <span className="line-clamp-2">{item.text}</span>
                 </a>

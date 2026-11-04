@@ -25,7 +25,9 @@ export function PanelHead({
   return (
     <div className="flex items-center justify-between gap-2 px-4 pt-2.5">
       <p className="flex min-w-0 items-center gap-2 text-small font-medium text-ink">
-        <span className="truncate">{title}</span>
+        <span className="truncate" title={typeof title === 'string' ? title : undefined}>
+          {title}
+        </span>
         {hint ? (
           <span className="numeric shrink-0 text-caption font-normal text-ink-faint">{hint}</span>
         ) : null}

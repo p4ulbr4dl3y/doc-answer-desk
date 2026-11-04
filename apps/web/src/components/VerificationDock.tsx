@@ -13,6 +13,7 @@ import { useMoreBelow } from '@/hooks/useMoreBelow'
 import type { DocumentRef } from './Answer'
 import { CopyButton } from './CopyButton'
 import { Sheet } from './Sheet'
+import { HOVER_STEP } from './button'
 import { CloseButton } from './ui'
 
 /** Which source the answer called this one, and the question the fragment answered. */
@@ -196,7 +197,7 @@ export function VerificationDock({
               aria-label="Предыдущий источник"
               aria-keyshortcuts="K"
               title="Предыдущий источник (K)"
-              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink lg:size-8"
+              className={`flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink lg:size-8`}
             >
               ‹
             </button>
@@ -206,7 +207,7 @@ export function VerificationDock({
               aria-label="Следующий источник"
               aria-keyshortcuts="J"
               title="Следующий источник (J)"
-              className="flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink lg:size-8"
+              className={`flex size-11 items-center justify-center rounded-control text-read leading-none text-ink-soft transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink lg:size-8`}
             >
               ›
             </button>
@@ -317,7 +318,7 @@ function CitationPanel({
     <div className="space-y-4">
       <section>
         {/* What was said, above what the page says. Two left rules, two voices: the grey
-            one is the answer's own sentence, the amber one is the document. A reader
+            one is the answer's own sentence, the marker one is the document. A reader
             compares them here instead of scrolling up to find the claim again. */}
         {claim ? (
           <blockquote className="mb-3 border-l-2 border-rule pl-3">
