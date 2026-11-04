@@ -44,7 +44,7 @@ export function CommandPalette() {
         document.activeElement instanceof HTMLElement ? document.activeElement : null
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      if (!(event.metaKey || event.ctrlKey) || event.code !== 'KeyK') return
       // A browser may bind `Ctrl+K` to a search bar; a link-building shortcut belongs to
       // the page, and the hint under the list documents the choice.
       event.preventDefault()

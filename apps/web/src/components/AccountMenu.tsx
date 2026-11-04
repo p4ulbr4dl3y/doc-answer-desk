@@ -151,7 +151,7 @@ export function AccountTab({ active = false }: { active?: boolean }) {
           <div
             ref={panelRef}
             tabIndex={-1}
-            className="min-h-0 overflow-y-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] outline-none"
+            className="min-h-0 overflow-y-auto pb-[max(0.5rem,env(safe-area-inset-bottom))] outline-none" // design-allow: R6 ADR-0038
           >
             <AccountPanel
               me={me.data}

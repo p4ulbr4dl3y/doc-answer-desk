@@ -248,9 +248,14 @@ export function DocumentPicker({
                     className={`${OPTION_BASE} ${optionTone(index === current)} min-h-11 px-2 py-1 md:min-h-9`}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block line-clamp-2 text-small text-ink">{option.name}</span>
+                      <span className="block line-clamp-2 text-small text-ink" title={option.name}>
+                        {option.name}
+                      </span>
                       {source ? (
-                        <span className="numeric mt-0.5 block truncate font-mono text-caption text-ink-faint">
+                        <span
+                          className="numeric mt-0.5 block truncate font-mono text-caption text-ink-faint"
+                          title={source}
+                        >
                           {source}
                         </span>
                       ) : null}

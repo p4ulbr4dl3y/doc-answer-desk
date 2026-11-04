@@ -197,7 +197,7 @@ export function PageEditor({
               onChange={(event) =>
                 setDraft((current) => setText(current, block.id, event.target.value))
               }
-              className="field field-sizing-content max-h-[45dvh] min-h-16 resize-y font-serif"
+              className="field field-sizing-content max-h-[45dvh] min-h-16 resize-y font-serif" // design-allow: R7 ADR-0064
             />
           </li>
         ))}

@@ -6,7 +6,7 @@ import { meWith } from '@/api/client'
 import { describeError, isUnauthorized } from '@/lib/errors'
 import { setToken } from '@/lib/token'
 
-import { Button } from './ui'
+import { Button, Card } from './ui'
 
 /**
  * The gate. It appears only when the service rejects the stored credential, so a reader
@@ -51,7 +51,7 @@ export function TokenScreen() {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-8">
-      <div className="rounded-panel border border-rule bg-sheet p-6 shadow-sheet">
+      <Card className="p-6 shadow-sheet">
         <h1 className="font-serif text-heading text-ink">Ключ доступа</h1>
 
         {/* One field, one title: a field label here said "Вставьте ключ", the placeholder
@@ -108,7 +108,7 @@ export function TokenScreen() {
         <p className="mt-4 text-caption leading-5 text-ink-faint">
           Ключ выдаёт тот, кто настроил приложение.
         </p>
-      </div>
+      </Card>
     </main>
   )
 }

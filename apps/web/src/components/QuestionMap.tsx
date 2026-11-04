@@ -71,7 +71,7 @@ export function QuestionMap({
               the strip this sheet came out of, and a serif title here printed the same
               words twice within one screen. */}
           <header className="flex items-center gap-2 border-b border-rule px-4 py-2">
-            <p className="rule-label min-w-0 flex-1 truncate">Вопросы диалога</p>
+            <p className="rule-label min-w-0 flex-1 truncate" title="Вопросы диалога">Вопросы диалога</p>
             <CloseButton label="Закрыть вопросы" onClick={() => setOpen(false)} className="-mr-2" />
           </header>
           <div className="flex min-h-0 flex-1 flex-col px-4 py-3">

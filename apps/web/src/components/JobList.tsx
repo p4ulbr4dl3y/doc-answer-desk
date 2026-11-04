@@ -93,7 +93,10 @@ export function JobRow({
             >
               {jobNameLabel(job)}
             </span>
-            <span className="numeric block truncate font-mono text-caption text-ink-faint">
+            <span
+              className="numeric block truncate font-mono text-caption text-ink-faint"
+              title={formatWhen(job.created_at)}
+            >
               {formatWhen(job.created_at)}
               {running && jobStageLabel(job.stage) ? ` · ${jobStageLabel(job.stage)}` : null}
               {!running && job.state === 'done' && jobResultLabel(job)

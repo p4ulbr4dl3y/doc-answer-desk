@@ -114,7 +114,7 @@ export function QuestionIndex({
               /* The marker hangs into the margin on the left so the numbers stay on the
                  column's edge with «Вопросы»; on the right it stops at the column and keeps
                  a real inset, or the last word wraps flush against the edge. */
-              className={`-ml-4 rounded-control border-l-2 py-1 pr-4 pl-4 transition-colors duration-150 ease-out-quick ${
+              className={`-ml-4 rounded-control border-l-2 py-1 pr-4 pl-4 transition-colors duration-150 ease-out-quick ${ // design-allow: R9 ADR-0064
                 here ? 'border-marker bg-marker-soft/60' : 'border-transparent'
               }`}
             >
@@ -142,7 +142,7 @@ export function QuestionIndex({
                     here ? 'text-ink' : `text-ink-soft can-hover:${HOVER_STEP} can-hover:text-ink`
                   }`}
                 >
-                  <span className="line-clamp-2">{item.text}</span>
+                  <span className="line-clamp-2" title={item.text}>{item.text}</span>
                 </a>
               </div>
             </li>

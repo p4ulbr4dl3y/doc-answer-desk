@@ -305,7 +305,7 @@ const BOX =
 
 // A radio is a ring: the border shows the answer and the sheet stays visible in the middle.
 // The selected border is the only 2px line in the system; a hairline ring is invisible.
-const RADIO = `${BOX.replace('rounded-control', 'rounded-full')} checked:border-2 checked:border-ink checked:bg-sheet` // design-allow: radius
+const RADIO = `${BOX.replace('rounded-control', 'rounded-full')} checked:border-2 checked:border-ink checked:bg-sheet` // design-allow: R8 R9 ADR-0064
 
 type BoxProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -420,7 +420,7 @@ export function PageHeader({
       <div className="min-w-0 space-y-1.5">
         {back ? <div className="mb-1">{back}</div> : null}
         {eyebrow ? <p className="rule-label">{eyebrow}</p> : null}
-        <h1 className="font-serif text-heading tracking-[-0.01em] text-ink">{title}</h1>
+        <h1 className="font-serif text-heading tracking-[-0.01em] text-ink">{title}</h1>{/* design-allow: R3 ADR-0038 */}
         {description ? (
           <p className="max-w-xl text-body leading-6 text-ink-soft">{description}</p>
         ) : null}
@@ -560,14 +560,15 @@ export function Progress({ done, total }: { done: number; total: number | null }
   return (
     <div className="space-y-1.5">
       <div
-        className="h-1 overflow-hidden rounded-full bg-rule" // design-allow: radius
+        className="h-1 overflow-hidden rounded-full bg-rule" // design-allow: R8 ADR-0038
         role="progressbar"
+        aria-label="Ход обработки"
         aria-valuemin={0}
         aria-valuemax={total ?? undefined}
         aria-valuenow={total ? Math.min(done, total) : undefined}
       >
         <div
-          className="h-full rounded-full bg-ink transition-[width] duration-300 ease-out-quick" // design-allow: radius
+          className="h-full rounded-full bg-ink transition-[width] duration-300 ease-out-quick" // design-allow: R8 ADR-0038
           style={{ width: `${percent}%` }}
         />
       </div>

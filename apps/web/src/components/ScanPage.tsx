@@ -310,7 +310,7 @@ export function ScanPage({
           {hovered ? (
             <p
               data-hover-text="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-caption leading-snug text-sheet"
+              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-caption text-sheet"
             >
               {hovered.text}
             </p>

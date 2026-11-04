@@ -236,7 +236,7 @@ export function AppLayout() {
                 <>
                   <span
                     aria-hidden="true"
-                    className="ml-1.5 size-1.5 rounded-full bg-marker" // design-allow: radius
+                    className="ml-1.5 size-1.5 rounded-full bg-marker"
                   />
                   <span className="sr-only">
                     {fraction ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
@@ -276,7 +276,7 @@ export function AppLayout() {
         id="content"
         ref={contentRef}
         tabIndex={-1}
-        className={`mx-auto w-full max-w-7xl px-4 pb-28 outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${
+        className={`mx-auto w-full max-w-7xl px-4 pb-28 outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${ // design-allow: R6 ADR-0038
           session ? 'md:pb-0' : 'md:pb-16'
         } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`}
       >

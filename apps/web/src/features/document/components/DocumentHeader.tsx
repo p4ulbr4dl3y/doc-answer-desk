@@ -72,7 +72,7 @@ export function DocumentHeader({
     <header className="relative space-y-3 border-b border-rule pb-4">
       <div className="min-w-0">
         <h1
-          className={`line-clamp-3 break-words tracking-[-0.01em] text-ink ${
+          className={`line-clamp-3 break-words tracking-[-0.01em] text-ink ${ // design-allow: R3 ADR-0038
             fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading'
           }`}
           title={source && source !== title ? source : title}

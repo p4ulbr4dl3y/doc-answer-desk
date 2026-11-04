@@ -415,7 +415,7 @@
 
   /* Small caps for labels that are structure, not content. */
   .rule-label {
-    @apply font-mono text-caption font-medium uppercase tracking-[0.12em] text-ink-faint;
+    @apply font-mono text-caption font-medium uppercase tracking-[0.12em] text-ink-faint; /* design-allow: R3 ADR-0064 */
   }
 
   /*
@@ -491,7 +491,7 @@
    * focus treatment, so a select and an input cannot drift apart.
    */
   .field {
-    @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-read text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint can-hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body;
+    @apply min-h-11 w-full rounded-control border border-rule-strong bg-sheet px-2.5 text-read text-ink outline-none transition-colors duration-150 ease-out-quick placeholder:text-ink-faint can-hover:border-ink-faint focus:border-ink md:min-h-9 md:text-body; /* design-allow: R6 ADR-0038 */
   }
 
   /*

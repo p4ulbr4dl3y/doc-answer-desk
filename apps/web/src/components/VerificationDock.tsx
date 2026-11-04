@@ -102,7 +102,7 @@ export function VerificationDock({
         })
         return
       }
-      if (event.key === 'c' || event.key === 'с' || event.key === 'C' || event.key === 'С') {
+      if (event.code === 'KeyC') {
         event.preventDefault()
         copyRef.current?.click()
       }

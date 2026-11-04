@@ -140,7 +140,10 @@ function CitationRow({
         {index + 1}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-small ${missing ? 'text-ink-faint' : 'text-ink'}`}>
+        <span
+          className={`block truncate text-small ${missing ? 'text-ink-faint' : 'text-ink'}`}
+          title={label}
+        >
           {label}
         </span>
         {page ? (
@@ -169,7 +172,7 @@ function CitationRow({
         data-citation-key={citationKey(citation)}
         aria-current={active ? 'true' : undefined}
         onClick={() => onSelect(citation)}
-        className={`flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 ${
+        className={`flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 ${ // design-allow: R9 ADR-0064
           active ? ACTIVE_ROW : 'border-transparent'
         }`}
         title={label}

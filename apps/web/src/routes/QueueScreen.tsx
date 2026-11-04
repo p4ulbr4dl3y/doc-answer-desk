@@ -259,7 +259,7 @@ export function QueueScreen() {
         <div className="pointer-events-none fixed inset-0 z-40 flex bg-paper/85 p-3">
           {/* The frame is the whole listening area, so the frame is the page: a dashed badge
               in the middle promised less than `usePageDrop` answers to. */}
-          <div className="flex w-full flex-col items-center justify-center gap-2 rounded-panel border-2 border-dashed border-marker/60 px-6 text-center">
+          <div className="flex w-full flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-marker/60 px-6 text-center">
             <p className="text-body font-medium text-ink">Отпустите файлы</p>
             <p className="text-caption text-ink-faint">
               Они встанут в очередь здесь, ничего не отправится без нажатия

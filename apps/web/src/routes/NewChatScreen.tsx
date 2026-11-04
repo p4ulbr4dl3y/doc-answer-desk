@@ -160,7 +160,7 @@ export function NewChatScreen() {
             question has been asked. */}
         {asking ? null : (
           <header className="border-b border-rule pb-6">
-            <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">
+            <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">{/* design-allow: R3 ADR-0064 */}
               Что найти в документах?
             </h1>
           </header>

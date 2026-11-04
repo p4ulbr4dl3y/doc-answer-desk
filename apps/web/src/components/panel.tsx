@@ -76,7 +76,7 @@ export function SearchField({
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
           aria-label={label}
-          className="min-h-11 w-full border-0 bg-transparent text-read text-ink outline-none placeholder:text-ink-faint md:min-h-9 md:text-body"
+          className="min-h-11 w-full border-0 bg-transparent text-read text-ink outline-none placeholder:text-ink-faint md:min-h-9 md:text-body" // design-allow: R6 ADR-0038
           {...aria}
         />
       </span>

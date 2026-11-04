@@ -65,7 +65,7 @@ export function SessionHeader({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         {draft === null ? (
           <h1
-            className="line-clamp-3 min-w-0 flex-1 text-balance font-serif text-title tracking-[-0.01em] text-ink md:line-clamp-2"
+            className="line-clamp-3 min-w-0 flex-1 text-balance font-serif text-title tracking-[-0.01em] text-ink md:line-clamp-2" // design-allow: R3 ADR-0038
             title={title}
           >
             {title}

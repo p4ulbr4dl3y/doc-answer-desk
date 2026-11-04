@@ -297,7 +297,7 @@ export function Composer({
         rows={2}
         disabled={disabled || pending}
         aria-label="Вопрос"
-        className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
+        className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]" // design-allow: R6 ADR-0038
       />
 
       {/* On a phone the panel is part of the composer, not a popover: it sits above the

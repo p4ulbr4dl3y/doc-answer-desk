@@ -193,7 +193,7 @@ function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
-              className="mt-5 scroll-mt-24 font-serif text-title leading-7 tracking-[-0.01em] text-ink first:mt-0"
+              className="mt-5 scroll-mt-24 font-serif text-title tracking-[-0.01em] text-ink first:mt-0" // design-allow: R3 ADR-0038
             >
               <Text value={block.text} query={query} />
             </h2>

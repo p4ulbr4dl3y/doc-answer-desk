@@ -157,7 +157,7 @@ export function DocumentRow({
             // key, so it is set as one - mono, a step smaller - instead of dressing a
             // machine string up as the document's own words.
             className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 ${
-              fromFile ? 'font-mono text-caption' : 'text-body font-medium tracking-[-0.005em]'
+              fromFile ? 'font-mono text-caption' : 'text-body font-medium tracking-[-0.005em]' // design-allow: R3 ADR-0038
             }`}
             title={name}
           >

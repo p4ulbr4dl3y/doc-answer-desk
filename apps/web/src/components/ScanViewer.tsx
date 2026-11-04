@@ -132,7 +132,7 @@ export function ScanViewer({
         const box = boxRef.current?.getBoundingClientRect()
         if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1 / 1.4)
       }
-      if (event.key === '0') reset()
+      if (event.code === 'Digit0') reset()
     }
     document.addEventListener('keydown', onKey)
     return () => {
@@ -209,7 +209,7 @@ export function ScanViewer({
       aria-modal="true"
       aria-label="Просмотр скана"
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex flex-col bg-scrim print-hide outline-none"
+      className="fixed inset-0 z-50 flex flex-col bg-scrim print-hide outline-none" // design-allow: R6 ADR-0038
     >
       <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-on-dark">
         <p className="min-w-0 truncate text-small" title={caption ?? alt}>
