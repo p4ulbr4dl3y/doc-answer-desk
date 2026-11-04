@@ -56,6 +56,10 @@ def main() -> int:
     # trains twenty steps through the same path, which is the only kind of rehearsal that has ever
     # caught anything here (the last one checked tokens instead of the target's shape).
     max_steps = int(os.environ.get("SUFFICIENCY_MAX_STEPS", "-1"))
+    # Per-epoch evaluation shows three numbers at the end of three hours of waiting; per-25-step
+    # evaluation answers "does this clear the bar" at minute thirty, while the answer is still worth
+    # acting on. Overridable so the smoke run stays a smoke run.
+    every = int(os.environ.get("SUFFICIENCY_EVAL_STEPS", "25"))
 
     tokenizer = AutoTokenizer.from_pretrained(base)
     train_rows, train_labels = load(data_dir / "train.jsonl")
@@ -143,9 +147,11 @@ def main() -> int:
         # and survives the smoke run (`max_steps=20` would round 6% of it down to one step).
         warmup_steps=40,
         lr_scheduler_type="cosine",
-        eval_strategy="epoch",  # transformers < 4.46 spells it evaluation_strategy
-        save_strategy="epoch",
-        save_total_limit=2,
+        eval_strategy="steps",  # transformers < 4.46 spells it evaluation_strategy
+        eval_steps=every,
+        save_strategy="steps",
+        save_steps=every,
+        save_total_limit=3,
         load_best_model_at_end=True,
         metric_for_best_model="auc",
         greater_is_better=True,
