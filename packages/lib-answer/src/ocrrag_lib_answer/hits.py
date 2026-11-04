@@ -7,6 +7,7 @@ formatting, not retrieval - the order and the scores arrive already ranked.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import Final
 
@@ -17,6 +18,33 @@ from .text import TRUNCATION_MARKER, truncate_chars
 EMPTY_RESULT: Final = (
     "Результатов нет. Попробуй более широкий запрос или ответь по уже показанным фрагментам."
 )
+
+# The block header is the only structural delimiter the prompt has: a chunk that starts a
+# line with a forged header, `document=`, `Вопрос:` or a section label would read as a new
+# fragment (with an id the model may then cite) or as a new instruction. Such lines are
+# prefixed so they stay visibly inside the fragment body.
+_STRUCTURE_LINE: Final = re.compile(
+    r"(?mi)^[ \t]*(?="
+    r"\[[^\]\n]{1,200}\][ \t]*document[ \t]*="
+    r"|document[ \t]*="
+    r"|Вопрос[ \t]*:"
+    r"|Уже найденные фрагменты[ \t]*:"
+    r"|Новых фрагментов[ \t]*:"
+    r"|Фрагмент[ \t]*\d+[ \t]*:"
+    r"|Ответ предыдущей попытки"
+    r")"
+)
+QUOTED_PREFIX: Final = "(в тексте) "
+
+
+def escape_structure(text: str) -> str:
+    """Prefix lines that try to impersonate the prompt's own markup.
+
+    Only a line *start* is structural: a `[id] document=` inside a sentence is ordinary
+    text, while one at column zero would become a second fragment header. The prefix is
+    visible to the model, so a forged id is read as quoted document text, not as a header.
+    """
+    return _STRUCTURE_LINE.sub(QUOTED_PREFIX, text)
 
 
 def cut_at_boundary(text: str, limit: int) -> str:
@@ -39,14 +67,16 @@ def cut_at_boundary(text: str, limit: int) -> str:
 def format_hits(hits: Sequence[Hit], *, max_chars: int) -> str:
     """One block per hit. Stable order: the facade already ranked them.
 
-    A long chunk is cut at a block boundary and marked `(обрезано)`: the model must know
-    that it sees a prefix, not the whole fragment.
+    The `[id] document=... pages=...` line opens the block; the blank line before the next
+    header closes it. A long chunk is cut at a block boundary and marked `(обрезано)`: the
+    model must know that it sees a prefix, not the whole fragment. The body is passed
+    through `escape_structure`, so document text cannot forge a header of its own.
     """
     if not hits:
         return EMPTY_RESULT
     blocks = []
     for hit in hits:
-        text = cut_at_boundary(hit.chunk.text, max_chars)
+        text = escape_structure(cut_at_boundary(hit.chunk.text, max_chars))
         blocks.append(
             f"[{hit.chunk.id}] document={hit.chunk.document_id} "
             f"pages={hit.chunk.page_from}-{hit.chunk.page_to}\n{text}"
@@ -92,8 +122,10 @@ def select_hits(
 
 __all__ = [
     "EMPTY_RESULT",
+    "QUOTED_PREFIX",
     "TRUNCATION_MARKER",
     "cut_at_boundary",
+    "escape_structure",
     "format_hits",
     "select_hits",
 ]

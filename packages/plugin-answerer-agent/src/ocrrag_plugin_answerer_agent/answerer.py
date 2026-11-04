@@ -204,7 +204,7 @@ class AgentAnswerer:
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
-        messages.append({"role": "user", "content": user_message(query, initial_text)})
+        messages.append({"role": "user", "content": user_message(query, initial_text, prior)})
 
         cache: dict[SearchKey, list[Hit]] = {}
         tool_hits: dict[str, list[Hit]] = {}
@@ -337,11 +337,11 @@ class AgentAnswerer:
         """The deep-search instructions plus the concrete list of checked fragments.
 
         A model told only "search again" repeats the first query; a model told which ids
-        are already read searches differently.
+        are already read searches differently. Only structured facts go into the system
+        prompt: `prior.refusal_text` is model output over untrusted chunks and is passed
+        to the user turn as data, not as an instruction.
         """
         lines = [self._settings.recovery_prompt.strip()]
-        if prior.refusal_text.strip():
-            lines.append(f"Отказ первого прохода: {prior.refusal_text.strip()[:600]}")
         if checked:
             listed = ", ".join(sorted(checked))
             lines.append(f"Уже показанные chunk_id ({len(checked)}): {listed}")

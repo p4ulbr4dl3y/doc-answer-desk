@@ -18,8 +18,10 @@ from .citations import (
 )
 from .hits import (
     EMPTY_RESULT,
+    QUOTED_PREFIX,
     TRUNCATION_MARKER,
     cut_at_boundary,
+    escape_structure,
     format_hits,
     select_hits,
 )
@@ -40,6 +42,7 @@ __all__ = [
     "EMPTY_RESULT",
     "JSON_INSTRUCTION",
     "JSON_SCHEMA",
+    "QUOTED_PREFIX",
     "REFUSAL_RE",
     "SNIPPET_CHARS",
     "TRUNCATION_MARKER",
@@ -48,6 +51,7 @@ __all__ = [
     "citation_markers",
     "citing_sentence",
     "cut_at_boundary",
+    "escape_structure",
     "estimate_messages",
     "format_hits",
     "history_citations",
