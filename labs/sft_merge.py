@@ -49,6 +49,14 @@ def reason(row: dict[str, Any]) -> str | None:
     if variant in REFUSALS:
         if target.get("refused") is not True:
             return "refusal-that-answered"
+        # The builder refuses to *make* a refusal on a visible fact, but the gate never asked, and
+        # rows written before that machinery existed carry no `substituted`/`judge_answerable` to
+        # reveal it. Measured on `plain-v2`: 268 of 469 train refusals quote their own `reference`
+        # verbatim inside the window - i.e. 57% of the refusal signal taught the model to deny a
+        # fact lying in front of it. The check is a string comparison, so it costs nothing.
+        window = "\n".join(str(m.get("content") or "") for m in (row.get("messages") or [])[1:])
+        if window.strip() and sft_build.contains(window, row.get("reference") or ""):
+            return "refusal-on-visible-fact"
         return None
     if target.get("refused") is True:
         return "positive-refused"
