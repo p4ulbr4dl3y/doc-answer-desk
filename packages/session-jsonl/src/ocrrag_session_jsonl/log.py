@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal
 
 import anyio
-from ocrrag_core import Citation, OcrRagError, Spec, Turn
+from ocrrag_core import Citation, EscalationInfo, OcrRagError, Spec, Turn
 from pydantic import Field, TypeAdapter, ValidationError
 
 from .private_fs import ensure_private_dir, open_private_fd
@@ -150,6 +150,15 @@ class AssistantMessage(EventBase):
     text: str
     citations: tuple[Citation, ...] = ()
     attrs: dict[str, str] = Field(default_factory=dict)
+    # The answer's own verdicts, not something a reader re-guesses from its wording.
+    # Additive and optional: a journal written before these fields existed reads with the
+    # same defaults `Answer` uses, so no migration is needed and the format stays v2.
+    grounding: Literal["answerer", "auto"] = "answerer"
+    refused: bool | None = None
+    truncated: bool = False
+    # Who the deeper answerer was and how it ended. A reloaded dialogue shows the same
+    # "deep search" chip a live turn did instead of silently losing it.
+    escalation: EscalationInfo | None = None
 
 
 Event = Annotated[

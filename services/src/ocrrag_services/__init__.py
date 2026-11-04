@@ -77,16 +77,15 @@ from .service import (
     StageInfo,
     TableView,
 )
+from .session_views import AgentStepView, SessionMessage
 from .sessions import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_SESSIONS_ROOT,
     MAX_PAGE_SIZE,
     TITLE_CHARS,
-    AgentStepView,
     ChatService,
     SessionDetail,
     SessionInfo,
-    SessionMessage,
     SessionNotFound,
     SessionPage,
     list_sessions,

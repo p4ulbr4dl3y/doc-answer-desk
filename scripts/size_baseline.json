@@ -8,6 +8,5 @@
   "scripts/arch_check.py": 1857,
   "scripts/colab_eval_remote.py": 658,
   "scripts/eval_colab.py": 686,
-  "scripts/eval_colab_suite.py": 659,
-  "services/src/ocrrag_services/sessions.py": 564
+  "scripts/eval_colab_suite.py": 659
 }

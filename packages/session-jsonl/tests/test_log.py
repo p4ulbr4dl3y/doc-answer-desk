@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from ocrrag_core import Citation, Turn
+from ocrrag_core import Citation, EscalationInfo, Turn
 from ocrrag_session_jsonl import (
     FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
@@ -253,6 +253,61 @@ async def test_a_v1_journal_without_a_version_is_read_as_v1(tmp_path: Path):
     assert events[0].version == 1
     assert [event.type for event in events] == ["session", "user"]
     assert await log.history("s") == (Turn(role="user", text="вопрос"),)
+
+
+async def test_answer_verdicts_round_trip_through_the_journal(tmp_path: Path):
+    """The journal keeps the verdicts a live answer carried, not only its text."""
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    escalation = EscalationInfo(
+        answerer="deep",
+        outcome="refused",
+        first_refusal="ОТКАЗ: нет данных",
+        prior_chunks=2,
+        seconds=1.5,
+    )
+    await log.append(
+        "s",
+        AssistantMessage(
+            text="ОТКАЗ: искал синонимы",
+            grounding="auto",
+            refused=True,
+            truncated=True,
+            escalation=escalation,
+        ),
+    )
+
+    stored = (await log.read("s"))[-1]
+    assert isinstance(stored, AssistantMessage)
+    assert stored.grounding == "auto"
+    assert stored.refused is True
+    assert stored.truncated is True
+    assert stored.escalation == escalation
+
+
+async def test_an_old_assistant_line_reads_with_answer_defaults(tmp_path: Path):
+    """Additive fields: a journal written before them existed needs no migration."""
+    log = SessionLog(tmp_path)
+    await log.start("s", namespace="ns", pipeline_hash="h")
+    legacy = {
+        "v": 2,
+        "seq": 1,
+        "ts": "2026-01-01T00:00:00+00:00",
+        "type": "assistant",
+        "text": "старый ответ",
+        "citations": [],
+        "attrs": {},
+    }
+    with log.path("s").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(legacy, ensure_ascii=False) + "\n")
+
+    stored = (await log.read("s"))[-1]
+    assert isinstance(stored, AssistantMessage)
+    assert stored.text == "старый ответ"
+    assert stored.grounding == "answerer"
+    assert stored.refused is None
+    assert stored.truncated is False
+    assert stored.escalation is None
 
 
 async def test_a_future_format_version_is_refused_instead_of_guessed(tmp_path: Path):

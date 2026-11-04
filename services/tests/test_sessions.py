@@ -11,6 +11,7 @@ from ocrrag_core import (
     AnswerOptions,
     Citation,
     ConfigError,
+    EscalationInfo,
     Hit,
     HitsFound,
     Registry,
@@ -32,6 +33,7 @@ from ocrrag_services import (
     Forbidden,
     PipelineService,
     Principal,
+    SessionMessage,
     SessionNotFound,
     list_sessions,
 )
@@ -680,6 +682,72 @@ async def test_steps_survive_a_reload(tmp_path: Path) -> None:
         AgentStepView(step=2, kind="tool_search", query="подписал", hits=1),
     )
     assert detail.messages[0].steps == (), "a question carries no steps"
+
+
+class FlaggedAnswerer(FakeAnswerer):
+    """Answers with every verdict the journal used to drop, plus a step without hits."""
+
+    async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+        sink = opts.progress
+        assert sink is not None
+        sink(StepStarted(step=1, kind="tool_search", query="пусто"))
+        answer = await super().answer(query, hits, opts)
+        return answer.model_copy(
+            update={
+                "refused": True,
+                "truncated": True,
+                "grounding": "auto",
+                "escalation": EscalationInfo(
+                    answerer="deep",
+                    outcome="answered",
+                    first_refusal="ОТКАЗ: нет данных",
+                    prior_chunks=2,
+                    seconds=1.5,
+                ),
+                "attrs": {"model": "fake"},
+            }
+        )
+
+
+async def test_answer_verdicts_and_empty_steps_survive_a_reload(tmp_path: Path) -> None:
+    """A reloaded turn says the same thing a live one did: refusal, cut, deep search."""
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+    sessions = tmp_path / "sessions"
+    registry = _registry(FlaggedAnswerer())
+    spec = _spec(tmp_path)
+
+    async with await PipelineService.open(spec, registry=registry) as pipeline:
+        await pipeline.ingest_paths(LOCAL_PRINCIPAL, [document])
+
+    async with await ChatService.open(spec, sessions_root=sessions, registry=registry) as chat:
+        answer = await chat.ask(LOCAL_PRINCIPAL, "s1", "кто подписал акт")
+
+    events = await SessionLog(sessions).read("s1")
+    stored = events[-1]
+    assert isinstance(stored, AssistantMessage)
+    assert stored.refused is True
+    assert stored.truncated is True
+    assert stored.grounding == "auto"
+    assert stored.escalation == answer.escalation
+    assert stored.attrs == {"model": "fake"}
+
+    detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
+    message = detail.messages[-1]
+    assert message.refused is True
+    assert message.truncated is True
+    assert message.grounding == "auto"
+    assert message.escalation == answer.escalation
+    assert message.attrs == {"model": "fake"}
+    assert message.steps == (AgentStepView(step=1, kind="tool_search", query="пусто", hits=0),), (
+        "a step without hits is still how the answer was reached"
+    )
+
+
+def test_session_message_projects_every_answer_field() -> None:
+    """A new `Answer` field cannot be visible live and missing from a reloaded dialogue."""
+    assert set(Answer.model_fields) <= set(SessionMessage.model_fields)
+    assert set(Answer.model_fields) <= set(AssistantMessage.model_fields) | {"steps"}
 
 
 async def test_a_rename_changes_the_listed_title_but_not_the_header(tmp_path: Path) -> None:

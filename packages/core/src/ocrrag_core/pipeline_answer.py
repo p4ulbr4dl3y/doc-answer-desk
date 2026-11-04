@@ -41,6 +41,7 @@ from .types import (
 
 if TYPE_CHECKING:
     from .pipeline import Pipeline
+    from .spec import StageRef
 
 log = logging.getLogger(__name__)
 
@@ -125,6 +126,47 @@ def _scoped_multi_search(pipeline: Pipeline) -> MultiSearchFn:
         )
 
     return search_many
+
+
+def _declared_turn_budget(stage: StageRef | None) -> float | None:
+    """The wall-clock budget a stage declares for its own loop, when it declares one.
+
+    A plugin that owns a loop (the agent answerer) states it in `turn_budget_s`. The core
+    does not import plugin settings, so it reads the key from the stage config as part of
+    the answerer contract. Non-numeric and non-positive values are ignored here: the
+    plugin's own settings model owns that validation error.
+    """
+    if stage is None:
+        return None
+    raw = stage.config.get("turn_budget_s")
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    value = float(raw)
+    return value if value > 0 else None
+
+
+def _effective_budget(budget: float, stage: StageRef | None, field: str) -> float:
+    """A core wall-clock limit is a floor, never a shorter ceiling than the stage's budget.
+
+    `options.budget.deadline_s` is global, but an answerer that declares `turn_budget_s`
+    cannot finish inside a smaller deadline: the core would cut the turn before the
+    plugin reached its final reserve and wrote an answer. Rejecting the config would make
+    an existing agent pipeline unbuildable, so the core honours the declared budget and
+    logs the mismatch once per turn.
+    """
+    declared = _declared_turn_budget(stage)
+    if declared is None or declared <= budget:
+        return budget
+    name = stage.id or stage.plugin if stage is not None else "answerer"
+    log.warning(
+        "answerer:%s turn_budget_s=%gs exceeds %s=%gs; using %gs so it can finish",
+        name,
+        declared,
+        field,
+        budget,
+        declared,
+    )
+    return declared
 
 
 async def ask(
@@ -219,6 +261,11 @@ async def ask(
         )
 
         answerer = pipeline._need("answerer")
+        deadline = _effective_budget(
+            opts.budget.deadline_s,
+            pipeline.spec.primary_answerer(),
+            "options.budget.deadline_s",
+        )
         # The filter outlives the initial retrieval: every tool search an agentic answerer
         # runs inside this turn must stay inside the same documents (ADR-0010). The facade
         # reads it from the context, so a plugin that forgets `opts.flt` cannot widen it.
@@ -226,11 +273,11 @@ async def ask(
         try:
             with pipeline._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
                 try:
-                    with anyio.fail_after(opts.budget.deadline_s):
+                    with anyio.fail_after(deadline):
                         answer = await answerer.answer(query, found, answer_opts)
                 except TimeoutError as exc:
                     raise DeadlineExceeded(
-                        f"answerer:{answerer.name} exceeded {opts.budget.deadline_s}s"
+                        f"answerer:{answerer.name} exceeded {deadline}s"
                     ) from exc
             answer = pipeline._finalize(answer, found)
             if escalate and answer.refused is True:
@@ -292,9 +339,10 @@ async def _escalate(
 
     def shifted(event: ProgressEvent) -> None:
         # Both phases share one step list, so the second phase restarts after the
-        # first one's last step instead of overwriting it.
+        # hand-off step instead of overwriting it: `offset + 1` is the escalate step,
+        # and the deeper answerer's first move is `offset + 2`.
         moved = (
-            event.model_copy(update={"step": event.step + offset})
+            event.model_copy(update={"step": event.step + offset + 1})
             if isinstance(event, (StepStarted, HitsFound))
             else event
         )
@@ -305,6 +353,7 @@ async def _escalate(
         update={"prior": prior, "history": history, "progress": shifted}
     )
     budget = min(pipeline.spec.options.budget.escalation_s, pipeline.spec.options.budget.deadline_s)
+    budget = _effective_budget(budget, target, "options.budget.escalation_s")
     started = time.monotonic()
     name = target.id or target.plugin
     try:

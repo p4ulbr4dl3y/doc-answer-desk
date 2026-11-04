@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import anyio
 import pytest
 from helpers import DOC_URI, make_registry, make_spec
@@ -26,6 +28,7 @@ from ocrrag_core.testing import (
     FakeConnector,
     FakeSettings,
 )
+from pydantic import BaseModel, ConfigDict
 
 
 async def test_agentic_answerer_uses_injected_search():
@@ -101,6 +104,50 @@ async def test_budget_defaults_are_generous_but_finite():
     budget = BudgetOptions()
     assert budget.deadline_s == 120.0
     assert budget.stage_deadline_s == 300.0
+
+
+class _TurnBudgetSettings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    turn_budget_s: float = 45.0
+
+
+async def test_a_declared_turn_budget_raises_the_core_deadline(caplog: pytest.LogCaptureFixture):
+    """The global deadline must not kill a loop that declared a longer turn budget."""
+
+    class SlowAnswerer(FakeAnswerer):
+        settings_model = _TurnBudgetSettings
+
+        async def answer(self, query, hits, opts) -> Answer:  # type: ignore[override]
+            await anyio.sleep(0.2)
+            return Answer(text="успел")
+
+    base = make_spec()
+    options = StageOptions(
+        budget=BudgetOptions(deadline_s=0.01),
+        chunk=base.options.chunk,
+        retrieve=base.options.retrieve,
+    )
+    spec = make_spec(options=options)
+    stages = tuple(
+        stage.model_copy(update={"config": {"turn_budget_s": 5.0}})
+        if stage.port == "answerer"
+        else stage
+        for stage in spec.stages
+    )
+    spec = spec.model_copy(update={"stages": stages})
+    pipeline = await Pipeline.build(spec, make_registry(answerer={"fake": SlowAnswerer}))
+    try:
+        await pipeline.ingest(SourceRef(uri=DOC_URI))
+        with caplog.at_level(logging.WARNING):
+            answer = await pipeline.ask("оплата")
+    finally:
+        await pipeline.aclose()
+
+    assert answer.text == "успел", "0.01s deadline was raised to the declared 5s budget"
+    assert any("turn_budget_s=5" in record.message for record in caplog.records), (
+        "the mismatch is surfaced, not silently swallowed"
+    )
 
 
 async def test_history_is_not_part_of_pipeline_hash():

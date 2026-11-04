@@ -71,6 +71,28 @@ class _SearchingRefusal(_RecordingAnswerer):
         return answer
 
 
+class _SearchingDeep(_RecordingAnswerer):
+    """Answers after one tool search, with its own step numbering starting at 1."""
+
+    def __init__(self) -> None:
+        super().__init__(refused=False, text="нашёл")
+
+    async def answer(self, query: str, hits: list[Hit], opts: AnswerOptions) -> Answer:  # type: ignore[override]
+        answer = await super().answer(query, hits, opts)
+        sink = opts.progress
+        assert sink is not None, "the pipeline must always install a collector"
+        sink(StepStarted(step=1, kind="tool_search", query="синоним"))
+        sink(
+            HitsFound(
+                step=1,
+                kind="tool_search",
+                query="синоним",
+                hits=_citations("deep-1"),
+            )
+        )
+        return answer
+
+
 def _hits(*ids: str) -> list[Hit]:
     return [
         Hit(
@@ -213,6 +235,26 @@ async def test_the_deep_pass_gets_the_queries_and_chunks_of_the_first_one() -> N
     assert prior.chunk_ids == ("a", "b", "tool-1", "tool-2"), (
         "retrieved chunks first, then the tool hits, without duplicates"
     )
+
+
+async def test_the_escalate_step_survives_the_deep_pass() -> None:
+    """The hand-off is a step of the answer, not a placeholder the next step overwrites."""
+    primary = _SearchingRefusal()
+    deep = _SearchingDeep()
+    pipeline = await _build(primary, deep)
+    try:
+        answer = await pipeline.ask("аренда", hits=_hits("a", "b"), escalate=True)
+    finally:
+        await pipeline.aclose()
+
+    assert [(step.step, step.kind) for step in answer.steps] == [
+        (1, "tool_search"),
+        (2, "tool_search"),
+        (3, "escalate"),
+        (4, "tool_search"),
+    ]
+    assert answer.steps[2].query == "аренда", "the hand-off names the question it deepens"
+    assert answer.steps[3].query == "синоним", "the deeper pass starts after the hand-off"
 
 
 async def test_an_answer_without_refusal_is_not_escalated() -> None:
