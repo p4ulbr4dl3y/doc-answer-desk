@@ -69,14 +69,22 @@ NOW=$(field now)
 STALE=$(( (${NOW:-0} - ${MTIME:-0}) / 60 ))
 [ "${MTIME:-0}" = 0 ] && STALE=0
 
-if [ "$MERGED" = yes ] || [ "${EXIT_CODE:-none}" != none ]; then
-  say "FINISHED merged=$MERGED job_exit=${EXIT_CODE:-none}"
+# A job that exited is not a run that finished: at 06:13 a `ValueError` in `SFTConfig` read as
+# "FINISHED merged=no job_exit=1", which is the same line a completed run would print. Only a
+# `merged/` directory means the work is done.
+if [ "$MERGED" = yes ]; then
+  say "FINISHED merged=yes job_exit=${EXIT_CODE:-none}"
   printf '%s' "$METRICS" | python3 -c 'import json,sys
 line = sys.stdin.read().strip()
 if line:
     d = json.loads(line)
     print("last metrics: step", d.get("step"), "loss", d.get("loss"),
           "eval", d.get("eval_loss"), "elapsed_min", round(d.get("elapsed_min") or 0, 1))' 2>/dev/null
+  exit 1
+fi
+
+if [ "${EXIT_CODE:-none}" != none ] && [ "$MERGED" != yes ]; then
+  say "CRASHED job_exit=$EXIT_CODE and no merged model - read the job log"
   exit 1
 fi
 
