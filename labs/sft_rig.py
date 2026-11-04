@@ -168,6 +168,10 @@ def pick_chunks(
         ):
             if limit <= 0:
                 continue
+            # Paid work is dropped *before* the per-document window, not after it. Ranking first
+            # meant `per_document` counted the chunks we had already bought: on 2026-11-04 a top-up
+            # asked for 300 plain and got 27, because the first 40 chunks of 92 documents were paid
+            # and every other chunk of those documents was unreachable. A pool cap is not a budget.
             cursor.execute(
                 f"""select chunk_id, document_id, text, page_from, page_to, ns from (
                         select chunk_id, document_id, text, page_from, page_to, ns,
@@ -176,13 +180,12 @@ def pick_chunks(
                                ) as rn
                         from {TABLE}
                         where {where} and right(ns, 8) = %s
+                          and not (chunk_id = any(%s))
                     ) q where rn <= %s order by rn, md5(document_id)""",
-                (NS_SUFFIX, per_document),
+                (NS_SUFFIX, sorted(exclude) if exclude else [], per_document),
             )
             taken = 0
             for chunk_id, document_id, text, page_from, page_to, ns in cursor.fetchall():
-                if exclude and chunk_id in exclude:
-                    continue
                 if split and _split_of(document_id) != split:
                     continue
                 if shard and _shard_of(chunk_id) % shard[1] != shard[0]:
