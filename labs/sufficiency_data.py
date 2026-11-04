@@ -78,6 +78,11 @@ def build_pairs(split_dir: Path, out_dir: Path, per_fragment_chars: int) -> dict
                                 "document_id": meta["document_id"],
                                 "kind": meta["kind"],
                                 "label": int(meta["variant"] == "refusal"),
+                                # Both halves kept apart as well as joined: a dual-encoder head sees
+                                # two vectors, and parsing the joined text back into halves would be
+                                # the third copy of the markup regex.
+                                "question": question,
+                                "fragment": fragment[:per_fragment_chars],
                                 "text": render_pair(question, fragment[:per_fragment_chars]),
                             },
                             ensure_ascii=False,
