@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 
+import { trapTab } from '@/lib/dom'
+
 import { CloseButton } from './ui'
 
 type View = { scale: number; x: number; y: number }
@@ -36,6 +38,7 @@ export function ScanViewer({
 }) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 })
   const [gesture, setGesture] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const imageRef = useRef<HTMLImageElement>(null)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
@@ -88,7 +91,11 @@ export function ScanViewer({
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
+        return
       }
+      // The scan covers the page behind it: Tab must not walk into the document under
+      // the scrim while the reader is looking at the page on top of it.
+      if (trapTab(event, rootRef.current)) return
       if (event.key === '+' || event.key === '=') {
         const box = boxRef.current?.getBoundingClientRect()
         if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1.4)
@@ -169,6 +176,7 @@ export function ScanViewer({
 
   return createPortal(
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label="Просмотр скана"

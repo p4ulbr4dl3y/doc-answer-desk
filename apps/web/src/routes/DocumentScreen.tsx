@@ -171,7 +171,8 @@ export function DocumentScreen() {
         comparing={panes.comparing}
         searchOpen={find.searchOpen}
         onToggleSearch={find.toggle}
-        outline={outline.outline}
+        outline={outline.shownOutline}
+        outlineCount={outline.outline.length}
         outlineOpen={panels.outlineOpen}
         onToggleOutline={() => {
           panels.setPagesOpen(false)

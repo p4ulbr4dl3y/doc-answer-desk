@@ -7,6 +7,8 @@ import {
   type RefObject,
 } from 'react'
 
+import { trapTab } from '@/lib/dom'
+
 /**
  * The surface that comes up from the bottom edge on a phone and stands in the margin on a
  * wide screen — one box, one set of manners.
@@ -36,10 +38,6 @@ function usePanelMode(): boolean {
   }, [])
   return panel
 }
-
-/** Everything a keyboard can reach inside the surface, in reading order. */
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
  * Where the surface stands on a wide screen.
@@ -117,26 +115,7 @@ export function Sheet({
         return
       }
       if (event.key !== 'Tab' || !sheet) return
-      const box = ref.current
-      if (!box) return
-      // The list is the controls the surface holds, not the ones a layout engine happens
-      // to have measured: `offsetParent` is null for every element in a test renderer, and
-      // a trap that believes it is empty is no trap at all.
-      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)]
-      if (items.length === 0) return
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (!first || !last) return
-      if (
-        event.shiftKey &&
-        (document.activeElement === first || !box.contains(document.activeElement))
-      ) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
+      trapTab(event, ref.current)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -198,7 +177,7 @@ export function Sheet({
           onPointerUp={dragEnd}
           onPointerCancel={dragEnd}
         >
-          <span className="h-1 w-10 rounded-full bg-rule-strong" aria-hidden="true" />
+          <span className="h-1 w-10 bg-rule-strong" aria-hidden="true" />
         </div>
         {children}
       </aside>

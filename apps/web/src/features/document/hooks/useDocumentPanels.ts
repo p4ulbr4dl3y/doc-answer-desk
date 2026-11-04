@@ -25,15 +25,24 @@ export function useDocumentPanels() {
   useDismiss(outlineOpen, () => setOutlineOpen(false), [outlinePanelRef, outlineButtonRef])
 
   useEffect(() => {
-    if (!pagesOpen) return
+    if (!pagesOpen && !outlineOpen) return
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return
-      setPagesOpen(false)
-      pagesButtonRef.current?.focus()
+      // The panel that is open gives the keyboard back to the control that opened it, not
+      // to the top of the document.
+      if (pagesOpen) {
+        setPagesOpen(false)
+        pagesButtonRef.current?.focus()
+        return
+      }
+      if (outlineOpen) {
+        setOutlineOpen(false)
+        outlineButtonRef.current?.focus()
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [pagesOpen])
+  }, [pagesOpen, outlineOpen])
 
   return {
     pagesOpen,

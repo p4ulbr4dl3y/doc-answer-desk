@@ -23,6 +23,7 @@ export function DocumentToolbar({
   searchOpen,
   onToggleSearch,
   outline,
+  outlineCount,
   outlineOpen,
   onToggleOutline,
   outlineButtonRef,
@@ -54,6 +55,8 @@ export function DocumentToolbar({
   searchOpen: boolean
   onToggleSearch: () => void
   outline: OutlineItem[]
+  /** The whole outline, not the filtered view: the button must survive a filter. */
+  outlineCount: number
   outlineOpen: boolean
   onToggleOutline: () => void
   outlineButtonRef: RefObject<HTMLButtonElement | null>
@@ -86,7 +89,7 @@ export function DocumentToolbar({
       className={`flex flex-wrap items-center justify-between gap-2 ${
         searchOpen
           ? ''
-          : 'sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper/95 px-1 py-2 backdrop-blur md:top-14'
+          : 'sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper px-1 py-2 md:top-14'
       }`}
     >
       <button
@@ -102,7 +105,8 @@ export function DocumentToolbar({
           variant="ghost"
           size="sm"
           aria-expanded={searchOpen}
-          aria-label="Найти в тексте документа"
+          aria-label="В тексте — поиск по документу"
+          title="Найти в тексте документа"
           onClick={onToggleSearch}
         >
           <svg
@@ -119,7 +123,7 @@ export function DocumentToolbar({
           </svg>
           <span className="hidden sm:inline">В тексте</span>
         </Button>
-        {outline.length > 1 ? (
+        {outlineCount > 1 ? (
           <Button
             ref={outlineButtonRef}
             variant="ghost"
@@ -208,7 +212,7 @@ export function DocumentToolbar({
             />
           </div>
         ) : null}
-        {outlineOpen && outline.length > 1 ? (
+        {outlineOpen && outlineCount > 1 ? (
           <div
             ref={outlinePanelRef}
             style={{
