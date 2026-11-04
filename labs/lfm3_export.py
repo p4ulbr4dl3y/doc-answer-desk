@@ -146,7 +146,9 @@ def main() -> int:
             raise SystemExit(f"--system-prompt-file {args.system_prompt_file} is empty")
         digest = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()[:16]
         print(f"system prompt: {len(system_prompt)} chars, sha256 {digest}")
-    if args.json_target and not args.system_prompt_file:
+    if args.json_target and not args.system_prompt_file and not want_json_verdict(
+        rows[0]["messages"][0]["content"]
+    ):
         print(
             "warning: json targets without --system-prompt-file - the prompt does not ask for them"
         )
