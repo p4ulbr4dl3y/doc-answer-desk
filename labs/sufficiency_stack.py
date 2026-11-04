@@ -17,7 +17,9 @@ Usage: python labs/sufficiency_stack.py <pairs_dir> <out.json>
 from __future__ import annotations
 
 import json
+import os
 import sys
+import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
@@ -31,6 +33,14 @@ def load(path: Path) -> list[dict[str, object]]:
 
 
 def score_pairs(rows: list[dict[str, object]]) -> np.ndarray:
+    """Score through the served reranker when `RERANK_URL` is set, else through transformers.
+
+    The served path is the one that matters: llama.cpp returns raw logits and `transformers` returns
+    logits through a sigmoid, so the two are not interchangeable as numbers - only as an ordering.
+    """
+    url = os.environ.get("RERANK_URL")
+    if url:
+        return _score_over_http(url, rows)
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -53,6 +63,31 @@ def score_pairs(rows: list[dict[str, object]]) -> np.ndarray:
             logits = model(**batch).logits.reshape(-1).float().cpu().numpy()
         scores.append(1.0 / (1.0 + np.exp(-logits)))
     return np.concatenate(scores)
+
+
+def _score_over_http(url: str, rows: list[dict[str, object]]) -> np.ndarray:
+    scores: list[float] = []
+    for row in rows:
+        body = json.dumps(
+            {
+                "model": "ru-reranker-edge-150m",
+                "query": str(row["question"]),
+                "documents": [str(row["fragment"])],
+            }
+        ).encode()
+        request = urllib.request.Request(
+            f"{url.rstrip('/')}/v1/rerank",
+            data=body,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read())
+        results = payload.get("results") or []
+        if not results:
+            raise ValueError(f"no rerank result for {row.get('group')}")
+        # Raw logit, not a probability: the logistic regression below learns the scale anyway.
+        scores.append(float(results[0]["relevance_score"]))
+    return np.array(scores)
 
 
 def features(rows: list[dict[str, object]], scores: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
