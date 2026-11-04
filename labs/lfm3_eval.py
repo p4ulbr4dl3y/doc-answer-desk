@@ -58,6 +58,14 @@ def main() -> int:
     parser.add_argument("--max-tokens", type=int, default=400)
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--model", default="")
+    # llama.cpp can hold the decoder to a grammar. For a model that was never trained to answer in
+    # `{"answer", "refusal"}` this is the difference between 0 and 11 of 12 rows producing a verdict
+    # at all; what it cannot buy is the judgment inside the fields.
+    parser.add_argument(
+        "--json-schema",
+        action="store_true",
+        help="ask llama-server for a grammar-constrained {answer, refusal} object",
+    )
     parser.add_argument(
         "--reuse",
         action="append",
@@ -101,6 +109,22 @@ def main() -> int:
             }
             if args.model:
                 body["model"] = args.model
+            if args.json_schema:
+                body["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "verdict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "answer": {"type": "string"},
+                                "refusal": {"type": "boolean"},
+                            },
+                            "required": ["answer", "refusal"],
+                        },
+                    },
+                }
             started = time.monotonic()
             reply = client.post(url, json=body)
             reply.raise_for_status()

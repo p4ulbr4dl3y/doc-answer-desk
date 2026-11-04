@@ -32,13 +32,14 @@ from .text import (
     strip_tool_markup,
     truncate_chars,
 )
-from .verdict import JSON_INSTRUCTION, parse_verdict
+from .verdict import JSON_INSTRUCTION, JSON_SCHEMA, json_schema_body, parse_verdict
 
 __all__ = [
     "CITATION_RE",
     "DENIAL_RE",
     "EMPTY_RESULT",
     "JSON_INSTRUCTION",
+    "JSON_SCHEMA",
     "REFUSAL_RE",
     "SNIPPET_CHARS",
     "TRUNCATION_MARKER",
@@ -50,6 +51,7 @@ __all__ = [
     "estimate_messages",
     "format_hits",
     "history_citations",
+    "json_schema_body",
     "opens_with_denial",
     "parse_verdict",
     "refusal",

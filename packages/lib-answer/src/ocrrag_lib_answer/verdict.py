@@ -12,7 +12,7 @@ the instruction and the tolerant parser live here instead of in one plugin.
 from __future__ import annotations
 
 import json
-from typing import Final
+from typing import Any, Final
 
 JSON_INSTRUCTION: Final = (
     "\n\nФормат ответа: один JSON-объект без markdown и без пояснений:\n"
@@ -20,6 +20,29 @@ JSON_INSTRUCTION: Final = (
     ' "refusal": <true, если данных нет, иначе false>}}'
     "\nВ поле answer - обычный ответ; в refusal - именно то, отвечают ли фрагменты на вопрос."
 )
+
+
+# The schema the decoder is held to when the server can do grammars. It lives next to the parser
+# on purpose: the keys a provider is forced to emit and the keys a parser reads are one decision,
+# and a schema written in a yaml file somewhere else drifts from it invisibly. `tests` assert the
+# two agree.
+JSON_SCHEMA: Final[dict[str, Any]] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "answer": {"type": "string"},
+        "refusal": {"type": "boolean"},
+    },
+    "required": ["answer", "refusal"],
+}
+
+
+def json_schema_body() -> dict[str, Any]:
+    """The `response_format` that makes a structured verdict structural rather than hoped for."""
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": "verdict", "strict": True, "schema": JSON_SCHEMA},
+    }
 
 
 def parse_verdict(text: str) -> tuple[str, bool] | None:

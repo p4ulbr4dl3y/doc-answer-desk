@@ -43,6 +43,11 @@ def _lfm3(answerer: dict[str, Any]) -> dict[str, Any]:
     # runs a chat template that honours both, so the served shape matches the training one.
     config["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
     config["json_verdict"] = True
+    # The stand serves the shape it grades: with the grammar on, "did the model produce a verdict"
+    # stops being a question the report can answer, and the numbers that matter (refusals, figures)
+    # are read from the fields instead. Measured cost: the same 109 rows structure either way for a
+    # trained adapter, so the grammar only changes the failure mode of an untrained one.
+    config["json_schema"] = True
     config["max_tokens"] = 400
     # A spec with a single answerer must not declare a fallback, and `escalate_to` is a
     # string field: the key has to be absent, not null.

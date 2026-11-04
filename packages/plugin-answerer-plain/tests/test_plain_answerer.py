@@ -520,6 +520,95 @@ async def test_json_verdict_answers_without_the_text_marker():
     assert "Формат ответа: один JSON-объект" in bodies[0]["messages"][0]["content"]
 
 
+async def test_the_grammar_asks_for_exactly_the_keys_the_parser_reads():
+    """A schema and a parser that disagree is a prompt and a target that disagree, one layer down.
+
+    Measured on the adapter trained on prose targets: 0 of 12 replies were a verdict without the
+    grammar, 11 of 12 with it. The shape stops depending on what the model learned - which is why
+    the schema lives next to `parse_verdict` and this test compares them.
+    """
+    from ocrrag_lib_answer import JSON_SCHEMA, parse_verdict
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        schema = body["response_format"]["json_schema"]["schema"]
+        # Build a reply that satisfies the schema by construction: every required key, typed as the
+        # schema says, and nothing else.
+        payload = {
+            "answer": "Штраф 500 [d:2]"
+            if schema["properties"]["answer"]["type"] == "string"
+            else "",
+            "refusal": schema["properties"]["refusal"]["type"] != "boolean",
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True, json_schema=True)
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    sent = bodies[0]["response_format"]
+    assert sent["type"] == "json_schema"
+    assert sent["json_schema"]["schema"] == JSON_SCHEMA
+    assert set(JSON_SCHEMA["required"]) == {"answer", "refusal"}
+    assert parse_verdict(json.dumps({"answer": answer.text, "refusal": False})) == (
+        "Штраф 500 [d:2]",
+        False,
+    )
+    assert answer.refused is False
+
+
+async def test_the_grammar_is_off_unless_asked_for():
+    # A provider that cannot speak grammars must not be sent one: the deepseek stand reads the
+    # verdict from the text, and a 400 from the provider is not a refusal.
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_verdict=True)
+    try:
+        await plugin.answer(
+            "какой штраф", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert "response_format" not in bodies[0]
+
+
+async def test_an_explicit_schema_in_extra_body_wins_over_the_builtin_one():
+    # `extra_body` is the escape hatch for a provider whose schema differs; a typed field quietly
+    # overriding an explicit body is the same disease as a prompt and a target disagreeing.
+    bodies: list[dict[str, Any]] = []
+    custom = {"type": "json_object"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {"answer": "Штраф 500 [d:2]", "refusal": False}
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(
+        handler, json_verdict=True, json_schema=True, extra_body={"response_format": custom}
+    )
+    try:
+        await plugin.answer(
+            "какой штраф", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert bodies[0]["response_format"] == custom
+
+
 async def test_json_verdict_refusal_drops_citations_the_model_still_quoted():
     def handler(request: httpx.Request) -> httpx.Response:
         payload = {

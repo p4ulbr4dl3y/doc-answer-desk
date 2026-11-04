@@ -102,12 +102,15 @@ class PlainAnswerer(Answerer):
         # `deps` is deliberately unread: the plain mode has nothing to search with, so a
         # spec that wires one retrieval cannot turn it into a loop.
         self._settings = PlainSettings.model_validate(config)
+        # The grammar travels in the body like any other provider switch, so nothing below needs
+        # to know whether the shape is enforced or merely requested.
+        body = {**self._settings.extra_body, **self._settings.response_format}
         self._client = ChatClient(
             self._settings.base_url,
             model=self._settings.model,
             api_key=self._settings.api_key,
             headers=self._settings.headers,
-            extra_body=self._settings.extra_body,
+            extra_body=body,
             timeout_s=self._settings.timeout_s,
             retry_attempts=self._settings.retry_attempts,
             retry_backoff_s=self._settings.retry_backoff_s,
@@ -116,15 +119,15 @@ class PlainAnswerer(Answerer):
         # The provider can withdraw `response_format` mid-flight ("this response_format
         # type is unavailable now"), and the schema travels in `extra_body`, so the way
         # back to a text marker is a second client without it.
-        body = dict(self._settings.extra_body)
-        if self._settings.json_verdict and "response_format" in body:
-            body.pop("response_format")
+        textual_body = dict(body)
+        if self._settings.json_verdict and "response_format" in textual_body:
+            textual_body.pop("response_format")
             self._textual = ChatClient(
                 self._settings.base_url,
                 model=self._settings.model,
                 api_key=self._settings.api_key,
                 headers=self._settings.headers,
-                extra_body=body,
+                extra_body=textual_body,
                 timeout_s=self._settings.timeout_s,
                 retry_attempts=self._settings.retry_attempts,
                 retry_backoff_s=self._settings.retry_backoff_s,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ocrrag_core import Spec
-from ocrrag_lib_answer import JSON_INSTRUCTION
+from ocrrag_lib_answer import JSON_INSTRUCTION, json_schema_body
 from pydantic import Field, model_validator
 
 DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по документам. Отвечай на языке вопроса.
@@ -156,6 +156,16 @@ class PlainSettings(Spec):
     # marker the model may forget, and a refusal can never carry citations. Streaming is
     # off in this mode: raw JSON deltas are not an answer the listener can read.
     json_verdict: bool = False
+    # Hold the decoder to the verdict schema instead of asking for it. Measured on the
+    # adapter that was trained on prose targets: 0 of 12 replies were a verdict without
+    # this, 11 of 12 with it - the shape stops depending on what the model learned. What it
+    # does not buy is the judgement inside the fields: the same run agreed with the gold
+    # label 7 of 12 times, against 8 of 12 for a model trained on verdicts. So this is a
+    # serving guarantee, not a substitute for training, and it must never be the only
+    # reason a run looks structured. Requires a server that speaks grammar-constrained
+    # decoding (llama.cpp does); a provider that rejects the field is handled by the
+    # fallback client, which drops it and reads the text marker.
+    json_schema: bool = False
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     # A 1.7B model keeps talking past `stop` instructions; the ceiling is the only brake.
     max_tokens: int = Field(default=400, ge=1)
@@ -178,6 +188,20 @@ class PlainSettings(Spec):
     # Diagnostic sink: one JSONL record per turn, same shape as the agent's trace, so two
     # modes can be compared line by line. Not part of the pipeline hash.
     trace_path: str = ""
+
+    @property
+    def response_format(self) -> dict[str, Any]:
+        """The `response_format` this mode sends, or an empty dict.
+
+        `extra_body` wins when it carries one: it is the escape hatch for a provider whose
+        schema differs from ours, and a typed field quietly overriding an explicit body would
+        be the same class of bug as a prompt and a target disagreeing.
+        """
+        if not (self.json_verdict and self.json_schema):
+            return {}
+        if "response_format" in self.extra_body:
+            return {}
+        return {"response_format": json_schema_body()}
 
     @model_validator(mode="after")
     def _headers_are_single_line(self) -> PlainSettings:
