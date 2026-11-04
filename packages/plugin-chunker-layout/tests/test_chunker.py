@@ -11,6 +11,7 @@ from typing import cast
 
 import pytest
 from ocrrag_core.conformance.chunker import check_chunker
+from ocrrag_core.ports import Chunker
 from ocrrag_core.types import BBox, Block, BlockType, Chunk, ChunkOptions, Document, Page
 from ocrrag_plugin_chunker_layout import DEFAULT_DROP_TYPES, LayoutChunker, LayoutSettings
 from pydantic import ValidationError
@@ -160,6 +161,11 @@ async def test_conformance_on_real_pages(name: str) -> None:
     doc = DOCUMENTS[name]
     await check_chunker(chunker, doc)
     await check_chunker(chunker, doc, ChunkOptions(max_tokens=120, overlap=20, min_tokens=10))
+
+
+def test_port_is_structural() -> None:
+    assert isinstance(LayoutChunker(), Chunker)
+    assert not isinstance(object(), Chunker)
 
 
 async def test_empty_document_yields_nothing() -> None:

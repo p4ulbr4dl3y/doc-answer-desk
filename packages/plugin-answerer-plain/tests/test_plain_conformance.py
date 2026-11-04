@@ -7,6 +7,7 @@ import json
 import httpx
 from ocrrag_core import Hit
 from ocrrag_core.conformance import check_answerer
+from ocrrag_core.ports import Answerer
 from ocrrag_core.types import Chunk
 from ocrrag_plugin_answerer_plain import PlainAnswerer, PlainSettings
 
@@ -27,6 +28,11 @@ def handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(
         200, json={"choices": [{"message": {"content": content}, "finish_reason": "stop"}]}
     )
+
+
+def test_port_is_structural():
+    assert isinstance(PlainAnswerer(), Answerer)
+    assert not isinstance(object(), Answerer)
 
 
 async def test_plain_answerer_passes_the_answerer_conformance_suite():

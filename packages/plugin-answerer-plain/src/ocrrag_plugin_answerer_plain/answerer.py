@@ -32,7 +32,7 @@ from ocrrag_core import (
     PermanentError,
     ProgressSink,
 )
-from ocrrag_core.ports import Answerer, PluginDeps
+from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_answer import (
     append_history,
     citation_markers,
@@ -77,7 +77,7 @@ class _Stats:
     context_overflow: bool = False
 
 
-class PlainAnswerer(Answerer):
+class PlainAnswerer:
     """One retrieval, one answer: no tool loop, no second search by construction."""
 
     name = "plain"

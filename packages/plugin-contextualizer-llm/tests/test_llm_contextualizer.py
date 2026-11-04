@@ -11,6 +11,7 @@ import httpx
 import pytest
 from ocrrag_core import Block, Chunk, Document, LlmFailed, Page, PermanentError
 from ocrrag_core.conformance import check_contextualizer
+from ocrrag_core.ports import Contextualizer
 from ocrrag_plugin_contextualizer_llm import (
     DEFAULT_PROMPT,
     ContextualizerSettings,
@@ -101,6 +102,11 @@ async def test_conformance(tmp_path):
         await check_contextualizer(plugin, make_doc(), fresh=factory(refusing, cache_path=cache))
     finally:
         await plugin.aclose()
+
+
+def test_port_is_structural():
+    assert isinstance(LlmContextualizer(), Contextualizer)
+    assert not isinstance(object(), Contextualizer)
 
 
 async def test_prefix_goes_before_the_chunk_text():

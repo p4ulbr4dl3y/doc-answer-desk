@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 import anyio
 import httpx
 from ocrrag_core import Capabilities, Chunk, Document, LlmFailed, PermanentError
-from ocrrag_core.ports import Contextualizer, PluginDeps
+from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 SEPARATOR = "\n\n"
 
 
-class LlmContextualizer(Contextualizer):
+class LlmContextualizer:
     """Prefixes every chunk with a model-written sentence about its place in the document."""
 
     name = "llm"

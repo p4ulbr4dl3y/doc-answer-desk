@@ -27,7 +27,7 @@ from ocrrag_core import (
     RerankOptions,
     TransientError,
 )
-from ocrrag_core.ports import PluginDeps, Reranker
+from ocrrag_core.ports import PluginDeps
 from pydantic import BaseModel
 
 from .settings import LlamaCppRerankSettings
@@ -41,7 +41,7 @@ UBATCH_HINT = "too large to process"
 RERANK_SCORE_KIND = "rerank"
 
 
-class LlamaCppReranker(Reranker):
+class LlamaCppReranker:
     """Batch cross-encoder scores from an OpenAI-compatible rerank endpoint."""
 
     name = "llamacpp"

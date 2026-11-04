@@ -50,7 +50,7 @@ from ocrrag_core import (
     SearchFn,
     StepStarted,
 )
-from ocrrag_core.ports import Answerer, PluginDeps
+from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_answer import (
     JSON_INSTRUCTION,
     append_history,
@@ -120,7 +120,7 @@ class _Stats:
     deadline_hit: bool = False
 
 
-class AgentAnswerer(Answerer):
+class AgentAnswerer:
     """Bounded tool-calling loop: the model searches, the core enforces the deadline."""
 
     name = "agent"

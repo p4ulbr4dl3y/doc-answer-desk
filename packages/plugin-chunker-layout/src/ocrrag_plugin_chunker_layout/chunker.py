@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 import anyio
-from ocrrag_core.ports import Chunker, PluginDeps
+from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import Block, Capabilities, Chunk, ChunkOptions, Document
 from ocrrag_lib_layout import DEFAULT_GAP_RATIO
 from ocrrag_lib_layout import reading_order as geometric_order
@@ -635,7 +635,7 @@ def _page_counts(doc: Document, blocked: set[str]) -> dict[str, int]:
     return {text: len(pages) for text, pages in seen.items()}
 
 
-class LayoutChunker(Chunker):
+class LayoutChunker:
     """Packs consecutive blocks up to `max_tokens`, drops boilerplate by type."""
 
     name = "layout"

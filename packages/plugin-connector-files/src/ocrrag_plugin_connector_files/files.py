@@ -9,7 +9,7 @@ from types import MappingProxyType
 
 import anyio
 from ocrrag_core.errors import ConfigError, PermanentError, UnsupportedFormat
-from ocrrag_core.ports import Connector, PluginDeps
+from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import Capabilities, ConnectorInfo, RawDoc, SourceRef
 from pydantic import BaseModel, ConfigDict
 
@@ -48,7 +48,7 @@ def _media_type(suffix: str) -> str:
         raise UnsupportedFormat(f"no media type for suffix {suffix!r}") from exc
 
 
-class FilesConnector(Connector):
+class FilesConnector:
     """Serves every matching file under `root`; uris are root-relative posix paths."""
 
     name = "files"

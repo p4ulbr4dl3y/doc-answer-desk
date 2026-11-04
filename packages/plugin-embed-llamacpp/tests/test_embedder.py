@@ -13,6 +13,7 @@ import httpx
 import pytest
 from ocrrag_core import EmbedFailed, EmbedOptions, Registry, TransientError
 from ocrrag_core.conformance import check_embedder
+from ocrrag_core.ports import Embedder
 from ocrrag_plugin_embed_llamacpp import GigaEmbedder, GigaSettings
 
 DIM = 8
@@ -292,6 +293,11 @@ def test_plugin_is_discoverable_as_entry_point_giga():
     assert isinstance(plugin, GigaEmbedder)
     assert plugin.settings_model is GigaSettings
     assert plugin.dim == 1024
+
+
+def test_port_is_structural():
+    assert isinstance(GigaEmbedder(), Embedder)
+    assert not isinstance(object(), Embedder)
 
 
 async def test_passes_embedder_conformance_on_fake_transport():

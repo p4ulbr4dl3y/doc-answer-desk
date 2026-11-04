@@ -24,7 +24,7 @@ from ocrrag_core import (
     EmbedOptions,
     TransientError,
 )
-from ocrrag_core.ports import Embedder, PluginDeps
+from ocrrag_core.ports import PluginDeps
 from pydantic import BaseModel
 
 from .settings import GigaSettings
@@ -37,7 +37,7 @@ RETRYABLE_STATUS: frozenset[int] = frozenset({408, 425, 429})
 UBATCH_HINT = "too large to process"
 
 
-class GigaEmbedder(Embedder):
+class GigaEmbedder:
     """Mean-pooled, L2-normalised vectors from an OpenAI-compatible embeddings endpoint."""
 
     name = "giga"

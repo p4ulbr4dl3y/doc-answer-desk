@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from ocrrag_core.conformance.connector import check_connector
 from ocrrag_core.errors import ConfigError, PermanentError, UnsupportedFormat
+from ocrrag_core.ports import Connector
 from ocrrag_core.types import SourceRef
 from ocrrag_plugin_connector_files import DEFAULT_PATTERNS, FilesConnector, FilesSettings
 
@@ -42,6 +43,11 @@ async def _refs(connector: FilesConnector) -> list[SourceRef]:
 async def test_conformance(tmp_path: Path) -> None:
     connector = await _connector(_tree(tmp_path))
     await check_connector(connector)
+
+
+def test_port_is_structural() -> None:
+    assert isinstance(FilesConnector(), Connector)
+    assert not isinstance(object(), Connector)
 
 
 async def test_discovery_is_sorted_and_filtered(tmp_path: Path) -> None:

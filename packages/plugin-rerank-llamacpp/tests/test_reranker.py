@@ -17,6 +17,7 @@ from ocrrag_core import (
     TransientError,
 )
 from ocrrag_core.conformance import check_reranker
+from ocrrag_core.ports import Reranker
 from ocrrag_plugin_rerank_llamacpp import LlamaCppReranker, LlamaCppRerankSettings
 
 API = "http://rerank.test"
@@ -302,6 +303,11 @@ async def test_accepts_tei_score_key():
     finally:
         await reranker.aclose()
     assert out[0].score == 1.5
+
+
+def test_port_is_structural():
+    assert isinstance(LlamaCppReranker(), Reranker)
+    assert not isinstance(object(), Reranker)
 
 
 async def test_passes_conformance():

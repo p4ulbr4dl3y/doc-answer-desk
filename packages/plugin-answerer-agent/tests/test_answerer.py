@@ -22,6 +22,7 @@ from ocrrag_core import (
     estimate_tokens,
 )
 from ocrrag_core.conformance import check_answerer
+from ocrrag_core.ports import Answerer
 from ocrrag_core.types import Chunk
 from ocrrag_lib_answer import (
     EMPTY_RESULT,
@@ -358,6 +359,11 @@ async def test_setup_requires_search_facade():
     plugin = AgentAnswerer(transport=httpx.MockTransport(lambda request: httpx.Response(200)))
     with pytest.raises(PermanentError, match="search"):
         await plugin.setup(AgentSettings(), PluginDeps())
+
+
+def test_port_is_structural():
+    assert isinstance(AgentAnswerer(), Answerer)
+    assert not isinstance(object(), Answerer)
 
 
 async def test_agent_passes_answerer_conformance_with_tool_citations():
