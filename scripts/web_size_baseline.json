@@ -1,6 +1,5 @@
 {
   "apps/web/src/api/client.ts": 466,
-  "apps/web/src/api/queries.ts": 768,
   "apps/web/src/components/Composer.tsx": 408,
   "apps/web/src/components/SourceLine.tsx": 425,
   "apps/web/src/components/ui.tsx": 570,

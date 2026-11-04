@@ -1,0 +1,212 @@
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import * as api from '@/api/client'
+import { sessionKeys } from '@/api/keys'
+import { askStream } from '@/api/stream'
+import type { AskStreamBody, AskStreamEvent, StepKind } from '@/api/stream'
+import type { AskResponse, Citation } from '@/api/types'
+import { isCancelled } from '@/lib/errors'
+
+/** Newest dialogues first; `before` walks the whole journal, not a fixed tail.
+ *
+ * `q` narrows the history on the server, before the cursor: the column shows twenty rows,
+ * and a filter applied to those twenty would answer «не найдено» about dialogues it never
+ * looked at. The previous page stays on screen while the next answer travels
+ * (`keepPreviousData`), so typing does not blink the list out and back in.
+ */
+export function useSessions(limit = 20, options: { enabled?: boolean; q?: string } = {}) {
+  const needle = (options.q ?? '').trim()
+  return useInfiniteQuery({
+    queryKey: sessionKeys.list(limit, needle),
+    queryFn: ({ pageParam }) => api.listSessions({ before: pageParam, limit, q: needle }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_before ?? undefined,
+    enabled: options.enabled ?? true,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * Older messages are fetched backwards from the newest page (`before` is a `seq`).
+ * Pages are therefore newest-first; the screen flattens them in reverse to render a
+ * dialogue in reading order.
+ */
+export function useSession(sessionId: string, limit = 30) {
+  return useInfiniteQuery({
+    queryKey: sessionKeys.one(sessionId),
+    queryFn: ({ pageParam }) => api.sessionDetail(sessionId, { before: pageParam, limit }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.next_before ?? undefined,
+    enabled: sessionId.length > 0,
+  })
+}
+
+export type LiveStep = {
+  step: number
+  kind: StepKind
+  query: string
+  hits: Citation[]
+  durationMs: number
+}
+
+export type LiveTurn = {
+  /** The question as typed, shown above the stream so the screen is not blank. */
+  query: string
+  steps: LiveStep[]
+  text: string
+  phase: 'streaming' | 'done'
+  answer: AskResponse | null
+  /** Epoch ms the turn started: the live line counts its own wait, not the page's. */
+  startedAt: number
+}
+
+function withStep(steps: LiveStep[], event: Extract<AskStreamEvent, { type: 'step' }>): LiveStep[] {
+  const next: LiveStep = {
+    step: event.step,
+    kind: event.kind,
+    query: event.query,
+    hits: [],
+    durationMs: 0,
+  }
+  return [...steps.filter((item) => item.step !== event.step), next].sort(
+    (left, right) => left.step - right.step,
+  )
+}
+
+function withHits(steps: LiveStep[], event: Extract<AskStreamEvent, { type: 'hits' }>): LiveStep[] {
+  const found: LiveStep = {
+    step: event.step,
+    kind: event.kind,
+    query: event.query,
+    hits: event.hits,
+    durationMs: event.durationMs,
+  }
+  const known = steps.some((item) => item.step === event.step)
+  return known
+    ? steps.map((item) => (item.step === event.step ? found : item))
+    : [...steps, found].sort((left, right) => left.step - right.step)
+}
+
+/**
+ * Ask one question and watch the turn: steps arrive, then text, then the whole answer.
+ *
+ * The streamed text is a preview; `answer` is the truth. Keeping both means a client that
+ * missed every delta still ends with exactly what the journal recorded. Aborting clears
+ * the preview and reports nothing: a stopped turn is not a failure.
+ */
+export function useLiveAsk() {
+  const client = useQueryClient()
+  const inFlight = useRef<AbortController | null>(null)
+  const [live, setLive] = useState<LiveTurn | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => () => inFlight.current?.abort(), [])
+
+  const cancel = useCallback(() => {
+    inFlight.current?.abort()
+    inFlight.current = null
+    setPending(false)
+    setLive(null)
+  }, [])
+
+  const ask = useCallback(
+    async (body: AskStreamBody): Promise<AskResponse | null> => {
+      inFlight.current?.abort()
+      const controller = new AbortController()
+      inFlight.current = controller
+      setError(null)
+      setPending(true)
+      setLive({
+        query: body.query.trim(),
+        steps: [],
+        text: '',
+        phase: 'streaming',
+        answer: null,
+        startedAt: Date.now(),
+      })
+      // A superseded turn must not write into the turn that replaced it. The check runs
+      // now, not inside the updater: React may defer updaters past `finally`.
+      const update = (change: (prev: LiveTurn) => LiveTurn) => {
+        if (inFlight.current !== controller) return
+        setLive((prev) => (prev ? change(prev) : prev))
+      }
+      try {
+        let answer: AskResponse | null = null
+        for await (const event of askStream(body, controller.signal)) {
+          if (event.type === 'step') {
+            update((prev) => ({ ...prev, steps: withStep(prev.steps, event) }))
+          } else if (event.type === 'hits') {
+            update((prev) => ({ ...prev, steps: withHits(prev.steps, event) }))
+          } else if (event.type === 'delta') {
+            update((prev) => ({ ...prev, text: prev.text + event.text }))
+          } else {
+            answer = event.response
+            update((prev) => ({
+              ...prev,
+              text: event.response.answer.text,
+              phase: 'done',
+              answer: event.response,
+            }))
+          }
+        }
+        if (inFlight.current !== controller) return null
+        if (!answer) {
+          // A stream that ended without an answer is a failure, not an empty answer.
+          setLive(null)
+          setError(new Error('Ответ не пришёл. Попробуйте ещё раз.'))
+          return null
+        }
+        // The journal is written before the stream closes, so the refetch sees the turn.
+        void client.invalidateQueries({ queryKey: sessionKeys.all })
+        if (body.session) {
+          void client.invalidateQueries({ queryKey: sessionKeys.one(body.session) })
+        }
+        return answer
+      } catch (cause) {
+        if (inFlight.current !== controller) return null
+        setLive(null)
+        if (isCancelled(cause)) return null
+        setError(cause)
+        // The caller restores the question: a failure is not a delivered answer.
+        throw cause
+      } finally {
+        if (inFlight.current === controller) {
+          inFlight.current = null
+          setPending(false)
+        }
+      }
+    },
+    [client],
+  )
+
+  return { ask, cancel, live, pending, error }
+}
+
+/** Rename is an event, not a rewrite: the list and the open dialogue refresh. */
+export function useRenameSession(sessionId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (title: string) => api.renameSession(sessionId, title),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: sessionKeys.all })
+      void client.invalidateQueries({ queryKey: sessionKeys.one(sessionId) })
+    },
+  })
+}
+
+export function useDeleteSession(sessionId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.deleteSession(sessionId),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: sessionKeys.all })
+    },
+  })
+}
