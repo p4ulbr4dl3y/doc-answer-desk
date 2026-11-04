@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -80,6 +81,20 @@ def _client(tmp_path: Path, *, root_scopes: tuple[str, ...] = ADMIN_SCOPES) -> T
 
 def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def leaky_umask() -> Iterator[None]:
+    """`open` would create a 0644 file here; the mode must come from the writer."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
 
 
 def _mint(
@@ -511,3 +526,32 @@ async def test_a_slow_fsync_does_not_stall_the_event_loop(
 
     assert ticks == 1
     assert KeyStore.open(tmp_path / "keys.json").list()
+
+
+async def test_the_keys_file_audit_log_and_directory_are_owner_only(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    root = tmp_path / "ocrrag"
+    store = KeyStore.open(root / "keys.json")
+
+    await store.create(name="Анна", scopes=("ask",), expires_at=None, actor="root")
+
+    assert _mode(root / "keys.json") == 0o600
+    assert _mode(root / "audit.jsonl") == 0o600
+    assert _mode(root) == 0o700
+
+
+async def test_rewriting_a_permissive_keys_file_and_audit_tightens_them(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    path = tmp_path / "keys.json"
+    audit = tmp_path / "audit.jsonl"
+    store = KeyStore.open(path)
+    await store.create(name="Анна", scopes=("ask",), expires_at=None, actor="root")
+    os.chmod(path, 0o644)
+    os.chmod(audit, 0o644)
+
+    await store.create(name="Борис", scopes=("search",), expires_at=None, actor="root")
+
+    assert _mode(path) == 0o600, "an existing 0644 keys file must not stay world-readable"
+    assert _mode(audit) == 0o600, "an existing 0644 audit log must not stay world-readable"

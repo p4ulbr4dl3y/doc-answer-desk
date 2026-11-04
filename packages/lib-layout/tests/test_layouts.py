@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,20 @@ from ocrrag_lib_layout import (
     LayoutNotFound,
     versions_for_pages,
 )
+
+
+@pytest.fixture
+def leaky_umask() -> Iterator[None]:
+    """`open` would create a 0644 file here; the mode must come from the writer."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
 
 
 def _page(index: int = 0, *texts: str) -> Page:
@@ -180,3 +196,31 @@ def test_the_file_on_disk_names_its_format(tmp_path: Path) -> None:
 
     assert payload["version"] == 1
     assert payload["versions"][0]["page"]["index"] == 0
+
+
+def test_the_versions_file_audit_log_and_directory_are_owner_only(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    root = tmp_path / "ocrrag"
+    store = LayoutStore(root / "layouts.json")
+    store.put("doc-1", _page(0, "правка"), expected_revision=0, author="key:k1")
+
+    assert _mode(root / "layouts.json") == 0o600
+    assert _mode(root / "layout-audit.jsonl") == 0o600
+    assert _mode(root) == 0o700
+
+
+def test_rewriting_a_permissive_versions_file_and_audit_tightens_them(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    path = tmp_path / "layouts.json"
+    audit = tmp_path / "layout-audit.jsonl"
+    store = LayoutStore(path)
+    store.put("doc-1", _page(0, "первая"), expected_revision=0, author="key:k1")
+    os.chmod(path, 0o644)
+    os.chmod(audit, 0o644)
+
+    store.put("doc-1", _page(0, "вторая"), expected_revision=1, author="key:k2")
+
+    assert _mode(path) == 0o600
+    assert _mode(audit) == 0o600

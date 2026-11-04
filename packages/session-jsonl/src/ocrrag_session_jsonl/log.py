@@ -26,6 +26,8 @@ import anyio
 from ocrrag_core import Citation, OcrRagError, Spec, Turn
 from pydantic import Field, TypeAdapter, ValidationError
 
+from .private_fs import ensure_private_dir, open_private_fd
+
 # A session id is minted by whoever starts the dialogue, so the rule is a wire contract,
 # not a filesystem detail: a browser must be able to generate one that the server accepts.
 SESSION_ID_PATTERN: Final[str] = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
@@ -289,9 +291,9 @@ class SessionLog:
     # --- sync internals (thread offload) -----------------------------------
 
     def _start_sync(self, path: Path, line: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(path.parent)
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fd = open_private_fd(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         except FileExistsError as exc:
             raise SessionExists(f"session already exists: {path.name}") from exc
         try:
@@ -302,7 +304,7 @@ class SessionLog:
 
     def _append_sync(self, path: Path, event: Event) -> Event:
         try:
-            fd = os.open(path, os.O_RDWR | os.O_APPEND)
+            fd = open_private_fd(path, os.O_RDWR | os.O_APPEND)
         except FileNotFoundError as exc:
             raise SessionNotFound(f"session not found: {path.name}") from exc
         try:

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -24,6 +23,8 @@ from anyio.abc import TaskGroup
 from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError
 from ocrrag_services import IngestReport, PipelineService, Principal, expand_paths
 from ocrrag_services.documents import authorize_paths
+
+from .private_fs import ensure_private_dir, write_private_text
 
 log = logging.getLogger(__name__)
 
@@ -579,23 +580,17 @@ class JobRegistry:
         root = self._root
         if root is None:
             return
-        root.mkdir(parents=True, exist_ok=True)
-        target = root / f"{job_id}.json"
-        temporary = root / f".{job_id}.{secrets.token_hex(4)}.json.tmp"
-        try:
-            with temporary.open("w", encoding="utf-8") as file:
-                json.dump(payload, file, ensure_ascii=False, separators=(",", ":"))
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temporary, target)
-        finally:
-            temporary.unlink(missing_ok=True)
+        ensure_private_dir(root)
+        write_private_text(
+            root / f"{job_id}.json",
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        )
 
     def _read_all(self) -> list[dict[str, Any]]:
         root = self._root
         if root is None:
             return []
-        root.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(root)
         payloads: list[dict[str, Any]] = []
         for path in sorted(root.glob("*.json")):
             try:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,20 @@ from ocrrag_session_jsonl import (
     UserMessage,
     effective_title,
 )
+
+
+@pytest.fixture
+def leaky_umask() -> Iterator[None]:
+    """`open` would create a 0644 file here; the mode must come from the writer."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
 
 
 async def test_start_append_read_and_history(tmp_path: Path):
@@ -308,3 +324,28 @@ def test_a_journal_with_neither_title_nor_question_stays_nameless():
     started = SessionStarted(session_id="s", namespace="ns", pipeline_hash="h")
 
     assert effective_title([started], started.title) == ""
+
+
+async def test_a_journal_and_its_directory_are_owner_only(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    root = tmp_path / "sessions"
+    log = SessionLog(root)
+
+    await log.start("s1", namespace="ns", pipeline_hash="h", model="m")
+
+    assert _mode(log.path("s1")) == 0o600
+    assert _mode(root) == 0o700
+
+
+async def test_appending_tightens_an_existing_permissive_journal(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    log = SessionLog(tmp_path)
+    await log.start("s1", namespace="ns", pipeline_hash="h", model="m")
+    path = log.path("s1")
+    os.chmod(path, 0o644)
+
+    await log.append("s1", UserMessage(seq=1, text="какой штраф?"))
+
+    assert _mode(path) == 0o600, "an existing 0644 journal must not stay world-readable"

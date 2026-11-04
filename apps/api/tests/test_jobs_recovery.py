@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -23,6 +25,20 @@ from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
 
 ALICE = Principal(subject="alice", scopes=frozenset({"*"}), kind="token")
 BOB = Principal(subject="bob", scopes=frozenset({"*"}), kind="token")
+
+
+@pytest.fixture
+def leaky_umask() -> Iterator[None]:
+    """`open` would create a 0644 file here; the mode must come from the writer."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
 
 
 class _UnusedService:
@@ -247,3 +263,30 @@ async def test_an_attempt_is_journaled_before_ocr_runs(tmp_path: Path) -> None:
     assert service.calls == ["a.txt"]
     assert payload["attempts"] == 1, "the crash still spends the attempt"
     assert payload["state"] == "running", "the process died before the job could finish"
+
+
+async def test_a_job_journal_and_directory_are_owner_only(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    async with anyio.create_task_group() as tasks:
+        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
+        registry._write("job1", {"id": "job1"})
+
+    assert _mode(tmp_path / "job1.json") == 0o600
+    assert _mode(tmp_path) == 0o700
+
+
+async def test_rewriting_a_permissive_journal_tightens_it(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    path = tmp_path / "job1.json"
+    path.write_text("{}", encoding="utf-8")
+    os.chmod(path, 0o644)
+    os.chmod(tmp_path, 0o755)
+
+    async with anyio.create_task_group() as tasks:
+        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
+        registry._write("job1", {"id": "job1"})
+
+    assert _mode(path) == 0o600, "an existing 0644 journal must not stay world-readable"
+    assert _mode(tmp_path) == 0o700

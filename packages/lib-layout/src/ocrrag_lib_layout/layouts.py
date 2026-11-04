@@ -29,6 +29,8 @@ from typing import Final, Protocol, runtime_checkable
 from ocrrag_core import Page, PageVersion
 from pydantic import BaseModel, ConfigDict
 
+from .private_fs import ensure_private_dir, open_private
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_LAYOUTS_PATH: Final[Path] = Path.home() / ".local" / "share" / "ocrrag" / "layouts.json"
@@ -260,12 +262,13 @@ class FileLayoutStore:
             "version": 1,
             "versions": [version.model_dump(mode="json") for version in self._versions],
         }
-        self._path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(self._path.parent)
         temporary = self._path.with_suffix(".json.tmp")
-        with temporary.open("w", encoding="utf-8") as handle:
+        with open_private(temporary, "w") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
+        # 0600 is set on the temp file, so the rename preserves it on the destination.
         os.replace(temporary, self._path)
 
     def _audit(self, action: str, version: PageVersion) -> None:
@@ -279,8 +282,8 @@ class FileLayoutStore:
             blocks=len(version.page.blocks),
         )
         try:
-            self._audit_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._audit_path.open("a", encoding="utf-8") as handle:
+            ensure_private_dir(self._audit_path.parent)
+            with open_private(self._audit_path, "a") as handle:
                 handle.write(event.model_dump_json() + "\n")
         except OSError as exc:
             # A correction that succeeded must not fail on its log line: the versions file is

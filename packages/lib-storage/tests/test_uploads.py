@@ -3,16 +3,33 @@
 from __future__ import annotations
 
 import hashlib
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
 from ocrrag_lib_storage import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
 from ocrrag_lib_storage import uploads as uploads_module
+from ocrrag_lib_storage.private_fs import open_private
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF"
+
+
+@pytest.fixture
+def leaky_umask() -> Iterator[None]:
+    """`open` would create a 0644 file here; the mode must come from the writer."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
 
 
 @pytest.mark.parametrize(
@@ -121,3 +138,51 @@ async def test_the_cache_evicts_least_recently_opened_pages(tmp_path: Path) -> N
 
     assert await cache.get(digest, 0, 100) is None
     assert await cache.get(digest, 1, 100) == b"123456"
+
+
+async def test_an_uploaded_blob_and_its_directory_are_owner_only(
+    tmp_path: Path, leaky_umask: None
+) -> None:
+    store = UploadStore(tmp_path / "uploads")
+    digest = await store.put(PDF)
+
+    assert _mode(store.path_for(digest)) == 0o600
+    assert _mode(tmp_path / "uploads") == 0o700
+    assert _mode(store.path_for(digest).parent) == 0o700
+
+
+async def test_rewriting_a_page_tightens_its_mode(tmp_path: Path, leaky_umask: None) -> None:
+    cache = PageCache(tmp_path / "cache")
+    digest = "a" * 64
+    await cache.put(digest, 0, 1600, b"first")
+    path = cache.path_for(digest, 0, 1600)
+    os.chmod(path, 0o644)
+
+    await cache.put(digest, 0, 1600, b"second")
+
+    assert _mode(path) == 0o600, "an existing 0644 page must not stay world-readable"
+    assert path.read_bytes() == b"second"
+
+
+async def test_reuploading_a_permissive_blob_tightens_it(tmp_path: Path, leaky_umask: None) -> None:
+    store = UploadStore(tmp_path / "uploads")
+    digest = await store.put(PDF)
+    path = store.path_for(digest)
+    os.chmod(path, 0o644)
+
+    assert await store.put(PDF) == digest
+
+    assert _mode(path) == 0o600, "an existing 0644 blob must not stay world-readable"
+
+
+def test_replace_keeps_the_temporary_files_private_mode(tmp_path: Path, leaky_umask: None) -> None:
+    target = tmp_path / "blob"
+    target.write_bytes(b"old")
+    os.chmod(target, 0o644)
+    temporary = tmp_path / "blob.tmp"
+    with open_private(temporary, "wb") as handle:
+        handle.write(b"new")
+
+    os.replace(temporary, target)
+
+    assert _mode(target) == 0o600

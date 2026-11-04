@@ -23,6 +23,8 @@ from typing import Protocol, runtime_checkable
 import anyio
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
 
+from .private_fs import ensure_private_dir, ensure_private_file, open_private
+
 DEFAULT_UPLOADS_ROOT = Path("data/uploads")
 DEFAULT_PAGE_CACHE_ROOT = Path("data/cache/pages")
 # A rendered scan is a few hundred kilobytes. Half a gigabyte keeps a working session
@@ -123,7 +125,11 @@ class BlobStore:
             raise ConfigError(f"upload is {len(data)} bytes, at most {MAX_UPLOAD_BYTES} is allowed")
         digest = hashlib.sha256(data).hexdigest()
         target = self.path_for(digest)
-        if not await anyio.to_thread.run_sync(target.is_file):
+        if await anyio.to_thread.run_sync(target.is_file):
+            # A blob written before this rule may still be 0644: re-uploading the same
+            # bytes is the only write that touches it, so tighten it here.
+            await anyio.to_thread.run_sync(ensure_private_file, target)
+        else:
             await anyio.to_thread.run_sync(self._write, target, data)
         return digest
 
@@ -150,13 +156,15 @@ class BlobStore:
 
     def _write(self, target: Path, data: bytes) -> None:
         """Write beside the target, fsync, then rename: a reader never sees a partial blob."""
-        target.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(self.root)
+        ensure_private_dir(target.parent)
         temporary = target.parent / f".{target.name}.{os.getpid()}.tmp"
         try:
-            with temporary.open("wb") as file:
+            with open_private(temporary, "wb") as file:
                 file.write(data)
                 file.flush()
                 os.fsync(file.fileno())
+            # The temp file is already 0600, so the rename cannot widen the blob's mode.
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
@@ -240,13 +248,15 @@ class PageCache:
             os.utime(path, None)
 
     def _write(self, target: Path, data: bytes) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(self.root)
+        ensure_private_dir(target.parent)
         temporary = target.parent / f".{target.name}.{os.getpid()}.tmp"
         try:
-            with temporary.open("wb") as file:
+            with open_private(temporary, "wb") as file:
                 file.write(data)
                 file.flush()
                 os.fsync(file.fileno())
+            # The temp file is already 0600, so the rename cannot widen the cached page.
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)

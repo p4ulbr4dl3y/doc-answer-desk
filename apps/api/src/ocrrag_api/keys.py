@@ -37,6 +37,8 @@ from typing import Final, Literal
 import anyio
 from pydantic import BaseModel, ConfigDict, Field
 
+from .private_fs import ensure_private_dir, open_private
+
 logger = logging.getLogger(__name__)
 
 KEY_PREFIX: Final[str] = "ocr_"
@@ -411,8 +413,8 @@ class KeyStore:
             await self._write_locked()
 
     def _append_audit(self, line: str) -> None:
-        self._audit_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._audit_path.open("a", encoding="utf-8") as handle:
+        ensure_private_dir(self._audit_path.parent)
+        with open_private(self._audit_path, "a") as handle:
             handle.write(line)
 
     async def _flush(self) -> None:
@@ -433,11 +435,12 @@ class KeyStore:
 
     def _write_payload(self, payload: dict[str, object]) -> None:
         """Write-then-rename, all of it off the event loop: readers see old or new, never half."""
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._temporary.open("w", encoding="utf-8") as handle:
+        ensure_private_dir(self._path.parent)
+        with open_private(self._temporary, "w") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
+        # The temp file is already 0600, so the rename cannot widen an existing 0644 file.
         os.replace(self._temporary, self._path)
 
 
