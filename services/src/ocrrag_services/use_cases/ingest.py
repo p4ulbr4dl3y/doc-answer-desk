@@ -53,8 +53,12 @@ async def _ingest_file(
     *,
     progress: Callable[[IngestEvent], None] | None = None,
 ) -> IngestReport:
+    raw = await read_raw(path)
+    previous = await _previous_meta(service, content_hash=raw.content_hash, source=str(path))
     result = await service._pipeline.ingest_document(
-        await read_raw(path),
+        raw,
+        title=_kept_title(previous),
+        attrs=previous.attrs if previous is not None else None,
         origin="path",
         progress=progress,
         versions_for=service._layouts.versions,
@@ -165,8 +169,11 @@ async def ingest_source(
     removed, so a changed file never leaves two searchable versions (ADR-0033).
     """
     principal.require("ingest")
+    previous = await _previous_meta(service, source=uri)
     result = await service._pipeline.ingest_document(
         SourceRef(uri=uri),
+        title=_kept_title(previous),
+        attrs=previous.attrs if previous is not None else None,
         origin="connector",
         progress=progress,
         versions_for=service._layouts.versions,
@@ -208,6 +215,37 @@ async def _retire_superseded(service: PipelineService, uri: str, keep_document_i
     for document_id in stale:
         removed += await service._pipeline.delete_document(document_id)
     return removed
+
+
+async def _previous_meta(
+    service: PipelineService,
+    *,
+    content_hash: str = "",
+    source: str = "",
+) -> DocumentStat | None:
+    """The document these bytes or this address already belong to, if any.
+
+    A repeat ingest is a new reading of the same document, not a new document: a tag a
+    person set and a name an uploader typed must survive it (ADR-0033, ADR-0036). The
+    hash wins because it is the document id; the source is the fallback for a connector
+    file that changed on disk and would otherwise mint a new id.
+    """
+    if content_hash:
+        found = await service._pipeline.document_by_hash(content_hash)
+        if found is not None:
+            return found
+    if source:
+        for stat in await service._pipeline.document_stats():
+            if stat.source == source:
+                return stat
+    return None
+
+
+def _kept_title(previous: DocumentStat | None) -> str:
+    """An uploader's name is data; an OCR heading may improve with the next reading."""
+    if previous is not None and previous.title_source == "uploader":
+        return previous.title
+    return ""
 
 
 def _source_info(ref: SourceRef, stat: DocumentStat | None) -> SourceInfo:

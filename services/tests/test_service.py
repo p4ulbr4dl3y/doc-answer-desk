@@ -704,3 +704,90 @@ async def test_a_second_ingest_keeps_the_machine_reading_under_the_correction(
 
     assert after_undo.revision == 0
     assert reader.pages[0].blocks[0].text == machine
+
+
+async def test_a_second_ingest_keeps_tags_and_a_typed_title(tmp_path: Path) -> None:
+    """The same file read again is the same document: tags and a rename are data."""
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        first = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        await service.update_document_meta(
+            LOCAL_PRINCIPAL,
+            first[0].document_id,
+            title="Мой акт",
+            attrs={"project": "alpha"},
+        )
+
+        second = await service.ingest_file(LOCAL_PRINCIPAL, document)
+
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        hits = await service.search(
+            LOCAL_PRINCIPAL, "акт", flt=StoreFilter(attrs={"project": "alpha"})
+        )
+
+    assert second.document_id == first[0].document_id
+    stored = next(item for item in corpus.documents if item.document_id == second.document_id)
+    assert (stored.title, stored.title_source) == ("Мой акт", "uploader")
+    assert stored.attrs.get("project") == "alpha"
+    assert hits, "a repeat ingest dropped the tag from the chunks the filter reads"
+
+
+async def test_a_changed_source_keeps_tags_and_a_typed_title(tmp_path: Path) -> None:
+    """A new version of a connector file is a new reading, not a new document's metadata."""
+    connector = FakeConnector({"a.txt": "Первая версия.".encode()})
+    registry = _registry({})
+    registry.register_instance("connector", connector)
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=registry
+    ) as service:
+        first = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        await service.update_document_meta(
+            LOCAL_PRINCIPAL,
+            first.document_id,
+            title="Мой акт",
+            attrs={"project": "alpha"},
+        )
+
+        connector._docs["a.txt"] = "Вторая версия.".encode()
+        second = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        hits = await service.search(
+            LOCAL_PRINCIPAL, "версия", flt=StoreFilter(attrs={"project": "alpha"})
+        )
+
+    assert second.document_id != first.document_id
+    stored = next(item for item in corpus.documents if item.document_id == second.document_id)
+    assert (stored.title, stored.title_source) == ("Мой акт", "uploader")
+    assert stored.attrs.get("project") == "alpha"
+    assert hits, "a replaced source dropped the tag from the chunks the filter reads"
+
+
+def test_saving_a_page_rebuilds_tables_from_its_text() -> None:
+    """`tables` is data derived from the block's markup, not a stale copy from the editor."""
+    old = ({"rows": ({"cells": ({"text": "старая", "rowspan": 1, "colspan": 1},)},)},)
+    view = PageView(
+        index=0,
+        blocks=(
+            {
+                "block_id": "table-1",
+                "type": "table",
+                "text": "<table><tr><td>новая</td></tr></table>",
+                "tables": old,
+            },
+            {
+                "block_id": "text-1",
+                "type": "text",
+                "text": "просто текст",
+                "tables": old,
+            },
+        ),
+    )
+
+    page = view.to_page()
+
+    assert [cell.text for cell in page.blocks[0].tables[0].rows[0].cells] == ["новая"]
+    assert page.blocks[1].tables == (), "a text block must not keep phantom tables"

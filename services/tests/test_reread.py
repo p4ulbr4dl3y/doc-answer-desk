@@ -20,6 +20,7 @@ from ocrrag_core import (
     IngestNoticeKind,
     Page,
     Registry,
+    StoreFilter,
     registry_with,
 )
 from ocrrag_core.testing import (
@@ -235,3 +236,28 @@ async def test_a_re_read_names_the_document_the_way_a_person_does(tmp_path: Path
 
     # A job card shows this; a content hash is not a name a person recognises.
     assert label == "Мой договор"
+
+
+async def test_a_document_re_read_keeps_tags_and_a_typed_title(tmp_path: Path) -> None:
+    """A new reading is not a new document: a tag and an uploader's name survive it."""
+    async with await open_service(tmp_path) as service:
+        document_id = await ingested(tmp_path, service)
+        await service.update_document_meta(
+            LOCAL_PRINCIPAL,
+            document_id,
+            title="Мой договор",
+            attrs={"department": "legal"},
+        )
+
+        await service.reread_document(LOCAL_PRINCIPAL, document_id)
+
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        hits = await service.search(
+            LOCAL_PRINCIPAL, "чтение", flt=StoreFilter(attrs={"department": "legal"})
+        )
+
+    document = next(item for item in corpus.documents if item.document_id == document_id)
+    assert (document.title, document.title_source) == ("Мой договор", "uploader")
+    assert document.attrs.get("department") == "legal"
+    assert hits, "a re-read dropped the tag from the chunks the filter reads"
+    assert all(hit.document_id == document_id for hit in hits)

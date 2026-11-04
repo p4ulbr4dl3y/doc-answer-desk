@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .attrs import SYSTEM_ATTR_KEYS, merge_user_attrs, user_attrs
 from .blocks import PAGE_NUMBER_MAX_DIGITS, refine_type, refine_types
 from .corrections import (
     PageVersion,
@@ -40,6 +41,7 @@ from .rules import RULES, check_rules
 from .snippet import ELLIPSIS, LEAD_CHARS, SNIPPET_CHARS, citation_snippet, match_window
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
+from .tables import attach_tables, parse_tables
 from .titles import MAX_TITLE_LENGTH, document_title, normalize_title, resolve_title
 from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
@@ -111,6 +113,7 @@ __all__ = [
     "RULES",
     "SNIPPET_CHARS",
     "STAGE_KINDS",
+    "SYSTEM_ATTR_KEYS",
     "AgentStep",
     "Answer",
     "AnswerCompleted",
@@ -195,6 +198,7 @@ __all__ = [
     "Turn",
     "UnsupportedFormat",
     "apply_page_versions",
+    "attach_tables",
     "check_rules",
     "citation_snippet",
     "corrected_pages",
@@ -208,9 +212,11 @@ __all__ = [
     "load_spec",
     "make_search",
     "match_window",
+    "merge_user_attrs",
     "normalize_title",
     "pack",
     "page_fingerprint",
+    "parse_tables",
     "reciprocal_rank_fusion",
     "refine_type",
     "refine_types",
@@ -218,6 +224,7 @@ __all__ = [
     "resolve_title",
     "source_name",
     "stale_pages",
+    "user_attrs",
     "validate_structure",
     "versions_by_page",
 ]

@@ -9,11 +9,12 @@ and a single-page re-read differ only in what they read and what the store keeps
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import anyio
 
+from .attrs import merge_user_attrs, user_attrs
 from .blocks import refine_types
 from .corrections import (
     PageVersion,
@@ -57,6 +58,7 @@ async def ingest_document(
     source: SourceRef | RawDoc,
     *,
     title: str = "",
+    attrs: Mapping[str, str] | None = None,
     source_name: str = "",
     origin: SourceKind = "",
     progress: Callable[[IngestEvent], None] | None = None,
@@ -71,6 +73,11 @@ async def ingest_document(
     an adapter already knows (an upload has no path to derive it from). `origin`
     records how the document entered the index so a connector scan can tell an upload
     from a deleted file.
+
+    `attrs` is the previous reading's metadata when this call is a re-read or a repeat
+    ingest. Its user tags are merged into the new document, while the engine's own
+    provenance (`ocr`, `dpi`, …) comes from the fresh reading: a tag is data a person
+    set, not something OCR is allowed to replace (ADR-0036).
 
     `progress` hears the stage about to run (`ocr`, `chunking`, `contextualizer`,
     `embedding`, `indexing`); a stage that is not configured is never announced. The
@@ -127,6 +134,9 @@ async def ingest_document(
             updates["origin"] = origin
         if updates:
             doc = doc.model_copy(update=updates)
+        if attrs:
+            # A repeat ingest replaces the engine's provenance, never a person's tags.
+            doc = doc.model_copy(update={"attrs": merge_user_attrs(doc.attrs, attrs)})
         doc = refine_types(doc)
         versions = (
             ()
@@ -156,19 +166,7 @@ async def ingest_document(
         # restoring the machine reading would then have nothing to return to.
         machine = doc
         doc = apply_page_versions(doc, versions) if versions else doc
-        chosen, title_source, heading = resolve_title(doc.pages, title)
-        if not chosen and doc.title:
-            # An engine may name the document directly instead of emitting a `title`
-            # block: that name is still OCR provenance, and it is also its heading.
-            chosen, title_source = doc.title, "ocr"
-            heading = heading or doc.heading or doc.title
-        if chosen:
-            update = {
-                "title": chosen,
-                "title_source": title_source,
-                "heading": heading or doc.heading,
-            }
-            doc, machine = doc.model_copy(update=update), machine.model_copy(update=update)
+        doc, machine = _retitled(doc, machine, title)
 
         chunks = await pipeline._index(doc, report, persist=machine)
         return IngestResult(
@@ -177,6 +175,30 @@ async def ingest_document(
             namespace=pipeline.namespace,
             kept_pages=kept,
         )
+
+
+def _retitled(doc: Document, machine: Document, supplied: str = "") -> tuple[Document, Document]:
+    """Give a write path the title its pages now say, keeping an uploader's name.
+
+    A re-index or a re-read can change the `title` block, and the document's name must
+    follow it unless a person typed one. Both the reader's copy and the machine copy are
+    updated together: the store keeps the machine reading, and a title that lived only in
+    the corrected copy would disappear on the next undo.
+    """
+    chosen, title_source, heading = resolve_title(doc.pages, supplied)
+    if not chosen and doc.title:
+        # An engine may name the document directly instead of emitting a `title` block:
+        # that name is still OCR provenance, and it is also its heading.
+        chosen, title_source = doc.title, "ocr"
+        heading = heading or doc.heading or doc.title
+    if not chosen:
+        return doc, machine
+    update = {
+        "title": chosen,
+        "title_source": title_source,
+        "heading": heading or doc.heading,
+    }
+    return doc.model_copy(update=update), machine.model_copy(update=update)
 
 
 async def _index(
@@ -210,6 +232,13 @@ async def _index(
         )
         _require_same_chunks(chunks, enriched)
         chunks = enriched
+
+    # A tag a person set is a filter, and `StoreFilter(attrs=...)` reads chunk rows: it
+    # must reach every chunk on every write path, not only the one `update_document_meta`
+    # performed. Engine provenance stays on the document and is not copied here.
+    tags = user_attrs(document.attrs)
+    if tags:
+        chunks = [chunk.model_copy(update={"attrs": {**chunk.attrs, **tags}}) for chunk in chunks]
 
     embedder = pipeline._need("embedder")
     report("embedding")
@@ -269,11 +298,17 @@ async def reindex_document(
         else tuple(await anyio.to_thread.run_sync(versions_for, document.id))
     )
     corrected = apply_page_versions(document, versions) if versions else document
+    # A corrected `title` block must rename the document; an uploader's name stays.
+    corrected, stored = _retitled(
+        corrected,
+        document,
+        document.title if document.title_source == "uploader" else "",
+    )
     with pipeline._tracer.span("pipeline.reindex", {"namespace": pipeline.namespace}):
-        # `document` is what the store keeps — the machine's reading — and `corrected` is
+        # `stored` is what the store keeps — the machine's reading — and `corrected` is
         # what the chunks are built from. Writing the human page back into the document
         # would make the correction irreversible, which is the one thing it must not be.
-        chunks = await pipeline._index(corrected, report, persist=document)
+        chunks = await pipeline._index(corrected, report, persist=stored)
     return len(chunks)
 
 
@@ -316,7 +351,7 @@ async def reread_page(
         raise ConfigError(f"document {document_id!r} has no page {index}")
     reading = await pipeline.recognize_page(image, uri=uri or f"{document_id}:p{index}")
     replaced = pages[index].model_copy(
-        update={"blocks": _in_page_units(reading, pages[index]), "ordered": False}
+        update={"blocks": _in_page_units(reading, pages[index]), "ordered": reading.ordered}
     )
     machine = previous.model_copy(
         update={
@@ -329,6 +364,9 @@ async def reread_page(
         else tuple(await anyio.to_thread.run_sync(versions_for, previous.id))
     )
     doc = apply_page_versions(machine, versions) if versions else machine
+    doc, machine = _retitled(
+        doc, machine, previous.title if previous.title_source == "uploader" else ""
+    )
     with pipeline._tracer.span("pipeline.reread_page", {"namespace": pipeline.namespace}):
         # `machine` is the new reading and what the store keeps; `doc` is what a reader
         # sees. Writing the corrected page into the store would make the correction the
@@ -349,6 +387,7 @@ async def recognize_page(pipeline: Pipeline, image: bytes, *, uri: str = "region
     ocr = pipeline._need("ocr")
     raw = RawDoc(uri=uri, data=image, media_type="image/png")
     doc = await pipeline._stage("ocr", "to_document", lambda: ocr.to_document(raw))
+    doc = refine_types(doc)
     if not doc.pages:
         raise OcrFailed("OCR returned no pages for the region")
     return doc.pages[0]

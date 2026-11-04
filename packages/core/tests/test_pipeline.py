@@ -28,6 +28,7 @@ from ocrrag_core import (
     SourceRef,
     StageOptions,
     StepStarted,
+    StoreFilter,
 )
 from ocrrag_core.corrections import PageVersion, page_fingerprint
 from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeOcr, FakeStore
@@ -642,3 +643,96 @@ async def test_a_re_read_of_a_page_that_is_not_there_says_so():
             await pipeline.reread_page("nope", 0, b"x", versions_for=lambda _id: ())
     finally:
         await pipeline.aclose()
+
+
+async def test_reindex_keeps_a_tag_searchable():
+    """A tag is a filter on chunks, so a rebuild must put it back on every chunk (store@7)."""
+    pipeline = await Pipeline.build(make_spec(), make_registry())
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        document_id = first.document.id
+        await pipeline.update_document_meta(document_id, attrs={"project": "alpha"})
+        assert await pipeline.retrieve("аренда", flt=StoreFilter(attrs={"project": "alpha"})), (
+            "the tag must be searchable before the rebuild"
+        )
+
+        await pipeline.reindex_document(document_id, versions_for=lambda _id: ())
+
+        hits = await pipeline.retrieve("аренда", flt=StoreFilter(attrs={"project": "alpha"}))
+        stored = await pipeline.document(document_id)
+    finally:
+        await pipeline.aclose()
+
+    assert hits, "reindex dropped the tag from every chunk"
+    assert all(hit.chunk.attrs.get("project") == "alpha" for hit in hits)
+    assert stored is not None
+    assert stored.attrs.get("project") == "alpha"
+
+
+async def test_reindex_renames_from_a_corrected_title_block():
+    """A corrected heading is the document's name unless an uploader typed one (ADR-0032)."""
+
+    class TitledOcr(FakeOcr):
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            doc = await super().to_document(raw)
+            first = doc.pages[0]
+            heading = Block(id="title-1", type="title", text="Договор аренды")
+            page = first.model_copy(update={"blocks": (heading, *first.blocks)})
+            return doc.model_copy(update={"pages": (page, *doc.pages[1:])})
+
+    pipeline = await Pipeline.build(make_spec(), make_registry(ocr={"fake": TitledOcr}))
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        stored = await pipeline.document(first.document.id)
+        assert stored is not None
+        page = stored.pages[0]
+        corrected_page = page.model_copy(
+            update={
+                "blocks": tuple(
+                    block.model_copy(update={"text": "Новый договор"})
+                    if block.type == "title"
+                    else block
+                    for block in page.blocks
+                )
+            }
+        )
+        version = PageVersion(
+            document_id=stored.id,
+            page=corrected_page,
+            revision=1,
+            machine_hash=page_fingerprint(page),
+        )
+
+        await pipeline.reindex_document(stored.id, versions_for=lambda _id: (version,))
+        after = await pipeline.document(stored.id)
+    finally:
+        await pipeline.aclose()
+
+    assert after is not None
+    assert after.title == "Новый договор"
+    assert after.title_source == "ocr"
+
+
+async def test_reread_page_keeps_the_reading_order_the_engine_declared():
+    """PP-StructureV3 emits blocks in reading order; `ordered=True` is not a guess to undo."""
+
+    class OrderedOcr(FakeOcr):
+        async def to_document(self, raw):  # type: ignore[no-untyped-def]
+            doc = await super().to_document(raw)
+            pages = tuple(page.model_copy(update={"ordered": True}) for page in doc.pages)
+            return doc.model_copy(update={"pages": pages})
+
+    pipeline = await Pipeline.build(make_spec(), make_registry(ocr={"fake": OrderedOcr}))
+    try:
+        first = await pipeline.ingest_document(SourceRef(uri=DOC_URI))
+        stored = await pipeline.document(first.document.id)
+        assert stored is not None
+        assert stored.pages[0].ordered is True
+
+        await pipeline.reread_page(stored.id, 0, b"page", versions_for=lambda _id: ())
+        after = await pipeline.document(stored.id)
+    finally:
+        await pipeline.aclose()
+
+    assert after is not None
+    assert after.pages[0].ordered is True, "a re-read dropped the engine's reading order"

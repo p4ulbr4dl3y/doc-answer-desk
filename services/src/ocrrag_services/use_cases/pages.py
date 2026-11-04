@@ -385,6 +385,7 @@ async def reread_document(
         raw,
         # A name a person chose is data; an OCR heading may improve with a new engine.
         title=previous.title if previous.title_source == "uploader" else "",
+        attrs=previous.attrs,
         source_name=previous.source_name,
         origin=previous.origin,
         progress=progress,

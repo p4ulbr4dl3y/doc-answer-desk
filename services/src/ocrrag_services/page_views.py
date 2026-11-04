@@ -15,10 +15,8 @@ from ocrrag_core import (
     Document,
     Page,
     SourceKind,
-    TableCell,
-    TableData,
-    TableRow,
     TitleSource,
+    parse_tables,
 )
 from ocrrag_lib_layout import Doubt
 from pydantic import Field
@@ -103,7 +101,10 @@ class PageView(ServiceModel):
         """The correction travels in the shape the reader saw, so it is not a second format.
 
         Block ids are kept when the client sent them and minted when it did not: a version
-        is read, not diffed, so an id only has to be unique inside the page.
+        is read, not diffed, so an id only has to be unique inside the page. `tables` is
+        rebuilt from the block's own text instead of trusted from the payload: an editor
+        that changed the markup and kept the old rows would leave the chunker reading one
+        table and the reader showing another.
         """
         blocks = tuple(
             Block(
@@ -115,25 +116,7 @@ class PageView(ServiceModel):
                     if view.bbox is not None
                     else None
                 ),
-                tables=tuple(
-                    TableData(
-                        rows=tuple(
-                            TableRow(
-                                cells=tuple(
-                                    TableCell(
-                                        text=cell.text,
-                                        rowspan=cell.rowspan,
-                                        colspan=cell.colspan,
-                                        header=cell.header,
-                                    )
-                                    for cell in row.cells
-                                )
-                            )
-                            for row in table.rows
-                        )
-                    )
-                    for table in view.tables
-                ),
+                tables=parse_tables(view.text) if view.type == "table" else (),
             )
             for position, view in enumerate(self.blocks)
         )
