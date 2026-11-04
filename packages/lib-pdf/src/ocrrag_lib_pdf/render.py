@@ -20,6 +20,24 @@ from PIL import Image
 
 PDF_MAGIC = b"%PDF-"
 
+# A PDF with more pages than this is refused before the first raster. Ten thousand empty
+# pages are cheap to author and expensive to process: the OCR queue would spend hours on
+# a document nobody asked for, and a crash-loop would start it over on every restart.
+MAX_PDF_PAGES = 500
+
+# The long side of a raster never drops below this many pixels. A pathologically small
+# MediaBox would otherwise collapse to one pixel, and every bbox on it would be a guess.
+MIN_RENDER_SIDE = 8
+
+
+class PdfPageLimitExceeded(OcrFailed):
+    """The document has more pages than this library is willing to rasterise.
+
+    Permanent by construction (`OcrFailed` is a `PermanentError`): retrying the same file
+    cannot succeed, so a caller must report a refusal instead of restarting the job.
+    """
+
+
 # PDFium is not thread safe, and it does not raise when two threads meet: it segfaults.
 # A page viewer asks for several pages at once, so the second request used to abort the
 # whole API process inside `FPDF_RenderPageBitmap` (SIGSEGV in `GetGlyphsBBox`). The engine
@@ -117,10 +135,11 @@ def _render_pdf_page(data: bytes, *, index: int, dpi: int, max_side: int) -> Ren
     try:
         with _engine():
             count = len(document)
+        _check_page_limit(count)
         if index >= count:
             raise IndexError(f"the document has {count} pages, not {index + 1}")
         try:
-            image = _rasterise(document, index, dpi=dpi)
+            image = _rasterise(document, index, dpi=dpi, max_side=max_side)
         except Exception as exc:
             raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
         return _fit(image, index=index, max_side=max_side)
@@ -129,15 +148,45 @@ def _render_pdf_page(data: bytes, *, index: int, dpi: int, max_side: int) -> Ren
             document.close()
 
 
-def _rasterise(document: pdfium.PdfDocument, index: int, *, dpi: int) -> Image.Image:
+def _check_page_limit(count: int) -> None:
+    if count > MAX_PDF_PAGES:
+        raise PdfPageLimitExceeded(
+            f"PDF has {count} pages; this library renders at most {MAX_PDF_PAGES}"
+        )
+
+
+def _render_scale(page_size: tuple[float, float], *, dpi: int, max_side: int) -> float:
+    """Scale that fits the page inside `max_side` *before* pdfium allocates its bitmap.
+
+    pdfium sizes the bitmap from `scale` alone. Rendering a `MediaBox [0 0 14400 14400]`
+    at 200 dpi therefore asks for a 40 000 x 40 000 px buffer (gigabytes) even though the
+    result is immediately shrunk to `max_side`. Capping the scale up front keeps the
+    allocation bounded by `max_side`.
+
+    The floor is relative to the page, not absolute: an absolute floor would let a huge
+    MediaBox allocate a huge buffer again, while a tiny page should still not become a
+    single pixel. For an A4 page at 200 dpi and `max_side=2400` the cap is above the dpi
+    target, so `min` returns the unchanged `dpi / 72` and the raster is pixel-identical.
+    """
+    longest = max(page_size)
+    if longest <= 0:
+        return dpi / 72
+    target = min(dpi / 72, max_side / longest)
+    floor = min(MIN_RENDER_SIDE, max_side) / longest
+    return max(target, floor)
+
+
+def _rasterise(document: pdfium.PdfDocument, index: int, *, dpi: int, max_side: int) -> Image.Image:
     # Every call into the engine is serialised, not the whole document: the generator must
     # be able to yield a page and resume later, and a lock held across `yield` would be
     # released by whoever collects the generator next.
     with _engine():
+        page = document[index]
+        scale = _render_scale(page.get_size(), dpi=dpi, max_side=max_side)
         # pypdfium2 5 leaves `scale` unannotated, so a type checker infers `int` from the
         # default; the runtime documents float (dpi / 72).
-        render = cast("Callable[..., pdfium.PdfBitmap]", document[index].render)
-        bitmap = render(scale=dpi / 72)
+        render = cast("Callable[..., pdfium.PdfBitmap]", page.render)
+        bitmap = render(scale=scale)
     return bitmap.to_pil().convert("RGB")
 
 
@@ -147,9 +196,10 @@ def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]
     try:
         with _engine():
             count = len(document)
+        _check_page_limit(count)
         for index in range(count):
             try:
-                image = _rasterise(document, index, dpi=dpi)
+                image = _rasterise(document, index, dpi=dpi, max_side=max_side)
             except Exception as exc:
                 raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
             yield _fit(image, index=index, max_side=max_side)

@@ -19,8 +19,16 @@ import threading
 from pathlib import Path
 
 import pytest
-from ocrrag_core import OcrFailed, UnsupportedFormat
-from ocrrag_lib_pdf import RenderedPage, iter_pages, page_count, render_page
+from ocrrag_core import OcrFailed, PermanentError, UnsupportedFormat
+from ocrrag_lib_pdf import (
+    MAX_PDF_PAGES,
+    MIN_RENDER_SIDE,
+    PdfPageLimitExceeded,
+    RenderedPage,
+    iter_pages,
+    page_count,
+    render_page,
+)
 from ocrrag_lib_pdf import render as render_module
 from PIL import Image
 
@@ -130,6 +138,9 @@ def test_render_page_does_not_rasterise_the_pages_before_it(monkeypatch):
         def __init__(self, index: int) -> None:
             self.index = index
 
+        def get_size(self) -> tuple[float, float]:
+            return (24.0, 16.0)
+
         def render(self, *, scale):
             rendered.append(self.index)
             return Bitmap()
@@ -210,3 +221,128 @@ def test_an_unknown_media_type_is_refused_before_any_work():
         page_count(b"plain text", "text/plain")
     with pytest.raises(UnsupportedFormat):
         render(b"plain text", media_type="text/plain")
+
+
+# --- resource limits -------------------------------------------------------
+
+
+class FakeBitmap:
+    def to_pil(self):
+        return Image.new("RGB", (24, 16), "white")
+
+
+class RecordingPage:
+    """A page that records the scale pdfium was asked for, without allocating a bitmap."""
+
+    def __init__(self, size: tuple[float, float], scales: list[float]) -> None:
+        self.size = size
+        self.scales = scales
+
+    def get_size(self) -> tuple[float, float]:
+        return self.size
+
+    def render(self, *, scale):
+        self.scales.append(scale)
+        return FakeBitmap()
+
+
+class FakeDocument:
+    def __init__(self, *, pages: int, size: tuple[float, float] = (24.0, 16.0)) -> None:
+        self.pages = pages
+        self.size = size
+        self.indexes: list[int] = []
+        self.scales: list[float] = []
+        self.closed = False
+
+    def __len__(self) -> int:
+        return self.pages
+
+    def __getitem__(self, index: int) -> RecordingPage:
+        self.indexes.append(index)
+        return RecordingPage(self.size, self.scales)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def fake_pdf(monkeypatch, document: FakeDocument) -> FakeDocument:
+    monkeypatch.setattr(render_module, "_open_pdf", lambda data: document)
+    return document
+
+
+def test_a_giant_mediabox_is_scaled_before_the_bitmap_is_allocated(monkeypatch):
+    """A 14 400 pt square at 200 dpi used to ask pdfium for 40 000 x 40 000 px (~6 GB).
+
+    The scale is asserted, not the picture: pdfium is not available in every CI image and
+    the defect is the allocation, which happens before a single pixel is drawn.
+    """
+    document = fake_pdf(monkeypatch, FakeDocument(pages=1, size=(14400.0, 14400.0)))
+
+    (page,) = render(b"fake", dpi=200, max_side=2400)
+
+    assert page.index == 0
+    (scale,) = document.scales
+    assert scale == pytest.approx(2400 / 14400)
+    assert 14400 * scale == pytest.approx(2400), "the long side is capped by max_side"
+    assert scale < 200 / 72, "the old dpi scale would still allocate the giant buffer"
+
+
+def test_an_a4_page_keeps_the_old_dpi_scale():
+    """The cap must not touch ordinary pages: A4 at 200 dpi is still rendered at 200/72."""
+    a4 = (595.276, 841.89)
+    scale = render_module._render_scale(a4, dpi=200, max_side=2400)
+    assert scale == pytest.approx(200 / 72)
+    assert max(a4) * scale == pytest.approx(2338.58, abs=0.01)
+    assert max(a4) * scale <= 2400, "A4 never needed the post-render shrink"
+
+
+def test_an_a4_render_uses_the_unchanged_scale(monkeypatch):
+    a4 = (595.276, 841.89)
+    document = fake_pdf(monkeypatch, FakeDocument(pages=1, size=a4))
+
+    render(b"fake", dpi=200, max_side=2400)
+
+    assert document.scales[0] == pytest.approx(200 / 72)
+
+
+def test_a_tiny_page_does_not_collapse_to_one_pixel():
+    scale = render_module._render_scale((0.5, 0.25), dpi=72, max_side=2400)
+    assert 0.5 * scale == pytest.approx(MIN_RENDER_SIDE)
+
+
+def test_a_document_over_the_page_limit_is_refused_before_any_render(monkeypatch):
+    document = fake_pdf(monkeypatch, FakeDocument(pages=MAX_PDF_PAGES + 1))
+
+    with pytest.raises(PdfPageLimitExceeded, match=f"at most {MAX_PDF_PAGES}"):
+        render(b"fake")
+
+    assert document.indexes == [], "a refused document opens no page"
+    assert document.scales == []
+
+
+def test_the_page_limit_is_a_permanent_domain_error():
+    assert issubclass(PdfPageLimitExceeded, PermanentError)
+
+
+def test_render_page_refuses_a_document_over_the_page_limit(monkeypatch):
+    document = fake_pdf(monkeypatch, FakeDocument(pages=MAX_PDF_PAGES + 1))
+
+    with pytest.raises(PdfPageLimitExceeded):
+        render_page(b"fake", media_type="application/pdf", index=0, dpi=200, max_side=2400)
+
+    assert document.indexes == []
+
+
+def test_render_page_accepts_the_last_page_at_the_limit(monkeypatch):
+    document = fake_pdf(monkeypatch, FakeDocument(pages=MAX_PDF_PAGES))
+
+    page = render_page(
+        b"fake",
+        media_type="application/pdf",
+        index=MAX_PDF_PAGES - 1,
+        dpi=200,
+        max_side=2400,
+    )
+
+    assert page.index == MAX_PDF_PAGES - 1
+    assert document.indexes == [MAX_PDF_PAGES - 1], "only the requested page is opened"
