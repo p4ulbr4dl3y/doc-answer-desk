@@ -110,6 +110,12 @@ def main() -> int:
             usage = payload.get("usage") or {}
             answer, refused = refusal(text)
             gold_answer, gold_refused = refusal(row["completion"][0]["content"])
+            # The gold label lives in the row, not only in its prose. v4 was exported with prose
+            # targets, so parsing the gold text found no verdict and called all 45 refusal rows
+            # answerable - the report then said "0/109 not answerable" and every refusal metric was
+            # computed against a label that the data already carried.
+            if "variant" in row.get("meta", {}):
+                gold_refused = row["meta"]["variant"] == "refusal"
             seen = window_ids(row["prompt"])
             cited = citation_ids(answer)
             record = {

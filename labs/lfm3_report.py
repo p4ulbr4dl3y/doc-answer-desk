@@ -32,10 +32,16 @@ def eval_module():
 
 
 def load(path: pathlib.Path) -> dict[str, dict]:
+    """Read a finished eval file and trust the dataset's own label over its prose.
+
+    `variant` is the label the row was built with; the gold text is what the teacher wrote. They
+    agree for every JSON target, and they disagree for v4, which was exported without one.
+    """
     records: dict[str, dict] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             row = json.loads(line)
+            row["gold_refused"] = row["variant"] == "refusal"
             records[f"{row['id']}:{row['variant']}"] = row
     return records
 
