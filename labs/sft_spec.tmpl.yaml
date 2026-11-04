@@ -34,9 +34,9 @@ stages:
     plugin: plain
     escalate_to: deep
     config:
-      base_url: "https://opencode.ai/inference/go/openai/v1"
-      model: deepseek-v4.1-flash
-      api_key: "__OPENCODE_KEY__"
+      base_url: "__ANSWERER_BASE_URL__"
+      model: "__ANSWERER_MODEL__"
+      api_key: "__ANSWERER_KEY__"
       headers:
         x-opencode-session: "__OPENCODE_SESSION__"
         user-agent: "opencode/1.0"
@@ -47,18 +47,11 @@ stages:
       json_verdict: true
       extra_body:
         reasoning_effort: none
+        # Провайдеру заказывается объект, а не схема: `json_schema` a6api молча игнорирует и
+        # отдаёт прозу, а форма всё равно задана системным промптом. `extra_body` перекрывает
+        # вычисляемый `response_format` - это и есть штатный escape hatch в `PlainSettings`.
         response_format:
-          type: json_schema
-          json_schema:
-            name: grounded_answer
-            strict: true
-            schema:
-              type: object
-              properties:
-                answer: {type: string}
-                refusal: {type: boolean}
-              required: [answer, refusal]
-              additionalProperties: false
+          type: json_object
       # 1200 leaves room for a 1-4 sentence Russian answer plus 8 citations.
       max_tokens: 1200
       # A repair would resend an assistant turn without `reasoning_content`, which this
@@ -82,9 +75,9 @@ stages:
     plugin: agent
     id: deep
     config:
-      base_url: "https://opencode.ai/inference/go/openai/v1"
-      model: deepseek-v4.1-flash
-      api_key: "__OPENCODE_KEY__"
+      base_url: "__ANSWERER_BASE_URL__"
+      model: "__ANSWERER_MODEL__"
+      api_key: "__ANSWERER_KEY__"
       headers:
         x-opencode-session: "__OPENCODE_SESSION__"
         user-agent: "opencode/1.0"

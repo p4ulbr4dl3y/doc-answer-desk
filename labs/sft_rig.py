@@ -34,6 +34,8 @@ from ocrrag_plugin_answerer_plain.settings import default_system_prompt
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "sft_spec.tmpl.yaml"
+OPENCODE_URL = "https://opencode.ai/inference/go/openai/v1"
+DEFAULT_MODEL = "deepseek-v4.1-flash"
 
 DSN = os.environ.get("OCRRAG_DSN", "postgresql://yegor@127.0.0.1:5432/ocrrag")
 NS_SUFFIX = os.environ.get("OCRRAG_NS_SUFFIX", "539ccb02")
@@ -59,8 +61,13 @@ def render_spec(prompt_file: Path | None = None) -> Path:
     STATE.mkdir(parents=True, exist_ok=True)
     text = TEMPLATE.read_text()
     key = json.loads(AUTH.read_text())["opencode-go"]["key"]
+    # The teacher is swapped by environment, never by editing the generated spec: the same rig has
+    # to be able to point at a second provider without the template and the file disagreeing.
     text = (
         text.replace("__OPENCODE_KEY__", key)
+        .replace("__ANSWERER_BASE_URL__", os.environ.get("ANSWERER_BASE_URL", OPENCODE_URL))
+        .replace("__ANSWERER_MODEL__", os.environ.get("ANSWERER_MODEL", DEFAULT_MODEL))
+        .replace("__ANSWERER_KEY__", os.environ.get("ANSWERER_API_KEY", key))
         .replace("__OPENCODE_SESSION__", _session())
         .replace("__DSN__", DSN)
         .replace("__NS_TABLE__", TABLE)
