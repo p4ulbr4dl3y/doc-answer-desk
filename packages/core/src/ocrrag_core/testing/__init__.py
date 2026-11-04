@@ -41,6 +41,9 @@ from ..types import (
     RetrievalRequest,
     SourceRef,
     StoreFilter,
+    TableCell,
+    TableData,
+    TableRow,
 )
 
 PAGE_W = 1000
@@ -60,6 +63,40 @@ def _sha(text: str) -> str:
 
 def _tokens(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower())
+
+
+_TABLE_RE = re.compile(r"<table\b[^>]*>(.*?)</table\s*>", re.IGNORECASE | re.DOTALL)
+_ROW_RE = re.compile(r"<tr\b[^>]*>(.*?)</tr\s*>", re.IGNORECASE | re.DOTALL)
+_CELL_RE = re.compile(
+    r"<t(?P<tag>[dh])\b(?P<attrs>[^>]*)>(?P<body>.*?)</t(?P=tag)\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_SPAN_RE = re.compile(r"(rowspan|colspan)\s*=\s*[\"']?(\d+)", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _table_cell(match: re.Match[str]) -> TableCell:
+    spans = {name.lower(): max(1, int(value)) for name, value in _SPAN_RE.findall(match["attrs"])}
+    return TableCell(
+        text=" ".join(_TAG_RE.sub(" ", match["body"]).split()),
+        rowspan=spans.get("rowspan", 1),
+        colspan=spans.get("colspan", 1),
+        header=match["tag"].lower() == "h",
+    )
+
+
+def _tables(text: str) -> tuple[TableData, ...]:
+    """The structured tables a real engine emits instead of leaking `<table>` markup."""
+    if "<table" not in text.lower():
+        return ()
+    tables: list[TableData] = []
+    for body in _TABLE_RE.findall(text):
+        rows = [
+            TableRow(cells=tuple(_table_cell(cell) for cell in _CELL_RE.finditer(row)))
+            for row in _ROW_RE.findall(body)
+        ]
+        tables.append(TableData(rows=tuple(row for row in rows if row.cells)))
+    return tuple(tables) or (TableData(),)
 
 
 def _unit(vec: list[float]) -> tuple[float, ...]:
@@ -107,10 +144,12 @@ class FakeOcr:
             for line_index, line in enumerate(page_text.splitlines()):
                 if not line.strip():
                     continue
+                text = line.strip()
                 blocks.append(
                     Block(
                         id=f"p{page_index}-b{line_index}",
-                        text=line.strip(),
+                        text=text,
+                        tables=_tables(text),
                         bbox=BBox(
                             x0=0.0,
                             y0=float(line_index * 20),

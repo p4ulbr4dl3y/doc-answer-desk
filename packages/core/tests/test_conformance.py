@@ -35,6 +35,22 @@ async def test_ocr_conformance():
     await check_ocr(FakeOcr(), [RawDoc(uri="a.txt", data=SAMPLE.encode(), media_type="text/plain")])
 
 
+async def test_ocr_conformance_parses_the_tables_the_fake_claims():
+    markup = "<table><tr><th>Код</th><th>Сумма</th></tr><tr><td>1</td><td>100</td></tr></table>"
+    raw = RawDoc(uri="table.txt", data=markup.encode(), media_type="text/plain")
+    engine = FakeOcr()
+
+    await check_ocr(engine, [raw])
+
+    tables = (await engine.to_document(raw)).pages[0].blocks[0].tables
+    assert len(tables) == 1
+    assert [tuple(cell.text for cell in row.cells) for row in tables[0].rows] == [
+        ("Код", "Сумма"),
+        ("1", "100"),
+    ]
+    assert tables[0].rows[0].cells[0].header is True
+
+
 async def test_chunker_conformance():
     engine = FakeOcr()
     doc = await engine.to_document(
