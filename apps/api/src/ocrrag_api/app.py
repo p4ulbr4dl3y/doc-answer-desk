@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final
 
 import anyio
-from litestar import Litestar, Request
+from litestar import Litestar, Request, Response
 from litestar.di import Provide
 from litestar.exceptions import (
     ClientException,
@@ -45,7 +45,7 @@ from ocrrag_services import (
 )
 from pydantic import ValidationError as ModelValidationError
 
-from .auth import Authenticator, AuthSettings, build_authenticator, principal_of
+from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
 from .jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
@@ -54,6 +54,12 @@ from .jobs import (
     JobRetryActive,
 )
 from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, KeyStore
+from .ratelimit import (
+    RateLimiter,
+    RateLimitSettings,
+    is_docs_path,
+    route_class,
+)
 from .routes.ask import ask, ask_stream
 from .routes.common import _stream_turn as _stream_turn
 from .routes.documents import (
@@ -136,6 +142,8 @@ def create_app(
     jobs_root: str | Path | None = DEFAULT_JOBS_ROOT,
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
+    rate_limits: RateLimitSettings | None = None,
+    rate_limit_clock: Callable[[], float] | None = None,
     keys_path: str | Path | None = None,
     layouts_path: str | Path | None = None,
     host: str = "127.0.0.1",
@@ -153,11 +161,20 @@ def create_app(
     `OCRAG_KEYS_FILE`, so a deployment chooses where credentials are kept. `layouts_path`
     holds the corrected pages (ADR-0044): the same kind of durable state, taken from
     `OCRAG_LAYOUTS_FILE` unless the caller says otherwise.
+
+    `rate_limits` are per-principal, per-route-class token buckets (ADR-0021 left them
+    out of the auth boundary). Token mode gets the defaults, read from
+    `OCRAG_RATE_LIMIT_<CLASS>`; loopback-only mode stays unlimited unless limits are
+    passed explicitly. `rate_limit_clock` is a test seam, not a deployment knob.
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
     keys = KeyStore.open(keys_path or settings.keys_file)
     authenticator = build_authenticator(settings, keys)
+    limiter = RateLimiter(
+        rate_limits if rate_limits is not None else _default_rate_limits(settings),
+        clock=rate_limit_clock,
+    )
 
     @asynccontextmanager
     async def lifespan(app: Litestar) -> AsyncIterator[None]:
@@ -225,7 +242,7 @@ def create_app(
             rename_recorded_session,
             delete_recorded_session,
         ],
-        before_request=_guard(authenticator, keys),
+        before_request=_guard(authenticator, keys, limiter),
         after_response=_count_usage(keys),
         middleware=[request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
@@ -321,24 +338,53 @@ def _usage_bucket(request: Request) -> Bucket | None:
     return _USAGE_BUCKETS.get(request.url.path)
 
 
-def _guard(authenticator: Authenticator, keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
-    """Authenticate every request except the public paths.
+def _default_rate_limits(settings: AuthSettings) -> RateLimitSettings:
+    """Token mode is exposed, so it gets the configured defaults; loopback does not."""
+    if settings.mode is AuthMode.off:
+        return RateLimitSettings.disabled()
+    return RateLimitSettings.from_env()
+
+
+def _guard(
+    authenticator: Authenticator,
+    keys: KeyStore,
+    limiter: RateLimiter,
+) -> Callable[[Request], Awaitable[Response[dict[str, object]] | None]]:
+    """Authenticate every request except the public paths, then charge its rate bucket.
 
     Fail-closed by construction: a new route is closed unless it is added to
-    `PUBLIC_PATHS`, so a forgotten guard is not a possible mistake.
+    `PUBLIC_PATHS`, so a forgotten guard is not a possible mistake. The limiter sees the
+    verified `principal.subject`, so two tokens never share a budget, and the class is
+    derived from the route, not from a caller-supplied header. A `Response` returned here
+    short-circuits the handler: a refused call does no model, OCR or disk work. Docs and
+    schema endpoints stay authenticated but are not counted.
 
     Counting happens after the response (`_count_usage`): a call that was refused is not
     an upload, and the status is the only place that distinction exists.
     """
 
-    async def authenticate(request: Request) -> None:
-        if request.url.path in PUBLIC_PATHS:
-            return
+    async def authenticate(request: Request) -> Response[dict[str, object]] | None:
+        path = request.url.path
+        if path in PUBLIC_PATHS:
+            return None
         principal = await authenticator.authenticate(request)
         request.state.principal = principal
         key_id = _key_id_of(principal)
         if key_id is not None:
             request.state.key_id = key_id
+        if is_docs_path(path):
+            return None
+        retry_after = limiter.check(principal.subject, route_class(request.method, path))
+        if retry_after is None:
+            return None
+        # The message names no limit and no bucket: a caller learns when to retry, not
+        # how to map the deployment's budget.
+        request.state.rate_limited = True
+        return Response(
+            {"error": {"code": "RateLimited", "message": "too many requests; retry later"}},
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+        )
 
     return authenticate
 
@@ -347,11 +393,14 @@ def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
     """Count what a key did. This hook runs after a response was sent, so only work counts.
 
     A refusal never reaches it: the exception path returns through the error handlers, and
-    `_forbidden` counts those separately. One hook instead of six handler calls, so a new
-    route cannot forget to report itself.
+    `_forbidden` counts those separately. A 429 sets `rate_limited` so the refused call is
+    not counted as an upload or a question either. One hook instead of six handler calls,
+    so a new route cannot forget to report itself.
     """
 
     async def count(request: Request) -> None:
+        if getattr(request.state, "rate_limited", False):
+            return
         key_id: str | None = getattr(request.state, "key_id", None)
         if key_id is not None:
             await keys.touch(key_id, _usage_bucket(request))
