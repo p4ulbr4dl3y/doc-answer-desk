@@ -23,6 +23,17 @@ function pageCards(): HTMLElement[] {
   })
 }
 
+/**
+ * Whether the keys belong to the reading surface. A single-letter shortcut that fires
+ * everywhere is a shortcut the reader cannot escape (WCAG 2.1.4); the reader is in the text
+ * when the focus is on a page, on the skip-link target, or nowhere in particular. Focus on
+ * the toolbar, a form or a panel means the letters are doing something else.
+ */
+function inReadingArea(target: EventTarget | null): boolean {
+  if (target === document.body || target === document.documentElement) return true
+  return target instanceof Element && target.closest('#doc-start, [data-pane]') !== null
+}
+
 /** Put every copy of a page under the sticky toolbar. */
 function scrollToPage(index: number, behavior: ScrollBehavior = scrollBehavior()) {
   document
@@ -125,12 +136,16 @@ export function useDocumentNav({
 
   // J/K and the arrows move one page at a time. A window is only what is loaded, so the
   // window moves; the whole document is already on screen, so scrolling is enough.
+  // J/K are read by `event.code`, so the physical key works in a Russian layout too; they
+  // answer only in the reading area, while the arrows stay available to the whole screen.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (isTypingTarget(event.target)) return
-      const forward = event.key === 'j' || event.key === 'J' || event.key === 'ArrowRight'
-      const back = event.key === 'k' || event.key === 'K' || event.key === 'ArrowLeft'
+      const letter = event.code === 'KeyJ' || event.code === 'KeyK'
+      if (letter && !inReadingArea(event.target)) return
+      const forward = event.code === 'KeyJ' || event.key === 'ArrowRight'
+      const back = event.code === 'KeyK' || event.key === 'ArrowLeft'
       if (!forward && !back) return
 
       if (windowed) {

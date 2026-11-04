@@ -7,15 +7,14 @@ import { LiveSteps } from './LiveSteps'
 import { EmptyState } from './ui'
 
 /**
- * A question is a filed index card: ink on paper, aligned to the reader's own margin and
- * to the same measure the answer keeps, so the dialogue has one right edge, not three.
+ * A question is set on the column's own x, not in a bubble: the dialogue is one text read
+ * top to bottom, and the question is marked by the rule in the margin, not by a surface of
+ * its own (ADR-0038).
  */
 function Question({ text }: { text: string }) {
   return (
-    <div className="ml-auto w-fit max-w-full rounded-panel bg-ink px-3.5 py-2.5">
-      <p className="wrap-anywhere whitespace-pre-wrap font-serif text-read leading-6 text-sheet">
-        {text}
-      </p>
+    <div className="border-l-2 border-ink pl-3">
+      <p className="wrap-anywhere whitespace-pre-wrap font-serif text-read text-ink">{text}</p>
     </div>
   )
 }

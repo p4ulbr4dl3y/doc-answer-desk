@@ -187,7 +187,7 @@ export function SourceLine({
           {changed > 0 ? (
             <>
               {' · '}
-              <Badge tone="amber">изменилось: {changed}</Badge>
+              <Badge tone="blue">изменилось: {changed}</Badge>
             </>
           ) : null}
           {/* When the count came from a comparison, when it was made. When it did not, the
@@ -380,7 +380,7 @@ function SourcePicker({
             const chosen = selected.includes(row.uri)
             return (
               <li key={row.uri}>
-                <label className="flex min-h-12 cursor-pointer items-start gap-3 px-1 py-2.5">
+                <label className="flex min-h-11 cursor-pointer items-start gap-3 px-1 py-2.5 md:min-h-9">
                   <Checkbox
                     checked={chosen}
                     onChange={() => onToggle(row.uri)}
@@ -390,7 +390,7 @@ function SourcePicker({
                     <span className="block break-words text-small text-ink" title={row.uri}>
                       {row.label}
                     </span>
-                    {row.state === 'changed' ? <Badge tone="amber">изменился</Badge> : null}
+                    {row.state === 'changed' ? <Badge tone="blue">изменился</Badge> : null}
                   </span>
                 </label>
               </li>

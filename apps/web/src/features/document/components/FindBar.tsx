@@ -35,7 +35,16 @@ export function FindBar({
             value={query}
             onChange={(event) => onQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') onClose()
+              if (event.key === 'Escape') {
+                onClose()
+                return
+              }
+              // Enter is the same gesture as the down arrow, Shift+Enter as the up one:
+              // the reader who typed the word should not have to reach for the pointer.
+              if (event.key === 'Enter' && hits > 0) {
+                event.preventDefault()
+                onJump(hit + (event.shiftKey ? -1 : 1))
+              }
             }}
             placeholder="Найти в тексте"
             className="field"
@@ -51,6 +60,7 @@ export function FindBar({
               size="sm"
               onClick={() => onJump(hit - 1)}
               disabled={hits === 0}
+              aria-label="Предыдущее совпадение"
               title={hits === 0 ? 'Совпадений нет' : 'Предыдущее совпадение'}
             >
               ↑
@@ -60,6 +70,7 @@ export function FindBar({
               size="sm"
               onClick={() => onJump(hit + 1)}
               disabled={hits === 0}
+              aria-label="Следующее совпадение"
               title={hits === 0 ? 'Совпадений нет' : 'Следующее совпадение'}
             >
               ↓

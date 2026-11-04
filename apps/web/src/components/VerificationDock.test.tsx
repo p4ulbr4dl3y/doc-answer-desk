@@ -224,6 +224,23 @@ describe('VerificationDock', () => {
     expect(onActivate).toHaveBeenLastCalledWith(citationKey(second))
   })
 
+  it('leaves J and K to the page once the panel loses focus', async () => {
+    const second = citation({ chunk_id: 'chunk-2', page_from: 7, page_to: 7 })
+    const { onActivate } = dock({
+      open: [citation(), second],
+      sources: new Map([
+        [citationKey(citation()), { number: 1, question: '' }],
+        [citationKey(second), { number: 2, question: '' }],
+      ]),
+    })
+
+    screen.getByRole('complementary', { name: 'Проверка источников' }).blur()
+    await userEvent.keyboard('j')
+
+    // A single letter that works everywhere is a shortcut the reader cannot escape.
+    expect(onActivate).not.toHaveBeenCalled()
+  })
+
   it('closes one source and all of them', async () => {
     const second = citation({ chunk_id: 'chunk-2', page_from: 7, page_to: 7 })
     const { onClose, onCloseAll } = dock({

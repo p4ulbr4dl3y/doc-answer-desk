@@ -23,8 +23,9 @@ describe('RegionRead', () => {
 
     expect(screen.getByText('выручка 2025')).toBeInTheDocument()
     expect(screen.getByText('EBITDA')).toBeInTheDocument()
-    expect(screen.getByText(/2 блока/)).toBeInTheDocument()
-    expect(screen.getByText(/300 × 500/)).toBeInTheDocument()
+    expect(screen.getByText('Прочитано: 2 блока')).toBeInTheDocument()
+    // Page units of the drawn rectangle are not what the reader came here to learn.
+    expect(screen.queryByText(/300 × 500/)).not.toBeInTheDocument()
   })
 
   it('hands the lines to the editor when a person accepts them', () => {

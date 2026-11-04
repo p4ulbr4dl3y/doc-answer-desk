@@ -40,6 +40,8 @@ describe('PageEditor', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
+    // The editor talks about the page, not about chunks or indexing.
+    expect(screen.queryByText(/чанк|индексац/i)).not.toBeInTheDocument()
   })
 
   it('sends the reading as a person wrote it, with the revision it opened', async () => {
@@ -48,7 +50,7 @@ describe('PageEditor', () => {
       void body
       return { saved: true as const, revision: 4 }
     })
-    render(
+    const { rerender } = render(
       <PageEditor
         page={PAGE}
         doubt={doubt(3)}
@@ -68,6 +70,21 @@ describe('PageEditor', () => {
     expect(sent.expected_revision).toBe(3)
     expect(sent.page.blocks.map((item) => item.text)).toEqual(['шапка', 'вторая строка'])
     expect(sent.page.blocks[1]?.block_id).toBe('b')
+    // The parent renders the page the server confirmed; the editor then announces the outcome
+    // instead of leaving it to be found somewhere below the buttons.
+    rerender(
+      <PageEditor
+        page={{
+          ...PAGE,
+          blocks: [PAGE.blocks[0]!, { ...PAGE.blocks[1]!, text: 'вторая строка' }],
+        }}
+        doubt={doubt(3)}
+        saving={false}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent('Сохранено · ревизия 4')
   })
 
   it('says a stale revision out loud instead of pretending to save', async () => {
@@ -84,6 +101,7 @@ describe('PageEditor', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить' }))
 
     expect(await screen.findByText(/страницу уже поправили/i)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/страницу уже поправили/i)
     // A retry against the same stale revision would fail the same way; reopening is the way.
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
   })
@@ -148,6 +166,7 @@ describe('PageEditor', () => {
     // A button that does nothing when the server refuses is a button that does not work:
     // every outcome has a sentence, and it is the app's own sentence for this kind of error.
     expect(await screen.findByText('Не сохранено')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Не сохранено')
     expect(screen.getByText(/Не удалось выполнить действие/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled()
   })

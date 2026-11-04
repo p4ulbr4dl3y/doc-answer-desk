@@ -111,12 +111,15 @@ export function VerificationDock({
   }, [active, open.length, navigate])
 
   // J/K and the arrows walk the open sources, so a citation can be read without aiming.
+  // The letters use the physical key (`event.code`) and answer only while the panel holds
+  // the focus: a document-level single-letter shortcut has no way for the reader to opt out.
   useEffect(() => {
     if (open.length < 2) return
     function onKey(event: KeyboardEvent) {
       if (isTypingTarget(event.target)) return
-      const forward = event.key === 'j' || event.key === 'J' || event.key === 'ArrowRight'
-      const back = event.key === 'k' || event.key === 'K' || event.key === 'ArrowLeft'
+      if (!panelRef.current?.contains(document.activeElement)) return
+      const forward = event.code === 'KeyJ' || event.key === 'ArrowRight'
+      const back = event.code === 'KeyK' || event.key === 'ArrowLeft'
       if (!forward && !back) return
       const index = open.findIndex((citation) => citationKey(citation) === activeTab)
       if (index === -1) return

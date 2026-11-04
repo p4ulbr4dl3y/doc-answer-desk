@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '@/api/client'
@@ -43,6 +44,29 @@ describe('DocumentView', () => {
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Срок' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '30' })).toBeInTheDocument()
+
+    // A number is read down its column, and the header is a label, not a sentence.
+    expect(screen.getByRole('cell', { name: '30' })).toHaveClass('text-right', 'numeric')
+    expect(screen.getByRole('columnheader', { name: 'Срок' })).toHaveClass('rule-label')
+    expect(screen.getByRole('columnheader', { name: 'Срок' })).not.toHaveClass('text-right')
+  })
+
+  it('says a table is cut and offers the rest of it', async () => {
+    const rows = [
+      { header: true, cells: [{ text: 'Срок', colspan: 1, rowspan: 1, header: true }] },
+      ...Array.from({ length: 8 }, (_, index) => ({
+        header: false,
+        cells: [{ text: String(index + 1), colspan: 1, rowspan: 1, header: false }],
+      })),
+    ]
+    render(<DocumentView blocks={[{ kind: 'table', rows }]} query="" />)
+
+    // The table is clipped after six rows; the button says how much is behind the cut.
+    const more = screen.getByRole('button', { name: 'Показать все 9 строк' })
+    expect(more).toBeInTheDocument()
+
+    await userEvent.click(more)
+    expect(screen.queryByRole('button', { name: /Показать все/ })).not.toBeInTheDocument()
   })
 
   it('highlights the query without dropping the surrounding text', () => {

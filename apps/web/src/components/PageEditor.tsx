@@ -196,7 +196,7 @@ export function PageEditor({
               onChange={(event) =>
                 setDraft((current) => setText(current, block.id, event.target.value))
               }
-              className="field field-sizing-content max-h-[45dvh] min-h-16 resize-y leading-relaxed"
+              className="field field-sizing-content max-h-[45dvh] min-h-16 resize-y font-serif"
             />
           </li>
         ))}
@@ -219,13 +219,8 @@ export function PageEditor({
         </div>
       ) : null}
 
-      <p className="max-w-measure text-caption text-ink-faint">
-        Страница и цитаты видны сразу; чанки пересоберутся при следующей индексации. Повторная
-        загрузка того же файла индексацию не запускает.
-      </p>
-
       {conflict ? (
-        <div className="max-w-measure space-y-2" data-layout-conflict>
+        <div className="max-w-measure space-y-2" data-layout-conflict role="alert">
           <p className="space-y-1">
             <span className="rule-label block">Не сохранено</span>
             <span className="block text-caption text-ink">
@@ -242,14 +237,14 @@ export function PageEditor({
       ) : null}
 
       {failure ? (
-        <p className="max-w-measure space-y-1" data-layout-failure>
+        <p className="max-w-measure space-y-1" data-layout-failure role="alert">
           <span className="rule-label block">{failure.label}</span>
           <span className="block text-caption text-ink">{failure.text}</span>
         </p>
       ) : null}
 
       {saved !== null && !dirty ? (
-        <p className="text-caption text-ink-faint" data-layout-saved>
+        <p className="text-caption text-ink-faint" data-layout-saved role="status">
           Сохранено · ревизия <span className="numeric">{saved}</span>
         </p>
       ) : null}

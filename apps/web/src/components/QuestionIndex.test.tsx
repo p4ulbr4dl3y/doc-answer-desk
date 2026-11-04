@@ -52,6 +52,17 @@ describe('QuestionIndex', () => {
     )
     expect(screen.getAllByRole('link')[0]).not.toHaveAttribute('aria-current')
     expect(screen.getAllByRole('link')[2]).not.toHaveAttribute('aria-current')
+
+    // The marker is a rule in the margin, not a fill over the text.
+    expect(screen.getAllByRole('link')[1]?.closest('li')).toHaveClass('border-marker')
+    expect(screen.getAllByRole('link')[0]?.closest('li')).toHaveClass('border-transparent')
+  })
+
+  it('makes the whole line a touch target without stretching the row under a mouse', () => {
+    placeTurns({})
+    render(<QuestionIndex items={ITEMS} />)
+
+    expect(screen.getAllByRole('link')[0]).toHaveClass('min-h-11', 'md:min-h-7')
   })
 
   it('follows the reader when the page scrolls', async () => {

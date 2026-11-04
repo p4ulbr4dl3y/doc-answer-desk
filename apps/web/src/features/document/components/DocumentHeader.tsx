@@ -1,7 +1,9 @@
 import { Link } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
 
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
+import { scrollBehavior } from '@/lib/scroll'
 
 /**
  * The head of a document: its name, and the three questions about the whole document.
@@ -54,14 +56,26 @@ export function DocumentHeader({
   deletePending: boolean
   onCancelDelete: () => void
 }) {
+  const rereadRef = useRef<HTMLDivElement>(null)
+  const deleteRef = useRef<HTMLDivElement>(null)
+
+  // The confirmation is drawn in the head, but the button that asks for it sits in the
+  // sticky toolbar forty pages down. A reader who pressed «Удалить» there must not have to
+  // guess whether anything happened: bring the question to the nearest edge and put the
+  // safe answer under the focus, as the inline confirmations elsewhere do.
+  useEffect(() => {
+    const node = confirmReread ? rereadRef.current : confirmDelete ? deleteRef.current : null
+    node?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
+  }, [confirmReread, confirmDelete])
+
   return (
     <header className="relative space-y-3 border-b border-rule pb-4">
       <div className="min-w-0">
         <h1
-          className={`break-words tracking-[-0.01em] text-ink ${
-            fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading sm:text-display'
+          className={`line-clamp-3 break-words tracking-[-0.01em] text-ink ${
+            fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading'
           }`}
-          title={source && source !== title ? source : undefined}
+          title={source && source !== title ? source : title}
         >
           {title}
         </h1>
@@ -103,7 +117,11 @@ export function DocumentHeader({
       ) : null}
 
       {confirmReread ? (
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1" data-confirm-reread>
+        <div
+          ref={rereadRef}
+          className="flex flex-wrap items-baseline gap-x-2 gap-y-1"
+          data-confirm-reread
+        >
           {/* The count is the reason the answer is not simply «да»: the pages a person
               corrected are exactly the ones a re-read must not touch. When there are none,
               the screen has nothing to warn about and says only what it is about to do. */}
@@ -117,12 +135,15 @@ export function DocumentHeader({
               </>
             ) : null}
           </span>
-          <Button variant="secondary" size="sm" onClick={onReread} disabled={rereadPending}>
-            {rereadPending ? 'Ставлю в очередь…' : 'Распознать заново'}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onCancelReread}>
-            Оставить
-          </Button>
+          <ConfirmInline
+            cancelLabel="Оставить"
+            actionLabel="Распознать заново"
+            busyLabel="Ставлю в очередь…"
+            busy={rereadPending}
+            variant="primary"
+            onCancel={onCancelReread}
+            onConfirm={onReread}
+          />
         </div>
       ) : null}
 
@@ -140,7 +161,7 @@ export function DocumentHeader({
       ) : null}
 
       {confirmDelete ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div ref={deleteRef} className="flex flex-wrap items-center gap-2">
           <span className="text-small text-ink-soft">Удалить «{title}»?</span>
           <ConfirmInline
             actionLabel="Удалить"

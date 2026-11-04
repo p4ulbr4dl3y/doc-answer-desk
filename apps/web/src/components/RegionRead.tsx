@@ -30,7 +30,6 @@ function regionError(error: unknown): string {
  * save is what commits them.
  */
 export function RegionRead({
-  box,
   busy,
   error,
   texts,
@@ -45,19 +44,21 @@ export function RegionRead({
   onInsert: () => void
   onDismiss: () => void
 }) {
-  const size = `${Math.round(box.x1 - box.x0)} × ${Math.round(box.y1 - box.y0)}`
   const silent = !busy && !error && texts.length === 0
+  // The rectangle's size in page units is not a fact the reader decided anything from:
+  // what came back is the only thing this panel is here to say.
+  const headline = busy
+    ? 'Читаю область…'
+    : error
+      ? 'Область не прочитана'
+      : texts.length > 0
+        ? `Прочитано: ${texts.length} ${plural(texts.length, 'блок', 'блока', 'блоков')}`
+        : 'Область прочитана'
 
   return (
     <div className="space-y-2 border border-rule bg-paper px-3 py-2" data-region-read="true">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-caption text-ink-soft">
-          Область {size}
-          {busy ? ' — читаю…' : null}
-          {!busy && !error && texts.length > 0
-            ? ` — ${texts.length} ${plural(texts.length, 'блок', 'блока', 'блоков')}`
-            : null}
-        </p>
+        <p className="text-caption text-ink-soft">{headline}</p>
         <Button variant="ghost" size="sm" onClick={onDismiss} disabled={busy}>
           Убрать
         </Button>
@@ -72,9 +73,9 @@ export function RegionRead({
       ) : null}
 
       {texts.length > 0 ? (
-        <ol className="space-y-1 border-l-2 border-rule pl-2 text-small text-ink-soft">
+        <ol className="space-y-1 border-l border-rule pl-2 text-small text-ink-soft">
           {texts.map((text, position) => (
-            <li key={`${position}:${text.slice(0, 16)}`} className="line-clamp-2">
+            <li key={`${position}:${text.slice(0, 16)}`} className="line-clamp-2" title={text}>
               {text}
             </li>
           ))}

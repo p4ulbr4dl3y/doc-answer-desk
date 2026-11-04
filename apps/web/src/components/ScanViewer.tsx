@@ -87,6 +87,9 @@ export function ScanViewer({
   useEffect(() => {
     const previous = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+    // `autoFocus` on a div is a promise React does not keep: only form controls take focus
+    // from it. A modal that never receives focus leaves the keyboard on the page behind it.
+    rootRef.current?.focus({ preventScroll: true })
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -96,6 +99,31 @@ export function ScanViewer({
       // The scan covers the page behind it: Tab must not walk into the document under
       // the scrim while the reader is looking at the page on top of it.
       if (trapTab(event, rootRef.current)) return
+      // Zooming with a pointer is easy; panning is not, for a reader without one. The
+      // arrows move the page the same way a drag does, one step at a time.
+      if (
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight' ||
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown'
+      ) {
+        event.preventDefault()
+        const step = event.shiftKey ? 80 : 24
+        setView((current) =>
+          current.scale <= MIN_SCALE
+            ? current
+            : keepInside({
+                scale: current.scale,
+                x:
+                  current.x +
+                  (event.key === 'ArrowLeft' ? step : event.key === 'ArrowRight' ? -step : 0),
+                y:
+                  current.y +
+                  (event.key === 'ArrowUp' ? step : event.key === 'ArrowDown' ? -step : 0),
+              }),
+        )
+        return
+      }
       if (event.key === '+' || event.key === '=') {
         const box = boxRef.current?.getBoundingClientRect()
         if (box) zoomAt(box.left + box.width / 2, box.top + box.height / 2, 1.4)
@@ -111,7 +139,7 @@ export function ScanViewer({
       document.body.style.overflow = previous
       document.removeEventListener('keydown', onKey)
     }
-  }, [onClose, reset, zoomAt])
+  }, [onClose, reset, zoomAt, keepInside])
 
   function distanceOf() {
     const [a, b] = [...pointers.current.values()]
@@ -181,11 +209,12 @@ export function ScanViewer({
       aria-modal="true"
       aria-label="Просмотр скана"
       tabIndex={-1}
-      autoFocus
       className="fixed inset-0 z-50 flex flex-col bg-scrim print-hide outline-none"
     >
       <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-[calc(env(safe-area-inset-top)+0.5rem)] text-on-dark">
-        <p className="min-w-0 truncate text-small">{caption ?? alt}</p>
+        <p className="min-w-0 truncate text-small" title={caption ?? alt}>
+          {caption ?? alt}
+        </p>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"

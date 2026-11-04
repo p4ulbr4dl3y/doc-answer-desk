@@ -111,9 +111,7 @@ export function PageJumpForm({
 export function PageMark({ index, action }: { index: number; action?: ReactNode }) {
   return (
     <div className="mx-auto mb-4 flex w-full max-w-measure items-baseline justify-between gap-2 border-b border-rule pb-2">
-      <p className="numeric font-mono text-caption uppercase tracking-[0.14em] text-ink-faint">
-        {pageLabel(index, index)}
-      </p>
+      <p className="numeric rule-label">{pageLabel(index, index)}</p>
       {action}
     </div>
   )
@@ -148,7 +146,9 @@ export const OUTLINE_ROW =
 export const OUTLINE_ROW_IDLE = 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
 export const OUTLINE_ROW_RAIL = '-ml-px border-l pl-2 pr-1'
 export const OUTLINE_ROW_PANEL = 'rounded-control px-2'
-export const OUTLINE_FIELD = 'field min-h-11 px-2 text-small md:min-h-9'
+/* `.field` keeps 16px on a touch screen; a smaller utility here would make Safari zoom the
+   page on focus. The desktop height is the field's own, so only the padding differs. */
+export const OUTLINE_FIELD = 'field min-h-11 px-2 md:min-h-9'
 export const OUTLINE_EMPTY = 'px-2 py-1 text-small text-ink-faint'
 export const OUTLINE_GAP = 'mt-3'
 

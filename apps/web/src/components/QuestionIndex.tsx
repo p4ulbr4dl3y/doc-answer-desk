@@ -112,8 +112,8 @@ export function QuestionIndex({
               /* The marker hangs into the margin on the left so the numbers stay on the
                  column's edge with «Вопросы»; on the right it stops at the column and keeps
                  a real inset, or the last word wraps flush against the edge. */
-              className={`-ml-4 rounded-control py-1 pr-4 pl-4 transition-colors duration-150 ease-out-quick ${
-                here ? 'bg-marker-soft/60' : ''
+              className={`-ml-4 rounded-control border-l-2 py-1 pr-4 pl-4 transition-colors duration-150 ease-out-quick ${
+                here ? 'border-marker bg-marker-soft/60' : 'border-transparent'
               }`}
             >
               <div className="flex gap-2">
@@ -134,11 +134,13 @@ export function QuestionIndex({
                     jumpTo(item.seq)
                     onJump?.()
                   }}
-                  className={`line-clamp-2 text-caption leading-4 transition-colors duration-150 ease-out-quick ${
+                  /* The whole row is the target on a touch screen; under a mouse the line
+                     itself is enough, so the row keeps its compact height there. */
+                  className={`flex min-h-11 min-w-0 flex-1 items-center text-caption leading-4 transition-colors duration-150 ease-out-quick md:min-h-7 ${
                     here ? 'text-ink' : 'text-ink-soft'
                   } can-hover:text-ink`}
                 >
-                  {item.text}
+                  <span className="line-clamp-2">{item.text}</span>
                 </a>
               </div>
             </li>

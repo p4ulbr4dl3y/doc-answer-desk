@@ -70,7 +70,7 @@ describe('ReviewPanel', () => {
     expect(screen.getByText('исправлено', { exact: false })).toBeInTheDocument()
   })
 
-  it('offers to rebuild the chunks of a corrected document, and says what it wrote', async () => {
+  it('offers to rebuild the fragments of a corrected document, and says what it wrote', async () => {
     const user = userEvent.setup()
     const onReindex = vi.fn()
     const { rerender } = render(
@@ -82,7 +82,7 @@ describe('ReviewPanel', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Пересобрать чанки' }))
+    await user.click(screen.getByRole('button', { name: 'Пересобрать фрагменты' }))
     expect(onReindex).toHaveBeenCalledTimes(1)
 
     rerender(
@@ -95,10 +95,30 @@ describe('ReviewPanel', () => {
       />,
     )
     // A count the server confirmed, not an optimistic «готово».
-    expect(screen.getByText('24')).toBeInTheDocument()
+    expect(document.querySelector('[data-review-reindexed]')).toHaveTextContent('фрагментов: 24')
   })
 
-  it('does not offer to rebuild chunks of a document nobody corrected', () => {
+  it('declines the noun for the count instead of printing one form forever', () => {
+    const { rerender } = render(
+      <ReviewPanel
+        pages={[correction(1, ['text']), correction(2, ['boxes'])]}
+        corrected={0}
+        onGoToPage={() => {}}
+      />,
+    )
+    expect(screen.getByText(/страницы стоит проверить/)).toBeInTheDocument()
+
+    rerender(
+      <ReviewPanel
+        pages={Array.from({ length: 21 }, (_, index) => correction(index, ['text']))}
+        corrected={0}
+        onGoToPage={() => {}}
+      />,
+    )
+    expect(screen.getByText(/страница стоит проверить/)).toBeInTheDocument()
+  })
+
+  it('does not offer to rebuild fragments of a document nobody corrected', () => {
     render(
       <ReviewPanel
         pages={[correction(4, ['empty'])]}
@@ -108,6 +128,6 @@ describe('ReviewPanel', () => {
       />,
     )
 
-    expect(screen.queryByRole('button', { name: 'Пересобрать чанки' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Пересобрать фрагменты' })).not.toBeInTheDocument()
   })
 })

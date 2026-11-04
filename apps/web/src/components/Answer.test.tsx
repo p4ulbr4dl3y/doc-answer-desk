@@ -161,6 +161,12 @@ describe('Answer', () => {
     )
 
     expect(screen.getByText('Документ больше недоступен')).toBeInTheDocument()
+    expect(screen.getByText('Документ больше недоступен').closest('div')).toHaveClass(
+      'text-ink-faint',
+    )
+    expect(screen.getByText('Документ больше недоступен').closest('div')).not.toHaveClass(
+      'border-marker',
+    )
     expect(screen.queryByRole('button', { name: /Счёт/ })).not.toBeInTheDocument()
     expect(onSelect).not.toHaveBeenCalled()
   })

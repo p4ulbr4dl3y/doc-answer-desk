@@ -67,6 +67,13 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 close()
                 return
               }
+              // Tab leaves the menu: without this the popover stays open over the page it
+              // was opened from, with the focus already somewhere else.
+              if (event.key === 'Tab') {
+                event.preventDefault()
+                close()
+                return
+              }
               // A menu that focuses its first item owes the arrows to the hand that opened it
               // from the keyboard: Tab would walk out of the menu and into the page behind it.
               if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -99,10 +106,10 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 // The first item takes focus so the keyboard works at once, but a menu opened
                 // by a mouse must not look as if something in it is already chosen: the fill
                 // follows `:focus-visible`, which a click does not set and an Enter does.
-                className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control px-2.5 py-2 text-left text-small transition-colors focus:outline-none md:min-h-0 ${
+                className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control border-l-2 border-transparent px-2.5 py-2 text-left text-small transition-colors focus:outline-none md:min-h-0 ${
                   item.danger
-                    ? 'text-rust can-hover:bg-rust-soft focus-visible:bg-rust-soft'
-                    : 'text-ink can-hover:bg-rule/40 focus-visible:bg-rule/40'
+                    ? 'text-rust can-hover:bg-rust-soft focus-visible:border-rust focus-visible:bg-rust-soft'
+                    : 'text-ink can-hover:bg-rule/60 focus-visible:border-marker focus-visible:bg-marker-soft/60'
                 }`}
               >
                 {item.label}

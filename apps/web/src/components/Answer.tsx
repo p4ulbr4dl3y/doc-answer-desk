@@ -20,7 +20,7 @@ export type DocumentRef = {
 const GONE = 'Документ больше недоступен'
 
 /** The one way this app says "this is the one you are looking at". */
-const ACTIVE_ROW = 'bg-marker-soft/60'
+const ACTIVE_ROW = 'border-marker bg-marker-soft/60'
 
 /** A full stop or a comma that must not float away from the citation it follows. */
 const PUNCTUATION = /^[.,;:!?…]+/
@@ -151,9 +151,11 @@ function CitationRow({
   )
 
   if (missing) {
+    // A document that is gone is not "here now": the marker belongs to the source the
+    // panel is showing, and a permanent tint on this row would say the opposite.
     return (
       <li>
-        <div className={`flex min-h-11 w-full items-center gap-3 px-1 py-1.5 ${ACTIVE_ROW}`}>
+        <div className="flex min-h-11 w-full items-center gap-3 px-1 py-1.5 text-ink-faint">
           {body}
         </div>
       </li>
@@ -167,8 +169,8 @@ function CitationRow({
         data-citation-key={citationKey(citation)}
         aria-current={active ? 'true' : undefined}
         onClick={() => onSelect(citation)}
-        className={`flex min-h-11 w-full items-center gap-3 rounded-control px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 ${
-          active ? ACTIVE_ROW : ''
+        className={`flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 ${
+          active ? ACTIVE_ROW : 'border-transparent'
         }`}
         title={label}
       >
@@ -264,7 +266,7 @@ export function Answer({
         {parsed.body.length > 0 ? <AnswerText pieces={parsed.body} onCite={open} /> : null}
 
         {cut ? (
-          <p className="mt-3 border border-marker bg-marker-soft px-3 py-2 text-small leading-5 text-ink">
+          <p className="mt-3 border border-azure/20 bg-azure-soft px-3 py-2 text-small leading-5 text-ink">
             Текст документа был обрезан, поэтому ответ может быть неполным. Откройте источник, чтобы
             прочитать страницу целиком.
           </p>

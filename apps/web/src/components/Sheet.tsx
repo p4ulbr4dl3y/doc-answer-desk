@@ -110,7 +110,10 @@ export function Sheet({
   // while it is modal, because the page behind it is not reachable to the reader either.
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      // An open Select or picker owns Escape first; only an unclaimed Escape closes the
+      // surface. Otherwise closing the composer's picker also closed the dock behind it.
       if (event.key === 'Escape') {
+        if (event.defaultPrevented) return
         dismiss.current()
         return
       }

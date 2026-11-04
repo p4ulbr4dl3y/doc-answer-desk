@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import type { CorrectionPage } from '@/api/types'
-import { pageLabel } from '@/lib/format'
+import { pageLabel, plural } from '@/lib/format'
 import { DOUBT_NOTE, DOUBT_ORDER, DOUBT_WORD, type Doubt } from '@/lib/review'
 
 import { Button } from './ui'
@@ -68,7 +68,7 @@ export function ReviewPanel({
           ) : (
             <>
               Разметка: <span className="numeric">{doubtful.length}</span>{' '}
-              {doubtful.length === 1 ? 'страница' : 'страниц'} стоит проверить
+              {plural(doubtful.length, 'страница', 'страницы', 'страниц')} стоит проверить
             </>
           )}
           {corrected > 0 ? (
@@ -86,12 +86,12 @@ export function ReviewPanel({
               the number of pages it would rebuild from. */}
           {corrected > 0 && onReindex ? (
             <Button variant="ghost" size="sm" onClick={onReindex} data-review-reindex>
-              Пересобрать чанки
+              Пересобрать фрагменты
             </Button>
           ) : null}
           {reindexed != null ? (
             <span className="text-caption text-ink-faint" data-review-reindexed>
-              чанков: <span className="numeric">{reindexed}</span>
+              фрагментов: <span className="numeric">{reindexed}</span>
             </span>
           ) : null}
           <Button

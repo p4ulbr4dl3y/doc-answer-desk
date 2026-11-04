@@ -38,4 +38,16 @@ describe('Composer', () => {
     render(<Composer {...idle} />)
     expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
   })
+
+  it('gives the field its focus back when the answer ends', () => {
+    const { rerender } = render(<Composer {...idle} pending />)
+    const field = screen.getByRole('textbox', { name: 'Вопрос' })
+    // A disabled control cannot hold focus: the browser has already dropped it.
+    expect(field).toBeDisabled()
+
+    rerender(<Composer {...idle} pending={false} />)
+
+    // The next question starts where the reader left off, without scrolling the page.
+    expect(field).toHaveFocus()
+  })
 })

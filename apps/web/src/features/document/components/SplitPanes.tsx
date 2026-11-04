@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -8,6 +9,7 @@ import { CloseButton } from '@/components/ui'
 import { PageDoubt } from '@/components/PageDoubt'
 import { RegionRead } from '@/components/RegionRead'
 import { ScanPage } from '@/components/ScanPage'
+import { trapTab } from '@/lib/dom'
 import type { RegionBox } from '@/lib/region'
 
 import { PageEdit, PageMark } from './parts'
@@ -83,15 +85,28 @@ export function SplitPanes({
   onResizeKey: (event: ReactKeyboardEvent<HTMLDivElement>) => void
   onResetSplit: () => void
 }) {
+  // Below `lg` the comparison covers the page; Tab must stay in the surface the reader is
+  // looking at, as it does in a sheet. Above `lg` the panes sit in the page and Tab is free.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Tab') return
+      if (!window.matchMedia('(max-width: 63.99rem)').matches) return
+      trapTab(event, splitRef.current)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [splitRef])
+
   return (
     <div
       ref={splitRef}
+      role="group"
       aria-label="Сравнение текста и скана"
       style={paneRoom === null ? undefined : { marginBottom: paneCancel }}
       className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
-        <p className="min-w-0 flex-1 truncate text-small font-medium text-ink">
+        <p className="min-w-0 flex-1 truncate text-small font-medium text-ink" title={title}>
           {title}
           <span className="text-ink-faint"> · сравнение</span>
         </p>

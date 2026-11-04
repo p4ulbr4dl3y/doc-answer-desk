@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useUpload } from '@/api/queries'
+import { formatBytes } from '@/lib/format'
 import type { UploadDraft as Draft } from '@/lib/upload'
-import { addUploads } from '@/lib/upload'
+import { addUploads, MAX_UPLOAD_BYTES } from '@/lib/upload'
 
 /**
  * The files a reader wants to add, before any of them is sent.
@@ -30,7 +31,7 @@ export function useUploads({ onAccepted }: { onAccepted: (jobId: string) => void
     setDrafts((current) => addUploads(current, incoming).drafts)
     setRejected(
       refused.length > 0
-        ? `Не подошли: ${refused.join(', ')}. Нужен PDF, PNG или JPEG до 64 МБ.`
+        ? `Не подошли: ${refused.join(', ')}. Нужен PDF, PNG или JPEG до ${formatBytes(MAX_UPLOAD_BYTES)}.`
         : null,
     )
   }, [])

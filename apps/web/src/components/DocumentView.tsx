@@ -1,16 +1,18 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 
 import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
 import { useCopy } from '@/hooks/useCopy'
+import { useMoreBelow } from '@/hooks/useMoreBelow'
 import type { Block, TableRow } from '@/lib/document'
 import { highlight, NOTE_CHARS } from '@/lib/document'
-import { charsLabel } from '@/lib/format'
+import { charsLabel, plural } from '@/lib/format'
 import { toCsv, toTsv } from '@/lib/table'
 
 import { ActionsMenu } from './ActionsMenu'
 import { ScanPage } from './ScanPage'
+import { Button } from './ui'
 
 /**
  * The query's own words in a block. A wash, not a stroke: one hit on a page is the current
@@ -49,18 +51,27 @@ function cellText(text: string): string {
   return text.trim().length <= SHORT_CELL ? `${wraps} max-md:whitespace-pre` : wraps
 }
 
+/** A cell that is only a number, so it can be read down its column. */
+function numericCell(text: string): boolean {
+  return /^[\d\s.,%−-]+$/.test(text.trim())
+}
+
 function Table({ rows, query }: { rows: TableRow[]; query: string }) {
   const [expanded, setExpanded] = useState(false)
+  const scrollerRef = useRef<HTMLDivElement>(null)
   const { state, copy } = useCopy()
   // The table speaks about itself in the same words an answer does: one act, one feedback.
   const notice =
     state === 'failed' ? 'Не удалось скопировать' : state === 'copied' ? 'Скопировано' : ''
   const head = rows[0]
+  /** A cut table says so: the last row is not the end of the table. */
+  const more = useMoreBelow(scrollerRef, `${rows.length}:${expanded}`)
   if (!head) return null
   const body = rows.slice(1)
   // The core parsed the table and kept the declared header flags; nothing to infer.
   const header = rows.length > 1 && head.header
   const long = rows.length > 6
+  const cut = long && !expanded
 
   function downloadCsv() {
     const blob = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' })
@@ -102,9 +113,10 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
       </div>
       {/* `.scroll-x` fades the edge that still hides columns; the sheet is the backdrop. */}
       <div
+        ref={scrollerRef}
         className={`scroll-x overflow-x-auto border border-rule ${
-          long && !expanded ? 'max-h-80 overflow-y-hidden' : ''
-        }`}
+          cut ? 'max-h-80 overflow-y-hidden' : ''
+        } ${cut && more ? 'scroll-shade' : ''}`}
       >
         <table className="numeric w-full border-collapse text-left text-body">
           {header ? (
@@ -116,7 +128,9 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     scope="col"
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className="border-b border-rule px-3 py-2 align-top font-mono text-caption uppercase tracking-[0.1em] text-ink-faint"
+                    className={`rule-label border-b border-rule px-3 py-2 align-top ${
+                      numericCell(cell.text) ? 'text-right' : ''
+                    }`}
                   >
                     <span className={cellText(cell.text)}>
                       <Text value={cell.text} query={query} />
@@ -134,7 +148,9 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
                     key={cellIndex}
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className="border-r border-rule/70 px-3 py-2 last:border-r-0"
+                    className={`numeric border-r border-rule/70 px-3 py-2 last:border-r-0 ${
+                      numericCell(cell.text) ? 'text-right' : ''
+                    }`}
                   >
                     <span className={cellText(cell.text)}>
                       <Text value={cell.text} query={query} />
@@ -146,6 +162,13 @@ function Table({ rows, query }: { rows: TableRow[]; query: string }) {
           </tbody>
         </table>
       </div>
+      {cut ? (
+        <div className="mt-2 flex justify-center">
+          <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>
+            Показать все {rows.length} {plural(rows.length, 'строку', 'строки', 'строк')}
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }

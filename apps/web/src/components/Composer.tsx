@@ -101,6 +101,16 @@ export function Composer({
   const pickerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // While an answer runs the field is disabled, and the browser moves focus out of a
+  // disabled control to the body. When the turn ends the reader is ready for the next
+  // question: give the field its focus back without moving the page under them.
+  const wasPending = useRef(pending)
+  useEffect(() => {
+    if (wasPending.current && !pending && !disabled) {
+      inputRef.current?.focus({ preventScroll: true })
+    }
+    wasPending.current = pending
+  }, [pending, disabled])
   const [panelSide, setPanelSide] = useState<'up' | 'down' | null>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const settingsTriggerRef = useRef<HTMLButtonElement>(null)
@@ -228,7 +238,7 @@ export function Composer({
             // item's automatic minimum is its content, so `truncate` inside never had a
             // width to truncate to and the chip hung past the composer's edge.
             <li key={doc.id} className="min-w-0">
-              <span className="inline-flex min-h-10 max-w-full min-w-0 items-center gap-1 rounded-control border border-rule bg-paper pl-2 pr-0.5 text-caption text-ink-soft">
+              <span className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-1 rounded-control border border-rule bg-paper pl-2 pr-0.5 text-caption text-ink-soft md:min-h-9">
                 {/* The full title stays reachable where the chip cuts it, and the remove
                     button already names it for a screen reader. */}
                 <span className="truncate" title={doc.name}>
@@ -286,7 +296,7 @@ export function Composer({
         rows={2}
         disabled={disabled || pending}
         aria-label="Вопрос"
-        className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read leading-[1.5] text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
+        className="block max-h-[40dvh] w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 font-serif text-read text-ink outline-none placeholder:text-ink-faint disabled:text-ink-faint md:max-h-[240px]"
       />
 
       {/* On a phone the panel is part of the composer, not a popover: it sits above the

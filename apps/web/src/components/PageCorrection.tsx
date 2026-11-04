@@ -37,7 +37,7 @@ export function PageEditAction({
         type="button"
         onClick={onClick}
         aria-label={`Правка страницы ${index + 1}`}
-        className="-my-1 shrink-0 rounded-control px-1 min-h-11 font-mono text-caption uppercase tracking-[0.14em] text-ink-faint transition-[background-color,color,opacity] duration-150 ease-out-quick enabled:can-hover:bg-rule/60 enabled:can-hover:text-ink focus-visible:bg-rule/60 focus-visible:text-ink md:min-h-6 hoverable:opacity-0 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within/page:opacity-100"
+        className="rule-label -my-1 min-h-11 shrink-0 rounded-control px-1 transition-[background-color,color,opacity] duration-150 ease-out-quick enabled:can-hover:bg-rule/60 enabled:can-hover:text-ink focus-visible:bg-rule/60 focus-visible:text-ink md:min-h-6 hoverable:opacity-0 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within/page:opacity-100"
       >
         Правка
       </button>
