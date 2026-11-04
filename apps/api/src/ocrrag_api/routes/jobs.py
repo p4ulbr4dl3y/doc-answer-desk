@@ -33,8 +33,10 @@ async def ingest(
 ) -> IngestAccepted:
     """Queue ingest; no body means the connector corpus, a body names paths or sources.
 
-    OCR is slow, so the request only observes authorization and enqueues; progress,
-    timestamps and per-document results live on `/jobs/{id}`.
+    `paths` names files on this host and is local-only: a token names connector entries
+    (`sources`) or uploads bytes instead. OCR is slow, so the request only observes
+    authorization and enqueues; progress, timestamps and per-document results live on
+    `/jobs/{id}`.
     """
     request = data or IngestRequest()
     job = await state.jobs.submit(principal, paths=request.paths, sources=request.sources)

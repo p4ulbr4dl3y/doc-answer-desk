@@ -194,6 +194,30 @@ def test_a_session_is_private_to_its_owner(tmp_path: Path) -> None:
     assert "кто подписал" not in bob_detail.text
 
 
+def test_a_token_cannot_ingest_server_paths(tmp_path: Path) -> None:
+    """`paths` names files on the host: a remote token could index and download them."""
+    with _client(tmp_path) as client:
+        response = client.post("/ingest", json={"paths": ["/etc/passwd"]}, headers=_bearer(ALICE))
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "Forbidden"
+
+
+def test_recognizing_text_needs_the_search_scope(tmp_path: Path) -> None:
+    """`ingest` writes the index; it must not also grant a read of the document's text."""
+    with _client(tmp_path, scopes=("ask", "ingest")) as client:
+        region = client.post(
+            "/documents/d/pages/0/recognize",
+            json={"box": [0, 0, 1, 1]},
+            headers=_bearer(ALICE),
+        )
+        page = client.post("/documents/d/pages/0/reread", headers=_bearer(ALICE))
+
+    assert region.status_code == 403
+    assert page.status_code == 403
+    assert region.json()["error"]["code"] == "Forbidden"
+
+
 def test_scan_routes_need_the_search_scope(tmp_path: Path) -> None:
     """The bytes are corpus reads: a token without `search` must not fetch them (ADR-0021)."""
     with _client(tmp_path, scopes=("ask",)) as client:

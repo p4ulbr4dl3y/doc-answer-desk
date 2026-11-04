@@ -97,6 +97,10 @@ class FilesConnector:
             for path in self._root.glob(pattern):
                 if not path.is_file():
                     continue
+                # A symlink can point outside the root while its lexical name stays inside:
+                # resolve before trusting the match, or discovery becomes a file leak.
+                if not path.resolve().is_relative_to(self._root):
+                    continue
                 relative = path.relative_to(self._root)
                 if any(part.startswith(".") for part in relative.parts):
                     continue

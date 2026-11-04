@@ -385,6 +385,17 @@ async def test_ingest_paths_are_bounded(tmp_path: Path) -> None:
             )
 
 
+async def test_ingest_paths_are_bounded_after_a_directory_expands(tmp_path: Path) -> None:
+    many = tmp_path / "many"
+    many.mkdir()
+    for number in range(101):
+        (many / f"{number}.txt").write_text("x", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        with pytest.raises(ConfigError, match="at most 100 paths"):
+            await service.ingest_paths(LOCAL_PRINCIPAL, [many])
+
+
 async def test_ask_rejects_an_empty_query(tmp_path: Path) -> None:
     async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
         with pytest.raises(ConfigError, match="query is empty"):

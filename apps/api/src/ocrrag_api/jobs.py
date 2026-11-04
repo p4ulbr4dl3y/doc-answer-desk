@@ -23,13 +23,13 @@ import anyio
 from anyio.abc import TaskGroup
 from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError
 from ocrrag_services import IngestReport, PipelineService, Principal, expand_paths
+from ocrrag_services.documents import authorize_paths
 
 log = logging.getLogger(__name__)
 
 # A local client does not need an unbounded history; the newest jobs are the useful ones.
 MAX_JOBS = 100
-# A job interrupted by a restart is retried. A file that kills the process every time must
-# eventually be reported as failed instead of looping forever, so attempts are capped.
+# A job interrupted by a restart is retried; a file that kills the process is capped.
 MAX_ATTEMPTS = 3
 DEFAULT_JOBS_ROOT = Path("data/jobs")
 # The journal is a published local format: an unknown version is skipped, never guessed.
@@ -228,6 +228,7 @@ class JobRegistry:
     ) -> Job:
         """Authorize at submission and make the job durable before answering 202."""
         principal.require("ingest")
+        authorize_paths(principal, paths)
         if upload_id and (paths or sources):
             raise ConfigError("an upload job cannot also name paths or sources")
         if reread_id and (paths or sources or upload_id):
@@ -329,8 +330,6 @@ class JobRegistry:
             total=len(units) if units else None,
             units=units,
         )
-        # Register before the first await so two simultaneous clicks cannot both pass the
-        # active check and create two children for one parent.
         self._jobs[child.id] = child
         await self._journal(child, strict=True)
         await self._prune()
@@ -435,6 +434,7 @@ class JobRegistry:
                 JobUnit(key=job.upload_id, label=job.upload_name or job.upload_id),
             ]
         elif job.paths:
+            authorize_paths(job.principal, job.paths)
             files = await anyio.to_thread.run_sync(
                 expand_paths, tuple(Path(path) for path in job.paths)
             )

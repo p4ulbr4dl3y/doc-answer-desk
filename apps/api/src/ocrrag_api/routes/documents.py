@@ -287,9 +287,11 @@ async def recognize_region(
     """Read one rectangle of a page — the figure whose labels nobody read (ADR-0044).
 
     A `POST` that writes nothing: the answer is text a person has not accepted yet, and it
-    becomes part of the page only through `PUT …/layout`. Scope `ingest`, because this is OCR
-    work and its only use is a page someone is about to write.
+    becomes part of the page only through `PUT …/layout`. It needs `ingest` (OCR work for a
+    page someone is about to write) and `search` (the answer is document text, and a token
+    allowed to index is not automatically allowed to read the corpus).
     """
+    principal.require("search")
     box = BBox(x0=data.box[0], y0=data.box[1], x1=data.box[2], y1=data.box[3])
     return await state.service.recognize_region(principal, document_id, index, box)
 
@@ -308,8 +310,10 @@ async def reread_page(
     vouches for — and a page that is not there is a `404`, like the image route.
 
     Why a request and not a job: this is one OCR call. The whole document is the slow thing,
-    and that one is a job.
+    and that one is a job. Scopes `ingest` and `search`: the call rewrites the machine's
+    reading and returns its text, so a token that may only index must not use it to read.
     """
+    principal.require("search")
     return await state.service.reread_page(principal, document_id, index)
 
 

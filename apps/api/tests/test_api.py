@@ -583,6 +583,35 @@ def test_ingest_inputs_are_bounded(tmp_path: Path) -> None:
     assert response.json()["error"]["code"] == "ValidationError"
 
 
+def test_a_directory_that_expands_past_the_limit_fails_the_job(tmp_path: Path) -> None:
+    """One argument can name a thousand files: the bound is checked after expansion."""
+    many = tmp_path / "many"
+    many.mkdir()
+    for number in range(1000):
+        (many / f"{number}.txt").write_text("x", encoding="utf-8")
+
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest", json={"paths": [str(many)]})
+        status = _wait_for_job(client, accepted.json()["job_id"])
+
+    assert accepted.status_code == 202
+    assert status["state"] == "failed"
+    assert "at most 100 paths" in status["error"]
+
+
+def test_ingest_rejects_blank_entries(tmp_path: Path) -> None:
+    """Blank items are a schema error, not a background job that dies later."""
+    with _client(tmp_path) as client:
+        paths = client.post("/ingest", json={"paths": ["  "]})
+        sources = client.post("/ingest", json={"sources": ["\t"]})
+        asked = client.post("/ask", json={"query": "x", "document_ids": [" "]})
+        searched = client.post("/search", json={"query": "x", "document_ids": [""]})
+
+    for response in (paths, sources, asked, searched):
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "ValidationError"
+
+
 def test_a_job_reports_its_documents_and_timestamps(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         job_id = client.post("/ingest").json()["job_id"]

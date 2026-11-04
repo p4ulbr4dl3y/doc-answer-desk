@@ -117,6 +117,18 @@ async def test_path_traversal_is_refused(tmp_path: Path) -> None:
             await connector.fetch(SourceRef(uri=uri))
 
 
+async def test_a_symlink_outside_the_root_is_not_discovered(tmp_path: Path) -> None:
+    """A link can sit under the root while its target does not: discovery must resolve it."""
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    (root / "leak.txt").symlink_to(outside)
+    connector = await _connector(root)
+
+    assert await _refs(connector) == []
+
+
 async def test_missing_and_unsupported_files(tmp_path: Path) -> None:
     root = _tree(tmp_path)
     connector = await _connector(root)

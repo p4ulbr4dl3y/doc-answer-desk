@@ -29,13 +29,22 @@ from ocrrag_services import (
     SessionInfo,
     SourceInfo,
 )
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .jobs import JobKind, JobState
 from .keys import MAX_KEY_NAME
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
+
+
+def _no_blank_items(values: tuple[str, ...]) -> tuple[str, ...]:
+    """A blank item is a caller bug; reject it here instead of failing a background job."""
+    if any(not value.strip() for value in values):
+        raise ValueError("entries must not be blank")
+    return values
+
+
 # A session id is minted by the client, so its rule belongs to the published schema, not
 # only to the journal: a generated client should reject a bad id without a round trip.
 SessionId = Annotated[str, Field(pattern=SESSION_ID_PATTERN)]
@@ -83,6 +92,11 @@ class AskRequest(ApiModel):
         description="auto runs the pipeline's deep answerer when the first answer refused",
     )
 
+    @field_validator("document_ids")
+    @classmethod
+    def _document_ids_are_not_blank(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return _no_blank_items(values)
+
 
 class AskResponse(ApiModel):
     namespace: str
@@ -123,6 +137,11 @@ class SearchRequest(ApiModel):
     candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
     max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
 
+    @field_validator("document_ids")
+    @classmethod
+    def _document_ids_are_not_blank(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return _no_blank_items(values)
+
 
 class SearchResponse(ApiModel):
     namespace: str
@@ -139,11 +158,17 @@ class IngestRequest(ApiModel):
 
     Paths and sources are mutually exclusive: one names files on this host, the other
     names connector entries. Accepting both would make the order of two ingest streams
-    part of the contract for no benefit.
+    part of the contract for no benefit. `paths` is local-only: a token cannot ask the
+    server to read a file it names.
     """
 
     paths: tuple[NonEmptyStr, ...] = Field(default=(), max_length=MAX_INGEST_ITEMS)
     sources: tuple[NonEmptyStr, ...] = Field(default=(), max_length=MAX_INGEST_ITEMS)
+
+    @field_validator("paths", "sources")
+    @classmethod
+    def _inputs_are_not_blank(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return _no_blank_items(values)
 
     @model_validator(mode="after")
     def _one_input(self) -> Self:

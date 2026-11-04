@@ -15,6 +15,9 @@ from types import MappingProxyType
 import anyio
 from ocrrag_core import ConfigError, PermanentError, RawDoc, UnsupportedFormat
 
+from .policy import MAX_INGEST_ITEMS
+from .principal import Forbidden, Principal
+
 MEDIA_TYPES: Mapping[str, str] = MappingProxyType(
     {
         ".pdf": "application/pdf",
@@ -36,6 +39,12 @@ def media_type_for(path: Path) -> str:
         raise UnsupportedFormat(f"unsupported file type {suffix or path.name!r}") from exc
 
 
+def authorize_paths(principal: Principal, paths: Sequence[str]) -> None:
+    """Only the local operator may name files on the host: a token could read them."""
+    if paths and principal.kind != "local":
+        raise Forbidden("paths are available only to the local principal")
+
+
 def expand_paths(paths: Sequence[Path]) -> tuple[Path, ...]:
     """Files and directories -> sorted, deduplicated files; hidden parts skipped in walks."""
     found: dict[Path, Path] = {}
@@ -52,6 +61,10 @@ def expand_paths(paths: Sequence[Path]) -> tuple[Path, ...]:
             found.setdefault(candidate.resolve(), candidate)
     if not found:
         raise ConfigError("no supported files found")
+    # A directory expands to many files: the bound belongs to what will be ingested, not
+    # to how many arguments the caller typed (ADR-0025).
+    if len(found) > MAX_INGEST_ITEMS:
+        raise ConfigError(f"at most {MAX_INGEST_ITEMS} paths per ingest")
     return tuple(found.values())
 
 
