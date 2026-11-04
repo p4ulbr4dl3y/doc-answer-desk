@@ -12,6 +12,23 @@ from ..types import Capabilities
 _VERSION_RE = re.compile(r"^(?P<port>[a-z]+)@(?P<major>\d+)$")
 
 
+def settings_model_error(settings_model: object) -> str | None:
+    """Why `settings_model` breaks the plugin contract, or None when it is valid.
+
+    Shared by the conformance suite and `Registry.validate`: a plugin cannot pass one
+    and fail the other. The contract requires `frozen=True` and `extra="forbid"` so a
+    typo in a config key fails loudly instead of being silently accepted.
+    """
+    if not (isinstance(settings_model, type) and issubclass(settings_model, BaseModel)):
+        return "settings_model must be a pydantic BaseModel subclass"
+    config = settings_model.model_config
+    if config.get("frozen") is not True:
+        return "settings_model must set model_config frozen=True"
+    if config.get("extra") != "forbid":
+        return 'settings_model must set model_config extra="forbid"'
+    return None
+
+
 def check_plugin_identity(port: str, plugin: Plugin) -> None:
     assert port in PORTS, f"unknown port {port!r}"
     assert isinstance(plugin.name, str), "name must be a str"
@@ -30,9 +47,7 @@ def check_plugin_identity(port: str, plugin: Plugin) -> None:
         f"this core implements {declared}@{expected}"
     )
 
-    assert isinstance(plugin.settings_model, type), "settings_model must be a type"
-    assert issubclass(plugin.settings_model, BaseModel), (
-        "settings_model must be a pydantic BaseModel subclass"
-    )
+    problem = settings_model_error(plugin.settings_model)
+    assert problem is None, problem
     assert isinstance(plugin.capabilities, Capabilities), "capabilities must be Capabilities"
     assert isinstance(plugin, PORTS[port]), f"plugin does not implement {port} methods"

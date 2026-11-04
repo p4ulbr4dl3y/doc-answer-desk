@@ -17,17 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ocrrag_core.ports import PluginDeps
 
-from ..ports import (
-    Answerer,
-    Chunker,
-    Connector,
-    Contextualizer,
-    Embedder,
-    OcrEngine,
-    Reranker,
-    Retriever,
-    Store,
-)
+from ..ports import Store
 from ..types import (
     Answer,
     AnswerOptions,
@@ -59,7 +49,7 @@ PAGE_BREAK = "\f"
 
 
 class FakeSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     note: str = ""
 
@@ -88,12 +78,12 @@ def _merge_attrs(base: Mapping[str, str], changes: Mapping[str, str]) -> dict[st
     return merged
 
 
-class FakeOcr(OcrEngine):
+class FakeOcr:
     """Splits raw utf-8 bytes into pages on \\f and into blocks on newlines."""
 
     name = "fake"
     protocol_version = "ocr@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(
         languages=("ru", "en"),
         bbox=True,
@@ -133,12 +123,12 @@ class FakeOcr(OcrEngine):
         return Document(id="", source=raw.uri, content_hash=raw.content_hash, pages=tuple(pages))
 
 
-class FakeChunker(Chunker):
+class FakeChunker:
     """Word windows per page, deterministic ids."""
 
     name = "fake"
     protocol_version = "chunker@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(layout=True)
 
     def __init__(self) -> None:
@@ -174,12 +164,12 @@ class FakeChunker(Chunker):
         return chunks
 
 
-class FakeContextualizer(Contextualizer):
+class FakeContextualizer:
     """Prefixes every chunk with its document source. Deterministic, no I/O."""
 
     name = "fake"
     protocol_version = "contextualizer@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(languages=("ru", "en"), extra={"prefix": "source"})
 
     async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
@@ -193,12 +183,12 @@ class FakeContextualizer(Contextualizer):
         return [chunk.model_copy(update={"text": prefix + chunk.text}) for chunk in chunks]
 
 
-class FakeEmbedder(Embedder):
+class FakeEmbedder:
     """Hash-derived unit vectors. Records the kind it was asked for, ignores it in the math."""
 
     name = "fake"
     protocol_version = "embedder@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(extra={"dim": "8", "context_window": "128000"})
 
     def __init__(self, dim: int = 8) -> None:
@@ -230,12 +220,12 @@ class FakeEmbedder(Embedder):
         return vectors
 
 
-class FakeStore(Store):
+class FakeStore:
     """Brute-force cosine store in a dict."""
 
     name = "fake"
     protocol_version = "store@8"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(incremental=True)
 
     def __init__(self, dim: int = 8) -> None:
@@ -503,12 +493,12 @@ class FakeStore(Store):
         return await self.count(ns)
 
 
-class FakeAnswerer(Answerer):
+class FakeAnswerer:
     """Echoes the best hit. Never calls a model, so tests stay offline."""
 
     name = "fake"
     protocol_version = "answerer@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(extra={"context_window": "128000"})
 
     def __init__(self, context_window: int = 128_000) -> None:
@@ -526,7 +516,7 @@ class FakeAnswerer(Answerer):
         return Answer(text=f"[{opts.prompt}] {query} -> {best}")
 
 
-class FakeAgentAnswerer(Answerer):
+class FakeAgentAnswerer:
     """Agentic stand-in: runs two extra searches through the injected facade.
 
     Proves the core needs no `if agentic:` branch: the loop lives here, the facade is
@@ -535,7 +525,7 @@ class FakeAgentAnswerer(Answerer):
 
     name = "fake-agent"
     protocol_version = "answerer@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(extra={"context_window": "128000", "agentic": "true"})
 
     def __init__(self) -> None:
@@ -561,12 +551,12 @@ class FakeAgentAnswerer(Answerer):
         return Answer(text=f"agent[{len(self.searches)} searches]: {best}")
 
 
-class FakeRetriever(Retriever):
+class FakeRetriever:
     """Delegates to the store from deps; exists to exercise the optional stage."""
 
     name = "fake"
     protocol_version = "retriever@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(extra={"mode": "hybrid"})
 
     def __init__(self) -> None:
@@ -586,12 +576,12 @@ class FakeRetriever(Retriever):
         return await self._store.query(req.ns, req.embedding, req.k, req.filter)
 
 
-class FakeReranker(Reranker):
+class FakeReranker:
     """Longest chunk first: stable and obviously different from score order."""
 
     name = "fake"
     protocol_version = "reranker@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities()
 
     def __init__(self) -> None:
@@ -608,12 +598,12 @@ class FakeReranker(Reranker):
         return [hit.model_copy(update={"score_kind": "rerank"}) for hit in ordered]
 
 
-class FakeConnector(Connector):
+class FakeConnector:
     """Serves in-memory documents by uri."""
 
     name = "fake"
     protocol_version = "connector@2"
-    settings_model = FakeSettings
+    settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities()
 
     def __init__(self, docs: Mapping[str, bytes] | None = None) -> None:

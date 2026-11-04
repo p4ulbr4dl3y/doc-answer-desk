@@ -7,8 +7,7 @@ from collections.abc import Callable, Mapping
 from importlib.metadata import entry_points
 from typing import Final, cast
 
-from pydantic import BaseModel
-
+from .conformance.plugin import settings_model_error
 from .errors import PluginLoadError, PluginNotFound, ProtocolMismatch
 from .ports import PORTS, PROTOCOL_MAJOR, Plugin
 from .types import Capabilities
@@ -96,9 +95,9 @@ class Registry:
             )
         # Widen to `object` on purpose: entry points are third-party code, so the protocol
         # declaration is a promise, not a guarantee. Validate what actually arrived.
-        settings_model = cast(object, plugin.settings_model)
-        if not (isinstance(settings_model, type) and issubclass(settings_model, BaseModel)):
-            raise ProtocolMismatch(f"{port}:{plugin.name}: settings_model must be a BaseModel type")
+        problem = settings_model_error(cast(object, plugin.settings_model))
+        if problem is not None:
+            raise ProtocolMismatch(f"{port}:{plugin.name}: {problem}")
         capabilities = cast(object, plugin.capabilities)
         if not isinstance(capabilities, Capabilities):
             raise ProtocolMismatch(f"{port}:{plugin.name}: capabilities must be Capabilities")

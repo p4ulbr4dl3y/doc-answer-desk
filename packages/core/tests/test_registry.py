@@ -11,6 +11,7 @@ from ocrrag_core import (
     registry_with,
 )
 from ocrrag_core.testing import FakeOcr, FakeStore
+from pydantic import BaseModel, ConfigDict
 
 
 class BadVersion(FakeOcr):
@@ -33,6 +34,22 @@ class MissingCaps(FakeOcr):
 
 class NotAModel(FakeOcr):
     settings_model = dict  # type: ignore[assignment]
+
+
+class UnfrozenSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LooseSettings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+
+class UnfrozenOcr(FakeOcr):
+    settings_model = UnfrozenSettings
+
+
+class LooseOcr(FakeOcr):
+    settings_model = LooseSettings
 
 
 def test_register_and_create():
@@ -81,6 +98,13 @@ def test_settings_model_must_be_pydantic():
     reg = registry_with({"ocr": {"bad": NotAModel}})
     with pytest.raises(ProtocolMismatch, match="settings_model"):
         reg.create("ocr", "bad")
+
+
+def test_settings_model_must_be_frozen_and_forbid_extra():
+    for plugin, message in ((UnfrozenOcr, "frozen"), (LooseOcr, 'extra="forbid"')):
+        reg = registry_with({"ocr": {"bad": plugin}})
+        with pytest.raises(ProtocolMismatch, match=message):
+            reg.create("ocr", "bad")
 
 
 def test_load_entry_points_returns_count():

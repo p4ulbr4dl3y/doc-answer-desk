@@ -9,20 +9,24 @@ import pytest
 from ocrrag_core import PluginDeps
 from ocrrag_core.conformance import (
     check_chunker,
+    check_connector,
     check_contextualizer,
     check_embedder,
     check_lexical,
     check_ocr,
+    check_plugin_identity,
     check_store,
 )
 from ocrrag_core.testing import (
     FakeChunker,
+    FakeConnector,
     FakeContextualizer,
     FakeEmbedder,
     FakeOcr,
     FakeStore,
 )
-from ocrrag_core.types import ChunkOptions, RawDoc
+from ocrrag_core.types import ChunkOptions, ConnectorInfo, RawDoc
+from pydantic import BaseModel, ConfigDict
 
 SAMPLE = "страница один\nвторая строка\n\fстраница два\nтретья строка"
 
@@ -88,10 +92,81 @@ async def test_lexical_conformance():
 
 
 async def test_connector_conformance():
-    from ocrrag_core.conformance import check_connector
-    from ocrrag_core.testing import FakeConnector
-
     await check_connector(FakeConnector({"a.txt": b"payload"}))
+
+
+async def test_connector_conformance_rejects_a_missing_describe():
+    class NoDescribe(FakeConnector):
+        describe = None  # type: ignore[assignment]
+
+    with pytest.raises(AssertionError, match="connector"):
+        await check_connector(NoDescribe({"a.txt": b"payload"}))
+
+
+async def test_connector_conformance_rejects_a_non_connector_info():
+    class BadInfo(FakeConnector):
+        def describe(self):  # type: ignore[override]
+            return {"name": self.name}
+
+    with pytest.raises(AssertionError, match="ConnectorInfo"):
+        await check_connector(BadInfo({"a.txt": b"payload"}))
+
+
+async def test_connector_conformance_rejects_an_empty_name():
+    class Anonymous(FakeConnector):
+        def describe(self):
+            return ConnectorInfo(location="memory")
+
+    with pytest.raises(AssertionError, match="empty name"):
+        await check_connector(Anonymous({"a.txt": b"payload"}))
+
+
+async def test_connector_conformance_rejects_a_drifting_description():
+    class Drifting(FakeConnector):
+        def __init__(self, docs=None) -> None:
+            super().__init__(docs)
+            self.calls = 0
+
+        def describe(self):
+            self.calls += 1
+            return ConnectorInfo(name=self.name, location=f"memory-{self.calls}")
+
+    with pytest.raises(AssertionError, match="idempotent"):
+        await check_connector(Drifting({"a.txt": b"payload"}))
+
+
+def test_plugin_identity_requires_frozen_settings():
+    class MutableSettings(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        note: str = ""
+
+    class Mutable(FakeOcr):
+        settings_model = MutableSettings
+
+    with pytest.raises(AssertionError, match="frozen"):
+        check_plugin_identity("ocr", Mutable())
+
+
+def test_plugin_identity_requires_forbid_extra():
+    class LooseSettings(BaseModel):
+        model_config = ConfigDict(frozen=True, extra="allow")
+
+        note: str = ""
+
+    class Loose(FakeOcr):
+        settings_model = LooseSettings
+
+    with pytest.raises(AssertionError, match='extra="forbid"'):
+        check_plugin_identity("ocr", Loose())
+
+
+def test_plugin_identity_rejects_a_plugin_without_a_port_method():
+    class NoToDocument(FakeOcr):
+        to_document = None  # type: ignore[assignment]
+
+    with pytest.raises(AssertionError, match="does not implement"):
+        check_plugin_identity("ocr", NoToDocument())
 
 
 async def test_retriever_conformance():
