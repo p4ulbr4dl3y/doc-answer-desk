@@ -122,6 +122,11 @@ def main() -> int:
     ]
     if os.environ.get("FRESH") != "1":
         argv += ["--resume", "hub"]
+    # Saving more often than evaluating is only legal without `load_best_model_at_end`. It costs
+    # nothing that the pipeline needs: the merge takes the checkpoint `labs/lfm3_best.py` chooses
+    # across all sessions, not the last one this process happened to reload.
+    if os.environ.get("BEST_AT_END") == "0":
+        argv += ["--no-best-at-end"]
     print("exec: " + " ".join(argv), flush=True)
     env = {**os.environ, "HF_TOKEN": hf_token(), "PYTHONUNBUFFERED": "1"}
     return subprocess.call(argv, env=env)

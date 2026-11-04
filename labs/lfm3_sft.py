@@ -349,6 +349,12 @@ def main() -> int:
         "--patience", type=int, default=3, help="early-stop evals without gain, 0 = off"
     )
     parser.add_argument(
+        "--no-best-at-end",
+        action="store_false",
+        dest="best_at_end",
+        help="uncouple save_steps from eval_steps; the best checkpoint is picked afterwards",
+    )
+    parser.add_argument(
         "--limit", type=int, default=0, help="keep only N train samples (smoke test)"
     )
     parser.add_argument("--max-steps", type=int, default=-1, help="stop after N optimizer steps")
@@ -466,7 +472,12 @@ def main() -> int:
         eval_strategy="steps",
         eval_steps=args.eval_steps,
         per_device_eval_batch_size=1,
-        load_best_model_at_end=args.patience > 0,
+        # `load_best_model_at_end` forces the saving interval to be a whole multiple of the eval
+        # one, so eval every 25 steps means losing up to 23 minutes every time a session dies -
+        # and on 4 November they died every 30 minutes. It buys nothing here: the best checkpoint is
+        # chosen across *all* sessions afterwards by `labs/lfm3_best.py`, which reads every
+        # `trainer_state.json`, and the merge takes that checkpoint explicitly.
+        load_best_model_at_end=args.best_at_end and args.patience > 0,
         metric_for_best_model="eval_loss",
         greater_is_better=False,
         report_to=["tensorboard"],
