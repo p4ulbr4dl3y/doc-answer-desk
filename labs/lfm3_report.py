@@ -127,11 +127,16 @@ def print_numbers(stats: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="lfm3_report", description=__doc__.splitlines()[0])
     parser.add_argument("files", nargs="+", type=pathlib.Path)
-    parser.add_argument("--kind", default="all", help="table-cell, plain, or all")
+    parser.add_argument(
+        "--kind", default="all", help="table (also spelled table-cell), plain, or all"
+    )
     parser.add_argument("--label", action="append", default=[], help="one label per file")
     parser.add_argument("--json", action="store_true", help="machine-readable numbers only")
     args = parser.parse_args()
 
+    # The prose in the docs calls this kind `table-cell` while the rows call it `table`; refusing an
+    # alias costs nothing and the silent empty report cost an afternoon.
+    kind = {"table-cell": "table"}.get(args.kind, args.kind)
     module = eval_module()
     labels = args.label or [path.stem for path in args.files]
     result: list[dict] = []
@@ -140,22 +145,24 @@ def main() -> int:
         kinds = sorted({row["kind"] for row in records.values()})
         # `--kind table-cell` matched nothing for a whole afternoon because the eval rows call that
         # kind `table`: the report printed an empty line and looked like a broken run.
-        if args.kind != "all" and args.kind not in kinds:
+        if kind != "all" and kind not in kinds:
             print(
-                f"{path.name}: no rows of kind {args.kind!r}; the file has {', '.join(kinds)}",
+                f"{path.name}: no rows of kind {kind!r}; the file has {', '.join(kinds)}",
                 file=sys.stderr,
             )
             return 2
-        for kind in [*kinds, "all"] if args.kind == "all" else [args.kind]:
+        for current in [*kinds, "all"] if kind == "all" else [kind]:
             subset = {
-                key: row for key, row in records.items() if kind == "all" or row["kind"] == kind
+                key: row
+                for key, row in records.items()
+                if current == "all" or row["kind"] == current
             }
             if not subset:
                 continue
             if args.json:
-                result.append({"label": label, "kind": kind, **numbers_block(subset)})
+                result.append({"label": label, "kind": current, **numbers_block(subset)})
                 continue
-            print(f"\n=== {label} · {kind} · {path.name}")
+            print(f"\n=== {label} · {current} · {path.name}")
             module.report(subset)
             print_numbers(numbers_block(subset))
     if args.json:
