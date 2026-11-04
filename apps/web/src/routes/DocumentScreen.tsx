@@ -44,6 +44,7 @@ import { KEEP_PLACE } from '@/lib/nav'
 import type { Panel, PanelSide } from '@/lib/popover'
 import { panelAnchor, roomAround } from '@/lib/popover'
 import { regionDraft, type RegionBox } from '@/lib/region'
+import { useMoreBelow } from '@/lib/scroll'
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE, intValue } from '@/lib/search'
 import { PANES_MEDIA, paneHeight, panePull } from '@/lib/split'
@@ -460,6 +461,11 @@ export function DocumentScreen() {
     })
   }
   const [splitRatio, setSplitRatio] = useState(readSplitRatio)
+  // A pane is a scroll window, and a scroll window says it was cut — otherwise the last
+  // line of the page runs into the bottom edge of the screen and reads as a clipped
+  // picture rather than as a document with more under it. Two panes, two cuts, one manner.
+  const textMore = useMoreBelow(textPaneRef, comparing ? 'split' : null)
+  const scanMore = useMoreBelow(scanPaneRef, comparing ? 'split' : null)
   const [activeBlock, setActiveBlock] = useState<string | null>(null)
   const activeBlockIds = useMemo(() => (activeBlock ? [activeBlock] : []), [activeBlock])
   const markActive = useCallback((id: string | null) => {
@@ -1642,7 +1648,7 @@ export function DocumentScreen() {
                   ref={textPaneRef}
                   data-pane="text"
                   style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0"
+                  className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
                 >
                   {canonical.map(({ page, blocks: pageContent }) => (
                     <section
@@ -1715,7 +1721,7 @@ export function DocumentScreen() {
                   ref={scanPaneRef}
                   data-pane="scan"
                   style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
-                  className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0"
+                  className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 ${scanMore ? 'scroll-shade' : ''}`}
                 >
                   {canonical.map(({ page, blocks: pageContent }) => (
                     <section
