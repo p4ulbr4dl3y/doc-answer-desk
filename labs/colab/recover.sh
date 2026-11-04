@@ -44,9 +44,32 @@ echo "[$(date +%H:%M)] session gone, recovering"
 CXFLAGS=""
 cx() { local limit=$1; shift; timeout "$limit" colabx $CXFLAGS "$@"; }
 
-cx 180 down --all >/dev/null 2>&1   # a dead runtime stays registered as live and blocks --new
+# A dead runtime stays registered as live and blocks `--new`, and a free account holds one GPU
+# session at a time: a probe that succeeded on an account we then abandoned keeps that slot until it
+# is stopped. On 4 November the rotation left an orphan behind on every account it touched, and the
+# next attempts on those accounts answered `colab printed nothing` - which reads like an exhausted
+# quota but is a session we left running. Tear down every account, every time.
+teardown() {
+  local acct
+  for acct in $(cx 60 account ls 2>/dev/null | python3 -c 'import json,sys
+d = json.load(sys.stdin)
+print(" ".join(a["account"] for a in d["accounts"]))' 2>/dev/null); do
+    CXFLAGS="-a $acct"
+    cx 120 down --all >/dev/null 2>&1
+  done
+  CXFLAGS=""
+}
+
 UP_OK=0
+teardown
 ACCOUNTS="$(cx 60 account ls 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(a["account"] for a in d["accounts"]))')"
+# The account that worked last time goes first: a T4 that came up on `pb` ten minutes ago is far
+# likelier to come up on `pb` again than on the four that just refused.
+LAST="$(cat "$HOME/.cache/ocrrag/colab/last-account" 2>/dev/null || true)"
+case " $ACCOUNTS " in
+  *" $LAST "*) ACCOUNTS="$LAST $(printf '%s' "$ACCOUNTS" | tr ' ' '\n' | grep -vx "$LAST" | tr '\n' ' ')" ;;
+esac
+ACCOUNTS="$(printf '%s' "$ACCOUNTS" | tr -s ' ' | sed 's/ $//')"
 echo "[$(date +%H:%M)] accounts: $ACCOUNTS"
 for round in 1 2; do
   for acct in $ACCOUNTS; do
@@ -74,13 +97,21 @@ for line in reversed(open(sys.argv[1], errors="replace").read().splitlines()):
         [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 2; }
         CXFLAGS="-a $acct -s $SESSION"
         echo "[$(date +%H:%M)] runtime up on $gpu as $acct, session $SESSION (round $round)"
+        mkdir -p "$HOME/.cache/ocrrag/colab"
+        printf '%s' "$acct" >"$HOME/.cache/ocrrag/colab/last-account"
         UP_OK=1
         break 3
       fi
     done
     echo "[$(date +%H:%M)] $acct: $(tail -c 140 /tmp/recover-$RUN.up | tr -d '\n')"
   done
-  [ "$round" = 1 ] && { echo "[$(date +%H:%M)] no account had a GPU, waiting 300s"; sleep 300; }
+  [ "$round" = 1 ] && {
+    echo "[$(date +%H:%M)] no account had a GPU, waiting 300s"
+    # Whatever those attempts created is stopped before the second round, so the second round is not
+    # blocked by the first round's own leftovers.
+    teardown
+    sleep 300
+  }
 done
 [ "$UP_OK" = 1 ] || { echo "[$(date +%H:%M)] no GPU on any account"; tail -3 /tmp/recover-$RUN.up; exit 2; }
 
