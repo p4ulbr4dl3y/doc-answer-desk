@@ -33,12 +33,16 @@ echo "[$(date +%H:%M)] session gone, recovering"
 # live, and `put`/`sh` block for as long as the SSH channel takes to give up. On 2026-11-04 that
 # hung recovery for fifteen minutes in the foreground with no output, twice. A recovery step that
 # cannot finish is a failure, not a wait.
-# Which account and session every following call must address is carried in this array, not in
+# Which account and session every following call must address travels in this string, not in
 # colabx's global "current" pointer. At 03:32 a human logged into another account in the middle of a
 # recovery, the pointer moved with them, and the next step ran against an unauthenticated profile -
 # "account 'alt' is not authenticated" - which the watchdog read as a broken run.
-CXARGS=()
-cx() { local limit=$1; shift; timeout "$limit" colabx "${CXARGS[@]}" "$@"; }
+#
+# A string and not an array: this Mac runs bash 3.2, where expanding an empty array under `set -u`
+# is a fatal error. That is how the watchdog died at 05:34 - the very first call, `down --all`, had
+# no flags to pass, and "unbound variable" was reported as "a human is needed".
+CXFLAGS=""
+cx() { local limit=$1; shift; timeout "$limit" colabx $CXFLAGS "$@"; }
 
 cx 180 down --all >/dev/null 2>&1   # a dead runtime stays registered as live and blocks --new
 UP_OK=0
@@ -46,7 +50,7 @@ ACCOUNTS="$(cx 60 account ls 2>/dev/null | python3 -c 'import json,sys; d=json.l
 echo "[$(date +%H:%M)] accounts: $ACCOUNTS"
 for round in 1 2; do
   for acct in $ACCOUNTS; do
-    CXARGS=(-a "$acct")
+    CXFLAGS="-a $acct"
     for gpu in T4 L4 G4; do
       if cx 300 up --gpu "$gpu" --label lfm3 --new >/tmp/recover-$RUN.up 2>&1; then
         # `--new` names the session itself, so a name carried in from an earlier recovery points at
@@ -68,7 +72,7 @@ for line in reversed(open(sys.argv[1], errors="replace").read().splitlines()):
     break
 ' /tmp/recover-$RUN.up)
         [ -n "$SESSION" ] || { echo "[$(date +%H:%M)] up gave no session name"; tail -3 /tmp/recover-$RUN.up; exit 2; }
-        CXARGS=(-a "$acct" -s "$SESSION")
+        CXFLAGS="-a $acct -s $SESSION"
         echo "[$(date +%H:%M)] runtime up on $gpu as $acct, session $SESSION (round $round)"
         UP_OK=1
         break 3

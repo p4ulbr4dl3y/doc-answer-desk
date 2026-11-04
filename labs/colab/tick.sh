@@ -25,15 +25,16 @@ SESSION=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("cur
 python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print("session",list(d.get("live") or {}) or "none","account",(d.get("account") or {}).get("name"))' "$STATUS" 2>/dev/null \
   || say "session state unreadable: $(printf '%s' "$STATUS" | tail -c 120)"
 # Address the session by name and account: a human logging into another profile moves colabx's
-# "current" pointer, and a probe that follows it reports the wrong VM as dead.
-CXARGS=()
-[ -n "$ACCOUNT" ] && CXARGS+=(-a "$ACCOUNT")
-[ -n "$SESSION" ] && CXARGS+=(-s "$SESSION")
+# "current" pointer, and a probe that follows it reports the wrong VM as dead. A string, not an
+# array - bash 3.2 treats an empty array under `set -u` as an unbound variable and exits.
+CXFLAGS=""
+[ -n "$ACCOUNT" ] && CXFLAGS="-a $ACCOUNT"
+[ -n "$SESSION" ] && CXFLAGS="$CXFLAGS -s $SESSION"
 
 # One ssh round trip, and one retry: a single failed exec channel is not a dead VM. At 04:09 one
 # failed probe made this script announce an abandoned run that was on step 165 and healthy.
 probe() {
-  timeout 200 colabx "${CXARGS[@]}" sh "
+  timeout 200 colabx $CXFLAGS sh "
     tail -1 $RUN_DIR/metrics.jsonl 2>/dev/null
     echo '---mtime'
     stat -c %Y $RUN_DIR/metrics.jsonl 2>/dev/null || echo 0
