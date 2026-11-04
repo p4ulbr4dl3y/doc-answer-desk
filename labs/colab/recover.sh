@@ -75,27 +75,35 @@ for line in reversed(open(sys.argv[1], errors="replace").read().splitlines()):
 done
 [ "$UP_OK" = 1 ] || { echo "[$(date +%H:%M)] no GPU on any account"; tail -3 /tmp/recover-$RUN.up; exit 2; }
 
+# The bootstrap is a chain of small steps on purpose. As one long `sh` it hid its own progress: a
+# fresh VM with no `.hf_token` failed the first `&&`, the chain fell through to `pip install`, the
+# call hung for eleven minutes with no process on the other side, and the recovery looked busy
+# while touching nothing. Each step now logs its own line and its own failure.
+step() {  # name, seconds, remote command
+  local name=$1 limit=$2 cmd=$3 out
+  out=$(cx "$limit" sh "$cmd" --timeout "$((limit - 20))" 2>&1 | tail -1)
+  if printf '%s' "$out" | grep -q '"ok": true'; then
+    echo "[$(date +%H:%M)]   $name ok"
+    return 0
+  fi
+  echo "[$(date +%H:%M)]   $name FAILED: $(printf '%s' "$out" | tail -c 220)"
+  return 1
+}
+
 # The token lives on disk for the length of one copy and never in the repo.
 umask 077; printf '%s' "${HF_TOKEN:?set HF_TOKEN}" > /tmp/hf_token
 cx 180 put /tmp/hf_token /content/.hf_token >/dev/null 2>&1; rm -f /tmp/hf_token
+step "token on the VM" 200 'test -s /content/.hf_token && chmod 600 /content/.hf_token' || exit 2
 labs/colab/pack.sh >/dev/null
 cx 300 put /tmp/labs-current.tgz /content/labs-current.tgz >/dev/null 2>&1
-# `-qqq` hid the whole story: a fresh VM spent 4 minutes downloading torch, the install timed out,
-# and the only symptom was an empty "deps missing" line that woke the operator at 03:32 for a thing
-# a retry fixes. Install with output, then ask the VM rather than the install's exit code.
-DEPLOY='cd /content && chmod 600 .hf_token && tar xzf labs-current.tgz && pip uninstall -y -q torchao >/dev/null 2>&1; pip install "trl==1.16.0" bitsandbytes 2>&1 | tail -3'
-cx 1500 sh "$DEPLOY" --timeout 1400 >/tmp/recover-$RUN.pip 2>&1
+step "labs unpacked" 400 'cd /content && tar xzf labs-current.tgz && ls -d labs' || exit 2
+# `pip install -qqq` hid the whole story: a fresh VM spent minutes pulling torch and the only
+# symptom was "deps missing". Install with output, then ask the VM rather than the exit code.
+DEPLOY='pip install "trl==1.16.0" bitsandbytes 2>&1 | tail -3'
 for attempt in 1 2 3; do
-  if cx 200 sh 'python3 -c "import trl, transformers, torch"' --timeout 180 >/dev/null 2>&1; then
-    break
-  fi
-  [ "$attempt" = 3 ] && {
-    echo "[$(date +%H:%M)] training deps will not install after $attempt tries; not a night problem"
-    echo "[$(date +%H:%M)] pip said: $(tail -c 300 /tmp/recover-$RUN.pip | tr -d '\n')"
-    exit 1
-  }
-  echo "[$(date +%H:%M)] deps missing, retrying install ($attempt/3)"
-  cx 1500 sh "$DEPLOY" --timeout 1400 >/tmp/recover-$RUN.pip 2>&1
+  step "deps install ($attempt/3)" 1400 "$DEPLOY" || true
+  step "deps import" 200 'python3 -c "import trl, transformers, torch"' && break
+  [ "$attempt" = 3 ] && { echo "[$(date +%H:%M)] deps will not install; this is not a night problem"; exit 1; }
 done
 # The config travels as a file, because `colabx job start` forwards no environment: a recovery
 # that relied on exported variables started v3 on a fresh VM while the operator watched v4.
