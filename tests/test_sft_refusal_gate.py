@@ -44,7 +44,7 @@ def test_unrelated_window_passes() -> None:
 def test_positive_rows_are_not_affected() -> None:
     """A positive *should* quote its reference; only refusals are contradictory."""
     window = f"Фрагмент [a1b2c3d4]: {REFERENCE}."
-    row_with_fact = row(window, variant="positive", refused=False, text=REFERENCE + ".")
+    row_with_fact = row(window, variant="positive", refused=False, text=f"{REFERENCE}. [a1b2c3d4]")
     assert reason(row_with_fact) is None
 
 
@@ -52,3 +52,16 @@ def test_refusal_that_answered_still_reports_its_own_reason() -> None:
     """The older rule keeps firing first, so the message stays the one that explains the row."""
     window = f"Фрагмент [a1b2c3d4]: {REFERENCE}."
     assert reason(row(window, refused=False)) == "refusal-that-answered"
+
+
+def test_positive_without_a_citation_is_rejected() -> None:
+    """The prompt demands an id on every fact; an uncited positive teaches the opposite."""
+    window = f"Фрагмент [a1b2c3d4]: {REFERENCE}."
+    uncited = row(window, variant="positive", refused=False, text=f"{REFERENCE}.")
+    assert reason(uncited) == "positive-without-citation"
+
+
+def test_positive_with_a_citation_passes() -> None:
+    window = "Фрагмент [a1b2c3d4]: пеня 500 рублей за каждый день просрочки."
+    cited = row(window, variant="positive", refused=False, text=f"{REFERENCE}. [a1b2c3d4]")
+    assert reason(cited) is None

@@ -64,6 +64,12 @@ def reason(row: dict[str, Any]) -> str | None:
         return "empty-target"
     if not sft_build.fact_in(target["text"], row.get("reference") or ""):
         return "fact-not-in-answer"
+    # The served prompt requires an id in square brackets on every fact, and the schema check in
+    # `sft_lint` rejects an uncited positive outright. Three of them arrived from a builder run that
+    # finished answering before it cited; training on them teaches the model that an uncited answer
+    # is acceptable, which is the one habit the citation column exists to prevent.
+    if "[" not in str(target["text"]):
+        return "positive-without-citation"
     return None
 
 
