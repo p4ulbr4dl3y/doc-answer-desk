@@ -30,6 +30,17 @@ CITATION = re.compile(r"\s*\[[0-9a-f]{16}\]")
 TEMPLATE_KWARGS = {"enable_thinking": False}
 
 
+def want_json_verdict(system_prompt: str) -> bool:
+    """Does this system prompt ask for the typed verdict the answerer serves?
+
+    Deliberately textual: the prompt is written by another package, and the only durable contract
+    between the two is the words in it. Both markers must be present, so a prompt that merely
+    mentions JSON somewhere does not force the flag.
+    """
+    text = system_prompt.lower()
+    return '"refusal"' in text and "json" in text
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="lfm3_export", description=__doc__.splitlines()[0])
     parser.add_argument("--dataset", required=True, help="plain-v1.jsonl from sft_report")
@@ -138,6 +149,16 @@ def main() -> int:
     if args.json_target and not args.system_prompt_file:
         print(
             "warning: json targets without --system-prompt-file - the prompt does not ask for them"
+        )
+    # A prompt that asks for a JSON verdict and a target that is prose is an adapter that answers in
+    # prose. That is exactly what v4 was: 366 steps, eval 0.21198, and on the test split 0/109
+    # structured verdicts, because the export ran without `--json-target` and recorded the fact in
+    # `meta.target_json`. The flag is not a formatting preference, it is half of what is served.
+    served = system_prompt or rows[0]["messages"][0]["content"]
+    if want_json_verdict(served) and not args.json_target:
+        raise SystemExit(
+            'this prompt asks for the {"answer", "refusal"} object, so the target must be one: '
+            "pass --json-target (v4 trained without it and learned to answer in prose)"
         )
 
     tok = None
