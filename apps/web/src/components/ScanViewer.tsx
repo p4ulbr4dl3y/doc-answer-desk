@@ -187,7 +187,7 @@ export function ScanViewer({
             }}
             disabled={view.scale <= MIN_SCALE}
             aria-label="Уменьшить"
-            className="flex size-11 items-center justify-center rounded-control text-title transition-colors hover:bg-lift disabled:opacity-40 md:size-9"
+            className="flex size-11 items-center justify-center rounded-control text-title transition-colors enabled:can-hover:bg-lift disabled:opacity-40 md:size-9"
           >
             −
           </button>
@@ -195,7 +195,7 @@ export function ScanViewer({
             type="button"
             onClick={reset}
             aria-label="Сбросить масштаб"
-            className="numeric min-h-11 min-w-14 rounded-control px-2 font-mono text-caption transition-colors hover:bg-lift md:min-h-9"
+            className="numeric min-h-11 min-w-14 rounded-control px-2 font-mono text-caption transition-colors can-hover:bg-lift md:min-h-9"
           >
             {Math.round(view.scale * 100)}%
           </button>
@@ -207,14 +207,14 @@ export function ScanViewer({
             }}
             disabled={view.scale >= MAX_SCALE}
             aria-label="Увеличить"
-            className="flex size-11 items-center justify-center rounded-control text-title transition-colors hover:bg-lift disabled:opacity-40 md:size-9"
+            className="flex size-11 items-center justify-center rounded-control text-title transition-colors enabled:can-hover:bg-lift disabled:opacity-40 md:size-9"
           >
             +
           </button>
           <CloseButton
             label="Закрыть просмотр"
             onClick={onClose}
-            className="text-on-dark hover:bg-lift hover:text-on-dark"
+            className="text-on-dark can-hover:bg-lift can-hover:text-on-dark"
           />
         </div>
       </div>

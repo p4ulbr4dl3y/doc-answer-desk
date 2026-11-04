@@ -179,7 +179,7 @@ function JobDetail({ job }: { job: JobStatus }) {
                 <Link
                   to="/corpus/$documentId"
                   params={{ documentId: report.document_id }}
-                  className="inline-flex min-h-11 min-w-0 items-center truncate text-small font-medium text-ink underline-offset-4 hover:underline hover:decoration-marker hover:decoration-2 md:min-h-8"
+                  className="inline-flex min-h-11 min-w-0 items-center truncate text-small font-medium text-ink underline-offset-4 can-hover:underline can-hover:decoration-marker can-hover:decoration-2 md:min-h-8"
                   // The name is what the row cuts, so the name is what the tooltip restores.
                   title={name}
                 >

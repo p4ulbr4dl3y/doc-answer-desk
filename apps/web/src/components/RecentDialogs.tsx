@@ -24,7 +24,7 @@ function Row({ session, meta, query }: { session: SessionInfo; meta: string; que
         params={{ sessionId: session.session_id }}
         /* Two lines cut a long question; the whole of it stays one hover away. */
         title={session.title}
-        className="group block min-h-14 rounded-control px-4 py-3 transition-colors duration-150 ease-out-quick hover:bg-sheet"
+        className="group block min-h-14 rounded-control px-4 py-3 transition-colors duration-150 ease-out-quick can-hover:bg-sheet"
       >
         <p className="line-clamp-2 text-small leading-5 text-ink group-hover:underline group-hover:decoration-marker group-hover:decoration-2 group-hover:underline-offset-4">
           {query

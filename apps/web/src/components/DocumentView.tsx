@@ -276,7 +276,7 @@ export function ViewSwitch({
           className={`inline-flex min-h-11 items-center rounded-control px-3 transition-colors duration-150 ease-out-quick md:min-h-7 md:px-2 ${
             mode === option.value
               ? 'bg-ink text-sheet'
-              : 'text-ink-soft hover:bg-paper hover:text-ink'
+              : 'text-ink-soft can-hover:bg-paper can-hover:text-ink'
           }`}
         >
           {option.label}

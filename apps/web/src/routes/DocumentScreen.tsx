@@ -227,6 +227,25 @@ const OUTLINE_LINE_RATIO = 0.4
 const OUTLINE_LINE_MAX = 380
 /** Below this a list of headings fits under the eye; above it, it needs its own filter. */
 const OUTLINE_FILTER_AFTER = 25
+/**
+ * One map, two containers.
+ *
+ * The outline is the same 158 entries whether it stands in a column on a wide screen or in
+ * a panel on a narrow one, so the row prints the same facts in the same rhythm in both:
+ * 28 px under the mouse, 44 on a touch screen, one caption, one gap between a bigger rank
+ * and its children. What differs is only what belongs to the container — the column's spine
+ * marks the reader's place with a dark segment, the panel's row with the marker wash — and
+ * the panel needs no heading because the button that opened it is already named.
+ */
+const OUTLINE_ROW =
+  'flex min-h-11 w-full items-baseline gap-2 py-1 text-left text-caption leading-5 transition-colors md:min-h-7'
+const OUTLINE_ROW_IDLE = 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
+const OUTLINE_ROW_RAIL = '-ml-px border-l pl-2 pr-1'
+const OUTLINE_ROW_PANEL = 'rounded-control px-2'
+const OUTLINE_FIELD = 'field min-h-11 px-2 text-small md:min-h-9'
+const OUTLINE_EMPTY = 'px-2 py-1 text-small text-ink-faint'
+const OUTLINE_GAP = 'mt-3'
+
 const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
 const MIN_SPLIT = 0.3
 const MAX_SPLIT = 0.7
@@ -944,6 +963,15 @@ export function DocumentScreen() {
     [outline, outlineQuery],
   )
 
+  // A map longer than its window is a map with an edge the reader cannot see; the outline
+  // says so the same way every other watch window here does.
+  const outlineMore = useMoreBelow(outlineBoxRef, shownOutline.length)
+  // The panel is not in the document until it opens, so its key carries the openness:
+  // a hook that measured a missing element once would never look again.
+  const outlinePanelMore = useMoreBelow(
+    outlinePanelRef,
+    `${shownOutline.length}:${outlineOpen ? 'open' : 'shut'}`,
+  )
   // The rail follows the reading line in the single-column view; in the split the text pane
   // is its own scroller and the rail is hidden, so window scroll is the only source.
   useEffect(() => {
@@ -1169,7 +1197,7 @@ export function DocumentScreen() {
         <button
           type="button"
           onClick={leave}
-          className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors hover:text-ink md:min-h-6"
+          className="inline-flex min-h-11 items-center gap-1 text-caption text-ink-soft transition-colors can-hover:text-ink md:min-h-6"
         >
           <span aria-hidden="true">←</span> Назад
         </button>
@@ -1315,7 +1343,7 @@ export function DocumentScreen() {
               }}
               className={`absolute top-full z-20 mt-2 overflow-y-auto rounded-panel border border-rule-strong bg-sheet p-2 shadow-pop ${
                 comparing ? '' : 'xl:hidden'
-              }`}
+              } ${outlinePanelMore ? 'scroll-shade' : ''}`}
             >
               {showOutlineFilter ? (
                 <label className="mb-1 block px-1">
@@ -1325,14 +1353,14 @@ export function DocumentScreen() {
                     value={outlineFilter}
                     onChange={(event) => setOutlineFilter(event.target.value)}
                     placeholder="Найти раздел"
-                    className="field min-h-11 px-2 text-small md:min-h-9"
+                    className={OUTLINE_FIELD}
                   />
                 </label>
               ) : null}
               {shownOutline.length === 0 ? (
-                <p className="px-2 py-1 text-caption text-ink-faint">Ничего не нашлось.</p>
+                <p className={OUTLINE_EMPTY}>Ничего не нашлось.</p>
               ) : (
-                <ul>
+                <ul className="space-y-0.5">
                   {shownOutline.map((item) => (
                     <li key={item.id}>
                       {/* One list, one set of facts: the panel and the rail show the same
@@ -1345,11 +1373,11 @@ export function DocumentScreen() {
                           jumpToBlock(item.id)
                         }}
                         aria-current={item.id === outlineCurrent ? 'true' : undefined}
-                        className={`flex min-h-11 w-full items-baseline gap-2 rounded-control px-2 py-1 text-left text-small transition-colors md:min-h-9 ${
+                        className={`${OUTLINE_ROW} ${OUTLINE_ROW_PANEL} ${
                           item.id === outlineCurrent
-                            ? 'font-medium text-ink'
-                            : 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
-                        } ${outlineBreak > 0 && item.size >= outlineBreak ? 'mt-2' : ''}`}
+                            ? 'bg-marker-soft/60 font-medium text-ink'
+                            : OUTLINE_ROW_IDLE
+                        } ${outlineBreak > 0 && item.size >= outlineBreak ? OUTLINE_GAP : ''}`}
                       >
                         <span className="line-clamp-2 min-w-0 flex-1">{item.text}</span>
                         <span className="numeric shrink-0 font-mono text-micro text-ink-faint">
@@ -1872,7 +1900,7 @@ export function DocumentScreen() {
                   value={outlineFilter}
                   onChange={(event) => setOutlineFilter(event.target.value)}
                   placeholder="Найти раздел"
-                  className="field min-h-9 px-2 text-caption"
+                  className={OUTLINE_FIELD}
                 />
               </label>
             ) : null}
@@ -1882,7 +1910,9 @@ export function DocumentScreen() {
             */}
             <ul
               ref={outlineBoxRef}
-              className="max-h-[calc(100dvh-13rem)] space-y-0.5 overflow-y-auto border-l border-rule"
+              className={`max-h-[calc(100dvh-13rem)] space-y-0.5 overflow-y-auto border-l border-rule ${
+                outlineMore ? 'scroll-shade' : ''
+              }`}
               onKeyDown={(event) => {
                 const last = shownOutline.length - 1
                 if (last < 0) return
@@ -1912,11 +1942,11 @@ export function DocumentScreen() {
                     tabIndex={index === Math.min(outlineActive, shownOutline.length - 1) ? 0 : -1}
                     onClick={() => jumpToBlock(item.id)}
                     aria-current={item.id === outlineCurrent ? 'true' : undefined}
-                    className={`-ml-px flex w-full items-baseline gap-2 border-l py-1 pl-3 pr-1 text-left text-caption leading-5 transition-colors ${
+                    className={`${OUTLINE_ROW} ${OUTLINE_ROW_RAIL} border-transparent ${
                       item.id === outlineCurrent
                         ? 'border-ink font-medium text-ink'
-                        : 'border-transparent text-ink-soft hover:border-ink-faint hover:text-ink'
-                    } ${outlineBreak > 0 && item.size >= outlineBreak ? 'mt-3' : ''}`}
+                        : OUTLINE_ROW_IDLE
+                    } ${outlineBreak > 0 && item.size >= outlineBreak ? OUTLINE_GAP : ''}`}
                   >
                     <span className="line-clamp-2 min-w-0 flex-1">{item.text}</span>
                     <span className="numeric shrink-0 font-mono text-micro text-ink-faint">
@@ -1926,9 +1956,7 @@ export function DocumentScreen() {
                 </li>
               ))}
             </ul>
-            {shownOutline.length === 0 ? (
-              <p className="pl-3 text-caption text-ink-faint">Ничего не нашлось.</p>
-            ) : null}
+            {shownOutline.length === 0 ? <p className={OUTLINE_EMPTY}>Ничего не нашлось.</p> : null}
           </nav>
         ) : null}
       </div>

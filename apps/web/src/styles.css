@@ -528,22 +528,6 @@
       background: color-mix(in oklab, var(--color-ink) 12%, var(--color-sheet));
     }
   }
-
-  /* A marker anchor that is a button: the hover ring is drawn from the ink, so it works
-     on both themes instead of hardcoding a light-mode shadow. */
-  .marker-button {
-    transition: box-shadow 150ms var(--ease-out-quick);
-  }
-
-  .marker-button:hover {
-    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-ink) 22%, transparent);
-  }
-
-  @media (hover: none) {
-    .marker-button:hover {
-      box-shadow: none;
-    }
-  }
 }
 
 /*

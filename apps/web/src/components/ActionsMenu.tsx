@@ -45,7 +45,7 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
           if (rect) setAlign(rect.left + rect.width / 2 < window.innerWidth / 2 ? 'left' : 'right')
           setOpen((value) => !value)
         }}
-        className="inline-flex size-11 items-center justify-center rounded-control text-ink-faint transition-colors hover:bg-rule/60 hover:text-ink md:size-8"
+        className="inline-flex size-11 items-center justify-center rounded-control text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8"
       >
         <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden="true">
           <circle cx="5" cy="12" r="1.5" />
@@ -101,8 +101,8 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 // follows `:focus-visible`, which a click does not set and an Enter does.
                 className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control px-2.5 py-2 text-left text-small transition-colors focus:outline-none md:min-h-0 ${
                   item.danger
-                    ? 'text-rust hover:bg-rust-soft focus-visible:bg-rust-soft'
-                    : 'text-ink hover:bg-paper focus-visible:bg-paper'
+                    ? 'text-rust can-hover:bg-rust-soft focus-visible:bg-rust-soft'
+                    : 'text-ink can-hover:bg-paper focus-visible:bg-paper'
                 }`}
               >
                 {item.label}

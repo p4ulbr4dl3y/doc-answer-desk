@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import { useMoreBelow } from '@/lib/scroll'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDocumentSearch, useDocuments, useSessions } from '@/api/queries'
@@ -179,6 +180,10 @@ export function PaletteDialog({
     [ranked],
   )
   const groups = useMemo(() => groupItems(ranked), [ranked])
+  const listRef = useRef<HTMLDivElement>(null)
+  // A palette cuts its results at 60vh; a cut nobody can see is a result the reader
+  // believes does not exist.
+  const listMore = useMoreBelow(listRef, groups.length)
   // The keyboard walks the list in the order the eye sees it, which is grouped: a document
   // never sits between two actions just because it ranked higher.
   const matches = useMemo(() => groups.flatMap((group) => group.items), [groups])
@@ -281,10 +286,11 @@ export function PaletteDialog({
         ) : null}
 
         <div
+          ref={listRef}
           id="palette-list"
           role="listbox"
           aria-label="Результаты"
-          className="max-h-[60vh] overflow-y-auto py-1"
+          className={`max-h-[60vh] overflow-y-auto py-1 ${listMore ? 'scroll-shade' : ''}`}
         >
           {!loading && groups.length === 0 ? (
             <p className="px-4 py-6 text-small text-ink-faint">Ничего не нашлось.</p>
@@ -302,7 +308,7 @@ export function PaletteDialog({
                     id={optionId(item)}
                     role="option"
                     aria-selected={selected}
-                    className={`${OPTION_BASE} ${optionTone(selected)} min-h-11 cursor-pointer px-4 py-2 text-small`}
+                    className={`${OPTION_BASE} ${optionTone(selected)} min-h-11 cursor-pointer px-4 py-2 text-small md:min-h-9`}
                     // `mouseenter` also fires when the palette opens under a still pointer,
                     // which hands the cursor to a row nobody pointed at and lets Enter take
                     // it. Only real movement moves the cursor, as in the document picker.

@@ -153,7 +153,7 @@ export function DocumentRow({
             // A row whose name is the stored file has no title of its own: its name is a
             // key, so it is set as one - mono, a step smaller - instead of dressing a
             // machine string up as the document's own words.
-            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] hover:underline hover:decoration-marker hover:decoration-2 ${
+            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 ${
               fromFile ? 'font-mono text-caption' : 'text-body font-medium tracking-[-0.005em]'
             }`}
             title={name}
@@ -183,7 +183,7 @@ export function DocumentRow({
                     className={`inline-flex min-h-11 items-center rounded-control border px-2 font-mono text-caption transition-colors duration-150 ease-out-quick md:min-h-7 ${
                       active
                         ? 'border-ink bg-ink text-sheet'
-                        : 'border-rule bg-paper text-ink-soft hover:border-ink-faint hover:text-ink'
+                        : 'border-rule bg-paper text-ink-soft can-hover:border-ink-faint can-hover:text-ink'
                     }`}
                   >
                     {tagLabel(tag)}

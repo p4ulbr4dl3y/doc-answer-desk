@@ -650,6 +650,6 @@ function chipClass(active: boolean): string {
   return `min-h-11 rounded-control border px-2.5 py-1 font-mono text-caption transition-colors duration-150 ease-out-quick md:min-h-9 ${
     active
       ? 'border-ink bg-ink text-sheet'
-      : 'border-rule bg-sheet text-ink-soft hover:border-ink-faint hover:text-ink'
+      : 'border-rule bg-sheet text-ink-soft can-hover:border-ink-faint can-hover:text-ink'
   }`
 }

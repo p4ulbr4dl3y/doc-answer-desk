@@ -1,7 +1,8 @@
-import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
 import { useDocumentSearch } from '@/api/queries'
+import { useMoreBelow } from '@/lib/scroll'
 import { collidingNames, documentOption, elideUnderNames } from '@/lib/format'
 import type { DocumentOption } from '@/lib/format'
 import { OPTION_BASE, nextIndex, optionTone, revealOption } from '@/lib/listbox'
@@ -79,6 +80,10 @@ export function DocumentPicker({
     [query, pool],
   )
   const visible = matches.slice(0, LIMIT)
+  const listRef = useRef<HTMLUListElement>(null)
+  // The list is a window on a corpus of hundreds: a cut with no edge on it reads as the
+  // whole corpus.
+  const listMore = useMoreBelow(listRef, `${visible.length}:${query}`)
   // What the whole corpus holds, not what this page holds. The index counts; the page the
   // screen loaded is only an answer to the same question over part of it.
   const total = Math.max(matches.length, asked === query ? (index.data?.total ?? 0) : 0)
@@ -214,7 +219,10 @@ export function DocumentPicker({
             id={`${id}-list`}
             role="listbox"
             aria-label="Документы"
-            className="mt-1 min-h-0 max-h-56 flex-1 overflow-y-auto md:max-h-none"
+            ref={listRef}
+            className={`mt-1 min-h-0 max-h-56 flex-1 overflow-y-auto md:max-h-none ${
+              listMore ? 'scroll-shade' : ''
+            }`}
           >
             {visible.map((option, index) => {
               // A title reaches the eye twice: two lines in the row, and the whole of it

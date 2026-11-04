@@ -176,7 +176,7 @@ export function NewChatScreen() {
             Документов пока нет.{' '}
             <Link
               to="/queue"
-              className="font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 hover:decoration-ink"
+              className="font-medium text-ink underline decoration-marker decoration-2 underline-offset-4 can-hover:decoration-ink"
             >
               Добавьте документы
             </Link>

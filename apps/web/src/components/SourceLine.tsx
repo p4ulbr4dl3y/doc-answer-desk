@@ -398,7 +398,7 @@ function SourcePicker({
             )
           })}
           {shown.length === 0 ? (
-            <li className="px-1 py-3 text-small text-ink-soft">Ничего не нашлось.</li>
+            <li className="px-1 py-3 text-small text-ink-faint">Ничего не нашлось.</li>
           ) : null}
         </ul>
 
