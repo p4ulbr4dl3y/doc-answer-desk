@@ -1232,6 +1232,56 @@ async def test_tool_search_narrows_to_the_intersection_of_both_filters():
     assert calls[0][2] == StoreFilter(document_ids=("doc-a",))
 
 
+async def test_tool_search_inherits_the_request_filter_from_options():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
+
+    calls: list[tuple[str, int | None, Any]] = []
+    flt = StoreFilter(document_ids=("doc-a",), attrs={"tenant": "x"})
+    plugin = await make_plugin(handler, fake_search([hit("d:2", "штраф 500")], calls))
+    try:
+        await plugin.answer("какой штраф", [], AnswerOptions(flt=flt))
+    finally:
+        await plugin.aclose()
+
+    assert calls, "the tool searched"
+    assert calls[0][2] == flt, "the tool must carry opts.flt, not drop it to None"
+
+
+async def test_fused_tool_search_inherits_the_request_filter_from_options():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200, json=chat_reply(tool_calls=[tool_call({"queries": ["штраф"]})])
+            )
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]"))
+
+    seen: list[StoreFilter | None] = []
+
+    async def search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
+        seen.append(flt)
+        return [hit("d:2", "штраф 500")]
+
+    flt = StoreFilter(document_ids=("doc-a",))
+    plugin = await make_plugin(handler, fake_search([]), search_many=search_many)
+    try:
+        await plugin.answer("какой штраф", [], AnswerOptions(flt=flt))
+    finally:
+        await plugin.aclose()
+
+    assert seen == [flt], "the fused facade must receive opts.flt too"
+
+
 async def test_search_result_budget_is_shared_by_every_hit():
     hits = [hit(f"d:{index}", "я" * 3000) for index in range(8)]
 

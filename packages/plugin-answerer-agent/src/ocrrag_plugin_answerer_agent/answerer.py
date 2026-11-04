@@ -137,8 +137,7 @@ class AgentAnswerer:
         *,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        # `transport` and `clock` are the test seams: httpx.MockTransport and a fake clock
-        # in unit tests, None in production.
+        # Test seams: httpx.MockTransport and a fake clock in unit tests, None in production.
         self._settings = AgentSettings()
         self._transport = transport
         self._clock = clock or time.monotonic
@@ -284,7 +283,7 @@ class AgentAnswerer:
                     step=trace_step,
                     anchor=query,
                     checked=checked,
-                    progress=opts.progress,
+                    opts=opts,
                 )
                 if duplicate:
                     stats.duplicate_searches += 1
@@ -358,7 +357,7 @@ class AgentAnswerer:
         step: int,
         anchor: str = "",
         checked: frozenset[str] = frozenset(),
-        progress: ProgressSink | None,
+        opts: AnswerOptions,
     ) -> tuple[str, list[Hit], bool]:
         if call.name != SEARCH_TOOL_NAME:
             return f"error: unknown tool {call.name!r}", [], False
@@ -382,14 +381,14 @@ class AgentAnswerer:
             args = args.model_copy(update={"k": self._settings.search_k})
 
         shown = " | ".join(args.queries)
-        if progress is not None:
-            progress(StepStarted(step=step, kind="tool_search", query=shown))
+        if opts.progress is not None:
+            opts.progress(StepStarted(step=step, kind="tool_search", query=shown))
         started = time.monotonic()
 
         def report(found: Sequence[Hit]) -> None:
-            if progress is None:
+            if opts.progress is None:
                 return
-            progress(
+            opts.progress(
                 HitsFound(
                     step=step,
                     kind="tool_search",
@@ -416,6 +415,7 @@ class AgentAnswerer:
                 candidates=self._settings.search_candidates,
                 seen_ids=checked,
                 anchor=anchor,
+                flt=opts.flt,
             )
         except OcrRagError as exc:
             log.warning("%s: search failed: %s", self.name, exc)
