@@ -13,7 +13,8 @@
 #   ANSWERER_API_KEY=... labs/colab/soak_loop.sh        # ~30 min pass, 5 min backoff
 #
 # Env: RUN_MIN_CHARS (1000), RUN_MAX_CHARS (3200), RUN_PLAIN (300), RUN_TABLE (300),
-#      RUN_CONCURRENCY (4), PASS_TIMEOUT (2400), BACKOFF (300), PROBE_MAX_TIME (25)
+#      RUN_CONCURRENCY (4), PASS_TIMEOUT (2400), BACKOFF (300), PROBE_MAX_TIME (25),
+#      RUN_SHARD (empty = the whole pool, or `i/n` = one slice of it)
 cd "$(dirname "$0")/../.." || exit 1
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 MIN_CHARS=${RUN_MIN_CHARS:-1000}
@@ -21,6 +22,14 @@ MAX_CHARS=${RUN_MAX_CHARS:-3200}
 PLAIN=${RUN_PLAIN:-300}
 TABLE=${RUN_TABLE:-300}
 CONCURRENCY=${RUN_CONCURRENCY:-4}
+# Two loops on the same pool pay twice for the chunks they both have in flight: `--resume` skips
+# what is *finished*, not what is being asked right now. A shard partition is the only safe way to
+# parallelise, and it is decided by chunk id before any work starts.
+SHARD_ARG=""
+if [ -n "${RUN_SHARD:-}" ]; then
+  SHARD_ARG="--shard $RUN_SHARD"
+  echo "=== shard ${RUN_SHARD}: this loop owns only its slice of the pool"
+fi
 PASS_TIMEOUT=${PASS_TIMEOUT:-2400}
 BACKOFF=${BACKOFF:-300}
 PROBE_MAX_TIME=${PROBE_MAX_TIME:-25}
@@ -49,7 +58,7 @@ for _ in $(seq 1 240); do
   timeout "$PASS_TIMEOUT" uv run python -u labs/sft_build.py \
     --plain "$PLAIN" --table "$TABLE" --per-document 40 \
     --min-chars "$MIN_CHARS" --max-chars "$MAX_CHARS" \
-    --negatives-share 1.0 --concurrency "$CONCURRENCY" --resume latest \
+    --negatives-share 1.0 --concurrency "$CONCURRENCY" --resume latest $SHARD_ARG \
     > "$LOG" 2>&1
   rc=$?
   rg -v '^\s*$' "$LOG" | tail -6
