@@ -30,6 +30,18 @@ CITATION = re.compile(r"\s*\[[0-9a-f]{16}\]")
 TEMPLATE_KWARGS = {"enable_thinking": False}
 
 
+def _row_system(row: dict) -> str:
+    for message in row.get("prompt") or row.get("messages") or []:
+        if isinstance(message, dict) and message.get("role") == "system":
+            return message.get("content") or ""
+    return ""
+
+
+def _system_sha(row: dict) -> str:
+    system = _row_system(row)
+    return hashlib.sha256(system.encode("utf-8")).hexdigest()[:16] if system else ""
+
+
 def want_json_verdict(system_prompt: str) -> bool:
     """Does this system prompt ask for the typed verdict the answerer serves?
 
@@ -146,8 +158,10 @@ def main() -> int:
             raise SystemExit(f"--system-prompt-file {args.system_prompt_file} is empty")
         digest = hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()[:16]
         print(f"system prompt: {len(system_prompt)} chars, sha256 {digest}")
-    if args.json_target and not args.system_prompt_file and not want_json_verdict(
-        rows[0]["messages"][0]["content"]
+    if (
+        args.json_target
+        and not args.system_prompt_file
+        and not want_json_verdict(rows[0]["messages"][0]["content"])
     ):
         print(
             "warning: json targets without --system-prompt-file - the prompt does not ask for them"
@@ -161,6 +175,24 @@ def main() -> int:
         raise SystemExit(
             'this prompt asks for the {"answer", "refusal"} object, so the target must be one: '
             "pass --json-target (v4 trained without it and learned to answer in prose)"
+        )
+
+    # Two generations of the builder are one dataset only if they agree on the system message. On
+    # 4 November 1086 of 1756 rows carried a 258-character prompt that was only the trailing JSON
+    # block - "по правилам выше" with nothing above it - and the rows with no hash at all were the
+    # ones that could not be told apart afterwards. One prompt per dataset, asserted here.
+    prompts = {_row_system(row) for row in rows}
+    if len(prompts) > 1:
+        sizes = sorted(len(p) for p in prompts)
+        raise SystemExit(
+            f"the dataset has {len(prompts)} distinct system prompts (sizes {sizes}): "
+            "repair it with labs/sft_prompt_fix.py before exporting"
+        )
+    own = _row_system(rows[0])
+    if system_prompt and own and own != system_prompt:
+        raise SystemExit(
+            "--system-prompt-file does not match the prompt inside the dataset "
+            f"({len(system_prompt)} chars vs {len(own)}): the export cannot serve two prompts"
         )
 
     tok = None
@@ -291,11 +323,11 @@ def main() -> int:
                     "document_id": row["meta"]["document_id"],
                     "kind": row["meta"]["kind"],
                     "reference": row["reference"],
-                    "system_prompt_sha": (
-                        hashlib.sha256(system_prompt.encode("utf-8")).hexdigest()[:16]
-                        if system_prompt
-                        else ""
-                    ),
+                    # Provenance about the row, not about this invocation. It used to be the hash
+                    # of the export's own `--system-prompt-file`, which is empty when the flag is
+                    # not passed - so 1756 of 1756 rows shipped with `system_prompt_sha: ""` and the
+                    # guard that was supposed to prove prompt agreement proved nothing.
+                    "system_prompt_sha": _system_sha(row),
                     "target_json": args.json_target,
                 },
             }

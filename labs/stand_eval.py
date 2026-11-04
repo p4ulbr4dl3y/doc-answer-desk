@@ -31,6 +31,10 @@ from difflib import SequenceMatcher
 
 import httpx
 
+# Single source for "what counts as a fact": the adapter report reads the same function, so a
+# number means the same thing on both sides of the comparison this script exists to make.
+from facts import number_recall
+
 QUESTION = re.compile(r"^Вопрос:\s*(.+)$", re.MULTILINE)
 # A refusal variant is a question the corpus cannot answer: 25 refusals plus 4 positives
 # that the first pass refused and the judge later called answerable stay answerable.
@@ -51,30 +55,9 @@ def similarity(gold: str, answer: str) -> float:
     return SequenceMatcher(None, gold.lower(), answer.lower()).ratio()
 
 
-NUMBER = re.compile(r"\d[\d \u00a0]*(?:[.,]\d+)?")
-
-
-def numbers(text: str) -> set[str]:
-    """Every number with at least two digits, spaces and no-breaks removed.
-
-    One digit is not a fact ("3 пункта" comes from the question), two digits already are a
-    document value, and this is the only metric in the report that measures correctness
-    rather than resemblance to the teacher's phrasing.
-    """
-    found: set[str] = set()
-    for raw in NUMBER.findall(text or ""):
-        clean = re.sub(r"[^\d.,]", "", raw)
-        if len(re.sub(r"\D", "", clean)) >= 2:
-            found.add(clean)
-    return found
-
-
-def number_recall(gold: str, answer: str) -> float | None:
-    """Share of the gold's numbers that the answer actually contains."""
-    wanted = numbers(gold)
-    if not wanted:
-        return None
-    return len(wanted & numbers(answer)) / len(wanted)
+# The number metrics live in `facts.py`: the adapter report and the live stand must agree on what a
+# fact is, and two implementations would not. Re-exported here because the records on disk already
+# carry `number_recall` and the readers of those files import it from this module.
 
 
 def percentile(values: list[float], share: float) -> float:
@@ -154,7 +137,7 @@ def main() -> int:
                 }
                 if gold:
                     record["similarity"] = round(similarity(gold, got["text"]), 3)
-                    recall = number_recall(gold, got["text"])
+                    recall = number_recall(gold, got["text"], got.get("query") or "")
                     if recall is not None:
                         record["number_recall"] = round(recall, 3)
                 print(
