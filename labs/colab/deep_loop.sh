@@ -24,8 +24,24 @@ RUN=${RUN:-deep-sft}
 ACC=${ACC:-oliver}
 ACCOUNTS=${ACCOUNTS:-"$ACC kathryn alt default"}
 STALL_MIN=${STALL_MIN:-25}
+HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1}
 cd "$(dirname "$0")/../.." || exit 1
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+
+finished() {
+    # The trainer uploads `lora/` once, after `trainer.train()` returns; nothing else writes that
+    # path. Without this check the loop reads "no trainer" on a completed run and starts it again,
+    # which is a resume at the last step: minutes of upload and a second "final adapter" commit
+    # every cycle, on a session that could be doing the eval instead.
+    timeout 150 uv run python - "$HUB" <<'PY' 2>/dev/null | tail -1
+import sys
+
+from huggingface_hub import HfApi
+
+files = HfApi().list_repo_files(sys.argv[1], repo_type="model")
+print("yes" if "lora/adapter_config.json" in files else "no")
+PY
+}
 
 probe() {
     # "alive <process age in minutes> <metrics row age in minutes>" or "dead 0 0".
@@ -63,6 +79,10 @@ for cycle in $(seq 1 "$CYCLES"); do
         ACC="$ACC" bash labs/colab/keepalive.sh
         sleep "$SLEEP"
         continue
+    fi
+    if [ "$(finished)" = "yes" ]; then
+        echo "[$(date +%H:%M)] cycle $cycle: run finished (final adapter on the hub), stopping"
+        exit 0
     fi
     echo "[$(date +%H:%M)] cycle $cycle: no trainer on $ACC, starting"
     started=""
