@@ -63,6 +63,17 @@ def normal(query: str) -> str:
     return " ".join(query.casefold().split())
 
 
+def as_bool(value: object) -> bool:
+    """`'False'` is a truthy string, and a rows file written before the fix carries it.
+
+    An inverted `fact_elsewhere` does not fail a gate - it silently moves every question into
+    the "the corpus holds the fact" group, so the eval measures the wrong half of the set.
+    """
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "y"}
+    return bool(value)
+
+
 def trace_attrs(trace: dict[str, Any]) -> dict[str, str]:
     answer = trace.get("answer") or {}
     return {str(key): str(value) for key, value in (answer.get("attrs") or {}).items()}
@@ -220,7 +231,7 @@ def turn_samples(
                     "split": (source or {}).get("split") or "train",
                     "variant": (source or {}).get("variant", ""),
                     "category": (source or {}).get("category", ""),
-                    "fact_elsewhere": bool((source or {}).get("fact_elsewhere")),
+                    "fact_elsewhere": as_bool((source or {}).get("fact_elsewhere")),
                     # The reward reads this to decide whether a turn found the fact, and the
                     # refusal gate needs it to tell "declined with the answer in the window"
                     # from "declined honestly". Without it here, a GRPO run would have to join
