@@ -48,6 +48,29 @@ def auc(pairs: list[tuple[float, int]]) -> float:
     return wins / (len(positive) * len(negative))
 
 
+MIN_REF_CHARS = 12
+
+
+def live_label(window: str, reference: str) -> int | None:
+    """1 when the live window cannot support the answer, 0 when it can, None when unknowable.
+
+    The dataset's refusal label describes a window the builder had *engineered*: it retrieved, then
+    dropped every fragment that stated the reference, and only then asked the teacher. Production
+    drops nothing. On the same corpus and the same retriever, the fact comes back - measured on 11
+    refusal rows, 9 had their reference inside the live window, and the five opened by hand were
+    genuine (a key rate of 12,0% for August 2023 is in the document; no retrieval needed).
+
+    So a refusal row is not a live refusal. The only claim that is checkable without a model is
+    whether the reference's own numbers and words are in the window, and `sft_build.fact_in` is
+    that check. Short references cannot be checked: `2019` is in every window of a 2023 report, and
+    a 4-character match says nothing.
+    """
+    ref = (reference or "").strip()
+    if len(ref) < MIN_REF_CHARS:
+        return None
+    return 0 if sft_build.fact_in(window, ref) else 1
+
+
 def load_labels(rows_path: pathlib.Path, split: str) -> list[dict[str, object]]:
     rows = []
     for line in rows_path.read_text(encoding="utf-8").splitlines():
@@ -65,6 +88,7 @@ def load_labels(rows_path: pathlib.Path, split: str) -> list[dict[str, object]]:
             {
                 "key": f"{ident}:{variant}",
                 "question": str(row.get("question") or ""),
+                "reference": str(row.get("reference") or ""),
                 "gold": int(variant == "refusal"),
             }
         )
@@ -119,12 +143,16 @@ async def main() -> int:
                 if not kept:
                     reasons["empty window"] += 1
                     continue
+                window = messages[1]["content"]
                 record = {
                     "key": row["key"],
                     "gold": row["gold"],
                     "max": -max(kept),
                     "fragments": len(kept),
-                    "chars": len(messages[1]["content"]),
+                    "chars": len(window),
+                    # The label production can defend: the fact is absent from this window.
+                    "live": live_label(window, str(row.get("reference") or "")),
+                    "ref_chars": len(str(row.get("reference") or "").strip()),
                 }
                 sink.write(json.dumps(record, ensure_ascii=False) + "\n")
                 sink.flush()

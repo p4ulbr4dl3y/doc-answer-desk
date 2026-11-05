@@ -9,7 +9,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "labs"))
 
-from sufficiency_live import auc, load_labels  # noqa: E402
+from sufficiency_live import auc, live_label, load_labels  # noqa: E402
 
 
 def test_only_labelled_rows_of_the_requested_split_are_counted(tmp_path: pathlib.Path) -> None:
@@ -35,3 +35,15 @@ def test_auc_counts_a_tie_as_half_and_survives_one_class() -> None:
     assert auc([(1.0, 1), (2.0, 0)]) == 0.0
     assert auc([(1.0, 1), (1.0, 0)]) == 0.5
     assert auc([(1.0, 1), (0.5, 1)]) != auc([(1.0, 1), (0.5, 1)])  # NaN is not equal to itself
+
+
+def test_a_live_label_is_the_window_and_short_references_prove_nothing() -> None:
+    """The dataset's refusal label describes an engineered window; production has no such window."""
+    window = "Ключевая ставка с 15 августа 2023 года — 12,0% годовых. [9c1f2a3b4d5e6f70]"
+    # The reference is in the window: refusing this row would have been wrong.
+    assert live_label(window, "12,0 — Ключевая ставка, % годовых (АВГ 2023)") == 0
+    # Absent: this is a refusal the product may honestly make.
+    assert live_label(window, "26,9 — добыча угля за август 2025") == 1
+    # A four-character reference matches any window of that year and cannot label anything.
+    assert live_label(window, "2019") is None
+    assert live_label(window, "") is None
