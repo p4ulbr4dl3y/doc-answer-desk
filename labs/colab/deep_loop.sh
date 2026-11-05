@@ -22,7 +22,7 @@ CYCLES=${CYCLES:-48}
 SLEEP=${SLEEP:-600}
 RUN=${RUN:-deep-sft}
 ACC=${ACC:-oliver}
-ACCOUNTS=${ACCOUNTS:-"$ACC kathryn alt default"}
+ACCOUNTS=${ACCOUNTS:-"$ACC kathryn alt default extra"}
 STALL_MIN=${STALL_MIN:-25}
 HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1}
 cd "$(dirname "$0")/../.." || exit 1

@@ -36,6 +36,8 @@ import re
 import sys
 from pathlib import Path
 
+from deep_fact import fact_in
+
 CITATION = re.compile(r"\[([0-9a-f]{16})\]")
 TOOL = "search_documents"
 SPLITS = ("train", "val")
@@ -88,6 +90,21 @@ def lint(split: str, row: dict) -> list[str]:
         cited = bool(CITATION.search(text))
         if meta.get("outcome") == "refusal" and cited:
             bad.append(f"{who}: refusal carries a citation")
+        # A refusal is honest only if the fact was not in what the policy was shown.
+        # `fact_elsewhere` cannot answer this: it describes the *plain* pass's window, and the
+        # deep pass sees the chunks its own searches returned. Two boundaries are deliberate:
+        # the system message is excluded (it quotes the recovery block and the answer format, so
+        # a reference like "9 - Идентификатор ответа" matched an instruction, not evidence), and
+        # references shorter than 40 chars are skipped (a heading fragment is not a fact).
+        reference = str(meta.get("reference") or "")
+        if meta.get("outcome") == "refusal" and len(reference) >= 40:
+            window = "\n".join(
+                str(message.get("content") or "")
+                for message in prompt
+                if message.get("role") != "system"
+            )
+            if fact_in(window, reference):
+                bad.append(f"{who}: refusal with the fact in its own window")
         if meta.get("outcome") == "answer" and not cited:
             bad.append(f"{who}: answer carries no citation")
     elif meta.get("turn") != "tool_call":
