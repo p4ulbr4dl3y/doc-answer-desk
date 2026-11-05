@@ -12,6 +12,8 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING
 
+import anyio
+
 from .errors import CapabilityMismatch, ConfigError, EmbedFailed
 from .fusion import reciprocal_rank_fusion
 from .ports import LexicalIndex, Reranker, Retriever
@@ -159,14 +161,31 @@ async def _search_vec(
             raise CapabilityMismatch(
                 f"store:{store.name}: retrieve.mode=hybrid needs a LexicalIndex implementation"
             )
-        dense = await pipeline._stage(
-            "store", "query", lambda: store.query(pipeline.namespace, vec, wanted, flt)
-        )
-        lexical = await pipeline._stage(
-            "store",
-            "search_lexical",
-            lambda: store.search_lexical(pipeline.namespace, query, wanted, flt),
-        )
+        # Dense and lexical are independent reads: overlap them instead of paying both
+        # latencies in sequence (PERF-07). The task group keeps the pair honest if one
+        # side fails.
+        dense: list[Hit] = []
+        lexical: list[Hit] = []
+
+        async def run_dense() -> None:
+            dense.extend(
+                await pipeline._stage(
+                    "store", "query", lambda: store.query(pipeline.namespace, vec, wanted, flt)
+                )
+            )
+
+        async def run_lexical() -> None:
+            lexical.extend(
+                await pipeline._stage(
+                    "store",
+                    "search_lexical",
+                    lambda: store.search_lexical(pipeline.namespace, query, wanted, flt),
+                )
+            )
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(run_dense)
+            group.start_soon(run_lexical)
         return reciprocal_rank_fusion([dense, lexical], k=opts.retrieve.rrf_k)[:wanted]
     store = pipeline._need("store")
     return list(
