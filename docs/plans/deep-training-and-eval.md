@@ -453,3 +453,32 @@ uv run --with transformers --with jinja2 python labs/deep_render_parity.py \
     --rows ~/.cache/ocrrag/sft/dataset/deep-v1/val.jsonl --tokenizer ~/lfm3-deep/merged \
     --url http://127.0.0.1:8080
 ```
+
+**Конец прогона теперь распознаётся.** Тренер грузит `lora/` один раз, после возврата
+`train()`; больше этот путь никто не пишет. Супервизор спрашивает хаб об этом файле, только
+когда тренера на карте нет, и выходит со `run finished`, вместо того чтобы поднимать прогон
+заново на последнем шаге (это сотни мегабайт выгрузки и второй коммит `final adapter` в каждом
+цикле на сессии, которая должна считать eval).
+
+### Утром: порядок, который не надо придумывать
+
+```bash
+bash labs/colab/deep_pulse.sh            # 0 - идёт, 2 - смотреть руками
+bash labs/colab/deep_status.sh           # сессия, хвост лога, кривая с хаба
+
+# когда прогон закрылся (lora/ на хабе) - артефакт одной командой:
+bash labs/deep_finish.sh --repo p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1 --out ~/lfm3-deep
+
+# оценка: среда на firebat, туннель на Mac, паритет рендера, потом цифры
+ssh firebat-ip 'bash ~/ocrrag/labs/fb_stand.sh'
+ssh -N -L 9101:127.0.0.1:9101 firebat-ip &
+uv run --with transformers --with jinja2 python labs/deep_render_parity.py \
+    --rows ~/.cache/ocrrag/sft/dataset/deep-v1/val.jsonl --tokenizer ~/lfm3-deep/merged \
+    --url http://127.0.0.1:8080
+uv run python labs/deep_rollout_eval.py --rows ~/.cache/ocrrag/sft/dataset/deep-v1/val.jsonl \
+    --endpoint http://127.0.0.1:8080 --url http://127.0.0.1:9101 \
+    --token-file ~/.cache/ocrrag/deep-trace/env.token --out ~/.cache/ocrrag/eval/deep-sft.jsonl
+```
+
+Страты читаются из `meta.outcome` / `fact_elsewhere`, по одному вопросу на строку: отказ там,
+где факта в корпусе нет, дешевле пропуска факта, который в корпусе есть.
