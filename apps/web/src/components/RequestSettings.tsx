@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import type { ChatSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K } from '@/lib/search'
 
-import { Button, Checkbox, Select } from './ui'
+import { Select } from './select'
+import { Button, Checkbox } from './ui'
 
 const K_OPTIONS = [5, 10, 20, 50]
 const PER_DOCUMENT_OPTIONS = [1, 2, 3, 5]

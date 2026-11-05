@@ -1,0 +1,144 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { useMoreBelow } from '@/hooks/useMoreBelow'
+import { Kbd, PanelHead, SearchField } from './panel'
+import { Sheet } from './Sheet'
+import { Badge, Button, Checkbox } from './ui'
+
+export type RowState = 'new' | 'changed' | 'indexed' | 'same'
+
+export type SourceRow = {
+  uri: string
+  /** The document's own title when the index has one, else the file name. */
+  label: string
+  documentId: string
+  state: RowState
+}
+
+const STATE_LABEL: Record<RowState, string> = {
+  new: 'новый',
+  changed: 'изменился',
+  indexed: 'добавлен',
+  same: 'без изменений',
+}
+
+/**
+ * The list, when the choice is unusual.
+ *
+ * It is a surface with its own scroller and its own search rather than a page-length
+ * column: the reader who opened it is looking for a specific file in ninety-seven, and the
+ * reader who did not open it is not looking at it at all.
+ */
+export function SourcePicker({
+  rows,
+  selected,
+  onToggle,
+  onAll,
+  onDismiss,
+  onAccept,
+  pending,
+}: {
+  rows: readonly SourceRow[]
+  selected: readonly string[]
+  onToggle: (uri: string) => void
+  onAll: (all: boolean) => void
+  onDismiss: () => void
+  onAccept: () => void
+  pending: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
+
+  useEffect(() => {
+    searchRef.current?.focus()
+  }, [])
+
+  const needle = query.trim().toLowerCase()
+  const shown = useMemo(
+    () =>
+      needle
+        ? rows.filter(
+            (row) =>
+              row.label.toLowerCase().includes(needle) || row.uri.toLowerCase().includes(needle),
+          )
+        : rows,
+    [rows, needle],
+  )
+  const allShownChosen = shown.every((row) => selected.includes(row.uri))
+  const more = useMoreBelow(listRef, `${shown.length}:${query}`)
+
+  return (
+    <Sheet label="Файлы в папке" place="over" onDismiss={onDismiss}>
+      <PanelHead
+        title="Файлы в папке"
+        hint={`выбрано ${selected.length} из ${rows.length}`}
+        closeLabel="Закрыть список файлов"
+        onClose={onDismiss}
+      />
+      <SearchField
+        inputRef={searchRef}
+        type="search"
+        label="Поиск по файлам в папке"
+        placeholder="Имя файла"
+        value={query}
+        onChange={setQuery}
+      />
+
+      <div className="flex flex-col gap-3 px-4 pb-4 pt-3">
+        {/* A cut edge says it was cut: the last row of a ninety-seven-file list is not a
+            boundary, and a scroll box that hides a row without saying so hides a choice. */}
+        <ul
+          ref={listRef}
+          // No top rule of its own: the search band above already drew the edge the list
+          // begins at, and two lines a pixel apart read as a seam.
+          className={`max-h-[min(45dvh,24rem)] divide-y divide-rule overflow-y-auto border-b border-rule py-1 ${
+            more ? 'scroll-shade' : ''
+          }`}
+        >
+          {shown.map((row) => {
+            const chosen = selected.includes(row.uri)
+            return (
+              <li key={row.uri}>
+                <label className="flex min-h-11 cursor-pointer items-start gap-3 px-1 py-2.5 md:min-h-9">
+                  <Checkbox
+                    checked={chosen}
+                    onChange={() => onToggle(row.uri)}
+                    aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words text-small text-ink" title={row.uri}>
+                      {row.label}
+                    </span>
+                    {row.state === 'changed' ? <Badge tone="blue">изменился</Badge> : null}
+                  </span>
+                </label>
+              </li>
+            )
+          })}
+          {shown.length === 0 ? (
+            <li className="px-1 py-3 text-small text-ink-faint">Ничего не нашлось.</li>
+          ) : null}
+        </ul>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={onAccept} disabled={pending || selected.length === 0}>
+            {pending ? 'Отправляю…' : `Добавить (${selected.length})`}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => onAll(!allShownChosen)}
+            disabled={shown.length === 0}
+          >
+            {allShownChosen ? 'Снять выбор' : 'Выбрать все'}
+          </Button>
+          {/* The same voice as the quick switcher's foot: what the keys do, quietly. */}
+          <span className="ml-auto hidden items-center gap-1 text-caption text-ink-faint sm:flex">
+            <Kbd>Esc</Kbd> закрыть
+          </span>
+        </div>
+      </div>
+    </Sheet>
+  )
+}
