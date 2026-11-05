@@ -55,7 +55,11 @@ PY
 ADAPTER="${TMPDIR:-/tmp}/deep-ckpt-$STEP/$CKPT"
 
 uv run --with peft --with transformers --with safetensors \
-    python labs/lfm3_gguf.py --adapter "$ADAPTER" --out "$OUT" \
+    # The merge needs torch, and the Mac's repo environment has none by design: the training
+    # stack lives on the card. A dedicated env keeps merge and convert on the Mac anyway.
+    #   uv venv ~/.venvs/merge && VIRTUAL_ENV=~/.venvs/merge uv pip install torch transformers peft
+    #   PYTHON=~/.venvs/merge/bin/python bash labs/deep_finish.sh ...
+    ${PYTHON:-python} labs/lfm3_gguf.py --adapter "$ADAPTER" --out "$OUT" \
     --tag "deep-p$STEP" --quants "$QUANTS" || exit 1
 
 GGUF=$(ls "$OUT"/LFM3-1.7B-deep-p"$STEP"-Q4_K_M.gguf 2>/dev/null ||

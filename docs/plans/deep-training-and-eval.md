@@ -467,7 +467,7 @@ bash labs/colab/deep_pulse.sh            # 0 - идёт, 2 - смотреть р
 bash labs/colab/deep_status.sh           # сессия, хвост лога, кривая с хаба
 
 # когда прогон закрылся (lora/ на хабе) - артефакт одной командой:
-bash labs/deep_finish.sh --repo p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2 --out ~/lfm3-deep
+PYTHON=~/.venvs/merge/bin/python bash labs/deep_finish.sh --repo p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2 --out ~/lfm3-deep
 
 # оценка: среда на firebat, туннель на Mac, паритет рендера, потом цифры
 ssh firebat-ip 'bash ~/ocrrag/labs/fb_stand.sh'
