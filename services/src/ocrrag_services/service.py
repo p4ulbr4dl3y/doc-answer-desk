@@ -180,6 +180,7 @@ class PipelineService:
             stages=tuple(
                 StageInfo(port=stage.port, plugin=stage.plugin) for stage in described.stages
             ),
+            escalation=described.escalation,
         )
 
     async def ingest_paths(

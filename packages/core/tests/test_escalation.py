@@ -339,3 +339,33 @@ async def test_escalation_budget_is_its_own_slice() -> None:
         "a bare TimeoutError has no message; the slice and the class must be named"
     )
     assert answer.escalation.seconds < 1.0
+
+
+async def test_description_publishes_the_deep_answerer() -> None:
+    """A client learns "there is a second pass" from the built pipeline, not from the API."""
+    primary = _RecordingAnswerer()
+    deep = _RecordingAnswerer()
+    pipeline = await _build(primary, deep)
+    try:
+        assert pipeline.description().escalation == "deep"
+    finally:
+        await pipeline.aclose()
+
+    spec = _spec()
+    single_stages = (
+        *(stage for stage in spec.stages if stage.port != "answerer"),
+        StageRef(port="answerer", plugin="primary"),
+    )
+    registry = make_registry(answerer={"primary": lambda: primary})
+    single = await Pipeline.build(
+        PipelineSpec(
+            corpus="test", corpus_version="v1", options=default_options(), stages=single_stages
+        ),
+        registry,
+    )
+    try:
+        assert single.description().escalation == "", (
+            "a one-answerer pipeline must not advertise a deeper search it cannot run"
+        )
+    finally:
+        await single.aclose()

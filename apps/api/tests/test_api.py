@@ -281,6 +281,9 @@ def test_health_and_info(tmp_path: Path) -> None:
             "store",
             "answerer",
         ]
+        assert info["escalation"] == "", (
+            "the test pipeline holds one answerer: a screen must not offer a second pass"
+        )
 
 
 def test_ingest_job_feeds_ask(tmp_path: Path) -> None:

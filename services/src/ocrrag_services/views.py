@@ -85,6 +85,10 @@ class PipelineInfo(ServiceModel):
     index_hash: str
     pipeline_hash: str
     stages: tuple[StageInfo, ...]
+    # The plugin of the second answerer, empty when this pipeline escalates to nobody.
+    # A screen offers the deeper search on what the pipeline holds, not on what the API
+    # accepts: `escalation=auto` is legal against a one-answerer build and does nothing.
+    escalation: str = ""
 
 
 class DocumentNotFound(Exception):
