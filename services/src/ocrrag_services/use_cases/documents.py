@@ -252,10 +252,10 @@ async def document_label(service: PipelineService, document_id: str) -> str:
 
 
 async def _document_stat(service: PipelineService, document_id: str) -> DocumentStat:
-    for stat in await service._pipeline.document_stats():
-        if stat.document_id == document_id:
-            return stat
-    raise DocumentNotFound(f"document {document_id!r} not found")
+    stat = await service._pipeline.document_stat(document_id)
+    if stat is None:
+        raise DocumentNotFound(f"document {document_id!r} not found")
+    return stat
 
 
 async def _source_bytes(service: PipelineService, document_id: str) -> tuple[bytes, str, str]:

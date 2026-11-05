@@ -44,7 +44,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@8"
+    protocol_version = "store@9"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,
@@ -143,6 +143,12 @@ class PgVectorStore:
 
     async def document_by_hash(self, ns: str, content_hash: str) -> DocumentStat | None:
         return await documents.document_by_hash(self, ns, content_hash)
+
+    async def document_stat(self, ns: str, document_id: str) -> DocumentStat | None:
+        return await documents.document_stat(self, ns, document_id)
+
+    async def documents_by_source(self, ns: str, source: str) -> tuple[DocumentStat, ...]:
+        return await documents.documents_by_source(self, ns, source)
 
     async def update_document_meta(
         self,

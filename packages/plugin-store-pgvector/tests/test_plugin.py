@@ -20,7 +20,7 @@ def test_the_store_is_also_the_lexical_capability() -> None:
     store = registry.create("store", "pgvector")
     assert isinstance(store, Store)
     assert isinstance(store, LexicalIndex)
-    assert store.protocol_version == "store@8"
+    assert store.protocol_version == "store@9"
     assert store.settings_model is PgVectorSettings
     assert store.capabilities.incremental
     assert store.capabilities.extra["analyzer"] == "russian"

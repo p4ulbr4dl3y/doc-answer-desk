@@ -178,6 +178,17 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     )
     sourced = next(item for item in await store.document_stats(ns) if item.document_id == "doc-src")
     assert sourced.source == "act.txt", "document_stats lost the source given to replace_document"
+    assert (await store.document_stat(ns, "doc-src")) == sourced, (
+        "document_stat must agree with document_stats"
+    )
+    assert await store.document_stat(ns, "missing-id") is None, "unknown id must yield None"
+    by_source = await store.documents_by_source(ns, "act.txt")
+    assert [s.document_id for s in by_source] == ["doc-src"], (
+        "documents_by_source missed the document"
+    )
+    assert await store.documents_by_source(ns, "no-such-source") == (), (
+        "unknown source must yield empty"
+    )
     read = await store.chunks(ns, "doc-src")
     assert read == DocumentChunks(
         document_id="doc-src",

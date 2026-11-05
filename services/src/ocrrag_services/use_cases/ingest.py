@@ -203,13 +203,11 @@ async def _retire_superseded(service: PipelineService, uri: str, keep_document_i
     same uri. Deletion happens only after the new document is written, so a failed
     ingest never removes the previous version (ADR-0033).
     """
-    stats = await service._pipeline.document_stats()
+    stats = await service._pipeline.documents_by_source(uri)
     stale = [
         stat.document_id
         for stat in stats
-        if stat.origin == "connector"
-        and stat.source == uri
-        and stat.document_id != keep_document_id
+        if stat.origin == "connector" and stat.document_id != keep_document_id
     ]
     removed = 0
     for document_id in stale:
@@ -235,9 +233,9 @@ async def _previous_meta(
         if found is not None:
             return found
     if source:
-        for stat in await service._pipeline.document_stats():
-            if stat.source == source:
-                return stat
+        stats = await service._pipeline.documents_by_source(source)
+        if stats:
+            return stats[0]
     return None
 
 

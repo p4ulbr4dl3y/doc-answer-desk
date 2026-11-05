@@ -35,7 +35,9 @@ from .pipeline_catalog import (
     document,
     document_by_hash,
     document_chunks,
+    document_stat,
     document_stats,
+    documents_by_source,
     fetch_raw,
     source_hash,
     source_name,
@@ -282,6 +284,12 @@ class Pipeline:
 
     async def document_by_hash(self, content_hash: str) -> DocumentStat | None:
         return await document_by_hash(self, content_hash)
+
+    async def document_stat(self, document_id: str) -> DocumentStat | None:
+        return await document_stat(self, document_id)
+
+    async def documents_by_source(self, source: str) -> tuple[DocumentStat, ...]:
+        return await documents_by_source(self, source)
 
     async def update_document_meta(
         self,

@@ -274,7 +274,7 @@ class FakeStore:
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@8"
+    protocol_version = "store@9"
     settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(incremental=True)
 
@@ -480,6 +480,15 @@ class FakeStore:
             )
             for document_id, chunks in sorted(grouped.items())
         )
+
+    async def document_stat(self, ns: str, document_id: str) -> DocumentStat | None:
+        return next(
+            (s for s in await self.document_stats(ns) if s.document_id == document_id),
+            None,
+        )
+
+    async def documents_by_source(self, ns: str, source: str) -> tuple[DocumentStat, ...]:
+        return tuple(s for s in await self.document_stats(ns) if s.source == source)
 
     async def chunks(
         self,

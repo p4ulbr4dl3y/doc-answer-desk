@@ -284,6 +284,26 @@ async def _stat_by_id(store: PgVectorStore, ns: str, document_id: str) -> Docume
     return None if row is None else mapping.document_stat(row)
 
 
+async def document_stat(store: PgVectorStore, ns: str, document_id: str) -> DocumentStat | None:
+    """One indexed document aggregate, or None when it is unknown (store@9)."""
+    return await _stat_by_id(store, ns, document_id)
+
+
+async def documents_by_source(
+    store: PgVectorStore, ns: str, source: str
+) -> tuple[DocumentStat, ...]:
+    """Documents whose connector source is `source`, ordered by id (store@9)."""
+    if not source:
+        return ()
+    stmt = _stat_select(store) + sql.SQL(
+        " WHERE ns = %s AND source = %s AND chunk_count > 0 ORDER BY document_id"
+    )
+    async with store._connection() as conn, conn.cursor() as cur:
+        await cur.execute(stmt, (ns, source))
+        rows = await cur.fetchall()
+    return tuple(mapping.document_stat(row) for row in rows)
+
+
 async def document_by_hash(store: PgVectorStore, ns: str, content_hash: str) -> DocumentStat | None:
     """One indexed document for these exact bytes; the upload dedupe seam (ADR-0033)."""
     if not content_hash:

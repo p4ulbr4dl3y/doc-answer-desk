@@ -72,6 +72,30 @@ async def document_by_hash(pipeline: Pipeline, content_hash: str) -> DocumentSta
         )
 
 
+async def document_stat(pipeline: Pipeline, document_id: str) -> DocumentStat | None:
+    """One document's stored aggregate, or None when it is unknown (store@9)."""
+    store = pipeline._need("store")
+    with pipeline._tracer.span("pipeline.document_stat", {"namespace": pipeline.namespace}):
+        return await pipeline._stage(
+            "store",
+            "document_stat",
+            lambda: store.document_stat(pipeline.namespace, document_id),
+        )
+
+
+async def documents_by_source(pipeline: Pipeline, source: str) -> tuple[DocumentStat, ...]:
+    """Documents whose connector source is `source`, ordered by id (store@9)."""
+    if not source:
+        return ()
+    store = pipeline._need("store")
+    with pipeline._tracer.span("pipeline.documents_by_source", {"namespace": pipeline.namespace}):
+        return await pipeline._stage(
+            "store",
+            "documents_by_source",
+            lambda: store.documents_by_source(pipeline.namespace, source),
+        )
+
+
 async def update_document_meta(
     pipeline: Pipeline,
     document_id: str,

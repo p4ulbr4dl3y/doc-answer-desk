@@ -11,7 +11,7 @@ scope:
   - packages/plugin-store-pgvector/tests/
   - docs/contracts/ports@9.md
   - docs/adr/0068-*
-status: proposed
+status: done
 dod: [store-conformance, perf-gates, make-check]
 ---
 

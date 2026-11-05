@@ -215,6 +215,14 @@ class Store(Plugin, Protocol):
         """
         ...
 
+    async def document_stat(self, ns: str, document_id: str) -> DocumentStat | None:
+        """One document's stored aggregate, or None when it is unknown (store@9)."""
+        ...
+
+    async def documents_by_source(self, ns: str, source: str) -> tuple[DocumentStat, ...]:
+        """Documents whose connector source is `source`, ordered by id (store@9)."""
+        ...
+
     async def chunks(
         self,
         ns: str,
@@ -354,4 +362,4 @@ PORTS: dict[str, type] = {
 # members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
 # store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032, store@6 = ADR-0033,
 # store@7 = ADR-0036).
-PROTOCOL_MAJOR: dict[str, int] = {port: 2 for port in PORTS} | {"store": 8}
+PROTOCOL_MAJOR: dict[str, int] = {port: 2 for port in PORTS} | {"store": 9}
