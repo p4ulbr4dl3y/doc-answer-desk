@@ -174,6 +174,9 @@ class KeyStore:
         self._path = path
         self._audit_path = audit_path
         self._records = records
+        # Authentication is a read on the request path: match a digest in O(1) instead
+        # of scanning every key (PERF-13).
+        self._by_digest: dict[str, str] = {record.digest: record.id for record in records.values()}
         self._flushed_at = 0.0
         self._lock: anyio.Lock | None = None
         # Per-instance temp name: two stores or two processes never share one temp file.
@@ -204,7 +207,7 @@ class KeyStore:
             raise KeyInvalid(f"keys file {resolved} has no 'keys' list")
         for item in raw:
             record = KeyRecord.model_validate(item)
-            store._records[record.id] = record
+            store._put(record)
         return store
 
     async def aclose(self) -> None:
@@ -225,11 +228,16 @@ class KeyStore:
             )
         )
 
+    def _put(self, record: KeyRecord) -> None:
+        previous = self._records.get(record.id)
+        if previous is not None and previous.digest != record.digest:
+            self._by_digest.pop(previous.digest, None)
+        self._records[record.id] = record
+        self._by_digest[record.digest] = record.id
+
     def by_digest(self, digest: str) -> KeyRecord | None:
-        for record in self._records.values():
-            if secrets.compare_digest(record.digest, digest):
-                return record
-        return None
+        key_id = self._by_digest.get(digest)
+        return self._records.get(key_id) if key_id is not None else None
 
     def get(self, key_id: str) -> KeyRecord:
         record = self._records.get(key_id)
@@ -294,7 +302,7 @@ class KeyStore:
             created_by=actor,
             expires_at=expires_at,
         )
-        self._records[record.id] = record
+        self._put(record)
         await self._commit("create", record, actor, f"scopes={','.join(clean_scopes)}")
         return CreatedKey(key=record, secret=secret)
 
@@ -330,7 +338,7 @@ class KeyStore:
         if not changes:
             return record
         updated = record.model_copy(update=changes)
-        self._records[key_id] = updated
+        self._put(updated)
         detail = ", ".join(f"{field}={value}" for field, value in changes.items())
         await self._commit("update", updated, actor, detail)
         return updated
@@ -342,7 +350,7 @@ class KeyStore:
             raise KeyConflict("a revoked key cannot be rotated; create a new one")
         secret = mint_secret()
         updated = record.model_copy(update={"hint": hint_of(secret), "digest": digest_of(secret)})
-        self._records[key_id] = updated
+        self._put(updated)
         await self._commit("rotate", updated, actor, f"hint={updated.hint}")
         return CreatedKey(key=updated, secret=secret)
 
@@ -352,7 +360,7 @@ class KeyStore:
             return record
         self._refuse_last_admin(key_id, "revoking")
         updated = record.model_copy(update={"revoked_at": _now()})
-        self._records[key_id] = updated
+        self._put(updated)
         await self._commit("revoke", updated, actor)
         return updated
 
@@ -365,7 +373,7 @@ class KeyStore:
         if bucket is not None and bucket != "requests":
             counters[bucket] = getattr(record.usage, bucket) + 1
         usage = record.usage.model_copy(update=counters)
-        self._records[key_id] = record.model_copy(update={"last_used_at": _now(), "usage": usage})
+        self._put(record.model_copy(update={"last_used_at": _now(), "usage": usage}))
         if time.monotonic() - self._flushed_at >= FLUSH_INTERVAL_S:
             await self._flush()
 
@@ -374,7 +382,7 @@ class KeyStore:
         if record is None:
             return
         usage = record.usage.model_copy(update={"refusals": record.usage.refusals + 1})
-        self._records[key_id] = record.model_copy(update={"usage": usage})
+        self._put(record.model_copy(update={"usage": usage}))
 
     # --- internals ----------------------------------------------------------
 
