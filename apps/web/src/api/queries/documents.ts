@@ -102,39 +102,19 @@ export type DocumentRef = {
 }
 
 /**
- * Names for a set of ids: the first corpus page covers most of them, the rest are looked
- * up once each. `null` means the id is no longer in the index.
+ * Names for a set of ids, one page-0 lookup each.
+ *
+ * A corpus page used to be fetched to cover "most" ids, but that read 200 documents to
+ * name a handful and still needed lookups for the rest (PERF-10). With the windowed
+ * document read (PERF-12) one lookup is one page, so the number of requests follows the
+ * ids actually shown. `null` means the id is no longer in the index.
  */
 export function useDocumentNames(documentIds: readonly string[]): Map<string, DocumentRef | null> {
-  const corpus = useDocuments(undefined, 200)
-  const known = useMemo(() => {
-    const refs = new Map<string, DocumentRef>()
-    for (const document of corpus.data?.documents ?? []) {
-      // One naming rule for every list and every lookup (`lib/format`).
-      const row = documentOption(document)
-      refs.set(document.document_id, {
-        name: row.name,
-        pages: document.page_to - document.page_from + 1,
-        file: row.meta,
-      })
-    }
-    return refs
-  }, [corpus.data?.documents])
-  // Wait for the corpus page: otherwise every id is "unknown" for one render and a screen
-  // fires a request per document before the names arrive.
-  const unknown = useMemo(() => {
-    if (corpus.isPending) return []
-    const ids = new Set<string>()
-    for (const documentId of documentIds) {
-      if (!known.has(documentId)) ids.add(documentId)
-    }
-    return [...ids]
-  }, [documentIds, known, corpus.isPending])
-  const lookups = useDocumentLookup(unknown)
+  const ids = useMemo(() => [...new Set(documentIds)], [documentIds])
+  const lookups = useDocumentLookup(ids)
   return useMemo(() => {
     const refs = new Map<string, DocumentRef | null>()
-    for (const [documentId, ref] of known) refs.set(documentId, ref)
-    unknown.forEach((documentId, index) => {
+    ids.forEach((documentId, index) => {
       const data = lookups[index]?.data
       const row = data ? documentOption(data) : null
       refs.set(
@@ -145,7 +125,7 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
       )
     })
     return refs
-  }, [known, unknown, lookups])
+  }, [ids, lookups])
 }
 
 /**
