@@ -318,8 +318,14 @@ class Pipeline:
     ) -> DocumentChunks:
         return await document_chunks(self, document_id, page_from=page_from, page_to=page_to)
 
-    async def document(self, document_id: str) -> Document | None:
-        return await document(self, document_id)
+    async def document(
+        self,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> Document | None:
+        return await document(self, document_id, page_from=page_from, page_to=page_to)
 
     async def retrieve(
         self,

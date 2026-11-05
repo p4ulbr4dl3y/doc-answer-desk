@@ -356,8 +356,24 @@ class FakeStore:
         else:
             self._documents.pop((ns, document_id), None)
 
-    async def document(self, ns: str, document_id: str) -> Document | None:
-        return self._documents.get((ns, document_id))
+    async def document(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> Document | None:
+        document = self._documents.get((ns, document_id))
+        if document is None or (page_from is None and page_to is None):
+            return document
+        pages = tuple(
+            page
+            for page in document.pages
+            if (page_from is None or page.index >= page_from)
+            and (page_to is None or page.index <= page_to)
+        )
+        return document.model_copy(update={"pages": pages})
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         keys = [
@@ -476,6 +492,11 @@ class FakeStore:
                     dict(self._documents[(ns, document_id)].attrs)
                     if (ns, document_id) in self._documents
                     else {}
+                ),
+                page_count=(
+                    len(self._documents[(ns, document_id)].pages)
+                    if (ns, document_id) in self._documents
+                    else 0
                 ),
             )
             for document_id, chunks in sorted(grouped.items())

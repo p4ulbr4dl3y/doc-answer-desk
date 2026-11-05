@@ -273,6 +273,9 @@ class DocumentStat(Spec):
     chunks: int
     page_from: int
     page_to: int
+    # Canonical page count when the store has the document's pages; `0` for a
+    # chunk-only row. Lets a windowed read keep the total the reader navigates (PERF-12).
+    page_count: int = 0
     source: str = ""
     source_name: str = ""
     content_hash: str = ""

@@ -152,7 +152,14 @@ class Store(Plugin, Protocol):
         """
         ...
 
-    async def document(self, ns: str, document_id: str) -> Document | None:
+    async def document(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> Document | None:
         """The canonical document stored by `replace_document(..., document=...)`.
 
         Pages are ordered by `Page.index`, blocks by `Page.blocks` order; `title`,
@@ -160,6 +167,11 @@ class Store(Plugin, Protocol):
         unknown document, or one ingested before the store kept canonical pages, yields
         `None`: the caller can fall back to `chunks` instead of showing a document that does
         not exist.
+
+        `page_from`/`page_to` are the same inclusive zero-based window `chunks` accepts
+        (store@9): a reader opening page 40 of a 168-page scan should not load the other
+        167 pages. Both bounds are optional, so a caller that needs the whole document
+        keeps the old behaviour.
         """
         ...
 

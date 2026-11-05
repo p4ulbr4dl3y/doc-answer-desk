@@ -129,8 +129,15 @@ class PgVectorStore:
             self, ns, document_id, items, source=source, document=document
         )
 
-    async def document(self, ns: str, document_id: str) -> Document | None:
-        return await canonical.document(self, ns, document_id)
+    async def document(
+        self,
+        ns: str,
+        document_id: str,
+        *,
+        page_from: int | None = None,
+        page_to: int | None = None,
+    ) -> Document | None:
+        return await canonical.document(self, ns, document_id, page_from=page_from, page_to=page_to)
 
     async def delete_document(self, ns: str, document_id: str) -> int:
         return await documents.delete_document(self, ns, document_id)

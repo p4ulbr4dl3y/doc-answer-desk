@@ -82,7 +82,10 @@ async def document_pages(
     _check_page("page_to", page_to)
     if page_from is not None and page_to is not None and page_to < page_from:
         raise ConfigError("page_to must be >= page_from")
-    document = await service._pipeline.document(document_id)
+    # The stat carries the total page count the store kept, so a window can be read
+    # without losing the number the reader navigates (PERF-12).
+    stat = await service._pipeline.document_stat(document_id)
+    document = await service._pipeline.document(document_id, page_from=page_from, page_to=page_to)
     if document is None:
         return DocumentPages(namespace=service.namespace, document_id=document_id)
     # The correction is applied on the way out, before a window is cut: a reader sees the
@@ -107,7 +110,9 @@ async def document_pages(
         title_source=document.title_source,
         heading=document.heading,
         origin=document.origin,
-        page_count=len(document.pages),
+        page_count=(
+            stat.page_count if stat is not None and stat.page_count else len(document.pages)
+        ),
         pages=pages,
     )
 

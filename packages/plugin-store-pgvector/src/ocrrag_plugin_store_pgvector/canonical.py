@@ -21,8 +21,35 @@ if TYPE_CHECKING:
     from .store import PgVectorStore
 
 
-async def document(store: PgVectorStore, ns: str, document_id: str) -> Document | None:
-    """Reassemble pages, typed blocks and structured tables from the canonical rows."""
+def _page_window(page_from: int | None, page_to: int | None) -> tuple[sql.Composable, list[int]]:
+    """The optional inclusive page filter shared by the four canonical tables."""
+    clauses: list[sql.Composable] = []
+    values: list[int] = []
+    if page_from is not None:
+        clauses.append(sql.SQL("page_no >= %s"))
+        values.append(page_from)
+    if page_to is not None:
+        clauses.append(sql.SQL("page_no <= %s"))
+        values.append(page_to)
+    if not clauses:
+        return sql.SQL(""), values
+    return sql.SQL(" AND ") + sql.SQL(" AND ").join(clauses), values
+
+
+async def document(
+    store: PgVectorStore,
+    ns: str,
+    document_id: str,
+    *,
+    page_from: int | None = None,
+    page_to: int | None = None,
+) -> Document | None:
+    """Reassemble pages, typed blocks and structured tables from the canonical rows.
+
+    `page_from`/`page_to` keep a reader from loading a whole scan when it opens one page
+    (PERF-12); the metadata read still returns the document, only the page graph is cut.
+    """
+    window, window_values = _page_window(page_from, page_to)
     sql_document = sql.SQL(
         """
         SELECT source, source_name, content_hash, media_type, attrs, page_count, title,
@@ -33,28 +60,36 @@ async def document(store: PgVectorStore, ns: str, document_id: str) -> Document 
     ).format(documents=sql.Identifier(schema.documents_table(store)))
     sql_pages = sql.SQL(
         "SELECT page_no, width, height, ordered FROM {pages} "
-        "WHERE ns = %s AND document_id = %s ORDER BY page_no"
-    ).format(pages=sql.Identifier(schema.pages_table(store)))
+        "WHERE ns = %s AND document_id = %s{window} ORDER BY page_no"
+    ).format(pages=sql.Identifier(schema.pages_table(store)), window=window)
     sql_blocks = sql.SQL(
         """
         SELECT block_id, page_no, kind, text, bbox, confidence
         FROM {blocks}
-        WHERE ns = %s AND document_id = %s
+        WHERE ns = %s AND document_id = %s{window}
         ORDER BY page_no, order_idx, block_id
         """
-    ).format(blocks=sql.Identifier(schema.blocks_table(store)))
+    ).format(blocks=sql.Identifier(schema.blocks_table(store)), window=window)
     sql_tables = sql.SQL(
         "SELECT table_id, table_no, page_no, block_id FROM {tables} "
-        "WHERE ns = %s AND document_id = %s ORDER BY page_no, table_no"
-    ).format(tables=sql.Identifier(schema.tables_table(store)))
+        "WHERE ns = %s AND document_id = %s{window} ORDER BY page_no, table_no"
+    ).format(tables=sql.Identifier(schema.tables_table(store)), window=window)
     sql_cells = sql.SQL(
         """
         SELECT table_id, row_no, col_no, rowspan, colspan, header, text
         FROM {cells}
         WHERE ns = %s AND document_id = %s
+          AND table_id IN (
+              SELECT table_id FROM {tables}
+              WHERE ns = %s AND document_id = %s{window}
+          )
         ORDER BY table_id, row_no, col_no
         """
-    ).format(cells=sql.Identifier(schema.cells_table(store)))
+    ).format(
+        cells=sql.Identifier(schema.cells_table(store)),
+        tables=sql.Identifier(schema.tables_table(store)),
+        window=window,
+    )
     async with store._connection() as conn, conn.cursor() as cur:
         await cur.execute(sql_document, (ns, document_id))
         meta = await cur.fetchone()
@@ -62,13 +97,13 @@ async def document(store: PgVectorStore, ns: str, document_id: str) -> Document 
             # A metadata row without pages is a chunk-only document: there is no
             # canonical text to return, and inventing an empty one would hide that.
             return None
-        await cur.execute(sql_pages, (ns, document_id))
+        await cur.execute(sql_pages, (ns, document_id, *window_values))
         page_rows = await cur.fetchall()
-        await cur.execute(sql_blocks, (ns, document_id))
+        await cur.execute(sql_blocks, (ns, document_id, *window_values))
         block_rows = await cur.fetchall()
-        await cur.execute(sql_tables, (ns, document_id))
+        await cur.execute(sql_tables, (ns, document_id, *window_values))
         table_rows = await cur.fetchall()
-        await cur.execute(sql_cells, (ns, document_id))
+        await cur.execute(sql_cells, (ns, document_id, ns, document_id, *window_values))
         cell_rows = await cur.fetchall()
     return Document(
         id=document_id,

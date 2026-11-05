@@ -253,6 +253,11 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     )
     stored = await store.document(ns, doc.id)
     assert stored == doc, "document() must round-trip pages, typed blocks and tables exactly"
+    windowed = await store.document(ns, doc.id, page_from=1, page_to=1)
+    assert windowed is not None, "document() lost a document when asked for a page window"
+    assert [page.index for page in windowed.pages] == [1], "document() ignored the page window"
+    assert windowed.title == doc.title, "document() dropped the title when reading a window"
+    assert windowed.source == doc.source, "document() dropped the source when reading a window"
     canon = next(item for item in await store.document_stats(ns) if item.document_id == doc.id)
     assert canon.source == doc.source, "document_stats lost the source of a canonical document"
     assert canon.source_name == doc.source_name, "document_stats lost source_name"
@@ -264,6 +269,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert canon.attrs == doc.attrs, "document_stats lost the document attrs"
     assert canon.page_from == 0, "document_stats lost the first page"
     assert canon.page_to == 1, "document_stats lost the last page"
+    assert canon.page_count == 2, "document_stats lost the canonical page count"
 
     # `document_by_hash` is what makes an upload idempotent: the bytes are the identity,
     # so the same hash must find the same document, and an unknown or empty hash must not

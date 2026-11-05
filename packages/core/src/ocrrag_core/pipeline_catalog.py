@@ -187,17 +187,28 @@ async def document_chunks(
         )
 
 
-async def document(pipeline: Pipeline, document_id: str) -> Document | None:
+async def document(
+    pipeline: Pipeline,
+    document_id: str,
+    *,
+    page_from: int | None = None,
+    page_to: int | None = None,
+) -> Document | None:
     """The canonical document, or None when the store has no pages for it.
 
     The store owns what it holds (ADR-0024); this is the read side of ingest that a
     reader needs, and it is deliberately not derived from chunks: overlap and table
-    cuts are chunking artefacts, not document content (ADR-0031).
+    cuts are chunking artefacts, not document content (ADR-0031). The optional window
+    keeps a reader from loading pages it will not show (PERF-12).
     """
     store = pipeline._need("store")
     with pipeline._tracer.span("pipeline.document", {"namespace": pipeline.namespace}):
         return await pipeline._stage(
-            "store", "document", lambda: store.document(pipeline.namespace, document_id)
+            "store",
+            "document",
+            lambda: store.document(
+                pipeline.namespace, document_id, page_from=page_from, page_to=page_to
+            ),
         )
 
 

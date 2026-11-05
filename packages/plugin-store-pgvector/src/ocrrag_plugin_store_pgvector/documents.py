@@ -219,7 +219,8 @@ _STAT_COLUMNS = sql.SQL(
     document_id, chunk_count,
     CASE WHEN page_count > 0 THEN 0 ELSE chunk_page_from END AS page_from,
     CASE WHEN page_count > 0 THEN page_count - 1 ELSE chunk_page_to END AS page_to,
-    source, source_name, content_hash, title, title_source, heading, origin, attrs
+    source, source_name, content_hash, title, title_source, heading, origin, attrs,
+    page_count
     """
 )
 

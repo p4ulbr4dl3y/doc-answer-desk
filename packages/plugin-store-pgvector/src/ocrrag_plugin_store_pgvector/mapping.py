@@ -173,4 +173,5 @@ def document_stat(row: tuple[Any, ...]) -> DocumentStat:
         heading=str(row[9]),
         origin=str(row[10]),  # type: ignore[arg-type]
         attrs={str(key): str(value) for key, value in dict(row[11] or {}).items()},
+        page_count=int(row[12]),
     )
