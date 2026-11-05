@@ -11,6 +11,7 @@ from typing import cast
 
 import anyio
 import pytest
+from ocrrag_api.job_journal import _replay_delta_log
 from ocrrag_api.jobs import (
     MAX_ATTEMPTS,
     MAX_JOBS,
@@ -294,6 +295,25 @@ async def test_an_append_only_log_replays_into_the_snapshot(tmp_path: Path) -> N
     assert merged["processed"] == 1
     assert merged["units"][0]["state"] == "done"
     assert merged["units"][1]["state"] == "pending"
+
+
+async def test_a_delta_already_in_the_snapshot_is_not_replayed(tmp_path: Path) -> None:
+    """A crash between the snapshot write and the log removal must not duplicate units."""
+    payload = {
+        "version": 2,
+        "journal_seq": 2,
+        "units": [{"key": "a.txt", "label": "a.txt", "state": "done"}],
+    }
+    log = tmp_path / "job.jsonl"
+    log.write_text(
+        '{"seq":1,"units_append":[{"key":"a.txt","label":"a.txt"}]}\n'
+        '{"seq":3,"fields":{"state":"done"}}\n',
+        encoding="utf-8",
+    )
+    _replay_delta_log(payload, log)
+    assert len(payload["units"]) == 1
+    assert payload["state"] == "done"
+    assert payload["journal_seq"] == 3
 
 
 async def test_a_job_journal_and_directory_are_owner_only(

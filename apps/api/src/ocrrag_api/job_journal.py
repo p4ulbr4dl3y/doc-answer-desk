@@ -71,6 +71,7 @@ def _replay_delta_log(payload: dict[str, Any], path: Path) -> None:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return
+    sequence = int(payload.get("journal_seq") or 0)
     for line in text.splitlines():
         if not line.strip():
             continue
@@ -80,17 +81,29 @@ def _replay_delta_log(payload: dict[str, Any], path: Path) -> None:
             continue
         if not isinstance(delta, dict):
             continue
+        # A crash can leave a log older than the snapshot it was already folded into.
+        delta_sequence = int(delta.get("seq") or 0)
+        if delta_sequence <= sequence:
+            continue
+        sequence = delta_sequence
         payload.update(delta.get("fields", {}))
         units = payload.setdefault("units", [])
+        known_units = {str(unit.get("key")) for unit in units}
         for patch in delta.get("units", []):
             index = int(patch["index"])
             if 0 <= index < len(units):
                 units[index].update({key: value for key, value in patch.items() if key != "index"})
-        units.extend(delta.get("units_append", []))
+        for unit in delta.get("units_append", []):
+            if str(unit.get("key")) not in known_units:
+                units.append(unit)
+                known_units.add(str(unit.get("key")))
         documents = payload.setdefault("documents", [])
-        documents.extend(delta.get("documents_append", []))
+        for document in delta.get("documents_append", []):
+            if document not in documents:
+                documents.append(document)
         if "documents" in delta:
             payload["documents"] = delta["documents"]
+    payload["journal_seq"] = sequence
 
 
 def _dump(job: Job) -> dict[str, Any]:

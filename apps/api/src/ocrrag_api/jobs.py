@@ -217,6 +217,9 @@ class JobRegistry:
         self._root = None if root is None else Path(root).expanduser()
         # Last state written for each job: the base a delta is computed against.
         self._written: dict[str, dict[str, Any]] = {}
+        # Monotonic journal sequence, so a delta left behind by a crash between the
+        # snapshot write and its removal is not applied twice.
+        self._journal_seq: dict[str, int] = {}
 
     @classmethod
     async def open(
@@ -533,6 +536,7 @@ class JobRegistry:
                 continue
             self._jobs[job.id] = job
             self._written[job.id] = _dump(job)
+            self._journal_seq[job.id] = int(payload.get("journal_seq") or 0)
         for job in sorted(self._jobs.values(), key=lambda item: (item.created_at, item.id)):
             if job.state in (JobState.queued, JobState.running):
                 await self._resume(job)
@@ -579,19 +583,23 @@ class JobRegistry:
         async with self._journal_lock:
             payload = _dump(job)
             previous = self._written.get(job.id)
+            sequence = self._journal_seq.get(job.id, 0) + 1
             try:
                 if previous is None or strict or job.state in TERMINAL_STATES:
+                    payload["journal_seq"] = sequence
                     await anyio.to_thread.run_sync(self._write, job.id, payload)
                     await anyio.to_thread.run_sync(self._clear_delta, job.id)
                 else:
                     delta = _delta(previous, payload)
                     if delta is None:
                         return
+                    delta["seq"] = sequence
                     size = await anyio.to_thread.run_sync(self._append_delta, job.id, delta)
                     if size > DELTA_LIMIT_BYTES:
                         await anyio.to_thread.run_sync(self._write, job.id, payload)
                         await anyio.to_thread.run_sync(self._clear_delta, job.id)
                 self._written[job.id] = payload
+                self._journal_seq[job.id] = sequence
             except OSError as exc:
                 if strict:
                     raise
