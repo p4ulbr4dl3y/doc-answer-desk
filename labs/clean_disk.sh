@@ -20,9 +20,13 @@ if [ "$DO" != "--yes" ]; then
 fi
 
 if [ "$DO" = "--yes" ]; then
-  busy=$(pgrep -f "llama-server|lfm3_eval|publish_artifacts|sufficiency_eval" | head -1)
+  # Not "any llama-server": the stand's embedder and reranker are supposed to be up, and they hold
+  # files we keep. Refuse only when a server holds a file this script deletes, or when a run is live.
+  doomed="/lfm3/gguf/|/lfm3/v4-gguf/|/lfm3/v6-gguf/|/lfm3/base/|/lfm3/v7-gguf/F16|/lfm3/adapter"
+  busy=$(pgrep -fl "llama-server" | rg -N "$doomed" | head -1)
+  [ -z "$busy" ] && busy=$(pgrep -f "lfm3_eval|publish_artifacts|sufficiency_eval" | head -1)
   if [ -n "$busy" ]; then
-    echo "ОТКАЗ: живой процесс $busy (стенд/прогон/публикация) - сначала погаси его" >&2
+    echo "ОТКАЗ: живой процесс держит удаляемый файл: $busy" >&2
     exit 1
   fi
 fi
