@@ -48,7 +48,8 @@ timeout 900 colabx -a "$ACC" sh 'cd /content && rm -rf labs packages && tar xzf 
 
 echo "== deps"
 # The image ships torch for the card; transformers/peft are what a checkpoint needs to load.
-timeout 1800 colabx -a "$ACC" sh 'pip install -q -U "transformers>=4.57" peft accelerate jinja2' --timeout 1700 >/dev/null || exit 1
+# torchao goes: 0.10.0 is below what peft accepts and it fails the import of peft itself.
+timeout 1800 colabx -a "$ACC" sh 'pip install -q -U "transformers>=4.57" peft accelerate jinja2; pip uninstall -y -q torchao' --timeout 1700 >/dev/null || exit 1
 
 echo "== checkpoint"
 timeout 1800 colabx -a "$ACC" sh "HF_TOKEN=\$(cat /content/.hf_token 2>/dev/null) python /content/labs/colab/pull_adapter.py --repo $HUB --step $STEP --out /content/adapter" --timeout 1700 >/dev/null || exit 1
