@@ -265,6 +265,37 @@ async def test_an_attempt_is_journaled_before_ocr_runs(tmp_path: Path) -> None:
     assert payload["state"] == "running", "the process died before the job could finish"
 
 
+async def test_an_append_only_log_replays_into_the_snapshot(tmp_path: Path) -> None:
+    """A unit costs one delta line; recovery merges the log over the last snapshot (PERF-04)."""
+    async with anyio.create_task_group() as tasks:
+        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
+        job = Job(id="delta01", principal=LOCAL_PRINCIPAL, sources=("a.txt", "b.txt"))
+        registry._jobs[job.id] = job
+        await registry._journal(job)
+
+        job.state = JobState.running
+        job.units = [JobUnit(key="a.txt", label="a.txt"), JobUnit(key="b.txt", label="b.txt")]
+        job.total, job.processed = 2, 0
+        await registry._journal(job)
+
+        job.units[0].state = UnitState.done
+        job.units[0].document_id = "d1"
+        job.processed = 1
+        await registry._journal(job)
+
+        snapshot = _read_journal(tmp_path, "delta01")
+        assert snapshot["state"] == "queued", "the snapshot is not rewritten for every unit"
+        assert (tmp_path / "delta01.jsonl").exists()
+        payloads = registry._read_all()
+
+    assert len(payloads) == 1
+    merged = payloads[0]
+    assert merged["state"] == "running"
+    assert merged["processed"] == 1
+    assert merged["units"][0]["state"] == "done"
+    assert merged["units"][1]["state"] == "pending"
+
+
 async def test_a_job_journal_and_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -24,7 +25,8 @@ from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError
 from ocrrag_services import IngestReport, PipelineService, Principal, expand_paths
 from ocrrag_services.documents import authorize_paths
 
-from .private_fs import ensure_private_dir, write_private_text
+from .job_journal import _delta, _dump, _load, _replay_delta_log
+from .private_fs import ensure_private_dir, open_private, write_private_text
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +39,10 @@ DEFAULT_JOBS_ROOT = Path("data/jobs")
 # Version 2 adds the unit ledger; version 1 journals are migrated on read, never rewritten
 # in place until the next state change (ADR-0037).
 JOURNAL_VERSION = 2
+# A running job appends one small delta per state change; a full snapshot is written at
+# start, on compaction and when the job finishes. The cap keeps one job's log bounded
+# without rewriting the whole ledger twice per unit (PERF-04).
+DELTA_LIMIT_BYTES = 256 * 1024
 
 
 class JobState(StrEnum):
@@ -209,6 +215,8 @@ class JobRegistry:
         self._journal_lock = anyio.Lock()
         self._scopes: dict[str, anyio.CancelScope] = {}
         self._root = None if root is None else Path(root).expanduser()
+        # Last state written for each job: the base a delta is computed against.
+        self._written: dict[str, dict[str, Any]] = {}
 
     @classmethod
     async def open(
@@ -524,6 +532,7 @@ class JobRegistry:
                 log.warning("skipping an unreadable job journal entry: %s", exc)
                 continue
             self._jobs[job.id] = job
+            self._written[job.id] = _dump(job)
         for job in sorted(self._jobs.values(), key=lambda item: (item.created_at, item.id)):
             if job.state in (JobState.queued, JobState.running):
                 await self._resume(job)
@@ -564,13 +573,25 @@ class JobRegistry:
         self._tasks.start_soon(self._run, job)
 
     async def _journal(self, job: Job, *, strict: bool = False) -> None:
-        """Write the whole job atomically; a failure while running is logged, not fatal."""
+        """Persist the change, not the whole ledger: deltas while running (PERF-04)."""
         if self._root is None:
             return
         async with self._journal_lock:
             payload = _dump(job)
+            previous = self._written.get(job.id)
             try:
-                await anyio.to_thread.run_sync(self._write, job.id, payload)
+                if previous is None or strict or job.state in TERMINAL_STATES:
+                    await anyio.to_thread.run_sync(self._write, job.id, payload)
+                    await anyio.to_thread.run_sync(self._clear_delta, job.id)
+                else:
+                    delta = _delta(previous, payload)
+                    if delta is None:
+                        return
+                    size = await anyio.to_thread.run_sync(self._append_delta, job.id, delta)
+                    if size > DELTA_LIMIT_BYTES:
+                        await anyio.to_thread.run_sync(self._write, job.id, payload)
+                        await anyio.to_thread.run_sync(self._clear_delta, job.id)
+                self._written[job.id] = payload
             except OSError as exc:
                 if strict:
                     raise
@@ -586,6 +607,25 @@ class JobRegistry:
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         )
 
+    def _append_delta(self, job_id: str, delta: dict[str, Any]) -> int:
+        """Append one JSON line and return the log's size, for the compaction check."""
+        root = self._root
+        if root is None:
+            return 0
+        ensure_private_dir(root)
+        path = root / f"{job_id}.jsonl"
+        line = json.dumps(delta, ensure_ascii=False, separators=(",", ":")) + "\n"
+        with open_private(path, "a") as handle:
+            handle.write(line)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return path.stat().st_size
+
+    def _clear_delta(self, job_id: str) -> None:
+        root = self._root
+        if root is not None:
+            (root / f"{job_id}.jsonl").unlink(missing_ok=True)
+
     def _read_all(self) -> list[dict[str, Any]]:
         root = self._root
         if root is None:
@@ -598,8 +638,10 @@ class JobRegistry:
             except (OSError, json.JSONDecodeError) as exc:
                 log.warning("skipping job journal %s: %s", path, exc)
                 continue
-            if isinstance(payload, dict):
-                payloads.append(payload)
+            if not isinstance(payload, dict):
+                continue
+            _replay_delta_log(payload, root / f"{path.stem}.jsonl")
+            payloads.append(payload)
         return payloads
 
     async def _prune(self) -> None:
@@ -622,135 +664,13 @@ class JobRegistry:
             return
         for job_id in job_ids:
             (self._root / f"{job_id}.json").unlink(missing_ok=True)
+            (self._root / f"{job_id}.jsonl").unlink(missing_ok=True)
 
 
 def _refresh_progress(job: Job) -> None:
     """Progress is the ledger, not a second counter that can disagree with it."""
     job.total = len(job.units)
     job.processed = sum(1 for unit in job.units if unit.state in (UnitState.done, UnitState.failed))
-
-
-def _dump(job: Job) -> dict[str, Any]:
-    return {
-        "version": JOURNAL_VERSION,
-        "id": job.id,
-        "principal": job.principal.model_dump(mode="json"),
-        "paths": list(job.paths),
-        "sources": list(job.sources),
-        "upload_id": job.upload_id,
-        "upload_name": job.upload_name,
-        "upload_title": job.upload_title,
-        "reread_id": job.reread_id,
-        "reread_label": job.reread_label,
-        "retry_of": job.retry_of,
-        "state": job.state.value,
-        "total": job.total,
-        "processed": job.processed,
-        "current": job.current,
-        "stage": job.stage,
-        "cancel_requested": job.cancel_requested,
-        "error": job.error,
-        "created_at": job.created_at.isoformat(),
-        "started_at": job.started_at.isoformat() if job.started_at else None,
-        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
-        "attempts": job.attempts,
-        "units": [
-            {
-                "key": unit.key,
-                "label": unit.label,
-                "state": unit.state.value,
-                "attempts": unit.attempts,
-                "error": unit.error,
-                "document_id": unit.document_id,
-            }
-            for unit in job.units
-        ],
-        "documents": [report.model_dump(mode="json") for report in job.documents],
-    }
-
-
-def _load(payload: dict[str, Any]) -> Job:
-    version = payload.get("version")
-    if version not in (1, JOURNAL_VERSION):
-        raise ValueError(f"unsupported journal version {version!r}")
-    state = JobState(payload["state"])
-    units = (
-        [_load_unit(item) for item in payload.get("units", [])]
-        if version == JOURNAL_VERSION
-        else _legacy_units(payload, state)
-    )
-    return Job(
-        id=str(payload["id"]),
-        principal=Principal.model_validate(payload["principal"]),
-        paths=tuple(str(item) for item in payload.get("paths", [])),
-        sources=tuple(str(item) for item in payload.get("sources", [])),
-        upload_id=str(payload.get("upload_id") or ""),
-        upload_name=str(payload.get("upload_name") or ""),
-        upload_title=str(payload.get("upload_title") or ""),
-        reread_id=str(payload.get("reread_id") or ""),
-        reread_label=str(payload.get("reread_label") or ""),
-        retry_of=str(payload.get("retry_of") or ""),
-        state=state,
-        total=None if payload.get("total") is None else int(payload["total"]),
-        processed=int(payload.get("processed") or 0),
-        current=str(payload.get("current") or ""),
-        stage=str(payload.get("stage") or ""),
-        cancel_requested=bool(payload.get("cancel_requested")),
-        error=None if payload.get("error") is None else str(payload["error"]),
-        created_at=_time(payload["created_at"]),
-        started_at=_time(payload["started_at"]) if payload.get("started_at") else None,
-        finished_at=_time(payload["finished_at"]) if payload.get("finished_at") else None,
-        attempts=int(payload.get("attempts") or 0),
-        units=units,
-        documents=[IngestReport.model_validate(item) for item in payload.get("documents", [])],
-    )
-
-
-def _load_unit(payload: dict[str, Any]) -> JobUnit:
-    return JobUnit(
-        key=str(payload["key"]),
-        label=str(payload.get("label") or payload["key"]),
-        state=UnitState(payload.get("state", UnitState.pending)),
-        attempts=int(payload.get("attempts") or 0),
-        error=None if payload.get("error") is None else str(payload["error"]),
-        document_id=str(payload.get("document_id") or ""),
-    )
-
-
-def _legacy_units(payload: dict[str, Any], state: JobState) -> list[JobUnit]:
-    """Version 1 knew only a count; infer a ledger without inventing success.
-
-    The old worker processed the list in order and stopped at the first failure, so the
-    first `processed` entries were successful. Other entries are pending while the job can
-    still move and failed once it cannot; retrying either a failed or an interrupted job
-    selects the same unfinished set.
-    """
-    upload_id = str(payload.get("upload_id") or "")
-    if upload_id:
-        targets = [(upload_id, str(payload.get("upload_name") or upload_id))]
-    elif payload.get("sources"):
-        targets = [(str(item), str(item)) for item in payload["sources"]]
-    else:
-        # A `paths` entry is the argument the client sent, not the files it expanded to:
-        # the old journal never recorded them. Leaving the ledger empty makes a retry
-        # re-expand the directory instead of treating it as one unreadable file.
-        targets = []
-    processed = int(payload.get("processed") or 0)
-    units: list[JobUnit] = []
-    for index, (key, label) in enumerate(targets):
-        if state is JobState.done or index < processed:
-            units.append(JobUnit(key=key, label=label, state=UnitState.done))
-        elif state in (JobState.failed, JobState.partial):
-            units.append(JobUnit(key=key, label=label, state=UnitState.failed))
-        else:
-            units.append(JobUnit(key=key, label=label))
-    return units
-
-
-def _time(value: object) -> datetime:
-    """A journal timestamp; a naive value is read as UTC so two jobs stay comparable."""
-    parsed = datetime.fromisoformat(str(value))
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
 __all__ = [

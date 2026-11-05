@@ -1,5 +1,6 @@
 {
-  "apps/api/src/ocrrag_api/jobs.py": 770,
+  "apps/api/src/ocrrag_api/jobs.py": 690,
+  "apps/api/src/ocrrag_api/keys.py": 507,
   "packages/core/src/ocrrag_core/testing/__init__.py": 732,
   "packages/core/src/ocrrag_core/types.py": 578,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
