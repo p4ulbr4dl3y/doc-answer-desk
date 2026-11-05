@@ -139,9 +139,26 @@ cd ~/ocrrag && .venv/bin/python labs/deep_env_server.py \
   --spec ~/.cache/ocrrag/deep-trace/spec-s0.yaml &
 ```
 
-Тренировка: `labs/deep_grpo_smoke.py` как основа, но с настоящей наградой и датасетом,
-собранным из `deep_sft.py` (промпт рендерится в датасете, `rollout_func` не используется -
-три дефекта формы батча в TRL 1.17.1 описаны в `docs/plans/grpo-deep-policy.md`).
+Тренировка: `labs/deep_grpo_train.py`. Промпт рендерится в датасете, `rollout_func` не
+используется (три дефекта формы батча в TRL 1.17.1 описаны в `docs/plans/grpo-deep-policy.md`);
+ход с вызовом инструмента исполняется **в награде** через `deep_env_client`, поэтому окно,
+за которое платят, - это окно, которое вернул серв.
+
+```bash
+# на T4, среда на firebat через туннель; флот реранкеров заморожен на CPU
+colabx -a <acc> job start --name grpo-deep - <<'EOF'
+import runpy, sys
+sys.path.insert(0, "/content"); sys.path.insert(0, "/content/pkgs")
+sys.argv = ["deep_grpo_train.py", "--data", "/content/deep-data/train.jsonl",
+  "--adapter", "/content/runs/deep-sft/final", "--rows", "2", "--generations", "4",
+  "--prompts", "60", "--url", "https://<туннель>", "--token-file", "/content/env.token"]
+runpy.run_path("/content/labs/deep_grpo_train.py", run_name="__main__")
+EOF
+```
+
+Строки выбираются вперемешку: ход с поиском и финальный ответ через один. Набор только из
+финалов учит отвечать не глядя, только из вызовов - искать бесконечно, а серву нужны оба
+решения от одной политики.
 
 Параметры пилота: `G=4`, `max_completion_length=512`, `max_prompt_length=6144`, `beta=0.04`,
 `loss_type=dr_grpo`, `lr=1e-6`, 60-100 промптов, 1 эпоха.

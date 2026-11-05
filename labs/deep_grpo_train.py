@@ -1,0 +1,243 @@
+"""GRPO on deep turns: the reward is the served reward, the tool is the served tool.
+
+The smoke (`deep_grpo_reward_smoke.py`) proved that TRL takes this dataset and that the reward
+gives a group a spread on a final turn. This is the run itself, on all turns, with the tool
+executed in the reward for the completions that call it.
+
+One row is one assistant decision: the prompt is everything the model had at that moment, the
+completion is the decision. A completion that calls `search_documents` is executed against the
+served environment and scored on whether the window it got back holds the fact; a completion
+that answers is scored on the fact and on the citations it was really shown. That is why the
+tool runs in the reward and not through `rollout_func` - the three defects of that path on TRL
+1.17.1 are in `docs/plans/grpo-deep-policy.md`.
+
+Two numbers decide whether a step is worth anything, and both are printed by TRL:
+`frac_reward_zero_std` (a group where everyone scored the same teaches nothing) and
+`completions/clipped_ratio` (a policy that never stops is not a policy). The per-kind report
+below exists because a run can look healthy while every completion is a refusal.
+
+    colabx -a <account> job start --name grpo-deep - < labs/deep_grpo_train.py
+    # environment on firebat, frozen reranker fleet, see docs/plans/deep-training-and-eval.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import pathlib
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+MODEL = "LiquidAI/LFM3-1.7B"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", default="/content/deep-data/train.jsonl")
+    parser.add_argument("--out", default="/content/runs/grpo-deep")
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--adapter", default="", help="the SFT adapter to start from")
+    parser.add_argument("--rows", type=int, default=2, help="prompts per step")
+    parser.add_argument("--generations", type=int, default=4)
+    parser.add_argument("--steps", type=int, default=-1)
+    parser.add_argument("--epochs", type=float, default=1.0)
+    parser.add_argument("--lr", type=float, default=1e-6)
+    parser.add_argument("--beta", type=float, default=0.04)
+    parser.add_argument("--max-new", type=int, default=256)
+    parser.add_argument("--max-prompt-tokens", type=int, default=4096)
+    parser.add_argument("--prompts", type=int, default=0, help="0 = every row that fits")
+    parser.add_argument("--url", default="http://127.0.0.1:9101")
+    parser.add_argument("--token-file", default="/content/env.token")
+    parser.add_argument("--save-steps", type=int, default=25)
+    return parser.parse_args()
+
+
+def load_rows(path: pathlib.Path, tokenizer, limit: int, max_tokens: int) -> list[dict]:
+    """Rows that fit the card, mixed between decisions.
+
+    Tool calls and final answers are sampled in turn: a set of only finals teaches the model to
+    answer without looking, a set of only calls teaches it to look forever, and the served loop
+    needs both from the same policy.
+    """
+    calls, finals = [], []
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        meta = row.get("meta") or {}
+        if not meta.get("reference"):
+            continue
+        bucket = finals if meta.get("turn") == "final" else calls
+        bucket.append(row)
+    for bucket in (calls, finals):
+        bucket.sort(key=lambda row: sum(len(str(m.get("content") or "")) for m in row["prompt"]))
+
+    picked: list[dict] = []
+    while (calls or finals) and (not limit or len(picked) < limit):
+        for bucket in (calls, finals):
+            while bucket and (not limit or len(picked) < limit):
+                row = bucket.pop(0)
+                text = tokenizer.apply_chat_template(
+                    row["prompt"],
+                    tools=row.get("tools"),
+                    add_generation_prompt=True,
+                    tokenize=False,
+                    **(row.get("chat_template_kwargs") or {}),
+                )
+                if len(tokenizer(text, add_special_tokens=False)["input_ids"]) > max_tokens:
+                    continue
+                row["_text"] = text
+                picked.append(row)
+                break
+    return picked
+
+
+def main() -> None:
+    args = parse_args()
+    import sys
+
+    import torch
+    from datasets import Dataset
+    from deep_env_client import Env
+    from deep_fact import fact_in
+    from deep_reward import CITATION, Turn, is_refusal, score
+    from peft import LoraConfig
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from trl import GRPOConfig, GRPOTrainer
+
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    from deep_rollout_eval import parse_call, queries_of
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        args.model, trust_remote_code=True, padding_side="left"
+    )
+    rows = load_rows(pathlib.Path(args.data), tokenizer, args.prompts, args.max_prompt_tokens)
+    if not rows:
+        raise SystemExit("нет строк, которые влезают в --max-prompt-tokens")
+    env = Env.from_file(args.url, args.token_file)
+    print(json.dumps({"rows": len(rows), "health": env.health()}, ensure_ascii=False), flush=True)
+
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model, dtype=torch.float16, device_map={"": 0}, trust_remote_code=True
+    )
+    if args.adapter:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, args.adapter).merge_and_unload()
+
+    by_kind = collections.Counter()
+    scored: list[dict] = []
+
+    def reward(completions: list[str], **columns: object) -> list[float]:
+        """One score per completion, against the row's own reference and the served tool."""
+        scores = []
+        for index, completion in enumerate(completions):
+            body = completion if isinstance(completion, str) else str(completion)
+            # TRL flattens the batch as prompt-major: G completions per prompt, in order. Modulo
+            # over the row count would hand the second prompt the first one's reference as soon
+            # as a step carries two prompts.
+            request = rows[(index // args.generations) % len(rows)]
+            meta = request.get("meta") or {}
+            reference = str(meta["reference"])
+            seen = frozenset(CITATION.findall(request["_text"]))
+            visible = bool(fact_in(request["_text"], reference))
+
+            if "<tool_call>" in body:
+                # The tool runs here, not in a rollout loop: the completion is the decision, the
+                # observation is its consequence, and the reward reads the window it produced.
+                call = parse_call(body)
+                queries = queries_of(call) if call else []
+                if not queries:
+                    scores.append(-0.5)
+                    by_kind["bad_call"] += 1
+                    continue
+                observed = env.call(
+                    queries, seen_ids=sorted(seen), anchor=str(meta.get("query") or "")
+                )
+                turn = Turn(
+                    kind="tool_call",
+                    text=body,
+                    observation=observed.text,
+                    seen_ids=seen | frozenset(observed.ids),
+                )
+                by_kind["tool_call"] += 1
+            else:
+                turn = Turn(
+                    kind="refusal" if is_refusal(body) else "final",
+                    text=body,
+                    seen_ids=seen,
+                )
+                by_kind[turn.kind] += 1
+
+            result = score(
+                turn,
+                reference=reference,
+                category=str(meta.get("category") or ""),
+                fact_visible=visible,
+            )
+            scores.append(result.total)
+            scored.append({"kind": turn.kind, "total": result.total, "terms": result.terms})
+        return scores
+
+    dataset = Dataset.from_dict({"prompt": [row["_text"] for row in rows]})
+    trainer = GRPOTrainer(
+        model=model,
+        reward_funcs=reward,
+        args=GRPOConfig(
+            output_dir=args.out,
+            max_steps=args.steps,
+            num_train_epochs=args.epochs,
+            per_device_train_batch_size=args.rows * args.generations,
+            generation_batch_size=args.rows * args.generations,
+            num_generations=args.generations,
+            max_completion_length=args.max_new,
+            learning_rate=args.lr,
+            beta=args.beta,
+            loss_type="dr_grpo",
+            logging_steps=1,
+            save_steps=args.save_steps,
+            save_strategy="steps",
+            report_to=[],
+            bf16=False,
+            fp16=True,
+        ),
+        train_dataset=dataset,
+        processing_class=tokenizer,
+        peft_config=LoraConfig(
+            r=16,
+            lora_alpha=32,
+            lora_dropout=0.0,
+            bias="none",
+            task_type="CAUSAL_LM",
+            target_modules=[
+                "q_proj",
+                "k_proj",
+                "v_proj",
+                "o_proj",
+                "gate_proj",
+                "up_proj",
+                "down_proj",
+            ],
+        ),
+    )
+    trainer.train()
+
+    kinds = dict(by_kind)
+    print(
+        json.dumps(
+            {
+                "kinds": kinds,
+                "mean_reward": round(sum(s["total"] for s in scored) / max(len(scored), 1), 3),
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
+    if scored and not set(kinds) & {"tool_call", "final"}:
+        raise SystemExit("ни одного завершённого хода: смотрите clipped_ratio и chat template")
+
+
+if __name__ == "__main__":
+    main()
