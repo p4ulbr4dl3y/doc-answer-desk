@@ -23,13 +23,13 @@
 # a checkpoint from a window the card cannot hold.
 set -uo pipefail
 
-DATA=${DATA:-$HOME/.cache/ocrrag/sft/dataset/deep-v1}
+DATA=${DATA:-$HOME/.cache/ocrrag/sft/dataset/deep-v1.1}
 ACC=${ACC:-kathryn}
 RUN=${RUN:-deep-sft}
 # A free Colab runtime lives about three hours and is reclaimed without warning: on 5 Nov the
 # first deep run died at step 12 of 190 and its checkpoints died with it. Pushing to the hub
 # every save turns that into "relaunch and resume"; ten steps is eight minutes of a 49 s/step run.
-HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1}
+HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2}
 # Coverage on the current dataset: 4096 - 64.3%, 6144 - 64.5%, 7680 - 74.7%, 8192 - 80.9%,
 # 10240 - 94.1%. 6144 buys nothing, so the ladder skips it.
 MAX_LENS=${MAX_LENS:-"12288 10240 8192 7680 4096"}

@@ -62,6 +62,11 @@ def lint(split: str, row: dict) -> list[str]:
     completion = row.get("completion") or []
     if not prompt or prompt[0].get("role") != "system":
         bad.append(f"{who}: prompt does not open with a system message")
+    # The deep trace replays the plain refusal as an assistant message right after the system
+    # prompt. Cutting there teaches "refuse with the tool in hand" - 610 such rows were 33% of
+    # the first build, and the policy learned exactly that. A target must answer a user or tool.
+    if prompt and prompt[-1].get("role") not in {"user", "tool"}:
+        bad.append(f"{who}: target does not follow a user or tool message")
     if not row.get("tools"):
         bad.append(f"{who}: no tool schema")
     elif (row["tools"][0].get("function") or {}).get("name") != TOOL:

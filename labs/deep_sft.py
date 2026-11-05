@@ -202,7 +202,10 @@ def turn_samples(
     reason: str,
     tools: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """One sample per assistant turn: the same trace, cut at every decision point."""
+    """One sample per assistant turn that answers a user or tool message.
+
+    The replayed plain refusal in front of the trace is history, not a decision point.
+    """
     turns = trajectory(trace)
     attrs = trace_attrs(trace)
     meta = trace.get("meta") or {}
@@ -216,6 +219,14 @@ def turn_samples(
         number += 1
         prompt = turns[:index]
         if not prompt or prompt[0].get("role") != "system":
+            continue
+        # A target is the policy's own move, never the history it was handed. Every deep trace
+        # replays the plain pass's refusal as an assistant message right after the system
+        # prompt, and cutting there produced 610 rows - a third of the set - teaching "refuse
+        # although the fragments and the tool are right here": the p130 probe then refused 32
+        # of 36 samples, including prompts whose teacher searched. A cut is legitimate only
+        # after a user or tool message, so the replayed refusal stays context.
+        if prompt[-1].get("role") not in {"user", "tool"}:
             continue
         completion = message
         is_final = index == len(turns) - 1

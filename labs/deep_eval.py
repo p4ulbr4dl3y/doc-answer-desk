@@ -40,6 +40,20 @@ FUNCTION = re.compile(r"<function=([^>\s]+)>")
 PARAMETER = re.compile(r"<parameter=([^>\s]+)>(.*?)(?=</parameter>|</function>|$)", re.S)
 
 
+def shape_of(text: str) -> str:
+    """What the model wrote, in the three shapes a deep turn can take."""
+    if parse_call(text):
+        return "tool_call"
+    return "refusal" if is_refusal(text) else "final"
+
+
+def target_shape(row: dict) -> str:
+    completion = (row.get("completion") or [{}])[0]
+    if completion.get("tool_calls"):
+        return "tool_call"
+    return shape_of(str(completion.get("content") or ""))
+
+
 def parse_call(text: str) -> dict | None:
     """LFM3's XML, read the way the served stack reads it. `None` means unparseable."""
     block = TOOL_CALL.search(text)
@@ -104,6 +118,23 @@ def main() -> None:
     parser.add_argument("--max-new", type=int, default=256)
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--mode", choices=("format", "full"), default="format")
+    parser.add_argument(
+        "--device",
+        default="auto",
+        help="auto picks cuda, then mps, then cpu - the format pass needs no environment",
+    )
+    parser.add_argument(
+        "--mix",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="interleave answer- and refusal-target prompts instead of taking the shortest N",
+    )
+    parser.add_argument(
+        "--max-prompt-tokens",
+        type=int,
+        default=0,
+        help="skip longer rows instead of paying the math fallback for them; 0 = no bound",
+    )
     parser.add_argument("--url", default="http://127.0.0.1:9101")
     parser.add_argument("--token-file", default=None)
     parser.add_argument("--out", default=None)
@@ -115,8 +146,22 @@ def main() -> None:
     tokenizer = AutoTokenizer.from_pretrained(
         args.model, trust_remote_code=True, padding_side="left"
     )
+    # `device_map={"": 0}` meant cuda:0 and nothing else, which is why this pass only ever ran on
+    # the card. The format mode touches no environment, so a Mac can answer the same question
+    # (does the policy have signal?) while the card trains.
+    if args.device == "auto":
+        device = (
+            "cuda:0"
+            if torch.cuda.is_available()
+            else "mps"
+            if torch.backends.mps.is_available()
+            else "cpu"
+        )
+    else:
+        device = args.device
+    dtype = torch.float16 if device != "cpu" else torch.float32
     model = AutoModelForCausalLM.from_pretrained(
-        args.model, dtype=torch.float16, device_map={"": 0}, trust_remote_code=True
+        args.model, dtype=dtype, device_map={"": device}, trust_remote_code=True
     )
     model.eval()
     if args.adapter:
@@ -136,22 +181,55 @@ def main() -> None:
         if line.strip()
     ]
     # One row per question: a question sampled at three turns would weight its own failure thrice.
-    by_query: dict[str, dict] = {}
+    # The shortest row of a question is the policy's first move - no search behind it yet - and its
+    # prompt is 1-3k tokens instead of the 16k a fourth tool turn carries. That bound is not
+    # cosmetic: LFM3 is GQA, `enable_gqa=True` has no memory-efficient kernel, and the math
+    # fallback allocates fp32 (16 heads, S, S) - 16 GiB at S=16k, measured on the Mac as a
+    # 17 GiB process. `--max-prompt-tokens` keeps the fallback harmless.
+    by_query: dict[str, tuple[int, dict]] = {}
     for row in rows:
-        by_query.setdefault(str(row["meta"].get("query") or ""), row)
-    sample = list(by_query.values())[: args.limit]
+        length = sum(len(str(message.get("content") or "")) for message in row["prompt"])
+        query = str(row["meta"].get("query") or "")
+        if query not in by_query or length < by_query[query][0]:
+            by_query[query] = (length, row)
+    ordered = [row for _, row in sorted(by_query.values(), key=lambda item: item[0])]
+    if args.mix:
+        # The shortest-first order is almost all refusal-target prompts (a refusal trace is
+        # short), and a group where every sample refuses scores the same every time: the
+        # zero-std gate then reads "no signal" while the set is simply easy. Two answer-target
+        # prompts per refusal-target prompt keeps both halves in the measurement.
+        answered = [r for r in ordered if (r.get("meta") or {}).get("outcome") == "answer"]
+        refused = [r for r in ordered if (r.get("meta") or {}).get("outcome") == "refusal"]
+        mixed: list[dict] = []
+        index = 0
+        while len(mixed) < len(ordered):
+            for _ in range(2):
+                if index < len(answered):
+                    mixed.append(answered[index])
+            if index < len(refused):
+                mixed.append(refused[index])
+            index += 1
+        ordered = mixed
+    sample = ordered[: args.limit]
 
     groups: list[list[float]] = []
     kinds: Counter[str] = Counter()
     schema_ok = schema_total = cited_ok = call_attempts = 0
+    shapes: Counter[str] = Counter()
+    shape_hit: Counter[str] = Counter()
     examples: list[dict] = []
+    skipped = 0
     for row in sample:
         tools = row.get("tools")
         kwargs = row.get("chat_template_kwargs") or {}
         text = tokenizer.apply_chat_template(
             row["prompt"], tools=tools, add_generation_prompt=True, tokenize=False, **kwargs
         )
-        ids = tokenizer(text, add_special_tokens=False, return_tensors="pt").to(model.device)
+        encoded = tokenizer(text, add_special_tokens=False, return_tensors="pt")
+        if args.max_prompt_tokens and encoded["input_ids"].shape[1] > args.max_prompt_tokens:
+            skipped += 1
+            continue
+        ids = encoded.to(model.device)
         with torch.no_grad():
             out = model.generate(
                 **ids,
@@ -160,6 +238,11 @@ def main() -> None:
                 temperature=args.temperature,
                 top_p=1.0,
                 top_k=0,
+                # The group is the whole measurement: `frac_reward_zero_std` is computed over the
+                # samples of one prompt, and with one sample per prompt it reads 1.0 by
+                # construction - the report said "no GRPO signal" without ever sampling a second
+                # completion of the same question.
+                num_return_sequences=args.generations,
                 pad_token_id=tokenizer.eos_token_id,
             )
         completions = [
@@ -180,6 +263,15 @@ def main() -> None:
                 observation = got.text
                 seen = seen | frozenset(got.ids)
             result = grade(completion, row, observation=observation, seen=seen)
+            # Shape agreement is the format measurement: a refusal on a turn whose teacher
+            # called a tool is not "a refusal that was rewarded" - it is a miss, and the reward
+            # cannot say so because the served rule has no idea what the turn was for. The
+            # first p130 run read 0.868 mean reward while 32 of 36 samples refused, including
+            # turns whose target was a search.
+            want = target_shape(row)
+            got = shape_of(completion)
+            shapes[want] += 1
+            shape_hit[want] += int(got == want)
             kinds[result["kind"]] += 1
             if "<tool_call" in completion:
                 call_attempts += 1
@@ -203,11 +295,16 @@ def main() -> None:
         "model": args.model,
         "adapter": args.adapter,
         "mode": args.mode,
-        "prompts": len(sample),
+        "prompts": len(sample) - skipped,
+        "skipped_too_long": skipped,
         "generations": args.generations,
         "mean_reward": round(statistics.mean(per_prompt), 3) if per_prompt else 0,
         "kinds": dict(kinds),
         "frac_reward_zero_std": round(zero_std, 3),
+        "format_hit_rate": round(sum(shape_hit.values()) / max(sum(shapes.values()), 1), 3),
+        "format_by_target": {
+            target: [shape_hit[target], count] for target, count in sorted(shapes.items())
+        },
         "call_attempts": call_attempts,
         "tool_parse_rate": round(schema_ok / max(call_attempts, 1), 3),
         "cited_in_window_rate": round(cited_ok / max(sum(kinds.values()), 1), 3),

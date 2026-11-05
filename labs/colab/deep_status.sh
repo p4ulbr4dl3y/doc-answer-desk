@@ -11,7 +11,7 @@ set -uo pipefail
 
 ACC=${ACC:-kathryn}
 RUN=${RUN:-deep-sft}
-HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1}
+HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2}
 cd "$(dirname "$0")/../.." || exit 1
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 
