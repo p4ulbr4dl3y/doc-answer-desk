@@ -57,14 +57,18 @@ describe('Answer', () => {
     )
 
     const [first, next] = screen.getAllByRole('button', { name: /Открыть источник/ })
-    // "1 2" is a pair of sources: two chips, one uninterruptible run, the full stop last.
+    // "1 2" is one run of two sources; each chip and its punctuation stay together.
     expect(first).toHaveTextContent('1')
     expect(next).toHaveTextContent('2')
-    expect(first?.parentElement).toBe(next?.parentElement)
-    expect(first?.parentElement).toHaveClass('cite-run')
-    // The gap is a margin, not a space: the pair is one box holding "12." and the
-    // full stop stays attached to the second chip.
-    expect(first?.parentElement).toHaveTextContent('12.')
+    const run = first?.closest('.cite-run')
+    expect(first?.parentElement).toHaveClass('cite-item')
+    expect(next?.parentElement).toHaveClass('cite-item')
+    expect(first?.parentElement?.parentElement).toBe(run)
+    expect(next?.parentElement?.parentElement).toBe(run)
+    // The soft break is between citation items, not inside one: punctuation stays attached
+    // to its marker and a long run can wrap without widening the answer column.
+    expect(run).toHaveTextContent('12.')
+    expect(run?.querySelectorAll('wbr')).toHaveLength(1)
   })
 
   it('says the answer may be incomplete when the answerer saw a cut fragment', () => {

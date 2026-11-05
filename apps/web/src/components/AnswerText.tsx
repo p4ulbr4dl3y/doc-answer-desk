@@ -23,7 +23,7 @@ export function AnswerText({
   className?: string
 }) {
   // A full stop after a citation belongs to the sentence, not to the margin. It is drawn
-  // inside the anchor's own nowrap box, so it can never start a line alone and a reader
+  // inside that citation item's nowrap box, so it can never start a line alone and a reader
   // never meets "на странице 5 ⟦1⟧ ." with a stranded full stop underneath it.
   const { marks, trimmed } = useMemo(() => {
     const marks = new Map<number, string>()
@@ -68,18 +68,21 @@ export function AnswerText({
         // The anchor looks like a marker stroke on the sentence it supports: that is
         // what it is, and it is the only place the accent colour is allowed to appear.
         return (
-          <span key={index} className="cite-run whitespace-nowrap">
+          <span key={index} className="cite-run">
             {run.cites.map((item, position) => (
               <Fragment key={`${item.cite}-${position}`}>
-                <button
-                  type="button"
-                  onClick={() => onCite(item.cite)}
-                  aria-label={`Открыть источник ${item.cite}`}
-                  className="cite"
-                >
-                  {item.cite}
-                </button>
-                {item.mark}
+                {position > 0 ? <wbr /> : null}
+                <span className="cite-item">
+                  <button
+                    type="button"
+                    onClick={() => onCite(item.cite)}
+                    aria-label={`Открыть источник ${item.cite}`}
+                    className="cite"
+                  >
+                    {item.cite}
+                  </button>
+                  {item.mark}
+                </span>
               </Fragment>
             ))}
           </span>
