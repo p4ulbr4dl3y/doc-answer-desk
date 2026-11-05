@@ -14,7 +14,14 @@ for round in $(seq 1 20); do
         if printf '%s' "$answer" | grep -q '"ok": *true'; then
             echo "up on $account, round $round, $(date +%H:%M)"
             ACC="$account" RUN=deep-sft bash labs/colab/deep_sft.sh
-            exit $?
+            started=$?
+            # The ping keeps the runtime from being culled for idleness while the job trains.
+            # It is tied to this account and dies with this script; a hard 3-hour reclaim is
+            # not something a ping can prevent, which is why the hub exists.
+            ( for _ in $(seq 1 18); do sleep 600; ACC="$account" bash labs/colab/keepalive.sh; done ) &
+            echo "keepalive on $account (pid $!)"
+            echo "status: bash labs/colab/deep_status.sh ACC=$account"
+            exit "$started"
         fi
         echo "round $round $account: $(printf '%s' "$answer" | head -c 120)"
     done
