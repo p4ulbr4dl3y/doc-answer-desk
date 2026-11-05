@@ -34,6 +34,13 @@ echo "== pack"
 tar czf /tmp/labs-probe.tgz labs || exit 1
 timeout 900 colabx -a "$ACC" put /tmp/labs-probe.tgz /content/labs-probe.tgz --timeout 880 >/dev/null || exit 1
 timeout 900 colabx -a "$ACC" sh 'mkdir -p /content/probe' --timeout 880 >/dev/null || exit 1
+# The artifact repo is private, and a fresh runtime has no token: without this the pull reports
+# "Repository Not Found" and the probe dies before it measures anything.
+if [ -n "${HF_TOKEN:-}" ]; then
+    printf '%s' "$HF_TOKEN" > /tmp/hf-token-probe
+    timeout 900 colabx -a "$ACC" put /tmp/hf-token-probe /content/.hf_token --timeout 880 >/dev/null || exit 1
+    rm -f /tmp/hf-token-probe
+fi
 timeout 900 colabx -a "$ACC" put "$DATA/val.jsonl" /content/probe/val.jsonl --timeout 880 >/dev/null || exit 1
 timeout 900 colabx -a "$ACC" sh 'cd /content && rm -rf labs && tar xzf labs-probe.tgz' --timeout 880 >/dev/null || exit 1
 
@@ -42,22 +49,9 @@ echo "== deps"
 timeout 1800 colabx -a "$ACC" sh 'pip install -q -U "transformers>=4.57" peft accelerate jinja2' --timeout 1700 >/dev/null || exit 1
 
 echo "== checkpoint"
-timeout 1800 colabx -a "$ACC" sh "STEP=$STEP HUB=$HUB HF_TOKEN=\$(cat /content/.hf_token 2>/dev/null || echo \$HF_TOKEN) python - <<'PY'
-import os, sys
-from huggingface_hub import HfApi, snapshot_download
-api = HfApi()
-repo = os.environ['HUB']
-step = int(os.environ['STEP'])
-names = api.list_repo_files(repo, repo_type='model')
-steps = sorted({int(f.split('-')[1].split('/')[0]) for f in names if f.startswith('checkpoint-')})
-if not steps:
-    sys.exit('на хабе нет чекпойнтов: ' + repo)
-step = step if step in steps else steps[-1]
-snapshot_download(repo, local_dir='/content/adapter', allow_patterns=[f'checkpoint-{step}/*'])
-open('/content/adapter/STEP', 'w').write(str(step))
-print('adapter', step)
-" --timeout 1700 >/dev/null || exit 1
+timeout 1800 colabx -a "$ACC" sh "HF_TOKEN=\$(cat /content/.hf_token 2>/dev/null) python /content/labs/colab/pull_adapter.py --repo $HUB --step $STEP --out /content/adapter" --timeout 1700 >/dev/null || exit 1
 resolved=$(timeout 300 colabx -a "$ACC" sh 'cat /content/adapter/STEP' --timeout 280 | uv run python -c 'import json,sys; print(json.load(sys.stdin).get("stdout","").strip())')
+[ -n "$resolved" ] || { echo "не удалось определить чекпойнт" >&2; exit 1; }
 echo "== checkpoint $resolved"
 
 echo "== measure"
