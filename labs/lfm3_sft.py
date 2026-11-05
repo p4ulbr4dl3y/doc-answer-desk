@@ -705,7 +705,11 @@ def main() -> int:
     if resume == "hub" and args.push_to_hub:
         from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
-        pulled = out / "hub"
+        # `None` means "the hub had nothing to offer", which is not the same as "use whatever
+        # directory exists": a free Colab runtime is reused across sessions, and /content/runs
+        # still holds the mirror of the previous run. v1.1 started on v1's checkpoint-40 that
+        # way - a run on the fixed dataset silently carried the broken one's weights.
+        pulled: pathlib.Path | None = None
         try:
             # Only the newest checkpoint: the repo holds every one of them, they are ~180 MB
             # each, and pulling nineteen of them to continue from the nineteenth wastes ten
@@ -735,8 +739,14 @@ def main() -> int:
                 )
                 (out / name).write_text(pathlib.Path(local).read_text())
             except Exception:
-                pass
-        found = sorted(pulled.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
+                # The same trap for the curve: a stale metrics.jsonl would splice the previous
+                # run's loss into this one, and the pulse reads exactly that file.
+                (out / name).unlink(missing_ok=True)
+        found = (
+            sorted(pulled.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
+            if pulled
+            else []
+        )
         resume = str(found[-1]) if found else None
         print(f"pulled {len(found)} checkpoints from the hub", flush=True)
     if resume == "true":
