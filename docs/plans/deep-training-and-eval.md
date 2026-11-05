@@ -82,15 +82,12 @@ uv run python labs/deep_render_check.py --data ~/.cache/ocrrag/sft/dataset/deep-
 Рецепт (24 ГБ): `--max-length 16384` - отбрасывает 1.3% строк вместо 34.3%.
 
 ```bash
-colabx -a <acc> job start --name deep-sft - <<'EOF'
-import subprocess, sys
-command = [sys.executable, "/content/lfm3_sft.py",
-  "--data", "/content/deep-data", "--out", "/content/runs/deep-sft",
-  "--max-length", "4096", "--batch", "1", "--accum", "8",
-  "--epochs", "2", "--lr", "2e-4", "--eval-steps", "25", "--save-steps", "25"]
-sys.exit(subprocess.run(command).returncode)
-EOF
+DATA=~/.cache/ocrrag/sft/dataset/deep-v1 MAX_LEN=4096 bash labs/colab/deep_sft.sh
 ```
+
+Скрипт пакует `labs/`, заливает `train.jsonl`/`val.jsonl` в `/content/deep-data`, проверяет,
+что на карте 0 МиБ, и только потом стартует джобу: оборванная загрузка датасета не должна
+стоить GPU-часа. 4-битный путь - `EXTRA=--qlora`, и только на карте с настоящим bf16.
 
 Что обязано быть в логе, иначе прогон не считается:
 
