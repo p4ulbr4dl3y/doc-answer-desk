@@ -58,10 +58,28 @@ print(json.dumps({
 PY
 ) || { echo "pulse: hub unreachable"; exit 1; }
 
-alive=$(timeout 120 colabx -a "$ACC" sh 'pgrep -f "lfm3_sft[.]py" >/dev/null && echo yes || echo no' --timeout 100 2>/dev/null | grep -c '"yes"')
-stats=$(timeout 120 colabx -a "$ACC" sh 'stat -c %Y /content/runs/deep-sft/metrics.jsonl 2>/dev/null || echo 0' --timeout 100 2>/dev/null | uv run python -c 'import json,sys; print(json.load(sys.stdin).get("stdout","0").strip())' 2>/dev/null || echo 0)
+# The supervisor moves the run between accounts when a session dies, so a pulse pinned to one
+# account answers "trainer is not running" about a training that is running on the next account.
+# Ask each in turn, cheapest first, and keep the one that answers.
+alive=0
+stats=0
+where=$ACC
+for account in ${ACCOUNTS:-$ACC kathryn alt default extra jennifer pb personal}; do
+    reply=$(timeout 120 colabx -a "$account" sh 'pgrep -f "lfm3_sft[.]py" >/dev/null && echo yes || echo no; stat -c %Y /content/runs/deep-sft/metrics.jsonl 2>/dev/null || echo 0' --timeout 100 2>/dev/null)
+    [ -n "$reply" ] || continue
+    parsed=$(printf '%s' "$reply" | uv run python -c '
+import json, sys
+data = json.load(sys.stdin)
+lines = [line.strip() for line in str(data.get("stdout") or "").splitlines() if line.strip()]
+print("1" if lines and lines[0] == "yes" else "0", lines[-1] if lines else "0")
+' 2>/dev/null) || continue
+    alive=$(printf '%s' "$parsed" | cut -d" " -f1)
+    stats=$(printf '%s' "$parsed" | cut -d" " -f2)
+    where=$account
+    [ "$alive" = 1 ] && break
+done
 
-python3 - "$state" "$alive" "$stats" <<'PY'
+python3 - "$state" "$alive" "$stats" "$where" <<'PY'
 import json
 import sys
 import time
@@ -74,7 +92,7 @@ mtime = int(raw[-1]) if raw else 0
 steps = state.get("checkpoints") or []
 last_eval = state.get("evals") or []
 line = (
-    f"step {state.get('step')}/{state.get('total') or '?'} loss {state.get('loss') if state.get('loss') is None else round(state['loss'], 3)} "
+    f"[{sys.argv[4]}] step {state.get('step')}/{state.get('total') or '?'} loss {state.get('loss') if state.get('loss') is None else round(state['loss'], 3)} "
     f"|gn| {state.get('grad') if state.get('grad') is None else round(state['grad'], 2)} "
     f"vram {state.get('vram')} fallback {state.get('fallback')} "
     f"evals {last_eval} best {state.get('best')} ckpt {steps[-1] if steps else None}"
