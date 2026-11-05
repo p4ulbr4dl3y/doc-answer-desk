@@ -227,6 +227,8 @@ class PageCache:
         self.max_bytes = max_bytes
         self._lock = threading.Lock()
         self._entries: dict[Path, _PageEntry] = self._scan()
+        # Running total, so `put` does not sum the whole index on every page (PERF-11).
+        self._total = sum(entry.size for entry in self._entries.values())
 
     def _scan(self) -> dict[Path, _PageEntry]:
         """Read the whole cache once; every later write updates the result in memory."""
@@ -306,12 +308,19 @@ class PageCache:
             stat = path.stat()
         except OSError:
             return
+        entry = _PageEntry(stat.st_size, stat.st_mtime)
         with self._lock:
-            self._entries[path] = _PageEntry(stat.st_size, stat.st_mtime)
+            previous = self._entries.get(path)
+            self._entries[path] = entry
+            if previous is not None:
+                self._total -= previous.size
+            self._total += entry.size
 
     def _forget(self, path: Path) -> None:
         with self._lock:
-            self._entries.pop(path, None)
+            previous = self._entries.pop(path, None)
+            if previous is not None:
+                self._total -= previous.size
 
     def _write(self, target: Path, data: bytes) -> None:
         ensure_private_dir(self.root)
@@ -335,7 +344,7 @@ class PageCache:
         the cache knows about, with no directory walk and no extra `stat()` per page.
         """
         with self._lock:
-            total = sum(entry.size for entry in self._entries.values())
+            total = self._total
             if total <= self.max_bytes:
                 return
             victims = sorted(self._entries.items(), key=lambda item: (item[1].mtime, item[0]))
