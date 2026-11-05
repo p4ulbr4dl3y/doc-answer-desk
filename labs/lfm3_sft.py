@@ -732,7 +732,10 @@ def main() -> int:
                 )
         except Exception as exc:  # a fresh repo is a fresh start, not a crash
             print(f"hub: no checkpoint to resume ({type(exc).__name__})", flush=True)
-        for name in ("metrics.jsonl", "samples.jsonl"):
+        # Logs belong to a checkpoint, not to a repository: pulling them on a fresh start splices
+        # the previous run's loss (and its step count) into this one, and the pulse then reports
+        # a step of a run that no longer exists. v1.1 hit exactly that after its first attempt.
+        for name in ("metrics.jsonl", "samples.jsonl") if pulled else ():
             try:
                 local = hf_hub_download(
                     args.push_to_hub, f"logs/{name}", local_dir=str(out / "hub")
