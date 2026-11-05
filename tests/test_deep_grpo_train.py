@@ -14,7 +14,8 @@ from typing import Any
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("deep_grpo_train", REPO / "labs/deep_grpo_train.py")
-assert SPEC and SPEC.loader
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("cannot load labs/deep_grpo_train.py")
 TRAIN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TRAIN)
 
@@ -53,9 +54,9 @@ def test_rows_without_a_reference_never_reach_training(tmp_path: pathlib.Path) -
             {"prompt": [{"role": "user", "content": "q"}], "meta": {"query": "q", "turn": "final"}},
         ],
     )
-    assert [item["meta"]["query"] for item in TRAIN.load_rows(path, FakeTokenizer(), 0, 10_000)] == [
-        "c1"
-    ]
+    assert [
+        item["meta"]["query"] for item in TRAIN.load_rows(path, FakeTokenizer(), 0, 10_000)
+    ] == ["c1"]
 
 
 def test_calls_and_answers_alternate_so_the_policy_learns_both(tmp_path: pathlib.Path) -> None:
