@@ -95,10 +95,13 @@ def chat_reply(
     tool_calls: list[dict[str, Any]] | None = None,
     *,
     finish_reason: str = "stop",
+    reasoning: str | None = None,
 ) -> dict[str, Any]:
     message: dict[str, Any] = {"role": "assistant", "content": content}
     if tool_calls is not None:
         message["tool_calls"] = tool_calls
+    if reasoning is not None:
+        message["reasoning_content"] = reasoning
     return {"choices": [{"message": message, "finish_reason": finish_reason}]}
 
 
@@ -228,6 +231,56 @@ async def test_trace_records_the_transcript_and_loop_counters(tmp_path):
     assert "[d:2]" in record["messages"][-1]["content"]
     assert record["seen_chunk_ids"] == ["d:1", "d:2"]
     assert record["limits"]["max_steps"] == settings.max_steps
+
+
+async def test_trace_keeps_everything_the_turn_produced(tmp_path):
+    """A trace is training material: the thinking, the timing, the hits and the origin."""
+
+    initial = hit("d:1", "аренда 100")
+    found = hit("d:2", "штраф 500", page=3)
+    trace = tmp_path / "trace.jsonl"
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(
+                200,
+                json=chat_reply(
+                    tool_calls=[tool_call({"queries": ["штраф"]})],
+                    reasoning="ищу штраф",
+                ),
+            )
+        return httpx.Response(200, json=chat_reply(content="Штраф 500 [d:2]", reasoning="ответ"))
+
+    settings = AgentSettings(
+        base_url="http://test",
+        trace_path=str(trace),
+        trace_meta={"spec_sha": "abc", "shard": 3},
+    )
+    plugin = await make_plugin(handler, fake_search([found]), settings)
+    try:
+        await plugin.answer("какой штраф", [initial], AnswerOptions(max_citations=5))
+    finally:
+        await plugin.aclose()
+
+    record = json.loads(trace.read_text(encoding="utf-8").splitlines()[0])
+    assert record["meta"] == {"spec_sha": "abc", "shard": 3}
+    assert record["ts"] > 0
+    assert record["reasonings"]["steps"] == ["ищу штраф"]
+    assert record["reasonings"]["final"] == "ответ"
+    assert [step["step"] for step in record["steps"]] == [1, 2]
+    assert record["steps"][0]["tool_calls"] == 1
+    assert record["steps"][0]["reasoning_chars"] == len("ищу штраф")
+    assert record["searches"] == [
+        {
+            "call_id": "c1",
+            "queries": ["штраф"],
+            "seconds": record["searches"][0]["seconds"],
+            "duplicate": False,
+            "hits": [{"id": "d:2", "score": found.score}],
+        }
+    ]
 
 
 async def test_trace_failure_does_not_fail_the_answer(tmp_path):

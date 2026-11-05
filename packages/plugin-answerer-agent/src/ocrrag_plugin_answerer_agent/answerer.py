@@ -22,6 +22,7 @@ same for every chat plugin, so this module only owns the loop. Transport failure
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import threading
@@ -169,6 +170,16 @@ class AgentAnswerer:
         if client is not None:
             await client.aclose()
 
+    def with_trace_meta(self, meta: Mapping[str, Any]) -> None:
+        """Attach provenance to every trace this plugin writes.
+
+        A trace is training material, and training material without its origin
+        cannot be reproduced: the collector knows the spec, the revision, the
+        namespace and the shard, and the plugin is the only place that can put
+        them into the record. The settings are frozen, so they are replaced.
+        """
+        self._settings = self._settings.model_copy(update={"trace_meta": dict(meta)})
+
     async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
         search = self._search
         if search is None:
@@ -212,6 +223,12 @@ class AgentAnswerer:
         stalled = 0
         steps = 0
         trace_step = 0
+        # The trace is training material: a turn that was paid for and not written
+        # down cannot be learned from later. So every turn keeps its thinking, its
+        # timing, its usage, and every search keeps its queries and its hits.
+        step_reasonings: list[str] = []
+        step_log: list[dict[str, Any]] = []
+        search_log: list[dict[str, Any]] = []
         final: Reply | None = None
 
         for steps in range(1, self._settings.max_steps + 1):
@@ -227,6 +244,7 @@ class AgentAnswerer:
                     progress=opts.progress,
                 )
                 break
+            started = self._clock()
             reply, history_count = await self._chat_fitted(
                 messages,
                 stats=stats,
@@ -240,6 +258,16 @@ class AgentAnswerer:
                 ],
                 deadline=deadline,
                 reserve_s=self._settings.final_reserve_s,
+            )
+            step_log.append(
+                {
+                    "step": steps,
+                    "seconds": round(self._clock() - started, 2),
+                    "finish_reason": reply.finish_reason or "",
+                    "tool_calls": len(reply.tool_calls),
+                    "reasoning_chars": len(reply.reasoning),
+                    "usage": dataclasses.asdict(reply.usage) if reply.usage else {},
+                }
             )
             log.debug(
                 "%s: step %d finish=%s tool_calls=%d",
@@ -261,6 +289,7 @@ class AgentAnswerer:
                 break
 
             messages.append(_assistant_message(reply))
+            step_reasonings.append(reply.reasoning)
             step_new = False
             step_calls = 0
             for call in reply.tool_calls:
@@ -276,7 +305,8 @@ class AgentAnswerer:
                 step_calls += 1
                 stats.tool_calls += 1
                 trace_step += 1
-                content, found, duplicate = await self._run_tool(
+                search_started = self._clock()
+                content, found, duplicate, queries = await self._run_tool(
                     search,
                     call,
                     cache,
@@ -284,6 +314,15 @@ class AgentAnswerer:
                     anchor=query,
                     checked=checked,
                     opts=opts,
+                )
+                search_log.append(
+                    {
+                        "call_id": call.id,
+                        "queries": list(queries),
+                        "seconds": round(self._clock() - search_started, 2),
+                        "duplicate": duplicate,
+                        "hits": [{"id": hit.chunk.id, "score": hit.score} for hit in found],
+                    }
                 )
                 if duplicate:
                     stats.duplicate_searches += 1
@@ -327,7 +366,7 @@ class AgentAnswerer:
                 progress=opts.progress,
             )
         answer = self._finish(final, seen, earlier, opts, stats)
-        self._trace(query, messages, final, answer, seen)
+        self._trace(query, messages, final, answer, seen, step_reasonings, step_log, search_log)
         return answer
 
     # --- internals ---------------------------------------------------------
@@ -358,21 +397,21 @@ class AgentAnswerer:
         anchor: str = "",
         checked: frozenset[str] = frozenset(),
         opts: AnswerOptions,
-    ) -> tuple[str, list[Hit], bool]:
+    ) -> tuple[str, list[Hit], bool, tuple[str, ...]]:
         if call.name != SEARCH_TOOL_NAME:
-            return f"error: unknown tool {call.name!r}", [], False
+            return f"error: unknown tool {call.name!r}", [], False, ()
         try:
             raw = json.loads(call.arguments)
         except ValueError as exc:
-            return f"error: tool arguments are not JSON: {_short(exc)}", [], False
+            return f"error: tool arguments are not JSON: {_short(exc)}", [], False, ()
         if not isinstance(raw, dict):
-            return "error: tool arguments must be an object", [], False
+            return "error: tool arguments must be an object", [], False, ()
 
         raw.setdefault("k", self._settings.search_k)
         try:
             args = SearchArgs.model_validate(raw)
         except ValidationError as exc:
-            return f"error: invalid tool arguments: {_short(exc)}", [], False
+            return f"error: invalid tool arguments: {_short(exc)}", [], False, ()
 
         # The schema advertises the cap, but a model can still ask for more: showing it
         # forty blocks when the initial context already holds six costs context and
@@ -403,7 +442,7 @@ class AgentAnswerer:
             log.debug("%s: duplicate search %r", self.name, shown)
             found = cache[key]
             report(found)
-            return DUPLICATE_PROMPT, found, True
+            return DUPLICATE_PROMPT, found, True, tuple(args.queries)
 
         try:
             text, found = await run_search(
@@ -420,11 +459,11 @@ class AgentAnswerer:
         except OcrRagError as exc:
             log.warning("%s: search failed: %s", self.name, exc)
             report([])
-            return f"error: search failed: {_short(exc)}", [], False
+            return f"error: search failed: {_short(exc)}", [], False, tuple(args.queries)
         log.debug("%s: search %r k=%d -> %d hit(s)", self.name, shown, args.k, len(found))
         cache[key] = found
         report(found)
-        return text, found, False
+        return text, found, False, tuple(args.queries)
 
     async def _final_answer(
         self,
@@ -674,19 +713,28 @@ class AgentAnswerer:
         final: Reply,
         answer: Answer,
         seen: Mapping[str, Hit],
+        step_reasonings: Sequence[str] = (),
+        step_log: Sequence[Mapping[str, Any]] = (),
+        search_log: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         """Append one JSONL record: the transcript plus the answer and loop counters.
 
         The messages are the ones the last request carried; `_fit_messages` may have
         shrunk older tool results in place, so this is what the model actually saw, not a
         pristine history. Tracing never fails a turn: a broken sink is a warning.
+
+        The record keeps everything the turn produced: the thinking behind every step,
+        the timing and the usage of every call, and the hits of every search with their
+        scores. A dataset built from traces cannot be rebuilt from a thinner trace.
         """
         path = self._settings.trace_path
         if not path:
             return
         record = {
+            "ts": round(time.time(), 3),
             "query": query,
             "model": self._settings.model,
+            "meta": dict(self._settings.trace_meta),
             "limits": {
                 "max_steps": self._settings.max_steps,
                 "max_tool_calls": self._settings.max_tool_calls,
@@ -704,6 +752,15 @@ class AgentAnswerer:
                 "attrs": dict(answer.attrs),
             },
             "seen_chunk_ids": list(seen),
+            # The thinking behind each turn, in the order the turns happened.
+            "reasonings": {
+                "steps": list(step_reasonings),
+                "final": final.reasoning,
+            },
+            # One entry per chat round: how long it took, why it stopped, what it cost.
+            "steps": [dict(step) for step in step_log],
+            # One entry per search: the queries it asked, the hits it got and their scores.
+            "searches": [dict(search) for search in search_log],
         }
         try:
             _append_trace(Path(path).expanduser(), record)

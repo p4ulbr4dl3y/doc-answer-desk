@@ -149,6 +149,10 @@ class AgentSettings(Spec):
     # model saw plus the loop counters). Empty means no tracing; the path is not part of
     # the pipeline hash, so a traced run shares the namespace of an untraced one.
     trace_path: str = ""
+    # Free-form provenance copied into every trace record: the spec that produced it,
+    # the git revision, the index namespace, the collection shard. A trace without it
+    # cannot be reproduced later, and the dataset is built from traces.
+    trace_meta: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _window_has_room(self) -> AgentSettings:
