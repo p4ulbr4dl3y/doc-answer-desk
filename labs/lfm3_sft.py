@@ -683,6 +683,10 @@ def main() -> int:
                 "model": args.model,
                 "args": vars(args),
                 "tokens": stats,
+                # What `440 steps` in the runner log and in the pulse mean. Without it the
+                # status line printed a number from the previous dataset while the box was
+                # already training the next one.
+                "steps": {"planned": trainer.state.max_steps},
                 "device": device,
                 "dtype": str(dtype),
                 "versions": {

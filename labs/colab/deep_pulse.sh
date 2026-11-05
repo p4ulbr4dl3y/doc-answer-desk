@@ -16,6 +16,7 @@ unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 
 state=$(timeout 150 uv run python - "$HUB" <<'PY'
 import json
+import pathlib
 import sys
 import time
 
@@ -25,6 +26,12 @@ repo = sys.argv[1]
 api = HfApi()
 files = api.list_repo_files(repo, repo_type="model")
 steps = sorted({int(f.split("-")[1].split("/")[0]) for f in files if f.startswith("checkpoint-")})
+total = None
+try:
+    run = json.loads(pathlib.Path(hf_hub_download(repo, "logs/run.json", repo_type="model")).read_text())
+    total = ((run.get("steps") or {}).get("planned")) or None
+except Exception:
+    pass
 rows = []
 try:
     rows = [json.loads(line) for line in open(hf_hub_download(repo, "logs/metrics.jsonl", repo_type="model")) if line.strip()]
@@ -45,6 +52,7 @@ print(json.dumps({
     "fallback": last.get("sdpa_fallback"),
     "evals": [[s, round(l, 4)] for s, l in evals[-3:]],
     "best": round(min(l for _, l in evals), 4) if evals else None,
+    "total": total,
     "rows": len(rows),
 }))
 PY
@@ -60,11 +68,13 @@ import time
 
 state = json.loads(sys.argv[1])
 alive = sys.argv[2].strip() in ("1", "yes", "2")
-mtime = int(sys.argv[3] or 0)
+# `colabx sh` retries, so the mtime can arrive as "0\n0"; the last token is the answer.
+raw = [part for part in (sys.argv[3] or "0").split() if part.lstrip("-").isdigit()]
+mtime = int(raw[-1]) if raw else 0
 steps = state.get("checkpoints") or []
 last_eval = state.get("evals") or []
 line = (
-    f"step {state.get('step')}/440 loss {state.get('loss') if state.get('loss') is None else round(state['loss'], 3)} "
+    f"step {state.get('step')}/{state.get('total') or '?'} loss {state.get('loss') if state.get('loss') is None else round(state['loss'], 3)} "
     f"|gn| {state.get('grad') if state.get('grad') is None else round(state['grad'], 2)} "
     f"vram {state.get('vram')} fallback {state.get('fallback')} "
     f"evals {last_eval} best {state.get('best')} ckpt {steps[-1] if steps else None}"
