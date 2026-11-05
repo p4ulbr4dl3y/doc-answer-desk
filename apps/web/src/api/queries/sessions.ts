@@ -60,8 +60,21 @@ export type LiveTurn = {
   query: string
   steps: LiveStep[]
   text: string
+  /**
+   * The refusal the first pass streamed, kept when the second pass empties `text`.
+   *
+   * Both passes write into one string, and a refusal followed by an answer would read as
+   * one paragraph that answers its own first sentence. The hand-off splits them.
+   */
+  firstRefusal: string
+  /** Set when the hand-off step arrives: the deeper answerer is running now. */
+  deep: { startedAt: number } | null
+  /** The last moment the stream said anything: a silent stream is a stuck turn. */
+  lastEventAt: number
   phase: 'streaming' | 'done'
   answer: AskResponse | null
+  /** The request that produced this turn, so a retry repeats it instead of guessing it. */
+  request: AskStreamBody
   /** Epoch ms the turn started: the live line counts its own wait, not the page's. */
   startedAt: number
 }
@@ -127,8 +140,12 @@ export function useLiveAsk() {
         query: body.query.trim(),
         steps: [],
         text: '',
+        firstRefusal: '',
+        deep: null,
+        lastEventAt: Date.now(),
         phase: 'streaming',
         answer: null,
+        request: body,
         startedAt: Date.now(),
       })
       // A superseded turn must not write into the turn that replaced it. The check runs
@@ -141,16 +158,42 @@ export function useLiveAsk() {
         let answer: AskResponse | null = null
         for await (const event of askStream(body, controller.signal)) {
           if (event.type === 'step') {
-            update((prev) => ({ ...prev, steps: withStep(prev.steps, event) }))
+            update((prev) => ({
+              ...prev,
+              steps: withStep(prev.steps, event),
+              // The hand-off ends the first pass's text and starts the second one's. The
+              // refusal is kept for the fold above the answer, so the reader can still
+              // see what the deeper pass was given.
+              ...(event.kind === 'escalate'
+                ? {
+                    text: '',
+                    firstRefusal: prev.text.trim(),
+                    deep: prev.deep ?? { startedAt: Date.now() },
+                  }
+                : {}),
+              lastEventAt: Date.now(),
+            }))
           } else if (event.type === 'hits') {
-            update((prev) => ({ ...prev, steps: withHits(prev.steps, event) }))
+            update((prev) => ({
+              ...prev,
+              steps: withHits(prev.steps, event),
+              lastEventAt: Date.now(),
+            }))
           } else if (event.type === 'delta') {
-            update((prev) => ({ ...prev, text: prev.text + event.text }))
+            update((prev) => ({
+              ...prev,
+              text: prev.text + event.text,
+              lastEventAt: Date.now(),
+            }))
           } else {
             answer = event.response
             update((prev) => ({
               ...prev,
               text: event.response.answer.text,
+              // A deep pass that streamed nothing still refused or answered: the fold
+              // reads the final answer, not a preview the stream never sent.
+              firstRefusal: event.response.answer.escalation?.first_refusal ?? prev.firstRefusal,
+              lastEventAt: Date.now(),
               phase: 'done',
               answer: event.response,
             }))

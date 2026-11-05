@@ -2,7 +2,14 @@ import type { AskResponse, Citation } from '@/api/types'
 
 import type { RawEvent } from './parse'
 
-export type StepKind = 'retrieve' | 'tool_search' | 'rerank' | 'generate'
+/**
+ * Every move a turn can report, in the order the pipeline makes them.
+ *
+ * `escalate` is the hand-off itself: the first answerer refused, and a second one is
+ * taking over. It carries the same step numbering as the moves before it, which is how a
+ * screen tells the two passes apart — the deep pass's own steps come after it.
+ */
+export type StepKind = 'retrieve' | 'tool_search' | 'rerank' | 'generate' | 'escalate'
 
 export type AskStreamEvent =
   | { type: 'step'; step: number; kind: StepKind; query: string }
@@ -17,7 +24,13 @@ export type AskStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'answer'; response: AskResponse }
 
-const STEP_KINDS: readonly StepKind[] = ['retrieve', 'tool_search', 'rerank', 'generate']
+const STEP_KINDS: readonly StepKind[] = [
+  'retrieve',
+  'tool_search',
+  'rerank',
+  'generate',
+  'escalate',
+]
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null

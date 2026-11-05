@@ -73,6 +73,13 @@ export type ChatSearch = {
   max_per_document?: number
   /** `false` asks over the whole corpus while keeping the documents visible as context. */
   strict?: boolean
+  /**
+   * Deep search on refusal. Absent means off: the second pass costs a model loop on
+   * questions that were correctly refused, so it is asked for, not assumed. It travels in
+   * the link because the door that turns it on re-asks the same question, and a reader who
+   * reloads the page is still in the turn they chose.
+   */
+  escalation?: 'auto'
   /** Citations opened in the verification dock, in tab order. */
   open?: string[]
   /** Which of the open citations is on screen. */
@@ -222,6 +229,9 @@ export function chatSearch(raw: Raw): ChatSearch {
   if (candidates !== undefined) search.candidates = candidates
   const maxPerDocument = intValue(raw.max_per_document, { min: 1, max: MAX_SEARCH_K })
   if (maxPerDocument !== undefined) search.max_per_document = maxPerDocument
+  // Only the one value the API accepts: a hand-edited `?escalation=yes` is "not asked",
+  // not a truthy surprise that spends a second model loop.
+  if (first(raw.escalation) === 'auto') search.escalation = 'auto'
   const strict = first(raw.strict)
   if (strict === '0' || strict === 'false') search.strict = false
   const open = listValue(raw.open)

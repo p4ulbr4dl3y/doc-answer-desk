@@ -11,6 +11,8 @@ export type DeleteReport = components['schemas']['DeleteReport']
 export type DocumentInfo = components['schemas']['DocumentInfo']
 export type DocumentMetaRequest = components['schemas']['DocumentMetaRequest']
 export type DocumentsResponse = components['schemas']['DocumentsResponse']
+/** How the second pass ended, when a first answer refused and a deeper one ran after it. */
+export type EscalationInfo = components['schemas']['EscalationInfo']
 export type IngestAccepted = components['schemas']['IngestAccepted']
 export type IngestReport = components['schemas']['IngestReport']
 export type JobFailure = components['schemas']['JobFailure']

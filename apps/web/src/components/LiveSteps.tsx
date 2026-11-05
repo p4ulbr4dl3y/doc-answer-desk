@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 
 import type { LiveStep } from '@/api/queries'
 import type { StepKind } from '@/api/stream'
+import { DEEP_PASS } from '@/lib/escalation'
 import { chunksLabel } from '@/lib/format'
+
+import { Button } from './ui'
 
 type Stage = {
   kind: StepKind
@@ -27,6 +30,16 @@ const STAGES: Stage[] = [
 /** A wait shorter than this is not worth a progress list: it would flash and vanish. */
 const SHOW_AFTER_MS = 900
 
+/**
+ * Silence long enough to be a state rather than a pause.
+ *
+ * A model that is working answers in seconds and a tool call reports itself, so half a
+ * minute with no event at all is a turn that died - the connection is open, nothing is
+ * coming. Below this the same words would be shown during a normal slow answer, which
+ * teaches the reader to ignore them.
+ */
+const SILENCE_MS = 30_000
+
 function useDelay(active: boolean): boolean {
   const [shown, setShown] = useState(false)
   useEffect(() => {
@@ -39,16 +52,25 @@ function useDelay(active: boolean): boolean {
 }
 
 /**
+ * One clock for the whole list: a second timer per row would tick at a different moment
+ * and print two different seconds for the same wait.
+ */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [active])
+  return now
+}
+
+/**
  * A clock, not a progress bar: the wait has no known length, and a bar that fills on a
  * guess lies. It is `aria-hidden` because a ticking number is not an announcement.
  */
-function Elapsed({ startedAt }: { startedAt: number }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, Math.round((now - startedAt) / 1000))
+function Elapsed({ now, from }: { now: number; from: number }) {
+  const seconds = Math.max(0, Math.round((now - from) / 1000))
   return (
     <span className="numeric ml-auto shrink-0 font-mono text-caption text-ink-faint">
       {seconds} с
@@ -63,6 +85,10 @@ function Elapsed({ startedAt }: { startedAt: number }) {
  * from a request that died. The list is driven by the stream's own `step` and `hits`
  * events, so nothing here is guessed; a turn that finishes in 400ms never shows it.
  *
+ * The hand-off to a deeper answerer is a second pass, not a second list: the first pass
+ * refused, so its stages are finished news, and what the reader waits for now is the deep
+ * one. The list therefore shows the pass that is running and names it above.
+ *
  * The list is `aria-hidden` and the current stage is announced once through a single
  * live region: a screen reader reading three rows that change every second is noise.
  */
@@ -70,13 +96,59 @@ export function LiveSteps({
   steps,
   phase,
   startedAt,
+  lastEventAt,
+  deepStartedAt = null,
+  onRetry,
 }: {
   steps: LiveStep[]
   phase: 'streaming' | 'done'
   startedAt: number
+  lastEventAt?: number
+  /** When the hand-off to the deeper answerer arrived; `null` while one pass runs. */
+  deepStartedAt?: number | null
+  /** The exit from a turn that stopped talking. */
+  onRetry?: () => void
 }) {
   const visible = useDelay(phase === 'streaming')
+  const running = phase === 'streaming'
+  const now = useNow(visible && running)
+  // A caller that reports no liveness is a caller with nothing to report: the silence
+  // starts when this list appeared, not in 1970.
+  const [mountedAt] = useState(() => Date.now())
+  const lastSeen = lastEventAt ?? mountedAt
+
+  // The hand-off is a step of its own; its index splits the two passes.
+  const handOff = steps.findIndex((step) => step.kind === 'escalate')
+  const current = handOff === -1 ? steps : steps.slice(handOff + 1)
+  // The deep pass counts its own wait: the first pass's seconds are already spent, and a
+  // clock that carried them over would claim the second pass is almost instant.
+  const clockFrom = deepStartedAt ?? startedAt
+
   if (!visible) return null
+
+  const stalled = running && now - lastSeen > SILENCE_MS
+
+  if (stalled) {
+    return (
+      <div className="px-1 py-2">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-caption">
+          <p aria-hidden="true" className="flex items-baseline gap-2 text-ink">
+            <span className="w-2.5 shrink-0 text-center">○</span>
+            <span>Модель не отвечает</span>
+            <Elapsed now={now} from={clockFrom} />
+          </p>
+          {onRetry ? (
+            <Button size="sm" variant="secondary" onClick={onRetry}>
+              Повторить
+            </Button>
+          ) : null}
+        </div>
+        <p role="status" className="sr-only">
+          Модель не отвечает. Вопрос можно повторить.
+        </p>
+      </div>
+    )
+  }
 
   // Before the pipeline's first event there is nothing to list: one line is the whole
   // truth, and two empty circles would claim a plan the turn has not started.
@@ -86,7 +158,7 @@ export function LiveSteps({
         <p aria-hidden="true" className="flex items-baseline gap-2 font-mono text-caption text-ink">
           <span className="w-2.5 shrink-0 text-center motion-safe:animate-pulse">●</span>
           <span>Ищу в документах</span>
-          <Elapsed startedAt={startedAt} />
+          <Elapsed now={now} from={startedAt} />
         </p>
         <p role="status" className="sr-only">
           Ищу в документах
@@ -96,7 +168,7 @@ export function LiveSteps({
   }
 
   const byKind = new Map<StepKind, LiveStep>()
-  for (const step of steps) byKind.set(step.kind, step)
+  for (const step of current) byKind.set(step.kind, step)
 
   const shown = STAGES.filter((stage) => !stage.optional || byKind.has(stage.kind))
   let started = -1
@@ -104,11 +176,18 @@ export function LiveSteps({
     if (byKind.has(stage.kind)) started = index
   })
 
-  const current = started === -1 ? 'Ищу в документах' : (shown[started]?.label ?? 'Пишу ответ')
-  const running = phase === 'streaming'
+  const label = started === -1 ? 'Пишу ответ' : (shown[started]?.label ?? 'Пишу ответ')
+  const found = current.reduce((count, step) => count + step.hits.length, 0)
 
   return (
     <div className="px-1 py-2">
+      {handOff === -1 ? null : (
+        <p className="flex items-baseline gap-2 pb-1 font-mono text-caption text-ink">
+          <span>{DEEP_PASS}</span>
+          {found > 0 ? <span className="text-ink-faint">· {chunksLabel(found)}</span> : null}
+          <Elapsed now={now} from={clockFrom} />
+        </p>
+      )}
       <ol aria-hidden="true" className="space-y-1.5 font-mono text-caption text-ink-faint">
         {shown.map((stage, index) => {
           const done = !running || index < started
@@ -116,7 +195,7 @@ export function LiveSteps({
           const step = byKind.get(stage.kind)
           // Only a stage that found something says how much: "3 фрагмента" on the search,
           // never a count on the writing itself.
-          const found = step && step.hits.length > 0 ? chunksLabel(step.hits.length) : null
+          const hits = step && step.hits.length > 0 ? chunksLabel(step.hits.length) : null
           return (
             <li
               key={stage.kind}
@@ -126,14 +205,14 @@ export function LiveSteps({
               <span className={active ? 'motion-safe:animate-pulse' : undefined}>
                 {stage.label}
               </span>
-              {found ? <span className="text-ink-faint">· {found}</span> : null}
-              {active ? <Elapsed startedAt={startedAt} /> : null}
+              {hits ? <span className="text-ink-faint">· {hits}</span> : null}
+              {active && handOff === -1 ? <Elapsed now={now} from={startedAt} /> : null}
             </li>
           )
         })}
       </ol>
       <p role="status" className="sr-only">
-        {running ? current : 'Ответ готов.'}
+        {running ? (handOff === -1 ? label : `${DEEP_PASS}. ${label}`) : 'Ответ готов.'}
       </p>
     </div>
   )

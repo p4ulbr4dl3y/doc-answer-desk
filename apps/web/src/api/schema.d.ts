@@ -1058,6 +1058,8 @@ export interface components {
         PipelineInfo: {
             corpus: string;
             corpus_version: string;
+            /** @default  */
+            escalation: string;
             index_hash: string;
             namespace: string;
             pipeline_hash: string;
@@ -1175,14 +1177,26 @@ export interface components {
         };
         /** SessionMessage */
         SessionMessage: {
+            attrs?: {
+                [key: string]: string;
+            };
             /** @default [] */
             citations: components["schemas"]["Citation"][];
+            escalation?: components["schemas"]["EscalationInfo"] | null;
+            /**
+             * @default answerer
+             * @enum {string}
+             */
+            grounding: "answerer" | "auto";
+            refused?: boolean | null;
             /** @enum {string} */
             role: "user" | "assistant";
             seq: number;
             /** @default [] */
             steps: components["schemas"]["AgentStepView"][];
             text: string;
+            /** @default false */
+            truncated: boolean;
             ts: string;
         };
         /** SessionsResponse */

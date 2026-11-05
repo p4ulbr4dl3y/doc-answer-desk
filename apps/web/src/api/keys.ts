@@ -21,6 +21,11 @@ export const sourceKeys = {
   all: ['sources'] as const,
 }
 
+/** The built pipeline: what it can do, not what the API would accept. */
+export const pipelineKeys = {
+  all: ['pipeline'] as const,
+}
+
 export const jobKeys = {
   all: ['jobs'] as const,
   one: (jobId: string) => ['jobs', jobId] as const,

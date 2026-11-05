@@ -12,6 +12,8 @@ export type AskStreamBody = {
   k?: number
   candidates?: number
   maxPerDocument?: number
+  /** `auto` lets the deeper answerer run, and only if the first one refused. */
+  escalation?: 'off' | 'auto'
 }
 
 async function readError(response: Response): Promise<never> {
@@ -49,6 +51,7 @@ export async function* askStream(
         k: body.k ?? null,
         candidates: body.candidates ?? null,
         max_per_document: body.maxPerDocument ?? null,
+        escalation: body.escalation ?? 'off',
       }),
     })
   } catch (cause) {

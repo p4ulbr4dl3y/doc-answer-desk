@@ -1,7 +1,7 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { can, useDocuments, useLiveAsk, useMe, useSession } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@/api/queries'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { QuestionIndex } from '@/components/QuestionIndex'
@@ -36,6 +36,10 @@ export function SessionScreen() {
   const me = useMe()
   const ask = useLiveAsk()
   const detail = useSession(sessionId)
+  // The deeper search exists only when the built pipeline holds a second answerer: the
+  // door and the knob are drawn from the deployment, not from the request shape.
+  const pipeline = usePipeline()
+  const canEscalate = Boolean(pipeline.data?.escalation) && can(me.data, 'ask')
   // One corpus page is enough to name most citations; the rest are looked up by id below.
   const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
@@ -107,10 +111,37 @@ export function SessionScreen() {
         k: params.k,
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
+        escalation: params.escalation === 'auto' ? 'auto' : 'off',
       })
     } catch {
       // The question stays available: a failure is not a delivered answer.
       setText(query)
+    }
+  }
+
+  /**
+   * The same question, answered deeper.
+   *
+   * A refusal's door and a retry after a deep pass that did not finish both come here. It
+   * is one request, not a preference: the deeper search is asked for on this question, and
+   * the knob keeps deciding what the next question does.
+   */
+  async function again(question: string) {
+    const query = question.trim()
+    if (!query || ask.pending || !allowed) return
+    follow()
+    try {
+      await ask.ask({
+        query,
+        session: sessionId,
+        documentIds: scope.strict ? scope.docs : [],
+        k: params.k,
+        candidates: params.candidates,
+        maxPerDocument: params.max_per_document,
+        escalation: 'auto',
+      })
+    } catch {
+      // Nothing to restore: the question is already in the dialogue, above the refusal.
     }
   }
 
@@ -208,6 +239,8 @@ export function SessionScreen() {
                 documents={sources.documents}
                 onSelect={tabs.openCitation}
                 activeKeys={tabs.openKeySet}
+                canEscalate={canEscalate}
+                onAsk={(question) => void again(question)}
               />
               {ask.live ? (
                 <LiveAnswer
@@ -215,6 +248,15 @@ export function SessionScreen() {
                   documents={sources.documents}
                   onSelect={tabs.openCitation}
                   activeKeys={tabs.openKeySet}
+                  canEscalate={canEscalate}
+                  onAsk={(question) => void again(question)}
+                  onRetry={() => {
+                    const turn = ask.live
+                    if (!turn) return
+                    // The same request, not a rebuilt one: a retry after a turn that went
+                    // silent must not quietly change what is being asked.
+                    void ask.ask(turn.request).catch(() => undefined)
+                  }}
                 />
               ) : null}
             </div>
@@ -270,6 +312,7 @@ export function SessionScreen() {
                   <RequestSettings
                     value={params}
                     hasDocuments={scope.docs.length > 0}
+                    deepAvailable={canEscalate}
                     onChange={scope.narrow}
                   />
                 }

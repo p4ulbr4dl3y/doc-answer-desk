@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { AskStreamEvent } from '@/api/stream'
+import { useLiveAsk } from '@/api/queries/sessions'
+
+/** The stream is driven by the test, one event at a time: the states between the frames
+ * are the point, and a generator that runs to the end never shows them. */
+const stream = vi.hoisted(() => ({ events: [] as unknown[], gate: null as null | (() => void) }))
+
+vi.mock('@/api/stream', () => ({
+  askStream: async function* () {
+    for (const event of stream.events) {
+      // Hand the test a way to let exactly this event through; the next one waits its turn.
+      await new Promise<void>((resolve) => {
+        stream.gate = resolve
+      })
+      yield event as AskStreamEvent
+    }
+  },
+}))
+
+function freshClient(): QueryClient {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+}
+
+function wrapper(client: QueryClient) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  }
+}
+
+/** Let the generator produce the next event and React apply what it wrote. */
+async function next() {
+  await act(async () => {
+    const resolve = stream.gate
+    stream.gate = null
+    resolve?.()
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
+  })
+}
+
+beforeEach(() => {
+  stream.events = []
+  stream.gate = null
+})
+
+describe('a deep pass does not glue its answer to the refusal', () => {
+  it('empties the preview at the hand-off and keeps the refusal as the fold', async () => {
+    stream.events = [
+      { type: 'step', step: 1, kind: 'retrieve', query: 'сроки' },
+      { type: 'delta', text: 'Договор говорит об оплате, но срока не назначает.' },
+      { type: 'step', step: 2, kind: 'escalate', query: 'сроки оплаты' },
+      { type: 'delta', text: 'Оплата двумя частями.' },
+      {
+        type: 'answer',
+        response: {
+          answer: {
+            text: 'Оплата двумя частями.',
+            citations: [],
+            escalation: {
+              answerer: 'deep',
+              outcome: 'answered',
+              first_refusal: 'Договор говорит об оплате, но срока не назначает.',
+              prior_chunks: 4,
+              seconds: 42,
+              error: '',
+            },
+          },
+          session: 's1',
+        },
+      },
+    ]
+
+    const { result } = renderHook(() => useLiveAsk(), { wrapper: wrapper(freshClient()) })
+    await act(async () => {
+      void result.current.ask({ query: 'сроки оплаты', session: 's1', escalation: 'auto' })
+    })
+    await next()
+    await next()
+    expect(result.current.live?.text).toBe('Договор говорит об оплате, но срока не назначает.')
+
+    // The hand-off: the refusal leaves the preview, and the second pass starts from zero.
+    await next()
+    expect(result.current.live?.text).toBe('')
+    expect(result.current.live?.firstRefusal).toBe(
+      'Договор говорит об оплате, но срока не назначает.',
+    )
+    expect(result.current.live?.deep).not.toBeNull()
+
+    await next()
+    expect(result.current.live?.text).toBe('Оплата двумя частями.')
+    await next()
+    expect(result.current.live?.phase).toBe('done')
+    expect(result.current.live?.text).toBe('Оплата двумя частями.')
+  })
+})

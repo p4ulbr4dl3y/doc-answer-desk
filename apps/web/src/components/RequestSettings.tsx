@@ -7,6 +7,11 @@ import { Button, Checkbox, Select } from './ui'
 
 const K_OPTIONS = [5, 10, 20, 50]
 const PER_DOCUMENT_OPTIONS = [1, 2, 3, 5]
+/** `off` is the pipeline's default: a second model loop is asked for, never assumed. */
+const DEEP_OPTIONS = [
+  { value: 'off', label: 'выкл' },
+  { value: 'auto', label: 'после отказа' },
+]
 
 const PLACES = K_OPTIONS.map((value) => ({ value: String(value), label: String(value) }))
 // The row is 264px wide: «без ограничения» and «Из одного документа» do not share a line,
@@ -41,22 +46,33 @@ export function RequestSettings({
   hasDocuments,
   onChange,
   showStrict = true,
+  deepAvailable = false,
 }: {
   value: ChatSearch
   hasDocuments: boolean
   onChange: (patch: ChatSearch) => void
   /** Search has no document scope; chat does. */
   showStrict?: boolean
+  /** The built pipeline holds a second answerer: without one the knob would do nothing. */
+  deepAvailable?: boolean
 }) {
   const k = value.k ?? DEFAULT_SEARCH_K
   const strict = hasDocuments && value.strict !== false
   const narrowed =
-    value.strict === false || value.k !== undefined || value.max_per_document !== undefined
+    value.strict === false ||
+    value.k !== undefined ||
+    value.max_per_document !== undefined ||
+    value.escalation !== undefined
 
   function reset() {
     // `undefined` is the pipeline's own value: sending it back is how "the default" is
     // said, and it keeps the request free of numbers the reader never chose.
-    onChange({ strict: undefined, k: undefined, max_per_document: undefined })
+    onChange({
+      strict: undefined,
+      k: undefined,
+      max_per_document: undefined,
+      escalation: undefined,
+    })
   }
 
   return (
@@ -105,6 +121,20 @@ export function RequestSettings({
               options={PER_DOCUMENT}
             />
           </Knob>
+          {/* A knob the deployment cannot honour is not drawn at all: `auto` against a
+              one-answerer pipeline is accepted and does nothing, so offering it would
+              spend the reader's minute to return the refusal they already read. */}
+          {deepAvailable ? (
+            <Knob label="Глубокий поиск">
+              <Select
+                variant="inline"
+                value={value.escalation === 'auto' ? 'auto' : 'off'}
+                onChange={(next) => onChange({ escalation: next === 'auto' ? 'auto' : undefined })}
+                label="Второй проход после отказа"
+                options={DEEP_OPTIONS}
+              />
+            </Knob>
+          ) : null}
         </div>
       </div>
 

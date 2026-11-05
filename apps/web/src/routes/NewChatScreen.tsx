@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
-import { can, useDocuments, useLiveAsk, useMe } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe, usePipeline } from '@/api/queries'
 import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
@@ -20,6 +20,10 @@ export function NewChatScreen() {
   usePageTitle()
   const me = useMe()
   const ask = useLiveAsk()
+  // The deeper search is a property of the deployment: a knob that `auto` cannot honour
+  // is not drawn, and the refusal of a one-answerer pipeline stays a plain refusal.
+  const pipeline = usePipeline()
+  const canEscalate = Boolean(pipeline.data?.escalation) && can(me.data, 'ask')
   const navigate = useNavigate()
   // The picker needs names, and one page covers a normal corpus; a document that is
   // missing from it still keeps its id in the link and is named honestly in the chip.
@@ -85,6 +89,7 @@ export function NewChatScreen() {
         k: params.k,
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
+        escalation: params.escalation === 'auto' ? 'auto' : 'off',
       })
       // A stopped turn never becomes a dialogue: nothing was recorded.
       if (!answer) return
@@ -118,7 +123,14 @@ export function NewChatScreen() {
       selected={selected}
       onAddDocument={addDocument}
       onRemoveDocument={removeDocument}
-      settings={<RequestSettings value={params} hasDocuments={docs.length > 0} onChange={narrow} />}
+      settings={
+        <RequestSettings
+          value={params}
+          hasDocuments={docs.length > 0}
+          deepAvailable={canEscalate}
+          onChange={narrow}
+        />
+      }
     />
   )
 
@@ -160,7 +172,11 @@ export function NewChatScreen() {
             question has been asked. */}
         {asking ? null : (
           <header className="border-b border-rule pb-6">
-            <h1 className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero">{/* design-allow: R3 ADR-0064 */}
+            {/* The entrance sets the question in the display size, on two lines' worth of
+                measure: 18ch is where the phrase breaks the way a question does. */}
+            <h1
+              className="max-w-[18ch] font-serif text-display leading-[1.12] tracking-[-0.01em] text-ink sm:text-hero" /* design-allow: R3 ADR-0064 */
+            >
               Что найти в документах?
             </h1>
           </header>

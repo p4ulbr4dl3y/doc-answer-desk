@@ -3,6 +3,7 @@ import type { Citation, SessionMessage } from '@/api/types'
 
 import { Answer } from './Answer'
 import type { DocumentRef } from './Answer'
+import { FirstRefusal } from './Refusal'
 import { LiveSteps } from './LiveSteps'
 import { EmptyState } from './ui'
 
@@ -19,16 +20,44 @@ function Question({ text }: { text: string }) {
   )
 }
 
+/**
+ * Ask one question again, deeper.
+ *
+ * A refusal's door and a deep pass's retry both end here: the reader wants the same
+ * question answered by the same pipeline, and the only thing that differs is the label on
+ * the button they pressed. The turn keeps its place in the dialogue, so the question is
+ * minted once and reused rather than retyped.
+ */
+export type AskAgain = (question: string) => void
+
+/**
+ * An answer belongs to the question above it, and the door in a refusal answers *that*
+ * question. The pair is read from the list itself, so no call site has to keep a cursor
+ * and a render never mutates anything to find the question a turn belongs to.
+ */
+function questionBefore(messages: readonly SessionMessage[], index: number): string {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const one = messages[at]
+    if (one?.role === 'user') return one.text
+  }
+  return ''
+}
+
 export function ChatMessages({
   messages,
   documents,
   onSelect,
   activeKeys,
+  canEscalate = false,
+  onAsk,
 }: {
   messages: SessionMessage[]
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
   activeKeys?: ReadonlySet<string>
+  /** The pipeline holds a second answerer, so a refused turn can offer it. */
+  canEscalate?: boolean
+  onAsk?: AskAgain
 }) {
   if (messages.length === 0) {
     return <EmptyState title="Диалог пуст">Задайте первый вопрос в поле ниже.</EmptyState>
@@ -37,12 +66,13 @@ export function ChatMessages({
     // Not a live region: the turn that arrives while the reader waits is announced by
     // `LiveAnswer`, and re-reading the whole log on every refetch only adds noise.
     <ol className="space-y-8">
-      {messages.map((message) => (
-        <li key={message.seq} id={`turn-${message.seq}`} className="scroll-mt-[6.5rem]">
-          {message.role === 'user' ? (
-            <Question text={message.text} />
-          ) : (
-            <>
+      {messages.map((message, index) => {
+        const question = questionBefore(messages, index)
+        return (
+          <li key={message.seq} id={`turn-${message.seq}`} className="scroll-mt-[6.5rem]">
+            {message.role === 'user' ? (
+              <Question text={message.text} />
+            ) : (
               <Answer
                 text={message.text}
                 citations={message.citations}
@@ -50,11 +80,17 @@ export function ChatMessages({
                 documents={documents}
                 onSelect={onSelect}
                 activeKeys={activeKeys}
+                truncated={message.truncated}
+                refused={message.refused ?? undefined}
+                escalation={message.escalation}
+                canEscalate={canEscalate && question.length > 0}
+                onEscalate={onAsk ? () => onAsk(question) : undefined}
+                onRetry={onAsk ? () => onAsk(question) : undefined}
               />
-            </>
-          )}
-        </li>
-      ))}
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }
@@ -68,21 +104,40 @@ export function LiveAnswer({
   documents,
   onSelect,
   activeKeys,
+  canEscalate = false,
+  onAsk,
+  onRetry,
 }: {
   turn: LiveTurn
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
   activeKeys?: ReadonlySet<string>
+  canEscalate?: boolean
+  onAsk?: AskAgain
+  /** The same request once more, after a turn that stopped talking. */
+  onRetry?: () => void
 }) {
   const answer = turn.answer?.answer
   const text = answer?.text ?? turn.text
+  const refused = answer?.refused ?? undefined
+  const deep = answer?.escalation ?? null
   return (
     <div className="space-y-3">
       <Question text={turn.query} />
+      {/* The refusal is still on screen while the second pass runs: it is what the deeper
+          answerer was given, and a turn that hid it would look like a new question. */}
+      {turn.deep && turn.firstRefusal ? <FirstRefusal text={turn.firstRefusal} /> : null}
       {/* The first words end the search: after that the answer itself is the progress,
           and a second "Ищу в документах…" would contradict the text under it. */}
       {turn.phase === 'streaming' && !text ? (
-        <LiveSteps steps={turn.steps} phase={turn.phase} startedAt={turn.startedAt} />
+        <LiveSteps
+          steps={turn.steps}
+          phase={turn.phase}
+          startedAt={turn.startedAt}
+          lastEventAt={turn.lastEventAt}
+          deepStartedAt={turn.deep?.startedAt ?? null}
+          onRetry={onRetry}
+        />
       ) : null}
       {text ? (
         <Answer
@@ -92,7 +147,11 @@ export function LiveAnswer({
           onSelect={onSelect}
           activeKeys={activeKeys}
           truncated={answer?.truncated}
-          refused={answer?.refused ?? undefined}
+          refused={refused}
+          escalation={deep}
+          canEscalate={canEscalate}
+          onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
+          onRetry={onRetry ?? (onAsk ? () => onAsk(turn.query) : undefined)}
         />
       ) : null}
       {/* One quiet announcement instead of streaming every token through a live region. */}

@@ -18,9 +18,20 @@ describe('toEvent', () => {
     })
   })
 
-  it('drops a step whose kind is not one of the four', () => {
+  it('drops a step whose kind is closed out', () => {
     // A kind is a closed set: an unknown word is a new stage the screen cannot draw.
     expect(toEvent(frame('step', { step: 1, kind: 'summarize' }))).toBeNull()
+  })
+
+  it('reads the hand-off to the deeper answerer as a step of its own', () => {
+    // The screen splits the two passes on this kind; dropping it would glue the deep
+    // pass's stages onto the first pass's, and the refusal onto the answer.
+    expect(toEvent(frame('step', { step: 3, kind: 'escalate', query: 'оплата' }))).toEqual({
+      type: 'step',
+      step: 3,
+      kind: 'escalate',
+      query: 'оплата',
+    })
   })
 
   it('drops a hits frame that carries a hit which is not a citation', () => {
