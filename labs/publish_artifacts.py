@@ -133,6 +133,20 @@ def gguf(tag: str, repo: str, folder: pathlib.Path, names: list[str]) -> None:
         )
 
 
+WORK_CARD = """# `~/work`: архив стендовых каталогов
+
+Здесь лежит то, что три недели экспериментов оставили на маке вне обслуживаемого контура:
+модели OCR-движка, снятого с пайплайна, конверсии реранкера разных ревизий, прогоны корпусного
+аудита и калибровочный корпус для imatrix. Структура каталогов сохранена.
+
+Что чем закрыто в доках ocrrag и что из этого не обслуживается - 
+`docs/artifacts.md`.
+
+```
+uv run hf download p4ulbr4dl3y/ocrrag-work-archive --repo-type dataset --local-dir ~/work-archive
+```
+"""
+
 RERANKER_CARD = """# ru-reranker-edge-150m, GGUF
 
 `GGUF` конверсия `sshalimov04/ru-reranker-edge-150m` (ModernBERT, cross-encoder для русского),
@@ -146,6 +160,34 @@ RERANKER_CARD = """# ru-reranker-edge-150m, GGUF
 стоили 11.2 с, на 3072 - 0.45 с, при отклонении в числе не более 0.0014
 (`docs/adr/0066-rerank-context-sized-to-fragment.md`).
 """
+
+
+def work(dry: bool) -> None:
+    """Archive the stand directories that the pipeline does not serve. Everything keeps its path."""
+    root = pathlib.Path.home() / "work"
+    parts = ["corpus", "calib", "backup", "hf", "pages", "ngram-ab"]
+    api = HfApi()
+    if not dry:
+        api.create_repo(
+            f"{USER}/ocrrag-work-archive", repo_type="dataset", private=True, exist_ok=True
+        )
+        api.upload_file(
+            path_or_fileobj=WORK_CARD.encode(),
+            path_in_repo="README.md",
+            repo_id=f"{USER}/ocrrag-work-archive",
+            repo_type="dataset",
+            commit_message="what this is",
+        )
+        api.upload_large_folder(
+            repo_id=f"{USER}/ocrrag-work-archive",
+            repo_type="dataset",
+            folder_path=str(root),
+            allow_patterns=[f"{p}/**" for p in parts],
+            ignore_patterns=["**/__pycache__/**", "**/.DS_Store", "**/*.sqlite"],
+        )
+    for p in parts:
+        size = sum(f.stat().st_size for f in (root / p).rglob("*") if f.is_file()) / 2**30
+        print(f"  {p}: {size:.2f} GiB")
 
 
 def main() -> int:
@@ -204,6 +246,10 @@ def main() -> int:
                 repo_type="model",
                 commit_message="add F16",
             )
+
+    if "work" in steps:
+        print("--- ~/work: архив стендовых каталогов (кроме llama.cpp-conv)")
+        work(args.dry_run)
 
     if "reranker" in steps:
         print("--- ru-reranker-edge-150m-GGUF: Q8_0")

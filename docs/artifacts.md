@@ -1,0 +1,140 @@
+# Артефакты: где лежит и как вернуть
+
+Правило: **на маке только то, что обслуживается**. Всё остальное опубликовано, и каждый удалённый
+файл восстанавливается скачиванием или одной командой пересборки, а не заново потраченным GPU.
+
+## Что остаётся на диске (прод)
+
+| путь | размер | зачем |
+|---|---|---|
+| `~/.cache/ocrrag/stack/models/giga-embeddings-480m-0826-q8_0.gguf` | 0.5 GiB | эмбеддер стенда, `:8098` |
+| `~/.cache/ocrrag/stack/models/edge150m-Q8_0.gguf` | 0.15 GiB | реранкер стенда, `:8090` |
+| `~/.cache/ocrrag/lfm3/v7-gguf/LFM3-1.7B-plain-Q8_0.gguf` | 1.7 GiB | ответчик на Metal |
+| `~/.cache/ocrrag/lfm3/v7-gguf/LFM3-1.7B-plain-Q4_K_M.gguf` | 1.0 GiB | ответчик на CPU (артефакт заказчика) |
+| `~/.cache/ocrrag/eval/*.jsonl` | 6 MiB | замеры, на которых стоят числа в доках |
+| `~/.cache/ocrrag/sft/dataset/plain-v2-merged-final-fixed.jsonl` + `-rejected.jsonl` | 60 MiB | строки, из которых собраны датасеты |
+| `~/.cache/ocrrag/lfm3/*.log`, `ppl-docs.txt`, `imatrix-*.dat` | 5 MiB | журналы прогонов |
+
+Восстановить прод одной командой:
+
+```
+bash labs/fetch_prod.sh        # скачивает недостающее, проверяет размеры
+bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
+```
+
+## Где что опубликовано
+
+| артефакт | репозиторий | что внутри |
+|---|---|---|
+| адаптер v7 (лучший `checkpoint-280`, шаг 275, eval 0.21152) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v7` | адаптер в корне + карточка + 35 чекпоинтов |
+| кванти v7 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v7` | Q8_0, Q4_K_M, F16 |
+| адаптер v6 (`checkpoint-280`, eval 0.19410) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v6` | адаптер в корне + карточка + чекпоинты |
+| кванти v6 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v6` | Q8_0, Q4_K_M |
+| адаптер v3 (`checkpoint-150`, eval 0.19417) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v3` | адаптер в корне + карточка + чекпоинты |
+| кванти v3 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf` | Q8_0, Q4_K_M |
+| адаптер v4 (прогон провален: 0/109 структурных) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v4` | чекпоинты |
+| данные v7 (сырая разметка) | `p4ulbr4dl3y/ocrrag-lfm3-plain-data-v7` | train 2268 / val 154 / test 108 |
+| данные v6, v5, v4, v2 | `p4ulbr4dl3y/ocrrag-lfm3-plain-data-{v6,v5,v4,v2}` | те же три файла |
+| выход учителя: `sft/runs/*` и все генерации датасета | `p4ulbr4dl3y/ocrrag-plain-data-source` (dataset) | `runs/`, `dataset/` |
+| реранкер GGUF | `p4ulbr4dl3y/ru-reranker-edge-150m-GGUF` | `edge150m-Q8_0.gguf` |
+| эмбеддер GGUF | `p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF` | Q8_0 и др. |
+
+## Что удалено и почему это не потеря
+
+| удалено | как вернуть |
+|---|---|
+| `lfm3/base` (4.0 GiB, `LiquidAI/LFM3-1.7B`) | `uv run hf download LiquidAI/LFM3-1.7B` |
+| `lfm3/gguf/{F16,Q8_0,Q4_K_M,Q4_K_M-im,merged}` (11 GiB, v3) | кванти на хабе; F16 и `merged` - три команды ниже |
+| `lfm3/v4-gguf`, `lfm3/v6-gguf` (18.6 GiB) | кванти v6 на хабе; v4 не публиковался (0/109 структурных ответов - артефакт провального прогона, адаптер на хабе) |
+| `lfm3/v7-gguf/{F16,merged}` (6.6 GiB) | F16 на хабе, `merged` - 10 секунд из адаптера |
+| `lfm3/adapter/lora` (1.1 GiB, чекпоинты v3) | `ocrrag-lfm3-plain-lora-v3` |
+| `stack/models/edge150m-hf` (862 MiB) | `sshalimov04/ru-reranker-edge-150m` |
+| `stack/models/edge150m-f16.gguf` (289 MiB) | конверсия из HF-формы, `labs/metal_rig.sh` |
+| `sft/runs/*` (300 MiB, ответы учителя) | `ocrrag-plain-data-source` - **и это единственное, что стоило денег**: ~$1.6 прогонов |
+
+Пересборка F16 и квантов из адаптера (минута, без GPU):
+
+```
+uv run hf download LiquidAI/LFM3-1.7B --local-dir ~/.cache/ocrrag/lfm3/base
+uv run hf download p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v7 --include '*.json' '*.safetensors' \
+  --local-dir ~/.cache/ocrrag/lfm3/v7-adapter
+uv run python labs/lfm3_gguf.py --merge ~/.cache/ocrrag/lfm3/base \
+  --adapter ~/.cache/ocrrag/lfm3/v7-adapter --out ~/.cache/ocrrag/lfm3/v7-gguf
+```
+
+## Почему F16 - это граница
+
+Всё, что после F16, стоит минуту CPU и не хранится. Всё, что до неё, - это часы GPU (адаптер) или
+чужие деньги (ответы учителя), и это публикуется. Отдельно от этого правила: `Q4_K_M-im` (imatrix)
+измерен хуже по PPL и поведению, поэтому не публикуется вообще - не «пусть лежит».
+
+## `~/work`
+
+`~/work` вырос за три недели экспериментов до 21 GiB, и почти всё в нём не обслуживается текущим
+пайплайном. Отчёта по каталогу целиком не было: каждый эксперимент описан отдельно, но связи
+«этот файл на диске — это тот вывод в доке» не было нигде. Этот файл её фиксирует.
+
+Правило то же, что и для `~/.cache/ocrrag`: **на диске остаётся то, что обслуживается**. Всё
+остальное уезжает в архив на HF, а не удаляется молча.
+
+### Что осталось (используется сейчас)
+
+| путь | размер | зачем |
+|---|---|---|
+| `~/work/llama.cpp-conv` | 1.2 GiB | сборка llama.cpp под Metal (`dde879b`, `build-m/bin`): `llama-server`, `llama-quantize`, `llama-gguf`. Ею живёт `labs/metal_rig.sh` и все замеры GGUF |
+| `~/work/{gguf-convert,colab,hf,ngram-ab,pages}` | 1 MiB вместе | скрипты и мелкие выборки; не модели |
+
+`~/work/models` **не осталась ни одна модель**: пайплайн берёт их из `~/.cache/ocrrag/stack/models`
+(эмбеддер, реранкер) и `~/.cache/ocrrag/lfm3/v7-gguf` (ответчик). Проверено `rg 'work/models'` по
+`labs/ scripts/ docs/ Makefile` — совпадений нет.
+
+### Что было и чем закрыто в доках
+
+| путь | размер | что это | где описано |
+|---|---|---|---|
+| `models/uocr2*` (`bf16` 5.5 GiB, `Q4_K_M` 2.0 GiB, `mmproj` 0.8 GiB, каталог 6.5 GiB) | 14.8 GiB | Unlimited-OCR 2 (3.3B MoE) и его кванты: OCR-движок ранних прогонов | `docs/experiments/2026-10-3x-*`, ADR-0005; движок снят с пайплайна |
+| `models/bge-reranker-v2-m3` | 0.6 GiB | реранкер до `ru-reranker-edge-150m` | `docs/experiments/2026-10-30-*` (сравнение реранкеров) |
+| `models/giga-480m`, `models/ru-reranker-edge-150m` | 1.5 GiB | HF-формы эмбеддера и реранкера | их GGUF-версии обслуживаются; исходники публичны |
+| `models/edge150m-{b10180,master,v2,v3}-f16.gguf`, `edge150m-f16.gguf` | 1.2 GiB | конверсии разных ревизий реранкера, из которых выбрана одна | `docs/experiments/2026-11-01-*` |
+| `llama.cpp-uocr2` | 0.4 GiB | вторая сборка llama.cpp, только под Unlimited-OCR | ADR-0005 |
+| `corpus/runs` | 0.6 GiB | прогоны корпусного аудита: чанки, контексты, `distill-ocr` | `labs/corpus_audit.py`, `labs/corpus_io.py`, `docs/experiments/2026-10-30-contextual-retrieval.*` |
+| `calib` | 0.25 GiB | **калибровочный корпус для imatrix**: `images/` (23 MiB реальных страниц), `real/b*.tsv` (225 MiB размеченного текста), `mk_targets.py` (разметка страниц через OCR-сервер), `syn.py` (синтетические страницы: договор, акт, счёт, регламент) | **здесь** — нигде; результат отрицательный: `docs/experiments/2026-11-02-lfm3-plain-adapter.md:116` («imatrix для Q4_K_M: измерено, выигрыша нет», PPL 7.1940 ± 0.200 против 7.1647) |
+| `backup/doc2seek-distill-chunks-*.tar.gz` | 0.09 GiB | архив дистилляции чанков doc2seek на 2026-10-29 | `docs/experiments/2026-10-30-*` |
+| `hf/dataset`, `hf/model`, `hf/ocr` | 0.07 GiB | рабочая папка загрузок на HF: `manifest.tsv`, `colab_imatrix.ipynb`, скрипты | репозитории `p4ulbr4dl3y/*` |
+
+### Про `calib` — единственное, у чего не было описания
+
+Калибровочный корпус собирался вручную и состоит из двух половин:
+
+- `real/b2,b3,b4.tsv` — 25 реальных страниц (табличные сборники, сметы), размеченные
+  `mk_targets.py`: страница кодируется в base64 и уходит на OCR-сервер, ответ складывается в
+  `targets/<stem>.txt`;
+- `syn.py` — генератор синтетических страниц A4 1654×2339 с русскими словами договорной и
+  бюджетной лексики, `random.seed(7)`.
+
+Смысл был в том, чтобы imatrix увидел и настоящие таблицы, и редкие слова форм. **Вывод: для
+LFM3 это не сработало** — `Q4_K_M + imatrix` дал PPL 7.1940 ± 0.200 против 7.1647 у обычного
+`Q4_K_M`, и по поведению 82/83 против 83/83. Поэтому сам imatrix-квант не публикуется вообще
+(«не пусть лежит»), а калибровочный корпус уезжает в архив: он объясняет, как был поставлен
+отрицательный опыт, и стоит 250 MiB.
+
+### Архив
+
+Всё из таблицы выше лежит в `p4ulbr4dl3y/ocrrag-work-archive` (dataset, private), каталоги
+сохраняют исходную структуру. Вернуть целиком:
+
+```
+uv run hf download p4ulbr4dl3y/ocrrag-work-archive --repo-type dataset \
+  --local-dir ~/work-archive
+```
+
+Отдельно и без архива восстанавливаются:
+
+- модели из `models/`: `uv run hf download LiquidAI/LFM3-1.7B`, `ai-forever/giga-embeddings-480m-0826`,
+  `sshalimov04/ru-reranker-edge-150m`, `deepvk/RuModernBERT-base`;
+- GGUF-кванты ответчика, эмбеддера и реранкера: `bash labs/fetch_prod.sh`;
+- сборка llama.cpp: `git clone` + `cmake -B build-m -DGGML_METAL=ON`.
+
+### Числа на момент уборки
+
+`~/work` было **21 GiB**, стало **1.2 GiB**. Из 19 GiB моделей не обслуживалась ни одна.
