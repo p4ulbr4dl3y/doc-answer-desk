@@ -30,6 +30,8 @@ search, session listing and job journal all paid for data they did not need
   the chunks; `store@9` adds `document_stat` and `documents_by_source`.
 - `packages/plugin-store-pgvector/lexical.py`: corpus stats over `documents`,
   one `ts_stat` for `df`, a bounded candidate window before exact BM25.
+- `packages/core` + pgvector: `document()` accepts the same page window as
+  `chunks`; `DocumentStat.page_count` keeps the total for navigation.
 - `packages/session-jsonl`: stop parsing every event to list a session; cache
   the summary by `(mtime, size)`.
 - `packages/core` + embed/rerank plugins: overlap independent async work.
@@ -44,12 +46,13 @@ search, session listing and job journal all paid for data they did not need
   upgrade from the pre-counter schema.
 - Job recovery merges `<id>.json` with `<id>.jsonl`; a unit costs one delta line.
 - `list_sessions` does not validate every event; a warm call stats files only.
+- `document(page_from, page_to)` returns only the window and `page_count` stays total.
 - `make check` green.
 - `docs/audits/2026-11-05-performance.md` written and referenced.
 
 ## Remaining (separate tasks)
 
-- PERF-09/10/12: windowed canonical document with total `page_count`, batch
-  document-names endpoint, web virtualization. These need an API/UI contract
-  change; the server already accepts `page_from`/`page_to`.
+- PERF-09/10: default page window plus virtualization in the web reader, and a
+  batch document-names endpoint. These need a UI/API decision; the server already
+  accepts `page_from`/`page_to`.
 - PERF-14: not applicable while `RawDoc` carries the full bytes.

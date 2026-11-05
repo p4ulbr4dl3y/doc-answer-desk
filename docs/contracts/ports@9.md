@@ -34,7 +34,8 @@ dim: int
 async def upsert(ns, items) -> None
 async def query(ns, vec, k, flt=None) -> list[Hit]
 async def replace_document(ns, document_id, items, *, source="", document=None) -> None
-async def document(ns, document_id) -> Document | None
+async def document(ns, document_id, *, page_from=None, page_to=None) -> Document | None
+
 async def document_by_hash(ns, content_hash) -> DocumentStat | None
 async def update_document_meta(ns, document_id, *, title=None, attrs=None) -> DocumentStat | None
 async def delete_document(ns, document_id) -> int
@@ -53,6 +54,9 @@ Semantics, unchanged from store@8 unless named:
   `None` when the document is unknown or has no stored chunks.
 - `documents_by_source` returns the documents whose `source` equals the argument,
   ordered by `document_id`; an unknown source yields `()`.
+- `document` accepts the same inclusive page window as `chunks`. Both bounds are
+  optional and default to the whole document; the returned `Document.pages` is cut,
+  while its metadata (source, title, hash) still describes the whole document.
 
 `LexicalIndex` is a capability of the store, not a separate stage: `search_lexical(ns,
 query, k, flt)` and `count_lexical(ns)` run over the same chunk text, and hybrid mode
