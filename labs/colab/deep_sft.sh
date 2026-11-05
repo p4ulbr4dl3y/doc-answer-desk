@@ -17,6 +17,10 @@ set -uo pipefail
 DATA=${DATA:-$HOME/.cache/ocrrag/sft/dataset/deep-v1}
 ACC=${ACC:-kathryn}
 RUN=${RUN:-deep-sft}
+# A free Colab runtime lives about three hours and is reclaimed without warning: on 5 Nov the
+# first deep run died at step 12 of 190 and its checkpoints died with it. Pushing to the hub
+# every save turns that into "relaunch and resume", and a save every 25 steps is twelve minutes.
+HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1}
 MAX_LEN=${MAX_LEN:-4096}
 EPOCHS=${EPOCHS:-2}
 EVAL_STEPS=${EVAL_STEPS:-25}
@@ -41,6 +45,14 @@ timeout 900 colabx -a "$ACC" sh 'cd /content && rm -rf labs && tar xzf labs-curr
 for file in train.jsonl val.jsonl; do
     timeout 900 colabx -a "$ACC" put "$DATA/$file" "/content/deep-data/$file" --timeout 880 >/dev/null || exit 1
 done
+if [ -n "${HF_TOKEN:-}" ]; then
+    umask 077
+    printf '%s' "$HF_TOKEN" > /tmp/hf_token
+    timeout 300 colabx -a "$ACC" put /tmp/hf_token /content/.hf_token --timeout 280 >/dev/null || exit 1
+    rm -f /tmp/hf_token
+else
+    echo "HF_TOKEN не задан: чекпойнты останутся только на карте" >&2
+fi
 
 echo "== gpu"
 used=$(timeout 120 colabx -a "$ACC" sh 'nvidia-smi --query-gpu=memory.used --format=csv,noheader' --timeout 100 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("stdout","").strip())')
@@ -63,6 +75,8 @@ sys.argv = [
     "--epochs", "$EPOCHS",
     "--eval-steps", "$EVAL_STEPS",
     "--save-steps", "$SAVE_STEPS",
+    "--push-to-hub", "$HUB",
+    "--resume", "hub",
     *"$EXTRA".split(),
 ]
 runpy.run_path("/content/labs/lfm3_sft.py", run_name="__main__")
