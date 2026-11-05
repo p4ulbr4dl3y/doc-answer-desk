@@ -239,21 +239,25 @@ async def _refresh_stats(
 
     A metadata row may not exist yet: a chunk-only `upsert` must stay visible to
     `document_stats`, just as it was when the listing grouped the chunks themselves.
-    The upsert only touches the three counters, so canonical metadata is preserved.
+    The upsert only touches the counters, so canonical metadata is preserved.
     """
     pairs = sorted({(str(row[0]), str(row[2])) for row in rows})
     if not pairs:
         return
     stmt = sql.SQL(
         """
-        INSERT INTO {documents} (ns, document_id, chunk_count, chunk_page_from, chunk_page_to)
-        SELECT %s, %s, count(*)::integer, min(page_from), max(page_to)
+        INSERT INTO {documents} (
+            ns, document_id, chunk_count, chunk_page_from, chunk_page_to, chunk_len_sum
+        )
+        SELECT %s, %s, count(*)::integer, min(page_from), max(page_to),
+               sum(greatest(doc_len, 0))::bigint
         FROM {table}
         WHERE ns = %s AND document_id = %s
         ON CONFLICT (ns, document_id) DO UPDATE SET
             chunk_count = EXCLUDED.chunk_count,
             chunk_page_from = EXCLUDED.chunk_page_from,
-            chunk_page_to = EXCLUDED.chunk_page_to
+            chunk_page_to = EXCLUDED.chunk_page_to,
+            chunk_len_sum = EXCLUDED.chunk_len_sum
         """
     ).format(
         documents=sql.Identifier(schema.documents_table(store)),

@@ -44,29 +44,33 @@ _LEXICAL_SQL = sql.SQL(
         )::tsquery AS query
     ),
     stats AS MATERIALIZED (
-        SELECT count(*)::float AS docs,
-               coalesce(avg(c.doc_len), 0)::float AS avgdl
-        FROM {table} AS c, scope
-        WHERE c.ns = scope.ns
+        -- One row per document, not one per chunk (PERF-05): the counters are kept
+        -- with the chunks (ADR-0068) and this scan is over the smaller side table.
+        SELECT coalesce(sum(chunk_count), 0)::float AS docs,
+               coalesce(sum(chunk_len_sum), 0)::float
+                   / NULLIF(sum(chunk_count), 0)::float AS avgdl
+        FROM {documents}
+        WHERE ns = %s
     ),
     df AS (
-        SELECT term,
-               (
-                   SELECT count(*)::float
-                   FROM {table} AS c, scope
-                   WHERE c.ns = scope.ns AND c.tsv @@ quote_literal(term)::tsquery
-               ) AS docs
-        FROM scope, unnest(scope.terms) AS term
+        -- Document frequency for the query's terms in one pass over the namespace,
+        -- instead of one `ts_stat` subquery per term.
+        SELECT s.word AS term, s.ndoc::float AS docs
+        FROM ts_stat({ts_stats}) AS s
+        WHERE EXISTS (SELECT 1 FROM scope WHERE s.word = ANY(scope.terms))
     ),
     matched AS MATERIALIZED (
-        -- Only the id and the length: `text` of every match would be megabytes of heap for a
-        -- ten-term question. The final join fetches the columns of the k rows we return.
+        -- A cheap cover-density rank picks the candidate window; exact BM25 runs only
+        -- on those rows. Without a cap a common term hands `ts_stat` every match (PERF-05).
         SELECT c.chunk_id, c.doc_len
         FROM {table} AS c, tsq
         WHERE c.tsv @@ tsq.query AND {where}
+        ORDER BY ts_rank_cd(c.tsv, tsq.query) DESC, c.chunk_id
+        LIMIT %s
     ),
     tf AS (
-        SELECT m.chunk_id, s.word, s.nentry::float AS tf
+        -- `ts_stat` is per chunk, but only for the capped window, not every match.
+        SELECT m.chunk_id, s.word AS term, s.nentry::float AS tf
         FROM matched AS m
         CROSS JOIN scope
         CROSS JOIN LATERAL ts_stat(
@@ -86,7 +90,7 @@ _LEXICAL_SQL = sql.SQL(
                ) AS score
         FROM matched AS m
         JOIN tf ON tf.chunk_id = m.chunk_id
-        JOIN df ON df.term = tf.word
+        JOIN df ON df.term = tf.term
         CROSS JOIN stats AS st
         GROUP BY m.chunk_id
     ),
@@ -123,6 +127,22 @@ _BACKFILL_SQL = sql.SQL(
     """
 )
 
+# `chunk_len_sum` keeps corpus avgdl off the chunk table; a one-time `doc_len` backfill
+# must refresh it for the documents it touched.
+_REFRESH_LEN_SQL = sql.SQL(
+    """
+    UPDATE {documents} AS d
+    SET chunk_len_sum = s.total
+    FROM (
+        SELECT ns, document_id, coalesce(sum(doc_len), 0)::bigint AS total
+        FROM {table}
+        WHERE ns = %s
+        GROUP BY ns, document_id
+    ) AS s
+    WHERE d.ns = s.ns AND d.document_id = s.document_id
+    """
+)
+
 
 async def search_lexical(
     store: PgVectorStore,
@@ -135,21 +155,29 @@ async def search_lexical(
         return []
     settings = store._need_settings()
     where, params = mapping.where(ns, flt)
+    # `ts_stat` takes its query as a text literal, not as a parameter. Both the table
+    # name and the namespace go through psycopg's quoting, never string concatenation.
+    table_name = sql.Identifier(schema.table(store)).as_string(None)
+    ns_name = sql.Literal(ns).as_string(None)
+    ts_stats = sql.Literal(f"SELECT tsv FROM {table_name} WHERE ns = {ns_name}")
     stmt = _LEXICAL_SQL.format(
         table=sql.Identifier(schema.table(store)),
         documents=sql.Identifier(schema.documents_table(store)),
         where=where,
+        ts_stats=ts_stats,
     )
     async with store._connection() as conn, conn.cursor() as cur:
         await backfill_doc_len(store, conn, ns)
-        # Order follows the statement: scope, the `where` clause, BM25 weights, the limit
-        # of the scored set, then the namespace for the final row fetch.
+        # Order follows the statement: scope, corpus stats, the `where` clause, BM25
+        # weights, the limit of the scored set, then the namespace for the final fetch.
         await cur.execute(
             stmt,
             [
                 ns,
                 query,
+                ns,
                 *params,
+                max(k * 100, 1000),
                 settings.bm25_k1,
                 settings.bm25_k1,
                 settings.bm25_b,
@@ -180,6 +208,13 @@ async def backfill_doc_len(store: PgVectorStore, conn: AsyncConnection[Any], ns:
         if await cur.fetchone() is None:
             return
         await cur.execute(insert, (ns, ns))
+        await cur.execute(
+            _REFRESH_LEN_SQL.format(
+                documents=sql.Identifier(schema.documents_table(store)),
+                table=sql.Identifier(schema.table(store)),
+            ),
+            (ns,),
+        )
 
 
 async def count_lexical(store: PgVectorStore, ns: str) -> int:

@@ -108,6 +108,9 @@ def _base_ddl(settings: PgVectorSettings) -> tuple[sql.SQL | sql.Composed, ...]:
                 chunk_count integer NOT NULL DEFAULT 0,
                 chunk_page_from integer NOT NULL DEFAULT 0,
                 chunk_page_to integer NOT NULL DEFAULT 0,
+                -- Sum of the chunks' BM25 lengths, so corpus avgdl is one scan over
+                -- documents instead of every chunk (PERF-05).
+                chunk_len_sum bigint NOT NULL DEFAULT 0,
                 title text NOT NULL DEFAULT '',
                 title_source text NOT NULL DEFAULT '',
                 heading text NOT NULL DEFAULT '',
@@ -324,6 +327,29 @@ async def _migration_ddl(
                 FROM (
                     SELECT ns, document_id, count(*) AS n,
                            min(page_from) AS page_from, max(page_to) AS page_to
+                    FROM {table}
+                    GROUP BY ns, document_id
+                ) AS s
+                WHERE d.ns = s.ns AND d.document_id = s.document_id
+                """
+            ).format(documents=sql.Identifier(documents), table=table_id),
+        )
+    if not await has_column(store, "chunk_len_sum", table=documents):
+        # PERF-05: corpus avgdl needs one number per document, not every chunk. The
+        # backfill reads the same `tsv` the lexical path scores, so it does not depend
+        # on `doc_len` having been backfilled first.
+        ddl += (
+            sql.SQL(
+                "ALTER TABLE {documents} "
+                "ADD COLUMN IF NOT EXISTS chunk_len_sum bigint NOT NULL DEFAULT 0"
+            ).format(documents=sql.Identifier(documents)),
+            sql.SQL(
+                """
+                UPDATE {documents} AS d
+                SET chunk_len_sum = s.total
+                FROM (
+                    SELECT ns, document_id,
+                           sum(greatest(doc_len, 0))::bigint AS total
                     FROM {table}
                     GROUP BY ns, document_id
                 ) AS s
