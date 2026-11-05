@@ -54,6 +54,15 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def chunks(value: str) -> frozenset[str]:
+    """The ids a prompt already showed, carried as one comma-joined column.
+
+    A nested list would be a nicer column and an awkward one to repeat across generations; a
+    string is what TRL can copy, and the split is decided in one place.
+    """
+    return frozenset(part for part in str(value).split(",") if part)
+
+
 def load_rows(path: pathlib.Path, tokenizer, limit: int, max_tokens: int) -> list[dict]:
     """Rows that fit the card, mixed between decisions.
 
@@ -130,19 +139,24 @@ def main() -> None:
     by_kind = collections.Counter()
     scored: list[dict] = []
 
-    def reward(completions: list[str], **columns: object) -> list[float]:
-        """One score per completion, against the row's own reference and the served tool."""
+    def reward(
+        completions: list[str],
+        reference: list[str],
+        category: list[str],
+        visible: list[bool],
+        seen: list[str],
+        anchor: list[str],
+        **_: object,
+    ) -> list[float]:
+        """One score per completion, against the row's own reference and the served tool.
+
+        Everything the reward needs arrives as a dataset column, repeated once per generation by
+        TRL. Reading rows by position instead would be correct only while the order holds - one
+        shuffle and every completion is scored against another question's reference, silently.
+        """
         scores = []
         for index, completion in enumerate(completions):
             body = completion if isinstance(completion, str) else str(completion)
-            # TRL flattens the batch as prompt-major: G completions per prompt, in order. Modulo
-            # over the row count would hand the second prompt the first one's reference as soon
-            # as a step carries two prompts.
-            request = rows[(index // args.generations) % len(rows)]
-            meta = request.get("meta") or {}
-            reference = str(meta["reference"])
-            seen = frozenset(CITATION.findall(request["_text"]))
-            visible = bool(fact_in(request["_text"], reference))
 
             if "<tool_call>" in body:
                 # The tool runs here, not in a rollout loop: the completion is the decision, the
@@ -153,35 +167,43 @@ def main() -> None:
                     scores.append(-0.5)
                     by_kind["bad_call"] += 1
                     continue
-                observed = env.call(
-                    queries, seen_ids=sorted(seen), anchor=str(meta.get("query") or "")
-                )
+                shown = chunks(seen[index])
+                observed = env.call(queries, seen_ids=sorted(shown), anchor=anchor[index])
                 turn = Turn(
                     kind="tool_call",
                     text=body,
                     observation=observed.text,
-                    seen_ids=seen | frozenset(observed.ids),
+                    seen_ids=shown | frozenset(observed.ids),
                 )
                 by_kind["tool_call"] += 1
             else:
                 turn = Turn(
                     kind="refusal" if is_refusal(body) else "final",
                     text=body,
-                    seen_ids=seen,
+                    seen_ids=chunks(seen[index]),
                 )
                 by_kind[turn.kind] += 1
 
             result = score(
                 turn,
-                reference=reference,
-                category=str(meta.get("category") or ""),
-                fact_visible=visible,
+                reference=reference[index],
+                category=category[index],
+                fact_visible=bool(visible[index]),
             )
             scores.append(result.total)
             scored.append({"kind": turn.kind, "total": result.total, "terms": result.terms})
         return scores
 
-    dataset = Dataset.from_dict({"prompt": [row["_text"] for row in rows]})
+    dataset = Dataset.from_dict(
+        {
+            "prompt": [row["_text"] for row in rows],
+            "reference": [str(row["meta"]["reference"]) for row in rows],
+            "category": [str(row["meta"].get("category") or "") for row in rows],
+            "visible": [fact_in(row["_text"], str(row["meta"]["reference"])) for row in rows],
+            "seen": [",".join(CITATION.findall(row["_text"])) for row in rows],
+            "anchor": [str(row["meta"].get("query") or "") for row in rows],
+        }
+    )
     trainer = GRPOTrainer(
         model=model,
         reward_funcs=reward,
