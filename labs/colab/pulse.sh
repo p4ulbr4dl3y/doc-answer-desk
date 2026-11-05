@@ -39,6 +39,8 @@ echo "LOSSNAN=$(rg "step [0-9]+ ep" /tmp/o.txt | tail -5 | rg -c "loss nan" || e
 echo "DROPPED=$(rg "dropped [0-9]+ over-long" /tmp/o.txt | tail -1)"
 echo "REPORT=$(rg "above max_length" /tmp/o.txt | tail -1)"
 echo "DONE=$(rg -c "train_runtime" /tmp/o.txt || echo 0)"
+echo "FRESHSEEN=$(rg -o "fresh=[01]" /tmp/o.txt | tail -1)"
+echo "PULLED=$(rg -o "pulled [0-9]+ checkpoints" /tmp/o.txt | tail -1)"
 ' --timeout 120 2>/dev/null)
 body=$(printf '%s' "$out" | python3 -c 'import json,sys
 for line in sys.stdin.read().splitlines():
@@ -53,6 +55,7 @@ progress=$(printf '%s' "$last" | sed -n 's/.*[ |:]\([0-9][0-9]*\/[0-9][0-9]*\) \
 loss=$(printf '%s' "$last" | sed -n 's/.*loss \([^ ]*\) .*/\1/p')
 gn=$(printf '%s' "$last" | sed -n 's/.*|gn| \([^ ]*\).*/\1/p')
 nan=$(field NAN); lossnan=$(field LOSSNAN); done_flag=$(field DONE)
+freshseen=$(field FRESHSEEN); pulled=$(field PULLED)
 dropped=$(field DROPPED); report=$(field REPORT)
 
 # Checkpoints live on the hub, not on a VM that can vanish: the count is the only proof of progress
@@ -82,6 +85,8 @@ evalhist=$(printf '%s\n' "$state" | sed -n 's/^EVALHIST=//p')
 vram=$(printf '%s' "$last" | sed -n 's/.*vram \([0-9.]*\)GiB.*/\1/p')
 say "$RUN: $progress шаг $step loss ${loss:-?} |gn| ${gn:-?} vram ${vram:-?}GiB | чекпоинтов: $ck | лучший eval: ${best:-?} | nan gn: $nan/20, nan loss: $lossnan/5"
 [ -n "$evalhist" ] && say "  eval_loss (шаг:значение): $evalhist"
+[ -n "$freshseen" ] && say "  сессия: $freshseen, ${pulled:-чекпоинты не тянулись}"
+[ -n "$freshseen" ] && [ "$freshseen" = "fresh=1" ] && say "  ВНИМАНИЕ: восстановление с FRESH=1 — прогон начнётся с нуля"
 [ -n "$dropped" ] && say "  $dropped"
 [ -n "$report" ] && say "  $report"
 [ -n "$lossnan" ] && [ "$lossnan" -gt 0 ] 2>/dev/null && say "  СТОП: loss nan — обучение сломано"
