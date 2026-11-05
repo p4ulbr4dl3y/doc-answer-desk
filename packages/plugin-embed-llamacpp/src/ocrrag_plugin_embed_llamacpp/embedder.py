@@ -10,6 +10,7 @@ Never truncate a vector to fit `dim` — that hides a broken server.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Sequence
@@ -28,6 +29,9 @@ from ocrrag_core.ports import PluginDeps
 from pydantic import BaseModel
 
 from .settings import GigaSettings
+
+# Enough to hide one request's round trip while a local server is still the bottleneck.
+_MAX_INFLIGHT = 4
 
 log = logging.getLogger(__name__)
 
@@ -88,11 +92,21 @@ class GigaEmbedder:
         prepared = [self._prepare(text, kind) for text in texts]
         size = max(1, min(opts.batch, self._settings.batch))
 
-        vectors: list[Embedding] = []
-        for start in range(0, len(prepared), size):
-            chunk = prepared[start : start + size]
-            vectors.extend(await self._embed_batch(client, chunk))
-        return vectors
+        batches = [prepared[start : start + size] for start in range(0, len(prepared), size)]
+        if len(batches) <= 1:
+            return await self._embed_batch(client, batches[0]) if batches else []
+
+        # Batches are independent requests: overlap them instead of paying one round
+        # trip per batch (PERF-08). The semaphore bounds how many a server sees at
+        # once; `gather` keeps the results in batch order.
+        semaphore = asyncio.Semaphore(_MAX_INFLIGHT)
+
+        async def run(batch: Sequence[str]) -> list[Embedding]:
+            async with semaphore:
+                return await self._embed_batch(client, batch)
+
+        results = await asyncio.gather(*(run(batch) for batch in batches))
+        return [vector for result in results for vector in result]
 
     # --- internals ---------------------------------------------------------
 

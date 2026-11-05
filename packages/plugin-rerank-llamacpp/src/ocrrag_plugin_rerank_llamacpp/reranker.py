@@ -14,6 +14,7 @@ Error policy: transport failures and 5xx/408/425/429 bubble up as `TransientErro
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Sequence
@@ -31,6 +32,9 @@ from ocrrag_core.ports import PluginDeps
 from pydantic import BaseModel
 
 from .settings import LlamaCppRerankSettings
+
+# Enough to hide one request's round trip while a local server is still the bottleneck.
+_MAX_INFLIGHT = 4
 
 log = logging.getLogger(__name__)
 
@@ -90,10 +94,20 @@ class LlamaCppReranker:
             raise PermanentError(f"{self.name}: rerank() called before setup()")
 
         size = max(1, self._settings.batch)
+        batches = [items[start : start + size] for start in range(0, len(items), size)]
+
+        # One round trip per batch adds up on a large pool; overlap them (PERF-08).
+        # The semaphore bounds in-flight requests and `gather` keeps batch order, so
+        # the tie-breaking index stays the position the hit arrived at.
+        semaphore = asyncio.Semaphore(_MAX_INFLIGHT)
+
+        async def run(batch: Sequence[Hit]) -> list[float]:
+            async with semaphore:
+                return await self._score_batch(client, query, [item.chunk.text for item in batch])
+
+        results = await asyncio.gather(*(run(batch) for batch in batches))
         scored: list[tuple[float, int, Hit]] = []
-        for start in range(0, len(items), size):
-            batch = items[start : start + size]
-            scores = await self._score_batch(client, query, [item.chunk.text for item in batch])
+        for start, batch, scores in zip(range(0, len(items), size), batches, results, strict=True):
             for offset, score in enumerate(scores):
                 scored.append((score, start + offset, batch[offset]))
 
