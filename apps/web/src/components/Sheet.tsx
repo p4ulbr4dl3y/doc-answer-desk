@@ -169,9 +169,9 @@ export function Sheet({
         aria-modal={sheet ? true : undefined}
         aria-label={label}
         style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
-        className={`outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop ${ // design-allow: R6 ADR-0038
-          drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'
-        } ${PLACE[place]} ${className}`}
+        className={
+          `${drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'} outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop ${PLACE[place]} ${className}` /* design-allow: R6 ADR-0038 */
+        }
       >
         <div
           className="flex touch-none items-center justify-center py-1.5 lg:hidden"

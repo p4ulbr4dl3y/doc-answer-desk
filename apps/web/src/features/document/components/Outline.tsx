@@ -54,7 +54,9 @@ function OutlineRow({
           : OUTLINE_ROW_IDLE
       } ${gap ? OUTLINE_GAP : ''}`}
     >
-      <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>{item.text}</span>
+      <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>
+        {item.text}
+      </span>
       <span className="numeric shrink-0 font-mono text-micro text-ink-faint">{item.page + 1}</span>
     </button>
   )
@@ -200,7 +202,9 @@ export function OutlineRail({
                 item.id === current ? 'border-ink font-medium text-ink' : OUTLINE_ROW_IDLE
               } ${breakSize > 0 && item.size >= breakSize ? OUTLINE_GAP : ''}`}
             >
-              <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>{item.text}</span>
+              <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>
+                {item.text}
+              </span>
               <span className="numeric shrink-0 font-mono text-micro text-ink-faint">
                 {item.page + 1}
               </span>
