@@ -6,6 +6,30 @@
 Документ - рабочий план, а не отчёт: он держит контекст между сессиями и фиксирует, что
 считается «готово» на каждом шаге. Дизайн политики и стек - `docs/plans/grpo-deep-policy.md`.
 
+## Если читаешь это после паузы
+
+Порядок, в котором всё готово к запуску:
+
+```bash
+# 1. сбор закрылся? (цель ~830, темп падал к вечеру)
+ssh firebat-ip 'cd ~/.cache/ocrrag/deep-trace && wc -l deep-only-s*.jsonl | tail -1'
+
+# 2. датасет: билд -> линт -> рендер (на маке, GPU не нужен)
+uv run python labs/deep_sft.py --traces "$HOME/.cache/ocrrag/deep-trace/deep-only-s[0-9]*.jsonl" \
+    --rows "$HOME/.cache/ocrrag/deep-trace/deep-rows.jsonl" --out "$HOME/.cache/ocrrag/sft/dataset/deep-v1"
+uv run python labs/deep_lint.py "$HOME/.cache/ocrrag/sft/dataset/deep-v1"
+uv run --with jinja2 python labs/deep_render_check.py --rows "$HOME/.cache/ocrrag/sft/dataset/deep-v1/train.jsonl"
+
+# 3. SFT на T4
+bash labs/colab/deep_sft.sh
+
+# 4. среда и честный замер (после того как флот реранкеров заморожен на CPU)
+ssh firebat-ip 'cd ~/ocrrag && .venv/bin/python labs/deep_replay.py --traces ... --limit 5 --token-file ...'
+```
+
+Первый прогон сборки уже пройден на 699 трейсах: 1934 сэмпла, линт чист, рендер 1837/1837,
+SFT можно стартовать на этом наборе, даже если сбор не доберёт объём.
+
 ## Где мы сейчас
 
 | Что | Состояние |
