@@ -133,6 +133,22 @@ def gguf(tag: str, repo: str, folder: pathlib.Path, names: list[str]) -> None:
         )
 
 
+DATA_CARD = """# ocrrag plain answerer: учитель, окна и все генерации датасета
+
+Здесь то, что стоило денег: ответы `deepseek-v4.1-flash` на ~2400 платных чанков (`runs/`,
+`calls.jsonl`, `records.jsonl`, `windows.jsonl`, `errors.jsonl`) и все промежуточные сборки
+`dataset/`, из которых получились опубликованные `ocrrag-lfm3-plain-data-v*`.
+
+Опубликованные train/val/test лежат отдельно и в чистом виде; здесь - источник, включая
+`plain-v2-merged-final-fixed.jsonl` (2530 строк, одно системное сообщение, sha256
+`5449aca38687225a`) и `-rejected.jsonl` (583 строки, `usable: false` - метка, не удаление).
+
+```
+uv run hf download p4ulbr4dl3y/ocrrag-plain-data-source --repo-type dataset \
+  --local-dir ~/.cache/ocrrag/sft
+```
+"""
+
 WORK_CARD = """# `~/work`: архив стендовых каталогов
 
 Здесь лежит то, что три недели экспериментов оставили на маке вне обслуживаемого контура:
@@ -188,6 +204,46 @@ def work(dry: bool) -> None:
     for p in parts:
         size = sum(f.stat().st_size for f in (root / p).rglob("*") if f.is_file()) / 2**30
         print(f"  {p}: {size:.2f} GiB")
+
+
+def data(dry: bool) -> None:
+    """Archive the teacher's answers and every dataset generation: the only paid artifact here."""
+    root = pathlib.Path.home() / ".cache/ocrrag/sft"
+    api = HfApi()
+    if not dry:
+        api.create_repo(
+            f"{USER}/ocrrag-plain-data-source", repo_type="dataset", private=True, exist_ok=True
+        )
+        api.upload_file(
+            path_or_fileobj=DATA_CARD.encode(),
+            path_in_repo="README.md",
+            repo_id=f"{USER}/ocrrag-plain-data-source",
+            repo_type="dataset",
+            commit_message="what this is",
+        )
+        api.upload_large_folder(
+            repo_id=f"{USER}/ocrrag-plain-data-source",
+            repo_type="dataset",
+            folder_path=str(root),
+            allow_patterns=[
+                "runs/**",
+                "dataset/**",
+                "pairs*/**",
+                "sufficiency/**",
+                "*.jsonl",
+                "*.json",
+            ],
+            ignore_patterns=["**/__pycache__/**", "**/.DS_Store", "*.sqlite"],
+        )
+    size = (
+        sum(
+            f.stat().st_size
+            for f in root.rglob("*")
+            if f.is_file() and f.suffix != ".sqlite" and "__pycache__" not in str(f)
+        )
+        / 2**30
+    )
+    print(f"  sft: {size:.2f} GiB")
 
 
 def main() -> int:
@@ -250,6 +306,10 @@ def main() -> int:
     if "work" in steps:
         print("--- ~/work: архив стендовых каталогов (кроме llama.cpp-conv)")
         work(args.dry_run)
+
+    if "data" in steps:
+        print("--- sft: ответы учителя и все генерации датасета")
+        data(args.dry_run)
 
     if "reranker" in steps:
         print("--- ru-reranker-edge-150m-GGUF: Q8_0")
