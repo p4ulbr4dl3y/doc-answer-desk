@@ -257,7 +257,14 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
                     }
                 )
                 continue
-            observed = env.call(queries, seen_ids=sorted(seen), anchor=query)
+            try:
+                observed = env.call(queries, seen_ids=sorted(seen), anchor=query)
+            except Exception as error:  # a search that dies must not erase the run
+                return {
+                    "query": query,
+                    "error": f"{type(error).__name__}: {error}",
+                    "turns": turns,
+                }
             calls += 1
             duplicates += int(observed.duplicate)
             seen = seen | frozenset(observed.ids)
@@ -278,6 +285,9 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
         fact_visible=visible,
     )
     cited = CITATION.findall(text)
+    # A citation is valid only against the window this question actually produced: an id that
+    # the model was never shown is a fabricated reference, and a fact next to it is not a find.
+    valid_citations = bool(cited) and all(chunk in seen for chunk in cited)
     return {
         "query": query,
         "variant": str(meta.get("variant") or ""),
@@ -285,9 +295,9 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
         "answer": text,
         "reward": result.total,
         "terms": result.terms,
-        "found": bool(reference) and fact_in(text, reference) and bool(cited),
+        "found": bool(reference) and fact_in(text, reference) and valid_citations,
         "refused": bool(final and final["kind"] == "refusal"),
-        "citations_valid": bool(cited) and all(chunk in seen for chunk in cited),
+        "citations_valid": valid_citations,
         "figures_outside": sorted(figures_outside(text, window)),
         "number_recall": number_recall(reference, text, query),
         "steps": steps,
