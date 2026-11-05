@@ -66,6 +66,9 @@ def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dic
             row["prompt"] + row["completion"],
             tokenize=False,
             add_generation_prompt=False,
+            # The tool schema lands in the system prompt: measuring without it undercounts
+            # every deep sample by the schema and hides a template that rejects the row.
+            tools=row.get("tools"),
             **row["chat_template_kwargs"],
         )
         lengths.append(len(tokenizer(text, add_special_tokens=False)["input_ids"]))
@@ -389,13 +392,35 @@ def main() -> int:
     metrics_path, samples_path = out / "metrics.jsonl", out / "samples.jsonl"
 
     use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
+    if torch.cuda.is_available():
+        # T4 is SM75: no flash attention, and the math kernel materialises an (heads, seq, seq)
+        # score matrix - 8.6 GiB at 16k tokens, which is the whole card. The memory-efficient
+        # kernel is the only SDPA backend that fits a 16k sample on 15 GB, and it changes the
+        # result by rounding, not by logic.
+        torch.backends.cuda.enable_flash_sdp(True)
+        torch.backends.cuda.enable_mem_efficient_sdp(True)
     dtype = torch.bfloat16 if use_bf16 else torch.float16
     device = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
-    print(f"device={device} dtype={dtype}")
+    bf16_ok = torch.cuda.is_bf16_supported(including_emulation=False)
+    print(f"device={device} dtype={dtype} bf16_ok={bf16_ok} fp16={not use_bf16}")
 
     tokenizer = AutoTokenizer.from_pretrained(
         args.model, trust_remote_code=True, padding_side="left"
     )
+    # The flag was declared and never read, so "T4 cannot hold the fp16 head over a 9k window"
+    # was a comment about a path that did not exist: every run loaded fp16 and died in the
+    # backward at 8192 tokens. Quantising the base is what makes 8k fit on 15 GB, and the adapter
+    # still lands on the fp16 base at merge time, so serving is unchanged.
+    quantization = None
+    if args.qlora:
+        from transformers import BitsAndBytesConfig
+
+        quantization = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=dtype,
+            bnb_4bit_use_double_quant=True,
+        )
     model = AutoModelForCausalLM.from_pretrained(
         # No device_map="auto": accelerate then decides to "offload to the cpu" by leaving
         # parameters on the meta device, and the first backward dies with
@@ -405,8 +430,13 @@ def main() -> int:
         dtype=dtype,
         device_map={"": 0},
         trust_remote_code=True,
+        **({"quantization_config": quantization} if quantization else {}),
     )
-    print(f"parameters: {model.num_parameters():,}")
+    if quantization is not None:
+        from peft import prepare_model_for_kbit_training
+
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    print(f"parameters: {model.num_parameters():,} qlora={args.qlora}")
 
     train_rows = read(data / "train.jsonl")
     val_rows = read(data / "val.jsonl")
@@ -426,9 +456,11 @@ def main() -> int:
     print(f"train {len(train_rows)}, val {len(val_rows)}, probes {len(probes)}")
 
     def to_dataset(rows: list[dict[str, Any]]) -> Dataset:
-        return Dataset.from_list(
-            [{k: row[k] for k in ("prompt", "completion", "chat_template_kwargs")} for row in rows]
-        )
+        # `tools` travels with the row: the template renders the schema into the system
+        # prompt, so a row trained without it teaches a model that has never seen the
+        # tool definition it is asked to call.
+        keep = ("prompt", "completion", "chat_template_kwargs", "tools")
+        return Dataset.from_list([{key: row[key] for key in keep if key in row} for row in rows])
 
     peft_config = LoraConfig(
         r=args.rank,
