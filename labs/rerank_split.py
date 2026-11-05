@@ -122,7 +122,12 @@ class Handler(BaseHTTPRequestHandler):
         )
         started = time.monotonic()
         try:
-            with urllib.request.urlopen(request, timeout=600) as response:
+            # The caller gives up at 120s (`rerank_llamacpp.settings.timeout_s`), so holding the
+            # socket for ten minutes buys nothing and freezes the collector instead of failing
+            # the trace: on 5 Nov a dead fleet left 21 shards blocked with two seconds of CPU
+            # between them for three and a half hours. A dead upstream must answer within the
+            # caller's patience.
+            with urllib.request.urlopen(request, timeout=120) as response:
                 payload = response.read()
                 status = response.status
         except urllib.error.HTTPError as exc:
