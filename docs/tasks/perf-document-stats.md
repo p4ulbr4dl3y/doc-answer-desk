@@ -4,32 +4,52 @@ owner: session-perf
 scope:
   - packages/plugin-store-pgvector/**
   - packages/session-jsonl/**
+  - packages/core/src/ocrrag_core/pipeline_retrieval.py
+  - packages/plugin-embed-llamacpp/**
+  - packages/plugin-rerank-llamacpp/**
+  - packages/lib-storage/**
+  - apps/api/src/ocrrag_api/{jobs,job_journal,keys}.py
   - docs/adr/0068-*
+  - docs/adr/0069-*
   - docs/tasks/perf-document-stats.md
   - docs/tasks/contract-store-document-stat.md
 status: done
-dod: [store-conformance, session-tests, docs-check, make-check]
+dod: [store-conformance, session-tests, job-tests, docs-check, make-check]
 ---
 
 # perf-document-stats
 
-Performance audit follow-up: the corpus listing and the per-document read paths
-aggregated every chunk row on each request (PERF-01, PERF-02, PERF-06 in
-`docs/audits/2026-11-05-performance.md`).
+Performance audit follow-up: the corpus listing, per-document reads, lexical
+search, session listing and job journal all paid for data they did not need
+(`docs/audits/2026-11-05-performance.md`).
 
 ## Scope
 
-- `packages/plugin-store-pgvector`: denormalise the chunk counters into the
-  `documents` table and read them from there; keep them transactionally in sync
-  with the chunks.
-- `packages/session-jsonl`: stop parsing each journal line twice.
-- `docs`: audit report, ADR-0068, and a proposed contract task for the per-id
-  and per-source document lookups that are still needed (PERF-02, PERF-03).
+- `packages/plugin-store-pgvector`: denormalise chunk counters into
+  `documents` and read them from there; keep them transactionally in sync with
+  the chunks; `store@9` adds `document_stat` and `documents_by_source`.
+- `packages/plugin-store-pgvector/lexical.py`: corpus stats over `documents`,
+  one `ts_stat` for `df`, a bounded candidate window before exact BM25.
+- `packages/session-jsonl`: stop parsing every event to list a session; cache
+  the summary by `(mtime, size)`.
+- `packages/core` + embed/rerank plugins: overlap independent async work.
+- `apps/api`: append-only job journal deltas and O(1) key lookup.
+- `packages/lib-storage`: incremental page-cache total.
+- `docs`: audit report, ADR-0068/0069, and the proposed contract task.
 
 ## DoD
 
 - `document_stats` reads counters from `documents`, not from `chunks`.
 - Counters survive `upsert`, `replace_document`, `delete_document` and an
   upgrade from the pre-counter schema.
+- Job recovery merges `<id>.json` with `<id>.jsonl`; a unit costs one delta line.
+- `list_sessions` does not validate every event; a warm call stats files only.
 - `make check` green.
 - `docs/audits/2026-11-05-performance.md` written and referenced.
+
+## Remaining (separate tasks)
+
+- PERF-09/10/12: windowed canonical document with total `page_count`, batch
+  document-names endpoint, web virtualization. These need an API/UI contract
+  change; the server already accepts `page_from`/`page_to`.
+- PERF-14: not applicable while `RawDoc` carries the full bytes.

@@ -47,10 +47,42 @@
 
 ## Что сделано по результатам
 
-- ADR-0068: счётчики чанков в `documents`, `document_stats` читает их индексом;
-  миграция с бэкфиллом; `update_document_meta` и `document_by_hash` тоже
+Закрыты: PERF-01, PERF-02, PERF-03, PERF-04, PERF-05, PERF-06, PERF-07,
+PERF-08, PERF-11, PERF-13.
+
+- PERF-01: ADR-0068, счётчики чанков в `documents`, `document_stats` читает их
+  индексом; миграция с бэкфиллом; `update_document_meta` и `document_by_hash`
   перешли на точечные чтения.
-- Двойной парсинг строк сессий убран (`session-jsonl/.../log.py`).
+- PERF-02/03: `store@9` — `document_stat(ns, id)` и `documents_by_source(ns,
+  source)`; ingest и просмотр документа больше не агрегируют чанки.
+- PERF-04: журнал job — снапшот `<id>.json` плюс append-only `<id>.jsonl` с
+  минимальными дельтами (поля, патчи units, добавленные documents); снапшот
+  пишется на старте, при `strict`/терминальном состоянии и после 256 KiB лога,
+  при восстановлении дельты накатываются поверх снапшота.
+- PERF-05: `documents.chunk_len_sum` даёт corpus avgdl одним проходом по
+  документам; `df` считается одним `ts_stat` на namespace вместо N подзапросов;
+  `matched` ограничен окном `max(k * 100, 1000)` по `ts_rank_cd`; `doc_len`
+  пишется без `ts_stat` на строку.
+- PERF-06: список сессий читает только заголовок, последний rename и первый
+  вопрос; результат кэшируется в процессе по `(mtime_ns, size)`.
+- PERF-07: dense и lexical запускаются параллельно через
+  `anyio.create_task_group`.
+- PERF-08: батчи embedder и reranker идут параллельно с ограничением
+  `_MAX_INFLIGHT = 4`, порядок результатов сохраняется.
+- PERF-11: `PageCache` ведёт инкрементальный `_total` вместо `sum()` по всему
+  индексу на каждую страницу.
+- PERF-13: `KeyStore` держит `_by_digest` и находит ключ за O(1).
+
+Не сделаны и почему:
+
+- PERF-09/10/12 требуют отдельного продуктового решения и контракта: окно
+  канонического документа с сохранением общего `page_count`, пакетный endpoint
+  имён документов и виртуализация списка страниц в web. Серверный
+  `document_pages` уже принимает `page_from/page_to`, но окно по умолчанию и
+  batch-имена меняют API и UI.
+- PERF-14 неприменим: `RawDoc` всё равно несёт полные байты, потоковый хэш не
+  освобождает память.
+
 - Замеры оформлены как `docs/bench`-заметки в этом файле.
 
 ## Что в порядке
@@ -73,5 +105,7 @@
 ## Ссылки
 
 - ADR-0068: `docs/adr/0068-document-stats-counters.md`
+- ADR-0069: `docs/adr/0069-store-document-stat.md`
+- Контракт `store@9`: `docs/contracts/ports@9.md`
 - Предложенный контракт: `docs/tasks/contract-store-document-stat.md`
 - Задача: `docs/tasks/perf-document-stats.md`
