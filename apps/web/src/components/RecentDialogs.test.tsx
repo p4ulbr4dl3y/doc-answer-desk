@@ -94,9 +94,13 @@ describe('RecentDialogs', () => {
     // Two rows share a day, so the date is a heading and the rows print only the time.
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1)
     expect(screen.queryByText(/2026/)).not.toBeInTheDocument()
-    expect(screen.getByText('09:12')).toBeInTheDocument()
+    const localTime = (value: string) =>
+      new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' }).format(new Date(value))
+    expect(screen.getByText(localTime(ROWS[0]?.started_at ?? ''))).toBeInTheDocument()
     // The lone row carries its own date: there is no heading above a single row.
-    expect(screen.getByText('20 октября · 11:30')).toBeInTheDocument()
+    expect(
+      screen.getByText(`20 октября · ${localTime(ROWS[2]?.started_at ?? '')}`),
+    ).toBeInTheDocument()
   })
 
   it('keeps a dialogue with an unreadable date and says so', () => {

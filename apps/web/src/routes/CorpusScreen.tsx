@@ -11,7 +11,15 @@ import {
 } from '@/api/queries'
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
+import {
+  Button,
+  Card,
+  Checkbox,
+  EmptyState,
+  ErrorNotice,
+  PageHeader,
+  Select,
+} from '@/components/ui'
 import { chipClass } from '@/lib/chip'
 import {
   encodeTag,
@@ -273,10 +281,10 @@ export function CorpusScreen() {
       <PageHeader title="Документы" />
 
       {/*
-        One row at every width: the search field and the order share it, so the first
-        document is 44px higher on a phone than it was when the select wrapped below.
+        The controls share a row when there is room; the smallest phones wrap them so the
+        search field keeps enough width to show what it searches.
       */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="min-w-0 flex-1 basis-40">
           <span className="sr-only">Найти документ</span>
           <input

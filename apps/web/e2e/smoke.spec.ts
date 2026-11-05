@@ -44,7 +44,7 @@ test('the workspace renders and navigates between chat, corpus and queue', async
 
   await page.getByRole('link', { name: 'Загрузка' }).first().click()
   await expect(page).toHaveURL(/\/queue/)
-  await expect(page.getByRole('heading', { name: 'Загрузить файлы' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Загрузка документов' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Папка с документами' })).toHaveCount(0)
 })
 

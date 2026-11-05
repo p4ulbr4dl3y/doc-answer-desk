@@ -388,16 +388,19 @@
     transition: box-shadow 150ms var(--ease-out-quick);
   }
 
-  /* Two markers in a row are two sources, so they keep a hair of air between them: butted
-     together they read as one wide marker with a seam, and the reader counts one source. */
-  .cite + .cite {
+  /* A citation and its punctuation stay together; a run can break only between citations. */
+  .cite-item {
+    white-space: nowrap;
+  }
+
+  .cite-item + wbr + .cite-item {
     margin-inline-start: 0.14em;
   }
 
-  /* A run of anchors belongs to the sentence it supports: the number and its marker never
-     break across lines, or the reader pairs a citation with the wrong word. */
+  /* The run belongs to the sentence it supports, but many sources must not widen the page.
+     `wbr` in the component gives the browser a break between whole citation items. */
   .cite-run {
-    white-space: nowrap;
+    white-space: normal;
   }
 
   /* A tap target larger than the stroke, without moving the text around it. */
