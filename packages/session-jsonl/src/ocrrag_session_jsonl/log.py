@@ -339,15 +339,19 @@ class SessionLog:
             if not line.strip():
                 continue
             try:
-                json.loads(line)
-            except ValueError as exc:
-                if index == len(lines) - 1:
-                    # A crash during append leaves one partial line; drop it.
-                    break
-                raise SessionCorrupt(f"{path.name}:{index + 1}: {exc}") from exc
-            try:
+                # `validate_json` parses and validates in one pass; a second
+                # `json.loads` of the same line used to double the cost of a read.
                 event = _EVENTS.validate_json(line)
             except ValidationError as exc:
+                # A JSON syntax error also arrives as a ValidationError. Re-parse only
+                # on the rare failure: a crash during append leaves one partial last
+                # line, and that line is dropped; anything else is corruption.
+                try:
+                    json.loads(line)
+                except ValueError as json_exc:
+                    if index == len(lines) - 1:
+                        break
+                    raise SessionCorrupt(f"{path.name}:{index + 1}: {json_exc}") from json_exc
                 # Valid JSON but wrong schema: never drop it silently, a newer writer
                 # would otherwise lose events on an older reader.
                 raise SessionCorrupt(f"{path.name}:{index + 1}: {exc}") from exc
