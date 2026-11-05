@@ -103,6 +103,11 @@ def _base_ddl(settings: PgVectorSettings) -> tuple[sql.SQL | sql.Composed, ...]:
                 content_hash text NOT NULL DEFAULT '',
                 media_type text NOT NULL DEFAULT '',
                 page_count integer NOT NULL DEFAULT 0,
+                -- Denormalised from the chunk rows in the same transaction (ADR-0068):
+                -- the corpus listing must not aggregate every chunk to name one document.
+                chunk_count integer NOT NULL DEFAULT 0,
+                chunk_page_from integer NOT NULL DEFAULT 0,
+                chunk_page_to integer NOT NULL DEFAULT 0,
                 title text NOT NULL DEFAULT '',
                 title_source text NOT NULL DEFAULT '',
                 heading text NOT NULL DEFAULT '',
@@ -282,6 +287,49 @@ async def _migration_ddl(
                 "ALTER TABLE {pages} "
                 "ADD COLUMN IF NOT EXISTS ordered boolean NOT NULL DEFAULT false"
             ).format(pages=sql.Identifier(f"{settings.table}_pages")),
+        )
+    if not await has_column(store, "chunk_count", table=documents):
+        # This migration denormalises the corpus listing (ADR-0068). The three counters are
+        # written with the chunks from now on; this migration fills them once, so
+        # `document_stats` can stop aggregating every chunk row.
+        #
+        # Rows that exist only as chunks (written before store@3) are materialised as
+        # metadata rows first: the listing used to derive them from `chunks`, and the
+        # denormalised read must not silently drop them.
+        ddl += (
+            sql.SQL(
+                "ALTER TABLE {documents} "
+                "ADD COLUMN IF NOT EXISTS chunk_count integer NOT NULL DEFAULT 0, "
+                "ADD COLUMN IF NOT EXISTS chunk_page_from integer NOT NULL DEFAULT 0, "
+                "ADD COLUMN IF NOT EXISTS chunk_page_to integer NOT NULL DEFAULT 0"
+            ).format(documents=sql.Identifier(documents)),
+            sql.SQL(
+                """
+                INSERT INTO {documents} (ns, document_id)
+                SELECT c.ns, c.document_id
+                FROM {table} AS c
+                LEFT JOIN {documents} AS d
+                       ON d.ns = c.ns AND d.document_id = c.document_id
+                WHERE d.document_id IS NULL
+                GROUP BY c.ns, c.document_id
+                ON CONFLICT (ns, document_id) DO NOTHING
+                """
+            ).format(documents=sql.Identifier(documents), table=table_id),
+            sql.SQL(
+                """
+                UPDATE {documents} AS d
+                SET chunk_count = s.n,
+                    chunk_page_from = s.page_from,
+                    chunk_page_to = s.page_to
+                FROM (
+                    SELECT ns, document_id, count(*) AS n,
+                           min(page_from) AS page_from, max(page_to) AS page_to
+                    FROM {table}
+                    GROUP BY ns, document_id
+                ) AS s
+                WHERE d.ns = s.ns AND d.document_id = s.document_id
+                """
+            ).format(documents=sql.Identifier(documents), table=table_id),
         )
     return ddl
 

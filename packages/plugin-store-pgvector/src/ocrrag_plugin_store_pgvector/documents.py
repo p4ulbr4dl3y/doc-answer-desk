@@ -21,7 +21,7 @@ from ocrrag_core.types import (
     Hit,
     StoreFilter,
 )
-from psycopg import AsyncConnection, sql
+from psycopg import AsyncConnection, AsyncCursor, sql
 
 from . import canonical, mapping, schema
 
@@ -83,6 +83,7 @@ async def insert_rows(
     stmt = _INSERT_SQL.format(table=sql.Identifier(schema.table(store)))
     async with conn.cursor() as cur:
         await cur.executemany(stmt, rows)
+        await _refresh_stats(store, cur, rows)
 
 
 async def query(
@@ -213,67 +214,85 @@ async def count(store: PgVectorStore, ns: str) -> int:
     return int(row[0]) if row else 0
 
 
-async def document_stats(store: PgVectorStore, ns: str) -> tuple[DocumentStat, ...]:
-    """One grouped query: the page range is the min/max over stored chunks.
-
-    The source comes from the side table, so a row written before store@3 still lists
-    with an empty source instead of disappearing.
+_STAT_COLUMNS = sql.SQL(
     """
-    stmt = sql.SQL(
-        """
-        SELECT c.document_id, count(*),
-               CASE WHEN max(d.page_count) > 0 THEN 0 ELSE min(c.page_from) END,
-               CASE WHEN max(d.page_count) > 0 THEN max(d.page_count) - 1
-                    ELSE max(c.page_to) END,
-               coalesce(max(d.source), ''), coalesce(max(d.source_name), ''),
-               coalesce(max(d.content_hash), ''), coalesce(max(d.title), ''),
-               coalesce(max(d.title_source), ''), coalesce(max(d.heading), ''),
-               coalesce(max(d.origin), ''), coalesce(d.attrs, '{{}}'::jsonb)
-        FROM {table} AS c
-        LEFT JOIN {documents} AS d
-            ON d.ns = c.ns AND d.document_id = c.document_id
-        WHERE c.ns = %s
-        GROUP BY c.document_id, d.attrs
-        ORDER BY c.document_id
-        """
-    ).format(
-        table=sql.Identifier(schema.table(store)),
+    document_id, chunk_count,
+    CASE WHEN page_count > 0 THEN 0 ELSE chunk_page_from END AS page_from,
+    CASE WHEN page_count > 0 THEN page_count - 1 ELSE chunk_page_to END AS page_to,
+    source, source_name, content_hash, title, title_source, heading, origin, attrs
+    """
+)
+
+
+def _stat_select(store: PgVectorStore) -> sql.Composable:
+    """The listing columns, read from the counters the chunk writer keeps (ADR-0068)."""
+    return sql.SQL("SELECT {columns} FROM {documents}").format(
+        columns=_STAT_COLUMNS,
         documents=sql.Identifier(schema.documents_table(store)),
     )
+
+
+async def _refresh_stats(
+    store: PgVectorStore, cur: AsyncCursor[Any], rows: Sequence[tuple[Any, ...]]
+) -> None:
+    """Keep the document counters equal to the chunk rows in the same transaction.
+
+    A metadata row may not exist yet: a chunk-only `upsert` must stay visible to
+    `document_stats`, just as it was when the listing grouped the chunks themselves.
+    The upsert only touches the three counters, so canonical metadata is preserved.
+    """
+    pairs = sorted({(str(row[0]), str(row[2])) for row in rows})
+    if not pairs:
+        return
+    stmt = sql.SQL(
+        """
+        INSERT INTO {documents} (ns, document_id, chunk_count, chunk_page_from, chunk_page_to)
+        SELECT %s, %s, count(*)::integer, min(page_from), max(page_to)
+        FROM {table}
+        WHERE ns = %s AND document_id = %s
+        ON CONFLICT (ns, document_id) DO UPDATE SET
+            chunk_count = EXCLUDED.chunk_count,
+            chunk_page_from = EXCLUDED.chunk_page_from,
+            chunk_page_to = EXCLUDED.chunk_page_to
+        """
+    ).format(
+        documents=sql.Identifier(schema.documents_table(store)),
+        table=sql.Identifier(schema.table(store)),
+    )
+    await cur.executemany(stmt, [(ns, document_id, ns, document_id) for ns, document_id in pairs])
+
+
+async def document_stats(store: PgVectorStore, ns: str) -> tuple[DocumentStat, ...]:
+    """One indexed read of the counters written with the chunks (ADR-0068).
+
+    The page range follows `page_count` when the canonical document has one, and the
+    covered chunk range otherwise; the migration materialises metadata rows for data
+    written before store@3, so no document disappears from the listing.
+    """
+    stmt = _stat_select(store) + sql.SQL(" WHERE ns = %s AND chunk_count > 0 ORDER BY document_id")
     async with store._connection() as conn, conn.cursor() as cur:
         await cur.execute(stmt, (ns,))
         rows = await cur.fetchall()
     return tuple(mapping.document_stat(row) for row in rows)
 
 
+async def _stat_by_id(store: PgVectorStore, ns: str, document_id: str) -> DocumentStat | None:
+    stmt = _stat_select(store) + sql.SQL(" WHERE ns = %s AND document_id = %s")
+    async with store._connection() as conn, conn.cursor() as cur:
+        await cur.execute(stmt, (ns, document_id))
+        row = await cur.fetchone()
+    return None if row is None else mapping.document_stat(row)
+
+
 async def document_by_hash(store: PgVectorStore, ns: str, content_hash: str) -> DocumentStat | None:
     """One indexed document for these exact bytes; the upload dedupe seam (ADR-0033)."""
     if not content_hash:
         return None
-    stmt = sql.SQL(
-        """
-        SELECT d.document_id, count(c.chunk_id),
-               CASE WHEN d.page_count > 0 THEN 0 ELSE min(c.page_from) END,
-               CASE WHEN d.page_count > 0 THEN d.page_count - 1 ELSE max(c.page_to) END,
-               d.source, d.source_name, d.content_hash, d.title,
-               d.title_source, d.heading, d.origin, d.attrs
-        FROM {documents} AS d
-        LEFT JOIN {table} AS c
-            ON c.ns = d.ns AND c.document_id = d.document_id
-        WHERE d.ns = %s AND d.content_hash = %s
-        GROUP BY d.ns, d.document_id, d.attrs
-        LIMIT 1
-        """
-    ).format(
-        documents=sql.Identifier(schema.documents_table(store)),
-        table=sql.Identifier(schema.table(store)),
-    )
+    stmt = _stat_select(store) + sql.SQL(" WHERE ns = %s AND content_hash = %s LIMIT 1")
     async with store._connection() as conn, conn.cursor() as cur:
         await cur.execute(stmt, (ns, content_hash))
         row = await cur.fetchone()
-    if row is None or row[0] is None:
-        return None
-    return mapping.document_stat_from_hash(row)
+    return None if row is None else mapping.document_stat(row)
 
 
 async def update_document_meta(
@@ -335,8 +354,7 @@ async def update_document_meta(
                 ).format(table=table),
                 (deletes, json.dumps(tags, ensure_ascii=False), ns, document_id),
             )
-    stats = await store.document_stats(ns)
-    return next((stat for stat in stats if stat.document_id == document_id), None)
+    return await _stat_by_id(store, ns, document_id)
 
 
 async def chunks(

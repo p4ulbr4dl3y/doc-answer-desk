@@ -174,21 +174,3 @@ def document_stat(row: tuple[Any, ...]) -> DocumentStat:
         origin=str(row[10]),  # type: ignore[arg-type]
         attrs={str(key): str(value) for key, value in dict(row[11] or {}).items()},
     )
-
-
-def document_stat_from_hash(row: tuple[Any, ...]) -> DocumentStat:
-    """One row of the content-hash lookup: a LEFT JOIN, so every column may come back NULL."""
-    return DocumentStat(
-        document_id=str(row[0]),
-        chunks=int(row[1]),
-        page_from=int(row[2] or 0),
-        page_to=int(row[3] or 0),
-        source=str(row[4] or ""),
-        source_name=str(row[5] or ""),
-        content_hash=str(row[6] or ""),
-        title=str(row[7] or ""),
-        title_source=str(row[8] or ""),  # type: ignore[arg-type]
-        heading=str(row[9] or ""),
-        origin=str(row[10] or ""),  # type: ignore[arg-type]
-        attrs={str(key): str(value) for key, value in dict(row[11] or {}).items()},
-    )

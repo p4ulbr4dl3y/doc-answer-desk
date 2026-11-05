@@ -55,6 +55,71 @@ async def test_upsert_is_idempotent_per_chunk_id(store: PgVectorStore, ns: str) 
     assert hits[0].chunk.text == "переписанный текст"
 
 
+async def test_stats_counters_migrate_from_old_schema() -> None:
+    """Rows written before this change still list, with counters backfilled."""
+    import uuid
+    from types import MappingProxyType
+
+    import psycopg
+    from conftest import DSN, drop_tables
+    from ocrrag_plugin_store_pgvector.settings import PgVectorSettings
+    from ocrrag_plugin_store_pgvector.store import PgVectorStore
+
+    table = f"mig_{uuid.uuid4().hex[:12]}"
+    docs = f"{table}_documents"
+    dim = 8
+    vector = "[" + ",".join(["0.1"] * dim) + "]"
+    try:
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            conn.execute(
+                f"CREATE TABLE {table} (ns text NOT NULL, chunk_id text NOT NULL, "
+                f"document_id text NOT NULL, text text NOT NULL, page_from integer NOT NULL, "
+                f"page_to integer NOT NULL, order_idx integer NOT NULL, block_ids text[] NOT NULL "
+                f"DEFAULT '{{}}', attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, "
+                f"embedding vector({dim}) NOT NULL, tsv tsvector NOT NULL, "
+                f"doc_len integer NOT NULL DEFAULT -1, PRIMARY KEY (ns, chunk_id))"
+            )
+            conn.execute(
+                f"CREATE TABLE {docs} (ns text NOT NULL, document_id text NOT NULL, "
+                f"source text NOT NULL DEFAULT '', source_name text NOT NULL DEFAULT '', "
+                f"content_hash text NOT NULL DEFAULT '', media_type text NOT NULL DEFAULT '', "
+                f"page_count integer NOT NULL DEFAULT 0, title text NOT NULL DEFAULT '', "
+                f"title_source text NOT NULL DEFAULT '', heading text NOT NULL DEFAULT '', "
+                f"origin text NOT NULL DEFAULT '', attrs jsonb NOT NULL DEFAULT '{{}}'::jsonb, "
+                f"created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (ns, document_id))"
+            )
+            conn.execute(
+                f"INSERT INTO {table} (ns, chunk_id, document_id, text, page_from, page_to, "
+                f"order_idx, embedding, tsv) VALUES ('ns', 'c1', 'doc1', 'text', 0, 2, 0, "
+                f"'{vector}'::vector, to_tsvector('simple', 'text'))"
+            )
+            conn.execute(
+                f"INSERT INTO {docs} (ns, document_id, source) VALUES ('ns', 'doc1', 'src.txt')"
+            )
+
+        plugin = PgVectorStore()
+        settings = PgVectorSettings(dsn=DSN, dim=dim, table=table)
+        await plugin.setup(settings, MappingProxyType({}))
+        try:
+            stats = await plugin.document_stats("ns")
+            assert len(stats) == 1
+            assert stats[0].document_id == "doc1"
+            assert stats[0].chunks == 1
+            assert (stats[0].page_from, stats[0].page_to) == (0, 2)
+            assert stats[0].source == "src.txt"
+            with psycopg.connect(DSN) as conn:
+                row = conn.execute(
+                    f"SELECT chunk_count, chunk_page_from, chunk_page_to FROM {docs} "
+                    f"WHERE ns = 'ns' AND document_id = 'doc1'"
+                ).fetchone()
+            assert row == (1, 0, 2)
+        finally:
+            await plugin.aclose()
+    finally:
+        drop_tables(table)
+
+
 async def test_query_filters_k0_and_scores(store: PgVectorStore, ns: str) -> None:
     items = seed_items("doc-a", 2, DIM)
     items[0] = _with_attrs(items[0], {"lang": "ru"})
