@@ -130,18 +130,23 @@ def effective_title(events: Sequence[Event], fallback: str = "") -> str:
     return _question_title(events)
 
 
+def _question_text(raw: str) -> str:
+    """One question flattened to a row: whitespace collapsed and cut with an ellipsis."""
+    text = " ".join(raw.split())
+    if len(text) <= FALLBACK_TITLE_CHARS:
+        return text
+    # The ellipsis is honest: the question goes on, the row does not.
+    return text[:FALLBACK_TITLE_CHARS].rstrip() + "\u2026"
+
+
 def _question_title(events: Sequence[Event]) -> str:
     """The first question, flattened to one line and cut where a row ends."""
     for event in events:
         if not isinstance(event, UserMessage):
             continue
-        text = " ".join(event.text.split())
-        if not text:
-            continue
-        if len(text) <= FALLBACK_TITLE_CHARS:
+        text = _question_text(event.text)
+        if text:
             return text
-        # The ellipsis is honest: the question goes on, the row does not.
-        return text[:FALLBACK_TITLE_CHARS].rstrip() + "\u2026"
     return ""
 
 
@@ -221,6 +226,9 @@ class SessionLog:
 
     def __init__(self, root: str | Path = "data/sessions") -> None:
         self.root = Path(root)
+        # `/sessions` is a list of headers, not a replay: remember each summary and
+        # re-read only files whose mtime or size changed (PERF-06).
+        self._summaries: dict[Path, tuple[int, int, SessionStarted]] = {}
 
     # --- paths -------------------------------------------------------------
 
@@ -310,6 +318,7 @@ class SessionLog:
             os.fsync(fd)
         finally:
             os.close(fd)
+        self._summaries.pop(path, None)
 
     def _append_sync(self, path: Path, event: Event) -> Event:
         try:
@@ -322,6 +331,7 @@ class SessionLog:
             stored = event.model_copy(update={"seq": _last_seq(fd) + 1})
             os.write(fd, (stored.model_dump_json() + "\n").encode("utf-8"))
             os.fsync(fd)
+            self._summaries.pop(path, None)
             return stored
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)
@@ -367,6 +377,7 @@ class SessionLog:
             path.unlink()
         except FileNotFoundError as exc:
             raise SessionNotFound(f"session not found: {path.name}") from exc
+        self._summaries.pop(path, None)
 
     def _list_sync(self) -> list[SessionStarted]:
         if not self.root.exists():
@@ -374,16 +385,79 @@ class SessionLog:
         sessions: list[SessionStarted] = []
         for path in self.root.glob("*.jsonl"):
             try:
-                events = self._read_sync(path)
+                stat = path.stat()
+            except OSError:
+                continue
+            cached = self._summaries.get(path)
+            if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+                sessions.append(cached[2])
+                continue
+            try:
+                summary = self._summary_sync(path)
             except (OSError, SessionError):
                 continue
-            if not events or not isinstance(events[0], SessionStarted):
+            if summary is None:
                 continue
-            started = events[0]
-            sessions.append(
-                started.model_copy(update={"title": effective_title(events, started.title)})
-            )
+            self._summaries[path] = (stat.st_mtime_ns, stat.st_size, summary)
+            sessions.append(summary)
         return sorted(sessions, key=lambda event: event.ts, reverse=True)
+
+    def _summary_sync(self, path: Path) -> SessionStarted | None:
+        """The header plus the two events that can change a row's name.
+
+        A full `_read_sync` validates every event of every session to list it; the list
+        only needs the first event, the last rename and the first question (PERF-06).
+        """
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError as exc:
+            raise SessionNotFound(f"session not found: {path.name}") from exc
+        lines = text.splitlines()
+        started: SessionStarted | None = None
+        title: str | None = None
+        question: str | None = None
+        for index, line in enumerate(lines):
+            if not line.strip():
+                continue
+            # `type` is the first field the writer emits; a substring miss means the
+            # line cannot be one of the three events this walk cares about.
+            interesting = (
+                started is None
+                or '"session_renamed"' in line
+                or (question is None and '"user"' in line)
+            )
+            if not interesting:
+                continue
+            try:
+                event = _EVENTS.validate_json(line)
+            except ValidationError as exc:
+                try:
+                    json.loads(line)
+                except ValueError as json_exc:
+                    if index == len(lines) - 1:
+                        break
+                    raise SessionCorrupt(f"{path.name}:{index + 1}: {json_exc}") from json_exc
+                raise SessionCorrupt(f"{path.name}:{index + 1}: {exc}") from exc
+            if isinstance(event, SessionStarted):
+                if event.version not in SUPPORTED_VERSIONS:
+                    raise SessionCorrupt(
+                        f"{path.name}:{index + 1}: unsupported journal version {event.version}"
+                    )
+                if started is None:
+                    started = event
+            elif isinstance(event, SessionRenamed):
+                title = event.title
+            elif isinstance(event, UserMessage) and question is None:
+                text = _question_text(event.text)
+                if text:
+                    question = text
+        if started is None:
+            return None
+        if title is not None and title.strip():
+            return started.model_copy(update={"title": title})
+        if started.title.strip():
+            return started
+        return started.model_copy(update={"title": question or ""})
 
 
 __all__ = [
