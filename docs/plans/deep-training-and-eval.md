@@ -435,3 +435,21 @@ env-сервер собирает пайплайн на старте и на м�
 `ocrrag-pgvector` на firebat, на Mac в pg только `metal_chunks`, это другой корпус.
 Это же блокирует проверку `deep_rollout_eval.py` и GRPO-награду, поэтому порядок такой:
 firebat вернулся → `fb_stand.sh` → 2-3 строки val через `deep_rollout_eval.py` → полный val.
+
+**Рендер проверен на совпадение байт.** Строку рендерят два разных движка: `transformers`
+(датасет, тренер, `deep_eval`) и minja в llama.cpp (`/apply-template`, то есть серв и
+`deep_rollout_eval --endpoint`). Шаблон LFM3 - не текстовый: он вставляет `<tools>`,
+разворачивает историю вызовов в `<function=...>` и решает, где откроется `<think>`, по
+`chat_template_kwargs`. Поэтому расхождение здесь - это eval чужого артефакта, а не косметика.
+`labs/deep_render_parity.py` сравнивает оба рендера по одной строке на форму (страта × число
+ходов). Результат на `deep-v1` val: **9 форм, 0 расхождений**, включая строки на 65 тыс.
+символов и историю из четырёх вызовов инструмента.
+
+Это первый шаг eval-петли, до первой цифры:
+
+```bash
+bash labs/fb_stand.sh --check                      # стенд отвечает
+uv run --with transformers --with jinja2 python labs/deep_render_parity.py \
+    --rows ~/.cache/ocrrag/sft/dataset/deep-v1/val.jsonl --tokenizer ~/lfm3-deep/merged \
+    --url http://127.0.0.1:8080
+```
