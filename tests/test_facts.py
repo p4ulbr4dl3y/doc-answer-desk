@@ -88,3 +88,8 @@ def test_a_number_derived_from_the_window_is_flagged_but_a_hex_id_is_not() -> No
 
 def test_thin_space_inside_a_number_does_not_split_it() -> None:
     assert numbers("1\u2009234 руб.") == {"1234"}
+
+def test_a_mangled_id_is_not_a_figure() -> None:
+    """v7's Q4_K_M wrote an id one character too long; every digit inside it became a "figure"."""
+    text = "В документе f32f5c383573af183 за эти счета указаны значения [32f5c383573af183]."
+    assert numbers(text) == set()

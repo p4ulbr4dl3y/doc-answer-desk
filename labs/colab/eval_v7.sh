@@ -56,7 +56,7 @@ for spec in "$@"; do
   quant=${spec%%:*}
   port=${spec##*:}
   file=$GGUF/LFM3-1.7B-plain-$quant.gguf
-  out=$OUT/$TAG-$quant-test.jsonl
+  out=$OUT/$TAG-$quant${SUFFIX:-}-test.jsonl
   [ -s "$file" ] || { say "$quant: нет $file"; rc_all=1; continue; }
 
   say "=== $quant на :$port, до 6 попыток, файл $out"
@@ -93,8 +93,15 @@ for spec in "$@"; do
 done
 
 say "отчёт"
-timeout 300 uv run python labs/lfm3_report.py \
-  "$OUT/$TAG-Q8_0-test.jsonl" "$OUT/$TAG-Q4_K_M-test.jsonl" \
-  --label "$TAG Q8_0" --label "$TAG Q4_K_M" 2>&1 | tee -a "$LOG" || true
+files=""; labels=""
+for quant in Q8_0 Q4_K_M; do
+  f="$OUT/$TAG-$quant${SUFFIX:-}-test.jsonl"
+  [ -s "$f" ] && files="$files $f" && labels="$labels $TAG-$quant"
+done
+if [ -n "$files" ]; then
+  # shellcheck disable=SC2086  # the list is built here, and bash 3.2 has no arrays worth the noise
+  timeout 300 uv run python labs/lfm3_report.py $files $(for l in $labels; do printf -- "--label %s " "$l"; done) \
+    2>&1 | tee -a "$LOG" || true
+fi
 say "готово, rc=$rc_all"
 exit "$rc_all"

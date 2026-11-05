@@ -32,9 +32,12 @@ from decimal import Decimal, InvalidOperation
 CITATION = re.compile(r"\[[0-9a-f]{6,}(?:\s*,\s*[0-9a-f]{6,})*\]", re.I)
 # The same id written without brackets, which the model does: on the v3 test rows one answer said
 # "(ed4afe725313ba84)" and every group of digits inside it was counted as a stated figure. A bare
-# token is an id only when it is 16 hex characters *and* carries a letter: a plain 16-digit number
+# token is an id only when it is at least 12 hex characters *and* carries a letter: a plain number
 # is a number, and no id is all digits often enough to matter.
-BARE_ID = re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{16}\b", re.I)
+# The bound was 16 and that was one bug short: v7's Q4_K_M wrote `f32f5c383573af183`, one character
+# longer than the id it meant, so a `{16}` match found no word boundary at either end and the digits
+# inside became three invented figures.
+BARE_ID = re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b", re.I)
 # A number as a document writes it: digits, then groups of digits separated by spaces or thin
 # spaces, then an optional decimal part. The unit does not matter and is not captured.
 # The space class must include every space a PDF uses as a thousands separator: a non-breaking
