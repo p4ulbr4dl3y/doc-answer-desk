@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Figures an answer states that the model was never shown.
 
-The report's own `invented` line asks whether a figure is in the gold answer or the question, and that
-question is the wrong one twice over:
+The report's own `invented` line asks whether a figure is in the gold answer or the question, and
+that question is the wrong one twice over:
 
 - a table window carries hundreds of numbers, and an answer that reads the neighbouring cell is
   grounded in what the model saw while being "invented" by that rule;
@@ -28,7 +28,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from facts import figures_outside  # noqa: E402
+from facts import figures_outside
 
 
 def load(path: pathlib.Path) -> list[dict]:
@@ -78,7 +78,8 @@ def main() -> int:
         figures = sum(len(extra) for _, extra in bad)
         share = 100.0 * len(bad) / len(answered) if answered else 0.0
         print(
-            f"{label}: {len(bad)} из {len(answered)} отвеченных строк ({share:.1f}%), цифр {figures}"
+            f"{label}: {len(bad)} из {len(answered)} отвеченных строк "
+            f"({share:.1f}%), цифр {figures}"
         )
         for key, extra in bad[: args.examples]:
             print(f"    {key}: {', '.join(extra)}")

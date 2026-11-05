@@ -10,7 +10,6 @@ Both assertions come from bugs that had already happened:
 
 from __future__ import annotations
 
-import json
 import pathlib
 import sys
 
@@ -18,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "labs"))
 
-from lfm3_figures import windows  # noqa: E402
+from lfm3_figures import windows
 
 
 def row(key: str, window: str) -> dict:
@@ -42,8 +41,8 @@ def test_the_same_key_twice_is_an_error_not_a_silent_overwrite() -> None:
         windows([row("doc:positive", "первое"), row("doc:positive", "второе")])
 
 
-def test_the_figures_metric_ignores_the_gold_and_uses_the_window(tmp_path: pathlib.Path) -> None:
-    """A number that stands in the window is grounded even when the gold answer never mentions it."""
+def test_the_figures_metric_ignores_the_gold_and_uses_the_window() -> None:
+    """A number standing in the window is grounded even if the gold answer never mentions it."""
     from facts import canonical, figures_outside
 
     window = "Фрагмент [aa11]: Кредиты 60 050 | Депозиты 12 345"
