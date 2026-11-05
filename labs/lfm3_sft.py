@@ -41,6 +41,9 @@ from typing import Any
 
 MODEL_ID = "LiquidAI/LFM3-1.7B"
 
+# Cumulative SDPA kernel choices: the number that says whether the fast path is the one running.
+ATTN_STATS = {"efficient": 0, "fallback": 0}
+
 # Attention, the gated short convolutions and the MLP. `gate_proj` (the per-head output gate)
 # is optional in the notebook and is not needed for a format/behaviour task.
 LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj", "out_proj", "w1", "w2", "w3"]
@@ -58,9 +61,32 @@ def append(path: pathlib.Path, row: dict[str, Any]) -> None:
         sink.flush()
 
 
+def select_rows(
+    rows: list[dict[str, Any]],
+    lengths: list[int],
+    max_length: int = 0,
+    longest: int = 0,
+    limit: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """Keep what fits `max_length`, then either the `longest` of those or the first `limit`.
+
+    Returns the rows and how many went over the window. `longest` exists for the probe: a run
+    that dies on the worst sample should die in the probe and not at step 70, after the hub
+    has already collected a checkpoint from a window that does not fit.
+    """
+    pairs = list(zip(rows, lengths, strict=True))
+    kept = [(row, n) for row, n in pairs if not max_length or n <= max_length]
+    dropped = len(pairs) - len(kept)
+    if longest:
+        kept = sorted(kept, key=lambda pair: pair[1], reverse=True)[:longest]
+    elif limit:
+        kept = kept[:limit]
+    return [row for row, _ in kept], dropped
+
+
 def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dict[str, float]:
     """A truncated prompt silently teaches answering from half a window: measure it first."""
-    lengths = []
+    per_row = []
     for row in rows:
         text = tokenizer.apply_chat_template(
             row["prompt"] + row["completion"],
@@ -71,8 +97,8 @@ def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dic
             tools=row.get("tools"),
             **row["chat_template_kwargs"],
         )
-        lengths.append(len(tokenizer(text, add_special_tokens=False)["input_ids"]))
-    lengths.sort()
+        per_row.append(len(tokenizer(text, add_special_tokens=False)["input_ids"]))
+    lengths = sorted(per_row)
     stats = {
         "p50": lengths[len(lengths) // 2],
         "p90": lengths[int(len(lengths) * 0.9)],
@@ -84,6 +110,7 @@ def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dic
         f"above max_length {stats['over']}/{len(lengths)}"
     )
     stats["lengths"] = lengths
+    stats["per_row"] = per_row  # file order: `select_rows` ranks by it
     return stats
 
 
@@ -164,6 +191,8 @@ def make_callback(
                 if torch.cuda.is_available()
                 else None,
                 "steps_per_s": round(rate, 4),
+                "sdpa_efficient": ATTN_STATS["efficient"],
+                "sdpa_fallback": ATTN_STATS["fallback"],
                 "elapsed_min": round(elapsed / 60, 1),
                 "eta_min": round((cfg.max_steps - state.global_step) / rate / 60, 1)
                 if cfg.max_steps and cfg.max_steps > 0
@@ -211,6 +240,11 @@ def make_callback(
 def hub_pusher(repo: str, out: pathlib.Path) -> Any:
     """Upload each checkpoint as it lands; a reclaim must cost minutes, not the epoch.
 
+    The checkpoints alone do not say whether the run is healthy: the loss curve, the probe
+    answers and the config travel with them to `logs/`. `--resume hub` reads them back, so a
+    second session continues the same curve instead of starting a new file at step 0 and the
+    operator can read the progress while no session exists at all.
+
     Runs in a thread: a slow upload may not stall training, and a failed upload may not kill
     it - the local copy is the source of truth, the hub is the backup.
     """
@@ -222,22 +256,33 @@ def hub_pusher(repo: str, out: pathlib.Path) -> Any:
     lock = threading.Lock()
     state = {"thread": None}
 
-    def push(path: pathlib.Path, label: str) -> None:
-        def run() -> None:
-            try:
-                api.create_repo(repo, repo_type="model", exist_ok=True, private=True)
+    def run(path: pathlib.Path | None, label: str) -> None:
+        try:
+            api.create_repo(repo, repo_type="model", exist_ok=True, private=True)
+            if path is not None:
                 api.upload_folder(
                     folder_path=str(path),
                     repo_id=repo,
                     path_in_repo=path.name,
                     commit_message=label,
                 )
-                print(f"pushed {path.name} to {repo}", flush=True)
-            except Exception as exc:  # the run keeps going: local checkpoints are complete
-                print(f"push failed for {path.name}: {type(exc).__name__}: {exc}", flush=True)
+            for name in ("metrics.jsonl", "samples.jsonl", "run.json"):
+                log = out / name
+                if not log.exists():
+                    continue
+                api.upload_file(
+                    path_or_fileobj=str(log),
+                    path_in_repo=f"logs/{name}",
+                    repo_id=repo,
+                    commit_message=label,
+                )
+            print(f"pushed {path.name if path else 'logs'} to {repo}", flush=True)
+        except Exception as exc:  # the run keeps going: local checkpoints are complete
+            print(f"push failed for {label}: {type(exc).__name__}: {exc}", flush=True)
 
+    def push(path: pathlib.Path | None, label: str) -> None:
         with lock:
-            state["thread"] = threading.Thread(target=run, daemon=False)
+            state["thread"] = threading.Thread(target=run, args=(path, label), daemon=False)
             state["thread"].start()
 
     def join() -> None:
@@ -247,6 +292,50 @@ def hub_pusher(repo: str, out: pathlib.Path) -> Any:
             thread.join(timeout=1800)
 
     return push, join
+
+
+def fast_attention() -> Any:
+    """Ask SDPA for the memory-efficient kernel instead of letting it fall back to math.
+
+    Measured on this T4 at 7680 tokens with a bool causal+window mask: the efficient kernel
+    needs 0.47 GiB, the math fallback asks for 3.52 GiB of fp32 scores - and the math fallback
+    is what the default chooser picked inside the trainer's backward, which is the OOM that
+    kept 8192 out of reach. Forcing the kernel is a rounding difference, not a different
+    computation, and the fallback stays: a shape the kernel refuses still gets an answer.
+    """
+    import torch
+    import torch.nn.functional as F
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    original = F.scaled_dot_product_attention
+
+    def wrapper(query: Any, key: Any, value: Any, *args: Any, **kw: Any) -> Any:
+        if kw.pop("enable_gqa", False):
+            # The memory-efficient kernel has no grouped-query variant: `enable_gqa=True` sends
+            # SDPA to the math fallback, whose fp32 (heads, seq, seq) scores are 3.5 GiB at
+            # 7680 tokens - the OOM. Expanding the four KV heads to sixteen costs 60 MB and is
+            # the same arithmetic.
+            repeat = max(query.shape[1] // key.shape[1], 1)
+            key = key.repeat_interleave(repeat, dim=1)
+            value = value.repeat_interleave(repeat, dim=1)
+        if query.is_cuda and query.dtype in (torch.float16, torch.bfloat16):
+            try:
+                with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+                    out = original(query, key, value, *args, **kw)
+                ATTN_STATS["efficient"] += 1
+                return out
+            except RuntimeError:
+                ATTN_STATS["fallback"] += 1
+                if ATTN_STATS["fallback"] <= 3:
+                    print(
+                        f"sdpa: efficient refused for {tuple(query.shape)}, "
+                        f"mask {kw.get('attn_mask') is not None}, falling back",
+                        flush=True,
+                    )
+        return original(query, key, value, *args, **kw)
+
+    F.scaled_dot_product_attention = wrapper
+    return ATTN_STATS
 
 
 def sliced_trainer_class() -> Any:
@@ -273,6 +362,14 @@ def sliced_trainer_class() -> Any:
             inputs = dict(inputs)
             labels = inputs.pop("labels")
             length = inputs["input_ids"].shape[1]
+            # A one-sample batch is never padded, so an all-ones mask carries no information -
+            # and it is not free: it sends transformers' SDPA wrapper down the additive-mask
+            # path, SDPA then refuses the memory-efficient kernel, and the math fallback
+            # materialises an fp32 (heads, seq, seq) score matrix. At 8192 that is 4.00 GiB per
+            # full-attention layer, which is exactly the allocation that made 8192 OOM.
+            attention = inputs.get("attention_mask")
+            if attention is not None and bool(attention.all()):
+                inputs.pop("attention_mask")
             keep = int((labels != -100).sum(dim=1).max())
             keep = max(min(keep, length - 1), 1)
             # Causal shift: the logits at position p score the label at p + 1. Ask for one extra
@@ -333,6 +430,27 @@ def self_check_loss() -> None:
     assert next_loss < 0.01, f"shift is wrong: a perfect predictor scores {next_loss:.3f}"
     assert copy_loss > 5.0, f"shift is missing: a copy model scores {copy_loss:.3f}"
 
+    captured: dict[str, Any] = {}
+
+    class Watching(Stub):
+        def __call__(self, **kw: Any) -> Any:
+            captured.update(kw)
+            return super().__call__(**kw)
+
+    share.compute_loss(
+        runner,
+        Watching(1),
+        {
+            "input_ids": ids,
+            "labels": labels,
+            "attention_mask": torch.ones_like(ids),
+        },
+    )
+    # An all-ones mask is not information, and transformers turns it into an additive mask that
+    # costs the memory-efficient SDPA kernel: 4.00 GiB of fp32 scores at 8192 tokens.
+    assert "attention_mask" not in captured, "an all-ones mask reached the model and will OOM 8k"
+    print("self-check: all-ones attention_mask dropped", flush=True)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="lfm3_sft", description=__doc__.splitlines()[0])
@@ -359,6 +477,24 @@ def main() -> int:
     )
     parser.add_argument(
         "--limit", type=int, default=0, help="keep only N train samples (smoke test)"
+    )
+    parser.add_argument(
+        "--longest",
+        type=int,
+        default=0,
+        help="probe instead of train: N longest samples that fit --max-length",
+    )
+    parser.add_argument(
+        "--optim",
+        default="adamw_torch",
+        choices=("adamw_torch", "adamw_8bit", "adafactor"),
+        help="8-bit Adam and Adafactor drop ~0.15 GiB of optimiser state; on a T4 that is a window",
+    )
+    parser.add_argument(
+        "--no-fast-attn",
+        action="store_false",
+        dest="fast_attn",
+        help="let SDPA pick, even when it picks the fp32 math kernel (see fast_attention)",
     )
     parser.add_argument("--max-steps", type=int, default=-1, help="stop after N optimizer steps")
     parser.add_argument(
@@ -394,11 +530,13 @@ def main() -> int:
     use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
     if torch.cuda.is_available():
         # T4 is SM75: no flash attention, and the math kernel materialises an (heads, seq, seq)
-        # score matrix - 8.6 GiB at 16k tokens, which is the whole card. The memory-efficient
-        # kernel is the only SDPA backend that fits a 16k sample on 15 GB, and it changes the
-        # result by rounding, not by logic.
+        # score matrix in fp32 - 3.5 GiB at 7680, which is the whole backward budget. The
+        # memory-efficient kernel is the only backend that fits, and it changes the result by
+        # rounding, not by logic.
         torch.backends.cuda.enable_flash_sdp(True)
         torch.backends.cuda.enable_mem_efficient_sdp(True)
+        if args.fast_attn:
+            fast_attention()
     dtype = torch.bfloat16 if use_bf16 else torch.float16
     device = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
     bf16_ok = torch.cuda.is_bf16_supported(including_emulation=False)
@@ -440,18 +578,18 @@ def main() -> int:
 
     train_rows = read(data / "train.jsonl")
     val_rows = read(data / "val.jsonl")
-    if args.limit:
-        train_rows = train_rows[: args.limit]
-        val_rows = val_rows[: max(2, args.limit // 4)]
     stats = length_report(tokenizer, train_rows, args.max_length)
-    if stats["over"]:
-        # Truncation cuts the completion, and the loss lives there: a cut sample teaches
-        # nothing but noise. Drop it and say so.
-        keep = [
-            r for r, n in zip(train_rows, stats["lengths"], strict=True) if n <= args.max_length
-        ]
-        print(f"dropped {len(train_rows) - len(keep)} over-long samples")
-        train_rows = keep
+    # Truncation cuts the completion, and the loss lives there: a cut sample teaches nothing
+    # but noise. Drop it and say so.
+    train_rows, dropped = select_rows(
+        train_rows, stats["per_row"], args.max_length, args.longest, args.limit
+    )
+    if dropped:
+        print(f"dropped {dropped} over-long samples")
+    if args.longest:
+        print(f"probe on the {len(train_rows)} longest samples that fit")
+    if args.limit:
+        val_rows = val_rows[: max(2, args.limit // 4)]
     probes = val_rows[:SAMPLES]
     print(f"train {len(train_rows)}, val {len(val_rows)}, probes {len(probes)}")
 
@@ -488,7 +626,7 @@ def main() -> int:
         warmup_steps=max(1, int(0.03 * planned)),
         weight_decay=0.01,
         max_grad_norm=1.0,
-        optim="adamw_torch",
+        optim=args.optim,
         seed=args.seed,
         data_seed=args.seed,
         max_length=args.max_length,
@@ -559,14 +697,37 @@ def main() -> int:
     )
 
     resume = args.resume
+    if push is not None:
+        # Exercise the upload path on the first minute, not at step ten: a push bug that only
+        # surfaces at the first checkpoint costs a session, a push bug that surfaces now costs
+        # one line in the log.
+        push(None, "run config")
     if resume == "hub" and args.push_to_hub:
-        from huggingface_hub import hf_hub_download, snapshot_download
+        from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
+        pulled = out / "hub"
         try:
-            pulled = pathlib.Path(snapshot_download(args.push_to_hub, local_dir=str(out / "hub")))
+            # Only the newest checkpoint: the repo holds every one of them, they are ~180 MB
+            # each, and pulling nineteen of them to continue from the nineteenth wastes ten
+            # minutes of a three-hour session on a relocation that happens often.
+            names = HfApi().list_repo_files(args.push_to_hub, repo_type="model")
+            steps = sorted(
+                {
+                    int(first.split("-")[1])
+                    for first in (name.split("/")[0] for name in names)
+                    if first.startswith("checkpoint-") and first.split("-")[1].isdigit()
+                }
+            )
+            if steps:
+                pulled = pathlib.Path(
+                    snapshot_download(
+                        args.push_to_hub,
+                        local_dir=str(out / "hub"),
+                        allow_patterns=[f"checkpoint-{steps[-1]}/*"],
+                    )
+                )
         except Exception as exc:  # a fresh repo is a fresh start, not a crash
             print(f"hub: no checkpoint to resume ({type(exc).__name__})", flush=True)
-            pulled = out / "hub"
         for name in ("metrics.jsonl", "samples.jsonl"):
             try:
                 local = hf_hub_download(
