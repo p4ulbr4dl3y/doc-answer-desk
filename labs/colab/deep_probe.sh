@@ -34,6 +34,13 @@ cd "$(dirname "$0")/../.." || exit 1
 echo "== session"
 timeout 900 colabx -a "$ACC" up --gpu T4 >/dev/null || exit 1
 
+# The supervisor moves the trainer between accounts, so the free account of this morning is
+# this afternoon's trainer: a probe that shared the card would halve its speed and could OOM it.
+if timeout 120 colabx -a "$ACC" sh 'pgrep -f "lfm3_sft[.]py" >/dev/null && echo training || echo free' --timeout 100 2>/dev/null | grep -q training; then
+    echo "на $ACC идёт обучение - возьми другой аккаунт (ACC=...)" >&2
+    exit 1
+fi
+
 echo "== pack"
 # lab-answer comes along: `deep_eval` imports the served refusal and citation rules from it,
 # and a probe box has no workspace to install.
