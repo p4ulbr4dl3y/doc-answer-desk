@@ -27,11 +27,14 @@ export const VARIANTS: Record<ButtonVariant, string> = {
   /*
    * The disabled state still reads as the page's action: it loses contrast, not its
    * shape. A pale rectangle where a black button used to be reads as a broken screen.
+   *
+   * The fill is dropped, not replaced: a filled `rule` rectangle is a plane one step off
+   * the desk (1.13:1 at night), so the control turned into a smudge on the paper. An outline
+   * of `rule-strong` with the label in `ink-faint` keeps the button's box, its size and its
+   * place, and keeps the label at 6.5:1 — quiet, not illegible.
    */
   primary:
-    // Disabled keeps a legible label: a word nobody can read is not a calmer action, it is
-    // a missing one. The tone drops below `ink`, not under `ink-soft`.
-    'bg-ink text-sheet enabled:can-hover:bg-ink-soft active:translate-y-px disabled:bg-rule disabled:text-ink-soft disabled:active:translate-y-0',
+    'bg-ink text-sheet enabled:can-hover:bg-ink-soft active:translate-y-px disabled:border disabled:border-rule-strong disabled:bg-transparent disabled:text-ink-faint disabled:active:translate-y-0',
   secondary: `border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:${HOVER_STEP} disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet`,
   ghost: `text-ink-soft enabled:can-hover:${HOVER_STEP} enabled:can-hover:text-ink disabled:text-ink-faint`,
   // A rare destructive action stays reachable without competing with reading actions.

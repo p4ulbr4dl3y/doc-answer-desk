@@ -165,7 +165,11 @@ export function SessionScreen() {
           : 'lg:grid-cols-[minmax(0,var(--container-measure))]'
       }`}
     >
-      <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
+      {/* The column only has to reach the window's bottom edge where the composer is
+          `sticky` and the dialogue stands beside its index — that is `lg` and up. On a
+          phone the dock is `fixed`, so the height bought nothing and showed below the last
+          answer as a band of paper with the dock floating above it. */}
+      <div className="mx-auto flex w-full min-w-0 max-w-measure flex-col gap-6 lg:min-h-[70dvh] 2xl:order-2">
         {/* One hairline between the title and the text, not two: where the phone carries a
             strip, that strip's own edge is the rule, and the header does not draw a second
             one 66 pixels above it around an empty band. */}
