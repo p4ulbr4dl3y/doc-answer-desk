@@ -19,6 +19,10 @@ STEP=${STEP:-0}
 LIMIT=${LIMIT:-9}
 GENERATIONS=${GENERATIONS:-4}
 TEMP=${TEMP:-1.0}
+# The teacher's completions run to ~500 characters, and a 160-token cap cuts the call mid-JSON:
+# the first probe read tool_parse_rate 0.861 at 160 and 1.0 at 400 on the same checkpoint, so the
+# cap was measuring the budget, not the model.
+MAX_NEW=${MAX_NEW:-400}
 DATA=${DATA:-$HOME/.cache/ocrrag/sft/dataset/deep-v1.1}
 HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2}
 OUT=${OUT:-$HOME/.cache/ocrrag/eval/deep-probe.json}
@@ -61,7 +65,7 @@ echo "== measure"
 timeout 5400 colabx -a "$ACC" sh "cd /content/labs && PYTHONPATH=/content/packages/core/src:/content/packages/lib-answer/src python deep_eval.py \
     --model LiquidAI/LFM3-1.7B --adapter /content/adapter/checkpoint-$resolved \
     --rows /content/probe/val.jsonl --limit $LIMIT --generations $GENERATIONS \
-    --max-new 160 --max-prompt-tokens 4096 --temperature $TEMP --mode format --device cuda \
+    --max-new $MAX_NEW --max-prompt-tokens 4096 --temperature $TEMP --mode format --device cuda \
     --out /content/probe/report.json" --timeout 5300 >/dev/null || exit 1
 
 timeout 600 colabx -a "$ACC" get /content/probe/report.json "$OUT" --timeout 580 >/dev/null || exit 1
