@@ -33,7 +33,7 @@ timeout 900 colabx -a "$ACC" up --gpu T4 >/dev/null || exit 1
 echo "== pack"
 # lab-answer comes along: `deep_eval` imports the served refusal and citation rules from it,
 # and a probe box has no workspace to install.
-tar czf /tmp/labs-probe.tgz labs packages/lib-answer || exit 1
+tar czf /tmp/labs-probe.tgz labs packages/lib-answer packages/core || exit 1
 timeout 900 colabx -a "$ACC" put /tmp/labs-probe.tgz /content/labs-probe.tgz --timeout 880 >/dev/null || exit 1
 timeout 900 colabx -a "$ACC" sh 'mkdir -p /content/probe' --timeout 880 >/dev/null || exit 1
 # The artifact repo is private, and a fresh runtime has no token: without this the pull reports
@@ -57,7 +57,7 @@ resolved=$(timeout 300 colabx -a "$ACC" sh 'cat /content/adapter/STEP' --timeout
 echo "== checkpoint $resolved"
 
 echo "== measure"
-timeout 5400 colabx -a "$ACC" sh "cd /content/labs && PYTHONPATH=/content/packages/lib-answer/src python deep_eval.py \
+timeout 5400 colabx -a "$ACC" sh "cd /content/labs && PYTHONPATH=/content/packages/core/src:/content/packages/lib-answer/src python deep_eval.py \
     --model LiquidAI/LFM3-1.7B --adapter /content/adapter/checkpoint-$resolved \
     --rows /content/probe/val.jsonl --limit $LIMIT --generations $GENERATIONS \
     --max-new 160 --max-prompt-tokens 4096 --temperature $TEMP --mode format --device cuda \
