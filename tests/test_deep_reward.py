@@ -139,7 +139,15 @@ def test_evidence_ids_reads_what_the_tool_printed() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["ОТКАЗ: нет данных.", "  отказ: нет сведений.", "Отказ — в документах этого нет."],
+    [
+        "ОТКАЗ: нет данных.",
+        "  отказ: нет сведений.",
+        "Отказ — в документах этого нет.",
+        # A small model bolds the marker, and the served regex tolerates it; a local `^\s*ОТКАЗ`
+        # did not, so the base model's only correct move was paid 0 on the first reward smoke.
+        "**ОТКАЗ: нет данных.**",
+        "**Отказ:** в документах этого нет.",
+    ],
 )
 def test_refusal_marker_is_recognised_in_case_and_spacing(text: str) -> None:
     assert is_refusal(text)

@@ -25,12 +25,12 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from deep_fact import fact_in
-from ocrrag_lib_answer.text import opens_with_denial
+from ocrrag_lib_answer.text import REFUSAL_RE, opens_with_denial
 
 # Every citation in a served answer is exactly this: the tool prints `[chunk_id]` and the
 # answerer only accepts markers it can resolve, so anything else is noise or invention.
 CITATION = re.compile(r"\[([0-9a-f]{16})\]")
-REFUSAL = re.compile(r"^\s*ОТКАЗ\b", re.IGNORECASE)
+
 
 Kind = Literal["tool_call", "final", "refusal"]
 
@@ -84,7 +84,10 @@ def is_refusal(text: str) -> bool:
     often than it writes the marker.
     """
     body = text or ""
-    return bool(REFUSAL.match(body)) or opens_with_denial(body)
+    # The served regex, not a local copy: it already tolerates the markdown a small model wraps
+    # around the marker (`**ОТКАЗ:**`), and a local `^\s*ОТКАЗ` reads that as an answer - the
+    # base model did exactly this on the first reward smoke and was paid 0 instead of 1.
+    return bool(REFUSAL_RE.match(body)) or opens_with_denial(body)
 
 
 def score(
