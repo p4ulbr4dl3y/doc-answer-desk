@@ -7,7 +7,7 @@
 # a GGUF that quantizes cleanly can still fail on the box (an arch the build does not know, a
 # template that expects tools that were not passed), and that is discovered here, not later.
 #
-#   bash labs/deep_finish.sh --repo p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v1 --out ~/lfm3-deep
+#   bash labs/deep_finish.sh --repo p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2 --out ~/lfm3-deep
 #   bash labs/deep_finish.sh --repo ... --step 120      # a named checkpoint instead of the best
 #
 # Exit 0 only if the smoke request came back with an answer or a tool call.
