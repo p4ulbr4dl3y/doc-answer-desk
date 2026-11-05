@@ -51,7 +51,7 @@ rc=0
 for f in "$MODELS/giga-embeddings-480m-0826-q8_0.gguf" "$MODELS/edge150m-Q8_0.gguf" \
          "$QUANTS/LFM3-1.7B-plain-Q8_0.gguf" "$QUANTS/LFM3-1.7B-plain-Q4_K_M.gguf"; do
   if [ -s "$f" ]; then
-    printf '%s %s GiB\n' "$(basename "$f")" "$(echo "scale=2; $(stat -f%z "$f") / 1073741824" | bc)"
+    awk -v n="$(basename "$f")" -v b="$(wc -c <"$f")" 'BEGIN{printf "%s %.2f GiB\n", n, b/1073741824}'
   else
     say "НЕТ $f"; rc=1
   fi
