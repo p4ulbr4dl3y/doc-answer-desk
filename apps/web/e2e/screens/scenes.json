@@ -26,6 +26,13 @@
       "viewport": 1440
     },
     {
+      "name": "new-chat-dark-1440",
+      "title": "Новый диалог, ночь",
+      "route": "/",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
       "name": "dialog-390",
       "title": "Диалог, телефон",
       "route": "/chat/s-arenda",
@@ -125,6 +132,13 @@
       "viewport": 1440
     },
     {
+      "name": "search-dark-1440",
+      "title": "Поиск по тексту, ночь",
+      "route": "/search?q=сроки",
+      "viewport": 1440,
+      "theme": "dark"
+    },
+    {
       "name": "queue-1440",
       "title": "Очередь обработки",
       "route": "/queue",
@@ -142,6 +156,13 @@
       "title": "Ключи доступа",
       "route": "/access",
       "viewport": 1440
+    },
+    {
+      "name": "access-dark-1440",
+      "title": "Ключи доступа, ночь",
+      "route": "/access",
+      "viewport": 1440,
+      "theme": "dark"
     },
     {
       "name": "palette-1440",

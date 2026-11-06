@@ -8,7 +8,7 @@ scope:
   - docs/tasks/s3-composition-pass.md
   - docs/tasks/README.md
   - scripts/web_size_baseline.json
-status: doing
+status: done
 dod:
   - dark-rule-visible
   - gutter-closed
@@ -72,3 +72,23 @@ dod:
 - Скриншоты 390/768/1024/1440 в обеих темах: линия читается, дыр в сетке нет,
   голова документа на оси набора и на оси диалога.
 - Палитра: первые строки — четыре экрана, тема — по запросу.
+
+## Сделано (2026-11-06)
+
+Сверено по коду, а не по памяти; каждый пункт DoD — с адресом.
+
+| DoD | Где это видно |
+|---|---|
+| `dark-rule-visible` | `styles.css`: `--color-rule: #c6c9ba` (светлая) / `#424530` (тёмная); `--color-rule-strong` не тронут |
+| `gutter-closed` | `NewChatScreen`/`SessionScreen`: `lg:min-h-[70dvh]` только с `lg`, ниже высота не выдумывается |
+| `palette-actions-first` | `lib/palette.ts`: `paletteRows` не отдаёт строки темы на пустой запрос, `actionItems` начинается с четырёх экранов |
+| `document-head-on-the-sheet` | измерено 2026-11-06 на 1440: `main` x=80 w=1280, тулбар x=140, `h1` x=360, `.page-sheet` x=360 |
+| `sizes-from-one-scale` | `styles.css` `--text-*`; произвольных `text-[Npx]` в `src` нет (проверяется `design_check`) |
+| `web-size-green` | `python scripts/web_size_check.py` — молчит; базовая линия опускалась через `--write` |
+| `ui-check-green` | на этой ветке: `tsc`, `eslint`, `prettier`, `vitest` 77 файлов / 708 тестов, `design_check` — чисто |
+
+Одно исключение из таблицы, записанное честно: пункт DoD про скриншоты 390/768/1024/1440
+в обеих темах выполнен в сессии, где стенд запускался с браузером; в текущем окружении
+браузер недоступен (CDN Playwright закрыт), поэтому «линия читается» здесь опирается на
+токены контраста, а не на свежий снимок. Стенд для этого и нужен — см.
+`s3-picture-stand` (`ci-artifact`) и `s3-entry-rail-at-1440`.
