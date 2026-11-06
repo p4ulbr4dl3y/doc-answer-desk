@@ -27,9 +27,10 @@ from ocrrag_lib_storage import (
     safe_name,
     sniff_media_type,
 )
-from ocrrag_session_jsonl import SESSION_ID_PATTERN
+from ocrrag_session_jsonl import SESSION_ID_PATTERN, SessionCorrupt, SessionError
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
+from .journal import delete_session, page_sessions, read_session, rename_session
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .service import (
@@ -167,7 +168,9 @@ __all__ = [
     "ScanReport",
     "SearchHit",
     "ServiceModel",
+    "SessionCorrupt",
     "SessionDetail",
+    "SessionError",
     "SessionInfo",
     "SessionMessage",
     "SessionNotFound",
@@ -185,6 +188,10 @@ __all__ = [
     "default_layouts_path",
     "expand_paths",
     "list_sessions",
+    "page_sessions",
+    "read_session",
+    "rename_session",
+    "delete_session",
     "media_type_for",
     "parse_attr_pair",
     "read_raw",
