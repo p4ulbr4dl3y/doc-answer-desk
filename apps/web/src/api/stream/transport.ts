@@ -40,7 +40,7 @@ export async function* askStream(
 
   let response: Response
   try {
-    response = await fetch('/ask/stream', {
+    response = await fetch('/v1/ask/stream', {
       method: 'POST',
       headers,
       signal,

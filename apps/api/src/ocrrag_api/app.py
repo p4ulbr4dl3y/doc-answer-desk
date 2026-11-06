@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Final
 
 import anyio
-from litestar import Litestar, Request, Response, Router
+from litestar import Litestar, Request, Response
 from litestar.di import Provide
 from litestar.exceptions import (
     ClientException,
@@ -54,24 +54,14 @@ from .jobs import (
     JobRetryActive,
 )
 from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, KeyStore
-from .openapi import BEARER, openapi_config
+from .openapi import openapi_config
 from .ratelimit import (
     RateLimiter,
     RateLimitSettings,
     is_docs_path,
     route_class,
 )
-from .routes.ask import ask, ask_stream
 from .routes.common import _stream_turn as _stream_turn
-from .routes.documents import (
-    delete_document,
-    document_chunks,
-    documents,
-    reindex_document,
-    reread_document,
-    update_document_meta,
-    upload_document,
-)
 from .routes.errors import (
     _client_error,
     _document_not_found,
@@ -93,48 +83,20 @@ from .routes.errors import (
     _unauthorized,
     _validation_error,
 )
-from .routes.health import healthz, info, me, readyz
-from .routes.jobs import (
-    _stream_jobs as _stream_jobs,
+from .routes.health import readyz as readyz
+from .routes.jobs import _stream_jobs as _stream_jobs
+from .versioning import (
+    canonical_path,
+    deprecation_headers,
+    is_versioned,
+    unversioned_path,
 )
-from .routes.jobs import (
-    cancel_job,
-    ingest,
-    job_status,
-    jobs,
-    jobs_stream,
-    retry_job,
-)
-from .routes.keys import (
-    create_key,
-    get_key,
-    key_audit,
-    list_keys,
-    revoke_key,
-    rotate_key,
-    update_key,
-)
-from .routes.pages import (
-    delete_page_layout,
-    document_page_image,
-    document_pages,
-    document_raw,
-    document_review,
-    page_layout,
-    put_page_layout,
-    recognize_region,
-    reread_page,
-)
-from .routes.search import search
-from .routes.sessions import (
-    delete_recorded_session,
-    list_recorded_sessions,
-    recorded_session,
-    rename_recorded_session,
-)
-from .routes.sources import scan_sources, sources
+from .wiring import routers
 
-PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
+# The three probes answer without a token, in both spellings: a load balancer's target
+# path is infrastructure and cannot follow a release note.
+PROBES: Final[tuple[str, ...]] = ("/healthz", "/readyz", "/info")
+PUBLIC_PATHS = frozenset({*PROBES, *(canonical_path(path) for path in PROBES)})
 # Litestar's default is 10 MB, smaller than one phone scan. The service still refuses more
 # than MAX_UPLOAD_BYTES after parsing, so this is only the backstop that keeps a runaway
 # body out of memory; the two megabytes of slack carry the multipart envelope.
@@ -206,86 +168,15 @@ def create_app(
             await service.aclose()
 
     # One router per resource: tags and the bearer requirement are declared once, so a
-    # route added to a group is documented the moment it is registered (ADR-0070). The
-    # three probes stay outside every secured router on purpose.
+    # route added to a group is documented the moment it is registered (ADR-0070). Every
+    # path is versioned (ADR-0071); the pre-version spelling is an alias of the same
+    # handler, not a second implementation.
     return Litestar(
-        route_handlers=[
-            Router(path="", route_handlers=[healthz, readyz, info], tags=["health"]),
-            Router(path="", route_handlers=[me], tags=["access"], security=BEARER),
-            Router(
-                path="",
-                route_handlers=[
-                    list_keys,
-                    get_key,
-                    create_key,
-                    update_key,
-                    rotate_key,
-                    revoke_key,
-                    key_audit,
-                ],
-                tags=["keys"],
-                security=BEARER,
-            ),
-            Router(
-                path="",
-                route_handlers=[
-                    documents,
-                    upload_document,
-                    update_document_meta,
-                    delete_document,
-                    document_chunks,
-                    reindex_document,
-                    reread_document,
-                ],
-                tags=["documents"],
-                security=BEARER,
-            ),
-            Router(
-                path="",
-                route_handlers=[
-                    document_pages,
-                    document_review,
-                    page_layout,
-                    put_page_layout,
-                    delete_page_layout,
-                    recognize_region,
-                    reread_page,
-                    document_page_image,
-                    document_raw,
-                ],
-                tags=["pages"],
-                security=BEARER,
-            ),
-            Router(
-                path="",
-                route_handlers=[sources, scan_sources],
-                tags=["sources"],
-                security=BEARER,
-            ),
-            Router(path="", route_handlers=[ask, ask_stream], tags=["ask"], security=BEARER),
-            Router(path="", route_handlers=[search], tags=["search"], security=BEARER),
-            Router(
-                path="",
-                route_handlers=[ingest, jobs, jobs_stream, job_status, cancel_job, retry_job],
-                tags=["jobs"],
-                security=BEARER,
-            ),
-            Router(
-                path="",
-                route_handlers=[
-                    list_recorded_sessions,
-                    recorded_session,
-                    rename_recorded_session,
-                    delete_recorded_session,
-                ],
-                tags=["sessions"],
-                security=BEARER,
-            ),
-        ],
+        route_handlers=routers(),
         openapi_config=openapi_config(),
         before_request=_guard(authenticator, keys, limiter),
         after_response=_count_usage(keys),
-        before_send=[_stamp_request_id],
+        before_send=[_stamp_headers],
         middleware=[request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
@@ -319,7 +210,7 @@ def create_app(
 def request_id_middleware(app: ASGIApp) -> ASGIApp:
     """Mint or accept the request id before a handler runs, so logs and the reply meet.
 
-    The header itself is stamped by `_stamp_request_id`: Litestar's exception middleware
+    The header itself is stamped by `_stamp_headers`: Litestar's exception middleware
     sits outside every ASGI middleware here, so a 404 or 405 for an unmatched path is sent
     without passing through this one. A `before_send` hook is the outermost send wrapper and
     sees those responses too (ADR-0070).
@@ -333,17 +224,30 @@ def request_id_middleware(app: ASGIApp) -> ASGIApp:
     return middleware
 
 
-def _stamp_request_id(message: Message, scope: Scope) -> None:
-    """Every response leaves with `X-Request-ID`, whatever produced it."""
+def _stamp_headers(message: Message, scope: Scope) -> None:
+    """Every response leaves with `X-Request-ID`, and an alias also says it is one.
+
+    `before_send` is the outermost send wrapper: it sees handler responses, error envelopes
+    and the router-level 404/405 that never reach a handler. A deprecated alias answers the
+    same body as its `/v1` twin; the difference is the three headers that announce the move
+    and its end date (ADR-0071).
+    """
     if message["type"] != "http.response.start":
         return
-    request_id = _ensure_request_id(scope)
     headers = [
         (name, value)
         for name, value in message.get("headers", [])
         if name.lower() != b"x-request-id"
     ]
-    message["headers"] = [(b"x-request-id", request_id.encode()), *headers]
+    headers.insert(0, (b"x-request-id", _ensure_request_id(scope).encode()))
+    state = scope.get("state") or {}
+    path = scope.get("path", "")
+    if state.get("legacy_alias") and not is_versioned(path):
+        headers.extend(
+            (name.lower().encode(), value.encode())
+            for name, value in deprecation_headers(path).items()
+        )
+    message["headers"] = headers
 
 
 KEY_SUBJECT_PREFIX: Final[str] = "key:"
@@ -365,9 +269,11 @@ def _key_id_of(principal: Principal) -> str | None:
 
 
 def _usage_bucket(request: Request) -> Bucket | None:
-    if request.method == "POST" and request.url.path == "/documents":
+    """Count a call under the same name whichever spelling it used."""
+    path = unversioned_path(request.url.path)
+    if request.method == "POST" and path == "/documents":
         return "uploads"
-    return _USAGE_BUCKETS.get(request.url.path)
+    return _USAGE_BUCKETS.get(path)
 
 
 def _default_rate_limits(settings: AuthSettings) -> RateLimitSettings:
@@ -399,14 +305,20 @@ def _guard(
         path = request.url.path
         if path in PUBLIC_PATHS:
             return None
+        shape = unversioned_path(path)
+        # A route reached through the pre-version spelling says so on the way out. The flag
+        # is set here rather than by a router hook: a handler-level `before_request` would
+        # replace this guard instead of running beside it (ADR-0071).
+        if not is_versioned(path) and not is_docs_path(shape):
+            request.state.legacy_alias = True
         principal = await authenticator.authenticate(request)
         request.state.principal = principal
         key_id = _key_id_of(principal)
         if key_id is not None:
             request.state.key_id = key_id
-        if is_docs_path(path):
+        if is_docs_path(shape):
             return None
-        retry_after = limiter.check(principal.subject, route_class(request.method, path))
+        retry_after = limiter.check(principal.subject, route_class(request.method, shape))
         if retry_after is None:
             return None
         # The message names no limit and no bucket: a caller learns when to retry, not

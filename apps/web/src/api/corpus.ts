@@ -29,7 +29,7 @@ export function listDocuments(params: {
   attrs?: readonly string[]
 }): Promise<DocumentsResponse> {
   return send(
-    client.GET('/documents', {
+    client.GET('/v1/documents', {
       params: {
         query: {
           after: params.after ?? null,

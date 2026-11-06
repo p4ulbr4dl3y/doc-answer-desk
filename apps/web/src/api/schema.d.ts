@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/ask": {
+    "/v1/ask": {
         parameters: {
             query?: never;
             header?: never;
@@ -21,7 +21,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ask/stream": {
+    "/v1/ask/stream": {
         parameters: {
             query?: never;
             header?: never;
@@ -52,7 +52,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents": {
+    "/v1/documents": {
         parameters: {
             query?: never;
             header?: never;
@@ -91,7 +91,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}": {
+    "/v1/documents/{document_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -124,7 +124,7 @@ export interface paths {
         patch: operations["updateDocumentMeta"];
         trace?: never;
     };
-    "/documents/{document_id}/chunks": {
+    "/v1/documents/{document_id}/chunks": {
         parameters: {
             query?: never;
             header?: never;
@@ -148,7 +148,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages": {
+    "/v1/documents/{document_id}/pages": {
         parameters: {
             query?: never;
             header?: never;
@@ -173,7 +173,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/image": {
+    "/v1/documents/{document_id}/pages/{index}/image": {
         parameters: {
             query?: never;
             header?: never;
@@ -198,7 +198,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/layout": {
+    "/v1/documents/{document_id}/pages/{index}/layout": {
         parameters: {
             query?: never;
             header?: never;
@@ -234,7 +234,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/recognize": {
+    "/v1/documents/{document_id}/pages/{index}/recognize": {
         parameters: {
             query?: never;
             header?: never;
@@ -259,7 +259,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/reread": {
+    "/v1/documents/{document_id}/pages/{index}/reread": {
         parameters: {
             query?: never;
             header?: never;
@@ -287,7 +287,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/raw": {
+    "/v1/documents/{document_id}/raw": {
         parameters: {
             query?: never;
             header?: never;
@@ -311,7 +311,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/reindex": {
+    "/v1/documents/{document_id}/reindex": {
         parameters: {
             query?: never;
             header?: never;
@@ -336,7 +336,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/reread": {
+    "/v1/documents/{document_id}/reread": {
         parameters: {
             query?: never;
             header?: never;
@@ -360,7 +360,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/review": {
+    "/v1/documents/{document_id}/review": {
         parameters: {
             query?: never;
             header?: never;
@@ -384,7 +384,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/healthz": {
+    "/v1/healthz": {
         parameters: {
             query?: never;
             header?: never;
@@ -404,7 +404,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/info": {
+    "/v1/info": {
         parameters: {
             query?: never;
             header?: never;
@@ -424,7 +424,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ingest": {
+    "/v1/ingest": {
         parameters: {
             query?: never;
             header?: never;
@@ -449,7 +449,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs": {
+    "/v1/jobs": {
         parameters: {
             query?: never;
             header?: never;
@@ -469,7 +469,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/stream": {
+    "/v1/jobs/stream": {
         parameters: {
             query?: never;
             header?: never;
@@ -492,7 +492,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/{job_id}": {
+    "/v1/jobs/{job_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -509,7 +509,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/{job_id}/cancel": {
+    "/v1/jobs/{job_id}/cancel": {
         parameters: {
             query?: never;
             header?: never;
@@ -533,7 +533,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/{job_id}/retry": {
+    "/v1/jobs/{job_id}/retry": {
         parameters: {
             query?: never;
             header?: never;
@@ -557,7 +557,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/keys": {
+    "/v1/keys": {
         parameters: {
             query?: never;
             header?: never;
@@ -581,7 +581,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/keys/audit": {
+    "/v1/keys/audit": {
         parameters: {
             query?: never;
             header?: never;
@@ -601,7 +601,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/keys/{key_id}": {
+    "/v1/keys/{key_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -629,7 +629,7 @@ export interface paths {
         patch: operations["updateKey"];
         trace?: never;
     };
-    "/keys/{key_id}/rotate": {
+    "/v1/keys/{key_id}/rotate": {
         parameters: {
             query?: never;
             header?: never;
@@ -649,7 +649,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/me": {
+    "/v1/me": {
         parameters: {
             query?: never;
             header?: never;
@@ -672,7 +672,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/readyz": {
+    "/v1/readyz": {
         parameters: {
             query?: never;
             header?: never;
@@ -698,7 +698,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/search": {
+    "/v1/search": {
         parameters: {
             query?: never;
             header?: never;
@@ -718,7 +718,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sessions": {
+    "/v1/sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -742,7 +742,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sessions/{session_id}": {
+    "/v1/sessions/{session_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -773,7 +773,7 @@ export interface paths {
         patch: operations["renameRecordedSession"];
         trace?: never;
     };
-    "/sources": {
+    "/v1/sources": {
         parameters: {
             query?: never;
             header?: never;
@@ -796,7 +796,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sources/scan": {
+    "/v1/sources/scan": {
         parameters: {
             query?: never;
             header?: never;
@@ -1628,7 +1628,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1703,7 +1703,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1783,7 +1783,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1858,7 +1858,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1885,7 +1885,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1967,7 +1967,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2053,7 +2053,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2129,7 +2129,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2214,7 +2214,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2232,7 +2232,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2335,7 +2335,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2418,7 +2418,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2436,7 +2436,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2523,7 +2523,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2541,7 +2541,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2626,7 +2626,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2644,7 +2644,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2731,7 +2731,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2749,7 +2749,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2832,7 +2832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2850,7 +2850,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2950,7 +2950,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3032,7 +3032,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3105,7 +3105,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3132,7 +3132,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3214,7 +3214,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3232,7 +3232,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3349,7 +3349,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3376,7 +3376,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3432,7 +3432,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3496,7 +3496,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3569,7 +3569,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3578,7 +3578,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3660,7 +3660,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3669,7 +3669,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3751,7 +3751,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3760,7 +3760,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3825,7 +3825,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3834,7 +3834,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3909,7 +3909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3918,7 +3918,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3974,7 +3974,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3983,7 +3983,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4056,7 +4056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4065,7 +4065,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4136,7 +4136,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4145,7 +4145,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4222,7 +4222,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4231,7 +4231,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4304,7 +4304,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a queue that is already full */
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4313,7 +4313,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4351,7 +4351,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4439,7 +4439,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4523,7 +4523,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4599,7 +4599,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4670,7 +4670,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4747,7 +4747,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4794,7 +4794,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4850,7 +4850,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description a per-caller budget is spent; retry after the `Retry-After` header */
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
             429: {
                 headers: {
                     [name: string]: unknown;

@@ -109,7 +109,7 @@ async function sendNoContent(call: Promise<WireResult<unknown>>): Promise<void> 
 }
 
 export function me(): Promise<MeResponse> {
-  return send(client.GET('/me'))
+  return send(client.GET('/v1/me'))
 }
 
 /**
@@ -117,15 +117,15 @@ export function me(): Promise<MeResponse> {
  * passes its own context to the query function, so the probe gets its own name.
  */
 export function meWith(token: string): Promise<MeResponse> {
-  return send(client.GET('/me', { headers: { Authorization: `Bearer ${token}` } }))
+  return send(client.GET('/v1/me', { headers: { Authorization: `Bearer ${token}` } }))
 }
 
 export function info(): Promise<PipelineInfo> {
-  return send(client.GET('/info'))
+  return send(client.GET('/v1/info'))
 }
 
 export function sources(): Promise<SourcesResponse> {
-  return send(client.GET('/sources'))
+  return send(client.GET('/v1/sources'))
 }
 
 /** The canonical document: pages, typed blocks, tables and its own title. */
@@ -134,7 +134,7 @@ export function documentPages(
   window: { from?: number; to?: number },
 ): Promise<PagesResponse> {
   return send(
-    client.GET('/documents/{document_id}/pages', {
+    client.GET('/v1/documents/{document_id}/pages', {
       params: {
         path: { document_id: documentId },
         query: { page_from: window.from ?? null, page_to: window.to ?? null },
@@ -156,7 +156,7 @@ export function search(body: {
   documentIds?: string[]
 }): Promise<SearchResponse> {
   return send(
-    client.POST('/search', {
+    client.POST('/v1/search', {
       body: {
         query: body.query,
         k: body.k ?? 10,
@@ -175,7 +175,7 @@ export function listSessions(params: {
   q?: string
 }): Promise<SessionsResponse> {
   return send(
-    client.GET('/sessions', {
+    client.GET('/v1/sessions', {
       params: { query: { before: params.before ?? null, limit: params.limit, q: params.q } },
     }),
   )
@@ -186,7 +186,7 @@ export function sessionDetail(
   params: { before?: number; limit?: number },
 ): Promise<SessionDetail> {
   return send(
-    client.GET('/sessions/{session_id}', {
+    client.GET('/v1/sessions/{session_id}', {
       params: {
         path: { session_id: sessionId },
         query: { before: params.before ?? null, limit: params.limit },
@@ -197,7 +197,7 @@ export function sessionDetail(
 
 export function renameSession(sessionId: string, title: string): Promise<SessionInfo> {
   return send(
-    client.PATCH('/sessions/{session_id}', {
+    client.PATCH('/v1/sessions/{session_id}', {
       params: { path: { session_id: sessionId } },
       body: { title },
     }),
@@ -206,18 +206,18 @@ export function renameSession(sessionId: string, title: string): Promise<Session
 
 export function deleteSession(sessionId: string): Promise<void> {
   return sendNoContent(
-    client.DELETE('/sessions/{session_id}', {
+    client.DELETE('/v1/sessions/{session_id}', {
       params: { path: { session_id: sessionId } },
     }),
   )
 }
 
 export function jobs(): Promise<JobsResponse> {
-  return send(client.GET('/jobs'))
+  return send(client.GET('/v1/jobs'))
 }
 
 export function job(jobId: string): Promise<JobStatus> {
-  return send(client.GET('/jobs/{job_id}', { params: { path: { job_id: jobId } } }))
+  return send(client.GET('/v1/jobs/{job_id}', { params: { path: { job_id: jobId } } }))
 }
 
 /**
@@ -225,7 +225,7 @@ export function job(jobId: string): Promise<JobStatus> {
  * truth, and the client shows that instead of pretending it stopped anything.
  */
 export function cancelJob(jobId: string): Promise<JobStatus> {
-  return send(client.POST('/jobs/{job_id}/cancel', { params: { path: { job_id: jobId } } }))
+  return send(client.POST('/v1/jobs/{job_id}/cancel', { params: { path: { job_id: jobId } } }))
 }
 
 /**
@@ -233,12 +233,12 @@ export function cancelJob(jobId: string): Promise<JobStatus> {
  * parent stays terminal. A retry already queued or running answers 409.
  */
 export function retryJob(jobId: string): Promise<JobStatus> {
-  return send(client.POST('/jobs/{job_id}/retry', { params: { path: { job_id: jobId } } }))
+  return send(client.POST('/v1/jobs/{job_id}/retry', { params: { path: { job_id: jobId } } }))
 }
 
 export function ingest(sourcesToIngest: string[]): Promise<IngestAccepted> {
   return send(
-    client.POST('/ingest', {
+    client.POST('/v1/ingest', {
       body: { paths: [], sources: sourcesToIngest },
     }),
   )
@@ -257,7 +257,7 @@ export function uploadDocument(file: File, title: string): Promise<IngestAccepte
   const trimmed = title.trim()
   if (trimmed) form.append('title', trimmed)
   return send(
-    client.POST('/documents', {
+    client.POST('/v1/documents', {
       body: { file: file.name, title: trimmed },
       bodySerializer: () => form,
     }),
@@ -271,7 +271,7 @@ export function uploadDocument(file: File, title: string): Promise<IngestAccepte
  */
 export function pageImage(documentId: string, index: number, maxSide: number): Promise<Blob> {
   return send(
-    client.GET('/documents/{document_id}/pages/{index}/image', {
+    client.GET('/v1/documents/{document_id}/pages/{index}/image', {
       params: {
         path: { document_id: documentId, index },
         query: { max_side: maxSide },
@@ -292,7 +292,7 @@ export function updateDocumentMeta(
   body: DocumentMetaRequest,
 ): Promise<DocumentInfo> {
   return send(
-    client.PATCH('/documents/{document_id}', {
+    client.PATCH('/v1/documents/{document_id}', {
       params: { path: { document_id: documentId } },
       body,
     }),
@@ -301,7 +301,7 @@ export function updateDocumentMeta(
 
 export function deleteDocument(documentId: string): Promise<DeleteReport> {
   return send(
-    client.DELETE('/documents/{document_id}', {
+    client.DELETE('/v1/documents/{document_id}', {
       params: { path: { document_id: documentId } },
     }),
   )
@@ -310,7 +310,7 @@ export function deleteDocument(documentId: string): Promise<DeleteReport> {
 /** The pages of one document a person should check, computed by the server. */
 export function documentReview(documentId: string): Promise<DocumentReview> {
   return send(
-    client.GET('/documents/{document_id}/review', {
+    client.GET('/v1/documents/{document_id}/review', {
       params: { path: { document_id: documentId } },
     }),
   )
@@ -328,7 +328,7 @@ export function putPageLayout(
   body: PageLayoutBody,
 ): Promise<PageLayout> {
   return send(
-    client.PUT('/documents/{document_id}/pages/{index}/layout', {
+    client.PUT('/v1/documents/{document_id}/pages/{index}/layout', {
       params: { path: { document_id: documentId, index } },
       body,
     }),
@@ -342,7 +342,7 @@ export function deletePageLayout(
   expectedRevision: number,
 ): Promise<PageLayout> {
   return send(
-    client.DELETE('/documents/{document_id}/pages/{index}/layout', {
+    client.DELETE('/v1/documents/{document_id}/pages/{index}/layout', {
       params: {
         path: { document_id: documentId, index },
         query: { expected_revision: expectedRevision },
@@ -364,7 +364,7 @@ export function recognizeRegion(
   box: { x0: number; y0: number; x1: number; y1: number },
 ): Promise<RegionReport> {
   return send(
-    client.POST('/documents/{document_id}/pages/{index}/recognize', {
+    client.POST('/v1/documents/{document_id}/pages/{index}/recognize', {
       params: { path: { document_id: documentId, index } },
       body: { box: [box.x0, box.y0, box.x1, box.y1] },
     }),
@@ -386,7 +386,7 @@ export function recognizeRegion(
  */
 export function rereadPage(documentId: string, index: number): Promise<RereadPageReport> {
   return send(
-    client.POST('/documents/{document_id}/pages/{index}/reread', {
+    client.POST('/v1/documents/{document_id}/pages/{index}/reread', {
       params: { path: { document_id: documentId, index } },
     }),
   )
@@ -395,7 +395,7 @@ export function rereadPage(documentId: string, index: number): Promise<RereadPag
 /** Queue a re-read of the whole document; human pages are left alone (ADR-0044). */
 export function rereadDocument(documentId: string): Promise<IngestAccepted> {
   return send(
-    client.POST('/documents/{document_id}/reread', {
+    client.POST('/v1/documents/{document_id}/reread', {
       params: { path: { document_id: documentId } },
     }),
   )
@@ -403,7 +403,7 @@ export function rereadDocument(documentId: string): Promise<IngestAccepted> {
 
 export function reindexDocument(documentId: string): Promise<ReindexReport> {
   return send(
-    client.POST('/documents/{document_id}/reindex', {
+    client.POST('/v1/documents/{document_id}/reindex', {
       params: { path: { document_id: documentId } },
     }),
   )
@@ -411,7 +411,7 @@ export function reindexDocument(documentId: string): Promise<ReindexReport> {
 
 /** Compare the connector with the index; nothing is ingested by this call. */
 export function scanSources(): Promise<ScanReport> {
-  return send(client.POST('/sources/scan'))
+  return send(client.POST('/v1/sources/scan'))
 }
 
 // --- access -----------------------------------------------------------------
@@ -421,25 +421,25 @@ export function scanSources(): Promise<ScanReport> {
 // exists only in that response, and there is deliberately no call that reads one back.
 
 export function listKeys(): Promise<KeysResponse> {
-  return send(client.GET('/keys'))
+  return send(client.GET('/v1/keys'))
 }
 
 export function createKey(body: CreateKeyRequest): Promise<CreatedKey> {
-  return send(client.POST('/keys', { body }))
+  return send(client.POST('/v1/keys', { body }))
 }
 
 export function updateKey(keyId: string, body: UpdateKeyRequest): Promise<KeyView> {
-  return send(client.PATCH('/keys/{key_id}', { params: { path: { key_id: keyId } }, body }))
+  return send(client.PATCH('/v1/keys/{key_id}', { params: { path: { key_id: keyId } }, body }))
 }
 
 export function rotateKey(keyId: string): Promise<CreatedKey> {
-  return send(client.POST('/keys/{key_id}/rotate', { params: { path: { key_id: keyId } } }))
+  return send(client.POST('/v1/keys/{key_id}/rotate', { params: { path: { key_id: keyId } } }))
 }
 
 export function revokeKey(keyId: string): Promise<void> {
-  return sendNoContent(client.DELETE('/keys/{key_id}', { params: { path: { key_id: keyId } } }))
+  return sendNoContent(client.DELETE('/v1/keys/{key_id}', { params: { path: { key_id: keyId } } }))
 }
 
 export function keyAudit(): Promise<KeyAudit> {
-  return send(client.GET('/keys/audit'))
+  return send(client.GET('/v1/keys/audit'))
 }

@@ -110,7 +110,7 @@ def test_the_schema_is_what_a_client_codes_against(tmp_path: Path) -> None:
         "sessions",
     ]
 
-    ask = schema["paths"]["/ask"]["post"]
+    ask = schema["paths"]["/v1/ask"]["post"]
     assert ask["security"] == [{"BearerAuth": []}], "a secured route must say how to authenticate"
     assert ask["tags"] == ["ask"]
     assert {"400", "401", "403", "429", "503"} <= set(ask["responses"]), (
@@ -121,12 +121,17 @@ def test_the_schema_is_what_a_client_codes_against(tmp_path: Path) -> None:
     error = schema["components"]["schemas"]["ErrorResponse"]
     assert error["required"] == ["error"]
 
-    assert "security" not in schema["paths"]["/healthz"]["get"], "a probe must not ask for a token"
-    stream = schema["paths"]["/ask/stream"]["post"]["responses"]["200"]["content"]
+    probe = schema["paths"]["/v1/healthz"]["get"]
+    assert "security" not in probe, "a probe must not ask for a token"
+    stream = schema["paths"]["/v1/ask/stream"]["post"]["responses"]["200"]["content"]
     assert "text/event-stream" in stream, "an SSE endpoint must not claim application/json"
-    assert "415" in schema["paths"]["/documents/{document_id}/raw"]["get"]["responses"]
-    assert "413" in schema["paths"]["/documents"]["post"]["responses"]
-    assert "409" in schema["paths"]["/jobs/{job_id}/cancel"]["post"]["responses"]
+    assert "415" in schema["paths"]["/v1/documents/{document_id}/raw"]["get"]["responses"]
+    assert "413" in schema["paths"]["/v1/documents"]["post"]["responses"]
+    assert "409" in schema["paths"]["/v1/jobs/{job_id}/cancel"]["post"]["responses"]
+
+    assert all(path.startswith("/v1/") for path in schema["paths"]), (
+        "the document describes one spelling: a generated client must not learn the alias"
+    )
 
     operations = _operations(schema)
     identifiers = [operation["operationId"] for operation in operations]
@@ -223,3 +228,28 @@ async def test_an_idle_stream_sends_a_keep_alive(monkeypatch: pytest.MonkeyPatch
     assert isinstance(frames[0], ServerSentEventMessage)
     assert frames[0].comment == "keep-alive"
     assert frames[0].data is None
+
+
+def test_the_old_spelling_answers_with_a_sunset_date(tmp_path: Path) -> None:
+    """A client written before the move keeps working, and learns when it stops working."""
+    with _client(tmp_path) as client:
+        canonical = client.post("/v1/ask", json={"query": "кто подписал"}, headers=BEARER)
+        legacy = client.post("/ask", json={"query": "кто подписал"}, headers=BEARER)
+        anonymous = client.get("/documents")
+        probe = client.get("/healthz")
+        versioned_probe = client.get("/v1/healthz")
+        schema = client.get("/schema/openapi.json", headers=BEARER)
+
+    assert canonical.status_code == 200
+    assert legacy.status_code == canonical.status_code
+    assert legacy.json() == canonical.json(), "an alias is the same handler, not a copy"
+    assert "deprecation" not in canonical.headers
+    assert legacy.headers["deprecation"] == "@1794009600"
+    assert legacy.headers["sunset"] == "Sun, 07 Nov 2027 00:00:00 GMT"
+    assert legacy.headers["link"] == '</v1/ask>; rel="successor-version"'
+    assert anonymous.status_code == 401
+    assert anonymous.headers["deprecation"].startswith("@"), "a refusal is deprecation too"
+    assert probe.status_code == 200
+    assert versioned_probe.status_code == 200
+    assert "deprecation" not in probe.headers, "a probe is infrastructure, not an API call"
+    assert "deprecation" not in schema.headers, "the schema is not versioned either"

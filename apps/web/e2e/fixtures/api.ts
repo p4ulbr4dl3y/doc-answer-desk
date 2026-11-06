@@ -144,7 +144,7 @@ const documentsOne: Handler = (route) => {
       }),
     })
   }
-  const id = new URL(route.request().url()).pathname.split('/')[2]
+  const id = apiPath(route.request().url()).split('/')[2]
   const document = DOCUMENTS.find((item) => item.document_id === id) ?? DOCUMENTS[0]
   return route.fulfill({
     status: 200,
@@ -154,7 +154,7 @@ const documentsOne: Handler = (route) => {
 }
 
 const documentsPages: Handler = (route) => {
-  const id = new URL(route.request().url()).pathname.split('/')[2] ?? DOCUMENT_ID
+  const id = apiPath(route.request().url()).split('/')[2] ?? DOCUMENT_ID
   return route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -171,7 +171,7 @@ const sessionsOne: Handler = (route) => {
     })
   }
   if (route.request().method() === 'DELETE') return route.fulfill({ status: 204, body: '' })
-  const id = new URL(route.request().url()).pathname.split('/')[2]
+  const id = apiPath(route.request().url()).split('/')[2]
   const detail = id === SESSION_OTPUSK.session.session_id ? SESSION_OTPUSK : SESSION_DOGOVOR
   return route.fulfill({
     status: 200,
@@ -182,7 +182,7 @@ const sessionsOne: Handler = (route) => {
 
 const keysOne: Handler = (route) => {
   if (route.request().method() === 'DELETE') return route.fulfill({ status: 204, body: '' })
-  const id = new URL(route.request().url()).pathname.split('/')[2]
+  const id = apiPath(route.request().url()).split('/')[2]
   return route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -191,7 +191,7 @@ const keysOne: Handler = (route) => {
 }
 
 const jobsOne: Handler = (route) => {
-  const id = new URL(route.request().url()).pathname.split('/')[2]
+  const id = apiPath(route.request().url()).split('/')[2]
   return route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -213,6 +213,17 @@ const jobsOne: Handler = (route) => {
  * Matching on `pathname` removes all three at once: a path is either `/documents` or
  * `/documents/:id/pages`, never both, and a navigation is told apart by its resource type.
  */
+
+/**
+ * The path a rule matches: the API answers under `/v1`, the rules name the resource.
+ *
+ * Stripping the prefix here keeps every rule one shape (`^/documents/([^/]+)$`) and the
+ * `split('/')[2]` id extraction below correct, instead of teaching forty regexes a version.
+ */
+function apiPath(url: string): string {
+  const { pathname } = new URL(url)
+  return pathname.startsWith('/v1/') ? pathname.slice(3) : pathname
+}
 
 type Rule = {
   /** `^/documents$`, or `^/documents/([^/]+)/pages$` — anchored, so prefixes never collide. */
@@ -394,7 +405,7 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
     // The bundle, the fonts, the favicon: the real files, served by the real server.
     if (request.resourceType() === 'document') return route.fallback()
 
-    const { pathname } = new URL(request.url())
+    const pathname = apiPath(request.url())
     for (const rule of rules) {
       if (rule.method && rule.method !== request.method()) continue
       const match = rule.path.exec(pathname)
