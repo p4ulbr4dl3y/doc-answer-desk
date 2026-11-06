@@ -78,3 +78,24 @@ def test_a_prompt_over_the_limit_is_skipped_not_truncated(tmp_path: pathlib.Path
 def test_limit_stops_the_mix(tmp_path: pathlib.Path) -> None:
     path = write(tmp_path, [row(f"c{index}", turn="tool_call") for index in range(5)])
     assert len(TRAIN.load_rows(path, FakeTokenizer(), 2, 10_000)) == 2
+
+
+def test_a_search_that_brings_a_new_chunk_is_not_scored_as_a_repeat() -> None:
+    """The trainer's turn must carry what the prompt showed, not what the search added.
+
+    Passing the union made the observation a subset of itself, so `search_repeated` (-0.2) fired
+    on every search and `search_found` could never fire: the pilot scored -0.2 with zero spread
+    on every group and learned nothing while looking healthy.
+    """
+    import sys
+
+    sys.path.insert(0, str(REPO / "labs"))
+    from deep_reward import score
+
+    shown = frozenset({"aaaaaaaabbbbbbbb"})
+    observation = "[ccccccccdddddddd] document=x pages=0-1\nвыручка 38,7 млрд руб."
+    turn = TRAIN.tool_turn("<tool_call>{'name': 'search_documents'}</tool_call>", observation, shown)
+    assert turn.seen_ids == shown
+    result = score(turn, reference="38,7", category="", fact_visible=False)
+    assert result.terms["search_repeated"] == 0
+    assert result.terms["search_found"] > 0

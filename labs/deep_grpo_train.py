@@ -103,6 +103,21 @@ def load_rows(path: pathlib.Path, tokenizer, limit: int, max_tokens: int) -> lis
     return picked
 
 
+def tool_turn(body: str, observation: str, shown: frozenset[str]):
+    """The turn a search decision is scored as.
+
+    `seen_ids` is what the prompt already showed, *before* the call. Passing what the model has
+    after it - prompt plus observation - makes every observation a subset of itself, so every
+    search reads as a repeat: `search_repeated` fires on all of them, `search_found` never does,
+    and a group of completions that all search scores -0.2 with zero spread. That is a silent
+    failure - the run trains, the loss moves, and nothing is learned - so the constructor is
+    pinned by a test.
+    """
+    from deep_reward import Turn
+
+    return Turn(kind="tool_call", text=body, observation=observation, seen_ids=shown)
+
+
 def main() -> None:
     args = parse_args()
     import sys
@@ -169,12 +184,7 @@ def main() -> None:
                     continue
                 shown = chunks(seen[index])
                 observed = env.call(queries, seen_ids=sorted(shown), anchor=anchor[index])
-                turn = Turn(
-                    kind="tool_call",
-                    text=body,
-                    observation=observed.text,
-                    seen_ids=shown | frozenset(observed.ids),
-                )
+                turn = tool_turn(body, observed.text, shown)
                 by_kind["tool_call"] += 1
             else:
                 turn = Turn(
