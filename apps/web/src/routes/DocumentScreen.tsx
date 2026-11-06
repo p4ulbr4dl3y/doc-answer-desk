@@ -214,28 +214,20 @@ export function DocumentScreen() {
         source={source}
       />
 
-      <DocumentHeader
-        title={title}
-        source={source}
-        subtitle={subtitle}
-        fromFile={fromFile}
-        renaming={actions.renaming}
-        draft={actions.draft}
-        onDraft={actions.setDraft}
-        onSaveTitle={() => void actions.saveTitle()}
-        onCancelRename={() => actions.setRenaming(false)}
-        renamingPending={actions.renamingPending}
-        confirmReread={actions.confirmReread}
-        correctedCount={correctedCount}
-        onReread={() => void actions.readDocumentAgain()}
-        rereadPending={actions.rereadingDocument}
-        onCancelReread={() => actions.setConfirmReread(false)}
-        rereadQueued={actions.rereadQueued}
-        confirmDelete={actions.confirmDelete}
-        onDelete={() => void actions.deleteDocument()}
-        deletePending={actions.deleting}
-        onCancelDelete={() => actions.setConfirmDelete(false)}
-      />
+      {/* The head sits on the sheet's axis, not on the column's: the title, the page count
+          and the first line of text begin on one x, and the 288px of desk that used to
+          stand between a left-aligned head and a centred sheet is gone. The toolbar keeps
+          the column, because its two ends are the screen's two ends. */}
+      <div className="mx-auto w-full max-w-sheet">
+        <DocumentHeader
+          title={title}
+          source={source}
+          subtitle={subtitle}
+          fromFile={fromFile}
+          correctedCount={correctedCount}
+          actions={actions}
+        />
+      </div>
 
       <DocumentErrors
         renameError={actions.renameError}

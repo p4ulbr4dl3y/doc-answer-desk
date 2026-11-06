@@ -164,6 +164,12 @@ export function AppLayout() {
     )
   }
 
+  // A skip target, not a control: the ring would draw a box around the whole page, so the
+  // target drops it under the same `focus-visible` state the rest of the app rings in.
+  const mainClass = `mx-auto w-full max-w-7xl px-4 pb-28 focus-visible:outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${
+    session ? 'md:pb-0' : 'md:pb-16'
+  } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`
+
   return (
     <div className="min-h-dvh md:flex md:flex-col">
       <a
@@ -234,10 +240,7 @@ export function AppLayout() {
               Загрузка
               {running.length > 0 ? (
                 <>
-                  <span
-                    aria-hidden="true"
-                    className="ml-1.5 size-1.5 rounded-full bg-marker"
-                  />
+                  <span aria-hidden="true" className="ml-1.5 size-1.5 rounded-full bg-marker" />
                   <span className="sr-only">
                     {fraction ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
                   </span>
@@ -272,14 +275,7 @@ export function AppLayout() {
         </div>
       </header>
 
-      <main
-        id="content"
-        ref={contentRef}
-        tabIndex={-1}
-        className={`mx-auto w-full max-w-7xl px-4 pb-28 outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${ // design-allow: R6 ADR-0038
-          session ? 'md:pb-0' : 'md:pb-16'
-        } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`}
-      >
+      <main id="content" ref={contentRef} tabIndex={-1} className={mainClass}>
         <Outlet />
       </main>
 

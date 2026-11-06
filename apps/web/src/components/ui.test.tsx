@@ -3,7 +3,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import { Button, Checkbox, Radio, Select } from '@/components/ui'
+import { Select } from '@/components/select'
+import { Button, Checkbox, Radio } from '@/components/ui'
 import { ConfirmInline } from '@/components/ConfirmInline'
 
 describe('the drawn checkbox', () => {

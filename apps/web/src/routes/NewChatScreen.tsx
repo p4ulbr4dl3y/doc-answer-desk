@@ -135,7 +135,7 @@ export function NewChatScreen() {
   )
 
   return (
-    <div className="grid items-start gap-10 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
+    <div className="grid content-start items-start gap-10 md:flex-1 lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] lg:justify-center lg:gap-14 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem] 2xl:gap-12">
       {/* The left margin carries what the question is asked against: the corpus. It is a
           fact, not a prompt suggestion, and it sits where the dialogue's index sits, so
           the text keeps one place on the screen from the first visit onward. */}
@@ -159,9 +159,14 @@ export function NewChatScreen() {
       <div
         className={`min-w-0 2xl:order-2 ${
           asking
-            ? // `self-stretch` overrides the grid's `items-start`: the column has to reach
-              // the window's bottom edge for the dock to sit on it.
-              'flex min-h-[70dvh] w-full flex-col gap-6 self-stretch'
+            ? // `self-stretch` overrides the grid's `items-start`: the column has to reach the
+              // window's bottom edge for the dock to sit on it. That bottom edge exists only
+              // on a wide screen, where the dialogue and its index stand side by side and
+              // the column is the screen. A one-column grid below `lg` has no second row to
+              // trade with, so `70dvh` there was a rectangle of nothing under the composer —
+              // the dock is `fixed` on a phone and `sticky` on a desktop, and neither needs
+              // the height invented for it.
+              'flex w-full flex-col gap-6 self-stretch lg:min-h-[70dvh]'
             : 'space-y-7'
         }`}
       >

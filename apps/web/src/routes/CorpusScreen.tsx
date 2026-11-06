@@ -9,17 +9,11 @@ import {
   useMe,
   useUpdateDocumentMeta,
 } from '@/api/queries'
-import { ConfirmInline } from '@/components/ConfirmInline'
 import { DocumentRow } from '@/components/DocumentRow'
-import {
-  Button,
-  Card,
-  Checkbox,
-  EmptyState,
-  ErrorNotice,
-  PageHeader,
-  Select,
-} from '@/components/ui'
+import { Select } from '@/components/select'
+
+import { SelectionBar } from './corpus/SelectionBar'
+import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
 import { chipClass } from '@/lib/chip'
 import {
   encodeTag,
@@ -363,152 +357,31 @@ export function CorpusScreen() {
         phone the bar sits at the very top, above the system inset.
       */}
       {selectedIds.length > 0 ? (
-        <div
-          // Under the chrome that is actually there: 57px on a desktop, nothing on a phone
-          // where the header is hidden, plus the notch. A constant of 64px left a band of
-          // rows sliding through the gap above the bar.
-          style={{ top: `calc(${inset}px + env(safe-area-inset-top))` }}
-          className="sticky z-20 rounded-panel border border-rule-strong bg-sheet px-3 py-2 shadow-pop"
-        >
-          {/*
-            What is selected on the left, what can be done with it on the right: one
-            edge per question. The destructive action is the second step of a two-step
-            confirm, so it can stand next to the primary without a separator between them.
-          */}
-          <div
-            className="flex flex-wrap items-center gap-x-2 gap-y-1.5"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && tagsOpen) setTagsOpen(false)
-            }}
-          >
-            <p className="text-small font-medium text-ink">
-              Выбрано: <span className="numeric">{documentsLabel(selectedIds.length)}</span>
-            </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSelected(new Set())
-                setTagsOpen(false)
-                setConfirmDelete(false)
-              }}
-              disabled={busy}
-            >
-              Снять выбор
-            </Button>
-
-            {confirmDelete ? (
-              <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
-                <p className="text-caption text-ink-soft">
-                  Удалить <span className="numeric">{selectedIds.length}</span> без возврата?
-                </p>
-                <ConfirmInline
-                  actionLabel="Да, удалить"
-                  busyLabel="Удаляю…"
-                  busy={busy}
-                  onCancel={() => setConfirmDelete(false)}
-                  onConfirm={() => void deleteSelected()}
-                  className="max-md:w-full"
-                />
-              </div>
-            ) : (
-              <div className="ml-auto flex items-center gap-2 max-md:w-full">
-                {canEdit ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-expanded={tagsOpen}
-                    onClick={() => {
-                      setTagsOpen((open) => !open)
-                      // Two intents never share the bar: a delete confirm is not a place
-                      // to type a tag.
-                      setConfirmDelete(false)
-                    }}
-                    disabled={busy}
-                    // Open is the same step the rows take, not the page ground: a pressed
-                    // control painted with `bg-paper` digs a hole in the card in the dark theme.
-                    className={tagsOpen ? 'bg-rule/60 text-ink' : ''}
-                  >
-                    Теги
-                  </Button>
-                ) : null}
-                {canEdit ? (
-                  <Button
-                    variant="quietDanger"
-                    size="sm"
-                    onClick={() => {
-                      setConfirmDelete(true)
-                      setTagsOpen(false)
-                    }}
-                    disabled={busy}
-                  >
-                    Удалить
-                  </Button>
-                ) : null}
-                <Button size="sm" onClick={askSelected} disabled={busy} className="max-md:flex-1">
-                  Спросить по выбранным
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {/*
-            A form, not a caption: every field gets its label above it and its own line,
-            and the row is as wide as its controls — nothing stretches into the empty
-            half of the bar.
-          */}
-          {canEdit && tagsOpen ? (
-            <form
-              className="mt-2 flex flex-wrap items-end gap-2 border-t border-rule pt-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void assignTag()
-              }}
-            >
-              <label className="block w-full text-caption text-ink-soft md:w-40">
-                Тег
-                <input
-                  autoFocus
-                  value={tagKey}
-                  onChange={(event) => setTagKey(event.target.value)}
-                  placeholder="коллекция"
-                  maxLength={64}
-                  className="field mt-1 block w-full"
-                />
-              </label>
-              <label className="block w-full text-caption text-ink-soft md:w-40">
-                Значение
-                <input
-                  value={tagValue}
-                  onChange={(event) => setTagValue(event.target.value)}
-                  placeholder="2026"
-                  maxLength={64}
-                  className="field mt-1 block w-full"
-                />
-              </label>
-              <Button
-                type="submit"
-                variant="secondary"
-                size="sm"
-                disabled={busy || !tagKey.trim()}
-                className="max-md:w-full"
-              >
-                Назначить
-              </Button>
-            </form>
-          ) : null}
-
-          {progress ? (
-            <p role="status" className="numeric font-mono text-caption text-ink-faint">
-              Обработка {progress.done} из {progress.total}
-            </p>
-          ) : null}
-          {actionError ? (
-            <p role="alert" className="text-caption text-rust">
-              {actionError}
-            </p>
-          ) : null}
-        </div>
+        <SelectionBar
+          count={selectedIds.length}
+          inset={inset}
+          canEdit={canEdit}
+          busy={busy}
+          tagsOpen={tagsOpen}
+          onTagsOpen={setTagsOpen}
+          confirm={confirmDelete}
+          onConfirmDelete={setConfirmDelete}
+          onDelete={() => void deleteSelected()}
+          onAsk={askSelected}
+          onClear={() => {
+            setSelected(new Set())
+            setTagsOpen(false)
+            setConfirmDelete(false)
+          }}
+          tagKey={tagKey}
+          tagValue={tagValue}
+          onTagKey={setTagKey}
+          onTagValue={setTagValue}
+          onAssignTag={() => void assignTag()}
+          assignable={!busy && tagKey.trim().length > 0}
+          progress={progress}
+          error={actionError}
+        />
       ) : null}
 
       {/*

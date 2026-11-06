@@ -7,7 +7,7 @@ import type { DocumentInfo, SessionInfo } from '@/api/types'
 import { chord } from '@/lib/keys'
 import { OPTION_BASE, optionTone, revealOption } from '@/lib/listbox'
 import { elideUnderNames } from '@/lib/format'
-import { PALETTE_EVENT, groupItems, paletteItems, rankItems } from '@/lib/palette'
+import { PALETTE_EVENT, groupItems, paletteItems, paletteRows, rankItems } from '@/lib/palette'
 import type { PaletteItem } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { setTheme } from '@/lib/theme'
@@ -173,8 +173,10 @@ export function PaletteDialog({
   const [active, setActive] = useState(0)
   const dialogRef = useRef<HTMLDivElement>(null)
 
+  // The menu shows destinations; a preference appears once the query names it, so the list
+  // opens on where a reader can go rather than on how they would like it to look.
   const ranked = useMemo(
-    () => rankItems(query, paletteItems({ documents, sessions })),
+    () => rankItems(query, paletteRows(query, paletteItems({ documents, sessions }))),
     [query, documents, sessions],
   )
   // Two documents can share a name and be told apart only by their file. The part those

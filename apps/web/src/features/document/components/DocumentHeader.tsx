@@ -5,6 +5,11 @@ import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
 import { scrollBehavior } from '@/lib/scroll'
 
+import type { useDocumentActions } from '../hooks/useDocumentActions'
+
+/** What the head can do to the whole document; the hook owns the state. */
+type DocumentActions = ReturnType<typeof useDocumentActions>
+
 /**
  * The head of a document: its name, and the three questions about the whole document.
  *
@@ -18,44 +23,38 @@ export function DocumentHeader({
   source,
   subtitle,
   fromFile,
-  renaming,
-  draft,
-  onDraft,
-  onSaveTitle,
-  onCancelRename,
-  renamingPending,
-  confirmReread,
   correctedCount,
-  onReread,
-  rereadPending,
-  onCancelReread,
-  rereadQueued,
-  confirmDelete,
-  onDelete,
-  deletePending,
-  onCancelDelete,
+  actions,
 }: {
   title: string
   source: string
   subtitle: string
   fromFile: boolean
-  renaming: boolean
-  draft: string
-  onDraft: (value: string) => void
-  onSaveTitle: () => void
-  onCancelRename: () => void
-  renamingPending: boolean
-  confirmReread: boolean
+  /** Pages a person already corrected: the re-read question quotes the count. */
   correctedCount: number
-  onReread: () => void
-  rereadPending: boolean
-  onCancelReread: () => void
-  rereadQueued: boolean
-  confirmDelete: boolean
-  onDelete: () => void
-  deletePending: boolean
-  onCancelDelete: () => void
+  /** The rename, the re-read and the delete, with their own state (`useDocumentActions`). */
+  actions: DocumentActions
 }) {
+  const {
+    renaming,
+    draft,
+    setDraft: onDraft,
+    saveTitle: onSaveTitle,
+    setRenaming,
+    confirmReread,
+    setConfirmReread,
+    readDocumentAgain: onReread,
+    rereadingDocument: rereadPending,
+    renamingPending,
+    rereadQueued,
+    confirmDelete,
+    setConfirmDelete,
+    deleteDocument: onDelete,
+    deleting: deletePending,
+  } = actions
+  const onCancelRename = () => setRenaming(false)
+  const onCancelReread = () => setConfirmReread(false)
+  const onCancelDelete = () => setConfirmDelete(false)
   const rereadRef = useRef<HTMLDivElement>(null)
   const deleteRef = useRef<HTMLDivElement>(null)
 
@@ -68,15 +67,14 @@ export function DocumentHeader({
     node?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
   }, [confirmReread, confirmDelete])
 
+  // The name of the document, not an interface label: the optical tracking is part of the
+  // serif setting, and a file name takes the mono it is actually stored in.
+  const titleClass = `${fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading'} line-clamp-3 break-words tracking-[-0.01em] text-ink` // design-allow: R3 ADR-0038
+
   return (
     <header className="relative space-y-3 border-b border-rule pb-4">
       <div className="min-w-0">
-        <h1
-          className={`line-clamp-3 break-words tracking-[-0.01em] text-ink ${ // design-allow: R3 ADR-0038
-            fromFile ? 'font-mono text-read break-all' : 'font-serif text-heading'
-          }`}
-          title={source && source !== title ? source : title}
-        >
+        <h1 className={titleClass} title={source && source !== title ? source : title}>
           {title}
         </h1>
         {subtitle ? (

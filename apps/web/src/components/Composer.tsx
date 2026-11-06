@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
-import { chipClass } from '@/lib/chip'
-import type { Panel, PanelSide } from '@/lib/popover'
+import type { Panel } from '@/lib/popover'
 import { anchorOffset, coverOwnCard, roomAround, stickyTopInset } from '@/lib/popover'
 
-import { DocumentPicker } from './DocumentPicker'
+import { AttachPanel, AttachedDocuments } from './attach'
+import { PANEL_PLACE } from './panelPlace'
 import type { DocumentOption } from './DocumentPicker'
 import { Button } from './ui'
 
@@ -27,16 +27,6 @@ function roomAt(node: Element | null): Panel {
   // leaving the window; and the sticky masthead is not room, it is chrome.
   const inset = stickyTopInset()
   return coverOwnCard(box, roomAround(box, undefined, inset), undefined, inset)
-}
-
-/**
- * Where a panel sits relative to the card: above it, below it, or in its place. `over`
- * follows the card's own bottom edge, so the panel grows upwards over the composer.
- */
-const PANEL_PLACE: Record<PanelSide, string> = {
-  up: 'md:bottom-full md:mb-2',
-  down: 'md:top-full md:mt-2',
-  over: 'md:bottom-0',
 }
 
 type ComposerProps = {
@@ -232,56 +222,22 @@ export function Composer({
         send()
       }}
     >
-      {selected.length > 0 ? (
-        <ul aria-label="Вопрос по документам" className="flex flex-wrap gap-1 px-2 pt-2">
-          {selected.map((doc) => (
-            // A chip is one long document title wide unless it is allowed to shrink: a flex
-            // item's automatic minimum is its content, so `truncate` inside never had a
-            // width to truncate to and the chip hung past the composer's edge.
-            <li key={doc.id} className="min-w-0">
-              <span className={chipClass(false, 'max-w-full min-w-0 gap-1')}>
-                {/* The full title stays reachable where the chip cuts it, and the remove
-                    button already names it for a screen reader. */}
-                <span className="truncate" title={doc.name}>
-                  {doc.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onRemoveDocument?.(doc.id)}
-                  aria-label={`Убрать ${doc.name}`}
-                  // A 32px glyph, a 44px target on touch.
-                  className="relative flex size-8 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors after:absolute after:-inset-1.5 after:content-[''] can-hover:bg-rule can-hover:text-ink md:after:hidden"
-                >
-                  ×
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <AttachedDocuments selected={selected} onRemove={onRemoveDocument} />
       {/* On a phone the picker opens inside the composer, where the keyboard leaves no
           room for a floating panel; on a wide screen it is a popover above the field. */}
-      {picker ? (
-        <div
-          ref={pickerRef}
-          style={{ right: anchor.picker, maxHeight: room.picker.size || undefined }}
-          className={`flex min-h-0 flex-col border-b border-rule p-2 md:absolute md:w-80 md:border-0 md:p-0 ${PANEL_PLACE[room.picker.side]}`}
-        >
-          <DocumentPicker
-            options={offered}
-            attached={selected}
-            // The composer sits on a corpus it only partly holds: the index is asked once
-            // the loaded rows stop answering.
-            searchable
-            onPick={pick}
-            onClose={() => {
-              setPicker(false)
-              triggerRef.current?.focus()
-            }}
-            className="flex min-h-0 flex-col md:rounded-panel md:border md:border-rule-strong md:bg-sheet md:p-3 md:shadow-pop"
-          />
-        </div>
-      ) : null}
+      <AttachPanel
+        open={picker}
+        panelRef={pickerRef}
+        options={offered}
+        attached={selected}
+        onPick={pick}
+        onClose={() => {
+          setPicker(false)
+          triggerRef.current?.focus()
+        }}
+        anchor={anchor.picker}
+        room={room.picker}
+      />
 
       {/* The field keeps its place and its height while the answer runs: a panel that grows
           and shrinks with the turn moves the one control the reader is aiming at. What it

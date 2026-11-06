@@ -19,7 +19,8 @@ import { ApiError, describeError } from '@/lib/errors'
 import { plural } from '@/lib/format'
 
 import { ConfirmInline } from './ConfirmInline'
-import { Button, Select } from './ui'
+import { Select } from './select'
+import { Button } from './ui'
 
 /** What the server answered: the new revision, or the reason the write was refused. */
 export type CorrectionResult = { saved: true; revision: number } | { saved: false; error: unknown }

@@ -7,6 +7,7 @@ import {
   documentItems,
   groupItems,
   paletteItems,
+  paletteRows,
   rankItems,
   sessionItems,
 } from './palette'
@@ -57,6 +58,22 @@ describe('action items', () => {
         .slice(-3)
         .map((item) => item.title),
     ).toEqual(['Тема: светлая', 'Тема: тёмная', 'Тема: как в системе'])
+  })
+
+  it('opens on the places and holds the theme back until it is asked for', () => {
+    // The palette is a way to go somewhere; three theme rows at the top of an untouched
+    // list made it open on a preference. They stay reachable — ADR-0039 — by their word.
+    const items = paletteItems({ documents: [document('doc-1', 'Договор')], sessions: [] })
+    expect(paletteRows('', items).map((item) => item.title)).toEqual([
+      'Новый диалог',
+      'Загрузить документы',
+      'Поиск по тексту',
+      'Все документы',
+      'Договор',
+    ])
+    expect(paletteRows('тема', items).map((item) => item.title)).toEqual(
+      expect.arrayContaining(['Тема: светлая', 'Тема: тёмная', 'Тема: как в системе']),
+    )
   })
 })
 
