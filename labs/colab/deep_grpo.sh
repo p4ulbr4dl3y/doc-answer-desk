@@ -29,7 +29,10 @@ TOKEN_FILE=${TOKEN_FILE:-$HOME/.cache/ocrrag/deep-trace/env.token}
 DATA=${DATA:-$HOME/.cache/ocrrag/sft/dataset/deep-v1.1}
 HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-lora-v2}
 
-cd "$(dirname "$0")/../.." || exit 1
+HERE=$(cd "$(dirname "$0")" && pwd)
+cd "$HERE/../.." || exit 1
+# `lib.sh`: long steps run detached, so the local side does not pin a core while the card works.
+. "$HERE/lib.sh"
 
 [ -f "$DATA/train.jsonl" ] || { echo "нет $DATA/train.jsonl" >&2; exit 1; }
 [ -n "$URL" ] || { echo "нужен URL среды (мост к firebat или локальный env-сервер)" >&2; exit 1; }
@@ -62,22 +65,43 @@ timeout 900 colabx -a "$ACC" sh 'cd /content && tar xzf labs-grpo.tgz' --timeout
 echo "== deps"
 # trl is pinned: the GRPO trainer's arguments are the version's arguments, and 1.17.1 is the one
 # the smoke ran on. torchao 0.10.0 breaks peft's import on this image and is removed.
-timeout 1800 colabx -a "$ACC" sh 'pip install -q "trl==1.17.1" "transformers>=4.57" peft accelerate; pip uninstall -y -q torchao' --timeout 1700 >/dev/null || exit 1
+tmp=$(mktemp)
+cat > "$tmp" <<'CMD'
+pip install -q "trl==1.17.1" "transformers>=4.57" peft accelerate
+pip uninstall -y -q torchao || true
+CMD
+detach deps "$tmp" 1800 || exit 1
+rc=$(await_job deps 20)
+rm -f "$tmp"
+[ "$rc" = 0 ] || { echo "зависимости не встали ($rc)" >&2; exit 1; }
 
 echo "== checkpoint"
-timeout 1800 colabx -a "$ACC" sh "HF_TOKEN=\$(cat /content/.hf_token 2>/dev/null) python /content/labs/colab/pull_adapter.py --repo $HUB --step $STEP --out /content/adapter" --timeout 1700 >/dev/null || exit 1
+tmp=$(mktemp)
+printf 'HF_TOKEN=$(cat /content/.hf_token 2>/dev/null) python /content/labs/colab/pull_adapter.py --repo %s --step %s --out /content/adapter\n' "$HUB" "$STEP" > "$tmp"
+detach pull "$tmp" 1800 || exit 1
+rc=$(await_job pull 20)
+rm -f "$tmp"
+[ "$rc" = 0 ] || { echo "чекпойнт не скачался ($rc)" >&2; exit 1; }
 resolved=$(timeout 300 colabx -a "$ACC" sh 'cat /content/adapter/STEP' --timeout 280 | uv run python -c 'import json,sys; print(json.load(sys.stdin).get("stdout","").strip())')
 [ -n "$resolved" ] || { echo "не удалось определить чекпойнт" >&2; exit 1; }
 echo "== adapter checkpoint $resolved"
 
 echo "== pilot $STEPS steps, rows=$ROWS generations=$GENERATIONS"
 started=$(date +%s)
-timeout 14400 colabx -a "$ACC" sh "cd /content/labs && PYTHONPATH=/content/packages/core/src:/content/packages/lib-answer/src python deep_grpo_train.py \
+tmp=$(mktemp)
+cat > "$tmp" <<CMD
+cd /content/labs
+export PYTHONPATH=/content/packages/core/src:/content/packages/lib-answer/src
+python deep_grpo_train.py \
     --model LiquidAI/LFM3-1.7B --adapter /content/adapter/checkpoint-$resolved \
     --data /content/deep-data/train.jsonl --out /content/runs/grpo-pilot \
     --steps $STEPS --rows $ROWS --generations $GENERATIONS --max-new $MAX_NEW --lr $LR \
-    --max-prompt-tokens 4096 --url $URL --token-file /content/env.token --save-steps 20" --timeout 14300 2>&1 | tail -40
-rc=$?
+    --max-prompt-tokens 4096 --url $URL --token-file /content/env.token --save-steps 20
+CMD
+detach pilot "$tmp" 14400 || exit 1
+rc=$(await_job pilot 60)
+rm -f "$tmp"
+tail_job pilot 60
 elapsed=$(( $(date +%s) - started ))
 
 echo "== timing: ${elapsed}s wall for $STEPS steps, $((elapsed / STEPS))s per step"
