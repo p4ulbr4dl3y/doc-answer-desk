@@ -93,7 +93,10 @@ binary=$(txt 'cd /content/.colabx/llama
      tar xzf llama-b*-bin-ubuntu-cuda-*.tar.gz 2>/dev/null
      ls llama-b*/llama-server | head -1 | xargs -r readlink -f' 600 | tail -1)
 [ -n "$binary" ] || { echo "llama-server не найден" >&2; exit 1; }
-box "export LD_LIBRARY_PATH=\$(echo /content/.colabx/llama/cudart-*):\$LD_LIBRARY_PATH; $binary --list-devices 2>&1 | tail -2" 300
+# `cudart-*` matches the directory *and* the tarball next to it, and the space between them makes
+# LD_LIBRARY_PATH one bogus path: llama.cpp then starts without CUDA, prints no error, and every
+# search runs on two vCPU (304 s instead of 2 s). Only directories, and only the first one.
+box "export LD_LIBRARY_PATH=\$(ls -d /content/.colabx/llama/cudart-*/ | head -1):\$LD_LIBRARY_PATH; $binary --list-devices 2>&1 | tail -2" 300
 echo "   $binary"
 
 echo "== postgres + pgvector"
@@ -130,12 +133,12 @@ echo "== servers"
 box 'for port in 8098 8200; do pids=$(lsof -ti:$port -sTCP:LISTEN 2>/dev/null); [ -n "$pids" ] && kill $pids; done; sleep 1; echo "   ports free"' 120
 # Same flags the deployed ones run with: the embedder needs the large physical batch for a table
 # chunk, the reranker needs `--pooling rank`. Only `-ngl` differs - the deployed pair is CPU.
-box "export LD_LIBRARY_PATH=\$(echo /content/.colabx/llama/cudart-*):\$LD_LIBRARY_PATH
+box "export LD_LIBRARY_PATH=\$(ls -d /content/.colabx/llama/cudart-*/ | head -1):\$LD_LIBRARY_PATH
      setsid nohup $binary -m /content/artefacts/gguf/$EMBEDDER --embeddings --pooling mean -ngl 99 -c 8192 -b 8192 -ub 8192 -np 1 \
         --port 8098 --host 127.0.0.1 >/content/logs/embed.log 2>&1 </dev/null & echo '   embedder started'" 120
 # `-ub 1024` fails on the first real search: the plugin sends eight documents of up to 2400
 # chars in one batch (~1900 tokens) and llama.cpp rejects it as larger than the physical batch.
-box "export LD_LIBRARY_PATH=\$(echo /content/.colabx/llama/cudart-*):\$LD_LIBRARY_PATH
+box "export LD_LIBRARY_PATH=\$(ls -d /content/.colabx/llama/cudart-*/ | head -1):\$LD_LIBRARY_PATH
      setsid nohup $binary -m /content/artefacts/gguf/$RERANKER --rerank --pooling rank -ngl 99 -c 16384 -b 8192 -ub 3072 -np 1 \
         --port 8200 --host 127.0.0.1 >/content/logs/rerank.log 2>&1 </dev/null & echo '   reranker started'" 120
 for port in 8098 8200; do
