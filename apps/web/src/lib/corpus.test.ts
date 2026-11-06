@@ -78,9 +78,11 @@ describe('tag facets', () => {
     ])
   })
 
-  it('renders a value-less tag as its key', () => {
+  it('renders a value-less tag as its name, and an unknown key as it arrived', () => {
     expect(tagLabel({ key: 'archive', value: '' })).toBe('archive')
-    expect(tagLabel({ key: 'collection', value: '2026' })).toBe('collection: 2026')
+    expect(tagLabel({ key: 'collection', value: '2026' })).toBe('Коллекция: 2026')
+    expect(tagLabel({ key: 'year', value: '2025' })).toBe('Год: 2025')
+    expect(tagLabel({ key: 'archive', value: '2026' })).toBe('archive: 2026')
   })
 })
 

@@ -100,8 +100,38 @@ export function parseTag(raw: string): Tag | null {
   return { key, value: decode(raw.slice(cut + 1)) }
 }
 
+/**
+ * The keys the surface has a word for. A tag key is written by the ingest, so the fallback
+ * is the key itself: a corpus that carries a key this list has never seen prints it as it
+ * arrived rather than inventing a translation for somebody else's vocabulary.
+ */
+const TAG_KEY_NAMES: Record<string, string> = {
+  collection: 'Коллекция',
+  year: 'Год',
+  kind: 'Тип',
+  type: 'Тип',
+  org: 'Организация',
+  organization: 'Организация',
+  department: 'Отдел',
+  project: 'Проект',
+  author: 'Автор',
+  customer: 'Заказчик',
+  counterparty: 'Контрагент',
+}
+
+/** The key as a reader reads it: a Russian word where there is one, the raw key otherwise. */
+export function tagName(tag: Tag): string {
+  return TAG_KEY_NAMES[tag.key.toLowerCase()] ?? tag.key
+}
+
+/**
+ * A chip says what it filters by, in the page's language: `collection: 2026` was the wire
+ * talking to the reader, and it was the one line of English on a Russian screen. Two keys
+ * with one value (`year` and `collection` are both `2025`) keep their names, so the words
+ * still tell them apart.
+ */
 export function tagLabel(tag: Tag): string {
-  return tag.value ? `${tag.key}: ${tag.value}` : tag.key
+  return tag.value ? `${tagName(tag)}: ${tag.value}` : tagName(tag)
 }
 
 export function sameTag(left: Tag, right: Tag): boolean {

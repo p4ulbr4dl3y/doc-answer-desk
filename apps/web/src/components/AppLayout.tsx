@@ -254,18 +254,23 @@ export function AppLayout() {
                 printed here: a shortcut worn permanently in the chrome is a manual page, and
                 it doubles the width of a control that is already the loudest thing in the
                 strip. It appears on the one moment that matters — pointer or focus on the
-                button — and lives inside the palette for the rest of the time. */}
+                button — and lives inside the palette for the rest of the time.
+
+                It appears *beside* the button, not inside it: shown in the button's own box
+                the hint widened it by forty pixels on hover, and the global menu on its right
+                jumped under the pointer on the way to it. A hint may appear; a target may not
+                move (DESIGN §12, «форма, которая меняет размер от состояния»). */}
             <button
               type="button"
               onClick={openPalette}
               aria-keyshortcuts="Meta+K Control+K"
               title={`Перейти (${chord('K')})`}
-              className="group flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
+              className="group relative flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
             >
               <span>Перейти</span>
               <span
                 aria-hidden="true"
-                className="hidden items-center gap-0.5 hoverable:group-hover:flex group-focus-visible:flex"
+                className="pointer-events-none absolute right-full top-1/2 hidden -translate-y-1/2 items-center gap-0.5 pr-2 hoverable:group-hover:flex group-focus-visible:flex"
               >
                 <Kbd>{chord('K')}</Kbd>
               </span>

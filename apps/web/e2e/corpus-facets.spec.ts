@@ -85,7 +85,7 @@ test('a tag narrows the corpus and the question asks only about the tagged docum
   await expect(page.getByRole('link', { name: 'Акт приёма' })).toBeVisible()
 
   const filters = page.getByRole('group', { name: 'Фильтры' })
-  await filters.getByRole('button', { name: /collection: 2026/ }).click()
+  await filters.getByRole('button', { name: /Коллекция: 2026/ }).click()
   await expect(page).toHaveURL(/tags=collection(%3D|=)2026/)
   await expect(page.getByRole('link', { name: 'Договор аренды' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Акт приёма' })).toHaveCount(0)
@@ -106,13 +106,31 @@ test('a tag narrows the corpus and the question asks only about the tagged docum
   expect(asked).toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1'] })
 })
 
+test('on a phone the filters are a door with a count, not a wall of chips', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixtures(page)
+  await page.goto('/corpus')
+
+  const filters = page.getByRole('group', { name: 'Фильтры' })
+  const chip = filters.getByRole('button', { name: /Коллекция: 2026/ })
+  // Eleven chips stacked into eight rows pushed the list itself below the fold; the door
+  // says how many filters are on, so a narrowed list never looks like a short one.
+  await expect(chip).toBeHidden()
+  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  await expect(chip).toBeVisible()
+  await chip.click()
+
+  await expect(page.getByRole('link', { name: 'Акт приёма' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Фильтры · 1' })).toBeVisible()
+})
+
 test('the same tag twice clears the filter', async ({ page }) => {
   await fixtures(page)
   await page.goto('/corpus?tags=collection%3D2026')
   await expect(page.getByRole('link', { name: 'Акт приёма' })).toHaveCount(0)
 
   const filters = page.getByRole('group', { name: 'Фильтры' })
-  await filters.getByRole('button', { name: /collection: 2026/ }).click()
+  await filters.getByRole('button', { name: /Коллекция: 2026/ }).click()
 
   await expect(page.getByRole('link', { name: 'Акт приёма' })).toBeVisible()
   await expect(page).not.toHaveURL(/tags=/)

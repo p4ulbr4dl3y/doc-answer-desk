@@ -12,19 +12,16 @@ import {
 import { DocumentRow } from '@/components/DocumentRow'
 import { Select } from '@/components/select'
 
+import { FacetBar } from './corpus/Facets'
 import { SelectionBar } from './corpus/SelectionBar'
 import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
-import { chipClass } from '@/lib/chip'
 import {
   encodeTag,
   filterDocuments,
-  hasTag,
   isFiltering,
   originFacets,
-  originLabel,
   parseTag,
   tagFacets,
-  tagLabel,
   toggleOrigin,
   toggleTag,
 } from '@/lib/corpus'
@@ -299,56 +296,17 @@ export function CorpusScreen() {
       </div>
 
       {originOptions.length > 1 || tagOptions.length > 0 || filtering ? (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Фильтры">
-          {originOptions.map((facet) => {
-            const active = origins.includes(facet.origin)
-            return (
-              <button
-                key={facet.origin}
-                type="button"
-                aria-pressed={active}
-                onClick={() => applyOrigin(facet.origin)}
-                className={chipClass(active)}
-              >
-                {originLabel(facet.origin)}
-                {!hasMore ? (
-                  <span
-                    className={`numeric ml-1.5 font-mono ${active ? 'text-sheet/70' : 'text-ink-faint'}`}
-                  >
-                    {facet.count}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
-          {tagOptions.length > 0 ? <span className="rule-label">Теги</span> : null}
-          {tagOptions.map((facet) => {
-            const active = hasTag(tags, facet)
-            return (
-              <button
-                key={`${facet.key}=${facet.value}`}
-                type="button"
-                aria-pressed={active}
-                onClick={() => applyTag(facet)}
-                className={chipClass(active)}
-              >
-                {tagLabel(facet)}
-                {!hasMore ? (
-                  <span
-                    className={`numeric ml-1.5 font-mono ${active ? 'text-sheet/70' : 'text-ink-faint'}`}
-                  >
-                    {facet.count}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
-          {filtering ? (
-            <Button variant="ghost" size="sm" onClick={clearFilters}>
-              Сбросить фильтры
-            </Button>
-          ) : null}
-        </div>
+        <FacetBar
+          origins={origins}
+          tags={tags}
+          originOptions={originOptions}
+          tagOptions={tagOptions}
+          hasMore={hasMore}
+          filtering={filtering}
+          onOrigin={applyOrigin}
+          onTag={applyTag}
+          onClear={clearFilters}
+        />
       ) : null}
 
       {/*
