@@ -26,8 +26,10 @@ from ocrrag_core.testing import (
 from ocrrag_services import (
     LOCAL_PRINCIPAL,
     MAX_READ_CHUNKS,
+    AttrFacet,
     DocumentNotFound,
     Forbidden,
+    OriginFacet,
     PageView,
     PipelineService,
     Principal,
@@ -252,6 +254,82 @@ async def test_document_page_filters_and_sorts_before_the_cursor(tmp_path: Path)
         "gamma.txt",
     ]
     assert empty.documents == ()
+
+
+async def test_document_page_filters_by_origin_and_tags_before_the_cursor(tmp_path: Path) -> None:
+    """A chip narrows `total`, the pages and the rows together; the facets stay full."""
+    docs = {f"{name}.txt": name.encode() for name in ("alpha", "beta", "gamma")}
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry(docs)
+    ) as service:
+        reports = await service.ingest_corpus(LOCAL_PRINCIPAL)
+        by_name = {item.source.rsplit("/", 1)[-1]: item.document_id for item in reports}
+        for name in ("alpha.txt", "beta.txt"):
+            await service.update_document_meta(
+                LOCAL_PRINCIPAL, by_name[name], attrs={"collection": "2026"}
+            )
+        await service.update_document_meta(
+            LOCAL_PRINCIPAL, by_name["gamma.txt"], attrs={"collection": "2025", "dpi": "300"}
+        )
+        everything = await service.document_page(LOCAL_PRINCIPAL, sort="title")
+        tagged = await service.document_page(
+            LOCAL_PRINCIPAL, sort="title", attrs=(("collection", "2026"),)
+        )
+        first = await service.document_page(
+            LOCAL_PRINCIPAL, limit=1, sort="title", attrs=(("collection", "2026"),)
+        )
+        second = await service.document_page(
+            LOCAL_PRINCIPAL,
+            limit=1,
+            after=first.next_after,
+            sort="title",
+            attrs=(("collection", "2026"),),
+        )
+        by_origin = await service.document_page(LOCAL_PRINCIPAL, origins=("connector",))
+        uploaded = await service.document_page(LOCAL_PRINCIPAL, origins=("upload",))
+        crossed = await service.document_page(
+            LOCAL_PRINCIPAL, origins=("upload",), attrs=(("collection", "2026"),)
+        )
+        with pytest.raises(ConfigError, match="unknown origin"):
+            await service.document_page(LOCAL_PRINCIPAL, origins=("cloud",))
+        with pytest.raises(ConfigError, match="provenance"):
+            await service.document_page(LOCAL_PRINCIPAL, attrs=(("dpi", "300"),))
+        with pytest.raises(ConfigError, match="at most 32 tags"):
+            await service.document_page(
+                LOCAL_PRINCIPAL, attrs=tuple((f"k{index}", "v") for index in range(33))
+            )
+
+    # `dpi` is provenance: it is refused as a filter and absent from the facets, so the
+    # count over `collection` is the only reader tag in the corpus.
+    assert everything.facets.origins == (OriginFacet(origin="connector", count=3),)
+    assert everything.facets.attrs == (
+        AttrFacet(key="collection", value="2026", count=2),
+        AttrFacet(key="collection", value="2025", count=1),
+    )
+    assert tagged.total == 2
+    assert set(item.document_id for item in tagged.documents) == {
+        by_name["alpha.txt"],
+        by_name["beta.txt"],
+    }
+    # The cursor walks the filtered set: one page each, no repeat, no gap.
+    assert (first.total, second.total) == (2, 2)
+    assert first.next_after is not None
+    assert second.next_after is None
+    assert [item.document_id for item in first.documents] != [
+        item.document_id for item in second.documents
+    ]
+    # Counted before the chips: a selected filter never erases the alternatives.
+    assert tagged.facets == everything.facets
+    assert uploaded.facets == everything.facets
+    # Provenance never reaches a reader surface: not a chip, not a filter, not a row.
+    tagged_gamma = next(
+        item for item in everything.documents if item.document_id == by_name["gamma.txt"]
+    )
+    assert tagged_gamma.attrs == {"collection": "2025"}
+    assert (by_origin.total, len(by_origin.documents)) == (3, 3)
+    assert (uploaded.total, uploaded.documents, uploaded.next_after) == (0, (), None)
+    assert crossed.total == 0
 
 
 async def test_document_chunks_carry_the_source_and_the_text(tmp_path: Path) -> None:

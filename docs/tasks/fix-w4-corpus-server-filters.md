@@ -13,15 +13,17 @@ scope:
   - apps/web/src/api/schema.d.ts
   - apps/web/src/api/types.ts
   - apps/web/src/api/client.ts
+  - apps/web/src/api/corpus.ts
   - apps/web/src/api/queries.ts
   - apps/web/src/lib/corpus.ts
   - apps/web/src/lib/corpus.test.ts
   - apps/web/src/routes/CorpusScreen.tsx
   - apps/web/e2e/corpus-facets.spec.ts
+  - apps/web/e2e/fixtures/corpus-list.ts
   - docs/adr/0065-corpus-filters-on-server.md
   - docs/tasks/fix-w4-corpus-server-filters.md
 depends_on: [s1-web-facets, s1-api-document-meta]
-status: planned
+status: done
 dod:
   - server-origin-filter
   - server-attr-filter
@@ -74,3 +76,21 @@ dod:
 | `web-url-state` | `CorpusScreen` читает/пишет `origin` и `attrs` в URL, локального сужения нет |
 | `service-tests` | `services/tests/` на фильтр до курсора, `total`, фасеты и provenance |
 | `e2e-tag-filter` | Playwright: тег на второй странице находится, счётчик и чипы совпадают |
+
+## Сделано (2026-11-06)
+
+Все семь пунктов DoD закрыты; подробности решений и отклонения от текста ADR - в разделе
+«Реализация» самого ADR-0065.
+
+| DoD | Где легло |
+|---|---|
+| `server-origin-filter` | `use_cases/documents.py::document_page(origins=...)`, `routes/documents.py` (`?origin=` повторяется) |
+| `server-attr-filter` | `parse_attr_pair`/`check_attr_pair`, `?attrs=key=value`, `ConfigError` → `400` |
+| `server-facets` | `corpus_facets`, `DocumentFacets`, `DocumentsResponse.facets` |
+| `hide-provenance` | `policy.PROVENANCE_ATTRS`; фасеты, фильтр и `DocumentInfo.attrs` его соблюдают |
+| `web-url-state` | `CorpusScreen` читает `origins`/`tags` из URL и отдаёт их серверу; `filterDocuments`, `matchesFilters`, локальные счётчики удалены |
+| `service-tests` | `services/tests/test_documents.py`, `test_service.py::test_document_page_filters_by_origin_and_tags_before_the_cursor` |
+| `e2e-tag-filter` | `e2e/corpus-facets.spec.ts`: «a tag on the second page is found, and the chip counts the whole corpus»; двойник `e2e/fixtures/corpus-list.ts` фильтрует и листает как сервер |
+
+Что осталось за границей, как и было записано: агрегаты в сторе (миллионы документов),
+новый метод порта, сохранённые фильтры, семантика `q`.

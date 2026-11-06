@@ -3,7 +3,6 @@ import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
 import { Button, Checkbox } from '@/components/ui'
-import { chipClass } from '@/lib/chip'
 import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
@@ -173,17 +172,28 @@ export function DocumentRow({
           </p>
         ) : null}
 
+        {/* A tag in a row is a fact about this document first and a filter second, so it is
+            set as a fact: mono, one line, no box. Eleven bordered chips per screen were a
+            second table drawn over the list, and on a phone they made one row five lines
+            tall - the dotted underline is the whole affordance, and it costs no height. */}
         {tags.length > 0 ? (
-          <ul className="mt-1 flex flex-wrap gap-1.5">
+          <ul className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             {tags.map((tag) => {
               const active = hasTag(activeTags, tag)
               return (
-                <li key={`${tag.key}=${tag.value}`} className="relative z-10">
+                <li key={`${tag.key}=${tag.value}`} className="relative z-10 min-w-0">
                   <button
                     type="button"
                     aria-pressed={active}
                     onClick={() => onFilterTag(tag)}
-                    className={chipClass(active)}
+                    className={`relative max-w-full truncate font-mono text-caption underline decoration-dotted underline-offset-2 transition-colors duration-150 ease-out-quick before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] can-hover:decoration-marker can-hover:decoration-2 ${
+                      active
+                        ? 'text-ink decoration-marker'
+                        : 'text-ink-faint decoration-rule-strong'
+                    }`}
+                    // The word is 16px tall and a thumb is not: the hit area is grown by a
+                    // pseudo-element, so the tag stays a line of text and still takes a tap.
+                    title={tagLabel(tag)}
                   >
                     {tagLabel(tag)}
                   </button>

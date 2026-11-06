@@ -341,6 +341,7 @@ export function SearchScreen() {
         results.data && shown.length === 0 ? (
           <EmptyState
             title="Ничего не нашлось"
+            align="start"
             action={
               <Button variant="secondary" size="sm" onClick={askInChat}>
                 Спросить в чате
@@ -352,8 +353,11 @@ export function SearchScreen() {
         ) : (
           <EmptyState
             title="В найденных местах нет слов запроса"
+            // The verdict answers the field above it and stands on its axis; the two ways
+            // out stand under its first word, not in the middle of the column.
+            align="start"
             action={
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setReveal(q)}>
                   Показать ближайшее по смыслу ({related.length})
                 </Button>

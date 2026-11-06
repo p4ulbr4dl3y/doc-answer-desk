@@ -19,7 +19,6 @@ import type {
   DocumentInfo,
   DocumentReview,
   DocumentMetaRequest,
-  DocumentsResponse,
   IngestAccepted,
   JobStatus,
   KeyAudit,
@@ -49,7 +48,8 @@ type WireResult<T> = {
   response: Response
 }
 
-const client = createClient<paths>({ baseUrl: '' })
+/** The one client: every data module sends through it, so auth is applied once. */
+export const client = createClient<paths>({ baseUrl: '' })
 
 client.use({
   onRequest({ request }) {
@@ -73,7 +73,8 @@ client.use({
   },
 })
 
-async function send<T>(call: Promise<WireResult<T>>): Promise<T> {
+/** The envelope every endpoint shares: a typed answer, or one `ApiError` (see below). */
+export async function send<T>(call: Promise<WireResult<T>>): Promise<T> {
   let result: WireResult<T>
   try {
     result = await call
@@ -125,28 +126,6 @@ export function info(): Promise<PipelineInfo> {
 
 export function sources(): Promise<SourcesResponse> {
   return send(client.GET('/sources'))
-}
-
-export type CorpusSort = 'id' | 'title' | 'pages' | 'chunks'
-
-export function listDocuments(params: {
-  after?: string
-  limit?: number
-  q?: string
-  sort?: CorpusSort
-}): Promise<DocumentsResponse> {
-  return send(
-    client.GET('/documents', {
-      params: {
-        query: {
-          after: params.after ?? null,
-          limit: params.limit,
-          q: params.q?.trim() || null,
-          sort: params.sort,
-        },
-      },
-    }),
-  )
 }
 
 /** The canonical document: pages, typed blocks, tables and its own title. */

@@ -320,6 +320,50 @@ def test_documents_lists_what_ingest_indexed(tmp_path: Path) -> None:
     assert payload["next_after"] is None
 
 
+def test_documents_filter_by_origin_and_tag_and_carry_facets(tmp_path: Path) -> None:
+    """A chip is server-side: repeated `origin`, `key=value` tags, and counts in the answer."""
+    with _client(tmp_path, docs={"act.txt": "Акт подписан.".encode()}) as client:
+        _ingest_all(client)
+        document = client.get("/documents").json()["documents"][0]["document_id"]
+        client.patch(f"/documents/{document}", json={"attrs": {"collection": "2026"}})
+
+        everything = client.get("/documents")
+        tagged = client.get("/documents", params=[("attrs", "collection=2026")])
+        untagged = client.get("/documents", params=[("attrs", "collection=2025")])
+        by_origin = client.get("/documents", params=[("origin", "connector")])
+        uploaded = client.get("/documents", params=[("origin", "upload")])
+        unknown_origin = client.get("/documents", params=[("origin", "cloud")])
+        malformed = client.get("/documents", params=[("attrs", "collection")])
+        provenance = client.get("/documents", params=[("attrs", "dpi=300")])
+
+    assert everything.status_code == 200
+    payload = everything.json()
+    assert payload["facets"]["origins"] == [{"origin": "connector", "count": 1}]
+    assert payload["facets"]["attrs"] == [
+        {"key": "collection", "value": "2026", "count": 1},
+    ]
+    assert (tagged.status_code, tagged.json()["total"]) == (200, 1)
+    assert tagged.json()["facets"] == payload["facets"]
+    assert (untagged.json()["total"], untagged.json()["documents"]) == (0, [])
+    assert (by_origin.json()["total"], uploaded.json()["total"]) == (1, 0)
+    # A filter nobody can explain is a refusal, not the whole corpus.
+    for response in (unknown_origin, malformed, provenance):
+        assert response.status_code == 400, response.text
+
+
+def test_the_schema_publishes_the_corpus_filters_and_the_facets(tmp_path: Path) -> None:
+    """A generated client has to see `origin`/`attrs` and `facets`, not learn them from a bug."""
+    with _client(tmp_path) as client:
+        schema = client.get("/schema/openapi.json").json()
+
+    listing = schema["paths"]["/documents"]["get"]
+    parameters = {item["name"]: item for item in listing["parameters"]}
+    assert parameters["origin"]["schema"]["type"] == "array"
+    assert parameters["attrs"]["schema"]["type"] == "array"
+    props = schema["components"]["schemas"]["DocumentsResponse"]["properties"]
+    assert "facets" in props
+
+
 def test_a_document_is_renamed_and_tagged_without_a_reingest(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         _ingest_all(client)

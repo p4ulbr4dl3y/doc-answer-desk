@@ -122,7 +122,7 @@ export function KeyRow({
                           says so before the word "отозван" is reached. */}
               <p
                 title={key.name}
-                className={`truncate text-body ${dead ? 'text-ink-faint' : 'text-ink'}`}
+                className={`truncate font-medium text-body ${dead ? 'text-ink-faint' : 'text-ink'}`}
               >
                 {key.name}
               </p>

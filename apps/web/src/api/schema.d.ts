@@ -643,6 +643,12 @@ export interface components {
             namespace: string;
             session?: string | null;
         };
+        /** AttrFacet */
+        AttrFacet: {
+            count: number;
+            key: string;
+            value: string;
+        };
         /** AuditEventResponse */
         AuditEventResponse: {
             /** @enum {string} */
@@ -769,6 +775,13 @@ export interface components {
             page_to: number;
             text: string;
         };
+        /** DocumentFacets */
+        DocumentFacets: {
+            /** @default [] */
+            attrs: components["schemas"]["AttrFacet"][];
+            /** @default [] */
+            origins: components["schemas"]["OriginFacet"][];
+        };
         /** DocumentInfo */
         DocumentInfo: {
             attrs?: {
@@ -820,6 +833,7 @@ export interface components {
         /** DocumentsResponse */
         DocumentsResponse: {
             documents: components["schemas"]["DocumentInfo"][];
+            facets: components["schemas"]["DocumentFacets"];
             namespace: string;
             next_after?: string | null;
             total: number;
@@ -969,6 +983,11 @@ export interface components {
             kind: "local" | "token";
             name?: string | null;
             scopes: string[];
+        };
+        /** OriginFacet */
+        OriginFacet: {
+            count: number;
+            origin: string;
         };
         /** PageLayout */
         PageLayout: {
@@ -1378,6 +1397,10 @@ export interface operations {
                 after?: string | null;
                 q?: string | null;
                 sort?: "id" | "title" | "pages" | "chunks";
+                /** @description Any of: upload, connector, path, unknown. */
+                origin?: string[];
+                /** @description Each `key=value`; all of them must match. */
+                attrs?: string[];
             };
             header?: never;
             path?: never;

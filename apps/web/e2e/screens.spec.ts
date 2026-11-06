@@ -96,6 +96,12 @@ async function stageScene(page: Page, scene: Scene): Promise<void> {
  */
 async function settle(page: Page, scene: Scene): Promise<void> {
   await settleFonts(page)
+  // A refused request is this screen's answer, not a state it passes through: the client
+  // retries once, so a shutter opened at `networkidle` photographed a skeleton and called
+  // it an error screen. The scene waits for the refusal to be printed.
+  if (scene.fail) {
+    await expect(page.getByRole('alert').first()).toBeVisible()
+  }
   if (scene.open === 'palette') {
     // The event is the app's own door (ADR-0039): the shortcut dispatches it, so a picture
     // opened this way is the picture a person gets.

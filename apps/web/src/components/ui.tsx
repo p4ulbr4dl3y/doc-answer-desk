@@ -286,17 +286,31 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
 export function EmptyState({
   title,
   titleAs = 'p',
+  align = 'center',
   children,
   action,
 }: {
   title?: string
   titleAs?: 'p' | 'h1'
+  /**
+   * `start` belongs to the emptiness that answers a control on the same screen: under a
+   * search field the verdict stands on the field's axis, or the screen reads as two layouts
+   * pasted together. An emptiness that *is* the screen keeps the centre.
+   */
+  align?: 'center' | 'start'
   children?: ReactNode
   action?: ReactNode
 }) {
   const Title = titleAs
+  const centred = align === 'center'
   return (
-    <div className="flex flex-col items-center gap-1.5 px-6 py-10 text-center">
+    <div
+      // No side padding when the verdict shares an axis: `px-6` indented it 24px past the
+      // field it answers, which is the misalignment it was mean to fix.
+      className={`flex flex-col gap-1.5 py-10 ${
+        centred ? 'items-center px-6 text-center' : 'items-start text-start'
+      }`}
+    >
       {title ? <Title className="font-serif text-title-sm text-ink">{title}</Title> : null}
       {children ? <p className="max-w-sm text-small leading-5 text-ink-soft">{children}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}

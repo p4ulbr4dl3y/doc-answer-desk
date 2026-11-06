@@ -16,6 +16,7 @@ import {
   SESSIONS,
   SOURCES,
 } from './corpus'
+import { listResponse } from './corpus-list'
 
 /**
  * The API the screenshots are taken against.
@@ -112,30 +113,20 @@ function answerStream(query: string, session: string): string {
 }
 
 /**
- * The corpus list, and the one place search runs on the server.
+ * The corpus list, and the one place search and filtering run on the server.
  *
- * `q` is honoured rather than ignored: a picker that types into a list is a screen whose
- * empty state is worth photographing, and an ignored query would show the whole corpus and
- * call it a search result.
+ * `q`, `origin`, `attrs` and the facets are honoured rather than ignored: a picker that
+ * types into a list is a screen whose empty state is worth photographing, and a chip that
+ * answers with the whole corpus would photograph a filter that does not work (ADR-0065).
  */
 const documentsList: Handler = (route) => {
   if (route.request().method() === 'POST') {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) })
   }
-  const url = new URL(route.request().url())
-  const q = (url.searchParams.get('q') ?? '').trim().toLocaleLowerCase('ru-RU')
-  const matched = q
-    ? DOCUMENTS.filter((document) => document.title.toLocaleLowerCase('ru-RU').includes(q))
-    : DOCUMENTS
   return route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({
-      namespace: NAMESPACE,
-      documents: matched,
-      total: matched.length,
-      next_after: null,
-    }),
+    body: JSON.stringify(listResponse(DOCUMENTS, new URL(route.request().url()), NAMESPACE)),
   })
 }
 

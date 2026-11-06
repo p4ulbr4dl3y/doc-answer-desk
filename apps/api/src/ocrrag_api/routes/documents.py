@@ -18,6 +18,7 @@ from ocrrag_services import (
     MAX_PAGE_MAX_SIDE,
     MAX_PAGE_SIZE,
     MAX_UPLOAD_BYTES,
+    ORIGIN_TOKENS,
     BlockView,
     DeleteReport,
     DocumentInfo,
@@ -30,6 +31,7 @@ from ocrrag_services import (
     ReindexReport,
     RereadPageReport,
     TableView,
+    parse_attr_pair,
 )
 
 from ..schemas import (
@@ -59,19 +61,44 @@ async def documents(
     after: Annotated[str | None, Parameter(max_length=128)] = None,
     q: Annotated[str | None, Parameter(max_length=MAX_CORPUS_QUERY_CHARS)] = None,
     sort: Annotated[Literal["id", "title", "pages", "chunks"], Parameter()] = "id",
+    # The tokens are listed from `ORIGIN_TOKENS`, so the schema and the server agree by
+    # construction; the values themselves are checked in the use case, where the
+    # difference between "any of" and "all of" also lives.
+    origin: Annotated[
+        tuple[str, ...], Parameter(description=f"Any of: {', '.join(ORIGIN_TOKENS)}.")
+    ] = (),
+    attrs: Annotated[
+        tuple[str, ...], Parameter(description="Each `key=value`; all of them must match.")
+    ] = (),
 ) -> DocumentsResponse:
     """Indexed documents, one page at a time: the values a `document_ids` filter accepts.
 
-    `q` filters by title, file name, source or OCR heading, and `sort` orders the filtered
-    set before the cursor. Both are applied server-side so a search over a large corpus
-    does not silently stop at the first page the client happened to load.
+    `q` filters by title, file name, source or OCR heading; `sort` orders the filtered set
+    before the cursor. `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs`
+    repeats as `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four
+    are applied server-side, so a filter over a large corpus does not silently stop at the
+    first page the client happened to load, and `total` counts what the filter leaves.
+
+    The origin tokens include `unknown` for documents whose ingest recorded no provenance.
+    An unknown token, a malformed `key=value` or a provenance key is a 400: a link that
+    names a chip nobody is allowed to see must not quietly answer with the whole corpus.
     """
-    page = await state.service.document_page(principal, limit=limit, after=after, q=q, sort=sort)
+    wanted = tuple(parse_attr_pair(raw) for raw in attrs)
+    page = await state.service.document_page(
+        principal,
+        limit=limit,
+        after=after,
+        q=q,
+        sort=sort,
+        origins=origin,
+        attrs=wanted,
+    )
     return DocumentsResponse(
         namespace=page.namespace,
         documents=page.documents,
         total=page.total,
         next_after=page.next_after,
+        facets=page.facets,
     )
 
 

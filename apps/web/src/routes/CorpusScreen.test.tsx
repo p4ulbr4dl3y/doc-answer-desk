@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { DocumentInfo } from '@/api/types'
+import type { DocumentInfo, DocumentFacets } from '@/api/types'
 import { CorpusScreen } from '@/routes/CorpusScreen'
 
 const hooks = vi.hoisted(() => ({
@@ -58,13 +58,14 @@ function given(
   {
     hasNextPage = total > documents.length,
     canIngest = true,
-  }: { hasNextPage?: boolean; canIngest?: boolean } = {},
+    facets = { origins: [], attrs: [] },
+  }: { hasNextPage?: boolean; canIngest?: boolean; facets?: DocumentFacets } = {},
 ): void {
   hooks.useMe.mockReturnValue({
     data: { kind: 'token', scopes: canIngest ? ['search', 'ingest'] : ['search'] },
   })
   hooks.useCorpusIndex.mockReturnValue({
-    data: { pages: [{ namespace: 'n', documents, total, next_after: null }] },
+    data: { pages: [{ namespace: 'n', documents, total, next_after: null, facets }] },
     isPending: false,
     isError: false,
     error: null,
@@ -119,24 +120,45 @@ describe('the documents screen', () => {
     expect(screen.getByRole('button', { name: 'Показать ещё (4)' })).toBeTruthy()
   })
 
-  it('does not call a filtered, partly loaded corpus empty', () => {
-    // 250 documents exist; this page holds two and neither carries the tag. The match may
-    // still be on a page nobody loaded, so the screen may not print a verdict at all.
-    params.search = { tags: ['collection=2027'] }
-    given([document('a1'), { ...document('b2'), origin: 'connector' }], 250, {
+  it('prints the count a chip arrived with, even while more pages exist', () => {
+    // The count describes the corpus behind the query, not the page that happens to be
+    // loaded (ADR-0065) — so it is printed the moment it arrives, not after the last page.
+    given([document('a1')], 250, {
       hasNextPage: true,
+      facets: {
+        origins: [
+          { origin: 'upload', count: 240 },
+          { origin: 'connector', count: 10 },
+        ],
+        attrs: [],
+      },
     })
     render(<CorpusScreen />)
 
-    expect(screen.queryByText('Под фильтр ничего не подошло')).toBeNull()
-    // The way to the rest of the corpus stays, even with nothing to show yet.
-    expect(screen.getByRole('button', { name: 'Показать ещё' })).toBeTruthy()
-    // A chip count would describe two rows and claim to describe the corpus.
-    expect(screen.getByRole('button', { name: 'Загруженные' }).querySelector('.numeric')).toBeNull()
-    // The heading says what it counted: the loaded pages.
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(
-      'Найдено: 0 документов из загруженных',
-    )
+    expect(screen.getByRole('button', { name: /Загруженные/ }).textContent).toContain('240')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('250 документов')
+  })
+
+  it('says what a filter left, counted by the server', () => {
+    params.search = { tags: ['collection=2027'] }
+    given([document('a1')], 1, {
+      facets: { origins: [{ origin: 'upload', count: 3 }], attrs: [] },
+    })
+    render(<CorpusScreen />)
+
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Найдено: 1 документ')
+    // The alternatives the reader did not pick are still counted: 3 documents exist.
+    expect(screen.getByRole('button', { name: /Загруженные/ }).textContent).toContain('3')
+  })
+
+  it('reports a filter that leaves nothing, and keeps the chip that did it', () => {
+    params.search = { tags: ['collection=2027'] }
+    given([], 0, { facets: { origins: [{ origin: 'upload', count: 3 }], attrs: [] } })
+    render(<CorpusScreen />)
+
+    expect(screen.getByText('Под фильтр ничего не подошло')).toBeTruthy()
+    // A narrowed list whose chip vanished could not be unnarrowed.
+    expect(screen.getByRole('button', { name: /Загруженные/ })).toBeTruthy()
   })
 
   it('invites only a reader who may upload an empty corpus', () => {
