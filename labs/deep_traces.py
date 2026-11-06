@@ -37,6 +37,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 TEMPLATE = ROOT / "configs" / "experiments" / "replay-giga-deep-trace.yaml"
 STATE = Path("~/.cache/ocrrag/deep-trace").expanduser()
+TRACE_ROWS = STATE / "deep-rows.jsonl"
 
 
 def _repo_key() -> str:
@@ -468,6 +470,382 @@ async def deep_only(args: argparse.Namespace) -> int:
     return 0
 
 
+async def fresh(args: argparse.Namespace) -> int:
+    """The first turn from scratch: the agent sees the question and nothing else.
+
+    Every saved trace starts *after* a refusal, so the prompt already carries the window and
+    the "already found" ids - and the family v2 needs most is the opposite one: question only,
+    where its first search can actually pay off. `hits=[]` with no prior attempt is exactly the
+    prompt the plugin builds for that case, so the trace stays the plugin's own record instead
+    of a reconstruction, same as `deep-only`.
+    """
+    spec_path = Path(args.spec).expanduser()
+    spec = load_spec(spec_path)
+    trace = Path(args.trace or spec.stages[-1].config["trace_path"]).expanduser()
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    summary = Path(args.summary).expanduser()
+    summary.parent.mkdir(parents=True, exist_ok=True)
+
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for path in (Path(p).expanduser() for p in args.questions):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            split = str(row.get("split") or "")
+            if split and args.splits and split not in args.splits:
+                continue
+            query = str(row.get("query") or row.get("question") or "").strip()
+            if not query or _normal(query) in seen:
+                continue
+            seen.add(_normal(query))
+            rows.append({**row, "query": query})
+    if args.shuffle:
+        import random
+
+        random.Random(args.shuffle).shuffle(rows)
+
+    done = _done_queries(trace, summary, args.done_from)
+    if args.offset:
+        rows = rows[args.offset :]
+    if args.limit:
+        rows = rows[: args.limit]
+    pending = [row for row in rows if _normal(row["query"]) not in done]
+    sys.stderr.write(
+        f"fresh: {len(rows)} rows, {len(pending)} pending, concurrency={args.concurrency}, "
+        f"trace={trace}\n"
+    )
+
+    pipeline = await Pipeline.build(spec, build_registry(smoke=False))
+    provenance = _provenance(args, spec_path, spec)
+    provenance.update(
+        {
+            "namespace": pipeline.namespace,
+            "pipeline_hash": pipeline.pipeline_hash,
+            "index_hash": pipeline.index_hash,
+            "trace_path": str(trace),
+            "summary_path": str(summary),
+            "prior": "none",
+            "initial_hits": 0,
+        }
+    )
+    sidecar = Path(args.provenance or (summary.with_suffix(".provenance.json"))).expanduser()
+    _write_json(sidecar, provenance)
+    deep = pipeline._escalations.get("deep")
+    if deep is None:
+        raise RuntimeError("spec has no answerer id=deep")
+    if args.trace:
+        # `--trace` must move the sink, not only the "done" bookkeeping: the plugin keeps its
+        # own path from the spec, and a smoke run would otherwise land in the real collection.
+        deep._settings = deep._settings.model_copy(update={"trace_path": str(trace)})
+    deep.with_trace_meta(provenance)
+
+    slots = asyncio.Semaphore(max(1, args.concurrency))
+    sink = asyncio.Lock()
+    counts = {"ok": 0, "error": 0, "refused": 0, "searched": 0}
+
+    async def one(number: int, row: dict[str, Any]) -> None:
+        async with slots:
+            started = time.monotonic()
+            record: dict[str, Any] = {
+                "id": row.get("id", ""),
+                "query": row["query"],
+                "split": row.get("split", ""),
+                "variant": "fresh",
+                "category": row.get("category", "fresh"),
+                "fact_elsewhere": bool(row.get("fact_elsewhere")),
+                "answerer": "deep-fresh",
+                "spec_sha256": provenance["spec_sha256"],
+                "namespace": provenance["namespace"],
+                "shard": provenance["shard"],
+            }
+            error = ""
+            answer = None
+            for attempt in range(1, args.retries + 1):
+                try:
+                    # No window and no prior attempt: this is the prompt a first turn has.
+                    answer = await deep.answer(
+                        row["query"], (), AnswerOptions(auto_citations=False)
+                    )
+                    error = ""
+                    break
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: {exc}".strip()[:400]
+                    record["attempts"] = attempt
+                    if attempt < args.retries:
+                        await asyncio.sleep(min(30.0, 3.0 * attempt))
+            if answer is not None:
+                attrs = dict(answer.attrs or {})
+                record.update(
+                    {
+                        "refused": answer.refused,
+                        "citations": len(answer.citations),
+                        "attrs": attrs,
+                        "hits": int(attrs.get("hits") or 0),
+                        "searches": int(attrs.get("searches") or 0),
+                        "seconds": round(time.monotonic() - started, 1),
+                    }
+                )
+            else:
+                record["error"] = error
+                record["seconds"] = round(time.monotonic() - started, 1)
+            async with sink:
+                _append(summary, record)
+                counts["ok" if not error else "error"] += 1
+                counts["refused"] += int(bool(record.get("refused")))
+                counts["searched"] += int(bool(record.get("searches")))
+            sys.stderr.write(
+                f"[{number}/{len(pending)}] {record['seconds']}s refused={record.get('refused')} "
+                f"cites={record.get('citations', 0)} {row['query'][:50]}\n"
+            )
+
+    try:
+        await asyncio.gather(*(one(number, row) for number, row in enumerate(pending, 1)))
+    finally:
+        await pipeline.aclose()
+    provenance["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    provenance["rows_done"] = len(pending)
+    provenance["counts"] = dict(counts)
+    _write_json(sidecar, provenance)
+    sys.stdout.write(json.dumps({"counts": counts, "trace": str(trace)}, ensure_ascii=False) + "\n")
+    return 0
+
+
+class ScriptedClient:
+    """Plays back the teacher's decisions against the live stand.
+
+    The deep pass in production never starts from a bare question: it arrives with the prior
+    refusal and the ids the first answerer already checked, and the plugin renders those into
+    the system prompt. A collected `fresh` trace has neither, so training on it as-is would
+    teach a context the model never sees. Replaying the recorded decisions through the real
+    plugin, with the real prior, turns them into rows in the deployed shape - and the tool
+    results come from the stand, so the window is the one production would show today.
+    """
+
+    def __init__(self, script: list[Any]) -> None:
+        self._script = list(script)
+        self._index = 0
+
+    async def complete(self, messages: Any, **kwargs: Any) -> Any:
+        from ocrrag_lib_llm import Reply
+
+        if self._index < len(self._script):
+            reply = self._script[self._index]
+            self._index += 1
+            return reply
+        # The loop may ask once more for a final answer after the script is spent; repeating
+        # the last text is what a model that already decided would do.
+        last = self._script[-1] if self._script else None
+        return last if last is not None else Reply(content="")
+
+    async def aclose(self) -> None:
+        return None
+
+
+def script_of(record: dict[str, Any]) -> list[Any]:
+    from ocrrag_lib_llm import Reply, ToolCall
+
+    script: list[Any] = []
+    for search in record.get("searches") or []:
+        queries = [str(q) for q in (search.get("queries") or []) if str(q).strip()]
+        if not queries:
+            continue
+        script.append(
+            Reply(
+                content="",
+                tool_calls=(
+                    ToolCall(
+                        id=str(search.get("call_id") or f"call-{len(script)}"),
+                        name="search_documents",
+                        arguments=json.dumps({"queries": queries}, ensure_ascii=False),
+                    ),
+                ),
+                finish_reason="tool_calls",
+            )
+        )
+    final = str((record.get("final") or {}).get("content") or "").strip()
+    script.append(Reply(content=final, finish_reason="stop"))
+    return script
+
+
+async def replay(args: argparse.Namespace) -> int:
+    """Re-cut collected fresh traces into the escalation shape and write new traces.
+
+    One question at a time per slot: the stand is the bottleneck, and a replay does exactly
+    the searches the trace already paid for. The teacher is not called at all.
+    """
+    spec_path = Path(args.spec).expanduser()
+    spec = load_spec(spec_path)
+    trace = Path(args.trace).expanduser()
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    summary = Path(args.summary).expanduser()
+    summary.parent.mkdir(parents=True, exist_ok=True)
+
+    records: list[dict[str, Any]] = []
+    for pattern in args.traces:
+        for name in sorted(glob.glob(str(Path(pattern).expanduser()))):
+            for record in _read_jsonl(Path(name)):
+                messages = record.get("messages") or []
+                if len(messages) < 2 or messages[0].get("role") != "system":
+                    continue
+                if messages[1].get("role") != "user":
+                    continue
+                if any(m.get("role") == "assistant" for m in messages[:2]):
+                    continue
+                records.append(record)
+    if args.limit:
+        records = records[: args.limit]
+
+    index = {}
+    for row in _read_jsonl(TRACE_ROWS):
+        index[_normal(str(row.get("query") or ""))] = row
+    # The plain pass's window, by chunk id. The escalation hands the deeper answerer the
+    # fragments the first one saw, so a replay must show the same text - not a fresh search
+    # that returns a different top-40 and leaves the recovery block without ids.
+    id2doc = _chunk_documents(STATE.parent / "corpus" / "deep-pg" / "eval_chunks.csv.gz")
+
+    done = _done_queries(trace, summary)
+    pending = [r for r in records if _normal(str(r.get("query") or "")) not in done]
+    sys.stderr.write(f"replay: {len(records)} traces, {len(pending)} pending, trace={trace}\n")
+
+    pipeline = await Pipeline.build(spec, build_registry(smoke=False))
+    provenance = _provenance(args, spec_path, spec)
+    provenance.update(
+        {
+            "namespace": pipeline.namespace,
+            "pipeline_hash": pipeline.pipeline_hash,
+            "index_hash": pipeline.index_hash,
+            "trace_path": str(trace),
+            "summary_path": str(summary),
+            "prior": "from-rows",
+        }
+    )
+    _write_json(Path(args.provenance).expanduser(), provenance)
+    deep = pipeline._escalations.get("deep")
+    if deep is None:
+        raise RuntimeError("spec has no answerer id=deep")
+    deep._settings = deep._settings.model_copy(update={"trace_path": str(trace)})
+    deep.with_trace_meta(provenance)
+
+    documents: dict[str, dict[str, Any]] = {}
+
+    async def chunks_of(document_id: str) -> dict[str, Any]:
+        if document_id not in documents:
+            got = await pipeline.document_chunks(document_id)
+            documents[document_id] = {chunk.id: chunk for chunk in got.chunks}
+        return documents[document_id]
+
+    async def prior_hits(row: dict[str, Any]) -> list[Any]:
+        from ocrrag_core import Hit
+
+        out = []
+        for chunk_id in [str(c) for c in (row.get("hits") or ())]:
+            document_id = id2doc.get(chunk_id)
+            if not document_id:
+                continue
+            chunk = (await chunks_of(document_id)).get(chunk_id)
+            if chunk is not None:
+                out.append(Hit(chunk=chunk, score=0.0, score_kind="other", source="prior"))
+        return out
+
+    slots = asyncio.Semaphore(max(1, args.concurrency))
+    sink = asyncio.Lock()
+    counts = {"ok": 0, "error": 0, "refused": 0, "skipped": 0}
+
+    async def one(number: int, record: dict[str, Any]) -> None:
+        async with slots:
+            query = str(record.get("query") or "")
+            row = index.get(_normal(query))
+            if row is None:
+                counts["skipped"] += 1
+                return
+            started = time.monotonic()
+            out: dict[str, Any] = {
+                "id": row.get("id", ""),
+                "query": query,
+                "split": row.get("split", ""),
+                "variant": "replay",
+                "category": row.get("category", ""),
+                "fact_elsewhere": bool(row.get("fact_elsewhere")),
+                "answerer": "deep-replay",
+                "spec_sha256": provenance["spec_sha256"],
+                "namespace": provenance["namespace"],
+                "shard": provenance["shard"],
+            }
+            error = ""
+            try:
+                chosen = await prior_hits(row)
+                if not chosen:
+                    raise RuntimeError("нет фрагментов первого прохода в индексе")
+                prior = PriorAttempt(
+                    refusal_text=str(row.get("refusal_text") or ""),
+                    chunk_ids=tuple(dict.fromkeys(hit.chunk.id for hit in chosen)),
+                )
+                deep._client = ScriptedClient(script_of(record))
+                answer = await deep.answer(
+                    query,
+                    chosen,
+                    AnswerOptions(
+                        prior=prior,
+                        history=(Turn(role="assistant", text=prior.refusal_text),),
+                        auto_citations=False,
+                    ),
+                )
+                out.update(
+                    {
+                        "refused": answer.refused,
+                        "citations": len(answer.citations),
+                        "attrs": dict(answer.attrs or {}),
+                        "hits": len(chosen),
+                    }
+                )
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}".strip()[:400]
+                out["error"] = error
+            out["seconds"] = round(time.monotonic() - started, 1)
+            async with sink:
+                _append(summary, out)
+                counts["ok" if not error else "error"] += 1
+                counts["refused"] += int(bool(out.get("refused")))
+            sys.stderr.write(
+                f"[{number}/{len(pending)}] {out['seconds']}s prior={out.get('hits', 0)} "
+                f"refused={out.get('refused')} {query[:50]}\n"
+            )
+
+    try:
+        await asyncio.gather(*(one(number, record) for number, record in enumerate(pending, 1)))
+    finally:
+        await pipeline.aclose()
+    provenance["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    provenance["rows_done"] = len(pending)
+    provenance["counts"] = dict(counts)
+    _write_json(Path(args.provenance).expanduser(), provenance)
+    sys.stdout.write(json.dumps({"counts": counts, "trace": str(trace)}, ensure_ascii=False) + "\n")
+    return 0
+
+
+def _chunk_documents(path: Path) -> dict[str, str]:
+    """chunk id -> document id, from the index snapshot the stand was loaded with."""
+    import csv
+    import gzip
+
+    if not path.exists():
+        return {}
+    out: dict[str, str] = {}
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        for record in csv.reader(handle):
+            if len(record) >= 3:
+                out[record[1]] = record[2]
+    return out
+
+
+def _read_jsonl(path: Path) -> Iterator[dict[str, Any]]:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            yield json.loads(line)
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="deep_traces", description=__doc__.splitlines()[0])
     commands = root.add_subparsers(dest="command", required=True)
@@ -500,6 +878,57 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, default=0)
     run.add_argument("--shuffle", type=int, default=0, help="seed; 0 keeps file order")
     run.set_defaults(func=collect, is_async=True)
+
+    first = commands.add_parser(
+        "fresh",
+        help="first turn from scratch: question only, no prior attempt, no shown ids",
+    )
+    first.add_argument("--spec", default=str(STATE / "spec.yaml"))
+    first.add_argument("--trace", default="", help="default: the trace_path rendered into the spec")
+    first.add_argument("--summary", default=str(STATE / "deep-fresh-summary.jsonl"))
+    first.add_argument("--questions", action="append", required=True)
+    first.add_argument(
+        "--splits",
+        default="train,dev,val",
+        help="comma list of splits to accept; empty means all (do not include heldout/test)",
+    )
+    first.add_argument("--limit", type=int, default=0)
+    first.add_argument("--offset", type=int, default=0, help="skip N rows (sharding)")
+    first.add_argument("--shard", type=int, default=0, help="the shard number, for the provenance")
+    first.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        help="questions in flight; the stand serialises searches, the teacher does not",
+    )
+    first.add_argument(
+        "--retries",
+        type=int,
+        default=3,
+        help="attempts per row; a dead upstream must not cost the question",
+    )
+    first.add_argument("--provenance", default="")
+    first.add_argument("--shuffle", type=int, default=0, help="seed; 0 keeps file order")
+    first.add_argument(
+        "--done-from",
+        action="append",
+        default=[],
+        help="glob of the other shards' files; a question done there is not done again",
+    )
+    first.set_defaults(func=fresh, is_async=True)
+
+    again = commands.add_parser(
+        "replay",
+        help="re-cut bare-question traces into the escalation shape, teacher not called",
+    )
+    again.add_argument("--spec", default=str(STATE / "spec.yaml"))
+    again.add_argument("--traces", action="append", required=True)
+    again.add_argument("--trace", default=str(STATE / "deep-replay.jsonl"))
+    again.add_argument("--summary", default=str(STATE / "deep-replay-summary.jsonl"))
+    again.add_argument("--provenance", default=str(STATE / "deep-replay.provenance.json"))
+    again.add_argument("--limit", type=int, default=0)
+    again.add_argument("--concurrency", type=int, default=4)
+    again.set_defaults(func=replay, is_async=True)
 
     direct = commands.add_parser(
         "deep-only", help="call the deep answerer on recorded refusals (no primary replay)"

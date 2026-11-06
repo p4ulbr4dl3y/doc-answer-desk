@@ -44,6 +44,11 @@ MODEL_ID = "LiquidAI/LFM3-1.7B"
 # Cumulative SDPA kernel choices: the number that says whether the fast path is the one running.
 ATTN_STATS = {"efficient": 0, "fallback": 0}
 
+# `torchrun --nproc_per_node 2` starts two of these. Both run the callbacks, both write the
+# history and both push, which turns one curve into two interleaved copies of itself and makes
+# the Hub a race between ranks. Only the first rank owns the artifacts; the second trains.
+IS_MAIN = os.environ.get("RANK", "0") == "0"
+
 # Attention, the gated short convolutions and the MLP. `gate_proj` (the per-head output gate)
 # is optional in the notebook and is not needed for a format/behaviour task.
 LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj", "out_proj", "w1", "w2", "w3"]
@@ -56,9 +61,25 @@ def read(path: pathlib.Path) -> list[dict[str, Any]]:
 
 
 def append(path: pathlib.Path, row: dict[str, Any]) -> None:
+    if not IS_MAIN:
+        return
     with path.open("a", encoding="utf-8") as sink:
         sink.write(json.dumps(row, ensure_ascii=False) + "\n")
         sink.flush()
+
+
+def hub_checkpoints(root: pathlib.Path) -> list[pathlib.Path]:
+    """The checkpoints a pulled snapshot actually contains, oldest first.
+
+    Rank 0 writes them into `out/hub`, rank 1 reads the same place after the marker appears.
+    Deciding "what do we resume from" anywhere else is how the two ranks end up on different
+    steps - the failure that killed the first run: rank 1 kept the literal `hub` and asked the
+    trainer for a directory of that name.
+    """
+    if not root.is_dir():
+        return []
+    found = [path for path in root.glob("checkpoint-*") if path.is_dir()]
+    return sorted(found, key=lambda path: int(path.name.split("-")[-1]))
 
 
 def select_rows(
@@ -128,8 +149,13 @@ def make_callback(
     from transformers import TrainerCallback
 
     def sample(model: Any, probe: dict[str, Any], step: int) -> None:
+        # `tools` is not decoration: without the schema the model invents parameter names
+        # (`query`, `language`, `origin` - none of which the deployed tool accepts), and the
+        # probe then reports a call shape the trainer never asked for. The deployed passes pass
+        # the schema, so the probe must too.
         text = tokenizer.apply_chat_template(
             probe["prompt"],
+            tools=probe.get("tools"),
             tokenize=False,
             add_generation_prompt=True,
             **probe["chat_template_kwargs"],
@@ -199,6 +225,8 @@ def make_callback(
                 else None,
             }
             append(metrics_path, row)
+            if not IS_MAIN:
+                return
             print(
                 f"step {row['step']} ep {row['epoch']} loss {row['loss']} eval {row['eval_loss']} "
                 f"lr {row['lr']} |gn| {row['grad_norm']} vram {row['peak_vram_gib']}GiB "
@@ -217,6 +245,8 @@ def make_callback(
             """Loss says the model fits; samples say it behaves."""
             # transformers 5 dropped `control.model` and the callback no longer carries the
             # model, so the trainer is handed in through the holder right after construction.
+            if not IS_MAIN:
+                return
             trainer = self.holder.get("trainer")
             model = getattr(trainer, "model", None)
             if model is None:
@@ -281,6 +311,8 @@ def hub_pusher(repo: str, out: pathlib.Path) -> Any:
             print(f"push failed for {label}: {type(exc).__name__}: {exc}", flush=True)
 
     def push(path: pathlib.Path | None, label: str) -> None:
+        if not IS_MAIN:
+            return
         with lock:
             state["thread"] = threading.Thread(target=run, args=(path, label), daemon=False)
             state["thread"].start()
@@ -467,6 +499,12 @@ def main() -> int:
     parser.add_argument("--save-steps", type=int, default=100)
     parser.add_argument("--eval-steps", type=int, default=100)
     parser.add_argument(
+        "--logging-steps",
+        type=int,
+        default=5,
+        help="как часто писать строку в metrics.jsonl; 1 - когда шагов мало",
+    )
+    parser.add_argument(
         "--patience", type=int, default=3, help="early-stop evals without gain, 0 = off"
     )
     parser.add_argument(
@@ -634,7 +672,7 @@ def main() -> int:
         completion_only_loss=True,
         bf16=use_bf16,
         fp16=not use_bf16,
-        logging_steps=5,
+        logging_steps=args.logging_steps,
         logging_first_step=True,
         save_strategy="steps",
         save_steps=args.save_steps,
@@ -706,7 +744,21 @@ def main() -> int:
         # surfaces at the first checkpoint costs a session, a push bug that surfaces now costs
         # one line in the log.
         push(None, "run config")
-    if resume == "hub" and args.push_to_hub:
+    needs_pull = resume == "hub" and bool(args.push_to_hub)
+    ready = out / "hub" / ".ready"
+    if needs_pull and IS_MAIN:
+        ready.unlink(missing_ok=True)
+    if needs_pull and not IS_MAIN:
+        # The second rank must not read a directory the first one is still writing: it waits for
+        # the marker instead of downloading the same checkpoint into the same place at the same
+        # time. A dead first rank leaves nothing to wait for, and a fresh start is not the answer
+        # either - resuming from a different step than rank 0 trains a model against itself.
+        deadline = time.time() + 900
+        while not ready.exists() and time.time() < deadline:
+            time.sleep(2)
+        if not ready.exists():
+            raise SystemExit("rank 0 не выложил чекпоинт за 15 минут: резюме не состоится")
+    if needs_pull and IS_MAIN:
         from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
         # `None` means "the hub had nothing to offer", which is not the same as "use whatever
@@ -749,13 +801,15 @@ def main() -> int:
                 # The same trap for the curve: a stale metrics.jsonl would splice the previous
                 # run's loss into this one, and the pulse reads exactly that file.
                 (out / name).unlink(missing_ok=True)
-        found = (
-            sorted(pulled.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
-            if pulled
-            else []
-        )
-        resume = str(found[-1]) if found else None
-        print(f"pulled {len(found)} checkpoints from the hub", flush=True)
+        print(f"pulled {pulled or 'nothing'} from the hub", flush=True)
+        ready.parent.mkdir(parents=True, exist_ok=True)
+        ready.write_text("ok", encoding="utf-8")
+    # Both ranks read the same directory, so both continue from the same step: the branch above
+    # decides who downloads, never what the run resumes from.
+    keep = hub_checkpoints(out / "hub")
+    if needs_pull:
+        resume = str(keep[-1]) if keep else None
+        print(f"resume from the hub: {resume or 'fresh start'}", flush=True)
     if resume == "true":
         checkpoints = sorted(
             (out / "lora").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1])
@@ -788,6 +842,11 @@ def main() -> int:
         tokenizer.save_pretrained(str(out / "merged"))
         print(f"merged model saved to {out / 'merged'}")
     if join is not None:
+        join()
+        # The last push races the last eval: at `max_steps` the trainer saves and pushes before
+        # `on_evaluate` has appended its probe answers, so the hub keeps a samples.jsonl one eval
+        # short (measured: 3 of 6 probes on the v2 epoch). One more push closes the run complete.
+        push(None, "final logs")
         join()
     print(f"metrics: {metrics_path}\nsamples: {samples_path}")
     return 0

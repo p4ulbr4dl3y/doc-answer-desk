@@ -57,3 +57,6 @@ apps/web/screens-webp/
 # sandbox workaround: the Playwright browser download is blocked in some environments, so a
 # local config points at an unpacked chromium. Never a project file.
 apps/web/playwright.sandbox.config.ts
+
+# Kaggle pilot artefacts (`labs/kaggle/run.sh` writes kernels, logs and outputs here)
+kaggle-out/

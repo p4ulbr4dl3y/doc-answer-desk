@@ -20,10 +20,15 @@ REFUSAL_RE: Final = re.compile(r"^[\s*_`#>]*ОТКАЗ\s*[:：—–-]", re.IGNO
 # such a pass: elsewhere "no data in this fragment" is a caveat inside a real answer.
 DENIAL_RE: Final = re.compile(
     r"^[\s*_`#>*]*(?:"
+    # The location phrase is not the denial: `В найденных фрагментах есть три ответа [id]`
+    # is an answer, and matching the phrase alone turned grounded answers into refusals with
+    # their citations dropped. What follows the phrase has to deny something.
+    r"в(?:о)?\s+(?:документах|найденных\s+фрагментах|фрагментах|предоставленных\s+материалах|выдаче)"
+    r"[^.!?\n]{0,60}?(?:\bнет\b|\bни\s+одного\b|\bне\s+(?:содерж|указан|привод|приведён|нашл|"
+    r"найд|упомянут|обнаруж|уда(?:лось|ётся))|\bотсутству)"
     # `во фрагментах` is how the preposition is written before a consonant cluster, and a
     # refusal phrased that way was read as an answer without citations: the model then gets
     # no credit for the only correct move it made.
-    r"в(?:о)?\s+(?:документах|найденных\s+фрагментах|фрагментах|предоставленных\s+материалах|выдаче)"
     r"|ни\s+один\s+фрагмент"
     r"|(?:найти|найдено|обнаружить)\s+не\s+удалось"
     r"|(?:строку|строки|сумму|суммы|данные|сведени[яй]|факт)\b[^.!?\n]{0,80}не\s+удалось"

@@ -75,3 +75,23 @@ def test_config_push_uploads_logs_without_a_folder(tmp_path, monkeypatch) -> Non
 
     assert ("file", "logs/run.json") in fake.calls
     assert not [call for call in fake.calls if call[0] == "folder"]
+
+
+def test_the_two_ranks_resume_from_the_same_checkpoint(tmp_path: pathlib.Path) -> None:
+    """Rank 1 must read what rank 0 downloaded, not keep the word `hub` as a path.
+
+    The first two-card run died with `ValueError: Can't find a valid checkpoint at hub`: the
+    download was hidden behind `if IS_MAIN`, and rank 1 was left holding the literal value of
+    `--resume`. Both ranks now decide from the same directory, so the test pins the lookup.
+    """
+    from lfm3_sft import hub_checkpoints
+
+    assert hub_checkpoints(tmp_path / "hub") == []
+    pulled = tmp_path / "hub"
+    for name in ("checkpoint-10", "checkpoint-2", "checkpoint-30", "lora"):
+        (pulled / name).mkdir(parents=True)
+    assert [path.name for path in hub_checkpoints(pulled)] == [
+        "checkpoint-2",
+        "checkpoint-10",
+        "checkpoint-30",
+    ]

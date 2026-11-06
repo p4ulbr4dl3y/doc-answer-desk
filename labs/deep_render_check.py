@@ -43,6 +43,15 @@ def template_path() -> pathlib.Path:
 def renderer(path: pathlib.Path):
     source = GENERATION.sub("", path.read_text(encoding="utf-8"))
     env = ImmutableSandboxedEnvironment()
+    # Jinja's `tojson` escapes non-ASCII by default, transformers does not. Without this the
+    # rendered text is longer than what the trainer sees (`\u0413...` for every Cyrillic
+    # letter, ~20% of the tokens on a Russian corpus) and every length measured here is wrong.
+    env.policies["json.dumps_kwargs"] = {"ensure_ascii": False}
+    # ...and Jinja's `tojson` still escapes the HTML-dangerous characters it was built to
+    # escape: `D&O` in a tool-call argument renders as `D\u0026O`, two tokens longer than what
+    # `apply_chat_template` writes. The trainer sees the template's output, so the renderer has
+    # to be the template's output too.
+    env.filters["tojson"] = lambda value, **kw: json.dumps(value, ensure_ascii=False, **kw)
 
     def raise_exception(message: str) -> None:
         raise ValueError(message)

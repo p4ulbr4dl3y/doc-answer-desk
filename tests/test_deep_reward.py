@@ -153,16 +153,20 @@ def test_refusal_marker_is_recognised_in_case_and_spacing(text: str) -> None:
     assert is_refusal(text)
 
 
-def test_a_sentence_about_refusals_is_not_a_marker_but_is_a_denial_in_a_deep_turn() -> None:
+def test_a_sentence_about_refusals_is_neither_a_marker_nor_a_denial() -> None:
     # The marker is structural; the denial is a heuristic the served second pass applies to the
-    # opening line only. In a deep turn the deployment calls this a refusal, so the reward must
-    # call it one too - agreeing with the deployment matters more than the intuition that an
-    # answer about a refusal procedure is not a refusal.
+    # opening line only. This used to be the counter-example that made the denial rule say
+    # "refusal" for an answer, and it is why the rule now needs something denied: the location
+    # phrase alone ("в документах ...") is not a denial, `В найденных фрагментах есть три
+    # ответа [id]` is an answer. The deployment labels it the same way, so the reward agrees.
     text = "В документах описан порядок отказа от услуги."
     from ocrrag_lib_answer.text import REFUSAL_RE
 
     assert not REFUSAL_RE.match(text)
-    assert is_refusal(text)
+    assert not is_refusal(text)
+    # ...and the phrase still refuses when something is actually absent, which is what the
+    # marker was widened for in the first place.
+    assert is_refusal("В документах нет сведений о порядке отказа от услуги.")
 
 
 def test_phrase_reference_is_not_satisfied_by_half_of_it() -> None:

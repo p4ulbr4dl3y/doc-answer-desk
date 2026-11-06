@@ -153,6 +153,9 @@ def main() -> None:
 
     by_kind = collections.Counter()
     scored: list[dict] = []
+    # One number per group: if every generation in a group earned the same reward, the
+    # advantage is zero and the step trains nothing. A flat `mean_reward` cannot show that.
+    spreads: list[float] = []
 
     def reward(
         completions: list[str],
@@ -202,6 +205,8 @@ def main() -> None:
             )
             scores.append(result.total)
             scored.append({"kind": turn.kind, "total": result.total, "terms": result.terms})
+        if scores:
+            spreads.append(max(scores) - min(scores))
         return scores
 
     dataset = Dataset.from_dict(
@@ -234,6 +239,9 @@ def main() -> None:
             report_to=[],
             bf16=False,
             fp16=True,
+            # The pool's rows carry tool results, so sequences reach 3.5-4k tokens and four
+            # generations of them exhaust a T4 at step 0 without this.
+            gradient_checkpointing=True,
         ),
         train_dataset=dataset,
         processing_class=tokenizer,
@@ -243,14 +251,20 @@ def main() -> None:
             lora_dropout=0.0,
             bias="none",
             task_type="CAUSAL_LM",
+            # The same nine modules the SFT adapter uses: LFM3 names its MLP w1/w2/w3 and
+            # keeps its convolutions in in_proj/out_proj, so Llama's up_proj/down_proj match
+            # nothing and PEFT does not complain - the pilot trains fewer modules than the
+            # model it continues from, which is a different experiment, not a smaller one.
             target_modules=[
                 "q_proj",
                 "k_proj",
                 "v_proj",
                 "o_proj",
-                "gate_proj",
-                "up_proj",
-                "down_proj",
+                "in_proj",
+                "out_proj",
+                "w1",
+                "w2",
+                "w3",
             ],
         ),
     )
@@ -270,6 +284,10 @@ def main() -> None:
             {
                 "kinds": kinds,
                 "mean_reward": round(sum(s["total"] for s in scored) / max(len(scored), 1), 3),
+                "groups": len(spreads),
+                "frac_reward_zero_std": round(
+                    sum(1 for spread in spreads if spread == 0) / max(len(spreads), 1), 3
+                ),
                 "terms": terms,
             },
             ensure_ascii=False,
