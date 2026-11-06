@@ -100,7 +100,9 @@ test('a file that is not indexed yet is the only row with a choice', async ({ pa
       },
     ],
   })
-  await page.route('**/ingest', (route) => route.fulfill({ status: 202, json: { job_id: 'job-new' } }))
+  await page.route('**/ingest', (route) =>
+    route.fulfill({ status: 202, json: { job_id: 'job-new' } }),
+  )
   await page.route('**/jobs/job-new', (route) => route.fulfill({ json: NEW_JOB }))
   await page.goto('/queue')
 

@@ -18,8 +18,7 @@ export default defineConfig({
     // `--host 127.0.0.1` is not sugar: `vite preview` binds `localhost`, which Node resolves
     // to `::1` first, so the SPA never answers on the IPv4 address `baseURL` and `url` name.
     // The wait then burns the whole timeout against a server that is up.
-    command:
-      'npm run build && npm run preview -- --port 4173 --strictPort --host 127.0.0.1',
+    command: 'npm run build && npm run preview -- --port 4173 --strictPort --host 127.0.0.1',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
