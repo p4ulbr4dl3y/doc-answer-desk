@@ -13,7 +13,9 @@ from ocrrag_core import (
     AnswerOptions,
     BBox,
     Block,
+    Capabilities,
     CapabilityMismatch,
+    ChunkOptions,
     Citation,
     ConfigError,
     Hit,
@@ -21,6 +23,7 @@ from ocrrag_core import (
     IngestEvent,
     IngestNoticeKind,
     IngestStage,
+    OcrOptions,
     Pipeline,
     ProgressEvent,
     RawDoc,
@@ -31,6 +34,7 @@ from ocrrag_core import (
     StoreFilter,
 )
 from ocrrag_core.corrections import PageVersion, page_fingerprint
+from ocrrag_core.rules import ContextFits, DimMatch, _int_or_none
 from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeOcr, FakeStore
 
 
@@ -736,3 +740,119 @@ async def test_reread_page_keeps_the_reading_order_the_engine_declared():
 
     assert after is not None
     assert after.pages[0].ordered is True, "a re-read dropped the engine's reading order"
+
+
+# --- capability rules ------------------------------------------------------
+# `rules.py` states the contract as "appending a check here plus one test". Each block
+# below is a claim a plugin can make that the pipeline must refuse before it spends money:
+# a rule without a test is a claim nobody verified.
+
+
+class _TerminalAnswerer(FakeAnswerer):
+    """A hop in the escalation chain that is not an answerer at all."""
+
+
+async def test_a_query_pipeline_needs_something_to_search():
+    """`dim-match` and the answerer are present, but nothing can be retrieved."""
+    with pytest.raises(CapabilityMismatch, match=r"store.*retriever"):
+        await Pipeline.build(
+            make_spec(without=("connector", "ocr", "chunker", "store")),
+            make_registry(),
+        )
+
+
+def test_dim_match_needs_a_real_store_not_just_a_key_in_the_mapping():
+    """The registry already rejects an impostor; the rule is the second gate for a part that
+    arrives some other way, so it must refuse a store-shaped object that is not a `Store`."""
+
+    class NotAStore:
+        dim = 8
+
+    class FakeEmbedderPart:
+        dim = 8
+
+    with pytest.raises(CapabilityMismatch, match="real embedder and store"):
+        DimMatch().apply(make_spec(), {"embedder": FakeEmbedderPart(), "store": NotAStore()})
+
+
+def test_dim_match_compares_the_two_declared_dims():
+    class Store8:
+        name = "eight"
+        dim = 8
+
+    class Embedder4:
+        name = "four"
+        dim = 4
+
+    # A rule that only checked `isinstance` would let a 4-dim embedder write into an
+    # 8-dim store and fail at the first insert instead of at build time.
+    assert Store8.dim == 8
+    with pytest.raises(CapabilityMismatch):
+        DimMatch().apply(make_spec(), {"embedder": Embedder4(), "store": Store8()})
+
+
+async def test_an_engine_without_bbox_cannot_be_asked_for_boxes():
+    class FlatOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"bbox": False})
+
+    with pytest.raises(CapabilityMismatch, match="bbox requested"):
+        await Pipeline.build(make_spec(), make_registry(ocr={"fake": FlatOcr}))
+
+
+async def test_an_engine_without_tables_cannot_be_asked_for_tables():
+    class TextOnlyOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"tables": False})
+
+    options = StageOptions(ocr=OcrOptions(tables=True))
+    with pytest.raises(CapabilityMismatch, match="tables requested"):
+        await Pipeline.build(make_spec(options=options), make_registry(ocr={"fake": TextOnlyOcr}))
+
+
+async def test_a_language_the_engine_never_declared_is_refused():
+    class RussianOnlyOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"languages": ("ru",)})
+
+    options = StageOptions(ocr=OcrOptions(languages=("ru", "de")))
+    with pytest.raises(CapabilityMismatch, match="languages"):
+        await Pipeline.build(
+            make_spec(options=options), make_registry(ocr={"fake": RussianOnlyOcr})
+        )
+
+
+async def test_respect_layout_needs_an_engine_that_has_a_layout():
+    """A flat engine would silently ignore the chunks that asked to keep structure."""
+
+    class FlatOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"layout": False})
+
+    options = StageOptions(chunk=ChunkOptions(max_tokens=6, respect_layout=True))
+    with pytest.raises(CapabilityMismatch, match="respect_layout"):
+        await Pipeline.build(make_spec(options=options), make_registry(ocr={"fake": FlatOcr}))
+
+
+def test_every_answerer_in_the_escalation_chain_must_be_an_answerer():
+    """A deeper hop fails on its own call, after the first answer was already paid for.
+
+    The registry rejects such a plugin when it is created, so this guards the part mapping
+    itself: `ContextFits` walks the whole chain, not only the primary answerer.
+    """
+
+    class Echo:
+        name = "echo"
+        capabilities = FakeAnswerer.capabilities
+
+    spec = make_spec()
+    with pytest.raises(CapabilityMismatch, match="needs a real answerer"):
+        ContextFits().apply(spec, {"answerer": FakeAnswerer(), "answerer:deep": Echo()})
+
+
+def test_context_fits_skips_an_answerer_that_declares_no_window():
+    """`context_window` is optional: an engine that cannot say gets no estimate, not a crash."""
+    assert _int_or_none(None) is None
+    assert _int_or_none("not a number") is None
+    assert _int_or_none("4096") == 4096
+
+    class Windowless(FakeAnswerer):
+        capabilities = Capabilities(extra={})
+
+    ContextFits().apply(make_spec(), {"answerer": Windowless()})
