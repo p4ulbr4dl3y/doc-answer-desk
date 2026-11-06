@@ -13,7 +13,23 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4173',
     trace: 'on-first-retry',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // Two projects, one browser: the flows and the picture stand. The stand photographs the
+  // screens and keeps no committed baselines — a missing snapshot counts as a failure, so
+  // letting it into the flow run would paint every CI run red and mean nothing (ADR-0068).
+  // `make ui-e2e` drives `chromium`; `make ui-screens` drives `screens`.
+  //
+  // The stand names its files after the browser rather than after the project, which is what
+  // `e2e/screens/collect.mjs` reads: the catalogue says which screen, the browser says which
+  // engine drew it, and the project name is a detail of this file.
+  projects: [
+    { name: 'chromium', testIgnore: /screens\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'screens',
+      testMatch: /screens\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}-chromium-{platform}{ext}',
+    },
+  ],
   webServer: {
     // `--host 127.0.0.1` is not sugar: `vite preview` binds `localhost`, which Node resolves
     // to `::1` first, so the SPA never answers on the IPv4 address `baseURL` and `url` name.
