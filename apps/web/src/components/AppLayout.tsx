@@ -259,7 +259,7 @@ export function AppLayout() {
                 It appears *beside* the button, not inside it: shown in the button's own box
                 the hint widened it by forty pixels on hover, and the global menu on its right
                 jumped under the pointer on the way to it. A hint may appear; a target may not
-                move (DESIGN §12, «форма, которая меняет размер от состояния»). */}
+                move (`docs/design/journal.md`, «форма, которая меняет размер от состояния»). */}
             <button
               type="button"
               onClick={openPalette}
