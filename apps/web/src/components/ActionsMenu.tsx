@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
-
-import { HOVER_STEP } from './button'
+import { OPTION_HOVER } from '@/lib/listbox'
 
 export type MenuItem = {
   label: string
@@ -111,10 +110,12 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 // The first item takes focus so the keyboard works at once, but a menu opened
                 // by a mouse must not look as if something in it is already chosen: the fill
                 // follows `:focus-visible`, which a click does not set and an Enter does.
+                // That fill and its marker stroke are the whole focus mark; the app's ink
+                // ring would draw a second frame around them (DESIGN §5, §7).
                 className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control border-l-2 border-transparent px-2.5 py-2 text-left text-small transition-colors md:min-h-0 ${
                   item.danger
-                    ? 'text-rust can-hover:bg-rust-soft focus-visible:border-rust focus-visible:bg-rust-soft'
-                    : `text-ink can-hover:${HOVER_STEP} focus-visible:border-marker focus-visible:bg-marker-soft/60`
+                    ? `text-rust ${OPTION_HOVER} focus-visible:border-rust focus-visible:bg-rust-soft focus-visible:outline-none`
+                    : `text-ink ${OPTION_HOVER} focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none`
                 }`}
               >
                 {item.label}

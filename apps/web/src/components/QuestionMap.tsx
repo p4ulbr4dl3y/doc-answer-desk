@@ -58,7 +58,7 @@ export function QuestionMap({
           onClick={() => setOpen(true)}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className={`-mr-2 flex min-h-11 shrink-0 items-center gap-1.5 rounded-control border border-transparent px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60`}
+          className={`-mr-2 flex min-h-11 shrink-0 items-center gap-1.5 rounded-control border border-transparent px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none`}
         >
           Вопросы
           <span className="numeric font-mono text-ink-faint">{items.length}</span>

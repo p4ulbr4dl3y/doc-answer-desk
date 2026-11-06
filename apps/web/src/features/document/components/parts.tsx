@@ -7,6 +7,7 @@ import { Button } from '@/components/ui'
 import { useThemeState } from '@/hooks/useTheme'
 import { doubted } from '@/lib/corrections'
 import { pageLabel } from '@/lib/format'
+import { OPTION_HOVER } from '@/lib/listbox'
 import { intValue } from '@/lib/search'
 import { setScanTone } from '@/lib/theme'
 
@@ -143,7 +144,7 @@ export function EmptyPageText({ scan }: { scan: boolean }) {
  */
 export const OUTLINE_ROW =
   'flex min-h-11 w-full items-baseline gap-2 py-1 text-left text-caption leading-5 transition-colors md:min-h-7'
-export const OUTLINE_ROW_IDLE = 'text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
+export const OUTLINE_ROW_IDLE = `text-ink-soft ${OPTION_HOVER}`
 export const OUTLINE_ROW_RAIL = '-ml-px border-l pl-2 pr-1'
 export const OUTLINE_ROW_PANEL = 'rounded-control px-2'
 /* `.field` keeps 16px on a touch screen; a smaller utility here would make Safari zoom the

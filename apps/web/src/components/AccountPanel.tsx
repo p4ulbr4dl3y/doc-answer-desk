@@ -2,11 +2,11 @@ import { useState } from 'react'
 
 import type { MeResponse } from '@/api/types'
 import { canManageAccess, canSignOut, describeKey } from '@/lib/account'
+import { OPTION_HOVER } from '@/lib/listbox'
 import { THEME_LABELS } from '@/lib/theme'
 import type { Theme } from '@/lib/theme'
 
 import { ConfirmInline } from './ConfirmInline'
-import { HOVER_STEP } from './button'
 
 type Props = {
   me: MeResponse | undefined
@@ -89,7 +89,7 @@ export function AccountPanel({
             type="button"
             role="menuitem"
             onClick={onAccess}
-            className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 md:min-h-0 md:px-2.5`}
+            className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors ${OPTION_HOVER} focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none md:min-h-0 md:px-2.5`}
           >
             {/* The same tick column the theme rows use, empty: one left edge for every word
                 in the menu, so the rows read as one list and not two. */}
@@ -109,7 +109,7 @@ export function AccountPanel({
           aria-checked={pref === option}
           autoFocus={pref === option}
           onClick={() => onTheme(option)}
-          className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 md:min-h-0 md:px-2.5`}
+          className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors ${OPTION_HOVER} focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none md:min-h-0 md:px-2.5`}
         >
           {/* The choice is a tick, not a fill: three rows of equal weight read as a list. */}
           <span aria-hidden="true" className="w-3 shrink-0 text-ink">
@@ -144,7 +144,7 @@ export function AccountPanel({
               type="button"
               role="menuitem"
               onClick={() => setConfirming(true)}
-              className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 md:min-h-0 md:px-2.5`}
+              className={`flex min-h-11 w-full items-center gap-2 rounded-control border-l-2 border-transparent px-4 py-2 text-left text-small text-ink-soft transition-colors ${OPTION_HOVER} focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none md:min-h-0 md:px-2.5`}
             >
               <span aria-hidden="true" className="w-3 shrink-0" />
               Выйти из сессии

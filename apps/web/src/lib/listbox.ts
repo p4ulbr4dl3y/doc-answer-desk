@@ -15,11 +15,20 @@ export const OPTION_BASE =
 /**
  * "Here now" is the marker's job, not a tint of the rule: at `rule/60` the cursor sat at
  * ~1.05:1 against the dark sheet, which is the same as having no cursor (`§5`).
+ *
+ * A row that can carry the marker takes no surface under the pointer either. The hover
+ * tint is not weaker than the mark in both themes — in the light theme `rule/40` measures
+ * 1.13:1 on the paper where the marker's own fill is 1.03:1 — so a hovered row would read
+ * stronger than the one the reader is actually in, and the mark would be the lie. Ink is
+ * the whole hover here; the palettes also move the cursor to the row under the pointer, so
+ * a tint would be a second answer to a question already answered.
  */
+export const OPTION_HOVER = 'can-hover:text-ink'
+
 export function optionTone(active: boolean): string {
   return active
     ? 'border-marker bg-marker-soft/60 text-ink'
-    : 'border-transparent text-ink-soft can-hover:bg-rule/40 can-hover:text-ink'
+    : `border-transparent text-ink-soft ${OPTION_HOVER}`
 }
 
 /**

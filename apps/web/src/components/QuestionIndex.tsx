@@ -2,9 +2,8 @@ import { useEffect, useRef } from 'react'
 
 import { useActiveTurn } from '@/hooks/useActiveTurn'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
+import { OPTION_HOVER } from '@/lib/listbox'
 import { revealInBox, scrollBehavior } from '@/lib/scroll'
-
-import { HOVER_STEP } from './button'
 
 const QUESTION_ROW =
   '-ml-4 rounded-control border-l-2 py-1 pr-4 pl-4 transition-colors duration-150 ease-out-quick' // design-allow: R9 ADR-0064
@@ -117,14 +116,25 @@ export function QuestionIndex({
               /* The marker hangs into the margin on the left so the numbers stay on the
                  column's edge with «Вопросы»; on the right it stops at the column and keeps
                  a real inset, or the last word wraps flush against the edge. */
-              className={`${QUESTION_ROW} ${
+              /* Focus takes the app's ring, not a second marker: the fill and the rail say
+                 «you are reading this question», and a keyboard walk has to be able to say
+                 something else — which question Enter would take. The ring rides the whole
+                 row, so it wraps the number instead of cutting the gutter in two; it is
+                 drawn inside the row because the list scrolls, and a scroll box clips an
+                 outline off its sides — in the light theme that left two floating rules. */
+              className={`${QUESTION_ROW} group ${
                 here ? 'border-marker bg-marker-soft/60' : 'border-transparent'
-              }`}
+              } has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink has-[:focus-visible]:ring-inset`}
             >
               <div className="flex items-baseline gap-2">
+                {/* A fixed gutter, right-aligned: the tenth question would otherwise push
+                    every question under it half a digit to the right, and the rail would
+                    lose the one edge its rows are read against. */}
                 <span
-                  className={`numeric shrink-0 font-mono text-micro ${
-                    here ? 'text-ink' : 'text-ink-faint'
+                  className={`numeric min-w-4 shrink-0 text-right font-mono text-micro transition-colors duration-150 ease-out-quick ${
+                    here
+                      ? 'text-ink'
+                      : 'text-ink-faint can-hover:group-hover:text-ink group-has-[:focus-visible]:text-ink'
                   }`}
                 >
                   {item.number}
@@ -141,8 +151,12 @@ export function QuestionIndex({
                   }}
                   /* The whole row is the target on a touch screen; under a mouse the line
                      itself is enough, so the row keeps its compact height there. */
-                  className={`flex min-h-11 min-w-0 flex-1 items-center rounded-control text-caption leading-4 transition-colors duration-150 ease-out-quick md:min-h-7 ${
-                    here ? 'text-ink' : `text-ink-soft can-hover:${HOVER_STEP} can-hover:text-ink`
+                  /* The row's mark is the focus mark, so the browser's ink ring is a second
+                     frame inside the first: it starts at the number's right edge and cuts
+                     the gutter in two. The marker is 11.5:1 against the paper — the ring
+                     was never what made the row visible (ADR-0064). */
+                  className={`flex min-h-11 min-w-0 flex-1 items-center rounded-control text-caption leading-4 transition-colors duration-150 ease-out-quick focus-visible:outline-none md:min-h-7 ${
+                    here ? 'text-ink' : `text-ink-soft ${OPTION_HOVER}`
                   }`}
                 >
                   <span className="line-clamp-2" title={item.text}>
