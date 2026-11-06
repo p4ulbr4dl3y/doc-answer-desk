@@ -54,7 +54,10 @@ fi
 timeout 900 colabx -a "$ACC" sh 'mkdir -p /content/deep-data' --timeout 880 >/dev/null || exit 1
 timeout 900 colabx -a "$ACC" put "$DATA/train.jsonl" /content/deep-data/train.jsonl --timeout 880 >/dev/null || exit 1
 timeout 900 colabx -a "$ACC" put "$TOKEN_FILE" /content/env.token --timeout 880 >/dev/null || exit 1
-timeout 900 colabx -a "$ACC" sh 'cd /content && rm -rf labs packages && tar xzf labs-grpo.tgz' --timeout 880 >/dev/null || exit 1
+# Extract over, never `rm -rf packages`: when the stand lives on this card, those directories are
+# what the env server imports from and what the editable installs point at. A wipe leaves the
+# trainer running against a half-deleted tree and the stand dead on its next restart.
+timeout 900 colabx -a "$ACC" sh 'cd /content && tar xzf labs-grpo.tgz' --timeout 880 >/dev/null || exit 1
 
 echo "== deps"
 # trl is pinned: the GRPO trainer's arguments are the version's arguments, and 1.17.1 is the one
