@@ -18,8 +18,9 @@ import anyio
 import pytest
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
+from ocrrag_api.audit import AUDIT_TAIL_BYTES, read_audit_tail
 from ocrrag_api.auth import KeyAuthenticator
-from ocrrag_api.keys import Bucket, KeyConflict, KeyInvalid, KeyStore
+from ocrrag_api.keys import AuditEvent, Bucket, KeyConflict, KeyInvalid, KeyStore
 from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -555,3 +556,26 @@ async def test_rewriting_a_permissive_keys_file_and_audit_tightens_them(
 
     assert _mode(path) == 0o600, "an existing 0644 keys file must not stay world-readable"
     assert _mode(audit) == 0o600, "an existing 0644 audit log must not stay world-readable"
+
+
+def test_the_audit_log_is_read_from_the_end_and_not_whole(tmp_path: Path) -> None:
+    """Fifty events out of a log that grows forever must not cost the whole file (ADR-0070).
+
+    The log is append-only and no route truncates it, so a read that starts at the top grows
+    with the deployment. The file below is several windows long, which also puts the seek in
+    the middle of a line: that fragment is not an event and must not become one.
+    """
+    audit = tmp_path / "audit.jsonl"
+    stamp = datetime(2026, 1, 1, tzinfo=UTC)
+    events = [
+        AuditEvent(at=stamp, actor="root", action="revoke", key_id=f"k{index}", name="Анна")
+        for index in range(2000)
+    ]
+    audit.write_text("".join(f"{event.model_dump_json()}\n" for event in events), encoding="utf-8")
+    assert audit.stat().st_size > AUDIT_TAIL_BYTES * 2, "the window must be smaller than the file"
+
+    newest = read_audit_tail(audit, AuditEvent, 50)
+
+    assert len(newest) == 50
+    assert [event.key_id for event in newest] == [f"k{index}" for index in range(1999, 1949, -1)]
+    assert read_audit_tail(tmp_path / "missing.jsonl", AuditEvent, 50) == ()

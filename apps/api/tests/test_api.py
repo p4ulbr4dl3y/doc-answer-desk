@@ -14,7 +14,8 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import _stream_jobs, _stream_turn, readyz
-from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState, _load
+from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
+from ocrrag_api.journal import _load
 from ocrrag_core import (
     Answer,
     AnswerDelta,
@@ -1133,7 +1134,7 @@ async def test_readyz_is_503_until_the_pipeline_is_open() -> None:
     response = await readyz.fn(State())
 
     assert response.status_code == 503
-    assert response.content == {"status": "not_ready"}
+    assert response.content == {"status": "not_ready", "reason": "pipeline"}
 
 
 def test_job_state_is_an_enum_on_the_wire(tmp_path: Path) -> None:
@@ -1181,12 +1182,18 @@ def test_a_page_image_is_a_cacheable_webp(tmp_path: Path) -> None:
         document_id = _upload_scan(client)
         first = client.get(f"/documents/{document_id}/pages/0/image")
         second = client.get(f"/documents/{document_id}/pages/0/image")
+        current = client.get(
+            f"/documents/{document_id}/pages/0/image",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
 
     assert first.status_code == 200
     assert first.headers["content-type"] == "image/webp"
     assert first.content.startswith(b"RIFF")
     assert first.headers["etag"] == second.headers["etag"]
     assert first.content == second.content
+    assert current.status_code == 304, "the bytes are addressed by hash: a match means no body"
+    assert current.content == b""
     assert "immutable" in first.headers["cache-control"]
     assert first.headers["x-content-type-options"] == "nosniff"
 
@@ -1213,6 +1220,10 @@ def test_raw_returns_the_indexed_bytes_inline(tmp_path: Path) -> None:
     with _client(tmp_path, ocr=_ScanOcr()) as client:
         document_id = _upload_scan(client)
         response = client.get(f"/documents/{document_id}/raw")
+        current = client.get(
+            f"/documents/{document_id}/raw",
+            headers={"If-None-Match": response.headers["etag"]},
+        )
 
     assert response.status_code == 200
     assert response.content == expected
@@ -1220,6 +1231,9 @@ def test_raw_returns_the_indexed_bytes_inline(tmp_path: Path) -> None:
     assert response.headers["content-disposition"] == "inline"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["etag"].startswith('"')
+    assert current.status_code == 304
+    assert current.content == b""
+    assert current.headers["etag"] == response.headers["etag"]
 
 
 def test_raw_of_a_text_source_is_415(tmp_path: Path) -> None:
@@ -1230,7 +1244,7 @@ def test_raw_of_a_text_source_is_415(tmp_path: Path) -> None:
         response = client.get(f"/documents/{document_id}/raw")
 
     assert response.status_code == 415
-    assert response.json()["error"]["code"] == "HTTPException"
+    assert response.json()["error"]["code"] == "UnsupportedMediaType"
 
 
 def test_a_missing_scan_is_gone_not_a_404(tmp_path: Path) -> None:

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Final
 
 import anyio
-from litestar import Litestar, Request, Response
+from litestar import Litestar, Request, Response, Router
 from litestar.di import Provide
 from litestar.exceptions import (
     ClientException,
@@ -49,10 +49,12 @@ from .jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
     JobNotRetryable,
+    JobQueueFull,
     JobRegistry,
     JobRetryActive,
 )
 from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, KeyStore
+from .openapi import BEARER, openapi_config
 from .ratelimit import (
     RateLimiter,
     RateLimitSettings,
@@ -63,19 +65,10 @@ from .routes.ask import ask, ask_stream
 from .routes.common import _stream_turn as _stream_turn
 from .routes.documents import (
     delete_document,
-    delete_page_layout,
     document_chunks,
-    document_page_image,
-    document_pages,
-    document_raw,
-    document_review,
     documents,
-    page_layout,
-    put_page_layout,
-    recognize_region,
     reindex_document,
     reread_document,
-    reread_page,
     update_document_meta,
     upload_document,
 )
@@ -85,6 +78,7 @@ from .routes.errors import (
     _forbidden,
     _http_error,
     _job_conflict,
+    _job_queue_full,
     _key_conflict,
     _key_invalid,
     _key_not_found,
@@ -120,6 +114,17 @@ from .routes.keys import (
     rotate_key,
     update_key,
 )
+from .routes.pages import (
+    delete_page_layout,
+    document_page_image,
+    document_pages,
+    document_raw,
+    document_review,
+    page_layout,
+    put_page_layout,
+    recognize_region,
+    reread_page,
+)
 from .routes.search import search
 from .routes.sessions import (
     delete_recorded_session,
@@ -130,6 +135,10 @@ from .routes.sessions import (
 from .routes.sources import scan_sources, sources
 
 PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
+# Litestar's default is 10 MB, smaller than one phone scan. The service still refuses more
+# than MAX_UPLOAD_BYTES after parsing, so this is only the backstop that keeps a runaway
+# body out of memory; the two megabytes of slack carry the multipart envelope.
+MAX_BODY_BYTES: Final[int] = MAX_UPLOAD_BYTES + 2 * 1024 * 1024
 
 
 def create_app(
@@ -196,59 +205,91 @@ def create_app(
             await keys.aclose()
             await service.aclose()
 
+    # One router per resource: tags and the bearer requirement are declared once, so a
+    # route added to a group is documented the moment it is registered (ADR-0070). The
+    # three probes stay outside every secured router on purpose.
     return Litestar(
         route_handlers=[
-            healthz,
-            readyz,
-            info,
-            me,
-            list_keys,
-            get_key,
-            create_key,
-            update_key,
-            rotate_key,
-            revoke_key,
-            key_audit,
-            documents,
-            upload_document,
-            update_document_meta,
-            delete_document,
-            document_chunks,
-            reindex_document,
-            document_pages,
-            document_review,
-            page_layout,
-            put_page_layout,
-            delete_page_layout,
-            recognize_region,
-            reread_page,
-            reread_document,
-            document_page_image,
-            document_raw,
-            sources,
-            scan_sources,
-            ask,
-            ask_stream,
-            search,
-            ingest,
-            jobs,
-            jobs_stream,
-            job_status,
-            cancel_job,
-            retry_job,
-            list_recorded_sessions,
-            recorded_session,
-            rename_recorded_session,
-            delete_recorded_session,
+            Router(path="", route_handlers=[healthz, readyz, info], tags=["health"]),
+            Router(path="", route_handlers=[me], tags=["access"], security=BEARER),
+            Router(
+                path="",
+                route_handlers=[
+                    list_keys,
+                    get_key,
+                    create_key,
+                    update_key,
+                    rotate_key,
+                    revoke_key,
+                    key_audit,
+                ],
+                tags=["keys"],
+                security=BEARER,
+            ),
+            Router(
+                path="",
+                route_handlers=[
+                    documents,
+                    upload_document,
+                    update_document_meta,
+                    delete_document,
+                    document_chunks,
+                    reindex_document,
+                    reread_document,
+                ],
+                tags=["documents"],
+                security=BEARER,
+            ),
+            Router(
+                path="",
+                route_handlers=[
+                    document_pages,
+                    document_review,
+                    page_layout,
+                    put_page_layout,
+                    delete_page_layout,
+                    recognize_region,
+                    reread_page,
+                    document_page_image,
+                    document_raw,
+                ],
+                tags=["pages"],
+                security=BEARER,
+            ),
+            Router(
+                path="",
+                route_handlers=[sources, scan_sources],
+                tags=["sources"],
+                security=BEARER,
+            ),
+            Router(path="", route_handlers=[ask, ask_stream], tags=["ask"], security=BEARER),
+            Router(path="", route_handlers=[search], tags=["search"], security=BEARER),
+            Router(
+                path="",
+                route_handlers=[ingest, jobs, jobs_stream, job_status, cancel_job, retry_job],
+                tags=["jobs"],
+                security=BEARER,
+            ),
+            Router(
+                path="",
+                route_handlers=[
+                    list_recorded_sessions,
+                    recorded_session,
+                    rename_recorded_session,
+                    delete_recorded_session,
+                ],
+                tags=["sessions"],
+                security=BEARER,
+            ),
         ],
+        openapi_config=openapi_config(),
         before_request=_guard(authenticator, keys, limiter),
         after_response=_count_usage(keys),
+        before_send=[_stamp_request_id],
         middleware=[request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
-        # The default is 10 MB, which is smaller than one phone scan; the service still
-        # refuses more than MAX_UPLOAD_BYTES after reading, so this is only the backstop.
-        request_max_body_size=MAX_UPLOAD_BYTES + 2 * 1024 * 1024,
+        request_max_body_size=MAX_BODY_BYTES,
         exception_handlers={
             OcrRagError: _ocrrag_error,
             HTTPException: _http_error,
@@ -262,6 +303,7 @@ def create_app(
             JobNotCancellable: _job_conflict,
             JobNotRetryable: _job_conflict,
             JobRetryActive: _job_conflict,
+            JobQueueFull: _job_queue_full,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
             KeyNotFound: _key_not_found,
@@ -275,32 +317,33 @@ def create_app(
 
 
 def request_id_middleware(app: ASGIApp) -> ASGIApp:
-    """Tag every response, including ones produced by exception handlers.
+    """Mint or accept the request id before a handler runs, so logs and the reply meet.
 
-    A hook on the response object cannot see the request; an ASGI middleware can, and it
-    also covers 400/500 envelopes that never reach an `after_request` hook.
+    The header itself is stamped by `_stamp_request_id`: Litestar's exception middleware
+    sits outside every ASGI middleware here, so a 404 or 405 for an unmatched path is sent
+    without passing through this one. A `before_send` hook is the outermost send wrapper and
+    sees those responses too (ADR-0070).
     """
 
     async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await app(scope, receive, send)
-            return
-        request_id = _request_id(scope)
-        scope.setdefault("state", {})["request_id"] = request_id
-
-        async def send_with_id(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                headers = [
-                    (name, value)
-                    for name, value in message.get("headers", [])
-                    if name.lower() != b"x-request-id"
-                ]
-                message["headers"] = [(b"x-request-id", request_id.encode()), *headers]
-            await send(message)
-
-        await app(scope, receive, send_with_id)
+        if scope["type"] == "http":
+            _ensure_request_id(scope)
+        await app(scope, receive, send)
 
     return middleware
+
+
+def _stamp_request_id(message: Message, scope: Scope) -> None:
+    """Every response leaves with `X-Request-ID`, whatever produced it."""
+    if message["type"] != "http.response.start":
+        return
+    request_id = _ensure_request_id(scope)
+    headers = [
+        (name, value)
+        for name, value in message.get("headers", [])
+        if name.lower() != b"x-request-id"
+    ]
+    message["headers"] = [(b"x-request-id", request_id.encode()), *headers]
 
 
 KEY_SUBJECT_PREFIX: Final[str] = "key:"
@@ -397,7 +440,18 @@ def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
     return count
 
 
-def _request_id(scope: Scope) -> str:
+def _ensure_request_id(scope: Scope) -> str:
+    """The id for this request: the caller's if it is well formed, otherwise a fresh one."""
+    state = scope.setdefault("state", {})
+    existing = state.get("request_id")
+    if isinstance(existing, str):
+        return existing
+    request_id = _mint_request_id(scope)
+    state["request_id"] = request_id
+    return request_id
+
+
+def _mint_request_id(scope: Scope) -> str:
     """Echo a well-formed caller id, otherwise mint one: logs and client reports meet."""
     supplied = ""
     for name, value in scope["headers"]:

@@ -12,6 +12,9 @@ from typing import Final
 
 KEYS_FILE_ENV: Final[str] = "OCRAG_KEYS_FILE"
 DEFAULT_KEYS_PATH: Final[Path] = Path.home() / ".local" / "share" / "ocrrag" / "keys.json"
+# Job journals are user data too; the directory is relative because it belongs to the
+# deployment's working tree, unlike the key file, which belongs to the user.
+DEFAULT_JOBS_ROOT: Final[Path] = Path("data/jobs")
 
 
 def default_keys_path() -> Path:

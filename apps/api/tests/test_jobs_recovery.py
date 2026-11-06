@@ -21,9 +21,9 @@ from ocrrag_api.jobs import (
     JobState,
     JobUnit,
     UnitState,
-    _dump,
-    _unit_error,
 )
+from ocrrag_api.jobs_model import _unit_error
+from ocrrag_api.journal import _dump
 from ocrrag_core import ConfigError, PermanentError
 from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
 

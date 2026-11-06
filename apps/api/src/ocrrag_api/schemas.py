@@ -32,7 +32,7 @@ from ocrrag_services import (
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .jobs import JobKind, JobState
+from .jobs_model import JobKind, JobState
 from .keys import MAX_KEY_NAME
 
 MAX_PATH_CHARS = 2000
@@ -424,6 +424,31 @@ class SessionsResponse(ApiModel):
     next_before: str | None = None
 
 
+class FieldError(ApiModel):
+    """One rejected input: the key as the caller sent it, and the reason it was refused."""
+
+    key: str
+    message: str
+
+
+class ErrorDetail(ApiModel):
+    """A refusal in the one envelope every endpoint uses (ADR-0023).
+
+    `code` is the stable part: `NotFound`, `ValidationError`, `RateLimited`, or the name of a
+    domain error such as `PermanentError`. A client branches on it, never on the sentence.
+    """
+
+    code: str
+    message: str
+    fields: tuple[FieldError, ...] = ()
+
+
+class ErrorResponse(ApiModel):
+    """The published error envelope: a generated client can type every refusal."""
+
+    error: ErrorDetail
+
+
 __all__ = [
     "AskRequest",
     "AskResponse",
@@ -433,6 +458,7 @@ __all__ = [
     "CreatedKeyResponse",
     "DocumentMetaRequest",
     "DocumentsResponse",
+    "ErrorResponse",
     "IngestAccepted",
     "IngestRequest",
     "JobStatus",

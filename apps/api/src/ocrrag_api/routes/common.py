@@ -1,15 +1,17 @@
-"""Shared route helpers: SSE framing and the bridge from a synchronous sink."""
+"""Shared route helpers: SSE framing, the bridge from a synchronous sink, conditional GET."""
 
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
-from typing import Final
+from typing import Annotated, Final
 
 import anyio
-from ocrrag_core import OcrRagError, ProgressEvent, ProgressSink
+from litestar import Request
+from litestar.params import FromPath, Parameter
+from litestar.response import ServerSentEventMessage
+from ocrrag_core import AnswerCompleted, OcrRagError, ProgressEvent, ProgressSink
 
 # A proxy that buffers would hide every event until the turn ends; the header tells it not
 # to. `no-cache` keeps the browser from replaying a finished turn as if it were current.
@@ -20,6 +22,15 @@ SSE_HEADERS: Final[dict[str, str]] = {
 # The queue is already polled by the screen; the stream only needs to be faster than a
 # person noticing a change, not faster than the job itself.
 JOB_STREAM_POLL_S = 0.5
+# A reader that falls behind must not become a memory leak: the buffer is bounded, and an
+# intermediate event that does not fit is dropped. The protocol says this is safe: the
+# final `answer` carries the whole text, so a client that missed every delta still has it.
+STREAM_BUFFER: Final[int] = 256
+# A proxy drops a silent stream. A comment frame costs nothing and says "still working"
+# while the model is thinking, which is exactly the gap a model call produces.
+STREAM_HEARTBEAT_S: Final[float] = 10.0
+
+DocumentId = Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)]
 
 
 def _json(payload: object) -> str:
@@ -35,25 +46,57 @@ def _error_frame(exc: OcrRagError) -> dict[str, str]:
     }
 
 
+def _tag_value(tag: str) -> str:
+    """Compare weakly: `W/"x"`, `"x"` and `x` name the same version for a GET."""
+    return tag.strip().removeprefix("W/").strip().strip('"')
+
+
+def etag_matches(request: Request, etag: str) -> bool:
+    """Whether `If-None-Match` already names this representation, so `304` is the answer.
+
+    The same URL can never describe another image or another file - it is addressed by the
+    content hash - so a matching tag means the caller's copy is current and the bytes do
+    not need to travel again (ADR-0034).
+    """
+    header = request.headers.get("if-none-match", "")
+    if not header:
+        return False
+    if header.strip() == "*":
+        return True
+    wanted = _tag_value(etag)
+    return any(_tag_value(candidate) == wanted for candidate in header.split(","))
+
+
 async def _stream_turn(
     run: Callable[[ProgressSink], Awaitable[None]],
     encode: Callable[[ProgressEvent], tuple[str, str]],
-) -> AsyncIterator[dict[str, str]]:
+) -> AsyncIterator[dict[str, str] | ServerSentEventMessage]:
     """Run one turn with a synchronous sink and yield its events as SSE frames.
 
-    The answerer emits from plain code while the response body is an async generator, so
-    an unbounded memory stream bridges the two and the producer never blocks. Closing the
-    generator (a disconnect) exits the task group, which cancels the turn: the scope that
-    owns the answerer is cancelled with it, so a closed tab stops work instead of leaving
-    an orphan.
+    The answerer emits from plain code while the response body is an async generator, so a
+    bounded memory stream bridges the two and the producer never blocks: an event that does
+    not fit is dropped, except the final `answer`, which is kept aside and always delivered.
+    An idle stream sends a comment frame so a proxy does not take silence for a dead
+    connection. Closing the generator (a disconnect) exits the task group, which cancels
+    the turn: a closed tab stops work instead of leaving an orphan.
     """
-    send, receive = anyio.create_memory_object_stream[ProgressEvent](math.inf)
+    send, receive = anyio.create_memory_object_stream[ProgressEvent](STREAM_BUFFER)
     failure: list[OcrRagError] = []
+    terminal: list[ProgressEvent] = []
 
     def emit(event: ProgressEvent) -> None:
-        # The listener is gone; the task group is already unwinding.
+        if isinstance(event, AnswerCompleted):
+            # Not "one more event": the answer itself. Losing it would end the stream
+            # without the thing the caller waited for.
+            terminal.append(event)
+            return
         with suppress(anyio.ClosedResourceError, anyio.BrokenResourceError):
-            send.send_nowait(event)
+            try:
+                send.send_nowait(event)
+            except anyio.WouldBlock:
+                # A delta the reader cannot keep up with is redundant: the final answer
+                # repeats the full text, so dropping it costs a jump, not an answer.
+                return
 
     async def produce() -> None:
         try:
@@ -69,13 +112,29 @@ async def _stream_turn(
         tasks.start_soon(produce)
         try:
             async with receive:
-                async for event in receive:
-                    name, data = encode(event)
-                    yield {"event": name, "data": data}
+                while True:
+                    event: ProgressEvent | None = None
+                    drained = False
+                    with anyio.move_on_after(STREAM_HEARTBEAT_S) as window:
+                        try:
+                            event = await receive.receive()
+                        except anyio.EndOfStream:
+                            drained = True
+                    if drained:
+                        break
+                    if window.cancelled_caught:
+                        yield ServerSentEventMessage(comment="keep-alive", data=None)
+                        continue
+                    if event is not None:
+                        name, data = encode(event)
+                        yield {"event": name, "data": data}
         except GeneratorExit:
             # `aclose()` means the listener is gone: cancel the turn instead of leaving
             # an answer running for nobody. Returning keeps the close a normal one.
             tasks.cancel_scope.cancel()
             return
+        for event in terminal:
+            name, data = encode(event)
+            yield {"event": name, "data": data}
         for exc in failure:
             yield _error_frame(exc)

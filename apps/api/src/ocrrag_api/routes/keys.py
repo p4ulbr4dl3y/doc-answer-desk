@@ -12,6 +12,7 @@ from litestar.params import FromPath, JSONBody, Parameter
 from ocrrag_services import Principal
 
 from ..keys import ADMIN_SCOPE, KeyInvalid, KeyRecord
+from ..openapi import KEY_ERRORS
 from ..schemas import (
     AuditEventResponse,
     CreatedKeyResponse,
@@ -43,7 +44,7 @@ def _key_view(record: KeyRecord, now: datetime) -> KeyView:
     )
 
 
-@get("/keys")
+@get("/keys", responses=KEY_ERRORS)
 async def list_keys(state: State, principal: NamedDependency[Principal]) -> KeysResponse:
     """Every key, and the count an administrator acts on: live and unused for a month."""
     principal.require(ADMIN_SCOPE)
@@ -54,14 +55,14 @@ async def list_keys(state: State, principal: NamedDependency[Principal]) -> Keys
     )
 
 
-@get("/keys/{key_id:str}")
+@get("/keys/{key_id:str}", responses=KEY_ERRORS)
 async def get_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> KeyView:
     """One key. Still no secret: the caller may be looking at a colleague's key."""
     principal.require(ADMIN_SCOPE)
     return _key_view(state.keyring.get(key_id), datetime.now(UTC))
 
 
-@post("/keys", status_code=201)
+@post("/keys", status_code=201, responses=KEY_ERRORS)
 async def create_key(
     data: JSONBody[CreateKeyRequest], state: State, principal: NamedDependency[Principal]
 ) -> CreatedKeyResponse:
@@ -76,7 +77,7 @@ async def create_key(
     return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
 
 
-@patch("/keys/{key_id:str}")
+@patch("/keys/{key_id:str}", responses=KEY_ERRORS)
 async def update_key(
     key_id: KeyId,
     data: JSONBody[UpdateKeyRequest],
@@ -102,7 +103,7 @@ async def update_key(
     return _key_view(record, datetime.now(UTC))
 
 
-@post("/keys/{key_id:str}/rotate", status_code=201)
+@post("/keys/{key_id:str}/rotate", status_code=201, responses=KEY_ERRORS)
 async def rotate_key(
     key_id: KeyId, state: State, principal: NamedDependency[Principal]
 ) -> CreatedKeyResponse:
@@ -112,7 +113,7 @@ async def rotate_key(
     return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
 
 
-@delete("/keys/{key_id:str}", status_code=204)
+@delete("/keys/{key_id:str}", status_code=204, responses=KEY_ERRORS)
 async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> None:
     """Revoke, not delete: the audit log and the dialogues keep naming a key that existed."""
     principal.require(ADMIN_SCOPE)
@@ -120,7 +121,7 @@ async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Pri
     return None
 
 
-@get("/keys/audit")
+@get("/keys/audit", responses=KEY_ERRORS)
 async def key_audit(state: State, principal: NamedDependency[Principal]) -> KeyAuditResponse:
     """Who did what to which key, newest first, append-only: no endpoint empties it."""
     principal.require(ADMIN_SCOPE)
