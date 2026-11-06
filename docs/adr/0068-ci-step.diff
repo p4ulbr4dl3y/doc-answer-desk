@@ -1,0 +1,47 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 419f20a..45957a1 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -120,10 +120,38 @@ jobs:
+           path: ~/.cache/ms-playwright
+           key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/package-lock.json') }}
+ 
++      - name: playwright chromium
++        run: cd apps/web && npx playwright install --with-deps chromium
++
+       # The built SPA with intercepted API responses: catches a blank screen, not pixels.
+       - name: ui-e2e
++        run: make ui-e2e
++
++      # The picture stand (ADR-0068). Not a gate: it photographs every screen in the
++      # catalogue and fails only if a screen cannot be drawn at all (a request the fixtures
++      # do not answer, a console error, a blank page). The pictures are the deliverable.
++      - name: ui-screens
++        run: make ui-screens
++
++      # A WebP per screen, lossless, so the sheet can be read on a phone and in a diff.
++      - name: screens-webp
++        run: node apps/web/e2e/screens/to-webp.mjs
++
++      - uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: screens
++          path: |
++            apps/web/screens-webp/
++            apps/web/screens/contact-sheet.webp
++          retention-days: 14
++
++      # One line in the pull request, so a reviewer knows where to look without opening the
++      # run: the sheet is the first thing worth clicking.
++      - name: screens-comment
++        if: always() && github.event_name == 'pull_request'
++        env:
++          GH_TOKEN: ${{ github.token }}
++          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+         run: |
+-          cd apps/web
+-          npx playwright install --with-deps chromium
+-          cd ../..
+-          make ui-e2e
++          gh pr comment "${{ github.event.pull_request.number }}" --body "Стенд скриншотов: $RUN_URL (артефакт \`screens\`; \`contact-sheet.webp\` — все экраны одной картинкой)." --edit-last --create-if-none || true
