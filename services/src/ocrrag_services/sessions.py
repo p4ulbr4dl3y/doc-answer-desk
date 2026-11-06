@@ -31,7 +31,6 @@ from ocrrag_session_jsonl import (
     HitRef,
     SessionCorrupt,
     SessionExists,
-    SessionLog,
     SessionNotFound,
     SessionStarted,
     SessionStore,
@@ -47,6 +46,7 @@ from .journal import (
     SessionInfo,
     SessionPage,
     check_session_owner,
+    default_journal,
     delete_in,
     list_in,
     list_sessions,
@@ -91,12 +91,12 @@ class ChatService:
         history_limit: int = 10,
     ) -> Self:
         pipeline = await PipelineService.open(spec_path, registry=registry)
-        return cls(pipeline, log or SessionLog(sessions_root), history_limit=history_limit)
+        return cls(pipeline, log or default_journal(sessions_root), history_limit=history_limit)
 
     @classmethod
     def journal(cls, sessions_root: str | Path = DEFAULT_SESSIONS_ROOT) -> Self:
         """A pipeline-less view of a journal root: history is not a pipeline revision."""
-        return cls(None, SessionLog(sessions_root))
+        return cls(None, default_journal(sessions_root))
 
     @classmethod
     def attach(
@@ -111,7 +111,7 @@ class ChatService:
 
         `log` replaces the filesystem default: an app that keeps sessions elsewhere injects it.
         """
-        return cls(pipeline, log or SessionLog(sessions_root), history_limit=history_limit)
+        return cls(pipeline, log or default_journal(sessions_root), history_limit=history_limit)
 
     async def __aenter__(self) -> Self:
         return self

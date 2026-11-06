@@ -33,3 +33,10 @@ ocrrag doctor                                                  # пути, ид�
 
 Контракт (потоки, коды возврата, JSON, конфигурация): `docs/CLI.md`;
 решение — `docs/adr/0072-a-terminal-is-a-contract.md`.
+
+## Продакшн
+
+`docker compose up -d --build` поднимает Postgres+pgvector, API и web одной командой
+(нужны `.env`, `tokens.txt` и `configs/pipeline/production.yaml` — все три из примеров,
+см. `docs/multi-node.md` → «Быстрый старт»). Решение — `docs/adr/0073-production-topology.md`,
+полный план (вторая машина, общее состояние в Postgres) — `docs/plans/production.md`.

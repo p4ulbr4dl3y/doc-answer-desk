@@ -18,8 +18,9 @@ Direction is one-way: `apps -> services -> core`, `plugins -> core + libs`,
 `libs -> core`, `eval -> core + libs`. Nothing imports sideways: `apps` never import
 each other, and a plugin never imports the runtime (pipeline, registry, spec, rules,
 stage kinds), only the contract. `import ocrrag_core` must not pull a heavy dependency.
-`session-jsonl` is application data on top of core: `services` owns the chat use case,
-`apps` never touch the journal directly. Corpus discovery is a core use case
+`session-jsonl` (and its Postgres mirror `session-pg`, selected by
+`OCRAG_SESSIONS_BACKEND=jsonl|pg`, ADR-0073 §3) is application data on top of core:
+`services` owns the chat use case, `apps` never touch the journal directly. Corpus discovery is a core use case
 (`Pipeline.sources()`): the connector enumerates, the core budgets/deduplicates/sorts,
 `services` ingests, `apps` render.
 

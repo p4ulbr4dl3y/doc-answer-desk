@@ -9,7 +9,9 @@ first, a keyset cursor, and a filter that runs *before* the cursor.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from typing import Final
 
 from ocrrag_core import ConfigError
 from ocrrag_session_jsonl import (
@@ -31,6 +33,34 @@ from .session_views import SessionMessage, steps_by_answer, to_message
 
 DEFAULT_SESSIONS_ROOT = Path("data/sessions")
 TITLE_CHARS = 80
+# The loopback compose Postgres: the same default `plugin-store-pgvector` uses for its
+# local development database. It never leaves this machine; a real deployment sets
+# `OCRAG_SESSIONS_DSN`.
+DEFAULT_SESSIONS_DSN: Final[str] = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
+SESSIONS_BACKEND_ENV: Final[str] = "OCRAG_SESSIONS_BACKEND"
+SESSIONS_DSN_ENV: Final[str] = "OCRAG_SESSIONS_DSN"
+
+
+def default_journal(root: str | Path = DEFAULT_SESSIONS_ROOT) -> SessionStore:
+    """The journal the environment asks for: JSONL unless `OCRAG_SESSIONS_BACKEND=pg`.
+
+    Selection is configuration, not a fork (ADR-0073 §3): `jsonl` keeps the zero-infra
+    default, `pg` writes `sessions`/`session_events` in Postgres so every replica of the
+    chat reads and writes one journal. `OCRAG_SESSIONS_DSN` overrides the loopback default.
+    """
+    backend = os.environ.get(SESSIONS_BACKEND_ENV, "jsonl").strip().lower() or "jsonl"
+    if backend == "jsonl":
+        return SessionLog(root)
+    if backend == "pg":
+        try:
+            from ocrrag_session_pg import PgSessionLog
+        except ImportError as exc:  # pragma: no cover - services declares the dependency
+            raise ConfigError(
+                "OCRAG_SESSIONS_BACKEND=pg needs the ocrrag-session-pg package"
+            ) from exc
+        dsn = os.environ.get(SESSIONS_DSN_ENV, "").strip() or DEFAULT_SESSIONS_DSN
+        return PgSessionLog(dsn)
+    raise ConfigError(f"OCRAG_SESSIONS_BACKEND must be 'jsonl' or 'pg', got {backend!r}")
 
 
 class SessionInfo(ServiceModel):
@@ -73,7 +103,7 @@ async def list_sessions(
     principal: Principal, root: str | Path = DEFAULT_SESSIONS_ROOT
 ) -> tuple[SessionInfo, ...]:
     """Every visible session, newest first, header only (the terminal's whole view)."""
-    return await list_in(principal, SessionLog(root))
+    return await list_in(principal, default_journal(root))
 
 
 async def page_sessions(
@@ -85,7 +115,7 @@ async def page_sessions(
     q: str | None = None,
 ) -> SessionPage:
     """One page of a journal root, for an adapter that has no pipeline to open."""
-    return await page_in(principal, SessionLog(root), limit=limit, before=before, q=q)
+    return await page_in(principal, default_journal(root), limit=limit, before=before, q=q)
 
 
 async def read_session(
@@ -97,7 +127,7 @@ async def read_session(
     before: int | None = None,
 ) -> SessionDetail:
     """One dialogue, oldest message first, without requiring the current pipeline."""
-    return await read_in(principal, SessionLog(root), session_id, limit=limit, before=before)
+    return await read_in(principal, default_journal(root), session_id, limit=limit, before=before)
 
 
 async def rename_session(
@@ -107,14 +137,14 @@ async def rename_session(
     root: str | Path = DEFAULT_SESSIONS_ROOT,
 ) -> SessionInfo:
     """Give a dialogue the name a person chose; the header in the file never changes."""
-    return await rename_in(principal, SessionLog(root), session_id, title)
+    return await rename_in(principal, default_journal(root), session_id, title)
 
 
 async def delete_session(
     principal: Principal, session_id: str, root: str | Path = DEFAULT_SESSIONS_ROOT
 ) -> None:
     """Remove one dialogue; a foreign id is a 404, never a delete."""
-    await delete_in(principal, SessionLog(root), session_id)
+    await delete_in(principal, default_journal(root), session_id)
 
 
 async def list_in(principal: Principal, log: SessionStore) -> tuple[SessionInfo, ...]:
@@ -151,7 +181,9 @@ async def page_in(
     needles = (q or "").casefold().split()
     if needles:
         entries = [
-            entry for entry in entries if all(needle in entry.title.casefold() for needle in needles)
+            entry
+            for entry in entries
+            if all(needle in entry.title.casefold() for needle in needles)
         ]
     if before is not None:
         position = next(
@@ -271,13 +303,17 @@ def to_session_info(entry: SessionStarted, *, title: str | None = None) -> Sessi
 
 
 __all__ = [
+    "DEFAULT_SESSIONS_DSN",
     "DEFAULT_SESSIONS_ROOT",
+    "SESSIONS_BACKEND_ENV",
+    "SESSIONS_DSN_ENV",
     "TITLE_CHARS",
     "SessionDetail",
     "SessionInfo",
     "SessionPage",
     "check_limit",
     "check_session_owner",
+    "default_journal",
     "delete_in",
     "delete_session",
     "list_in",

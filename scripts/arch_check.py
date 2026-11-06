@@ -190,7 +190,7 @@ def _classify(path: Path) -> tuple[Layer, str, str]:
         return "plugin", module, package.removeprefix("plugin-")
     if package.startswith("lib-"):
         return "lib", module, ""
-    if package == "session-jsonl":
+    if package.startswith("session-"):
         return "session", module, ""
     return "other", module, ""
 
@@ -701,7 +701,7 @@ def _check_service_dependencies(source: Source) -> list[Violation]:
             f"'{module}' belongs above or beside the use cases",
         )
         for module, line in _foreign_package_imports(
-            source, ("ocrrag_core", "ocrrag_lib", "ocrrag_session_jsonl")
+            source, ("ocrrag_core", "ocrrag_lib", "ocrrag_session")
         )
     ]
 
@@ -1331,14 +1331,14 @@ def _check_contract_docs(repo: Repo) -> list[Violation]:
     return out
 
 
-PACKAGE_KINDS = ("core", "eval", "session-jsonl")
+PACKAGE_KINDS = ("core", "eval")
 
 
 def _check_package_kind(repo: Repo) -> list[Violation]:
     """A new top-level package kind is a decision, not an accident.
 
     `core` and `eval` are singletons, `plugin-*` implements a port, `lib-*` is shared
-    code, `session-jsonl` is an app-level adapter. Anything else needs a rule first.
+    code, `session-*` is an app-level adapter. Anything else needs a rule first.
     """
     return [
         Violation(
@@ -1346,11 +1346,11 @@ def _check_package_kind(repo: Repo) -> list[Violation]:
             1,
             "ARCH029",
             f"unknown package kind '{package.dir_name}' - expected core, eval, "
-            "plugin-*, lib-* or session-jsonl",
+            "plugin-*, lib-* or session-*",
         )
         for package in repo.packages
         if package.dir_name not in PACKAGE_KINDS
-        and not package.dir_name.startswith(("plugin-", "lib-"))
+        and not package.dir_name.startswith(("plugin-", "lib-", "session-"))
     ]
 
 

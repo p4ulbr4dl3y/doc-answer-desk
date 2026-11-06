@@ -36,6 +36,9 @@ data/jobs/
 .env
 .env.*
 !.env.example
+tokens.txt
+backups/
+configs/pipeline/production.yaml
 
 # worktrees
 ../ocrrag-s*/
