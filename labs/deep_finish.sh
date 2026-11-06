@@ -86,7 +86,7 @@ import sys
 import urllib.request
 
 port = sys.argv[1]
-rows = pathlib.Path.home() / ".cache/ocrrag/sft/dataset/deep-v1/val.jsonl"
+rows = pathlib.Path.home() / ".cache/ocrrag/sft/dataset/deep-v1.1/val.jsonl"
 row = json.loads(rows.read_text().splitlines()[0])
 messages = [m for m in row["prompt"] if m.get("role") in ("system", "user")][:2]
 body = {
