@@ -15,6 +15,7 @@ from litestar.response import ServerSentEvent, ServerSentEventMessage
 from ocrrag_services import Principal
 
 from ..jobs import Job, JobRegistry
+from ..openapi import INGEST_ERRORS, JOB_ERRORS, JOB_LIST_ERRORS, event_stream
 from ..schemas import (
     IngestAccepted,
     IngestRequest,
@@ -33,7 +34,7 @@ JOB_STREAM_MIN_POLL_S = 0.25
 JOB_STREAM_KEEP_ALIVE_S = 15.0
 
 
-@post("/ingest", status_code=202)
+@post("/ingest", status_code=202, responses=INGEST_ERRORS)
 async def ingest(
     principal: NamedDependency[Principal],
     state: State,
@@ -51,13 +52,19 @@ async def ingest(
     return IngestAccepted(job_id=job.id, state=job.state)
 
 
-@get("/jobs")
+@get("/jobs", responses=JOB_LIST_ERRORS)
 async def jobs(principal: NamedDependency[Principal], state: State) -> JobsResponse:
     """This caller's jobs, newest first: a client need not remember ids across restarts."""
     return JobsResponse(jobs=tuple(_job_status(job) for job in state.jobs.list(principal)))
 
 
-@get("/jobs/stream")
+@get(
+    "/jobs/stream",
+    responses={
+        **JOB_LIST_ERRORS,
+        200: event_stream("the queue as it changes: snapshot, then the smallest event"),
+    },
+)
 async def jobs_stream(
     principal: NamedDependency[Principal],
     state: State,
@@ -72,7 +79,7 @@ async def jobs_stream(
     return ServerSentEvent(_stream_jobs(state.jobs, principal, poll), headers=SSE_HEADERS)
 
 
-@get("/jobs/{job_id:str}")
+@get("/jobs/{job_id:str}", responses=JOB_ERRORS)
 async def job_status(
     job_id: FromPath[str], principal: NamedDependency[Principal], state: State
 ) -> JobStatus:
@@ -104,7 +111,7 @@ def _job_status(job: Job) -> JobStatus:
     )
 
 
-@post("/jobs/{job_id:str}/cancel", status_code=202)
+@post("/jobs/{job_id:str}/cancel", status_code=202, responses=JOB_ERRORS)
 async def cancel_job(
     job_id: FromPath[str], principal: NamedDependency[Principal], state: State
 ) -> JobStatus:
@@ -120,7 +127,7 @@ async def cancel_job(
     return _job_status(job)
 
 
-@post("/jobs/{job_id:str}/retry", status_code=202)
+@post("/jobs/{job_id:str}/retry", status_code=202, responses=JOB_ERRORS)
 async def retry_job(
     job_id: FromPath[str], principal: NamedDependency[Principal], state: State
 ) -> JobStatus:

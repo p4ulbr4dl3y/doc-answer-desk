@@ -24,11 +24,12 @@ from ocrrag_services import TITLE_CHARS, ChatService, Principal
 from ocrrag_services.sessions import AssistantMessage, UserMessage
 from ocrrag_services.use_cases.checks import check_query
 
+from ..openapi import ASK_ERRORS, event_stream
 from ..schemas import AskRequest, AskResponse
 from .common import SSE_HEADERS, _json, _stream_turn
 
 
-@post("/ask", status_code=200)
+@post("/ask", status_code=200, responses=ASK_ERRORS)
 async def ask(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
 ) -> AskResponse:
@@ -93,7 +94,14 @@ async def _finalize_failed_turn(chat: ChatService, session: str, exc: OcrRagErro
         )
 
 
-@post("/ask/stream", status_code=200)
+@post(
+    "/ask/stream",
+    status_code=200,
+    responses={
+        **ASK_ERRORS,
+        200: event_stream("one turn, as it happens (step, hits, delta, answer)"),
+    },
+)
 async def ask_stream(
     data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
 ) -> ServerSentEvent:

@@ -37,6 +37,7 @@ from typing import Final, Literal
 import anyio
 from pydantic import BaseModel, ConfigDict, Field
 
+from .audit import read_audit_tail
 from .data_paths import DEFAULT_KEYS_PATH, KEYS_FILE_ENV, default_keys_path
 from .private_fs import ensure_private_dir, open_private
 
@@ -256,19 +257,8 @@ class KeyStore:
         return await anyio.to_thread.run_sync(self._read_audit, limit)
 
     def _read_audit(self, limit: int) -> tuple[AuditEvent, ...]:
-        if not self._audit_path.exists():
-            return ()
-        try:
-            lines = self._audit_path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return ()
-        events = []
-        for line in reversed(lines[-limit:]):
-            try:
-                events.append(AuditEvent.model_validate_json(line))
-            except ValueError:
-                continue
-        return tuple(events)
+        """Only the tail is read: the log grows without limit and reading it must not."""
+        return read_audit_tail(self._audit_path, AuditEvent, limit)
 
     # --- writes -------------------------------------------------------------
 

@@ -1,5 +1,4 @@
 {
-  "apps/api/src/ocrrag_api/jobs.py": 770,
   "packages/core/src/ocrrag_core/testing/__init__.py": 723,
   "packages/core/src/ocrrag_core/types.py": 578,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
@@ -8,5 +7,6 @@
   "scripts/arch_check.py": 1857,
   "scripts/colab_eval_remote.py": 658,
   "scripts/eval_colab.py": 686,
-  "scripts/eval_colab_suite.py": 659
+  "scripts/eval_colab_suite.py": 659,
+  "services/src/ocrrag_services/service.py": 502
 }
