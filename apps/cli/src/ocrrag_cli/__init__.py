@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from .cli import main
+from .cli import main, version
 
-__all__ = ["main"]
+__all__ = ["main", "version"]
