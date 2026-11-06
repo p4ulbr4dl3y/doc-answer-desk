@@ -137,9 +137,9 @@ async function routeWorkspace(page: Page) {
     const { pathname } = new URL(route.request().url())
     return route.fulfill({
       json:
-        pathname === '/sessions/session-long'
+        pathname === '/v1/sessions/session-long'
           ? SESSION
-          : pathname === '/sessions/session-index'
+          : pathname === '/v1/sessions/session-index'
             ? INDEX_SESSION
             : { sessions: [] },
     })

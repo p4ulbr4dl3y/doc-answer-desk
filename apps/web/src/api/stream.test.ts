@@ -63,7 +63,7 @@ describe('askStream', () => {
       },
     ])
     expect(fetchMock).toHaveBeenCalledWith(
-      '/ask/stream',
+      '/v1/ask/stream',
       expect.objectContaining({ method: 'POST' }),
     )
   })

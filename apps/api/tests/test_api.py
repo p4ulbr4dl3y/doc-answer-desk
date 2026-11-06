@@ -357,7 +357,7 @@ def test_the_schema_publishes_the_corpus_filters_and_the_facets(tmp_path: Path) 
     with _client(tmp_path) as client:
         schema = client.get("/schema/openapi.json").json()
 
-    listing = schema["paths"]["/documents"]["get"]
+    listing = schema["paths"]["/v1/documents"]["get"]
     parameters = {item["name"]: item for item in listing["parameters"]}
     assert parameters["origin"]["schema"]["type"] == "array"
     assert parameters["attrs"]["schema"]["type"] == "array"
