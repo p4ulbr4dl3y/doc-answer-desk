@@ -257,11 +257,20 @@ def main() -> None:
     trainer.train()
 
     kinds = dict(by_kind)
+    # Which term paid, and how often: a flat reward is indistinguishable from a good one in the
+    # mean alone, and `search_found` never firing is exactly the thing a pilot has to show.
+    terms: dict[str, dict[str, float]] = {}
+    for row in scored:
+        for name, value in row["terms"].items():
+            slot = terms.setdefault(name, {"sum": 0.0, "fired": 0})
+            slot["sum"] = round(slot["sum"] + float(value), 3)
+            slot["fired"] += int(bool(value))
     print(
         json.dumps(
             {
                 "kinds": kinds,
                 "mean_reward": round(sum(s["total"] for s in scored) / max(len(scored), 1), 3),
+                "terms": terms,
             },
             ensure_ascii=False,
         ),
