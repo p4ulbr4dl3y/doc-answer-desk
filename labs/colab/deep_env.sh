@@ -91,7 +91,7 @@ echo "== llama.cpp"
 timeout 1800 colabx -a "$ACC" env --llamacpp >/dev/null || exit 1
 binary=$(txt 'cd /content/.colabx/llama
      tar xzf llama-b*-bin-ubuntu-cuda-*.tar.gz 2>/dev/null
-     ls llama-b*/llama-server | head -1' 600 | tail -1)
+     ls llama-b*/llama-server | head -1 | xargs -r readlink -f' 600 | tail -1)
 [ -n "$binary" ] || { echo "llama-server не найден" >&2; exit 1; }
 box "export LD_LIBRARY_PATH=\$(echo /content/.colabx/llama/cudart-*):\$LD_LIBRARY_PATH; $binary --list-devices 2>&1 | tail -2" 300
 echo "   $binary"
@@ -124,6 +124,10 @@ box 'export PGPORT=55432 PGPASSWORD=ocrrag
      psql -h 127.0.0.1 -U ocrrag -d ocrrag -tAc "select count(*) from eval_chunks" | grep -qx 2397' 1800
 
 echo "== servers"
+# A rerun after a half-finished stand leaves bound ports behind, and llama.cpp then exits with
+# `address already in use` while the health check reads the *old* server's answer. `-sTCP:LISTEN`
+# matters: plain `lsof -ti:PORT` matches clients too and kills the env server on its own port.
+box 'for port in 8098 8200; do pids=$(lsof -ti:$port -sTCP:LISTEN 2>/dev/null); [ -n "$pids" ] && kill $pids; done; sleep 1; echo "   ports free"' 120
 # Same flags the deployed ones run with: the embedder needs the large physical batch for a table
 # chunk, the reranker needs `--pooling rank`. Only `-ngl` differs - the deployed pair is CPU.
 box "export LD_LIBRARY_PATH=\$(echo /content/.colabx/llama/cudart-*):\$LD_LIBRARY_PATH
