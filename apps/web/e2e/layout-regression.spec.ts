@@ -19,6 +19,8 @@ const DOCUMENTS = {
   ],
   total: 1,
   next_after: null,
+  // The list carries the counts the chips print; one uploaded document, no tags.
+  facets: { origins: [{ origin: 'upload', count: 1 }], attrs: [] },
 }
 const CITATIONS = Array.from({ length: 20 }, (_, index) => ({
   chunk_id: `chunk-${String(index + 1).padStart(2, '0')}`,

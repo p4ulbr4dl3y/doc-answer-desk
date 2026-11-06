@@ -1,65 +1,69 @@
 import { describe, expect, it } from 'vitest'
 
-import type { DocumentInfo } from '@/api/types'
+import type { DocumentInfo, DocumentsResponse } from '@/api/types'
 import {
   encodeTag,
-  filterDocuments,
+  filterParams,
   hasTag,
   isFiltering,
-  matchesFilters,
   originFacets,
   originLabel,
   parseTag,
   readerTags,
   tagFacets,
   tagLabel,
+  tagParam,
   toggleOrigin,
   toggleTag,
 } from './corpus'
 
-function doc(id: string, origin: string, attrs: Record<string, string> = {}): DocumentInfo {
+/** A page as the server sends it: rows, a total, and the counts over the set behind them. */
+function page(
+  documents: DocumentInfo[],
+  facets: {
+    origins?: { origin: string; count: number }[]
+    attrs?: { key: string; value: string; count: number }[]
+  } = {},
+): DocumentsResponse {
   return {
-    document_id: id,
-    title: id,
-    chunks: 1,
-    page_from: 0,
-    page_to: 0,
-    source: '',
-    source_name: '',
-    content_hash: '',
-    title_source: 'ocr',
-    heading: '',
-    origin,
-    attrs,
-  } as DocumentInfo
+    namespace: 'n',
+    documents,
+    total: documents.length,
+    next_after: null,
+    facets: { origins: facets.origins ?? [], attrs: facets.attrs ?? [] },
+  }
 }
 
-const DOCUMENTS = [
-  doc('a', 'upload', { collection: '2026', kind: 'договор' }),
-  doc('b', 'upload', { collection: '2026' }),
-  doc('c', 'connector', { collection: '2025' }),
-]
-
 describe('origin facets', () => {
-  it('counts only the origins that exist, in a stable order', () => {
-    expect(originFacets(DOCUMENTS)).toEqual([
+  it('prints the server counts in the order they arrived', () => {
+    const listed = page([], {
+      origins: [
+        { origin: 'upload', count: 2 },
+        { origin: 'connector', count: 1 },
+      ],
+    })
+    expect(originFacets(listed)).toEqual([
       { origin: 'upload', count: 2 },
       { origin: 'connector', count: 1 },
     ])
   })
 
-  it('keeps a row with no recorded origin in its own bucket', () => {
-    const mixed = [...DOCUMENTS, doc('d', ''), doc('e', '')]
-    expect(originFacets(mixed)).toEqual([
+  it('keeps an unrecorded origin in the bucket the server counted', () => {
+    const listed = page([], {
+      origins: [
+        { origin: 'upload', count: 2 },
+        { origin: 'unknown', count: 3 },
+      ],
+    })
+    expect(originFacets(listed)).toEqual([
       { origin: 'upload', count: 2 },
-      { origin: 'connector', count: 1 },
-      { origin: 'unknown', count: 2 },
+      { origin: 'unknown', count: 3 },
     ])
-    // The bucket is reachable by a filter, and the empty token never is.
-    expect(filterDocuments(mixed, { origins: ['unknown'], tags: [] }).map((d) => d.document_id)) //
-      .toEqual(['d', 'e'])
-    expect(filterDocuments(mixed, { origins: ['upload'], tags: [] }).map((d) => d.document_id)) //
-      .toEqual(['a', 'b'])
+  })
+
+  it('draws nothing before the first page arrives', () => {
+    expect(originFacets(undefined)).toEqual([])
+    expect(tagFacets(undefined)).toEqual([])
   })
 
   it('names an unknown origin without leaking its token', () => {
@@ -70,10 +74,15 @@ describe('origin facets', () => {
 })
 
 describe('tag facets', () => {
-  it('collects key and value pairs, most used first', () => {
-    expect(tagFacets(DOCUMENTS)).toEqual([
+  it('takes key, value and count from the wire, most used first', () => {
+    const listed = page([], {
+      attrs: [
+        { key: 'collection', value: '2026', count: 2 },
+        { key: 'kind', value: 'договор', count: 1 },
+      ],
+    })
+    expect(tagFacets(listed)).toEqual([
       { key: 'collection', value: '2026', count: 2 },
-      { key: 'collection', value: '2025', count: 1 },
       { key: 'kind', value: 'договор', count: 1 },
     ])
   })
@@ -87,17 +96,12 @@ describe('tag facets', () => {
 })
 
 describe('reader tags', () => {
-  it('keeps reader tags and drops OCR provenance', () => {
-    expect(readerTags({ collection: '2026', dpi: '200', mode: 'base', ocr: 'unlimited' })).toEqual([
-      { key: 'collection', value: '2026' },
-    ])
+  it('shows what the row carries: the server already dropped provenance', () => {
+    expect(readerTags({ collection: '2026' })).toEqual([{ key: 'collection', value: '2026' }])
+    expect(readerTags(undefined)).toEqual([])
   })
 
-  it('builds no facet from provenance', () => {
-    expect(tagFacets([doc('a', 'upload', { dpi: '200', ocr: 'unlimited' })])).toEqual([])
-  })
-
-  it('ignores a link that filters by a hidden key', () => {
+  it('ignores a link that filters by a key the server refuses', () => {
     expect(parseTag('dpi=200')).toBeNull()
     expect(parseTag('collection=2026')).toEqual({ key: 'collection', value: '2026' })
   })
@@ -118,33 +122,26 @@ describe('tag links', () => {
   })
 })
 
-describe('filters', () => {
-  it('requires every selected tag: two chips mean "both"', () => {
-    const filters = {
-      origins: [],
-      tags: [
-        { key: 'collection', value: '2026' },
-        { key: 'kind', value: 'договор' },
-      ],
-    }
-    expect(filterDocuments(DOCUMENTS, filters).map((item) => item.document_id)).toEqual(['a'])
+describe('filter parameters', () => {
+  it('sends a tag as key=value, unescaped: the HTTP client encodes the pair', () => {
+    expect(tagParam({ key: 'a=b', value: 'x, y' })).toBe('a=b=x, y')
   })
 
-  it('applies origins and tags together', () => {
-    const filters = { origins: ['upload' as const], tags: [{ key: 'collection', value: '2026' }] }
-    expect(DOCUMENTS.filter((item) => matchesFilters(item, filters))).toHaveLength(2)
+  it('turns an empty chip set into an absent parameter, not an empty filter', () => {
+    expect(filterParams({ origins: [], tags: [] })).toEqual({
+      origins: undefined,
+      attrs: undefined,
+    })
     expect(
-      filterDocuments(DOCUMENTS, { origins: ['connector' as const], tags: [] }).map(
-        (item) => item.document_id,
-      ),
-    ).toEqual(['c'])
+      filterParams({
+        origins: ['upload', 'path'],
+        tags: [{ key: 'collection', value: '2026' }],
+      }),
+    ).toEqual({ origins: ['upload', 'path'], attrs: ['collection=2026'] })
   })
+})
 
-  it('keeps a document that lost its attrs when no tag is selected', () => {
-    const bare = doc('d', 'upload')
-    expect(matchesFilters(bare, { origins: [], tags: [] })).toBe(true)
-  })
-
+describe('chips', () => {
   it('toggles membership instead of appending duplicates', () => {
     const tag = { key: 'collection', value: '2026' }
     const one = toggleTag([], tag)

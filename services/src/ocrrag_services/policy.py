@@ -7,7 +7,7 @@ the facade into a circular dependency held together by import order and `noqa: E
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 
 from ocrrag_core import MAX_TITLE_LENGTH
 
@@ -49,4 +49,26 @@ MAX_CORPUS_QUERY_CHARS = 200
 MAX_DOCUMENT_TITLE_CHARS = MAX_TITLE_LENGTH
 MAX_DOCUMENT_ATTRS = 32
 MAX_DOCUMENT_ATTR_CHARS = 64
+# A corpus filter names origins as a list, so the list is bounded like every other one.
+MAX_DOCUMENT_ORIGINS = 4
+# The keys OCR plugins write into `Document.attrs` as provenance: which engine ran, at what
+# resolution, how many blocks the parser repaired. They describe the pipeline, not the
+# document, so they are not reader tags - not a chip, not a filter, not a facet. The list
+# lives here, on the server, because it is a property of the data and not of a screen
+# (ADR-0065): a second client must not have to re-invent it.
+PROVENANCE_ATTRS: Final[frozenset[str]] = frozenset(
+    {
+        "ocr",
+        "mode",
+        "dpi",
+        "size",
+        "recovered_blocks",
+        "dropped_blocks",
+        "extra_forks",
+        "unknown_labels",
+    }
+)
+# The origin tokens a filter may name, in display order. Empty means "the pipeline did not
+# record provenance"; the wire spells it `unknown`, like the reader-facing bucket.
+ORIGIN_TOKENS: Final[tuple[str, ...]] = ("upload", "connector", "path", "unknown")
 CorpusSort = Literal["id", "title", "pages", "chunks"]

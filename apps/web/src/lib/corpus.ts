@@ -1,12 +1,13 @@
 /**
- * Facets over one loaded corpus page: filter, count and label, without fetching.
+ * The corpus filter vocabulary: tokens, labels, links and the server's counts.
  *
- * `GET /documents` already carries `origin` and `attrs`, and a normal corpus fits in a few
- * pages, so the screen narrows what it has instead of asking the server for an aggregate it
- * cannot filter by yet. Everything here is pure, so the screen only renders.
+ * Counting and filtering are the server's job (ADR-0065): `GET /documents` narrows by
+ * `origin` and `attrs` before the cursor and answers with `facets` over the set behind the
+ * query. This module only turns those tokens into Russian, and chips into wire values.
+ * Everything here is pure, so the screen only renders.
  */
 
-import type { DocumentInfo } from '@/api/types'
+import type { AttrFacet, DocumentsResponse } from '@/api/types'
 
 /** The tokens the wire uses for how bytes entered the index, in display order. */
 export const ORIGINS = ['upload', 'connector', 'path'] as const
@@ -19,8 +20,6 @@ export type Origin = (typeof ORIGINS)[number]
  */
 export const UNKNOWN_ORIGIN = 'unknown'
 export type OriginKey = Origin | typeof UNKNOWN_ORIGIN
-
-const ORIGIN_KEYS: OriginKey[] = [...ORIGINS, UNKNOWN_ORIGIN]
 
 export function originKey(origin: string): OriginKey {
   return ORIGINS.includes(origin as Origin) ? (origin as Origin) : UNKNOWN_ORIGIN
@@ -45,12 +44,10 @@ export type Tag = {
 }
 
 /**
- * Keys the OCR plugins write into `Document.attrs` as provenance: which engine ran, at
- * what resolution, and how many blocks the parser repaired. They describe the pipeline,
- * not the document, so they never become a chip a reader can filter by.
- *
- * The contract calls `attrs` reader tags; until the plugins stop writing provenance there,
- * this set is the one place the reader surface says no.
+ * Keys the OCR plugins write into `Document.attrs` as provenance. The server strips them
+ * from a row and never counts them into a facet (ADR-0065), so this list exists only to
+ * refuse a hand-written link that still names one: the screen must not ask for a chip it
+ * would not draw.
  */
 const PROVENANCE_ATTRS = new Set([
   'ocr',
@@ -63,11 +60,9 @@ const PROVENANCE_ATTRS = new Set([
   'unknown_labels',
 ])
 
-/** The tags a reader may see: everything in `attrs` except pipeline provenance. */
+/** The tags on one row. `attrs` already arrives without provenance, so this is a copy. */
 export function readerTags(attrs: Record<string, string> | undefined): Tag[] {
-  return Object.entries(attrs ?? {})
-    .filter(([key]) => !PROVENANCE_ATTRS.has(key))
-    .map(([key, value]) => ({ key, value }))
+  return Object.entries(attrs ?? {}).map(([key, value]) => ({ key, value }))
 }
 
 export type CorpusFilters = {
@@ -151,20 +146,23 @@ export function toggleOrigin(origins: readonly OriginKey[], origin: OriginKey): 
   return origins.includes(origin) ? origins.filter((item) => item !== origin) : [...origins, origin]
 }
 
-/** Every named tag must match: two chips mean "both", not "either". */
-export function matchesFilters(document: DocumentInfo, filters: CorpusFilters): boolean {
-  if (filters.origins.length > 0 && !filters.origins.includes(originKey(document.origin))) {
-    return false
-  }
-  const attrs = document.attrs ?? {}
-  return filters.tags.every((tag) => attrs[tag.key] === tag.value)
+/**
+ * The wire form of a tag: `key=value`, split by the server on the first `=`. No escaping
+ * here — the HTTP client encodes the whole pair, so a value may hold `=`, `,` or a space.
+ */
+export function tagParam(tag: Tag): string {
+  return `${tag.key}=${tag.value}`
 }
 
-export function filterDocuments(
-  documents: readonly DocumentInfo[],
-  filters: CorpusFilters,
-): DocumentInfo[] {
-  return documents.filter((document) => matchesFilters(document, filters))
+/** The two query parameters the chips turn into; an empty list is an absent filter. */
+export function filterParams(filters: CorpusFilters): {
+  origins: readonly string[] | undefined
+  attrs: readonly string[] | undefined
+} {
+  return {
+    origins: filters.origins.length > 0 ? filters.origins : undefined,
+    attrs: filters.tags.length > 0 ? filters.tags.map(tagParam) : undefined,
+  }
 }
 
 export function isFiltering(filters: CorpusFilters): boolean {
@@ -173,34 +171,26 @@ export function isFiltering(filters: CorpusFilters): boolean {
 
 export type Facet<T> = T & { count: number }
 
-/** Only origins that exist, with how many documents each would leave. */
-export function originFacets(documents: readonly DocumentInfo[]): Facet<{ origin: OriginKey }>[] {
-  const counts = new Map<OriginKey, number>()
-  for (const document of documents) {
-    const key = originKey(document.origin)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  return ORIGIN_KEYS.filter((key) => counts.has(key)).map((origin) => ({
-    origin,
-    count: counts.get(origin) ?? 0,
+/**
+ * Origin chips, counted by the server over the whole corpus behind the query. Only origins
+ * that exist appear, and an unrecorded or future token is one bucket: a filter that dropped
+ * it silently would hide most of the corpus behind one click.
+ */
+export function originFacets(page: DocumentsResponse | undefined): Facet<{ origin: OriginKey }>[] {
+  return (page?.facets.origins ?? []).map((facet) => ({
+    origin: originKey(facet.origin),
+    count: facet.count,
   }))
 }
 
 /**
- * Tag chips from the loaded rows, most used first. An empty value is a real tag - it says
- * the key has no value - so it is kept and rendered as just the key.
+ * Tag chips, most used first, exactly as the server counted them. The wire already carries
+ * the count, so nothing here is derived from a page the reader may not have loaded.
  */
-export function tagFacets(documents: readonly DocumentInfo[]): Facet<Tag>[] {
-  const counts = new Map<string, { tag: Tag; count: number }>()
-  for (const document of documents) {
-    for (const tag of readerTags(document.attrs)) {
-      const encoded = `${tag.key}=${tag.value}`
-      const known = counts.get(encoded)
-      if (known) known.count += 1
-      else counts.set(encoded, { tag, count: 1 })
-    }
-  }
-  return [...counts.values()]
-    .sort((left, right) => right.count - left.count || left.tag.key.localeCompare(right.tag.key))
-    .map(({ tag, count }) => ({ ...tag, count }))
+export function tagFacets(page: DocumentsResponse | undefined): Facet<Tag>[] {
+  return (page?.facets.attrs ?? []).map((facet: AttrFacet) => ({
+    key: facet.key,
+    value: facet.value,
+    count: facet.count,
+  }))
 }

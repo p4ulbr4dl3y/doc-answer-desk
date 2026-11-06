@@ -25,7 +25,6 @@ export function FacetBar({
   tags,
   originOptions,
   tagOptions,
-  hasMore,
   filtering,
   onOrigin,
   onTag,
@@ -35,8 +34,6 @@ export function FacetBar({
   tags: readonly Tag[]
   originOptions: readonly Facet<{ origin: OriginKey }>[]
   tagOptions: readonly Facet<Tag>[]
-  /** True while the server still has rows: a facet count over one page is not a count. */
-  hasMore: boolean
   filtering: boolean
   onOrigin: (origin: OriginKey) => void
   onTag: (tag: Tag) => void
@@ -111,7 +108,7 @@ export function FacetBar({
               className={chipClass(on)}
             >
               {originLabel(facet.origin)}
-              <FacetCount count={facet.count} on={on} hasMore={hasMore} />
+              <FacetCount count={facet.count} on={on} />
             </button>
           )
         })}
@@ -129,7 +126,7 @@ export function FacetBar({
               className={chipClass(on)}
             >
               {tagLabel(facet)}
-              <FacetCount count={facet.count} on={on} hasMore={hasMore} />
+              <FacetCount count={facet.count} on={on} />
             </button>
           )
         })}
@@ -151,9 +148,14 @@ export function FacetBar({
   )
 }
 
-/** The count is part of the chip but not of its word: mono, quiet, one step back. */
-function FacetCount({ count, on, hasMore }: { count: number; on: boolean; hasMore: boolean }) {
-  if (hasMore) return null
+/**
+ * The count is part of the chip but not of its word: mono, quiet, one step back.
+ *
+ * It is always printed. The number used to disappear while the server still had pages,
+ * because a count over one loaded page is not a count of the corpus; the server now counts
+ * the whole set (ADR-0065), so hiding it would hide the one thing a chip promises.
+ */
+function FacetCount({ count, on }: { count: number; on: boolean }) {
   return (
     <span className={`numeric ml-1.5 font-mono ${on ? 'text-sheet/70' : 'text-ink-faint'}`}>
       {count}

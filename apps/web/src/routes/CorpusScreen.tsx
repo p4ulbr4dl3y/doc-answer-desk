@@ -17,7 +17,7 @@ import { SelectionBar } from './corpus/SelectionBar'
 import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
 import {
   encodeTag,
-  filterDocuments,
+  filterParams,
   isFiltering,
   originFacets,
   parseTag,
@@ -73,11 +73,10 @@ export function CorpusScreen() {
   // The server does the search; a deferred value keeps typing responsive without
   // inventing a debounce timer or searching only the pages already on screen.
   const needle = useDeferredValue(query.trim())
-  const index = useCorpusIndex(needle, sort, search.limit)
 
-  const documents = useMemo(() => documentsOf(index.data), [index.data])
-  const total = index.data?.pages[0]?.total ?? 0
-
+  // The chips live in the URL, so a link means the same list to whoever opens it. They are
+  // also the server's parameters: the list arrives already narrowed, with `total` and the
+  // facets counted over the whole corpus rather than over the pages this screen loaded.
   const origins = useMemo(() => (search.origins ?? []) as OriginKey[], [search.origins])
   const tags = useMemo(
     () => (search.tags ?? []).map(parseTag).filter((tag): tag is Tag => tag !== null),
@@ -85,8 +84,16 @@ export function CorpusScreen() {
   )
   const filters = useMemo<CorpusFilters>(() => ({ origins, tags }), [origins, tags])
   const filtering = isFiltering(filters)
+  const params = useMemo(() => filterParams(filters), [filters])
+  const index = useCorpusIndex(needle, sort, search.limit, true, params)
 
-  const shown = useMemo(() => filterDocuments(documents, filters), [documents, filters])
+  const documents = useMemo(() => documentsOf(index.data), [index.data])
+  // Every page describes the same set, so the first one is the answer about it: the total
+  // and the counts the chips print.
+  const page = index.data?.pages[0]
+  const total = page?.total ?? 0
+  // The server applied the chips before the cursor: what arrived is what the filters leave.
+  const shown = documents
   // Six documents in this corpus are titled "ПРИКАЗЫВАЮ:" and three "ПУБЛИЧНАЯ ОФЕРТА";
   // there the file name is the only thing that tells one row from another. Everywhere else
   // it is the ingest's key printed under a name that already said it. The picker obeys the
@@ -112,10 +119,12 @@ export function CorpusScreen() {
       ),
     [colliding, shown],
   )
-  const tagOptions = useMemo(() => tagFacets(documents), [documents])
+  // Counted by the server over the corpus behind the query, before the chips narrow it: a
+  // selected chip must not erase the alternatives the reader did not select (ADR-0065).
+  const tagOptions = useMemo(() => tagFacets(page), [page])
   // One origin is not a choice. The chips appear the day a corpus mixes uploads with a
   // connector or a folder, and never before — a filter that cannot change the list is noise.
-  const originOptions = useMemo(() => originFacets(documents), [documents])
+  const originOptions = useMemo(() => originFacets(page), [page])
   const selectedIds = useMemo(
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
     [documents, selected],
@@ -128,30 +137,23 @@ export function CorpusScreen() {
   const partlySelected = selectedShown > 0 && !allShownSelected
 
   // A page count is a sum, and a sum over pages nobody loaded is a guess. The number
-  // appears only when the whole corpus is on screen; the footer already says "50 из 100".
+  // appears only when the whole (filtered) corpus is on screen; the footer says how many
+  // are still behind the button.
   const whole = total > 0 && documents.length === total
-  const scope = filtering ? shown : documents
-  const pages = whole ? corpusPages(scope, scope.length) : null
-
-  // Filters and facet counts run over the pages already loaded. While the server still has
-  // another page, neither the count on a chip nor the count under the heading describes the
-  // whole corpus, so neither is printed as if it did.
+  const pages = whole ? corpusPages(documents, documents.length) : null
   const hasMore = Boolean(index.hasNextPage) || documents.length < total
 
-  // The head of the list names its scope: the whole corpus, the count behind the search,
-  // or what the filters left. While loading it can only name the screen — the count is not
-  // known yet, and a number that appears later moves the list under the reader's eyes. The
-  // page header already says «Документы»; saying it again here was a second h1/h2.
+  // The head of the list names its scope: the whole corpus, the count behind the search, or
+  // what the filters left. All three are the server's `total` now, so there is no "из
+  // загруженных" caveat left to print. While loading it can only name the screen — the count
+  // is not known yet, and a number that appears later moves the list under the reader's eyes.
+  // The page header already says «Документы»; saying it again here was a second h1/h2.
   const heading =
     index.isPending || index.isError
       ? null
-      : filtering
-        ? hasMore
-          ? `Найдено: ${documentsLabel(shown.length)} из загруженных`
-          : `Найдено: ${documentsLabel(shown.length)}`
-        : needle && total > 0
-          ? `Найдено: ${documentsLabel(total)}`
-          : documentsLabel(total)
+      : filtering || (needle && total > 0)
+        ? `Найдено: ${documentsLabel(total)}`
+        : documentsLabel(total)
 
   const canEdit = can(me.data, 'ingest')
   const busy = progress !== null
@@ -301,7 +303,6 @@ export function CorpusScreen() {
           tags={tags}
           originOptions={originOptions}
           tagOptions={tagOptions}
-          hasMore={hasMore}
           filtering={filtering}
           onOrigin={applyOrigin}
           onTag={applyTag}
@@ -473,12 +474,7 @@ export function CorpusScreen() {
               >
                 {index.isFetchingNextPage
                   ? 'Загружаю…'
-                  : // With a filter, the remainder is not the number of matches: those
-                    // are counted as pages arrive, and the footer says only that more
-                    // can be loaded.
-                    filtering
-                    ? 'Показать ещё'
-                    : `Показать ещё (${total - documents.length})`}
+                  : `Показать ещё (${total - documents.length})`}
               </Button>
             </footer>
           ) : null}

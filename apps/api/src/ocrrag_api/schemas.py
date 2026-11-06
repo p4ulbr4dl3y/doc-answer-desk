@@ -22,6 +22,7 @@ from ocrrag_services import (
     SESSION_ID_PATTERN,
     TITLE_CHARS,
     DocumentChunk,
+    DocumentFacets,
     DocumentInfo,
     IngestReport,
     PageView,
@@ -210,12 +211,17 @@ class JobsResponse(ApiModel):
 
 
 class DocumentsResponse(ApiModel):
-    """One page of the corpus; `next_after` is the cursor for the next one."""
+    """One page of the corpus; `next_after` is the cursor for the next one.
+
+    `total` counts the corpus the filters leave; `facets` counts it after `q` but before
+    `origin`/`attrs`, so a chip the reader did not pick still shows how many it would leave.
+    """
 
     namespace: str
     documents: tuple[DocumentInfo, ...]
     total: int
     next_after: str | None = None
+    facets: DocumentFacets
 
 
 class SourcesResponse(ApiModel):

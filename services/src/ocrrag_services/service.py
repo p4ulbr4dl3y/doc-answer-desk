@@ -44,6 +44,7 @@ from .policy import (
     MAX_CORPUS_QUERY_CHARS,
     MAX_DOCUMENT_ATTR_CHARS,
     MAX_DOCUMENT_ATTRS,
+    MAX_DOCUMENT_ORIGINS,
     MAX_DOCUMENT_TITLE_CHARS,
     MAX_FILTER_DOCUMENTS,
     MAX_INGEST_ITEMS,
@@ -54,6 +55,7 @@ from .policy import (
     MAX_SEARCH_CANDIDATES,
     MAX_SEARCH_K,
     MIN_SEARCH_K,
+    ORIGIN_TOKENS,
     CorpusSort,
 )
 from .principal import Principal
@@ -63,17 +65,20 @@ from .use_cases import ingest as ingest_use_case
 from .use_cases import pages as page_use_cases
 from .use_cases import retrieval as retrieval_use_case
 from .views import (
+    AttrFacet,
     BlockView,
     CellView,
     DeleteReport,
     DocumentChunk,
     DocumentChunks,
+    DocumentFacets,
     DocumentInfo,
     DocumentNotFound,
     DocumentPage,
     DocumentPages,
     DocumentReview,
     IngestReport,
+    OriginFacet,
     PageLayout,
     PageReviewView,
     PageView,
@@ -259,9 +264,18 @@ class PipelineService:
         after: str | None = None,
         q: str | None = None,
         sort: CorpusSort = "id",
+        origins: Sequence[str] = (),
+        attrs: Sequence[tuple[str, str]] = (),
     ) -> DocumentPage:
         return await document_use_cases.document_page(
-            self, principal, limit=limit, after=after, q=q, sort=sort
+            self,
+            principal,
+            limit=limit,
+            after=after,
+            q=q,
+            sort=sort,
+            origins=origins,
+            attrs=attrs,
         )
 
     async def document_label(self, document_id: str) -> str:
@@ -433,6 +447,7 @@ __all__ = [
     "MAX_CORPUS_QUERY_CHARS",
     "MAX_DOCUMENT_ATTRS",
     "MAX_DOCUMENT_ATTR_CHARS",
+    "MAX_DOCUMENT_ORIGINS",
     "MAX_DOCUMENT_TITLE_CHARS",
     "MAX_FILTER_DOCUMENTS",
     "MAX_INGEST_ITEMS",
@@ -443,18 +458,22 @@ __all__ = [
     "MAX_SEARCH_CANDIDATES",
     "MAX_SEARCH_K",
     "MIN_SEARCH_K",
+    "ORIGIN_TOKENS",
+    "AttrFacet",
     "BlockView",
     "CellView",
     "CorpusSort",
     "DeleteReport",
     "DocumentChunk",
     "DocumentChunks",
+    "DocumentFacets",
     "DocumentInfo",
     "DocumentNotFound",
     "DocumentPage",
     "DocumentPages",
     "DocumentReview",
     "IngestReport",
+    "OriginFacet",
     "PageImage",
     "PageLayout",
     "PageReviewView",
