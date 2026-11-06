@@ -94,7 +94,9 @@ def test_a_search_that_brings_a_new_chunk_is_not_scored_as_a_repeat() -> None:
 
     shown = frozenset({"aaaaaaaabbbbbbbb"})
     observation = "[ccccccccdddddddd] document=x pages=0-1\nвыручка 38,7 млрд руб."
-    turn = TRAIN.tool_turn("<tool_call>{'name': 'search_documents'}</tool_call>", observation, shown)
+    turn = TRAIN.tool_turn(
+        "<tool_call>{'name': 'search_documents'}</tool_call>", observation, shown
+    )
     assert turn.seen_ids == shown
     result = score(turn, reference="38,7", category="", fact_visible=False)
     assert result.terms["search_repeated"] == 0
