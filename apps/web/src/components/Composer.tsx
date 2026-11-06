@@ -355,20 +355,24 @@ export function Composer({
           </button>
         ) : null}
 
-        {pending ? (
-          <Button
-            variant="ghost"
-            onClick={onCancel}
-            disabled={!onCancel}
-            title={onCancel ? 'Остановить ответ' : undefined}
-          >
-            {onCancel ? 'Стоп' : 'Отвечаю…'}
-          </Button>
-        ) : (
-          <Button type="submit" disabled={blocked}>
-            Спросить
-          </Button>
-        )}
+        {/* Both controls stay mounted, and only `hidden` moves between them. React swaps a
+            button for another inside that button's own click handler, and Chromium resolves
+            the click's activation behaviour after the handler returns: the click on «Стоп»
+            then lands on the `<Button type="submit">` that replaced it, submits the form and
+            starts the very question it stopped. Two stable nodes keep the clicked button in
+            place, so stopping stays stopping. */}
+        <Button
+          variant="ghost"
+          onClick={onCancel}
+          disabled={!onCancel}
+          title={onCancel ? 'Остановить ответ' : undefined}
+          hidden={!pending}
+        >
+          {onCancel ? 'Стоп' : 'Отвечаю…'}
+        </Button>
+        <Button type="submit" disabled={blocked} hidden={pending}>
+          Спросить
+        </Button>
       </div>
     </form>
   )
