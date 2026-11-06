@@ -27,6 +27,23 @@ const INDEXED = {
   location: '/docs',
   sources: [INDEXED_SOURCE],
 }
+const NEW_JOB = {
+  job_id: 'job-new',
+  state: 'queued',
+  kind: 'sources',
+  targets: ['file:///docs/new.md'],
+  current: '',
+  stage: '',
+  total: 1,
+  processed: 0,
+  error: null,
+  retry_of: '',
+  failures: [],
+  created_at: '2026-11-01T08:00:00Z',
+  started_at: null,
+  finished_at: null,
+  documents: [],
+}
 const SCAN = {
   namespace: 'default',
   scanned_at: '2026-11-01T08:00:00Z',
@@ -56,14 +73,16 @@ test('settled folder files are a sentence, not a second list', async ({ page }) 
   await mockQueue(page, INDEXED)
   await page.goto('/queue')
 
-  await expect(page.getByRole('heading', { name: 'Папка с документами' })).toBeVisible()
-  await expect(page.getByText('Все файлы из папки уже добавлены.')).toBeVisible()
+  // The folder is a line under the queue's own heading, not a screen of its own.
+  await expect(page.getByRole('heading', { name: 'Загрузка документов' })).toBeVisible()
+  await expect(page.getByText('Все файлы из папки уже добавлены')).toBeVisible()
   await expect(page.getByText('Показать уже добавленные')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Проверить папку' }).click()
+  // The comparison is the quiet move of the line, and its own verb.
+  await page.getByRole('button', { name: 'Найти изменения' }).click()
 
-  await expect(page.getByText('В папке нет изменений.')).toBeVisible()
-  await expect(page.getByText(/проверено/)).toBeVisible()
+  await expect(page.getByText('В папке нет изменений')).toBeVisible()
+  await expect(page.getByText(/сверено/)).toBeVisible()
 })
 
 test('a file that is not indexed yet is the only row with a choice', async ({ page }) => {
@@ -81,10 +100,22 @@ test('a file that is not indexed yet is the only row with a choice', async ({ pa
       },
     ],
   })
+  await page.route('**/ingest', (route) => route.fulfill({ status: 202, json: { job_id: 'job-new' } }))
+  await page.route('**/jobs/job-new', (route) => route.fulfill({ json: NEW_JOB }))
   await page.goto('/queue')
 
-  await expect(page.getByRole('checkbox', { name: 'new.md, новый' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Добавить (1)' })).toBeVisible()
-  await expect(page.getByText('Все файлы из папки уже добавлены.')).toHaveCount(0)
+  // One file is the offer: the address the index already answers for is not counted, and a
+  // single choice needs no list of checkboxes to be made in.
+  await expect(page.getByText('В папке 1 файл к добавлению')).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByText('Все файлы из папки уже добавлены')).toHaveCount(0)
   await expect(page.getByText('Показать уже добавленные')).toHaveCount(0)
+
+  // The one choice is that file and no other: the request carries only its address.
+  const sent = page.waitForRequest('**/ingest')
+  await page.getByRole('button', { name: 'Добавить файл', exact: true }).click()
+  expect((await sent).postDataJSON()).toEqual({
+    paths: [],
+    sources: ['file:///docs/new.md'],
+  })
 })

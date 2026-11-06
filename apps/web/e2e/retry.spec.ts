@@ -72,15 +72,18 @@ test('a partial job retries its failed file as a new job', async ({ page }) => {
   })
   await page.goto('/queue?job=job-1')
 
-  await expect(page.getByRole('heading', { name: 'Загрузка: scan.pdf' })).toBeVisible()
-  await expect(page.getByText('Не обработано: 1')).toBeVisible()
+  // The entry is the page's heading for this job: it names the file and stands open.
+  await expect(page.getByRole('heading', { name: 'Загрузка документов' })).toBeVisible()
+  await expect(page.getByRole('button', { expanded: true })).toContainText('scan.pdf')
+  // One file, one verdict: the badge says the job came through only in part.
+  await expect(page.getByText('частично')).toBeVisible()
   // The plugin's exception text belongs to the log, not to the screen.
   await expect(page.getByText('OcrFailed: скан не распознан')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Повторить неудавшиеся' }).click()
+  await page.getByRole('button', { name: 'Повторить' }).click()
 
   await expect(page).toHaveURL(/job=job-2/)
-  await expect(page.getByRole('heading', { name: 'Загрузка: scan.pdf' })).toBeVisible()
+  await expect(page.getByRole('button', { expanded: true })).toContainText('scan.pdf')
   await expect(page.getByText('готово')).toBeVisible()
   expect(retried).toBe(true)
 })
@@ -98,13 +101,18 @@ test('a job with only a general failure still offers a retry', async ({ page }) 
   }
   const child = { ...failed, job_id: 'job-2', state: 'queued', retry_of: 'job-1', error: null }
   await mockQueue(page, () => {})
+  // The screen reads the queue, not one id: an entry only the id route knows never renders.
+  await page.route('**/jobs', (route) => route.fulfill({ json: { jobs: [failed] } }))
   await page.route('**/jobs/job-1', (route) => route.fulfill({ json: failed }))
   await page.route('**/jobs/job-1/retry', (route) => route.fulfill({ status: 202, json: child }))
   await page.route('**/jobs/job-2', (route) => route.fulfill({ json: child }))
   await page.goto('/queue?job=job-1')
 
   await expect(page.getByRole('button', { name: 'Повторить' })).toBeVisible()
-  // A failed job offers an action, not the connector's exception text.
+  // A failed job offers an action, and the cause in the reader's words first.
   await expect(page.getByText('Не удалось обработать. Попробуйте ещё раз.')).toBeVisible()
-  await expect(page.getByText(/connector found no sources/)).toHaveCount(0)
+  await expect(page.getByText('причина')).toBeVisible()
+  // The connector's line is the second account, not the verdict: it stays under the
+  // sentence only because an unmapped class leaves the sentence with nothing more to say.
+  await expect(page.getByText('ConfigError: connector found no sources')).toBeVisible()
 })

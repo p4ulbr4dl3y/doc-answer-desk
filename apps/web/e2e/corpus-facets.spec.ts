@@ -143,7 +143,8 @@ test('a name and a tag are saved one document at a time', async ({ page }) => {
   })
 
   await row.getByRole('checkbox').check()
-  await page.getByText('Изменить теги').click()
+  // The tag form belongs to the selection bar, which sticks to the top of the list.
+  await page.getByRole('button', { name: 'Теги', exact: true }).click()
   await page.getByRole('textbox', { name: 'Тег', exact: true }).fill('collection')
   await page.getByRole('textbox', { name: 'Значение' }).fill('2026')
   await page.getByRole('button', { name: 'Назначить', exact: true }).click()

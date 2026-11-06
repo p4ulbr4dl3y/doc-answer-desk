@@ -75,11 +75,15 @@ test('two files become two uploads and a visible queue', async ({ page }) => {
     { name: 'scan-two.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-2') },
   ])
 
-  await expect(page.getByRole('list', { name: 'Файлы к загрузке' })).toBeVisible()
+  // The drafts are one card under the header, one row per file (`DraftList`), not a
+  // standalone list with a label of its own: «Файлы к загрузке» names the section.
+  const drafts = page.getByRole('region', { name: 'Файлы к загрузке' })
+  await expect(drafts).toBeVisible()
+  await expect(drafts.getByRole('listitem')).toHaveCount(2)
   await page.getByRole('textbox', { name: 'Название для scan-one.pdf' }).fill('Первый скан')
   await page.getByRole('textbox', { name: 'Название для scan-two.pdf' }).fill('Второй скан')
 
-  await page.getByRole('button', { name: 'Загрузить (2)' }).click()
+  await page.getByRole('button', { name: 'Загрузить 2 файла' }).click()
 
   await expect(page).toHaveURL(/job-1/)
   expect(uploads).toBe(2)
@@ -112,5 +116,10 @@ test('a running job is visible from every screen', async ({ page }) => {
 
   await page.goto('/')
 
-  await expect(page.getByRole('link', { name: 'Обработка 3/10' })).toBeVisible()
+  // The header is hidden on a phone and the queue tab owns the count on a desk: wherever
+  // the reader goes, one link says that work is happening and how far it has come.
+  await expect(page.getByRole('link', { name: /идёт обработка, 3 из 10/ })).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('link', { name: /Идёт обработка\s*3 из 10/ })).toBeVisible()
 })

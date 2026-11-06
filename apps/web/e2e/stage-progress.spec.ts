@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
-/** A running job says what it is doing without naming the pipeline's stages. */
+/**
+ * A running job says what it is doing in words, without naming the pipeline's stages. The
+ * entry opens in place from `?job=`, so there is no second disclosure to unfold: the stage
+ * sits in the entry's own machinery list, under «этап».
+ */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = { namespace: 'default', documents: [], total: 0, next_after: null }
 const SOURCES = { namespace: 'default', sources: [], connector: '', location: '' }
@@ -34,27 +38,31 @@ async function fixtures(page: Page, stage: () => string) {
   await page.route('**/jobs/job-1', (route) => route.fulfill({ json: job(stage()) }))
 }
 
-test('the stage stays under details while the document is being processed', async ({ page }) => {
+test('the stage is said in words while the document is being processed', async ({ page }) => {
   let stage = 'ocr'
   await fixtures(page, () => stage)
   await page.goto('/queue?job=job-1')
 
   await expect(page.getByText('Обрабатываю…')).toBeVisible()
-  // Closed `<details>` keeps the stage in the DOM, so assert it is hidden, not absent.
-  await expect(page.getByText('Распознавание')).toBeHidden()
-
-  await page.getByText('Подробности обработки').click()
-  await expect(page.getByText('Распознавание')).toBeVisible()
+  // The row's own line says the stage while it runs, and the opened entry says it once more
+  // in the machinery list: the same words in the two places that ask "what is it doing".
+  await expect(page.getByRole('button', { name: /· Распознавание текста/ })).toBeVisible()
+  await expect(
+    page.getByRole('definition').filter({ hasText: 'Распознавание текста' }),
+  ).toBeVisible()
 
   stage = 'indexing'
-  await expect(page.getByText('Сохранение')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('definition').filter({ hasText: 'Сохранение' })).toBeVisible({
+    timeout: 10_000,
+  })
 })
 
 test('an unknown stage never leaks its token onto the screen', async ({ page }) => {
   await fixtures(page, () => 'transmogrify')
   await page.goto('/queue?job=job-1')
 
-  await page.getByText('Подробности обработки').click()
-  await expect(page.getByText('В работе')).toBeVisible()
+  // A token the screen has no words for becomes the neutral «В работе», in the entry that
+  // `?job=` already opened.
+  await expect(page.getByRole('definition').filter({ hasText: 'В работе' })).toBeVisible()
   await expect(page.getByText('transmogrify')).toHaveCount(0)
 })

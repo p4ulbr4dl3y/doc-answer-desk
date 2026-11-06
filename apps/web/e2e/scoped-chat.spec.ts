@@ -79,9 +79,13 @@ test('a question is sent only for the chosen documents', async ({ page }) => {
 
   await page.goto('/?docs=doc-1,doc-2&k=10')
 
-  await expect(page.getByText('Вопрос только по 2 документа.')).toBeVisible()
+  // No sentence under the field: the chips already name the two documents, and the mode
+  // that keeps the question inside them is the checked line in the settings.
   await expect(page.getByText('Договор аренды')).toBeVisible()
   await expect(page.getByText('Акт приёма')).toBeVisible()
+  await page.getByRole('button', { name: 'Настройки' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Только по выбранным документам' })).toBeChecked()
+  await page.keyboard.press('Escape')
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('сроки оплаты')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
@@ -102,7 +106,7 @@ test('turning the strict filter off asks over the whole corpus', async ({ page }
   await page.getByText('Настройки', { exact: true }).click()
   await page.getByRole('checkbox', { name: 'Только по выбранным документам' }).uncheck()
   await expect(
-    page.getByText('Выбрано 2 документа, но вопрос идёт по всем документам.'),
+    page.getByText('Выбрано: 2 документа, но вопрос идёт по всем документам.'),
   ).toBeVisible()
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('сроки оплаты')

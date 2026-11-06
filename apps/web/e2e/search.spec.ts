@@ -109,9 +109,15 @@ test('a search reaches the chat with its question and document filter', async ({
   // Retrieval knobs are not a reader's choice: there is no settings button to open.
   await expect(page.getByRole('button', { name: 'Настройки' })).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Спросить по этим документам' }).first().click()
+  // The offer is an address, not a control: it carries the query and the documents it
+  // found, so the chat it opens can be linked to.
+  await page.getByRole('link', { name: 'Спросить по этим документам' }).click()
   await expect(page).toHaveURL(/[?&]docs=doc-1(,|%2C)doc-2/)
-  await expect(page.getByText('Вопрос только по 2 документа.')).toBeVisible()
+  // The chat states the scope on the composer itself: one removable chip per document.
+  const scope = page.getByRole('list', { name: 'Вопрос по документам' })
+  await expect(scope.getByRole('listitem')).toHaveCount(2)
+  await expect(scope.getByRole('button', { name: 'Убрать Договор поставки' })).toBeVisible()
+  await expect(scope.getByRole('button', { name: 'Убрать Акт приёма' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Вопрос' })).toHaveValue('сроки оплаты')
 
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
