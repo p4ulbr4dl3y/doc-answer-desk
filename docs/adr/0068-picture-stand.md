@@ -100,3 +100,11 @@ git apply docs/adr/0068-ci-step.diff
 
 Он необязателен для работы стенда: `make ui-screens` уже в `Makefile` и снимает снимки
 локально. Без шага CI стенд не публикует артефакт и не оставляет строку в PR.
+
+Перепроверено 2026-11-06: патч применяется к текущему `ci.yml` чисто (`git apply --check`
+проходит), YAML разбирается, порядок шагов верный — `playwright chromium` → `ui-e2e` →
+`ui-screens` → `screens-webp` → артефакт → строка в PR. Отправить его из этой сессии
+по-прежнему нельзя: GitHub отвечает `refusing to allow a GitHub App to create or update
+workflow .github/workflows/ci.yml without workflows permission`. То есть единственный
+незакрытый пункт `ci-artifact` упирается в права токена, а не в код: человеку с правом
+`workflows` достаточно одной команды.
