@@ -17,3 +17,19 @@ make check     # lint + arch + size + types + unit + conformance + docs-check
 make test-all  # + integration + e2e
 make bench     # optional bench tests; timings are not a PR gate
 ```
+
+## CLI
+
+`ocrrag` собирает пайплайн в процессе и работает на машине с индексом — без сервера.
+
+```
+ocrrag index data/corpus --spec configs/pipeline/paddle.yaml   # ингест
+ocrrag ask "кто подписал акт" --show-hits -v                   # ответ и его доказательства
+ocrrag search "штраф" -k 5 --json                              # только ретрив
+ocrrag documents list                                          # что в индексе
+ocrrag sessions show s-1                                       # журнал, спек не нужен
+ocrrag doctor                                                  # пути, идентичность, режимы
+```
+
+Контракт (потоки, коды возврата, JSON, конфигурация): `docs/CLI.md`;
+решение — `docs/adr/0072-a-terminal-is-a-contract.md`.
