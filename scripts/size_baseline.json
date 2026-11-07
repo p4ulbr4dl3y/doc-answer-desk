@@ -2,7 +2,7 @@
   "packages/core/src/ocrrag_core/testing/__init__.py": 723,
   "packages/core/src/ocrrag_core/types.py": 578,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
-  "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 914,
+  "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 867,
   "packages/plugin-chunker-layout/src/ocrrag_plugin_chunker_layout/chunker.py": 807,
   "scripts/arch_check.py": 1857,
   "scripts/colab_eval_remote.py": 658,

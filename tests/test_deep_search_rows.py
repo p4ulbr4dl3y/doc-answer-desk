@@ -133,11 +133,11 @@ def test_a_trace_that_never_covers_ends_with_a_give_up_row():
 def test_the_plugin_forced_final_message_is_not_part_of_the_decision():
     record = trace(searches=1, cover_at=0)
     record["messages"].append(
-        {"role": "user", "content": dsr.FORCED_FINAL_MARK + " Ответь по найденному."}
+        {"role": "user", "content": dsr.FORCED_FINAL_PROMPT + " Ответь по найденному."}
     )
     rows, _ = build(record)
     assert all(
-        dsr.FORCED_FINAL_MARK not in str(message.get("content") or "")
+        dsr.FORCED_FINAL_PROMPT not in str(message.get("content") or "")
         for row in rows
         for message in row["prompt"]
     )
@@ -180,3 +180,31 @@ def test_a_search_must_carry_one_to_three_queries():
     for bad in ([], ["a", "b", "c", "d"], ["  "]):
         search["completion"][0]["tool_calls"][0]["function"]["arguments"] = {"queries": bad}
         assert dsr.audit(search) == "queries-shape" or dsr.audit(search) == "queries-empty"
+
+
+def test_the_rows_carry_the_plugin_prompt_and_tools():
+    """The dataset must not be able to drift from what the plugin sends.
+
+    Both are imported from `ocrrag_plugin_answerer_agent`, so a reworded prompt or a changed
+    schema fails here instead of silently costing an hour of GPU on rows the model never sees
+    in that shape.
+    """
+    from ocrrag_plugin_answerer_agent.settings import AgentSettings
+    from ocrrag_plugin_answerer_agent.tools import (
+        FINISH_TOOL_NAME,
+        SEARCH_TOOL_NAME,
+        finish_tool,
+        search_tool,
+    )
+
+    settings = AgentSettings(mode="search")
+    tools = [search_tool(max_k=6), finish_tool()]
+    record = trace(searches=1, cover_at=0)
+    rows, _ = dsr.build_rows(record, QUESTION, tools, {"enable_thinking": False})
+    row = rows[-1]
+    prompt = row["prompt"][0]["content"]
+    assert prompt.startswith(settings.search_prompt)
+    assert settings.search_recovery_prompt.strip() in prompt
+    names = [tool["function"]["name"] for tool in row["tools"]]
+    assert names == [SEARCH_TOOL_NAME, FINISH_TOOL_NAME]
+    assert row["tools"][1]["function"]["parameters"]["required"] == ["found"]

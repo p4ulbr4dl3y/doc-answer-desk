@@ -85,6 +85,21 @@ prior-ids и запросов вопроса. Сообщение плагина 
 - Цели больше нет текста ответа: `stop` - это `finish_search({"found": true})`, 17 токенов.
   Награда для GRPO становится плотной и проверяемой (факт в окне), а не «ответ похож».
 
+## Один источник правды с плагином
+
+Промпт искателя и схема инструментов не переписаны в лабе, а импортированы из плагина:
+`SEARCHER_SYSTEM_PROMPT`, `SEARCHER_RECOVERY_PROMPT` (`settings.py`), `search_tool`,
+`finish_tool` (`tools.py`), `FORCED_FINAL_PROMPT` (`answerer.py`). `k` берётся не из
+константы, а из `limits.search_k` самих трейсов: если трейсы собраны с разными бюджетами,
+сборка падает. Хеш схемы пишется в `report.json` (`tools_sha256`
+`1ef2b14b…`, `search_k 6`), а тест `test_the_rows_carry_the_plugin_prompt_and_tools`
+проверяет, что строка начинается с `AgentSettings(mode="search").search_prompt`, содержит
+блок восстановления искателя и два инструмента в том же порядке.
+
+ADR: `docs/adr/0070-a-searcher-does-not-answer.md`. Реализация в плагине: `mode: search`,
+`finish_search({"found": bool})`, остановка без лишнего вызова LLM, `Answer` с окном
+(`attrs["window_ids"]`). Режим `answer` не изменился.
+
 ## Что дальше
 
 1. Плагин: инструмент `finish_search` в списке рядом с `search_documents`, цикл завершается на
