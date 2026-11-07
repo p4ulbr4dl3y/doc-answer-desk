@@ -288,6 +288,12 @@ def question_of(row: dict) -> str:
     The plain export never carried `meta.query`: its question lives in the user message as
     `Вопрос: ...`. A loader that trusted `meta.query` alone dropped all 154 rows of the plain
     validation set and reported `questions 0` - a zero-row run that looked like a result.
+
+    Only the user message is read, because the plain prompt *teaches by example* and its examples
+    are questions: `Вопрос: какой штраф за просрочку аренды? -> ...`. Scanning every message in
+    order returned that tutorial line for all 346 rows of the SFT export, `first_rows` then kept
+    one row out of 346, and the stand measured a single question while reporting a finished run - a
+    cheaper failure to make than the one above and harder to see.
     """
     meta = row.get("meta") or {}
     for key in ("query", "question"):
@@ -295,6 +301,8 @@ def question_of(row: dict) -> str:
         if value and value != "...":
             return value
     for message in row.get("prompt") or []:
+        if message.get("role") != "user":
+            continue
         found = QUESTION.search(str(message.get("content") or ""))
         if found and found.group(1).strip() not in ("", "..."):
             return found.group(1).strip()
@@ -358,9 +366,11 @@ def first_rows(path: pathlib.Path) -> list[dict]:
     """
     by_query: dict[str, tuple[int, int, dict]] = {}
     position = 0
+    total = 0
     for line in path.read_text().splitlines():
         if not line.strip():
             continue
+        total += 1
         row = json.loads(line)
         position += 1
         query = question_of(row)
@@ -369,14 +379,46 @@ def first_rows(path: pathlib.Path) -> list[dict]:
         length = sum(len(str(message.get("content") or "")) for message in row["prompt"])
         if query not in by_query or length < by_query[query][0]:
             by_query[query] = (length, position, row)
+    guard_selection(path, total, len(by_query))
     return [row for _, _, row in sorted(by_query.values(), key=lambda item: item[1])]
+
+
+def guard_selection(path: pathlib.Path, total: int, kept: int) -> None:
+    """A file of many rows that yields one question is a loader bug, not a small set.
+
+    The count is the only thing that can tell the two apart: `first_rows` legitimately collapses
+    rows that repeat a question (362 rows of the plain validation set keep 351), so a ratio is
+    reported and only the unambiguous case - one question out of many rows - stops the run. A
+    stand that measures one row and prints a full report is the failure this file exists to make
+    impossible, and it has happened once already, quietly.
+    """
+    if total >= 8 and kept == 1:
+        print(
+            f"ОДИН ВОПРОС из {total} строк ({path}): вопрос извлекается не из user-сообщения, "
+            "а из примера в системном или ином сообщении - см. question_of. "
+            "Стенд измерил бы одну строку и отчитался как за полный прогон",
+            flush=True,
+        )
+        raise SystemExit(1)
+    if total >= 8 and kept * 4 < total:
+        print(
+            f"подозрение: {total} строк -> {kept} вопросов ({path}). Если строки действительно "
+            "повторяют вопрос, это нормально; если нет - вопрос читается не из user-сообщения",
+            flush=True,
+        )
 
 
 def run_one(
     policy, env, row: dict, *, max_steps: int, max_tool_calls: int, mode: str = "answer"
 ) -> dict:
     meta = row.get("meta") or {}
-    query = str(meta.get("query") or "")
+    # The question feeds `number_recall` and `figures_outside`: both subtract the figures the
+    # question
+    # already stated, because quoting the year of "какая ставка в августе 2023?" back is not recall.
+    # Reading only `meta.query` handed a plain row the empty string, so every number in the question
+    # counted as the answer's own - a recall that read low and a fabrication count that read high,
+    # on the sets whose question is spelled in the user message rather than in meta.
+    query = question_of(row)
     reference = str(meta.get("reference") or "")
     tools = row.get("tools")
     kwargs = row.get("chat_template_kwargs") or {}
@@ -717,7 +759,7 @@ def main() -> None:
     results: list[dict] = []
     for index, row in enumerate(rows, 1):
         meta = row.get("meta") or {}
-        query = str(meta.get("query") or "")
+        query = question_of(row)
         if str(meta.get("id") or query) in done:
             continue
         result = run_one(

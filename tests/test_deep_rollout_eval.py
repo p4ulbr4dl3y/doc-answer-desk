@@ -20,6 +20,7 @@ from deep_rollout_eval import (  # noqa: E402
     completed_ids,
     first_rows,
     guard_rows,
+    guard_selection,
     guard_thinking,
     parse_call,
     queries_of,
@@ -519,6 +520,74 @@ def test_a_row_without_meta_query_is_found_by_its_question_line(tmp_path):
 
 def test_a_question_of_three_dots_is_not_a_question():
     assert question_of(plain_row("...")) == ""
+
+
+def test_the_example_question_in_the_teaching_prompt_is_not_the_question(tmp_path):
+    """The v9 prompt teaches by example, and its examples are questions.
+
+    `Вопрос: какой штраф за просрочку аренды? -> ...` sits in the system message, so reading every
+    message in order returned that tutorial line for all 346 rows of the SFT export. `first_rows`
+    then kept one question out of 346 and the stand measured a single row while printing a full
+    report - the quiet version of the zero-row bug this loader was already fixed for.
+    """
+
+    def tutorial_row(question: str) -> dict:
+        return {
+            "prompt": [
+                {
+                    "role": "system",
+                    "content": "Правила.\nВопрос: какой штраф за просрочку аренды? -> Ответ: ...\n",
+                },
+                {"role": "user", "content": f"Вопрос: {question}\n\nУже найденные фрагменты:\n…"},
+            ],
+            "meta": {"id": "doc:positive", "variant": "positive", "reference": "28.02.2025"},
+        }
+
+    assert question_of(tutorial_row("Какая ставка в августе?")) == "Какая ставка в августе?"
+    path = tmp_path / "tutorial.jsonl"
+    rows = [tutorial_row(f"Вопрос: вопрос номер {index}?") for index in range(3)]
+    path.write_text("".join(json.dumps(item, ensure_ascii=False) + "\n" for item in rows))
+    assert len(first_rows(path)) == 3
+
+
+def test_one_question_out_of_many_rows_stops_the_run(tmp_path):
+    """A ratio is reported; only the unambiguous case - one question out of a file - is fatal."""
+    path = tmp_path / "collapsed.jsonl"
+    path.write_text("")
+    with pytest.raises(SystemExit):
+        guard_selection(path, 346, 1)
+    guard_selection(path, 362, 351)  # the plain validation set's real ratio: nothing to report
+
+
+def test_the_question_reaches_the_metrics_without_meta_query():
+    """`number_recall` subtracts the figures the question stated; an empty question inflates it.
+
+    The plain export keeps its question in the user message, and `run_one` read `meta.query`, so
+    every plain row was scored against the empty string: a number the question itself supplied
+    counted as the answer's own recall, and the same number counted as a fabrication. Both counters
+    are documented as ones that must not be wrong, so they are pinned here.
+    """
+    import deep_rollout_eval as module
+
+    class OneAnswer:
+        def reply(self, messages, tools, kwargs):
+            return {
+                "role": "assistant",
+                "content": "Ставка 38,7% [0123456789abcdef]",
+                "truncated": False,
+            }
+
+    class NoEnv:
+        def call(self, queries, **_: object):
+            raise AssertionError("an answering row must not search")
+
+    answer = plain_row(
+        "Какая ставка была в августе 2023 года?", reference="в 2023 году ставка 38,7"
+    )
+    result = module.run_one(OneAnswer(), NoEnv(), answer, max_steps=1, max_tool_calls=1)
+    # The gold holds 2023 and 38,7; the question said 2023, so only 38,7 is the answer's job.
+    assert result["number_recall"] == 1.0
+    assert result["query"] == "Какая ставка была в августе 2023 года?"
 
 
 def test_an_empty_selection_is_not_a_clean_run():
