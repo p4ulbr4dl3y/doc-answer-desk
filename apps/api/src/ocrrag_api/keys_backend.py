@@ -88,15 +88,13 @@ def open_keys_store(path: str | Path | None = None) -> KeyStoreLike:
     # Sync probe: startup must not depend on an event loop, and a broken database
     # must stop the API, like a broken keys file always has.
     import psycopg
-    from psycopg.sql import SQL
 
     from .keys_pg import PgKeysStore
-    from .keys_pg_schema import _DDL, import_keys_json
+    from .keys_pg_schema import apply_keys_schema, import_keys_json
 
     try:
         with psycopg.connect(dsn, connect_timeout=5) as conn:
-            for statement in _DDL:
-                conn.execute(SQL(statement))
+            apply_keys_schema(conn)
     except Exception as exc:
         raise KeyInvalid(
             f"postgres keys backend is unavailable ({exc}); check OCRAG_KEYS_DSN"

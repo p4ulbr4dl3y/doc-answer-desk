@@ -37,7 +37,6 @@ from typing import Any, Final, LiteralString
 import anyio
 from psycopg import AsyncConnection, Connection
 from psycopg.rows import dict_row
-from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
@@ -63,10 +62,10 @@ from .keys import (
 from .keys_pg_schema import (
     _COLUMNS,
     _CONNECT_TIMEOUT,
-    _DDL,
     _TOUCH_BUCKET_SQL,
     _row_to_audit,
     _row_to_record,
+    apply_keys_schema_async,
 )
 
 _LOCK_SQL: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:keys'))"
@@ -120,8 +119,7 @@ class PgKeysStore:
             try:
                 await pool.open()
                 async with pool.connection() as conn:
-                    for statement in _DDL:
-                        await conn.execute(SQL(statement))
+                    await apply_keys_schema_async(conn)
             except Exception as exc:
                 await pool.close()
                 raise KeyInvalid(f"postgres keys backend is unavailable ({exc})") from exc

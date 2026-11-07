@@ -3,6 +3,8 @@
 Everything that decides what the database *is* lives here: the `chunks` table, the canonical
 document graph beside it, the indexes over both, and the one-time migrations that upgrade a
 table written by an older store version. Queries never build DDL; only `install_schema` does.
+Installation holds the shared `ocrrag:schema` advisory lock: `CREATE ... IF NOT EXISTS` is
+not safe when replicas cold-start together (see `keys_pg_schema`).
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ if TYPE_CHECKING:
     from .store import PgVectorStore
 
 _DIM_RE = re.compile(r"^vector\((?P<dim>\d+)\)$")
+
+_SCHEMA_LOCK_SQL = sql.SQL("SELECT pg_advisory_xact_lock(hashtext('ocrrag:schema'))")
 
 
 def need_settings(store: PgVectorStore) -> PgVectorSettings:
@@ -290,6 +294,8 @@ async def install_schema(store: PgVectorStore) -> None:
     settings = need_settings(store)
     ddl = (*_base_ddl(settings), *await _migration_ddl(store, settings))
     async with store._connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(_SCHEMA_LOCK_SQL)
         for statement in ddl:
             async with conn.cursor() as cur:
                 await cur.execute(statement)

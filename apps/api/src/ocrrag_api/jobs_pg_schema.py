@@ -3,9 +3,10 @@
 Split from `jobs_pg` so each module has one reason to change: this one knows the DDL and
 the `jobs.json` import; `jobs_pg` knows the operations. The payload column is the journal
 v2 document (`journal._dump`/`_load`), the same format the file backend writes, so an
-import is a file-read and an insert — there is no second mapping to keep honest. The
-table is applied idempotently everywhere it is needed, which is what lets several
-replicas race to create it without coordination.
+import is a file-read and an insert — there is no second mapping to keep honest.
+
+`CREATE TABLE IF NOT EXISTS` alone is not concurrency-safe (see `keys_pg_schema`); the
+schema application takes the shared `ocrrag:schema` advisory lock first.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import psycopg
+from psycopg import AsyncConnection
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
@@ -43,6 +45,23 @@ _DDL: Final[tuple[LiteralString, ...]] = (
     "CREATE INDEX IF NOT EXISTS jobs_state_created ON jobs (state, created_at, id)",
     "CREATE INDEX IF NOT EXISTS jobs_retry_of ON jobs (retry_of) WHERE retry_of <> ''",
 )
+
+SCHEMA_LOCK_SQL: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:schema'))"
+
+
+def apply_jobs_schema(conn: psycopg.Connection[Any]) -> None:
+    """Apply the jobs DDL under the cluster-wide schema lock."""
+    conn.execute(SCHEMA_LOCK_SQL)
+    for statement in _DDL:
+        conn.execute(SQL(statement))
+
+
+async def apply_jobs_schema_async(conn: AsyncConnection[Any]) -> None:
+    """The pool-side twin: same lock, same statements, one transaction."""
+    await conn.execute(SCHEMA_LOCK_SQL)
+    for statement in _DDL:
+        await conn.execute(SQL(statement))
+
 
 # Terminal states as a SQL list literal member; matches jobs_model.TERMINAL_STATES.
 _TERMINAL: Final[LiteralString] = "('done', 'partial', 'failed', 'cancelled')"
@@ -72,8 +91,7 @@ def import_jobs_jsonl(dsn: str, path: str | Path, *, max_attempts: int) -> tuple
     if not root.is_dir():
         raise FileNotFoundError(f"jobs import path is not a directory: {root}")
     with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT) as conn:
-        for statement in _DDL:
-            conn.execute(SQL(statement))
+        apply_jobs_schema(conn)
         for file in sorted(root.glob("*.json")):
             try:
                 payload = json.loads(file.read_text(encoding="utf-8"))

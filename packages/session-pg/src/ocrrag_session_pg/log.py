@@ -6,9 +6,11 @@ partial tail to truncate and no lock file: every write is one transaction, write
 on the session's `sessions` row (`SELECT ... FOR UPDATE`), and `(session_id, seq)` is the
 uniqueness invariant the file log keeps by construction.
 
-Schema is applied idempotently on first use (`CREATE TABLE IF NOT EXISTS`), the same way
+Schema is applied on first use (`CREATE TABLE IF NOT EXISTS`), the same way
 `plugin-store-pgvector` installs itself (ADR-0073 §10): expand-only, safe to re-apply on
-every start, no orchestrator. The header exists twice by design — `session_events` is the
+every start, no orchestrator. The DDL takes the shared `ocrrag:schema` advisory lock
+because concurrent `CREATE TABLE IF NOT EXISTS` is not race-free (see `keys_pg_schema`).
+The header exists twice by design — `session_events` is the
 source of truth, `sessions` is a projection for listing — and both are written in one
 transaction, so a list can never run ahead of the journal.
 
@@ -49,6 +51,9 @@ from pydantic import TypeAdapter, ValidationError
 _SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
 
 _CONNECT_TIMEOUT: Final[int] = 5
+# Cluster-wide bootstrap mutex: `CREATE TABLE IF NOT EXISTS` is not safe under a race,
+# so every replica applies the schema while holding this transaction-scoped lock.
+_SCHEMA_LOCK_SQL: Final[str] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:schema'))"
 
 _DDL: Final[tuple[str, ...]] = (
     """
@@ -145,6 +150,7 @@ class PgSessionLog:
             try:
                 await pool.open()
                 async with pool.connection() as conn:
+                    await conn.execute(_SCHEMA_LOCK_SQL)
                     for statement in _DDL:
                         await conn.execute(statement)
             except Exception as exc:

@@ -26,7 +26,6 @@ import anyio
 from ocrrag_core import ConfigError, TransientError
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
-from psycopg.sql import SQL
 from psycopg_pool import AsyncConnectionPool
 
 from .jobs_model import (
@@ -37,7 +36,12 @@ from .jobs_model import (
     _now,
     _refresh_progress,
 )
-from .jobs_pg_schema import _CONNECT_TIMEOUT, _DDL, jsonb, row_to_job
+from .jobs_pg_schema import (
+    _CONNECT_TIMEOUT,
+    apply_jobs_schema_async,
+    jsonb,
+    row_to_job,
+)
 from .jobs_store import reset_interrupted
 
 log = logging.getLogger(__name__)
@@ -92,8 +96,7 @@ class PgJobsLedger:
             try:
                 await pool.open()
                 async with pool.connection() as conn:
-                    for statement in _DDL:
-                        await conn.execute(SQL(statement))
+                    await apply_jobs_schema_async(conn)
             except Exception as exc:
                 await pool.close()
                 raise ConfigError(f"postgres jobs backend is unavailable ({exc})") from exc

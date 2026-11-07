@@ -24,7 +24,7 @@ from ocrrag_core import ConfigError
 from .data_paths import DEFAULT_JOBS_ROOT
 from .job_registry import MAX_ATTEMPTS
 from .jobs_pg import PgJobsLedger
-from .jobs_pg_schema import _CONNECT_TIMEOUT, _DDL, import_jobs_jsonl
+from .jobs_pg_schema import _CONNECT_TIMEOUT, apply_jobs_schema, import_jobs_jsonl
 from .jobs_store import FileLedger, JobLedger
 
 logger = logging.getLogger(__name__)
@@ -52,12 +52,10 @@ def open_jobs_ledger(root: str | Path | None = DEFAULT_JOBS_ROOT) -> JobLedger:
     # Sync probe: startup must not depend on an event loop, and a broken database
     # must stop the API, like a broken journal directory always has.
     import psycopg
-    from psycopg.sql import SQL
 
     try:
         with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT) as conn:
-            for statement in _DDL:
-                conn.execute(SQL(statement))
+            apply_jobs_schema(conn)
     except Exception as exc:
         raise ConfigError(
             f"postgres jobs backend is unavailable ({exc}); check OCRAG_JOBS_DSN"
