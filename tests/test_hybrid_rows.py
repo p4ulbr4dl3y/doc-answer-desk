@@ -13,7 +13,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "labs"))
 
-from hybrid_rows import build, fragments, window  # noqa: E402
+from hybrid_rows import build, chunk_query, fragments, window  # noqa: E402
 from ocrrag_core.types import Chunk  # noqa: E402
 
 FIRST = "0123456789abcdef"
@@ -27,6 +27,27 @@ def observation() -> str:
         f"[{FIRST}] document=annual pages=3-4\nставка выросла до 38,7 процента\n\n"
         f"[{SECOND}] document=other pages=7-7\nдругой год, другая ставка\n"
     )
+
+
+def test_the_fold_reads_the_corpus_the_stand_ran_against() -> None:
+    """v2 lives in one table for every namespace: an id without its namespace is not one row."""
+    query, extra = chunk_query("eval_chunks", None)
+    assert "from eval_chunks" in query
+    assert extra == ()
+
+    query, extra = chunk_query("metal_chunks", "doc2seek-distill_v2_giga_1024_ba85939c")
+    assert "from metal_chunks" in query
+    assert "ns = %s" in query
+    assert extra == ("doc2seek-distill_v2_giga_1024_ba85939c",)
+
+
+def test_an_ambiguous_table_is_refused_not_guessed() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="--ns is required"):
+        chunk_query("metal_chunks", None)
+    with pytest.raises(ValueError, match="unknown chunk table"):
+        chunk_query("chunks", None)
 
 
 def test_the_tool_header_is_not_evidence() -> None:

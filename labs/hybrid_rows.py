@@ -38,6 +38,27 @@ LOCAL_DSN = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
 # `max_hit_chars` of the plain pipeline: what production hands the answerer per fragment.
 PROD_HIT_CHARS = 3200
 
+# The two corpora a fold can read from. v1's `eval_chunks` is a flat eval schema: one table per
+# corpus version, ids unique inside it. v2's `metal_chunks` is the serving store: one table that
+# holds every namespace, so an id alone is ambiguous and the filter has to name the namespace.
+CHUNK_TABLES = ("eval_chunks", "metal_chunks")
+CHUNK_COLUMNS = "chunk_id, document_id, text, order_idx, page_from, page_to"
+
+
+def chunk_query(table: str, ns: str | None) -> tuple[str, tuple[str, ...]]:
+    """Where a fragment's full text comes from, and the filter that makes the id mean one row."""
+    if table not in CHUNK_TABLES:
+        raise ValueError(f"unknown chunk table {table!r}, expected one of {CHUNK_TABLES}")
+    if table == "metal_chunks":
+        if not ns:
+            raise ValueError("metal_chunks holds every namespace: --ns is required")
+        return (
+            f"select {CHUNK_COLUMNS} from {table} where ns = %s and chunk_id = any(%s)",
+            (ns,),
+        )
+    return f"select {CHUNK_COLUMNS} from {table} where chunk_id = any(%s)", ()
+
+
 # The tool prints `[id] document=... pages=...` and a blank line, exactly like `format_hits`.
 # Matching the block start, not the id alone: an id quoted inside a sentence is not a fragment.
 BLOCK = re.compile(r"^\[([0-9a-f]{16})\] document=", re.MULTILINE)
@@ -61,7 +82,9 @@ def fragments(text: str) -> list[tuple[str, str]]:
     ]
 
 
-def load_chunks(ids: set[str], *, dsn: str) -> dict[str, Chunk]:
+def load_chunks(
+    ids: set[str], *, dsn: str, table: str = "eval_chunks", ns: str | None = None
+) -> dict[str, Chunk]:
     """Full-length fragments by id: the corpus is the only honest source of their text.
 
     A tool observation is a *budgeted* view - the searcher's `max_hit_chars` cut each fragment at
@@ -71,12 +94,9 @@ def load_chunks(ids: set[str], *, dsn: str) -> dict[str, Chunk]:
     import psycopg
 
     found: dict[str, Chunk] = {}
-    query = (
-        "select chunk_id, document_id, text, order_idx, page_from, page_to "
-        "from eval_chunks where chunk_id = any(%s)"
-    )
+    query, extra = chunk_query(table, ns)
     with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
-        cursor.execute(query, (sorted(ids),))
+        cursor.execute(query, (*extra, sorted(ids)))
         for chunk_id, document_id, text, order, page_from, page_to in cursor:
             found[chunk_id] = Chunk(
                 id=chunk_id,
@@ -222,6 +242,17 @@ def main(argv: list[str] | None = None) -> int:
     # Production hands plain `max_hit_chars 3200` of each chunk; the searcher's tool output is
     # budgeted at 2400, so folding from it measures a truncated table, not the join.
     parser.add_argument("--dsn", default=LOCAL_DSN, help="postgres с eval_chunks: полный текст")
+    # The corpus has to be the one the stand ran against: a v2 run folded from v1 text (or the
+    # other way round) answers from fragments nobody served.
+    parser.add_argument(
+        "--chunks-table",
+        default="eval_chunks",
+        choices=list(CHUNK_TABLES),
+        help="откуда брать полный текст фрагмента",
+    )
+    parser.add_argument(
+        "--ns", help="название namespace: обязателен для metal_chunks (v2-мир, ADR-0071)"
+    )
     parser.add_argument("--no-corpus", action="store_true", help="фолдить текст тула как есть")
     parser.add_argument("--max-hit-chars", type=int, default=PROD_HIT_CHARS)
     parser.add_argument(
@@ -234,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     chunks = None
     if not args.no_corpus:
         wanted = {str(chunk_id) for run in stand for chunk_id in (run.get("window_ids") or [])}
-        chunks = load_chunks(wanted, dsn=args.dsn)
+        chunks = load_chunks(wanted, dsn=args.dsn, table=args.chunks_table, ns=args.ns)
     built, skipped = build(
         stand,
         rows,
