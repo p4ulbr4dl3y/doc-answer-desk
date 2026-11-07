@@ -7,7 +7,8 @@
 #
 # Replicas are stateless: sessions, keys/audit, uploads (blobs) and the ingest job queue
 # live in Postgres (OCRAG_*_BACKEND=pg / OCRAG_BLOBS=pg). The api replicas publish no
-# ports — the web edge is the only door. Scale in place:
+# ports — the web edge is the only door. Forwarded client headers are trusted only from
+# OCRAG_TRUSTED_PROXIES (set it to the actual edge networks for your deployment). Scale in place:
 #   docker compose -f compose.multi.yaml up -d --scale api=3
 # For several physical machines, run the same pieces against one external Postgres (any
 # DSN via the *_DSN vars); see docs/multi-node.md. Mixed backends across replicas are a
@@ -46,6 +47,7 @@ services:
     environment:
       OCRAG_AUTH: ${OCRAG_AUTH:-token}
       OCRAG_AUTH_TOKENS_FILE: /run/tokens.txt
+      OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       # All shared state in Postgres, password from .env (one secret, one place).
       OCRAG_SESSIONS_BACKEND: ${OCRAG_SESSIONS_BACKEND:-pg}
       OCRAG_SESSIONS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
