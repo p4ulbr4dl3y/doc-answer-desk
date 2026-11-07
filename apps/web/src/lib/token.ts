@@ -1,35 +1,27 @@
-const STORAGE_KEY = 'ocrrag.token'
+const LEGACY_STORAGE_KEY = 'ocrrag.token'
 const listeners = new Set<() => void>()
 
-function read(): string | null {
-  if (typeof window === 'undefined') return null
+// Remove the legacy XSS-readable bearer as soon as the module is loaded. Other UI
+// preferences continue to use localStorage; credentials never do.
+if (typeof window !== 'undefined') {
   try {
-    return window.localStorage.getItem(STORAGE_KEY)
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY)
   } catch {
-    return null
+    // Storage may be disabled; no bearer is read from it in the first place.
   }
 }
 
-let current = read()
+let current: string | null = null
 
 export function getToken(): string | null {
   return current
 }
 
-/**
- * The token is the only secret the client holds: `null` means "no token", which is a
- * valid state when the API runs in `off` auth mode on loopback.
- */
+/** The bearer lives only in this tab's JS memory. */
 export function setToken(next: string | null): void {
   const value = next?.trim() || null
   if (value === current) return
   current = value
-  try {
-    if (value) window.localStorage.setItem(STORAGE_KEY, value)
-    else window.localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // Private mode or a blocked storage: the token still lives for this tab.
-  }
   for (const listener of listeners) listener()
 }
 

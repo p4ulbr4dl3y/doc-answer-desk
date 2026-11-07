@@ -260,6 +260,7 @@ def _key_invalid(request: Request, exc: KeyInvalid) -> Response[dict[str, object
 
 
 def _unauthorized(request: Request, exc: Unauthenticated) -> Response[dict[str, object]]:
+    _count_refusal(request)
     return Response(
         {"error": {"code": type(exc).__name__, "message": str(exc)}},
         status_code=401,

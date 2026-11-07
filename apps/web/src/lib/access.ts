@@ -138,14 +138,14 @@ export function staleLine(count: number): string | null {
   return `${count} ${which} — ${what}`
 }
 
-export type ExpiryChoice = 'never' | '90d'
+export type ExpiryChoice = '30d' | '90d'
 
 export const EXPIRY_HORIZON_DAYS = 90
 
-/** A preset in days, turned into the moment the key stops working. */
-export function expiryFrom(choice: ExpiryChoice, now = new Date()): string | null {
-  if (choice === 'never') return null
-  return new Date(now.getTime() + EXPIRY_HORIZON_DAYS * 86_400_000).toISOString()
+/** A bounded preset, turned into the instant the key stops working. */
+export function expiryFrom(choice: ExpiryChoice, now = new Date()): string {
+  const days = choice === '30d' ? 30 : EXPIRY_HORIZON_DAYS
+  return new Date(now.getTime() + days * 86_400_000).toISOString()
 }
 
 /** Newest first, because the question is "what changed lately", not "how it began". */

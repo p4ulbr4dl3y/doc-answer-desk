@@ -271,7 +271,9 @@ def test_rotating_replaces_the_secret_and_keeps_the_key(tmp_path: Path) -> None:
         assert client.get("/me", headers=_bearer(new_secret)).status_code == 200
 
 
-def test_an_expired_key_is_refused_and_says_so_by_status(tmp_path: Path) -> None:
+def test_an_expired_key_is_refused_and_says_so_by_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     with _client(tmp_path) as client:
         key, secret = _mint(client, expires_at=(datetime.now(UTC) + timedelta(hours=1)).isoformat())
         assert client.get("/me", headers=_bearer(secret)).status_code == 200
@@ -289,6 +291,8 @@ def test_an_expired_key_is_refused_and_says_so_by_status(tmp_path: Path) -> None
         assert client.get("/me", headers=_bearer(secret)).status_code == 401
         aged = client.get("/keys", headers=_bearer(ROOT)).json()["keys"][0]
         assert aged["status"] == "expired"
+        assert aged["usage"]["refusals"] >= 1
+        assert f"key_id={key['id']}" in capsys.readouterr().err
 
 
 def test_expiry_in_the_past_is_a_refusal(tmp_path: Path) -> None:
@@ -306,7 +310,7 @@ def test_expiry_in_the_past_is_a_refusal(tmp_path: Path) -> None:
     assert "past" in response.json()["error"]["message"]
 
 
-def test_expiry_can_be_cleared_and_names_can_change(tmp_path: Path) -> None:
+def test_expiry_cannot_be_cleared_and_names_can_change(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         key, _ = _mint(client, expires_at=(datetime.now(UTC) + timedelta(days=3)).isoformat())
         renamed = client.patch(
@@ -317,7 +321,8 @@ def test_expiry_can_be_cleared_and_names_can_change(tmp_path: Path) -> None:
         cleared = client.patch(
             f"/keys/{key['id']}", json={"expires_at": None}, headers=_bearer(ROOT)
         )
-        assert cleared.json()["expires_at"] is None
+        assert cleared.status_code == 400
+        assert cleared.json()["error"]["code"] == "KeyInvalid"
         empty = client.patch(f"/keys/{key['id']}", json={}, headers=_bearer(ROOT))
         assert empty.status_code in {400, 422}
 
@@ -441,7 +446,10 @@ async def test_an_expired_key_fails_authentication_directly(tmp_path: Path) -> N
 
     class Request:
         def __init__(self) -> None:
+            from types import SimpleNamespace
+
             self.headers = {"authorization": f"Bearer {created.secret}"}
+            self.state = SimpleNamespace()
 
     from ocrrag_services import Unauthenticated
 
@@ -579,3 +587,28 @@ def test_the_audit_log_is_read_from_the_end_and_not_whole(tmp_path: Path) -> Non
     assert len(newest) == 50
     assert [event.key_id for event in newest] == [f"k{index}" for index in range(1999, 1949, -1)]
     assert read_audit_tail(tmp_path / "missing.jsonl", AuditEvent, 50) == ()
+
+
+def test_omitted_expiry_gets_the_default_ninety_day_lifetime(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        key, _ = _mint(client)
+    remaining = datetime.fromisoformat(key["expires_at"].replace("Z", "+00:00")) - datetime.now(UTC)
+    assert timedelta(days=89) < remaining <= timedelta(days=90)
+
+
+def test_expiry_cannot_exceed_configured_maximum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OCRAG_KEYS_MAX_TTL_DAYS", "30")
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/keys",
+            json={
+                "name": "слишком надолго",
+                "scopes": ["ask"],
+                "expires_at": (datetime.now(UTC) + timedelta(days=31)).isoformat(),
+            },
+            headers=_bearer(ROOT),
+        )
+    assert response.status_code == 400
+    assert "maximum key lifetime" in response.json()["error"]["message"]

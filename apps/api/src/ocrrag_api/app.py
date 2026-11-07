@@ -56,7 +56,7 @@ from .jobs import (
     JobRetryActive,
 )
 from .jobs_backend import open_jobs_ledger
-from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound
+from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, validate_key_ttl_configuration
 from .keys_backend import KeyStoreLike, open_keys_store
 from .openapi import openapi_config
 from .ratelimit import (
@@ -117,7 +117,9 @@ def public_paths(*, auth_off: bool) -> frozenset[str]:
     bind address anyway (`AuthSettings.check_bind` refuses `off` on a non-loopback host).
     """
     probes = (*PROBES, *(OPERATOR_PROBES if auth_off else ()))
-    return frozenset({*probes, *(canonical_path(path) for path in probes)})
+    browser_auth = ("/auth/csrf", "/auth/refresh")
+    public = (*probes, *browser_auth)
+    return frozenset({*public, *(canonical_path(path) for path in public)})
 
 
 # Litestar's default is 10 MB, smaller than one phone scan. The service still refuses more
@@ -169,6 +171,7 @@ def create_app(
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
+    validate_key_ttl_configuration()
     edge_settings = edge or EdgeSettings.from_env()
     edge_settings.check_exposure(host, token_mode=settings.mode is AuthMode.token)
     # Same rule, other secret: an exposed server must not be reachable with a database
@@ -196,6 +199,7 @@ def create_app(
         try:
             async with anyio.create_task_group() as tasks:
                 app.state.keyring = keys
+                app.state.authenticator = authenticator
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
                 app.state.jobs = await JobRegistry.open(service, tasks, ledger=jobs_ledger)

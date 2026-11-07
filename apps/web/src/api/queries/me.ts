@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
+import { restoreSession } from '@/lib/session'
 import { meKeys } from '@/api/keys'
 import type { MeResponse } from '@/api/types'
 
@@ -12,7 +13,10 @@ export function can(me: MeResponse | undefined, scope: string): boolean {
 export function useMe() {
   return useQuery({
     queryKey: meKeys.all,
-    queryFn: api.me,
+    queryFn: async () => {
+      await restoreSession()
+      return api.me()
+    },
     staleTime: 60_000,
   })
 }

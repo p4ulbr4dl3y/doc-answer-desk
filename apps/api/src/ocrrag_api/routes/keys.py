@@ -12,7 +12,7 @@ from litestar.params import FromPath, JSONBody, Parameter
 from ocrrag_services import Principal
 
 from ..keys import ADMIN_SCOPE, KeyInvalid, KeyRecord
-from ..openapi import KEY_ERRORS
+from ..openapi import KEY_ERRORS, KEY_WRITE_ERRORS
 from ..schemas import (
     AuditEventResponse,
     CreatedKeyResponse,
@@ -62,7 +62,7 @@ async def get_key(key_id: KeyId, state: State, principal: NamedDependency[Princi
     return _key_view(await state.keyring.get(key_id), datetime.now(UTC))
 
 
-@post("/keys", status_code=201, responses=KEY_ERRORS)
+@post("/keys", status_code=201, responses=KEY_WRITE_ERRORS)
 async def create_key(
     data: JSONBody[CreateKeyRequest], state: State, principal: NamedDependency[Principal]
 ) -> CreatedKeyResponse:
@@ -77,14 +77,14 @@ async def create_key(
     return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
 
 
-@patch("/keys/{key_id:str}", responses=KEY_ERRORS)
+@patch("/keys/{key_id:str}", responses=KEY_WRITE_ERRORS)
 async def update_key(
     key_id: KeyId,
     data: JSONBody[UpdateKeyRequest],
     state: State,
     principal: NamedDependency[Principal],
 ) -> KeyView:
-    """Rename, re-scope or re-date a key. The secret and the id are not part of the request."""
+    """Rename, re-scope or extend a key's life; expiry cannot be removed."""
     principal.require(ADMIN_SCOPE)
     sent = data.model_fields_set
     if "name" in sent and not data.name:
@@ -97,7 +97,7 @@ async def update_key(
         name=data.name,
         scopes=data.scopes,
         expires_at=data.expires_at,
-        # `"expires_at": null` is an answer ("never"), an absent field is a question not asked.
+        # Null is rejected rather than translated to an immortal key.
         clear_expiry="expires_at" in sent and data.expires_at is None,
     )
     return _key_view(record, datetime.now(UTC))

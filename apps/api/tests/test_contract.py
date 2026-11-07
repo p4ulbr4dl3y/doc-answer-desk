@@ -100,6 +100,7 @@ def test_the_schema_is_what_a_client_codes_against(tmp_path: Path) -> None:
     assert scheme["description"], "a scheme without a description is a riddle in the docs UI"
     assert [tag["name"] for tag in schema["tags"]] == [
         "health",
+        "auth",
         "access",
         "documents",
         "pages",
@@ -120,6 +121,15 @@ def test_the_schema_is_what_a_client_codes_against(tmp_path: Path) -> None:
     assert reference.endswith("/ErrorResponse")
     error = schema["components"]["schemas"]["ErrorResponse"]
     assert error["required"] == ["error"]
+
+    csrf = schema["paths"]["/v1/auth/csrf"]["get"]
+    refresh = schema["paths"]["/v1/auth/refresh"]["post"]
+    assert "security" not in csrf
+    assert "security" not in refresh
+    assert {"200", "401"} <= set(refresh["responses"])
+    create_key = schema["paths"]["/v1/keys"]["post"]
+    invalid_key = create_key["responses"]["400"]["content"]["application/json"]["schema"]["$ref"]
+    assert invalid_key.endswith("/ErrorResponse")
 
     probe = schema["paths"]["/v1/healthz"]["get"]
     assert "security" not in probe, "a probe must not ask for a token"

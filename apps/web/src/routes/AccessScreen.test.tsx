@@ -229,10 +229,12 @@ describe('creating a key', () => {
       {
         name: 'Борис',
         scopes: ['ask', 'search', 'sessions:read', 'sessions:write'],
-        expires_at: null,
+        expires_at: expect.any(String),
       },
       expect.anything(),
     )
+    const sent = vi.mocked(create.mutate).mock.calls[0]?.[0] as { expires_at: string }
+    expect(new Date(sent.expires_at).getTime()).toBeGreaterThan(Date.now())
 
     expect(screen.getByText('Секрет ключа «Борис»')).toBeDefined()
     expect(screen.getByText('ocr_secret_once')).toBeDefined()

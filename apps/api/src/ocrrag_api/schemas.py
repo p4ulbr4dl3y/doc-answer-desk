@@ -377,15 +377,15 @@ class KeysResponse(ApiModel):
 class CreateKeyRequest(ApiModel):
     name: Annotated[str, Field(min_length=1, max_length=MAX_KEY_NAME)]
     scopes: Annotated[tuple[str, ...], Field(min_length=1)]
+    # Omitted means the store applies the mandatory default lifetime (90 days).
     expires_at: datetime | None = None
 
 
 class UpdateKeyRequest(ApiModel):
     """Every field is optional, and the two absences differ.
 
-    A field that is not in the body means "leave it"; `"expires_at": null` means "never
-    expires". A single nullable field cannot carry both answers, so the set of sent fields
-    is part of the request.
+    A field that is not in the body means "leave it". Expiry can be extended, but never
+    cleared: every managed key remains time-bounded.
     """
 
     name: Annotated[str, Field(min_length=1, max_length=MAX_KEY_NAME)] | None = None

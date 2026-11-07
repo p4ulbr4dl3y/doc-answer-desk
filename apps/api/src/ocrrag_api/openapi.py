@@ -25,8 +25,9 @@ API_VERSION: Final[str] = "0.0.1"
 API_DESCRIPTION: Final[str] = (
     "One pipeline over one corpus: OCR-ingested documents, corrections, retrieval, answers "
     "with citations, recorded dialogues, durable ingest jobs and the keys that grant access. "
-    "Every route except `/healthz`, `/readyz` and `/info` needs a bearer token in `token` "
-    "mode and none in loopback-only mode."
+    "Every route except `/healthz`, `/readyz` and browser CSRF/refresh needs a bearer token "
+    "in `token` mode; `/info` is also open in loopback-only mode. Browser refresh uses a "
+    "same-site cookie and double-submit CSRF."
 )
 
 # The one scheme this API has: a key minted by `POST /keys`, or a token from the
@@ -36,6 +37,7 @@ BEARER: Final[list[SecurityRequirement]] = [{BEARER_SCHEME: []}]
 
 TAGS: Final[tuple[Tag, ...]] = (
     Tag(name="health", description="Liveness, readiness and the identity of the pipeline."),
+    Tag(name="auth", description="CSRF bootstrap and browser session refresh."),
     Tag(name="access", description="What this caller may do, and the keys that grant it."),
     Tag(name="documents", description="The indexed corpus: listing, upload, metadata, chunks."),
     Tag(name="pages", description="The canonical page: reading, corrections, scans, re-reads."),
@@ -58,6 +60,7 @@ def _error(description: str) -> ResponseSpec:
 
 
 ERROR_RESPONSES: Final[dict[int, ResponseSpec]] = {
+    400: _error("the request is invalid or violates a resource policy"),
     401: _error("the bearer token is missing, unknown, revoked or expired"),
     403: _error("the token does not carry the scope this route needs"),
     404: _error("the named document, job, session or key does not exist"),
@@ -94,6 +97,7 @@ def event_stream(description: str) -> ResponseSpec:
 
 ME_ERRORS = errors(401, 429)
 KEY_ERRORS = errors(401, 403, 404, 409, 429)
+KEY_WRITE_ERRORS = errors(400, 401, 403, 404, 409, 429)
 DOCUMENT_LIST_ERRORS = errors(401, 403, 429, 503)
 DOCUMENT_ERRORS = errors(401, 403, 404, 429, 503)
 UPLOAD_ERRORS = errors(401, 403, 409, 413, 422, 429, 503)
@@ -170,6 +174,7 @@ __all__ = [
     "JOB_ERRORS",
     "JOB_LIST_ERRORS",
     "KEY_ERRORS",
+    "KEY_WRITE_ERRORS",
     "ME_ERRORS",
     "PAGE_ERRORS",
     "SCAN_ERRORS",
