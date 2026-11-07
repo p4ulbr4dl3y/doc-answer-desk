@@ -650,7 +650,10 @@ def main() -> None:
             flush=True,
         )
 
-    written = [json.loads(line) for line in out.read_text().splitlines() if line.strip()]
+    # An empty sink is the normal first run, not an error: reading it before checking existence
+    # killed the plain-v7 baseline with `FileNotFoundError` after the work was already done.
+    lines = out.read_text().splitlines() if out.is_file() else []
+    written = [json.loads(line) for line in lines if line.strip()]
     report = summarise(written, args.mode)
     report["mode"] = args.mode
     report["model"] = args.endpoint or args.model

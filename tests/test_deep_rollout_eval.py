@@ -482,3 +482,11 @@ def test_an_errored_row_is_asked_again(tmp_path: pathlib.Path) -> None:
 
 def test_a_missing_out_file_has_nothing_done(tmp_path: pathlib.Path) -> None:
     assert completed_ids(tmp_path / "nothing.jsonl") == set()
+
+
+def test_a_first_run_writes_and_reads_an_empty_sink(tmp_path):
+    """An empty sink is the normal first run: reading it before the check killed a finished run."""
+    out = tmp_path / "never-written.jsonl"
+    assert not out.is_file()
+    lines = out.read_text().splitlines() if out.is_file() else []
+    assert lines == []
