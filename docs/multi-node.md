@@ -12,11 +12,13 @@
 ## Быстрый старт (одна машина)
 
 ```bash
-cp .env.example .env            # задать POSTGRES_PASSWORD и, при необходимости, порты
+cp .env.example .env
+openssl rand -hex 24            # -> POSTGRES_PASSWORD в .env (дефолт `ocrrag` API не примет)
 openssl rand -hex 32 > tokens.txt
 cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+# спека — данные, env не интерполирует: пароль БД вписывается в DSN стора буквально
 docker compose up -d --build
-curl -fsS localhost:8000/readyz   # {"status":"ready",...}
+curl -fsS localhost:8000/readyz   # {"status":"ready"}
 ```
 
 Web: `http://127.0.0.1:8080` (статика + прокси API на тот же origin). Для TLS поставьте
@@ -29,6 +31,7 @@ nginx/Caddy перед 8080/8000 — пример прокси ниже. GGUF-в
 cp .env.example .env            # POSTGRES_PASSWORD — один и тот же во всех местах
 openssl rand -hex 32 > tokens.txt   # тот же файл будет на всех репликах (ro-mount)
 cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+# тот же пароль в DSN стора, что и в .env: реплики читают одну базу
 docker compose -f compose.multi.yaml up -d --build
 curl -fsS localhost:8080/v1/readyz   # {"status":"ready",...}
 docker compose -f compose.multi.yaml ps   # db + api ×2 (replicas) + web
@@ -38,8 +41,11 @@ docker compose -f compose.multi.yaml up -d --scale api=3   # рост — одн
 Реплики `api` stateless: sessions, keys/audit, блобы и очередь заданий — в Postgres
 (`OCRAG_*_BACKEND=pg`, `OCRAG_BLOBS=pg`), порты наружу не публикуют, edge — `web`
 (одинаковый `tokens.txt` всем репликам — читается один раз на старте, ADR-0021). DSN
-стора в `production.yaml` уже указывает на `db:5432` — проверьте, что пароль в спеке
-совпадает с `POSTGRES_PASSWORD` в `.env`.
+стора в `production.yaml` указывает на `db:5432`; пароль в спеке — тот же
+`POSTGRES_PASSWORD` из `.env` (спека не интерполирует env, значение вписывается буквально).
+API, который слушает не loopback, отказывается стартовать с паролем из примеров —
+`ocrrag` в `.env`, в `OCRAG_*_DSN` или в спеке (ADR-0074 §2); исключение —
+`OCRAG_ALLOW_INSECURE_DB_PASSWORD=1` для dev-стенда.
 
 На несколько **физических машин**: та же сборка образа, общий `tokens.txt`, DSN любого
 бэкенда переопределяется через `OCRAG_*_DSN` (например, на внешний managed Postgres),

@@ -45,6 +45,7 @@ from ocrrag_services import (
 from pydantic import ValidationError as ModelValidationError
 
 from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
+from .dsn_policy import assert_databases_are_not_public_secrets
 from .jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
@@ -60,7 +61,9 @@ from .openapi import openapi_config
 from .ratelimit import (
     RateLimiter,
     RateLimitSettings,
+    RouteClass,
     is_docs_path,
+    public_client_ip,
     route_class,
 )
 from .routes.common import _stream_turn as _stream_turn
@@ -95,10 +98,27 @@ from .versioning import (
 )
 from .wiring import routers
 
-# The three probes answer without a token, in both spellings: a load balancer's target
-# path is infrastructure and cannot follow a release note.
-PROBES: Final[tuple[str, ...]] = ("/healthz", "/readyz", "/info")
-PUBLIC_PATHS = frozenset({*PROBES, *(canonical_path(path) for path in PROBES)})
+# The two probes answer without a token, in both spellings: a load balancer's target path
+# is infrastructure and cannot follow a release note.
+PROBES: Final[tuple[str, ...]] = ("/healthz", "/readyz")
+# `/info` describes the deployment: corpus name, namespace, index fingerprint and the
+# plugin names behind it. That is a useful fingerprint for an attacker and no use at all
+# to a load balancer, so it is a probe only where the whole server is loopback-private
+# (F-07, ADR-0074 §2). In token mode it is an authenticated route like any other.
+OPERATOR_PROBES: Final[tuple[str, ...]] = ("/info",)
+
+
+def public_paths(*, auth_off: bool) -> frozenset[str]:
+    """The paths that answer without a token, in both spellings.
+
+    Fail-closed stays the construction: a new route is closed unless it is named here, and
+    the only thing `auth_off` adds is the operator view of a server that is private by
+    bind address anyway (`AuthSettings.check_bind` refuses `off` on a non-loopback host).
+    """
+    probes = (*PROBES, *(OPERATOR_PROBES if auth_off else ()))
+    return frozenset({*probes, *(canonical_path(path) for path in probes)})
+
+
 # Litestar's default is 10 MB, smaller than one phone scan. The service still refuses more
 # than MAX_UPLOAD_BYTES after parsing, so this is only the backstop that keeps a runaway
 # body out of memory; the two megabytes of slack carry the multipart envelope.
@@ -138,9 +158,18 @@ def create_app(
     out of the auth boundary). Token mode gets the defaults, read from
     `OCRAG_RATE_LIMIT_<CLASS>`; loopback-only mode stays unlimited unless limits are
     passed explicitly. `rate_limit_clock` is a test seam, not a deployment knob.
+
+    Two consequences of the mode reach the surface. In token mode `/info` needs a token
+    like any other route: it names the corpus, the namespace and the plugins, which is a
+    fingerprint of the deployment and no use to a probe (F-07). And a failed
+    authentication is charged to the client address (`OCRAG_RATE_LIMIT_AUTH`), so guessing
+    tokens costs the guesser, not the process (ADR-0074 §5).
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
+    # Same rule, other secret: an exposed server must not be reachable with a database
+    # password that this repository prints in its examples (F-01, ADR-0074 §2).
+    assert_databases_are_not_public_secrets(host, spec_path)
     keys = open_keys_store(keys_path or settings.keys_file)
     # Fail fast, like a broken journal directory: an unavailable Postgres is a startup
     # error, never a silent fallback to the file journal.
@@ -180,7 +209,12 @@ def create_app(
     return Litestar(
         route_handlers=routers(),
         openapi_config=openapi_config(),
-        before_request=_guard(authenticator, keys, limiter),
+        before_request=_guard(
+            authenticator,
+            keys,
+            limiter,
+            public_paths=public_paths(auth_off=settings.mode is AuthMode.off),
+        ),
         after_response=_count_usage(keys),
         before_send=[_stamp_headers],
         middleware=[request_id_middleware],
@@ -293,15 +327,22 @@ def _guard(
     authenticator: Authenticator,
     keys: KeyStoreLike,
     limiter: RateLimiter,
+    *,
+    public_paths: frozenset[str],
 ) -> Callable[[Request], Awaitable[Response[dict[str, object]] | None]]:
     """Authenticate every request except the public paths, then charge its rate bucket.
 
-    Fail-closed by construction: a new route is closed unless it is added to
-    `PUBLIC_PATHS`, so a forgotten guard is not a possible mistake. The limiter sees the
+    Fail-closed by construction: a new route is closed unless it is named in
+    `public_paths`, so a forgotten guard is not a possible mistake. The limiter sees the
     verified `principal.subject`, so two tokens never share a budget, and the class is
     derived from the route, not from a caller-supplied header. A `Response` returned here
     short-circuits the handler: a refused call does no model, OCR or disk work. Docs and
     schema endpoints stay authenticated but are not counted.
+
+    A *failed* authentication is charged too, to the client address instead of a principal
+    (ADR-0074 §5): without it the only cost of guessing tokens is one SHA-256 per attempt.
+    Successful calls never touch that bucket, so a working client is not limited by
+    somebody else's mistyped token.
 
     Counting happens after the response (`_count_usage`): a call that was refused is not
     an upload, and the status is the only place that distinction exists.
@@ -309,7 +350,7 @@ def _guard(
 
     async def authenticate(request: Request) -> Response[dict[str, object]] | None:
         path = request.url.path
-        if path in PUBLIC_PATHS:
+        if path in public_paths:
             return None
         shape = unversioned_path(path)
         # A route reached through the pre-version spelling says so on the way out. The flag
@@ -317,7 +358,13 @@ def _guard(
         # replace this guard instead of running beside it (ADR-0071).
         if not is_versioned(path) and not is_docs_path(shape):
             request.state.legacy_alias = True
-        principal = await authenticator.authenticate(request)
+        try:
+            principal = await authenticator.authenticate(request)
+        except Unauthenticated:
+            refusal = _charge_failed_auth(request, limiter)
+            if refusal is not None:
+                return refusal
+            raise
         request.state.principal = principal
         key_id = _key_id_of(principal)
         if key_id is not None:
@@ -330,13 +377,42 @@ def _guard(
         # The message names no limit and no bucket: a caller learns when to retry, not
         # how to map the deployment's budget.
         request.state.rate_limited = True
-        return Response(
-            {"error": {"code": "RateLimited", "message": "too many requests; retry later"}},
-            status_code=429,
-            headers={"Retry-After": str(retry_after)},
-        )
+        return _rate_limited(retry_after)
 
     return authenticate
+
+
+def _charge_failed_auth(
+    request: Request, limiter: RateLimiter
+) -> Response[dict[str, object]] | None:
+    """Charge one failed authentication to the client address; answer 429 when spent.
+
+    `None` means "let the 401 through": either the budget is not spent, or the caller has
+    no public address to charge (loopback CLI, a probe inside the compose network, a test
+    transport). The 401 itself is raised by the caller, so a refusal keeps the shape a
+    client already knows - the throttle only replaces it once the address is out of budget.
+    """
+    address = public_client_ip(request.scope.get("client"), request.headers.get("x-forwarded-for"))
+    if address is None:
+        return None
+    retry_after = limiter.check(f"ip:{address}", RouteClass.auth)
+    if retry_after is None:
+        return None
+    request.state.rate_limited = True
+    return _rate_limited(retry_after)
+
+
+def _rate_limited(retry_after: int) -> Response[dict[str, object]]:
+    """One 429 shape for both budgets.
+
+    The message names no limit and no bucket: a caller learns when to retry, not how to
+    map the deployment's budget.
+    """
+    return Response(
+        {"error": {"code": "RateLimited", "message": "too many requests; retry later"}},
+        status_code=429,
+        headers={"Retry-After": str(retry_after)},
+    )
 
 
 def _count_usage(keys: KeyStoreLike) -> Callable[[Request], Awaitable[None]]:

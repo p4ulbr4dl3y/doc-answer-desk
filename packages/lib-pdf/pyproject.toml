@@ -5,6 +5,7 @@ description = "PDF and image rasterisation shared by the OCR plugin and the page
 requires-python = ">=3.12"
 dependencies = [
     "ocrrag-core",
+    "ocrrag-lib-storage",
     "pypdfium2>=4.30,<6",
     "pillow>=10,<12",
 ]

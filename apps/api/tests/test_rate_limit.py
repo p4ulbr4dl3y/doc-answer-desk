@@ -6,7 +6,12 @@ from pathlib import Path
 
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
-from ocrrag_api.ratelimit import RateLimiter, RateLimitSettings, RouteClass
+from ocrrag_api.ratelimit import (
+    RateLimiter,
+    RateLimitSettings,
+    RouteClass,
+    public_client_ip,
+)
 from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -260,3 +265,74 @@ def test_env_overrides_leave_other_defaults_intact() -> None:
     assert settings.ask_per_minute == 0
     assert settings.max_buckets == 8
     assert settings.read_per_minute == 300
+
+
+def test_public_client_ip_reads_the_socket_first_and_the_proxy_chain_second() -> None:
+    """Direct exposure trusts the socket; a peer from inside the network is the only case
+    where the header means anything, and then only its vouchable tail (ADR-0074 §5).
+
+    The addresses are ordinary public ones on purpose: the reserved documentation ranges
+    changed meaning between Python releases, and a control must not depend on that.
+    """
+    assert public_client_ip(None, "93.184.216.34") is None
+    assert public_client_ip(("93.184.216.34", 4321), None) == "93.184.216.34"
+    # A caller that is itself outside the network cannot invent a client behind itself.
+    assert public_client_ip(("93.184.216.34", 4321), "93.184.216.35") == "93.184.216.34"
+    # Behind a proxy in the compose network: the rightmost outside entry is the client,
+    # everything left of it was written by the client and is not vouchable.
+    assert public_client_ip(("172.18.0.3", 5000), "93.184.216.9, 93.184.216.35") == "93.184.216.35"
+    assert public_client_ip(("127.0.0.1", 5000), "93.184.216.34") == "93.184.216.34"
+    assert public_client_ip(("::1", 5000), "2606:2800:220:1:248:1893:25c8:1946") == (
+        "2606:2800:220:1:248:1893:25c8:1946"
+    )
+    # Nobody from outside in sight: a local caller is not throttled.
+    assert public_client_ip(("127.0.0.1", 5000), "10.0.0.5, 172.18.0.9") is None
+    assert public_client_ip(("172.18.0.3", 5000), "not-an-ip, ") is None
+
+
+def test_failed_auth_is_charged_to_the_address_and_success_is_not(tmp_path: Path) -> None:
+    """Guessing tokens costs the guesser. A working client never touches that bucket, so
+    somebody else's mistyped token cannot lock out a deployment (F-06)."""
+    clock = _Clock()
+    limits = RateLimitSettings(
+        ask_per_minute=0,
+        ingest_per_minute=0,
+        read_per_minute=0,
+        admin_per_minute=0,
+        auth_per_minute=2,
+    )
+    public = {"X-Forwarded-For": "93.184.216.34"}
+    with _client(tmp_path, limits=limits, clock=clock) as client:
+        assert client.post("/ask", json={"query": "x"}, headers=public).status_code == 401
+        assert client.post("/ask", json={"query": "x"}, headers=public).status_code == 401
+        refused = client.post("/ask", json={"query": "x"}, headers=public)
+        # The throttle does not say whether the token existed.
+        assert refused.status_code == 429
+        assert refused.headers["retry-after"] == "60"
+        assert "ALICE" not in refused.text
+
+        # A different address has its own budget; a correct token spends none of it.
+        other = {"X-Forwarded-For": "93.184.216.35"}
+        assert client.post("/ask", json={"query": "x"}, headers=other).status_code == 401
+        good = {"X-Forwarded-For": "93.184.216.35", **_bearer(ALICE)}
+        asked = client.post("/ask", json={"query": "кто подписал"}, headers=good)
+        assert asked.status_code == 200, asked.text
+
+        clock.advance(61.0)
+        assert client.post("/ask", json={"query": "x"}, headers=public).status_code == 401
+
+
+def test_a_local_caller_is_not_throttled_for_a_wrong_token(tmp_path: Path) -> None:
+    """Loopback and in-network callers have no public address to charge: the CLI, the
+    health probes and the compose network keep working without a budget."""
+    clock = _Clock()
+    limits = RateLimitSettings(
+        ask_per_minute=0,
+        ingest_per_minute=0,
+        read_per_minute=0,
+        admin_per_minute=0,
+        auth_per_minute=1,
+    )
+    with _client(tmp_path, limits=limits, clock=clock) as client:
+        for _ in range(5):
+            assert client.post("/ask", json={"query": "x"}).status_code == 401

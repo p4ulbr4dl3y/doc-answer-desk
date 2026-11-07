@@ -3,9 +3,11 @@
 One node, one process (ADR-0018 §3), so the limiter lives in memory: a shared store
 would add a dependency without adding a guarantee. A bucket is keyed by
 ``(subject, route class)``; the subject comes from the verified principal, never from a
-header. Memory is bounded twice: a full bucket carries no state and is swept once its
-refill would restore it, and the map never grows past ``max_buckets`` (the least
-recently used bucket is dropped first).
+header. The one exception is the ``auth`` class: a failed authentication has no verified
+principal yet, so its bucket is keyed by the client address (``public_client_ip``) and
+exists to make guessing tokens expensive (ADR-0074 §5). Memory is bounded twice: a full
+bucket carries no state and is swept once its refill would restore it, and the map never
+grows past ``max_buckets`` (the least recently used bucket is dropped first).
 
 The algorithm is a token bucket. It starts with one minute worth of requests and refills
 continuously, so a client may burst up to its minute budget and then settles at the
@@ -15,6 +17,7 @@ time until the next whole token appears.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import os
 import time
@@ -42,6 +45,9 @@ class RouteClass(StrEnum):
     ingest = "ingest"
     read = "read"
     admin = "admin"
+    # Not a route: a failed authentication, charged to the client address instead of a
+    # principal, because there is no verified principal yet (ADR-0074 §5).
+    auth = "auth"
 
 
 class RateLimitSettings(BaseModel):
@@ -58,6 +64,10 @@ class RateLimitSettings(BaseModel):
     ingest_per_minute: int = Field(default=10, ge=0)
     read_per_minute: int = Field(default=300, ge=0)
     admin_per_minute: int = Field(default=20, ge=0)
+    # Failed authentications per minute per client address. Smaller than every other
+    # budget on purpose: a person mistypes a token once, a script guessing them does not
+    # stop (ADR-0074 §5). Zero turns the control off.
+    auth_per_minute: int = Field(default=10, ge=0)
     max_buckets: int = Field(default=4096, ge=1)
 
     @classmethod
@@ -68,6 +78,7 @@ class RateLimitSettings(BaseModel):
             ingest_per_minute=0,
             read_per_minute=0,
             admin_per_minute=0,
+            auth_per_minute=0,
         )
 
     @classmethod
@@ -218,6 +229,64 @@ class RateLimiter:
             del self._buckets[oldest]
 
 
+def _is_inside_the_network(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Addresses that belong to the deployment rather than to a caller on the internet.
+
+    Spelled as a list of "inside" properties instead of ``not is_global`` so the meaning
+    stays put across Python releases: the reserved-range flags were tightened in 3.12, and
+    a throttle whose idea of "local" moves with the interpreter is not a control.
+    """
+    return (
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_unspecified
+        # `is_site_local` (the deprecated fec0::/10) exists on IPv6 addresses only.
+        or (isinstance(address, ipaddress.IPv6Address) and address.is_site_local)
+    )
+
+
+def public_client_ip(peer: tuple[str, int] | None, forwarded_for: str | None) -> str | None:
+    """The address to charge for a failed authentication, or ``None`` to charge nobody.
+
+    Two deployments reach this process. Directly exposed, the socket peer *is* the client
+    and a ``X-Forwarded-For`` header is a caller-supplied string with no authority: it is
+    ignored. Behind a reverse proxy on the same host or in the same compose network the
+    peer belongs to the network, so the header is the only signal available; the entries a
+    proxy chain appends are read right to left, because everything to the left of them was
+    written by the client and is not vouchable. ``None`` means "no caller address in
+    sight" - a loopback CLI, a health check inside the network, a test transport - and
+    such a caller is not throttled.
+
+    This is a heuristic, not a trust model: ``OCRAG_TRUSTED_PROXIES`` (ADR-0074 §2) is what
+    replaces it, and until then a caller that reaches the process through a proxy and lies
+    in the header can spread its attempts over invented addresses. The bound that keeps
+    that cheap is ``max_buckets``.
+    """
+    if peer is None:
+        return None
+    try:
+        address = ipaddress.ip_address(peer[0])
+    except ValueError:
+        return None
+    if not _is_inside_the_network(address):
+        return str(address)
+    if not forwarded_for:
+        return None
+    for raw in reversed(forwarded_for.split(",")):
+        candidate = raw.strip()
+        if not candidate:
+            continue
+        try:
+            parsed = ipaddress.ip_address(candidate)
+        except ValueError:
+            continue
+        if not _is_inside_the_network(parsed):
+            return str(parsed)
+    return None
+
+
 __all__ = [
     "ENV_PREFIX",
     "MAX_BUCKETS_ENV",
@@ -225,5 +294,6 @@ __all__ = [
     "RateLimiter",
     "RouteClass",
     "is_docs_path",
+    "public_client_ip",
     "route_class",
 ]

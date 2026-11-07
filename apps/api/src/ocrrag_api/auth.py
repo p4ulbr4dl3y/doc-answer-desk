@@ -31,16 +31,19 @@ TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
 # log, and both belong next to the process that reads them.
 SCOPES_ENV: Final = "OCRAG_AUTH_SCOPES"
 LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "::1", "localhost"})
-# A token in the deployment file is the root of trust: whoever can read that file already
-# runs the process, so it also gets to manage keys. Keys created through the API carry their
-# own scopes and never inherit this list.
+# A token in the deployment file is the bootstrap credential: it loads the corpus, asks it
+# questions and reads its own sessions. It does *not* mint, change or revoke keys - reading
+# `tokens.txt` is already the deepest access a node has, and a file that never expires is
+# the wrong place to keep the right to create credentials that do (F-05, ADR-0074 §2).
+# Administration is a key created through the API, with its own scopes, expiry and audit
+# trail; a deployment that wants the old behaviour says so explicitly with
+# `OCRAG_AUTH_SCOPES`.
 DEFAULT_SCOPES: Final[tuple[str, ...]] = (
     "ask",
     "search",
     "ingest",
     "sessions:read",
     "sessions:write",
-    "keys:admin",
 )
 
 
