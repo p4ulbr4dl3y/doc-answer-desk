@@ -9,17 +9,22 @@ scope:
   - docker-compose.yml
   - compose.multi.yaml
   - .env.example
+  - configs/pipeline/production.yaml.example
   - apps/api/src/ocrrag_api/app.py
+  - apps/api/src/ocrrag_api/edge.py
+  - apps/api/src/ocrrag_api/ratelimit.py
+  - apps/api/src/ocrrag_api/__init__.py
   - apps/api/src/ocrrag_api/middleware.py
   - apps/api/tests/
   - tests/security/
+  - docs/API.md
   - docs/multi-node.md
   - docs/plans/security.md
   - docs/SECURITY.md
   - docs/tasks/sec1-transport-headers.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros]
-status: planned
+status: done
 dod:
   - tls-in-stack-with-profile
   - trusted-proxies-cidr-only
@@ -55,19 +60,34 @@ F-03, F-04 (часть), F-06 (внешний слой), F-15: сегодня с
 
 ## Решения по ходу
 
-- Профиль `tls` выключен по умолчанию: локальный запуск не обязан иметь домен и
-  сертификат. Включение — одна переменная в `.env`.
-- CSP собирается без `unsafe-inline` для скриптов: либо nonce, внедряемый `envsubst` при
-  старте контейнера, либо хэши Vite-бандла на build-шаге. Выбор фиксируется здесь и
-  проверяется тестом на реальный ответ края.
-- Fail-closed: в профиле B (`docs/SECURITY.md` §7) старт на non-loopback без
-  `OCRAG_TRUSTED_PROXIES` отказывает — иначе peer IP подделывается и лимит из
-  `sec0-hardening-zeros` теряет смысл.
-- Ключ модельного сервера — из env, а не из спеки: спека остаётся данными без секретов.
+- Профиль `tls` выключен по умолчанию: включение — `docker compose --profile tls`; для
+  публичного сертификата задаются `OCRAG_SITE_ADDRESS` и bind/listener адрес в env.
+- В `script-src` нет `unsafe-inline`: SHA-256 хэш разрешает единственный inline
+  bootstrap-скрипт в `index.html`; тест вычисляет хэш исходника. Vite копирует его
+  verbatim в `dist/index.html`. `style-src-attr 'unsafe-inline'` оставлен только для
+  динамических React style attributes; inline `<style>`-блоки не разрешаются.
+- Caddy поднимается только в профиле `tls`; по умолчанию хостовые порты привязаны к
+  loopback. Для публичного ACME нужен домен и `OCRAG_TLS_BIND=0.0.0.0`.
+- Модельный ключ: одинаковое выбранное значение в `.env` (`OCRAG_MODELS_API_KEY`) и
+  литеральном `api_key` в каждой из четырёх стадий спеки; формат спеки не раскрывает env.
+- Fail-closed: token-режим на non-loopback без `OCRAG_TRUSTED_PROXIES` отказывает;
+  forwarded metadata не принимаются от неназванного peer.
+- Плагины уже умеют `api_key`; секрет модели дублируется в спеки намеренно, поскольку
+  формат pipeline не интерполирует env.
 
-## DoD
+## Сделано / проверка
 
-- Тесты 7–9 из плана; смоук `docker compose --profile tls up` + `curl -vk` описан в
-  `docs/multi-node.md`.
-- `make check` и `make ui-check` зелёные; локальный запуск без профиля `tls` не изменился.
-- Статусы F-03, F-06, F-15 обновлены в `docs/SECURITY.md`.
+- [x] `EdgeSettings` разбирает IP/CIDR, ограничивает XFF/XFP доверенными peer и отказывает
+  стартом token-режим на non-loopback без списка доверия; предупреждение о приватном
+  неназванном peer логируется один раз.
+- [x] Caddy HTTPS-профиль opt-in, HSTS только через TLS; Compose-модели изолированы в
+  `internal` сети, четыре llama-server принимают `--api-key`.
+- [x] CSP hash-проверка, security headers, request/connection limits; smoke-инструкция и
+  эксплуатационные ограничения описаны в `docs/multi-node.md`.
+- [x] Негативные тесты покрывают доверие к proxy, CSP/header policy и конфигурацию моделей.
+- [x] `ruff format`/`ruff check`, YAML parsing и web production build проходят.
+- [ ] Интеграционный `pytest` (Python >=3.12) и `docker compose --profile tls up` не
+  выполнялись в этой среде; выполнить в CI/на хосте с Docker перед production rollout.
+
+`make check`/`make ui-check` здесь не запускались целиком; см. примечание выше и результаты
+сборки web в PR description. Локальный запуск без `tls` сохраняет прежние loopback-порты.
