@@ -53,7 +53,8 @@ from .jobs import (
     JobRegistry,
     JobRetryActive,
 )
-from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, KeyStore
+from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound
+from .keys_backend import KeyStoreLike, open_keys_store
 from .openapi import openapi_config
 from .ratelimit import (
     RateLimiter,
@@ -139,7 +140,7 @@ def create_app(
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
-    keys = KeyStore.open(keys_path or settings.keys_file)
+    keys = open_keys_store(keys_path or settings.keys_file)
     authenticator = build_authenticator(settings, keys)
     limiter = RateLimiter(
         rate_limits if rate_limits is not None else _default_rate_limits(settings),
@@ -285,7 +286,7 @@ def _default_rate_limits(settings: AuthSettings) -> RateLimitSettings:
 
 def _guard(
     authenticator: Authenticator,
-    keys: KeyStore,
+    keys: KeyStoreLike,
     limiter: RateLimiter,
 ) -> Callable[[Request], Awaitable[Response[dict[str, object]] | None]]:
     """Authenticate every request except the public paths, then charge its rate bucket.
@@ -333,7 +334,7 @@ def _guard(
     return authenticate
 
 
-def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
+def _count_usage(keys: KeyStoreLike) -> Callable[[Request], Awaitable[None]]:
     """Count what a key did. This hook runs after a response was sent, so only work counts.
 
     A refusal never reaches it: the exception path returns through the error handlers, and

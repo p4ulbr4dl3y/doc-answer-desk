@@ -63,7 +63,7 @@ CLI (`ocrrag ...`) при этом не знает про compose: он соби
 | Чанки, вектора, BM25 | Postgres (pgvector) | Postgres, тот же инстанс | `pg_dump` |
 | Сессии/диалоги | JSONL `data/sessions/` | Postgres `sessions`, `session_events` (`OCRAG_SESSIONS_BACKEND=pg`) | с БД; JSONL — файлом |
 | Задания ingest | журнал `data/jobs/*.json` | Postgres `jobs`, `job_units` (claim + lease) | с БД |
-| Ключи, аудит | `keys.json`, `audit.jsonl` | Postgres `keys`, `key_audit` | с БД |
+| Ключи, аудит | `keys.json`, `audit.jsonl` | Postgres `keys`, `key_audit` (`OCRAG_KEYS_BACKEND=pg`) | с БД |
 | Блобы загрузок | `data/uploads/` (FS) | B1: общий mount; B3b: `bytea` в Postgres (`OCRAG_BLOBS=fs|pg`) | FS или БД соответственно |
 | Page-cache растров | `data/cache/pages/` | то же, локально на каждом узле | не нужен (пересоздаётся) |
 | Paddle / PDFium | in-process на узле | in-process на каждом узле | — |
@@ -87,14 +87,22 @@ Page-cache никогда не разделяется: это чистый кэ�
 | Хосты моделей | compose `embed`/`rerank`/`answerer`/`ocr` | в спеке (`base_url`); без models-профиля — внешний GPU-хост |
 | `OCRAG_LAYOUTS_FILE` | `~/.local/share/ocrrag/layouts.json` | правки страниц (ADR-0044) |
 
-Целевое состояние (этап B, не реализовано):
+Реализовано (этап B, as-built; код есть, PG-прогон — на docker-хосте):
 
 | Переменная | Default | Зачем |
 |---|---|---|
-| `OCRAG_SESSIONS` | `jsonl` | `pg` — сессии в Postgres (обязателен на N узлах) |
-| `OCRAG_BLOBS` | `fs` | `fs` — общий mount uploads; `pg` — блобы `bytea` в Postgres |
+| `OCRAG_SESSIONS_BACKEND` | `jsonl` | `pg` — сессии в Postgres (обязателен на N узлах) |
+| `OCRAG_SESSIONS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN сессий; в compose — `...@db:5432/ocrrag` |
+| `OCRAG_KEYS_BACKEND` | `file` | `pg` — ключи и аудит в Postgres (обязателен на N узлах) |
+| `OCRAG_KEYS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN ключей; в compose — `...@db:5432/ocrrag` |
+| `OCRAG_KEYS_IMPORT` | — | одноразовый идемпотентный импорт существующего `keys.json` при старте |
+
+Дальше по дорожке B (не реализовано):
+
+| Переменная | Default | Зачем |
+|---|---|---|
+| `OCRAG_BLOBS` | `fs` | `fs` — общий mount uploads; `pg` — блобы `bytea` в Postgres (B3) |
 | `OCRAG_UPLOADS_ROOT` | `data/uploads` | корень режима `fs`; на N узлах — общий mount |
-| Ключи в Postgres | — | вместо файла ключей (точные env — при реализации B2) |
 | Jobs в Postgres | — | вместо файлового журнала `data/jobs` (точные env — при реализации B4) |
 
 Принцип на этапе B: один DSN (стора) по умолчанию, переопределение по роли при
@@ -211,6 +219,8 @@ tar volume с исключением `cache/`, самопроверка архи
 | Задание висит в `running` после падения узла | узел умер с lease | подождать истечения lease → единица перезахватывается другим узлом автоматически (B4) |
 | Документы не видны на втором узле | первый узел пишет в свой `data/uploads` (B3a не настроен) | общий mount или `OCRAG_BLOBS=pg` на обоих узлах |
 | Сессии «пропадают» при переходе на другой узел | `OCRAG_SESSIONS_BACKEND` не `pg` на одном из узлов | выровнять env на всех узлах |
+| Права разводятся между узлами / ключ отозван только на одном | `OCRAG_KEYS_BACKEND` не `pg` на одном из узлов | выровнять env на всех узлах |
+| После переезда на `pg` старые ключи «исчезли» | импорт `keys.json` не выполнялся | `OCRAG_KEYS_IMPORT=/путь/keys.json` → рестарт → убрать флаг (импорт идемпотентен) |
 | Апстрим отдаёт 502 на rerank/embed | мёртвый экземпляр модели | `docker ps` на модельных хостах, `proxy_next_upstream` уже шлёт на живой |
 | ingest/ask → 503 (TransientError) при живом `/readyz` | модель недостижима (embed/rerank/answerer/OCR); пайплайн собирается без моделей | проверить `base_url` в спеке и `/health` модели; `docker compose logs api` |
 | 502 от `web` после обновления api | nginx закэшировал IP api при старте | `docker compose restart web` (в `up -d` порядок web после api, но IP api меняется при пересоздании) |
@@ -221,7 +231,7 @@ tar volume с исключением `cache/`, самопроверка архи
 
 1. B1–B4 выпущены (или соответствующий этап A/C только), `make check` зелёный.
 2. `pg_dump` свежее 24 часов; restore проверен хотя бы один раз на этом стенде.
-3. `OCRAG_SESSIONS_BACKEND=pg` и `OCRAG_SESSIONS_DSN` одинаковы на всех узлах; `.env` не в git.
+3. `OCRAG_SESSIONS_BACKEND=pg`/`OCRAG_SESSIONS_DSN` и `OCRAG_KEYS_BACKEND=pg`/`OCRAG_KEYS_DSN` одинаковы на всех узлах; `.env` не в git.
 4. Схема применяется самим api при старте (идемпотентный DDL); на копии production-дампа проверены `install_schema` и `/readyz`.
 5. nginx: `/healthz`/`/readyz` прописаны как пробы LB; `limit_req` включён.
 6. Прогон: загрузка PDF → `202` → `done`; `/v1/ask` с цитатой; сессия видна с обоих узлов;

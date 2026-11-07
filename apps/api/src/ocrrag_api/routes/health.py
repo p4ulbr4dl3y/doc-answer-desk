@@ -81,7 +81,7 @@ async def me(
     key_id: str | None = getattr(request.state, "key_id", None)
     if key_id is not None:
         with suppress(KeyNotFound):
-            name = state.keyring.get(key_id).name
+            name = (await state.keyring.get(key_id)).name
     return MeResponseModel(kind=principal.kind, scopes=tuple(sorted(principal.scopes)), name=name)
 
 

@@ -22,7 +22,8 @@ from ocrrag_core import ConfigError
 from ocrrag_services import LOCAL_PRINCIPAL, Principal, Unauthenticated
 from pydantic import BaseModel, ConfigDict, Field
 
-from .keys import KEYS_FILE_ENV, KeyStore, default_keys_path, digest_of
+from .keys import KEYS_FILE_ENV, default_keys_path, digest_of
+from .keys_backend import KeyStoreLike
 
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
@@ -156,14 +157,14 @@ class KeyAuthenticator:
     same way an unknown one does - the caller gets a 401 and asks for a new key.
     """
 
-    def __init__(self, store: KeyStore) -> None:
+    def __init__(self, store: KeyStoreLike) -> None:
         self._store = store
 
     async def authenticate(self, request: Request) -> Principal:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             raise Unauthenticated("missing bearer token")
-        record = self._store.by_digest(digest_of(token.strip()))
+        record = await self._store.by_digest(digest_of(token.strip()))
         if record is None:
             raise Unauthenticated("invalid token")
         if not record.is_live(datetime.now(UTC)):
@@ -191,7 +192,7 @@ class CompositeAuthenticator:
         raise last or Unauthenticated("missing bearer token")
 
 
-def build_authenticator(settings: AuthSettings, keys: KeyStore | None = None) -> Authenticator:
+def build_authenticator(settings: AuthSettings, keys: KeyStoreLike | None = None) -> Authenticator:
     if settings.mode is AuthMode.off:
         return LocalAuthenticator()
     parts: list[Authenticator] = [BearerAuthenticator(settings.load_digests(), settings.scopes)]

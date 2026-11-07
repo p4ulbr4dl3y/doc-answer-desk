@@ -47,7 +47,9 @@ Redis, S3, брокер, k8s и leader election появляются тольк�
 3. **Локальный режим остаётся дефолтом.** CLI и тесты работают как сегодня: JSONL-журнал
    (`ocrrag-session-jsonl`), файловый журнал заданий, `keys.json`. Выбор бэкенда —
    конфигурацией: `OCRAG_SESSIONS_BACKEND=jsonl|pg` с `OCRAG_SESSIONS_DSN` (default `jsonl`,
-   loopback-DSN compose), блобы — `OCRAG_BLOBS=fs|pg`
+   loopback-DSN compose), ключи и журнал доступа — `OCRAG_KEYS_BACKEND=file|pg` с
+   `OCRAG_KEYS_DSN` (default `file`; опционально одноразовый идемпотентный импорт
+   `OCRAG_KEYS_IMPORT`), блобы — `OCRAG_BLOBS=fs|pg`
    (`OCRAG_SESSIONS` остаётся у CLI путём к журналу, как и в `docs/CLI.md`)
    (default `fs`). Спека пайплайна не участвует: бэкенды состояния — не часть пайплайна
    и не часть его identity.
@@ -121,8 +123,13 @@ Redis, S3, брокер, k8s и leader election появляются тольк�
   `ocrrag-session-jsonl` поверх `SessionStore`), таблицы `sessions`/`session_events`
   (идемпотентный DDL при первом обращении), выбор `OCRAG_SESSIONS_BACKEND=jsonl|pg`
   в композиции services; conformance-сьют — под маркером `postgres`. PG-прогон — на
-  docker-хосте. Остаётся (дорожка B): PG-журнал заданий, таблицы `keys`/`key_audit`,
-  выбор блобов B1/B2 в момент внедрения.
+  docker-хосте.
+- Частично реализовано (B2, в ветке): `apps/api` (`keys_pg.py` + `keys_pg_schema.py`),
+  таблицы `keys`/`key_audit` (идемпотентный DDL при старте API и при первом обращении),
+  единый async-протокол `KeyStoreLike` для обоих бэкендов, выбор `OCRAG_KEYS_BACKEND=file|pg`;
+  «последний админ» и аудит — атомарно в транзакции под `pg_advisory_xact_lock`.
+  Conformance — под маркером `postgres`. PG-прогон — на docker-хосте.
+  Остаётся (дорожка B): PG-журнал заданий, выбор блобов в момент внедрения.
 - CLI, локальный запуск и `make test` не меняют поведения и не требуют Postgres
   сверх того, что и так нужно для pgvector.
 - pgvector-инстанс остаётся единственной точкой отказа (и был ею всегда, ADR-0002);

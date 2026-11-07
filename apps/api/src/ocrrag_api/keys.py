@@ -218,7 +218,7 @@ class KeyStore:
     def path(self) -> Path:
         return self._path
 
-    def list(self) -> tuple[KeyRecord, ...]:
+    async def list(self) -> tuple[KeyRecord, ...]:
         """Newest first, then by name: the screen reads names more often than dates."""
         return tuple(
             sorted(
@@ -226,19 +226,19 @@ class KeyStore:
             )
         )
 
-    def by_digest(self, digest: str) -> KeyRecord | None:
+    async def by_digest(self, digest: str) -> KeyRecord | None:
         for record in self._records.values():
             if secrets.compare_digest(record.digest, digest):
                 return record
         return None
 
-    def get(self, key_id: str) -> KeyRecord:
+    async def get(self, key_id: str) -> KeyRecord:
         record = self._records.get(key_id)
         if record is None:
             raise KeyNotFound(f"unknown key {key_id!r}")
         return record
 
-    def stale(self, days: int = 30) -> tuple[KeyRecord, ...]:
+    async def stale(self, days: int = 30) -> tuple[KeyRecord, ...]:
         """Live keys nobody used in `days`: the list an administrator acts on.
 
         A key that was never used is measured from when it was issued, not from the epoch:
@@ -248,7 +248,7 @@ class KeyStore:
         cutoff = now.timestamp() - days * 86_400
         return tuple(
             record
-            for record in self.list()
+            for record in await self.list()
             if record.is_live(now)
             and (record.last_used_at or record.created_at).timestamp() < cutoff
         )
@@ -303,7 +303,7 @@ class KeyStore:
         The two are different answers to the same field, which is why a timestamp alone
         cannot carry them: `null` from a client usually means "unchanged".
         """
-        record = self.get(key_id)
+        record = await self.get(key_id)
         changes: dict[str, object] = {}
         if name is not None:
             changes["name"] = _clean_name(name)
@@ -327,7 +327,7 @@ class KeyStore:
 
     async def rotate(self, key_id: str, *, actor: str) -> CreatedKey:
         """A new secret for the same key: same id, same rights, same dialogues."""
-        record = self.get(key_id)
+        record = await self.get(key_id)
         if record.revoked_at is not None:
             raise KeyConflict("a revoked key cannot be rotated; create a new one")
         secret = mint_secret()
@@ -337,7 +337,7 @@ class KeyStore:
         return CreatedKey(key=updated, secret=secret)
 
     async def revoke(self, key_id: str, *, actor: str) -> KeyRecord:
-        record = self.get(key_id)
+        record = await self.get(key_id)
         if record.revoked_at is not None:
             return record
         self._refuse_last_admin(key_id, "revoking")
@@ -369,7 +369,9 @@ class KeyStore:
     # --- internals ----------------------------------------------------------
 
     def _refuse_last_admin(self, key_id: str, action: str) -> None:
-        record = self.get(key_id)
+        record = self._records.get(key_id)
+        if record is None:
+            raise KeyNotFound(f"unknown key {key_id!r}")
         if not record.has(ADMIN_SCOPE):
             return
         others = [

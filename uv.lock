@@ -1353,6 +1353,8 @@ dependencies = [
     { name = "litestar" },
     { name = "ocrrag-core" },
     { name = "ocrrag-services" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
     { name = "pydantic" },
     { name = "uvicorn" },
 ]
@@ -1363,6 +1365,8 @@ requires-dist = [
     { name = "litestar", specifier = ">=2.25,<3" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "ocrrag-services", editable = "services" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg-pool", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "uvicorn", specifier = ">=0.54,<1" },
 ]
