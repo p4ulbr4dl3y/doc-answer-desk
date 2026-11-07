@@ -1,7 +1,7 @@
 # План: production для `ocrrag` — одна машина и несколько, без оверинжиниринга
 
 - Статус: A реализована (9/10; production smoke остаётся); B1–B5 реализованы, B6 e2e
-  остаётся; Postgres/Compose проверки текущего sec3 diff ещё не запускались.
+  остаётся. Пользователь подтвердил sec3 integration и backup/restore на PostgreSQL 18.
 - Основание: аудит кода на `23c3703` (схема хранения состояния, ADR-0018/0021/0033/0037)
 - ADR решает: `docs/adr/0073-production-topology.md`
 - Куда смотреть за целевым состоянием: `docs/multi-node.md`
@@ -11,7 +11,7 @@
 | Дорожка | Фаз | Готово | Осталось |
 |---|---|---|---|
 | A. Production на одной машине | 10 | 9 из 10 | боевой смоук на docker-хосте |
-| B. Несколько машин (состояние в Postgres) | 6 | 5 из 6 (реализация; live PG проверки по задаче sec3 pending) | B6 двухузловой e2e + smoke |
+| B. Несколько машин (состояние в Postgres) | 6 | 5 из 6 (реализация; sec3 PostgreSQL 18 validation passed) | B6 двухузловой e2e + smoke |
 | C. Модели на отдельных машинах | 4 | 1 из 4 | пулы на GPU-хостах (инфра) |
 
 Цель: довести `ocrrag` до состояния, где production bring-up после обязательного
@@ -73,9 +73,10 @@
    `/assets/`). Внешний TLS-терминатор (nginx/Caddy) перед портами — по `docs/multi-node.md`;
    `limit_req` для глобального лимита — там же.
 7. **A7. Бэкапы и restore.** Реализовано: `scripts/backup.sh`/`restore.sh` используют
-   `ocrrag_admin`, архивируют app schemas `store/state/keys/audit` и data volume (без `cache/`);
-   после restore роли/grants повторно применяются bootstrap-скриптом. Реальную проверку на
-   Docker/Postgres для текущего diff ещё предстоит выполнить; регулярный restore drill — у оператора.
+   `ocrrag_admin`, архивируют app schemas `store/state/keys/audit` и data volume (без `cache/`).
+   Restore сначала запускает `db_roles.sql` для создания схем, затем `pg_restore`, затем
+   повторно применяет роли/grants; пользователь подтвердил успешный backup/restore в чистую
+   БД на PostgreSQL 18. Регулярный restore drill остаётся у оператора.
 8. **A8. Пробы и логи.** `/healthz` — healthcheck образа; `/readyz` — алерт/LB. Логи — stdout →
    docker json-file с лимитами (задано для всех сервисов). `X-Request-ID` уже есть (ADR-0070).
    Замечание: пайплайн собирается без обращений к моделям, поэтому «ready» ≠ «модели доступны»:
@@ -184,7 +185,7 @@
    в CI не добавлен: интеграционный токен не имеет `workflows`-права; валидацию держать
    в релизном чеклисте (см. docs/tasks/b5-deploy-docs.md).
 
-### Sec3. Граница доступа к PostgreSQL — реализация есть, проверка pending
+### Sec3. Граница доступа к PostgreSQL — реализована и проверена
 
 `docs/tasks/sec3-db-boundary.md` закрывает F-01/F-02: `scripts/db_roles.sql` создаёт
 `ocrrag_admin`, `ocrrag_store`, `ocrrag_state`, `ocrrag_keys`, `ocrrag_audit` и схемы
@@ -193,8 +194,11 @@
 даёт только loopback публикацию для dev. PG-клиентам заданы statement 120s, lock 5s и
 idle-in-transaction 60s timeouts. Для удалённой БД применяется `sslmode=verify-full` с
 доверенным `sslrootcert`; `disable` разрешён только для изолированной compose-сети.
-Backup/restore работает как `ocrrag_admin`. Интеграционный negative test добавлен, но SQL,
-Compose и Postgres-тесты текущего diff здесь ещё не запускались — статус остаётся in progress.
+Backup/restore выполняется как `ocrrag_admin`; PostgreSQL 18 проверил backup и restore в
+чистую БД с обязательным bootstrap до `pg_restore`. Интеграционные suites API, sessions,
+services и pgvector store прошли; negative role test подтвердил, что `ocrrag_keys` не может
+читать `store.chunks`. Результаты предоставлены пользователем; текущая sandbox не имеет
+Docker/PostgreSQL для независимого повтора.
 
 6. **B6. Двухузловый e2e.** Integration-сценарий «две реплики api, один Postgres»:
    ingest делится на claimed units без пересечений, сессия видна с обоих узлов, рестарт
