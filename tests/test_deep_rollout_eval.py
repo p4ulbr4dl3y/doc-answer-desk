@@ -20,6 +20,7 @@ from deep_rollout_eval import (  # noqa: E402
     completed_ids,
     first_rows,
     guard_rows,
+    guard_thinking,
     parse_call,
     queries_of,
     question_of,
@@ -523,3 +524,20 @@ def test_a_question_of_three_dots_is_not_a_question():
 def test_an_empty_selection_is_not_a_clean_run():
     with pytest.raises(SystemExit):
         guard_rows([])
+
+
+def test_a_row_without_enable_thinking_is_not_the_same_experiment():
+    """The first plain-v9 stand ran with the template's thinking default and read empty answers.
+
+    Nine of thirty-five rows came back `finish_reason=length` with no text; the prompt was fine
+    and the model was answering the wrong question. The guard refuses the file instead.
+    """
+    with_thinking_off = plain_row("Сколько денег в резерве?")
+    with_thinking_off["chat_template_kwargs"] = {"enable_thinking": False}
+    guard_thinking([with_thinking_off], allow=False)  # the good shape passes
+    guard_thinking([plain_row("Сколько денег в резерве?")], allow=True)  # the escape hatch
+    thinking_on = plain_row("Сколько денег в резерве?")
+    thinking_on["chat_template_kwargs"] = {"enable_thinking": True}
+    for row in (plain_row("Сколько денег в резерве?"), thinking_on):
+        with pytest.raises(SystemExit):
+            guard_thinking([row], allow=False)

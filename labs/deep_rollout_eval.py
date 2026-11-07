@@ -321,6 +321,34 @@ def guard_rows(rows: list[dict]) -> None:
         raise SystemExit(1)
 
 
+def guard_thinking(rows: list[dict], *, allow: bool) -> None:
+    """A row without `enable_thinking=False` runs the wrong experiment, not a worse one.
+
+    LFM3's template turns thinking ON when the key is absent, and the answerer serves with it
+    OFF. A TRL export without `chat_template_kwargs` therefore spends the whole `--max-new`
+    budget on reasoning and returns an empty answer: the first plain-v9 stand read 9 empty
+    rows out of 35 (`finish_reason=length`) before anyone read the prompt instead of the model.
+    """
+    if allow:
+        return
+    offenders = [
+        row
+        for row in rows
+        if (row.get("chat_template_kwargs") or {}).get("enable_thinking") is not False
+    ]
+    if not offenders:
+        return
+    first = offenders[0]
+    name = (first.get("meta") or {}).get("id") or question_of(first)[:60]
+    print(
+        f"ДРУГОЙ РЕЖИМ: {len(offenders)} из {len(rows)} строк без enable_thinking=False "
+        f"(первая: {name!r}). Шаблон LFM3 включит thinking, ответ придёт пустым. "
+        "Починить экспорт (chat_template_kwargs) или передать --allow-thinking",
+        flush=True,
+    )
+    raise SystemExit(1)
+
+
 def first_rows(path: pathlib.Path) -> list[dict]:
     """One row per question - the shortest one, which is the question before any search.
 
@@ -648,6 +676,11 @@ def main() -> None:
     # An answerer set has several rows per question (one per variant); the searcher set must be
     # reduced to one, or a question is paid for twice.
     parser.add_argument("--all-rows", action="store_true")
+    parser.add_argument(
+        "--allow-thinking",
+        action="store_true",
+        help="run rows that leave the template's enable_thinking at its default (true)",
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -656,6 +689,7 @@ def main() -> None:
     source = pathlib.Path(args.rows).expanduser()
     rows = rows_all(source) if args.all_rows else first_rows(source)
     guard_rows(rows)
+    guard_thinking(rows, allow=args.allow_thinking)
     if args.limit:
         rows = rows[: args.limit]
     out = pathlib.Path(args.out).expanduser()
