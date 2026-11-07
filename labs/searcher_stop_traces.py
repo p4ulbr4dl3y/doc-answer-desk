@@ -65,7 +65,9 @@ def chunks(cursor: psycopg.Cursor, table: str, ns: str, ids: list[str]) -> dict[
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="searcher_stop_traces", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        prog="searcher_stop_traces", description=__doc__.splitlines()[0]
+    )
     parser.add_argument("--questions", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--dsn", default=DSN)

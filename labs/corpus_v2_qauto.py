@@ -373,7 +373,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pages-dir", type=pathlib.Path, default=DEFAULT_PAGES)
     parser.add_argument("--chunks-dir", type=pathlib.Path, default=DEFAULT_CHUNKS)
     parser.add_argument("--questions", type=pathlib.Path, default=DEFAULT_QUESTIONS)
-    parser.add_argument("--token-file", type=pathlib.Path, default=pathlib.Path("/content/.hf_token"))
+    parser.add_argument(
+        "--token-file", type=pathlib.Path, default=pathlib.Path("/content/.hf_token")
+    )
     parser.add_argument("--key-file", type=pathlib.Path, default=CACHE / "oc_key")
     parser.add_argument("--prompts-file", type=pathlib.Path, default=CACHE / "prompts-v1.json")
     parser.add_argument("--interval", type=int, default=120)

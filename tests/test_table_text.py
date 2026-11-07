@@ -20,7 +20,7 @@ def test_a_row_becomes_one_line() -> None:
 
 def test_a_chunk_that_starts_inside_a_table_still_splits() -> None:
     """The chunker cuts tables anywhere: `<tr>` without an opening `<table>` is the normal case."""
-    html = '<tr><td>Омская область</td><td>5,4</td></tr><tr><td>Тверская</td><td>4,1</td></tr>'
+    html = "<tr><td>Омская область</td><td>5,4</td></tr><tr><td>Тверская</td><td>4,1</td></tr>"
     assert normalize_tables(html).splitlines() == [
         "Омская область | 5,4",
         "Тверская | 4,1",
@@ -33,7 +33,7 @@ def test_prose_without_a_table_is_untouched() -> None:
 
 
 def test_an_empty_cell_does_not_become_a_dangling_separator() -> None:
-    html = '<tr><td></td><td>2024 г.</td><td></td><td>2025 г.</td></tr>'
+    html = "<tr><td></td><td>2024 г.</td><td></td><td>2025 г.</td></tr>"
     assert normalize_tables(html) == "2024 г. | 2025 г."
 
 

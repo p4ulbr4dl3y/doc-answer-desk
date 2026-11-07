@@ -518,7 +518,9 @@ def resolve_question(
             initial = str(message.get("content") or "")
             break
     with_source = [
-        row for row in found if row.get("source_chunk_id") and f"[{row['source_chunk_id']}]" in initial
+        row
+        for row in found
+        if row.get("source_chunk_id") and f"[{row['source_chunk_id']}]" in initial
     ]
     if len(with_source) == 1:
         return with_source[0]
@@ -641,7 +643,9 @@ def build(args: argparse.Namespace) -> int:
         "val": len(val),
         "test": len(test),
         "variants": dict(counts),
-        "buckets": dict(collections.Counter(row["meta"]["bucket"] for row in rows if row["meta"]["bucket"])),
+        "buckets": dict(
+            collections.Counter(row["meta"]["bucket"] for row in rows if row["meta"]["bucket"])
+        ),
         "found_by_source_chunk": sum(1 for row in rows if row["meta"]["found_by_source_chunk"]),
         "found_verbatim": sum(1 for row in rows if row["meta"]["found_verbatim"]),
         "dropped": dict(dropped),

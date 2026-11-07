@@ -92,7 +92,9 @@ def merge_windows(paths: list[Path]) -> dict[str, dict[str, Any]]:
 
 
 def window_ids(window: dict[str, Any]) -> list[str]:
-    return [str(hit.get("chunk_id") or "") for hit in window.get("hits") or () if hit.get("chunk_id")]
+    return [
+        str(hit.get("chunk_id") or "") for hit in window.get("hits") or () if hit.get("chunk_id")
+    ]
 
 
 def load_corpus(chunks: set[str]) -> dict[str, dict[str, Any]]:
@@ -113,7 +115,9 @@ def load_corpus(chunks: set[str]) -> dict[str, dict[str, Any]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="searcher_prepare", description=__doc__.splitlines()[0])
-    parser.add_argument("--plain-run", action="append", default=[], help="run dir with records/windows")
+    parser.add_argument(
+        "--plain-run", action="append", default=[], help="run dir with records/windows"
+    )
     parser.add_argument("--out", required=True, help="output directory")
     parser.add_argument("--corpus-empty-share", type=float, default=0.15)
     parser.add_argument("--corpus-empty-limit", type=int, default=180)
@@ -140,7 +144,11 @@ def main(argv: list[str] | None = None) -> int:
             # Kept only when the source chunk itself was in the recorded window.
             source = str(meta.get("chunk_id") or "")
             reference = str(record.get("reference") or "")
-            if source not in corpus or not reference or not contains(corpus[source]["text"], reference):
+            if (
+                source not in corpus
+                or not reference
+                or not contains(corpus[source]["text"], reference)
+            ):
                 dropped["positive_reference_not_in_source"] += 1
                 continue
             window = windows.get(source)
@@ -294,7 +302,10 @@ def main(argv: list[str] | None = None) -> int:
     for name, part in (
         ("all.jsonl", fact_in_window + elsewhere + empty),
         ("fact-in-window.jsonl", fact_in_window),
-        ("fact-in-window-plain-refusals.jsonl", [r for r in fact_in_window if r["variant"] == "positive-refused"]),
+        (
+            "fact-in-window-plain-refusals.jsonl",
+            [r for r in fact_in_window if r["variant"] == "positive-refused"],
+        ),
         ("fact-elsewhere.jsonl", elsewhere),
         ("corpus-empty.jsonl", empty),
     ):
@@ -312,7 +323,9 @@ def main(argv: list[str] | None = None) -> int:
             collections.Counter(row["variant"] for row in fact_in_window)
         ),
         "documents": len({row["document_id"] for row in fact_in_window + elsewhere + empty}),
-        "splits": dict(collections.Counter(row["split"] for row in fact_in_window + elsewhere + empty)),
+        "splits": dict(
+            collections.Counter(row["split"] for row in fact_in_window + elsewhere + empty)
+        ),
         "dropped": dict(dropped),
         "window_sizes": {
             "fact-in-window": sorted({len(row["window_ids"]) for row in fact_in_window}),

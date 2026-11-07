@@ -125,8 +125,15 @@ def select(rows: list[dict], *, per_doc: int, chunks: set[str], focus_docs: set[
     return list(picked.values())
 
 
-def ask(client: httpx.Client, endpoint: str, model: str, system: str, query: str,
-        chunk: dict, max_tokens: int) -> dict:
+def ask(
+    client: httpx.Client,
+    endpoint: str,
+    model: str,
+    system: str,
+    query: str,
+    chunk: dict,
+    max_tokens: int,
+) -> dict:
     shown = (
         f"[{chunk['chunk_id']}] document={chunk['document_id']} "
         f"pages={chunk['page_from']}-{chunk['page_to']}\n{escape_structure(chunk['text'])}"
@@ -141,8 +148,10 @@ def ask(client: httpx.Client, endpoint: str, model: str, system: str, query: str
         "max_tokens": max_tokens,
         "temperature": 0.0,
         "chat_template_kwargs": {"enable_thinking": False},
-        "response_format": {"type": "json_schema", "json_schema": {
-            "name": "verdict", "schema": SCHEMA}},
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "verdict", "schema": SCHEMA},
+        },
     }
     started = time.monotonic()
     reply = client.post(endpoint.rstrip("/") + "/v1/chat/completions", json=body)
@@ -210,14 +219,22 @@ def report(records: list[dict]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="table_cell_gate", description=__doc__.splitlines()[0])
-    parser.add_argument("--questions", type=pathlib.Path, default=pathlib.Path("data/corpus-v2/questions"))
-    parser.add_argument("--chunks", type=pathlib.Path, default=pathlib.Path("data/corpus-v2/chunks"))
+    parser.add_argument(
+        "--questions", type=pathlib.Path, default=pathlib.Path("data/corpus-v2/questions")
+    )
+    parser.add_argument(
+        "--chunks", type=pathlib.Path, default=pathlib.Path("data/corpus-v2/chunks")
+    )
     parser.add_argument("--endpoint", default="http://127.0.0.1:8081")
     parser.add_argument("--model", default="v2")
-    parser.add_argument("--out", type=pathlib.Path, default=pathlib.Path("~/.cache/ocrrag/table-cell-gate.jsonl"))
+    parser.add_argument(
+        "--out", type=pathlib.Path, default=pathlib.Path("~/.cache/ocrrag/table-cell-gate.jsonl")
+    )
     parser.add_argument("--per-doc", type=int, default=1)
     parser.add_argument("--chunk", action="append", default=[], help="chunk id to exercise in full")
-    parser.add_argument("--focus-doc", action="append", default=[], help="doc id: all its table rows")
+    parser.add_argument(
+        "--focus-doc", action="append", default=[], help="doc id: all its table rows"
+    )
     parser.add_argument("--max-tokens", type=int, default=400)
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--min-pass", type=float, default=0.8)
@@ -225,8 +242,9 @@ def main() -> int:
 
     questions = load(args.questions)
     chunks = {row["chunk_id"]: row for row in load(args.chunks) if "chunk_id" in row}
-    selected = select(questions, per_doc=args.per_doc, chunks=set(args.chunk),
-                      focus_docs=set(args.focus_doc))
+    selected = select(
+        questions, per_doc=args.per_doc, chunks=set(args.chunk), focus_docs=set(args.focus_doc)
+    )
     if args.limit:
         selected = selected[: args.limit]
 
@@ -252,11 +270,24 @@ def main() -> int:
             if key in done:
                 continue
             try:
-                record = ask(client, args.endpoint, args.model, system,
-                             question["question"], chunk, args.max_tokens)
+                record = ask(
+                    client,
+                    args.endpoint,
+                    args.model,
+                    system,
+                    question["question"],
+                    chunk,
+                    args.max_tokens,
+                )
             except (httpx.HTTPError, KeyError, ValueError) as error:
-                record = {"text": "", "answer": "", "refused": False,
-                          "seconds": 0.0, "error": str(error), "usage": {}}
+                record = {
+                    "text": "",
+                    "answer": "",
+                    "refused": False,
+                    "seconds": 0.0,
+                    "error": str(error),
+                    "usage": {},
+                }
             scored = score({**record, "question": question["question"]}, question["reference"])
             if "error" in record:
                 scored["pass"] = False

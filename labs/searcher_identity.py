@@ -36,11 +36,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--spec", required=True)
     args = parser.parse_args()
-    print(
-        json.dumps(
-            anyio.run(identity, pathlib.Path(args.spec).expanduser()), ensure_ascii=False
-        )
-    )
+    print(json.dumps(anyio.run(identity, pathlib.Path(args.spec).expanduser()), ensure_ascii=False))
     return 0
 
 

@@ -196,7 +196,10 @@ def test_validation_is_copied_not_capped_and_the_source_is_a_sidecar(tmp_path):
     assert read(tmp_path / "out" / "val.jsonl")[0]["meta"]["split"] == "val"
     assert "_source" not in json.dumps(read(tmp_path / "out" / "val.jsonl")[0])
     assert read(tmp_path / "out" / "mix.jsonl")[0]["source"] == "a"
-    assert read(tmp_path / "out" / "mix.jsonl")[0]["id"] == read(tmp_path / "out" / "val.jsonl")[0]["meta"]["id"]
+    assert (
+        read(tmp_path / "out" / "mix.jsonl")[0]["id"]
+        == read(tmp_path / "out" / "val.jsonl")[0]["meta"]["id"]
+    )
     assert read(tmp_path / "out" / "mix.jsonl")[0]["id"] is not None
     assert not (tmp_path / "out" / "test.jsonl").exists()
 

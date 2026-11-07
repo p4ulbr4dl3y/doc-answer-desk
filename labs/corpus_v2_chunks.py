@@ -78,7 +78,9 @@ def _bbox(raw: tuple[int, int, int, int] | None, width: int, height: int) -> BBo
     )
 
 
-def document(manifest: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[Document, dict[str, int]]:
+def document(
+    manifest: dict[str, Any], rows: list[dict[str, Any]]
+) -> tuple[Document, dict[str, int]]:
     digest = manifest["sha256"]
     pages: list[Page] = []
     counters = {"parsed": 0, "skipped": 0, "recovered": 0, "dropped": 0, "unknown": 0}
@@ -145,6 +147,7 @@ def write_doc(
     chunk_opts: ChunkOptions,
 ) -> dict[str, Any]:
     doc, counters = document(manifest, rows)
+
     async def chunk() -> list[Any]:
         plugin = LayoutChunker()
         await plugin.setup(LayoutSettings(), None)
@@ -243,9 +246,7 @@ def main(argv: list[str] | None = None) -> int:
             f"({result['table_chunks']} table, {result['chars']} chars)"
         )
         summary_path.write_text(
-            "".join(
-                json.dumps(summary[key], ensure_ascii=False) + "\n" for key in sorted(summary)
-            ),
+            "".join(json.dumps(summary[key], ensure_ascii=False) + "\n" for key in sorted(summary)),
             encoding="utf-8",
         )
     print(f"wrote {done} document(s) to {args.out}")

@@ -48,24 +48,69 @@ def main() -> int:
         env["LD_LIBRARY_PATH"] = f"{cudart}:{env.get('LD_LIBRARY_PATH', '')}"
     for port in (8098, 8090):
         subprocess.run(
-            ["bash", "-c", f"pids=$(lsof -ti:{port} -sTCP:LISTEN 2>/dev/null); "
-             f"[ -n \"$pids\" ] && kill $pids || true"],
+            [
+                "bash",
+                "-c",
+                f"pids=$(lsof -ti:{port} -sTCP:LISTEN 2>/dev/null); "
+                f'[ -n "$pids" ] && kill $pids || true',
+            ],
             check=False,
         )
     embed = [
-        ll["server"], "-m", EMBEDDER, "--embeddings", "--pooling", "mean",
-        "-ngl", "99", "-fa", "on", "-c", "16384", "-b", "8192", "-ub", "8192",
-        "-t", "4", "--host", "127.0.0.1", "--port", "8098",
+        ll["server"],
+        "-m",
+        EMBEDDER,
+        "--embeddings",
+        "--pooling",
+        "mean",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-c",
+        "16384",
+        "-b",
+        "8192",
+        "-ub",
+        "8192",
+        "-t",
+        "4",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8098",
     ]
     rerank = [
-        ll["server"], "-m", RERANKER, "--rerank", "--pooling", "rank",
-        "-ngl", "99", "-fa", "on", "-np", "4", "-c", "16384", "-b", "8192",
-        "-ub", "3072", "-t", "4", "--host", "127.0.0.1", "--port", "8090",
+        ll["server"],
+        "-m",
+        RERANKER,
+        "--rerank",
+        "--pooling",
+        "rank",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-np",
+        "4",
+        "-c",
+        "16384",
+        "-b",
+        "8192",
+        "-ub",
+        "3072",
+        "-t",
+        "4",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8090",
     ]
     os.makedirs("/content/logs", exist_ok=True)
-    with open("/content/logs/embed.log", "wb") as embed_log, open(
-        "/content/logs/rerank.log", "wb"
-    ) as rerank_log:
+    with (
+        open("/content/logs/embed.log", "wb") as embed_log,
+        open("/content/logs/rerank.log", "wb") as rerank_log,
+    ):
         procs = [
             subprocess.Popen(embed, env=env, stdout=embed_log, stderr=subprocess.STDOUT),
             subprocess.Popen(rerank, env=env, stdout=rerank_log, stderr=subprocess.STDOUT),

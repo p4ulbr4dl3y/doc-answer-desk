@@ -49,9 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=os.environ.get("DEEP_MODEL", "deepseek-v4.1-flash"))
     parser.add_argument(
         "--base-url",
-        default=os.environ.get(
-            "DEEP_BASE_URL", "https://opencode.ai/inference/go/openai/v1"
-        ),
+        default=os.environ.get("DEEP_BASE_URL", "https://opencode.ai/inference/go/openai/v1"),
     )
     parser.add_argument("--effort", default=os.environ.get("DEEP_EFFORT", "low"))
     parser.add_argument("--session", default="")

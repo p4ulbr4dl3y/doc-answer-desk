@@ -25,7 +25,9 @@ SPLITS = ("train", "val", "test")
 def read(path: pathlib.Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def write(path: pathlib.Path, rows: list[dict[str, Any]]) -> None:
@@ -121,13 +123,13 @@ def balance(directory: pathlib.Path, share: float) -> dict[str, Any]:
             for row in rows[split]
         ).items()
     }
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
     if mix:
         new_split = {
-            str((row.get("meta") or {}).get("id")): split
-            for split in SPLITS
-            for row in rows[split]
+            str((row.get("meta") or {}).get("id")): split for split in SPLITS for row in rows[split]
         }
         for item in mix:
             key = str(item.get("id") or "")

@@ -65,12 +65,47 @@ def contains(haystack: str, needle: str) -> bool:
 NUMBERS = re.compile(r"\d[\d \u00a0]*(?:[.,]\d+)?")
 DATE = re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{2,4}\b")
 BOILERPLATE = {
-    "строка", "строке", "строки", "столбец", "столбце", "столбца", "таблица", "таблице",
-    "графа", "графе", "значение", "период", "периоде", "данные", "ячейка", "ячейке",
-    "январь", "январе", "февраль", "феврале", "март", "марте", "апрель", "апреле",
-    "июнь", "июне", "июль", "июле", "август", "августе", "сентябрь", "сентябре",
-    "октябрь", "октябре", "ноябрь", "ноябре", "декабрь", "декабре", "годовых",
-    "месяц", "месяце",
+    "строка",
+    "строке",
+    "строки",
+    "столбец",
+    "столбце",
+    "столбца",
+    "таблица",
+    "таблице",
+    "графа",
+    "графе",
+    "значение",
+    "период",
+    "периоде",
+    "данные",
+    "ячейка",
+    "ячейке",
+    "январь",
+    "январе",
+    "февраль",
+    "феврале",
+    "март",
+    "марте",
+    "апрель",
+    "апреле",
+    "июнь",
+    "июне",
+    "июль",
+    "июле",
+    "август",
+    "августе",
+    "сентябрь",
+    "сентябре",
+    "октябрь",
+    "октябре",
+    "ноябрь",
+    "ноябре",
+    "декабрь",
+    "декабре",
+    "годовых",
+    "месяц",
+    "месяце",
 }
 
 
@@ -245,9 +280,7 @@ def call(
 ) -> tuple[str, dict[str, Any], int, str]:
     """Three attempts with different requests; beam-free sometimes spends the budget thinking."""
     last = ""
-    for attempt, (temperature, max_tokens) in enumerate(
-        ((0.0, 1100), (0.4, 1400), (0.8, 1800)), 1
-    ):
+    for attempt, (temperature, max_tokens) in enumerate(((0.0, 1100), (0.4, 1400), (0.8, 1800)), 1):
         max_tokens += boost
         body = {
             "model": MODEL,
@@ -413,7 +446,9 @@ def make_record(
             "cost_usd": usage.get("cost"),
             "list_cost_usd": usage.get("list_cost"),
         },
-        "accepted": bool(question and reference and not BAD_QUESTION.search(question) and not error),
+        "accepted": bool(
+            question and reference and not BAD_QUESTION.search(question) and not error
+        ),
         "checks": {
             "question_guard": not bool(BAD_QUESTION.search(question)),
             "ref_in_chunk": fact_in(chunk["text"], reference),
@@ -424,13 +459,23 @@ def make_record(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="corpus_v2_questions", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        prog="corpus_v2_questions", description=__doc__.splitlines()[0]
+    )
     parser.add_argument("--docs", nargs="*", default=[])
-    parser.add_argument("--chunks-dir", type=pathlib.Path, default=pathlib.Path("/content/chunks-v2"))
-    parser.add_argument("--out-dir", type=pathlib.Path, default=pathlib.Path("/content/questions-v2"))
+    parser.add_argument(
+        "--chunks-dir", type=pathlib.Path, default=pathlib.Path("/content/chunks-v2")
+    )
+    parser.add_argument(
+        "--out-dir", type=pathlib.Path, default=pathlib.Path("/content/questions-v2")
+    )
     parser.add_argument("--key-file", type=pathlib.Path, default=pathlib.Path("/content/.oc_key"))
-    parser.add_argument("--token-file", type=pathlib.Path, default=pathlib.Path("/content/.hf_token"))
-    parser.add_argument("--prompts-file", type=pathlib.Path, default=pathlib.Path("/content/prompts-v1.json"))
+    parser.add_argument(
+        "--token-file", type=pathlib.Path, default=pathlib.Path("/content/.hf_token")
+    )
+    parser.add_argument(
+        "--prompts-file", type=pathlib.Path, default=pathlib.Path("/content/prompts-v1.json")
+    )
     parser.add_argument("--per-doc", type=int, default=30)
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=180.0)
@@ -445,11 +490,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-upload", action="store_true")
     args = parser.parse_args(argv)
 
-    token = (
-        bearer(args.token_file)
-        if args.token_file.exists()
-        else os.environ.get("HF_TOKEN", "")
-    )
+    token = bearer(args.token_file) if args.token_file.exists() else os.environ.get("HF_TOKEN", "")
     if not token:
         parser.error("no HF token: pass --token-file or export HF_TOKEN")
     key = bearer(args.key_file)
@@ -494,11 +535,7 @@ def main(argv: list[str] | None = None) -> int:
             write_rows(out, [existing[key] for key in sorted(existing)])
             remote.unlink(missing_ok=True)
         done = {row["chunk_id"] for row in rows(out)}
-        wanted = [
-            chunk
-            for chunk in pick(chunks, args.per_doc)
-            if chunk["chunk_id"] not in done
-        ]
+        wanted = [chunk for chunk in pick(chunks, args.per_doc) if chunk["chunk_id"] not in done]
         if args.limit:
             wanted = wanted[: args.limit]
         print(f"{doc_id}: {len(done)} done, {len(wanted)} queued", flush=True)
@@ -507,13 +544,12 @@ def main(argv: list[str] | None = None) -> int:
 
         lock = threading.Lock()
         new = 0
-        with out.open("a", encoding="utf-8") as sink, concurrent.futures.ThreadPoolExecutor(
-            max_workers=args.concurrency
-        ) as pool:
+        with (
+            out.open("a", encoding="utf-8") as sink,
+            concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool,
+        ):
             futures = {
-                pool.submit(
-                    make_record, chunk, prompts, key, args.timeout, args.proxy
-                ): chunk
+                pool.submit(make_record, chunk, prompts, key, args.timeout, args.proxy): chunk
                 for chunk in wanted
             }
             for future in concurrent.futures.as_completed(futures):
