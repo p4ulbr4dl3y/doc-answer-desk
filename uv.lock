@@ -1746,6 +1746,8 @@ dependencies = [
     { name = "ocrrag-session-jsonl" },
     { name = "ocrrag-session-pg" },
     { name = "pillow" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -1760,6 +1762,8 @@ requires-dist = [
     { name = "ocrrag-session-jsonl", editable = "packages/session-jsonl" },
     { name = "ocrrag-session-pg", editable = "packages/session-pg" },
     { name = "pillow", specifier = ">=10,<12" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg-pool", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pyyaml", specifier = ">=6,<7" },
 ]

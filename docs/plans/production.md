@@ -11,7 +11,7 @@
 | Дорожка | Фаз | Готово | Осталось |
 |---|---|---|---|
 | A. Production на одной машине | 10 | 9 из 10 | боевой смоук на docker-хосте |
-| B. Несколько машин (состояние в Postgres) | 6 | 2 из 6 (код, без PG-прогона) | B3–B6; смоук B1+B2 |
+| B. Несколько машин (состояние в Postgres) | 6 | 3 из 6 (код, без PG-прогона) | B4–B6; смоук B1–B3 |
 | C. Модели на отдельных машинах | 4 | 1 из 4 | пулы на GPU-хостах (инфра) |
 
 Цель: довести `ocrrag` до состояния, где production — это `docker compose up` на любой
@@ -127,10 +127,19 @@
    `postgres` (в этой среде не запускались: нет Postgres); запуск: `docker compose up -d db`
    и `uv run pytest apps/api -m postgres`. CI (integration job) их подхватит без изменений
    workflow.
-3. **B3. Блобы.** Выбрать один вариант (решение в «Решения» ниже):
-   B3a — общий mount на `OCRAG_UPLOADS_ROOT` (ноль кода);
-   B3b — `BlobStorePg` (`bytea`, адаптер к протоколу `BlobStorage` из `lib-storage`,
-   ноль изменений use cases). Page-cache остаётся локальным в обоих вариантах.
+3. **B3. Блобы. (Реализовано, as-built.)** Оба варианта:
+   B3a — общий mount на `OCRAG_UPLOADS_ROOT` (ноль кода; `docs/multi-node.md`, секция
+   «Блобы на нескольких узлах»);
+   B3b — `BlobStorePg` (`services/src/ocrrag_services/blobs.py`): `bytea` ≤ 64 МиБ,
+   адаптер к протоколу `BlobStorage` из `lib-storage`, ноль изменений use cases.
+   Выбор конфигурацией: `OCRAG_BLOBS=fs|pg` (default `fs`) + `OCRAG_BLOBS_DSN`.
+   Page-cache остаётся локальным в обоих вариантах. Идемпотентная схема (`blobs`),
+   идемпотентный put (`ON CONFLICT (digest) DO NOTHING`), синхронный probe при
+   выборе `pg` — недоступная БД останавливает сервис (fail closed, как keys.json).
+   Conformance `check_blob_store` + целевые тесты — в `services/tests/test_blob_pg.py`
+   под маркером `postgres` (в этой среде не запускались: нет Postgres); запуск:
+   `docker compose up -d db` и `uv run pytest services -m postgres`. CI
+   (integration job) их подхватит без изменений workflow.
 4. **B4. Задания → Postgres.** Таблицы `jobs` + `job_units` по модели `jobs_model.py`.
    Захват: `SELECT ... FOR UPDATE SKIP LOCKED` + lease (`lease_until`, heartbeat
    писателя); `MAX_PENDING_JOBS` — глобальный `count(*)` незавершённых. Семантика
@@ -186,8 +195,10 @@
 
 1. Production-OCR: **`unlimited`** (решено; Paddle остаётся опцией для локального запуска
    и отдельного образа, если понадобится).
-2. Блобы: **B3a** (общий mount на `OCRAG_UPLOADS_ROOT`) — рекомендуемый дефолт; B3b
-   (`bytea`) — только если общего mount нет. Финальное решение при реализации B3.
+2. Блобы: **оба варианта реализованы (B3a + B3b)** — `fs` остаётся дефолтом и
+   рекомендуется при наличии общего mount; `OCRAG_BLOBS=pg` для деплоев N узлов без
+   общего раздела (решение 2026-11). Переноса байт между режимами нет, выбор — на
+   деплое (см. `docs/multi-node.md`).
 3. Postgres: **самохостинг в compose** для старта; managed — отдельным решением, когда
    `pg_dump` перестанет устраивать как инструмент аварийности.
 4. Web: **статика под nginx в compose** (`apps/web/Dockerfile` + `nginx.conf`) — сделано
@@ -199,7 +210,7 @@
 |---|---|---|---|---|
 | A | 0 строк | Dockerfile, compose, nginx | низкие | всегда, первый шаг |
 | C | 0 строк | GPU-хост(ы), nginx | низкие | когда модель не влезает/не успевает |
-| B1–B2 | ~1–1.5k строк, встроенный DDL | нет | средние (сессии/права) | вторая машина для API |
+| B1–B3 | ~1.5–2k строк, встроенный DDL | общий mount или ничего | средние (сессии/права/блобы) | вторая машина для API |
 | B3a | 0 строк | общий mount | низкие | есть NFS/EFS/общий раздел |
 | B3b | ~300 строк | нет | низкие | нет общего mount |
 | B4 | ~1.5–2k строк + миграции | нет | высокие (семантика ADR-0033/0037) | параллельный ingest |

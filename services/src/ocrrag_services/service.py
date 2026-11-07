@@ -30,12 +30,12 @@ from ocrrag_lib_storage import (
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
     BlobStorage,
-    BlobStore,
     PageCache,
     PageCacheStore,
 )
 from pydantic import ValidationError
 
+from .blobs import default_blobs
 from .models import PageImage, ServiceModel, SourceBytes
 from .policy import (
     DEFAULT_PAGE_MAX_SIDE,
@@ -115,7 +115,7 @@ class PipelineService:
         layouts: LayoutStore | None = None,
     ) -> None:
         self._pipeline = pipeline
-        self._blobs: BlobStorage = blobs if blobs is not None else BlobStore(DEFAULT_UPLOADS_ROOT)
+        self._blobs: BlobStorage = blobs or default_blobs(DEFAULT_UPLOADS_ROOT)
         self._pages: PageCacheStore = (
             pages if pages is not None else PageCache(DEFAULT_PAGE_CACHE_ROOT)
         )
@@ -146,7 +146,7 @@ class PipelineService:
         pipeline = await Pipeline.build(spec, active)
         return cls(
             pipeline,
-            blobs=blobs if blobs is not None else BlobStore(uploads_root),
+            blobs=blobs if blobs is not None else default_blobs(uploads_root),
             pages=pages if pages is not None else PageCache(page_cache_root),
             layouts=(
                 layouts
