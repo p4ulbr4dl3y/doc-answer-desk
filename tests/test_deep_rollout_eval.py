@@ -15,11 +15,15 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "labs"))
 
+import pytest  # noqa: E402
 from deep_rollout_eval import (  # noqa: E402
     completed_ids,
     first_rows,
+    guard_rows,
     parse_call,
     queries_of,
+    question_of,
+    rows_all,
     summarise,
 )
 
@@ -490,3 +494,32 @@ def test_a_first_run_writes_and_reads_an_empty_sink(tmp_path):
     assert not out.is_file()
     lines = out.read_text().splitlines() if out.is_file() else []
     assert lines == []
+
+
+def plain_row(question: str, reference: str = "28.02.2025") -> dict:
+    return {
+        "prompt": [
+            {"role": "system", "content": "…"},
+            {"role": "user", "content": f"Вопрос: {question}\n\nУже найденные фрагменты:\n…"},
+        ],
+        "completion": [],
+        "meta": {"id": "doc:positive", "variant": "positive", "reference": reference},
+    }
+
+
+def test_a_row_without_meta_query_is_found_by_its_question_line(tmp_path):
+    """The plain export never carried `meta.query`: 154 rows dropped as if the set was empty."""
+    path = tmp_path / "plain.jsonl"
+    path.write_text(json.dumps(plain_row("Какой срок сдачи отчёта?"), ensure_ascii=False) + "\n")
+    assert question_of(plain_row("Какой срок сдачи отчёта?")) == "Какой срок сдачи отчёта?"
+    assert len(rows_all(path)) == 1
+    assert len(first_rows(path)) == 1
+
+
+def test_a_question_of_three_dots_is_not_a_question():
+    assert question_of(plain_row("...")) == ""
+
+
+def test_an_empty_selection_is_not_a_clean_run():
+    with pytest.raises(SystemExit):
+        guard_rows([])

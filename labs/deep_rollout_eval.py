@@ -279,6 +279,48 @@ def completed_ids(path: pathlib.Path) -> set[str]:
     return done
 
 
+QUESTION = re.compile(r"^Вопрос:\s*(.+?)\s*$", re.MULTILINE)
+
+
+def question_of(row: dict) -> str:
+    """The question a row asks, however the row spells it.
+
+    The plain export never carried `meta.query`: its question lives in the user message as
+    `Вопрос: ...`. A loader that trusted `meta.query` alone dropped all 154 rows of the plain
+    validation set and reported `questions 0` - a zero-row run that looked like a result.
+    """
+    meta = row.get("meta") or {}
+    for key in ("query", "question"):
+        value = str(meta.get(key) or "").strip()
+        if value and value != "...":
+            return value
+    for message in row.get("prompt") or []:
+        found = QUESTION.search(str(message.get("content") or ""))
+        if found and found.group(1).strip() not in ("", "..."):
+            return found.group(1).strip()
+    return ""
+
+
+def rows_all(path: pathlib.Path) -> list[dict]:
+    """Every row, in file order: a plain set has several rows per question, one per variant."""
+    out: list[dict] = []
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not question_of(row) or not (row.get("meta") or {}).get("reference"):
+            continue
+        out.append(row)
+    return out
+
+
+def guard_rows(rows: list[dict]) -> None:
+    """An empty selection is not a clean run: it is a loader bug wearing a report."""
+    if not rows:
+        print("ПУСТО: ни одной строки с вопросом и эталоном", flush=True)
+        raise SystemExit(1)
+
+
 def first_rows(path: pathlib.Path) -> list[dict]:
     """One row per question - the shortest one, which is the question before any search.
 
@@ -293,7 +335,7 @@ def first_rows(path: pathlib.Path) -> list[dict]:
             continue
         row = json.loads(line)
         position += 1
-        query = str((row.get("meta") or {}).get("query") or "")
+        query = question_of(row)
         if not query or not (row.get("meta") or {}).get("reference"):
             continue
         length = sum(len(str(message.get("content") or "")) for message in row["prompt"])
@@ -603,12 +645,17 @@ def main() -> None:
     parser.add_argument("--max-tool-calls", type=int, default=6)
     parser.add_argument("--url", default="http://127.0.0.1:9101")
     parser.add_argument("--token-file", required=True)
+    # An answerer set has several rows per question (one per variant); the searcher set must be
+    # reduced to one, or a question is paid for twice.
+    parser.add_argument("--all-rows", action="store_true")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
     from deep_env_client import Env
 
-    rows = first_rows(pathlib.Path(args.rows).expanduser())
+    source = pathlib.Path(args.rows).expanduser()
+    rows = rows_all(source) if args.all_rows else first_rows(source)
+    guard_rows(rows)
     if args.limit:
         rows = rows[: args.limit]
     out = pathlib.Path(args.out).expanduser()
