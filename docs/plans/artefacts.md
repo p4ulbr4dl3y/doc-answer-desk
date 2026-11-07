@@ -77,9 +77,16 @@ PY
 ## Что перед следующим заходом
 
 ```
-bash labs/metal_rig.sh up        # эмбеддер :8098, реранкер :8200, env-серверы
-labs/metal_rig.sh                # рецепты запуска дословно
+bash labs/metal_rig.sh embed     # эмбеддер :8098
+bash labs/metal_rig.sh rerank    # реранкер :8200
+.venv/bin/python labs/deep_env_server.py \
+    --spec ~/.cache/ocrrag/deep-trace/spec-fresh-mac.yaml \
+    --token ~/.cache/ocrrag/deep-trace/env.token --port 9101
 ```
+
+Риг-скрипт был сломан чисткой и починен (`6e44206`): он указывал на удалённый `build-m`, на порт
+8090 и на флаг `--rerank`, который в этом билде отвечает 501. Рабочая связка — `build-metal`,
+`:8200`, `--reranking`.
 
 Порядок обязателен: без эмбеддера каждая строка падает `TransientError: giga: embeddings transport
 error`, а стенд при этом отдаёт закэшированные вызовы и выглядит живым.
