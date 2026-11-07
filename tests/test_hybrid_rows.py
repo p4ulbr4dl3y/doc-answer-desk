@@ -122,3 +122,14 @@ def test_a_chunk_missing_from_the_corpus_falls_back_to_the_observation() -> None
     text = built[0]["prompt"][1]["content"]
     assert "полный текст" in text
     assert "другой год" in text
+
+
+def test_normalized_tables_remove_the_markup_before_the_cap() -> None:
+    html = "<table><tr><td>Омская область</td><td>5,4</td></tr></table>"
+    row = {"window_text": observation(), "window_ids": [FIRST]}
+    chunks = {FIRST: chunk(FIRST, html)}
+    _, raw = window(row, max_fragments=5, chunks=chunks)
+    _, clean = window(row, max_fragments=5, chunks=chunks, tables=True)
+    assert "<td" in raw
+    assert "<td" not in clean
+    assert "Омская область | 5,4" in clean

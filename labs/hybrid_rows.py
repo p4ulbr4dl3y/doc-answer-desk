@@ -32,6 +32,7 @@ from ocrrag_core.types import Chunk, Hit
 from ocrrag_lib_answer.hits import format_hits
 from ocrrag_lib_answer.messages import user_message
 from ocrrag_plugin_answerer_plain.settings import DEFAULT_SYSTEM_PROMPT
+from table_text import normalize_tables
 
 LOCAL_DSN = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
 # `max_hit_chars` of the plain pipeline: what production hands the answerer per fragment.
@@ -88,9 +89,12 @@ def load_chunks(ids: set[str], *, dsn: str) -> dict[str, Chunk]:
     return found
 
 
-def block_of(chunk: Chunk, *, max_chars: int) -> str:
+def block_of(chunk: Chunk, *, max_chars: int, tables: bool = False) -> str:
     """One fragment in the deployed format: header, block-boundary cut, `(обрезано)` marker."""
-    return format_hits([Hit(chunk=chunk, score=1.0)], max_chars=max_chars)
+    text = normalize_tables(chunk.text) if tables else chunk.text
+    return format_hits(
+        [Hit(chunk=chunk.model_copy(update={"text": text}), score=1.0)], max_chars=max_chars
+    )
 
 
 def window(
@@ -99,6 +103,7 @@ def window(
     max_fragments: int,
     chunks: dict[str, Chunk] | None = None,
     max_chars: int = PROD_HIT_CHARS,
+    tables: bool = False,
 ) -> tuple[list[str], str]:
     """The fragments the product would pass on: the run's order, capped like `max_citations`."""
     found = fragments(str(row.get("window_text") or ""))
@@ -112,7 +117,9 @@ def window(
         return kept, "\n\n".join(order[chunk_id] for chunk_id in kept)
     # The corpus wins where it has the chunk, the observation covers the rest, order untouched.
     blocks = [
-        block_of(chunks[chunk_id], max_chars=max_chars) if chunk_id in chunks else order[chunk_id]
+        block_of(chunks[chunk_id], max_chars=max_chars, tables=tables)
+        if chunk_id in chunks
+        else order[chunk_id]
         for chunk_id in kept
     ]
     return kept, "\n\n".join(blocks)
@@ -125,6 +132,7 @@ def build(
     max_fragments: int,
     chunks: dict[str, Chunk] | None = None,
     max_chars: int = PROD_HIT_CHARS,
+    tables: bool = False,
 ) -> tuple[list[dict], dict]:
     """One plain row per searcher run, keyed by the question the run was asked."""
     out: list[dict] = []
@@ -138,7 +146,13 @@ def build(
             skipped["no_row"] += 1
             continue
         meta = row.get("meta") or {}
-        kept, text = window(run, max_fragments=max_fragments, chunks=chunks, max_chars=max_chars)
+        kept, text = window(
+            run,
+            max_fragments=max_fragments,
+            chunks=chunks,
+            max_chars=max_chars,
+            tables=tables,
+        )
         if chunks is not None:
             skipped["text_from_corpus"] += sum(1 for chunk_id in kept if chunk_id in chunks)
             skipped["text_from_tool"] += sum(1 for chunk_id in kept if chunk_id not in chunks)
@@ -210,6 +224,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dsn", default=LOCAL_DSN, help="postgres с eval_chunks: полный текст")
     parser.add_argument("--no-corpus", action="store_true", help="фолдить текст тула как есть")
     parser.add_argument("--max-hit-chars", type=int, default=PROD_HIT_CHARS)
+    parser.add_argument(
+        "--normalize-tables", action="store_true", help="OCR-таблицы в строки вместо HTML"
+    )
     args = parser.parse_args(argv)
 
     stand = load_stand(args.search_stand.expanduser())
@@ -219,7 +236,12 @@ def main(argv: list[str] | None = None) -> int:
         wanted = {str(chunk_id) for run in stand for chunk_id in (run.get("window_ids") or [])}
         chunks = load_chunks(wanted, dsn=args.dsn)
     built, skipped = build(
-        stand, rows, max_fragments=args.max_fragments, chunks=chunks, max_chars=args.max_hit_chars
+        stand,
+        rows,
+        max_fragments=args.max_fragments,
+        chunks=chunks,
+        max_chars=args.max_hit_chars,
+        tables=args.normalize_tables,
     )
     args.out.expanduser().parent.mkdir(parents=True, exist_ok=True)
     args.out.expanduser().write_text(
@@ -241,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_fragments": args.max_fragments,
         "max_hit_chars": args.max_hit_chars,
         "text": "corpus" if chunks is not None else "tool",
+        "tables": "normalized" if args.normalize_tables else "raw",
         "out": str(args.out),
     }
     print(json.dumps(report, ensure_ascii=False, indent=1))
