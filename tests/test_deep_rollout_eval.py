@@ -15,7 +15,13 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "labs"))
 
-from deep_rollout_eval import first_rows, parse_call, queries_of, summarise  # noqa: E402
+from deep_rollout_eval import (  # noqa: E402
+    completed_ids,
+    first_rows,
+    parse_call,
+    queries_of,
+    summarise,
+)
 
 
 def row(query: str, *, turn: str, reference: str = "38,7", extra: int = 0) -> dict:
@@ -451,3 +457,28 @@ def test_only_a_corpus_without_the_document_is_asked_to_give_up() -> None:
     assert report["empty_rows"] == 2
     assert report["give_up_right"] == 0.5
     assert report["false_stop"] == 0.5
+
+
+def test_an_errored_row_is_asked_again(tmp_path: pathlib.Path) -> None:
+    """A transport error is not a measurement; resuming past it hides the outage.
+
+    This is not hypothetical: on 7 November the embedder on :8098 was down, 28 of 44 rows failed,
+    and the resume set contained all of them - a second run would have reported sixteen rows.
+    """
+    out = tmp_path / "out.jsonl"
+    out.write_text(
+        "\n".join(
+            json.dumps(row, ensure_ascii=False)
+            for row in (
+                {"id": "a", "query": "вопрос а", "handoff": "found"},
+                {"id": "b", "query": "вопрос б", "error": "HTTPError: HTTP Error 500"},
+                {"query": "вопрос в", "handoff": "found"},
+            )
+        )
+        + "\n"
+    )
+    assert completed_ids(out) == {"a", "вопрос в"}
+
+
+def test_a_missing_out_file_has_nothing_done(tmp_path: pathlib.Path) -> None:
+    assert completed_ids(tmp_path / "nothing.jsonl") == set()

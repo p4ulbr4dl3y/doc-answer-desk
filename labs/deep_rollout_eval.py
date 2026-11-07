@@ -256,6 +256,29 @@ class ServerPolicy:
         }
 
 
+def completed_ids(path: pathlib.Path) -> set[str]:
+    """The rows that are paid for and banked - an errored row is neither.
+
+    Resuming used to read every line of `--out`, errors included. That turned the harness into a
+    liar: on 7 November the embeddings server on :8098 was down, 28 of 44 rows failed with
+    `TransientError`, and a re-run skipped all of them because their ids were "done" - it would
+    have reported sixteen questions and called it a stand. Current files carry `id`; older ones
+    do not, so the question text stands in.
+    """
+    done: set[str] = set()
+    if not path.exists():
+        return done
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if row.get("error"):
+            continue
+        done.add(str(row.get("id") or row.get("query") or ""))
+    done.discard("")
+    return done
+
+
 def first_rows(path: pathlib.Path) -> list[dict]:
     """One row per question - the shortest one, which is the question before any search.
 
@@ -590,14 +613,7 @@ def main() -> None:
         rows = rows[: args.limit]
     out = pathlib.Path(args.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
-    done = set()
-    if out.exists():
-        # Older files carry no id; fall back to the question so a half-finished run is still
-        # resumable instead of being paid for twice.
-        done = {
-            str(row.get("id") or row["query"])
-            for row in (json.loads(line) for line in out.read_text().splitlines() if line.strip())
-        }
+    done = completed_ids(out)
     policy = (
         ServerPolicy(args.endpoint, max_new=args.max_new, temperature=args.temperature)
         if args.endpoint
