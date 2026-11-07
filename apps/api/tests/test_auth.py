@@ -98,11 +98,34 @@ def _ingest(client: TestClient, token: str) -> str:
     raise AssertionError(f"job {job_id} did not finish")
 
 
-def test_public_paths_stay_open_in_token_mode(tmp_path: Path) -> None:
+def test_probes_stay_open_in_token_mode(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         assert client.get("/healthz").status_code == 200
         assert client.get("/readyz").status_code == 200
-        assert client.get("/info").status_code == 200
+        assert client.get("/v1/healthz").status_code == 200
+        assert client.get("/v1/readyz").status_code == 200
+
+
+def test_info_needs_a_token_when_the_server_does(tmp_path: Path) -> None:
+    """`/info` names the corpus, the namespace and the plugins: a fingerprint of the
+    deployment that a load balancer never asks for (F-07, ADR-0074 §2)."""
+    with _client(tmp_path) as client:
+        anonymous = client.get("/info")
+        versioned = client.get("/v1/info")
+        authenticated = client.get("/info", headers=_bearer(ALICE))
+
+    assert anonymous.status_code == 401
+    assert versioned.status_code == 401
+    assert authenticated.status_code == 200
+    assert authenticated.json()["corpus"] == "auth"
+
+
+def test_readyz_does_not_name_the_deployment(tmp_path: Path) -> None:
+    """The probe is unauthenticated, so it answers `ready` and nothing else (F-07)."""
+    with _client(tmp_path) as client:
+        payload = client.get("/readyz").json()
+
+    assert payload == {"status": "ready"}
 
 
 def test_missing_token_is_a_structured_401(tmp_path: Path) -> None:
