@@ -34,17 +34,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, help="path inside the box, /content/...")
     parser.add_argument("--port", type=int, default=8083)
-    parser.add_argument("--ctx", type=int, default=32768, help="KV window; the eval rows decide")
+    parser.add_argument(
+        "--ctx",
+        type=int,
+        default=0,
+        help="KV window, divided between the slots; 0 means slots * 12288",
+    )
     parser.add_argument("--threads", type=int, default=2, help="the box has two vCPU")
     # `--slots` is the whole point of a rented card for a stand: the eval client is serial, so one
     # slot means the GPU waits out every round trip. `ctx` is *divided* between slots - four slots
-    # of a 5.4k prompt need more than the 16k that was enough for one - and `stand.sh` runs exactly
-    # this many clients, so the two numbers have to agree or half the requests die mid-run.
+    # of a 9.4k prompt need four times the 9.4k that was enough for one - and `stand.sh` runs
+    # exactly this many clients, so the two numbers have to agree or rows die mid-run.
     parser.add_argument(
         "--slots", type=int, default=4, help="parallel slots; match stand.sh --shards"
     )
-    # Prompt processing is where a stand spends its time (5.4k tokens per row, ~90 out). The
-    # default `-ub 512` splits that into eleven ubatches; at 2048 it is three, and the same
+    # Prompt processing is where a stand spends its time (9.4k tokens per folded row, ~90 out).
+    # The default `-ub 512` splits that into nineteen ubatches; at 2048 it is five, and the same
     # window comes back in fewer, larger GEMMs.
     parser.add_argument("--batch", type=int, default=2048)
     parser.add_argument("--ubatch", type=int, default=2048)
@@ -55,10 +60,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.ctx < args.slots * 6144:
+    # What one row of a folded window costs: five fragments of 3200 characters of Russian (~2.2
+    # chars/token) plus the 2437-character system prompt. A v2 stand died with
+    # `n_prompt_tokens 9361, n_ctx 8192` because this was estimated at 5.9k and `ctx` is *divided*
+    # between the slots, so the row was lost as an `error` and the report read as a model failure.
+    per_slot = 12288
+    if not args.ctx:
+        args.ctx = args.slots * per_slot
+    if args.ctx < args.slots * per_slot:
         print(
             f"ctx {args.ctx} / slots {args.slots} = {args.ctx // args.slots} на слот: строке нужно "
-            f"~5900 токенов, подними --ctx до {args.slots * 8192}",
+            f"~9400 токенов (пять фрагментов по 3200 + системный промпт), подними --ctx до "
+            f"{args.slots * per_slot}",
             file=sys.stderr,
         )
 

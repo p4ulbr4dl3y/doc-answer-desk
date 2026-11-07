@@ -68,8 +68,42 @@ unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 mkdir -p "$OUT_DIR" "$STATE"
 
 colab() { colabx -a "$ACC" -s "$SESSION" "$@"; }
-box() { colab sh "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("stdout",""), end="")'; }
+# A `colabx` call hiccups while the box is busy: the same `sh`/`put` that answered in four seconds
+# times out at sixty, and a run that treats that as a failed put dies after the ten-minute install.
+# One timeout is not a failure - three are.
+box() {
+    local i json
+    for i in 1 2 3; do
+        json=$(colab sh "$1") || { sleep 5; continue; }
+        printf '%s' "$json" | python3 -c '
+import json, sys
+try:
+    ok = bool(json.load(sys.stdin).get("ok"))
+except Exception:
+    ok = False
+raise SystemExit(0 if ok else 1)' || { sleep 5; continue; }
+        printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("stdout",""), end="")'
+        return 0
+    done
+    return 1
+}
+put() { # put <local> <remote>
+    local i
+    for i in 1 2 3; do
+        colab put "$1" "$2" >/dev/null && return 0
+        sleep 5
+    done
+    return 1
+}
 box_up() { box "curl -sf -m 3 http://127.0.0.1:$1/health" | grep -q .; }
+jstart() { # jstart <driver-file> <name> - the same hiccup, and `job start` is idempotent: retry
+    local i
+    for i in 1 2 3; do
+        colab job start "$1" --name "$2" >/dev/null 2>&1 && return 0
+        sleep 5
+    done
+    return 1
+}
 driver() { # driver <name> <args...>: a job is a python file with no arguments, so args go here
     local name="$1"; shift
     local file="$STATE/$name.py"
@@ -87,21 +121,50 @@ SRC=/tmp/ocrrag-src.tgz
 tar czf "$SRC" --exclude='__pycache__' --exclude='*.pyc' --exclude='.venv' \
     -C "$REPO" labs packages pyproject.toml 2>/dev/null || { echo "tar упал" >&2; exit 1; }
 SHA=$(shasum -a 256 "$SRC" | cut -d' ' -f1)
-if [ "$(cat "$STATE/src.sha" 2>/dev/null || true)" = "$SHA" ]; then
+# The state file records what was uploaded, and a rented box can simply vanish under a run
+# ("no session"), taking `/content` with it: the recorded SHA then says "already there" while the
+# box has nothing. So ask the box, not the file.
+if [ "$(cat "$STATE/src.sha" 2>/dev/null || true)" = "$SHA" ] &&
+    box "test -f $BOX/labs/colab/stand.sh && test -f $BOX/packages/core/pyproject.toml && echo have" |
+    grep -q have; then
     echo "исходники те же ($SHA), не заливаю"
 else
-    colab put "$SRC" "$BOX/ocrrag-src.tgz" >/dev/null || { echo "put упал" >&2; exit 1; }
+    put "$SRC" "$BOX/ocrrag-src.tgz" || { echo "put упал" >&2; exit 1; }
     box "cd $BOX && rm -rf labs packages pyproject.toml && tar xzf ocrrag-src.tgz 2>/dev/null && \
-        pip install -q -e packages/core -e packages/lib-answer -e packages/lib-llm \
-        -e packages/lib-uocr-format -e packages/plugin-answerer-agent \
-        -e packages/plugin-answerer-plain && echo INSTALLED" >/dev/null
+        echo extracted" >/dev/null || { echo "распаковка упала" >&2; exit 1; }
+    # `pip install -e` of seven packages is minutes of silence on a two-vCPU box, and one `sh` call
+    # that long has already wedged the session twice (the call never returns, the box looks dead to
+    # the watcher, and the whole chain stalls at `1/5`). So it goes as a detached job and the loop
+    # below only polls it.
+    echo "  пакеты на боксе (pip -e, отдельной задачей, до ~20 мин)"
+    jstart "$(driver install-${SHA:0:12} python3 -m pip install -q \
+        -e $BOX/packages/core -e $BOX/packages/lib-answer -e $BOX/packages/lib-llm \
+        -e $BOX/packages/lib-uocr-format -e $BOX/packages/plugin-answerer-agent \
+        -e $BOX/packages/plugin-answerer-plain)" "install-${SHA:0:12}" \
+        || { echo "установка не запустилась" >&2; exit 1; }
+    state=missing
+    code=-1
+    for _ in $(seq 1 120); do
+        read -r state code <<<"$(colab job ls | python3 -c '
+import json, sys
+job = {j["job"]: j for j in json.load(sys.stdin)["jobs"]}.get(sys.argv[1]) or {}
+code = job.get("exit_code")
+print(job.get("state", "missing"), -1 if code is None else code)
+' "install-${SHA:0:12}")"
+        [ "$state" = done ] && break
+        sleep 10
+    done
+    if [ "$state" != done ] || [ "$code" != 0 ]; then
+        echo "установка не встала (state=$state, code=$code): colabx -a $ACC job logs install-${SHA:0:12}" >&2
+        exit 1
+    fi
     echo "$SHA" >"$STATE/src.sha"
 fi
 
 echo "== 2/5 строки =="
 if [ -n "$LOCAL_ROWS" ]; then
     BOX_ROWS="$BOX/data/$(basename "$LOCAL_ROWS")"
-    colab put "$LOCAL_ROWS" "$BOX_ROWS" >/dev/null || { echo "put строк упал" >&2; exit 1; }
+    put "$LOCAL_ROWS" "$BOX_ROWS" || { echo "put строк упал" >&2; exit 1; }
 else
     case "$ROWS" in
         hf:*) spec=${ROWS#hf:}; hub=${spec%%:*}; path=${spec#*:}
@@ -127,8 +190,12 @@ token = open('$BOX/.hf_token').read().strip()
 print(hf_hub_download('$HUB_GGUF-$TAG', 'LFM3-1.7B-plain-Q4_K_M.gguf', token=token,
                       local_dir='$MODEL_DIR/$TAG'))
 PY" >/dev/null
-    colab job start "$(driver serve-$TAG python $BOX/labs/colab/serve_gguf.py \
-        --model "$MODEL" --port 8083 --ctx 32768 --slots "$SHARDS")" --name "serve-$TAG" >/dev/null 2>&1
+    # No `--ctx`: serve_gguf sizes it as `slots * 12288`, because llama.cpp *divides* the window
+    # between the slots and a folded row needs ~9.4k tokens of it. A smaller one loses rows as
+    # `errors` and the report then reads as a model failure.
+    jstart "$(driver serve-$TAG python $BOX/labs/colab/serve_gguf.py \
+        --model "$MODEL" --port 8083 --slots "$SHARDS")" "serve-$TAG" \
+        || { echo "сервер не запустился" >&2; exit 1; }
     for _ in $(seq 1 40); do
         box_up 8083 && break
         sleep 5
@@ -136,6 +203,14 @@ PY" >/dev/null
     box_up 8083 || { echo "модель не поднялась: colabx -a $ACC job logs serve-$TAG" >&2; exit 1; }
 fi
 echo "модель: $MODEL (:8083, slots $SHARDS)"
+# A server that was already up may hold a window too small for these rows: `/props` reports the
+# per-slot context, and a lost row is invisible in a summary that counts it as an `error`.
+CTX=$(box "curl -s -m 5 http://127.0.0.1:8083/props" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("default_generation_settings",{}).get("n_ctx",0))' 2>/dev/null || echo 0)
+if [ "${CTX:-0}" -lt 12288 ] 2>/dev/null; then
+    echo "внимание: на слот ${CTX:-0} токенов, окно из пяти фрагментов ~9.4k - строки упадут:" >&2
+    echo "  colabx -a $ACC job kill serve-$TAG, потом запусти eval.sh ещё раз" >&2
+fi
 
 if [ "$ENV_URL" = "stub" ]; then
     # An answering stand never calls `/tool_call`: the stub refuses it loudly instead of pretending,
@@ -144,7 +219,7 @@ if [ "$ENV_URL" = "stub" ]; then
     if box_up 9101; then
         echo "среда: stub уже на :9101"
     else
-        colab job start "$REPO/labs/colab/env_stub.py" --name env-stub >/dev/null 2>&1
+        jstart "$REPO/labs/colab/env_stub.py" env-stub || { echo "stub не запустился" >&2; exit 1; }
         for _ in $(seq 1 12); do box_up 9101 && break; sleep 2; done
         box_up 9101 || { echo "stub не поднялся" >&2; exit 1; }
         echo "среда: stub на :9101"
@@ -157,9 +232,9 @@ fi
 
 echo "== 4/5 прогон =="
 BOX_OUT="$BOX/runs/$NAME.jsonl"
-colab job start "$(driver "stand-$NAME" bash "$BOX/labs/colab/stand.sh" \
+jstart "$(driver "stand-$NAME" bash "$BOX/labs/colab/stand.sh" \
     --rows "$BOX_ROWS" --out "$BOX_OUT" --shards "$SHARDS" --mode "$MODE" --limit "$LIMIT" \
-    --env "$ENV_BOX" --token-file "$BOX/.env.token" --repo "$BOX")" --name "stand-$NAME" >/dev/null 2>&1 \
+    --env "$ENV_BOX" --token-file "$BOX/.env.token" --repo "$BOX")" "stand-$NAME" \
     || { echo "job start упал" >&2; exit 1; }
 colab job wait "stand-$NAME" --timeout "$WAIT" 2>&1 | tail -45
 
