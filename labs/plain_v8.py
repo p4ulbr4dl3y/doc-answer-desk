@@ -391,12 +391,16 @@ def absent_from_document(document_id: str, reference: str) -> bool:
         return cursor.fetchone() is None
 
 
+EXTRA_RECORDS: list[pathlib.Path] = []
+
+
 def aq_records() -> list[dict]:
     """The union of every paid plain collection, newest first, one row per id."""
     paths = [
         CACHE / "colab-backup/records.jsonl",
         CACHE / "firebat-snapshot-20261107/records.jsonl",
         CACHE / "sft/runs/20261107T101449Z-sft/records.jsonl",
+        *EXTRA_RECORDS,
     ]
     seen: dict[str, dict] = {}
     for path in paths:
@@ -625,9 +629,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--per-document-tables", type=int, default=60)
     parser.add_argument("--aq-limit", type=int, default=0)
     parser.add_argument("--no-legacy", action="store_true")
+    parser.add_argument(
+        "--records",
+        action="append",
+        default=[],
+        help="ещё одна коллекция plain-записей (records.jsonl), можно несколько",
+    )
     args = parser.parse_args(argv)
 
     out = pathlib.Path(args.out).expanduser()
+    EXTRA_RECORDS.clear()
+    EXTRA_RECORDS.extend(pathlib.Path(item).expanduser() for item in args.records)
     drops = Drops()
     chunks = corpus_v2.load_all(dsn=args.dsn)
     print(f"корпус: чанков {len(chunks)}")

@@ -95,6 +95,7 @@ error`, а стенд при этом отдаёт закэшированные 
 
 | набор | строк | где | чем восстанавливается |
 |---|---:|---|---|
+| `plain-v9` | **2742** | `~/.cache/ocrrag/sft/dataset/plain-v9`, HF `ocrrag-deep-env/plain-v9` | `labs/merge_sets.py` из `plain-v8` + поставки firebat |
 | `plain-v8` | 2576 | `~/.cache/ocrrag/sft/dataset/plain-v8`, HF `ocrrag-deep-env/plain-v8` | `labs/plain_v8.py` + `labs/merge_sets.py`, корпус `:5432` |
 | `plain-v8-raw` | 2576 | рядом, промежуточный | тот же сборщик до мерджа |
 | `search-v9` | 1496 | `~/.cache/ocrrag/sft/dataset/search-v9`, HF `ocrrag-deep-env/search-v9` | `labs/merge_sets.py --shape search` из `ocrrag-searcher/dataset/searcher-v2` |
