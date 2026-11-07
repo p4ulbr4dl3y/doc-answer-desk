@@ -12,13 +12,14 @@ owns BM25.
 
 from __future__ import annotations
 
+from ocrrag_core import PG_CONNECTION_OPTIONS
+
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
 import psycopg
-from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from ocrrag_core.errors import PermanentError, StoreUnavailable
 from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import (

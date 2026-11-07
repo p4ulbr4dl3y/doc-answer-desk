@@ -634,6 +634,15 @@ def test_use_cases_import_the_facade_only_for_types():
     assert codes(typed, "services/src/ocrrag_services/use_cases/sample.py") == []
 
 
+
+def test_apps_import_the_services_facade_not_its_insides():
+    assert codes("from ocrrag_services.jobs.store import FileLedger", APP) == ["ARCH037"]
+    assert codes("import ocrrag_services.keys.pg_schema", APP) == ["ARCH037"]
+    assert codes("from ocrrag_services.jobs import JobRegistry", APP) == []
+    assert codes("from ocrrag_services import open_keys_store", APP) == []
+    assert codes("from ocrrag_services.jobs.store import FileLedger", SERVICE) == []
+
+
 def test_the_newest_core_contract_wins_over_a_single_port_page(tmp_path):
     docs = tmp_path / "docs/contracts"
     docs.mkdir(parents=True)

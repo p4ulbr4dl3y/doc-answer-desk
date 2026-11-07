@@ -5,9 +5,15 @@ description = "Append-only JSONL session log for agentic RAG (app-level, not a p
 requires-python = ">=3.12"
 dependencies = [
     "ocrrag-core",
+    "ocrrag-lib-fsutil",
     "anyio>=4.4,<5",
     "pydantic>=2.9,<3",
 ]
+
+[tool.uv.sources]
+ocrrag-core = { workspace = true }
+ocrrag-lib-fsutil = { workspace = true }
+
 
 [build-system]
 requires = ["hatchling"]

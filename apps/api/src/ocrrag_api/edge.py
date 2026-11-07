@@ -23,7 +23,7 @@ LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhos
 Network = IPv4Network | IPv6Network
 Address = IPv4Address | IPv6Address
 log = logging.getLogger(__name__)
-_warned: set[str] = set()
+_warned: Final[set[str]] = set()
 
 
 @dataclass(frozen=True, slots=True)

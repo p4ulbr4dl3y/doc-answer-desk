@@ -25,12 +25,11 @@ from ocrrag_core import ConfigError
 from ocrrag_services import LOCAL_PRINCIPAL, Principal, Unauthenticated
 from pydantic import BaseModel, ConfigDict, Field
 
-from .keys import KEYS_FILE_ENV, KNOWN_SCOPES, default_keys_path, digest_of
-from .keys_backend import KeyStoreLike
+from ocrrag_services.keys import KEYS_FILE_ENV, KNOWN_SCOPES, KeyStoreLike, default_keys_path, digest_of
 
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
-# `KEYS_FILE_ENV` is re-exported from `keys`: the keys file holds credentials and an audit
+# `KEYS_FILE_ENV` comes from the keys package: the keys file holds credentials and an audit
 # log, and both belong next to the process that reads them.
 SCOPES_ENV: Final = "OCRAG_AUTH_SCOPES"
 LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "::1", "localhost"})

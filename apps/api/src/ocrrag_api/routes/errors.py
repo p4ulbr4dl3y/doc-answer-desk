@@ -30,9 +30,8 @@ from ocrrag_services import (
 )
 from pydantic import ValidationError as ModelValidationError
 
-from ..jobs import JobNotCancellable, JobQueueFull
-from ..keys import KeyConflict, KeyInvalid, KeyNotFound
-from ..keys_backend import KeyStoreLike
+from ocrrag_services.jobs import JobNotCancellable, JobQueueFull
+from ocrrag_services.keys import KeyConflict, KeyInvalid, KeyNotFound, KeyStoreLike
 
 
 def _status_for(exc: OcrRagError) -> int:

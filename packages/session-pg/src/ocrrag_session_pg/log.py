@@ -24,8 +24,8 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 import anyio
-from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
-from ocrrag_core import Turn
+from ocrrag_lib_pgstate import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
+from ocrrag_core import PG_CONNECTION_OPTIONS, Turn
 from ocrrag_session_jsonl import (
     FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
@@ -49,7 +49,6 @@ from pydantic import TypeAdapter, ValidationError
 
 _SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
 
-_CONNECT_TIMEOUT: Final[int] = 5
 
 _DDL: Final[tuple[str, ...]] = (
     """
@@ -167,8 +166,10 @@ class PgSessionLog:
 
     async def _ready_pool(self) -> AsyncConnectionPool[AsyncConnection[Any]]:
         await self._ensure_ready()
-        assert self._pool is not None  # set by _ensure_ready; satisfies the type checker
-        return self._pool
+        pool = self._pool
+        if pool is None:  # _ensure_ready() always sets it
+            raise RuntimeError("connection pool is not open")
+        return pool
 
     # --- write -------------------------------------------------------------
 

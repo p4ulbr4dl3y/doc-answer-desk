@@ -3,10 +3,11 @@ name = "ocrrag-lib-storage"
 version = "0.0.1"
 description = "Blob and page-cache ports with their filesystem adapters"
 requires-python = ">=3.12"
-dependencies = ["ocrrag-core", "anyio>=4.4,<5", "pillow>=10,<12"]
+dependencies = ["ocrrag-core", "ocrrag-lib-fsutil", "anyio>=4.4,<5", "pillow>=10,<12"]
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-fsutil = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

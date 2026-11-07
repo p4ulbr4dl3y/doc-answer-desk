@@ -4,7 +4,7 @@
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
   "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 867,
   "packages/plugin-chunker-layout/src/ocrrag_plugin_chunker_layout/chunker.py": 807,
-  "scripts/arch_check.py": 1857,
+  "scripts/arch_check.py": 1889,
   "scripts/colab_eval_remote.py": 658,
   "scripts/eval_colab.py": 686,
   "scripts/eval_colab_suite.py": 659,

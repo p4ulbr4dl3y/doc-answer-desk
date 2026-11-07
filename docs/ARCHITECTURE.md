@@ -7,7 +7,9 @@ conformance suites; the enforcement is `make arch`.
 
 ```
 apps/        CLI, HTTP, web          thin: parse args, call services, render
-services/    use cases               composition root: registry + spec -> Pipeline
+services/    use cases               composition root: registry + spec -> Pipeline;
+                               owns durability of application state (jobs, keys,
+                               sessions, blobs), local backends frozen (ADR-0076)
 plugins/     one port each           heavy deps allowed here and nowhere else
 libs/        shared code             wire formats, transports; no ports, no orchestration
 packages/eval/  metrics, datasets   depends on core and libs, never on plugins
@@ -44,7 +46,7 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 
 | check | tool | catches |
 |---|---|---|
-| layer direction | `scripts/arch_check.py` ARCH001/002/003/017/018/021/022/024/030/031 | core importing a plugin or an upper layer, a plugin importing another plugin or the runtime, eval importing a plugin, an app importing another app or a plugin, UI/heavy libs |
+| layer direction | `scripts/arch_check.py` ARCH001/002/003/017/018/021/022/024/030/031/037 | core importing a plugin or an upper layer, a plugin importing another plugin or the runtime, eval importing a plugin, an app importing another app or a plugin, UI/heavy libs |
 | port table | `scripts/arch_check.py` ARCH019/011/012/023/026/027 | a port with no stage, a stage with no port, a missing conformance suite, a plugin that never runs it, a broken entry point |
 | config surface | `scripts/arch_check.py` ARCH020 | an `*Options` field nobody reads |
 | import weight | `packages/core/tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core transitively |
@@ -92,6 +94,7 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 | ARCH034 | services never read `.spec` or a plugin's `.config` | ask the pipeline or the port for data |
 | ARCH035 | services import the `ocrrag_core` root, never a submodule | the public core surface is the contract |
 | ARCH036 | use cases import the service facade only under `TYPE_CHECKING` | shared values live in `policy.py`; import order is not a dependency |
+| ARCH037 | an app imports the facade package of a services subsystem, never its submodules | internal modules may move; the facade is the contract (ADR-0076) |
 
 Codes are stable identifiers: never renumbered, never reused. Gaps in the table are
 retired codes. `python scripts/arch_check.py --list` is the authoritative list.
