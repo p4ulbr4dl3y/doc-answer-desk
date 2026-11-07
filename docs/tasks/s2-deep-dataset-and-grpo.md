@@ -32,11 +32,14 @@ scope:
   - labs/mac_rerank_tunnel.sh
   - docs/plans/deep-training-and-eval.md
   - docs/plans/grpo-deep-policy.md
+  - labs/deep_search_rows.py
+  - tests/test_deep_search_rows.py
   - docs/experiments/2026-11-06-deep-v2-dataset.md
+  - docs/experiments/2026-11-08-deep-search-dataset.md
   - docs/tasks/s2-deep-dataset-and-grpo.md
 depends_on: [s1-agent-answerer, s2-sft-v4]
 status: doing
-dod: [dataset-v2-checked, fresh-traces-collected, replay-deploy-shape, sft-v2-trained, grpo-pilot-runs, eval-on-stand]
+dod: [dataset-v2-checked, fresh-traces-collected, replay-deploy-shape, sft-v2-trained, grpo-pilot-runs, eval-on-stand, searcher-cut, searcher-stand]
 ---
 
 # s2-deep-dataset-and-grpo: deep-политика на своих трейсах
@@ -105,6 +108,23 @@ GRPO на таком пуле учит не тому, что нужно, и пе
 | Стенд (факт) | три GGUF Q4_K_M, `llama-server` Metal, паритет с HF 12/12; 22 отвечаемых вопроса: нашёл 0 (база) / **5** (v1.1) / 1 (v2), отказ 20 / 2 / 21, из них с фактом перед глазами 3 / 2 / **15**, ссылка 6 / 17 / 2, `number_recall` 0.000 / 0.222 / 0.095. Парный bootstrap: v2 = база (шум), v1.1 лучше базы. Отказ на пустом корпусе: v2 52/75, v1.1 0/17 |
 | Решение 7 ноября | глубокий агент **ищет**, plain **отвечает**: ломается склейка ответа, а не поиск. Цель глубокой модели - окно с фактом, а не текст ответа; GRPO переезжает на награду за покрытие |
 
+## Искатель вместо ответчика (8 ноября)
+
+Стенд показал, что ломается склейка ответа, а не поиск (v2 держал факт в 15 отказах из 21).
+Поэтому цель глубокой модели - окно с фактом, а не текст ответа.
+
+- **Датасет `deep-search-v1`** - те же 826 трейсов, нарезанные по первому состоянию, где факт в
+  окне: до него - собственный вызов трейса, на нём - `finish_search(found=true)`, трейс без
+  покрытия заканчивается `finish_search(found=false)`. Вышло **1445 строк**: `search` 821,
+  `stop` 510, `give-up` 114; все рендерятся шаблоном LFM3. Перепоиск после покрытия не
+  выпускается (418 состояний отброшено), стоп без острого доказательства тоже (202).
+- **Плагин** - `mode: search` (`AgentSettings.mode`), инструмент
+  `finish_search({"found": bool})`, остановка без лишнего вызова LLM, `Answer` с окном в
+  `attrs["window_ids"]`. ADR: `docs/adr/0070-a-searcher-does-not-answer.md`. Промпт и схема
+  инструментов для датасета импортируются из плагина, `k` - из `limits.search_k` трейсов.
+- **T4 становится достаточно**: при cap 8192 остаётся 1111 строк, и в них 386 стоп-строк против
+  нуля в наборе-ответчике при 6144.
+
 ## DoD
 
 - `dataset-v2-checked` - `build` + `check` на полном наборе трейсов, `problem_count: 0`, отчёт с
@@ -138,6 +158,13 @@ GRPO на таком пуле учит не тому, что нужно, и пе
   отдельно, принудительный финал как в проде, отказ с процитированной цифрой не считается
   находкой, кэш среды на сессию, `deep_stand_compare.py` читает обе формы строк. **Закрыто**
   7 ноября, `tests/test_deep_rollout_eval.py` (5 тестов) и `tests/test_deep_env_client.py` (2).
+- `searcher-cut` - `labs/deep_search_rows.py build` на полном сборе: 1445 строк, `check`-гейты
+  в `audit` (стоп только с `source_chunk_id` в окне или дословной reference, поиск только там, где
+  факта ещё нет, `finish` согласован с вариантом, 1-3 запроса), 12 тестов, рендер 1445/1445.
+  **Закрыто 8 ноября**, отчёт `docs/experiments/2026-11-08-deep-search-dataset.md`.
+- `searcher-stand` - замер самого искателя на Q4_K_M: покрытие (`source_chunk_id` в переданном
+  окне), число вызовов до стопа, доля `give-up` на пустом корпусе, сравнение с 2.1 вызова на
+  отвечаемый вопрос у текущих трейсов. Открыто: нужен стенд с `mode: search`.
 - `hybrid-measured` - агент отдаёт окно, plain по нему отвечает, число сравнимо с 1/22 (v2) и
   5/22 (v1.1). Решение по архитектуре принято 7 ноября (см. план, «Вердикт стенда»); замера
   ещё нет. Открыто.
