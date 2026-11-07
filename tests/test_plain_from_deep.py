@@ -199,3 +199,21 @@ def test_a_serialised_target_is_refused_even_when_the_fact_is_inside_it():
     assert plain_from_deep.check(plain, row) is None
     broken = {**row, "completion": str(row["completion"])}
     assert plain_from_deep.check(plain, broken) == "answer-is-serialised-data"
+
+
+def test_a_refusal_twin_of_a_positive_is_dropped():
+    # Six ids in the plain file carry two rows with the same window, one answering and one
+    # refusing. A prompt with two targets teaches the average of them.
+    import plain_from_deep_window as window
+
+    fragment = f"[{FRAGMENT_A}] {WINDOW_TEXT}"
+    positive = {
+        **plain_row(window=fragment),
+        "id": "p-ok",
+        "target": {"text": "Ответ [a].", "refused": False},
+    }
+    refusal = {**plain_row(window=fragment), "id": "p-no"}
+    elsewhere = {**plain_row(window=f"[{FRAGMENT_B}] {OTHER_TEXT}"), "id": "p-other"}
+    kept, dropped = window.drop_contradictions([positive, refusal, elsewhere])
+    assert dropped == 1
+    assert [row["id"] for row in kept] == ["p-ok", "p-other"]

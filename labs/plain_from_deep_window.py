@@ -116,6 +116,34 @@ def plan(
     return None
 
 
+def drop_contradictions(
+    rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Drop a refusal whose prompt is byte-identical to a positive's prompt.
+
+    Six ids in `plain-v2-merged-final-fixed` carry two rows with the same window, one answering
+    and one refusing. A prompt with two incompatible targets teaches the average of them, so the
+    refusal goes: the positive is the row that cites a fragment and carries the reference.
+    """
+
+    def key_of(row: dict[str, Any]) -> tuple[str, tuple[str, ...]]:
+        question = base.question_key(str(row.get("question") or ""))
+        return question, tuple(sorted(base.ids_in(base.window_of(row))))
+
+    groups: dict[tuple[str, tuple[str, ...]], set[bool]] = collections.defaultdict(set)
+    for row in rows:
+        groups[key_of(row)].add(base.target_of(row)[1])
+    contradicted = {key for key, kinds in groups.items() if True in kinds and False in kinds}
+    kept = []
+    dropped = 0
+    for row in rows:
+        if key_of(row) in contradicted and base.target_of(row)[1]:
+            dropped += 1
+            continue
+        kept.append(row)
+    return kept, dropped
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="plain_from_deep_window", description=__doc__.splitlines()[0]
@@ -272,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Keyed by position: 304 ids in the plain file are shared by two rows with different windows.
     out_rows = [rebuilt.get(position, row) for position, row in enumerate(plain)]
+    out_rows, contradictions = drop_contradictions(out_rows)
     counts = collections.Counter(
         "refusal" if base.target_of(row)[1] else "positive" for row in out_rows
     )
@@ -281,6 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         "candidates": len(candidates),
         "redrawn": len(rebuilt),
         "redrawn_verbatim": verbatim,
+        "dropped_contradictory_refusals": contradictions,
         "rejects": dict(rejects),
         "after": {
             "rows": len(out_rows),
