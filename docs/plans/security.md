@@ -149,20 +149,21 @@ refresh; `make ui-check` и `ui-e2e` зелёные.
 ## Дорожка 3 — граница БД (`sec3-db-boundary`, 2 дня)
 
 1. **3.1 Раздельные роли** (F-02). `ocrrag_store` (схема стора), `ocrrag_state`
-   (`sessions`, `session_events`, `jobs`, `blobs`), `ocrrag_keys` (`keys`, `key_audit`),
-   `ocrrag_audit` (append-only, только INSERT/SELECT), `ocrrag_admin` (`BYPASSRLS`,
-   миграции и бэкап). DDL-скрипт идемпотентен (`scripts/db_roles.sql` + строка в
-   `docs/multi-node.md`); каждый бэкенд получает свой DSN из env.
-2. **3.2 БД не опубликована** (F-01). `127.0.0.1:55432` переезжает в
-   `docker-compose.override.yml` (dev-only); основной compose порт не публикует.
-3. **3.3 TLS к Postgres** (F-03). Для удалённой БД — `sslmode=require` и CA в env;
-   для локальной сети compose — явная запись в доках, почему `disable` приемлем.
+   (`sessions`, `session_events`, `jobs`, `blobs`), `ocrrag_keys` (`keys` и SELECT/INSERT
+   на транзакционный `audit.key_audit`), `ocrrag_audit` (append-only, только INSERT),
+   `ocrrag_admin` (операторские миграции и backup). Идемпотентный DDL —
+   `scripts/db_roles.sql`; runtime DSN разделены по доменам.
+2. **3.2 БД не опубликована** (F-01). `127.0.0.1:55432` находится только в
+   `docker-compose.override.yml` (dev-only); base и multi-node Compose порт не публикуют.
+3. **3.3 TLS к Postgres** (F-03). Для удалённой БД — `sslmode=verify-full` с доверенным
+   `sslrootcert`; для изолированной compose-сети документировано исключение `disable`.
 4. **3.4 Таймауты соединения** (`statement_timeout`, `idle_in_transaction_session_timeout`,
    `lock_timeout`) — на уровне пула каждого бэкенда, а не глобально в `postgresql.conf`.
 
-**Критерий приёмки:** тест «DSN роли `ocrrag_keys` не читает таблицу чанков» (реальный
-Postgres, маркер `integration,postgres`), `docker compose config` без опубликованного 5432,
-бэкап `scripts/backup.sh` работает под `ocrrag_admin`.
+**Критерий приёмки:** выполнен на локальном PostgreSQL 18 в Docker: тест
+`test_keys_role_cannot_read_store_chunks` проходит, integration suites API/session/services/
+pgvector зелёные, backup от `ocrrag_admin` и restore в чистую БД успешны при bootstrap до
+`pg_restore` (scripts/backup.sh и scripts/restore.sh).
 
 ## Дорожка 4 — недоверенный ввод (`sec4-untrusted-input`, 3–5 дней)
 

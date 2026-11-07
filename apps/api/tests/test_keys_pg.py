@@ -36,6 +36,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 DSN = os.environ.get("OCRAG_KEYS_PG_DSN", "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag")
 # One prefix per run: created_by/audit actor, so cleanup is two deletes and nothing else.
 ACTOR = f"it-{uuid.uuid4().hex[:12]}"
+RACE_ACTOR = f"{ACTOR}-race"
 SKIP_REASON = (
     "postgres is not configured: set OCRAG_KEYS_PG_DSN or run "
     "docker compose up -d db (the compose Postgres on 127.0.0.1:55432)"
@@ -151,6 +152,41 @@ async def test_list_returns_the_run_keys_newest_first(store: PgKeysStore) -> Non
     assert listing[0].created_at >= listing[-1].created_at
 
 
+async def test_two_replicas_racing_to_revoke_the_last_two_admins_lose_cleanly(
+    pg_available: bool,
+) -> None:
+    _require_exclusive_admins()
+    left = PgKeysStore(DSN)
+    right = PgKeysStore(DSN)
+    try:
+        a = await left.create(
+            name=f"{RACE_ACTOR} admin a",
+            scopes=(ADMIN_SCOPE,),
+            expires_at=None,
+            actor=RACE_ACTOR,
+        )
+        b = await right.create(
+            name=f"{RACE_ACTOR} admin b",
+            scopes=(ADMIN_SCOPE,),
+            expires_at=None,
+            actor=RACE_ACTOR,
+        )
+        results = await asyncio.gather(
+            left.revoke(a.key.id, actor=RACE_ACTOR),
+            right.revoke(b.key.id, actor=RACE_ACTOR),
+            return_exceptions=True,
+        )
+        outcomes = sorted(type(result).__name__ for result in results)
+        assert outcomes == ["KeyConflict", "KeyRecord"], outcomes
+    finally:
+        await left.aclose()
+        await right.aclose()
+        # This test runs before the admin-narrowing case; leave no live race admin behind.
+        with psycopg.connect(DSN, connect_timeout=2) as conn:
+            conn.execute("DELETE FROM audit.key_audit WHERE actor = %s", (RACE_ACTOR,))
+            conn.execute("DELETE FROM keys WHERE created_by = %s", (RACE_ACTOR,))
+
+
 async def test_narrowing_one_admin_is_allowed_until_it_would_orphan_keys(
     store: PgKeysStore,
 ) -> None:
@@ -170,31 +206,6 @@ async def test_narrowing_one_admin_is_allowed_until_it_would_orphan_keys(
     with pytest.raises(KeyConflict):
         await store.revoke(second.key.id, actor=ACTOR)
     assert (await store.get(first.key.id)).is_live(datetime.now(UTC))
-
-
-async def test_two_replicas_racing_to_revoke_the_last_two_admins_lose_cleanly(
-    pg_available: bool,
-) -> None:
-    _require_exclusive_admins()
-    left = PgKeysStore(DSN)
-    right = PgKeysStore(DSN)
-    try:
-        a = await left.create(
-            name=f"{ACTOR} race a", scopes=(ADMIN_SCOPE,), expires_at=None, actor=ACTOR
-        )
-        b = await right.create(
-            name=f"{ACTOR} race b", scopes=(ADMIN_SCOPE,), expires_at=None, actor=ACTOR
-        )
-        results = await asyncio.gather(
-            left.revoke(a.key.id, actor=ACTOR),
-            right.revoke(b.key.id, actor=ACTOR),
-            return_exceptions=True,
-        )
-        outcomes = sorted(type(result).__name__ for result in results)
-        assert outcomes == ["KeyConflict", "KeyRecord"], outcomes
-    finally:
-        await left.aclose()
-        await right.aclose()
 
 
 async def test_revoke_is_idempotent_and_audited_once(store: PgKeysStore) -> None:

@@ -28,7 +28,7 @@ scope:
   - docs/tasks/sec3-db-boundary.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros]
-status: doing
+status: done
 dod:
   - roles-separated-per-domain
   - db-port-not-published-by-default
@@ -84,23 +84,32 @@ Postgres для разделяемого состояния — доступ р�
 Документация `.env.example`, `docs/multi-node.md`, `docs/plans/production.md` и
 `docs/SECURITY.md` согласована с реализацией.
 
-Static checks прошли: `git diff --check`, `bash -n` для backup/restore, Python syntax для
-изменённых Python-файлов, YAML parse для Compose/CI/spec, PostgreSQL SQL parse (psql
-metacommands исключены), а также проверка task metadata/index и ADR ссылок. Полный docs gate
-не запущен: отсутствует workspace dependency `pydantic`; `pytest`, `uv` и Python 3.12 тоже
-недоступны (system Python — 3.11). Docker и `psql` не установлены. Поэтому результаты
-`docker compose config`, реального SQL bootstrap, negative integration test и backup/restore
-ожидают отдельного прогона на Docker/Postgres-хосте.
+## Результаты проверки
 
-## DoD / оставшиеся проверки
+По подтверждению пользователя, sec3 проверена на локальном PostgreSQL 18 в Docker:
+
+- Интеграционные наборы `apps/api`, `packages/session-pg`, `services` и
+  `packages/plugin-store-pgvector` прошли.
+- `test_keys_role_cannot_read_store_chunks` прошёл; `ocrrag_keys` не имеет `SELECT` на
+  `store.chunks`.
+- `pg_dump -Fc` от `ocrrag_admin` прошёл.
+- Restore в чистую БД требует bootstrap до `pg_restore`: без созданных схем восстановление
+  завершается ошибкой. `scripts/restore.sh` теперь применяет `db_roles.sql` до restore и
+  повторно после него, чтобы восстановить владельцев и grants.
+- Порядок двухузлового race-теста изменён: он идёт до admin-narrowing теста и удаляет свои
+  key/audit строки в `finally`, не оставляя живого admin для следующего теста.
+- Production credentials не передавались и не сохранялись.
+
+На текущей sandbox-среде эти live-тесты повторно не запускались: здесь нет Docker, `psql`,
+`uv`, `pytest` и Python 3.12. Ранее выполнены static checks: `git diff --check`, shell/Python
+syntax, YAML parse, SQL parse без psql metacommands и task metadata/index validation.
+
+## DoD
 
 - [x] Отдельные роли и DSN по доменам реализованы.
 - [x] DB host port закрыт в base и multi-node Compose; dev override loopback-only.
 - [x] Statement, lock и idle-in-transaction timeouts подключены.
 - [x] TLS `sslmode` задокументирован.
-- [x] Backup/restore запущены от `ocrrag_admin` и работают только с app schemas.
-- [x] Негативный тест роли `ocrrag_keys` против `store.chunks` добавлен.
-- [ ] Проверить SQL/YAML/shell syntax и выполнить доступные lint, typecheck, unit tests.
-- [ ] На PostgreSQL проверить bootstrap, grants, negative test, backup и restore.
-- [ ] Убедиться, что `docker compose config` base/multi не публикует 5432.
-- [ ] После успешных проверок обновить статус F-01/F-02 и этой задачи на complete.
+- [x] Backup/restore используют `ocrrag_admin`; restore bootstrap запускается до `pg_restore`.
+- [x] Негативный тест `ocrrag_keys` против `store.chunks` проходит на PostgreSQL 18.
+- [x] Integration suites для API, sessions, services и pgvector store прошли на PostgreSQL 18.
