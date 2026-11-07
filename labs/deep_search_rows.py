@@ -78,6 +78,21 @@ def tool_ids(messages: list[dict[str, Any]]) -> set[str]:
     return ids
 
 
+def user_ids(messages: list[dict[str, Any]]) -> set[str]:
+    """Chunk ids inside the user turn: the prior window, not the system's id list.
+
+    A fact-in-window row carries no tool result at all; its source chunk is in the user
+    message. Counting only tool results made every such stop invisible and forced the
+    collector to search for a fact it had already been shown.
+    """
+    ids: set[str] = set()
+    for message in messages:
+        if message.get("role") != "user":
+            continue
+        ids |= {found.strip("[]") for found in v2.CITE.findall(str(message.get("content") or ""))}
+    return ids
+
+
 def visible_text(messages: list[dict[str, Any]]) -> str:
     """What the model can actually read: the question's fragments and the tool results.
 
@@ -101,7 +116,7 @@ def covers(messages: list[dict[str, Any]], question: dict[str, Any] | None) -> t
     if question is None:
         return False, False
     source = str(question.get("source_chunk_id") or "")
-    if source and source in tool_ids(messages):
+    if source and source in (tool_ids(messages) | user_ids(messages)):
         return True, True
     reference = str(question.get("reference") or "")
     visible = visible_text(messages)
@@ -113,6 +128,14 @@ def calls_of(message: dict[str, Any]) -> list[dict[str, Any]]:
         call
         for call in (message.get("tool_calls") or [])
         if str((call.get("function") or {}).get("name")) == SEARCH_TOOL_NAME
+    ]
+
+
+def finish_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        call
+        for call in (message.get("tool_calls") or [])
+        if str((call.get("function") or {}).get("name")) == FINISH_TOOL_NAME
     ]
 
 
@@ -132,13 +155,15 @@ def states(record: dict[str, Any], question: dict[str, Any] | None) -> list[dict
             continue
         found, by_source = covers(prompt, question)
         calls = calls_of(message)
+        finishes = finish_calls(message)
         out.append(
             {
                 "prompt": prompt,
                 "found": found,
                 "by_source": by_source,
                 "calls": calls,
-                "kind": "search" if calls else "early-answer",
+                "finishes": finishes,
+                "kind": "finish" if finishes else "search" if calls else "early-answer",
             }
         )
     final = (record.get("final") or {}).get("content") or ""
@@ -262,6 +287,11 @@ def build_rows(
     for index, state in enumerate(states_):
         prompt = strip_forced_final(state["prompt"])
         if index < limit:
+            if state["kind"] == "finish":
+                # A finish before coverage is a false stop. Rebuilding it as a search would
+                # invent queries; keeping it teaches giving up on a fact that exists.
+                dropped["early_finish_state"] += 1
+                continue
             if state["kind"] != "search":
                 # The trace answered before the window covered the fact: the searcher's own move
                 # is a search, and which queries it should have written is not in the data.
@@ -270,8 +300,13 @@ def build_rows(
             completion = search_call(state["calls"][0])
             variant = "search"
         elif index == limit:
-            completion = finish_call(state["found"], seed=str(record.get("query") or ""))
-            variant = "stop" if state["found"] else "give-up"
+            found = bool(state["found"])
+            if question and question.get("unanswerable"):
+                # The source document is removed by the collector. Whatever the teacher
+                # claimed after seeing lookalike hits, the honest terminal move is false.
+                found = False
+            completion = finish_call(found, seed=str(record.get("query") or ""))
+            variant = "stop" if found else "give-up"
         else:
             continue
         rows.append(
@@ -313,6 +348,10 @@ def meta_of(
         "reference": str((question or {}).get("reference") or ""),
         "source_chunk_id": str((question or {}).get("source_chunk_id") or ""),
         "fact_elsewhere": bool((question or {}).get("fact_elsewhere")),
+        "fact_in_window": bool((question or {}).get("fact_in_window")),
+        "unanswerable": bool((question or {}).get("unanswerable")),
+        "bucket": str((question or {}).get("bucket") or ""),
+        "source_in_index": bool((question or {}).get("source_in_index")),
         "category": str((question or {}).get("category") or ""),
         "namespace": meta.get("namespace", ""),
         "spec_sha256": meta.get("spec_sha256", ""),
@@ -345,6 +384,10 @@ def audit(row: dict[str, Any]) -> str | None:
             return f"finish-in-{row['meta']['variant']}"
         if arguments["found"] != (row["meta"]["variant"] == "stop"):
             return "finish-disagrees-with-variant"
+        if row["meta"]["variant"] == "give-up" and not row["meta"].get("unanswerable"):
+            # A give-up is honest only in the world where the source document was removed.
+            # A trace that merely failed to find a fact that exists teaches surrender.
+            return "give_up_on_answerable"
         if row["meta"]["variant"] == "stop" and not (
             row["meta"]["found_by_source_chunk"] or row["meta"]["found_verbatim"]
         ):
@@ -390,10 +433,118 @@ def inherited_splits(paths: list[pathlib.Path]) -> dict[str, str]:
     return out
 
 
+def questions_index(paths: list[str]) -> dict[str, dict[str, Any]]:
+    """The question file the collector read, keyed the same way the traces name their question."""
+    if not paths:
+        return v2.questions_index()
+    out: dict[str, dict[str, Any]] = {}
+    for item in paths:
+        path = pathlib.Path(item).expanduser()
+        files = sorted(path.glob("*.jsonl")) if path.is_dir() else [path]
+        for file in files:
+            for row in v2.read_rows(file):
+                query = str(row.get("query") or row.get("question") or "")
+                if not query:
+                    continue
+                key = str(row.get("id") or "")
+                if key:
+                    out.setdefault(key, row)
+                out.setdefault(norm(query), row)
+    return out
+
+
+def question_candidates(paths: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Every question with this normalized text, not just the first one.
+
+    The plain set holds a fact-in-window row and a fact-elsewhere row for the same question
+    text. The trace carries no id, so a dict keyed by text silently gives the fact-elsewhere
+    trace the paired row's bucket, and the builder reports a bucket that is not in the trace.
+    """
+    if not paths:
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    seen: dict[str, set[str]] = {}
+    for item in paths:
+        path = pathlib.Path(item).expanduser()
+        files = sorted(path.glob("*.jsonl")) if path.is_dir() else [path]
+        for file in files:
+            for row in v2.read_rows(file):
+                query = str(row.get("query") or row.get("question") or "")
+                if not query:
+                    continue
+                key = norm(query)
+                ident = str(row.get("id") or "")
+                known = seen.setdefault(key, set())
+                if ident in known:
+                    continue
+                known.add(ident)
+                out.setdefault(key, []).append(row)
+    return out
+
+
+def resolve_question(
+    record: dict[str, Any],
+    index: dict[str, dict[str, Any]],
+    candidates: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any] | None:
+    """Pick the question that produced this trace.
+
+    `deep_traces` traces do not carry the input id; the same query can be both a paired
+    fact-in-window row and a fact-elsewhere row. The initial user turn is the discriminator:
+    a fact-in-window row has its source chunk in that window, a fact-elsewhere row does not,
+    and a corpus-empty row is the only candidate marked `unanswerable`.
+    """
+    ident = str(record.get("id") or "")
+    if ident and ident in index:
+        return index[ident]
+    query = norm(str(record.get("query") or ""))
+    found = candidates.get(query) or []
+    if not found:
+        return index.get(query)
+    if len(found) == 1:
+        return found[0]
+    unanswerable = [row for row in found if row.get("unanswerable")]
+    if len(unanswerable) == 1:
+        return unanswerable[0]
+    # A trace that searched cannot be the fact-in-window row: that row stops on the window
+    # it was given. This is the discriminator when neither source id is in the first turn.
+    if record.get("searches"):
+        elsewhere = [row for row in found if row.get("fact_elsewhere")]
+        if len(elsewhere) == 1:
+            return elsewhere[0]
+    initial = ""
+    for message in record.get("messages") or []:
+        if message.get("role") == "user":
+            initial = str(message.get("content") or "")
+            break
+    with_source = [
+        row for row in found if row.get("source_chunk_id") and f"[{row['source_chunk_id']}]" in initial
+    ]
+    if len(with_source) == 1:
+        return with_source[0]
+    without_source = [
+        row
+        for row in found
+        if row.get("source_chunk_id") and f"[{row['source_chunk_id']}]" not in initial
+    ]
+    if len(without_source) == 1:
+        return without_source[0]
+    in_window = [row for row in found if row.get("fact_in_window")]
+    if len(in_window) == 1:
+        return in_window[0]
+    return found[0]
+
+
+def template_sha(path: str) -> str:
+    if not path:
+        return v2.current_template()
+    return hashlib.sha256(pathlib.Path(path).expanduser().read_bytes()).hexdigest()
+
+
 def build(args: argparse.Namespace) -> int:
     traces: list[dict[str, Any]] = []
     skipped: collections.Counter[str] = collections.Counter()
-    template = v2.current_template()
+    template = template_sha(getattr(args, "template", ""))
     for pattern in args.traces:
         for name in sorted(
             pathlib.Path(pattern).expanduser().parent.glob(pathlib.Path(pattern).expanduser().name)
@@ -415,8 +566,15 @@ def build(args: argparse.Namespace) -> int:
     if not traces:
         raise SystemExit(f"нет трейсов: {args.traces} (пропущено {dict(skipped)})")
 
-    questions = v2.questions_index()
-    _, _, kwargs = v2.header()
+    questions = questions_index(getattr(args, "questions", []))
+    candidates = question_candidates(getattr(args, "questions", []))
+    # The v1.1 header is only a fallback for a trace set collected without the question file.
+    # Searcher rows always pass `--questions`, and the v1.1 directory is a Mac artefact that
+    # does not exist on the Colab stand; reading it there is a hard crash, not a fallback.
+    if questions:
+        kwargs = {"enable_thinking": False}
+    else:
+        _, _, kwargs = v2.header()
     # The row must carry the tool block the serving plugin sends, not a copy of it that drifts:
     # the schema comes from the plugin, and the `k` cap from the budget the traces recorded.
     budgets = {int((record.get("limits") or {}).get("search_k") or 0) for record in traces}
@@ -433,7 +591,7 @@ def build(args: argparse.Namespace) -> int:
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for record in traces:
-        question = questions.get(norm(str(record.get("query") or "")))
+        question = resolve_question(record, questions, candidates)
         made, gone = build_rows(record, question, tools, kwargs)
         dropped.update({key: value for key, value in gone.items() if key != "over_search_states"})
         dropped["over_search_states"] += gone["over_search_states"]
@@ -456,6 +614,12 @@ def build(args: argparse.Namespace) -> int:
     # Split by document, never by question: one document must not straddle train and val. The
     # answerer's decision is reused where it exists, so both datasets hold out the same documents.
     inherited = inherited_splits([pathlib.Path(item).expanduser() for item in args.split_from])
+    if getattr(args, "questions", []):
+        for question in questions.values():
+            document = str(question.get("document_id") or "")
+            split = str(question.get("split") or "")
+            if document and split:
+                inherited.setdefault(document, split)
     from_answerer = 0
     for row in rows:
         document = row["meta"]["document_id"]
@@ -477,6 +641,7 @@ def build(args: argparse.Namespace) -> int:
         "val": len(val),
         "test": len(test),
         "variants": dict(counts),
+        "buckets": dict(collections.Counter(row["meta"]["bucket"] for row in rows if row["meta"]["bucket"])),
         "found_by_source_chunk": sum(1 for row in rows if row["meta"]["found_by_source_chunk"]),
         "found_verbatim": sum(1 for row in rows if row["meta"]["found_verbatim"]),
         "dropped": dict(dropped),
@@ -515,6 +680,17 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument("--traces", action="append", default=[])
     build_parser.add_argument("--out", type=pathlib.Path, required=True)
     build_parser.add_argument(
+        "--questions",
+        action="append",
+        default=[],
+        help="question file(s) from searcher_prepare; default: the old deep-v2 question index",
+    )
+    build_parser.add_argument(
+        "--template",
+        default="",
+        help="spec template whose hash the traces recorded; default: replay-giga-deep-trace.yaml",
+    )
+    build_parser.add_argument(
         "--split-from",
         action="append",
         default=[],
@@ -527,7 +703,7 @@ def main(argv: list[str] | None = None) -> int:
             str(v2.TRACE_DIR / "deep-only-s*.jsonl"),
             str(v2.TRACE_DIR / "deep-replay-mac.jsonl"),
         ]
-    if not args.split_from:
+    if not args.split_from and not args.questions:
         args.split_from = [str(v2.STATE / "sft/dataset/deep-v2")]
     return int(args.func(args))
 

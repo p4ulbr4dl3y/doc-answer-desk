@@ -26,6 +26,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -49,7 +50,7 @@ from deep_fact import (  # noqa: F401  (re-exported: the builder is where caller
     fact_in,
     norm,
 )
-from ocrrag_core import LlmFailed, load_spec, pack
+from ocrrag_core import LlmFailed, TransientError, load_spec, pack
 from ocrrag_core.pipeline import Pipeline
 from ocrrag_lib_answer import user_message
 from ocrrag_lib_llm import ChatClient
@@ -262,9 +263,16 @@ class Builder:
         # clock, and the dataset only needs 30-35% refusals, not one per chunk. The choice is a
         # hash of the chunk, so a resumed run makes exactly the same decisions.
         self.negatives_share = 1.0
+        # A reasoning teacher spends its token budget before it writes anything: beam-free
+        # returns `finish_reason=length` with empty content at 400 tokens. Raise both budgets
+        # for such a model; the defaults stay the measured deepseek ones.
+        self.question_tokens = int(os.environ.get("SFT_QUESTION_TOKENS", "0") or 0)
+        self.judge_tokens = int(os.environ.get("SFT_JUDGE_TOKENS", "40") or 40)
         self.run: sft_runs.Run | None = None
         # Only a provider that publishes a price can be charged in dollars.
-        self.priced = bool(config.get("api_key"))
+        # A flat-free model reports `cost: 0`; multiplying its tokens by the paid list price
+        # would print a dollar figure nobody was charged. `None` is the honest value.
+        self.priced = bool(config.get("api_key")) and "free" not in str(config.get("model") or "")
         self.cost = {"prompt": 0, "completion": 0, "calls": 0, "unpriced": 0}
         self.titles: dict[str, str] = {}
 
@@ -333,6 +341,8 @@ class Builder:
         for attempt, (temperature, max_tokens) in enumerate(
             ((0.0, 400), (0.4, 500), (0.8, 600)), 1
         ):
+            if self.question_tokens:
+                max_tokens = self.question_tokens + 400 * (attempt - 1)
             with sft_runs.tag(
                 f"question:{chunk['chunk_id']}" + (f":{attempt}" if attempt > 1 else "")
             ):
@@ -362,7 +372,7 @@ class Builder:
                             + f"\nФрагменты:\n{self.shown_text(hits)}",
                         },
                     ],
-                    max_tokens=40,
+                    max_tokens=self.judge_tokens,
                 )
             verdict = extract_json(reply.content).get("answerable")
         except (ValueError, KeyError, json.JSONDecodeError):
@@ -815,7 +825,11 @@ async def build(args: argparse.Namespace) -> int:
                 try:
                     made = await builder.sample(chunk)
                     break
-                except (LlmFailed, TimeoutError, OSError) as exc:
+                # Rerank/embedding transports raise `TransientError`, not `LlmFailed`: before
+                # this tuple grew, one reranker timeout threw away the chunk on the first try.
+                # `ValueError` is the teacher answering with an empty/non-JSON body after its
+                # own retries; that is a bad response, not a permanent chunk defect.
+                except (LlmFailed, TransientError, TimeoutError, OSError, ValueError) as exc:
                     if attempt == RETRIES:
                         run.error(f"chunk:{chunk['chunk_id']}", exc)
                         print(

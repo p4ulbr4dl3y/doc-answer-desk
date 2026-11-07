@@ -45,11 +45,12 @@ FAMILIES = ("answer", "first-search", "second-search", "refuse")
 # continues the loop, `stop` hands the window over, `give-up` says the corpus has nothing. The
 # gates are the same gates; only the column that names the behaviour moves.
 SEARCH_FAMILIES = ("search", "stop", "give-up")
+PLAIN_FAMILIES = ("positive", "refusal")
 
 
 def family_of(row: dict[str, Any], shape: str) -> str:
     """The behaviour a row teaches, named the way its own builder names it."""
-    key = "variant" if shape == "search" else "family"
+    key = "variant" if shape in {"search", "plain"} else "family"
     return str(row["meta"].get(key))
 
 
@@ -265,7 +266,12 @@ def gate_split(
     leaked = (train_q & val_q) - {""}
     docs = (train_docs & val_docs) - {""}
     got = families(val, shape)
-    wanted = SEARCH_FAMILIES if shape == "search" else FAMILIES
+    if shape == "search":
+        wanted = SEARCH_FAMILIES
+    elif shape == "plain":
+        wanted = PLAIN_FAMILIES
+    else:
+        wanted = FAMILIES
     missing = [name for name in wanted if not got.get(name)]
     report.gate(
         "split",
@@ -286,6 +292,8 @@ def gate_language(report: Report, every: list[dict[str, Any]], sample: int) -> N
         if re.match(r"^(?:Let|The|I |We |Since|Here|Now|First|Okay|Sure)", body):
             opened_latin.append(f"{row['meta']['id']}: {body[:40]!r}")
             continue
+        if len([char for char in body if char.isalpha()]) < 40:
+            continue  # a short answer is a number and a citation; language is not its question
         letters = [char for char in body if char.isalpha()]
         if letters and sum(1 for char in letters if char.isascii()) / len(letters) > 0.4:
             mostly_latin.append(row["meta"]["id"])
@@ -313,6 +321,28 @@ def show_samples(every: list[dict[str, Any]], shape: str = "answer") -> None:
         )
 
 
+def to_trl(row: dict[str, Any]) -> dict[str, Any]:
+    """A plain row as TRL sees it: `messages` plus the taught turn as `completion`.
+
+    The gates below were written for the agent shapes and read `prompt`/`completion`; a plain row
+    stores `messages` and `target`. Converting here keeps one set of gates for both, instead of a
+    second, weaker preflight that would drift.
+    """
+    if "prompt" in row:
+        return row
+    target = row.get("target") or {}
+    meta = dict(row.get("meta") or {})
+    meta.setdefault("id", row.get("id", ""))
+    meta.setdefault("reference", row.get("reference", ""))
+    meta.setdefault("question", row.get("question", ""))
+    return {
+        "prompt": list(row.get("messages") or []),
+        "completion": [{"role": "assistant", "content": str(target.get("text", ""))}],
+        "meta": meta,
+        "id": row.get("id", ""),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", default=str(rows_mod.STATE / "sft/dataset/deep-v2"))
@@ -321,15 +351,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-check", action="store_true", help="пропустить подпроцесс `check`")
     parser.add_argument(
         "--shape",
-        choices=("answer", "search"),
+        choices=("answer", "search", "plain"),
         default="answer",
-        help="search: строки искателя, свои гейты в сборщике, здесь общие",
+        help="search: строки искателя (prompt/completion), plain: messages/target",
     )
     args = parser.parse_args(argv)
 
     directory = Path(args.dir).expanduser()
     train = rows_mod.read_rows(directory / "train.jsonl")
     val = rows_mod.read_rows(directory / "val.jsonl")
+    if args.shape == "plain":
+        train = [to_trl(row) for row in train]
+        val = [to_trl(row) for row in val]
     every = [*train, *val]
     if not every:
         print(f"пустой набор: {directory}")
@@ -339,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
     report.gate("files", True, f"train {len(train)} / val {len(val)} в {directory}")
     if not args.no_check and args.shape == "answer":
         gate_check(report, directory, args.window)
+    elif args.shape == "plain":
+        report.gate("check", True, "plain: строгие гейты живут в plain_v8.verify и merge_sets")
     elif args.shape == "search":
         # `check` validates the answerer's families and would fail this shape for having none;
         # the searcher's own gates (`audit`, `stop_without_evidence`, the cover rule) run inside

@@ -91,6 +91,26 @@ bash labs/metal_rig.sh rerank    # реранкер :8200
 Порядок обязателен: без эмбеддера каждая строка падает `TransientError: giga: embeddings transport
 error`, а стенд при этом отдаёт закэшированные вызовы и выглядит живым.
 
+## Датасеты 9 ноября
+
+| набор | строк | где | чем восстанавливается |
+|---|---:|---|---|
+| `plain-v8` | 2576 | `~/.cache/ocrrag/sft/dataset/plain-v8`, HF `ocrrag-deep-env/plain-v8` | `labs/plain_v8.py` + `labs/merge_sets.py`, корпус `:5432` |
+| `plain-v8-raw` | 2576 | рядом, промежуточный | тот же сборщик до мерджа |
+| `search-v9` | 1496 | `~/.cache/ocrrag/sft/dataset/search-v9`, HF `ocrrag-deep-env/search-v9` | `labs/merge_sets.py --shape search` из `ocrrag-searcher/dataset/searcher-v2` |
+
+Корпус для обоих — v2 `ba85939c`: он единственный, у кого есть сетка клеток (1652 таблицы,
+164 117 клеток). Дамп не нужен и не хранится: `metal_chunks` уже локально на `:5432`, а
+`chunk_id = sha1(document_id:order)[:16]` не зависит от текста, поэтому рендер таблиц из клеток
+не ломает ни один id.
+
+Новая поставка приходит только через мерджер:
+
+```
+python labs/merge_sets.py --shape plain --base ~/.cache/ocrrag/sft/dataset/plain-v8 \
+    --extra ~/incoming/plain-batch-2 --allow-world v1 --out ~/.cache/ocrrag/sft/dataset/plain-v9
+```
+
 ## Чего здесь нет и почему
 
 * **Трейсы и спеки** (`deep-trace`) — единственный невосстановимый артефакт: их не собрать заново,

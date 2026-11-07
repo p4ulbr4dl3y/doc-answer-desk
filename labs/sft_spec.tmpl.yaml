@@ -2,8 +2,8 @@
 # ru-reranker-edge-150m on :8090, plain answerer over opencode-go (deepseek-v4.1-flash).
 # Secrets and the DSN are injected by sft_rig.render_spec(); this file is a template.
 version: "2"
-corpus: doc2seek-distill
-corpus_version: uocr2-q4km-ru-20261028
+corpus: __CORPUS__
+corpus_version: __CORPUS_VERSION__
 
 options:
   budget: {deadline_s: 900, stage_deadline_s: 900}
@@ -29,7 +29,16 @@ stages:
       table: __NS_TABLE__
   - port: reranker
     plugin: llamacpp
-    config: {base_url: "http://127.0.0.1:8090", model: ru-reranker-edge-150m, batch: 8}
+    config:
+      base_url: "__RERANK_BASE_URL__"
+      model: ru-reranker-edge-150m
+      # Four documents per request: llama-server has four slots, and an eight-document
+      # request is accepted but its response never arrives over the tunnel.
+      batch: 4
+      # A remote reranker adds a tunnel hop; 120s is the local socket default and it is too
+      # tight when one request queues behind five other builders.
+      timeout_s: __RERANK_TIMEOUT_S__
+      api_key: "__RERANK_KEY__"
   - port: answerer
     plugin: plain
     escalate_to: deep
@@ -39,21 +48,21 @@ stages:
       api_key: "__ANSWERER_KEY__"
       headers:
         x-opencode-session: "__OPENCODE_SESSION__"
-        user-agent: "opencode/1.0"
+        user-agent: "__ANSWERER_USER_AGENT__"
       # deepseek-v4.1-flash thinks by default; `none` keeps `content` from being eaten by
       # `reasoning_content` (the failure mode the LFM3 runs hit with `--reasoning on`).
       # Structured verdict instead of the `ОТКАЗ:` marker: the model answers a JSON object,
       # so `refused` stops depending on a marker deepseek keeps forgetting to print.
       json_verdict: true
       extra_body:
-        reasoning_effort: none
+        # __REASONING_EFFORT_PLAIN__
         # Провайдеру заказывается объект, а не схема: `json_schema` a6api молча игнорирует и
         # отдаёт прозу, а форма всё равно задана системным промптом. `extra_body` перекрывает
         # вычисляемый `response_format` - это и есть штатный escape hatch в `PlainSettings`.
         response_format:
           type: json_object
       # 1200 leaves room for a 1-4 sentence Russian answer plus 8 citations.
-      max_tokens: 1200
+      max_tokens: __ANSWERER_MAX_TOKENS__
       # A repair would resend an assistant turn without `reasoning_content`, which this
       # provider requires on assistant messages; a cut answer stays marked instead.
       repair_truncated: false
@@ -80,11 +89,10 @@ stages:
       api_key: "__ANSWERER_KEY__"
       headers:
         x-opencode-session: "__OPENCODE_SESSION__"
-        user-agent: "opencode/1.0"
+        user-agent: "__ANSWERER_USER_AGENT__"
       # `json_verdict` здесь НЕ включать: со `response_format` модель отвечает сразу и
       # перестаёт звать тул (0 поисков за прогон), то есть теряется весь смысл ступени.
-      extra_body:
-        reasoning_effort: none
+      # __REASONING_EFFORT_AGENT__
       max_steps: 6
       max_tool_calls: 10
       max_tool_calls_per_step: 3
@@ -98,7 +106,7 @@ stages:
       max_tool_result_chars: 32000
       max_history_tokens: 1500
       context_window: 32768
-      max_tokens: 1200
+      max_tokens: __ANSWERER_MAX_TOKENS__
       temperature: 0.0
       turn_budget_s: 90
       final_reserve_s: 15

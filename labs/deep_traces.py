@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextvars
 import glob
 import hashlib
 import json
@@ -163,10 +164,15 @@ def _provenance(args: argparse.Namespace, spec_path: Path, spec: Any) -> dict[st
     deep = spec.stages[-1]
     config = deep.config or {}
     headers = config.get("headers") or {}
+    # The searcher spec is rendered from labs/searcher_spec.tmpl.yaml; the module-level
+    # TEMPLATE is the older deep-trace config. The dataset gate compares the trace with
+    # the template named by the caller, so record that one when it is supplied.
+    template = Path(os.environ.get("DEEP_TRACE_TEMPLATE") or TEMPLATE)
     return {
         "spec_path": str(spec_path),
         "spec_sha256": _sha256_file(spec_path),
-        "template_sha256": _sha256_file(TEMPLATE),
+        "template_sha256": _sha256_file(template),
+        "template_path": str(template),
         "corpus": spec.corpus,
         "corpus_version": spec.corpus_version,
         "model": config.get("model", ""),
@@ -400,8 +406,11 @@ async def deep_only(args: argparse.Namespace) -> int:
         raise RuntimeError("spec has no answerer id=deep")
     # The plugin writes the trace, so the plugin is where the provenance goes.
     deep.with_trace_meta(provenance)
-    try:
-        for number, row in enumerate(pending, 1):
+    slots = asyncio.Semaphore(max(1, args.concurrency))
+    sink = asyncio.Lock()
+
+    async def one(number: int, row: dict[str, Any]) -> None:
+        async with slots:
             started = time.monotonic()
             record: dict[str, Any] = {
                 "id": row.get("id", ""),
@@ -410,6 +419,9 @@ async def deep_only(args: argparse.Namespace) -> int:
                 "variant": row.get("variant", ""),
                 "category": row.get("category", ""),
                 "fact_elsewhere": bool(row.get("fact_elsewhere")),
+                "fact_in_window": bool(row.get("fact_in_window")),
+                "bucket": str(row.get("bucket") or ""),
+                "unanswerable": bool(row.get("unanswerable")),
                 "answerer": "deep-direct",
                 "spec_sha256": provenance["spec_sha256"],
                 "namespace": provenance["namespace"],
@@ -421,11 +433,21 @@ async def deep_only(args: argparse.Namespace) -> int:
             for attempt in range(1, args.retries + 1):
                 try:
                     hits = await pipeline.retrieve(row["query"], k=spec.options.retrieve.k)
-                    wanted = {str(chunk) for chunk in row.get("hits") or ()}
-                    chosen = [hit for hit in hits if hit.chunk.id in wanted]
+                    order = [str(chunk) for chunk in row.get("hits") or ()]
+                    wanted = set(order)
+                    by_id = {hit.chunk.id: hit for hit in hits if hit.chunk.id in wanted}
+                    # Keep the recorded order: a fact-in-window row puts its source first,
+                    # and the deployed window is capped at two hits.
+                    chosen = [by_id[chunk] for chunk in order if chunk in by_id]
                     # The ids are stable across re-ingests, but a changed chunker would not
                     # find them: fall back to the current window instead of calling deep blind.
                     shown = chosen or hits
+                    if row.get("fact_in_window") is False and row.get("source_chunk_id"):
+                        # A fact-elsewhere row must not accidentally start with its own
+                        # source: the point of the row is that the fact was not in the
+                        # plain window, so the searcher has to go and find it.
+                        source = str(row["source_chunk_id"])
+                        shown = [hit for hit in shown if hit.chunk.id != source]
                     prior = PriorAttempt(
                         refusal_text=str(row.get("refusal_text") or ""),
                         chunk_ids=tuple(hit.chunk.id for hit in shown),
@@ -450,18 +472,25 @@ async def deep_only(args: argparse.Namespace) -> int:
                     error = f"{type(exc).__name__}: {exc}".strip()[:400]
                     record["attempts"] = attempt
                     if attempt < args.retries:
-                        # Blocked on purpose: the run is one question at a time and a fire-and-
-                        # forget retry would put two searches on a dying reranker.
+                        # A retry must not leave the other slots idle; only this row backs off.
                         await asyncio.sleep(min(30.0, 3.0 * attempt))
             if error:
                 record.update({"error": error})
             record["seconds"] = round(time.monotonic() - started, 1)
-            _append(summary, record)
-            sys.stdout.write(json.dumps(record, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            async with sink:
+                _append(summary, record)
+                sys.stdout.write(json.dumps(record, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
             sys.stderr.write(
                 f"[{number}/{len(pending)}] {record.get('seconds')}s {row['query'][:60]}\n"
             )
+
+    try:
+        if max(1, args.concurrency) == 1:
+            for number, row in enumerate(pending, 1):
+                await one(number, row)
+        else:
+            await asyncio.gather(*(one(number, row) for number, row in enumerate(pending, 1)))
     finally:
         await pipeline.aclose()
     provenance["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -528,6 +557,7 @@ async def fresh(args: argparse.Namespace) -> int:
             "summary_path": str(summary),
             "prior": "none",
             "initial_hits": 0,
+            "exclude_row_document": bool(args.exclude_row_document),
         }
     )
     sidecar = Path(args.provenance or (summary.with_suffix(".provenance.json"))).expanduser()
@@ -540,6 +570,32 @@ async def fresh(args: argparse.Namespace) -> int:
         # own path from the spec, and a smoke run would otherwise land in the real collection.
         deep._settings = deep._settings.model_copy(update={"trace_path": str(trace)})
     deep.with_trace_meta(provenance)
+    # A corpus-empty question must not see its own document. The plugin has no exclude knob
+    # (production does not need one), so the collector wraps its search functions and filters
+    # the row's document out of every hit. A context var keeps concurrent rows isolated.
+    excluded_document: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
+        "fresh_excluded_document", default=frozenset()
+    )
+    if args.exclude_row_document:
+        original_search = deep._search
+        original_search_many = deep._search_many
+
+        async def filtered_search(*args: Any, **kwargs: Any) -> list[Any]:
+            if original_search is None:
+                return []
+            hits = await original_search(*args, **kwargs)
+            banned = excluded_document.get()
+            return [hit for hit in hits if hit.chunk.document_id not in banned]
+
+        async def filtered_search_many(*args: Any, **kwargs: Any) -> list[Any]:
+            if original_search_many is None:
+                return []
+            hits = await original_search_many(*args, **kwargs)
+            banned = excluded_document.get()
+            return [hit for hit in hits if hit.chunk.document_id not in banned]
+
+        deep._search = filtered_search  # type: ignore[assignment]
+        deep._search_many = filtered_search_many  # type: ignore[assignment]
 
     slots = asyncio.Semaphore(max(1, args.concurrency))
     sink = asyncio.Lock()
@@ -565,9 +621,16 @@ async def fresh(args: argparse.Namespace) -> int:
             for attempt in range(1, args.retries + 1):
                 try:
                     # No window and no prior attempt: this is the prompt a first turn has.
-                    answer = await deep.answer(
-                        row["query"], (), AnswerOptions(auto_citations=False)
+                    document_id = str(row.get("document_id") or "")
+                    token = excluded_document.set(
+                        frozenset({document_id}) if document_id else frozenset()
                     )
+                    try:
+                        answer = await deep.answer(
+                            row["query"], (), AnswerOptions(auto_citations=False)
+                        )
+                    finally:
+                        excluded_document.reset(token)
                     error = ""
                     break
                 except Exception as exc:
@@ -908,6 +971,11 @@ def parser() -> argparse.ArgumentParser:
         help="attempts per row; a dead upstream must not cost the question",
     )
     first.add_argument("--provenance", default="")
+    first.add_argument(
+        "--exclude-row-document",
+        action="store_true",
+        help="remove the row's own document from every hit (corpus-empty world)",
+    )
     first.add_argument("--shuffle", type=int, default=0, help="seed; 0 keeps file order")
     first.add_argument(
         "--done-from",
@@ -964,6 +1032,12 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=3,
         help="attempts per row; a dead upstream must not cost the question",
+    )
+    direct.add_argument(
+        "--concurrency",
+        type=int,
+        default=1,
+        help="questions in flight; the stand serialises searches, the teacher does not",
     )
     direct.set_defaults(func=deep_only, is_async=True)
     return root

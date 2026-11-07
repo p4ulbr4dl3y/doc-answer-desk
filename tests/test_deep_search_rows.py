@@ -208,3 +208,45 @@ def test_the_rows_carry_the_plugin_prompt_and_tools():
     names = [tool["function"]["name"] for tool in row["tools"]]
     assert names == [SEARCH_TOOL_NAME, FINISH_TOOL_NAME]
     assert row["tools"][1]["function"]["parameters"]["required"] == ["found"]
+
+
+def test_a_duplicate_query_resolves_by_the_initial_window_and_searches():
+    """The plain set has a paired and an elsewhere row for one question text.
+
+    Collector traces carry no id, so keying only by text gives every fact-elsewhere trace the
+    paired row's bucket. The source in the first user turn, or a search when it is absent, is
+    the discriminator that survives the missing id.
+    """
+    paired = {**QUESTION, "id": "q:window", "bucket": "fact-in-window", "fact_in_window": True}
+    elsewhere = {
+        **QUESTION,
+        "id": "q:refusal",
+        "bucket": "fact-elsewhere",
+        "fact_in_window": False,
+        "fact_elsewhere": True,
+    }
+    candidates = {dsr.norm(QUESTION["query"]): [paired, elsewhere]}
+    in_window = {
+        "query": QUESTION["query"],
+        "messages": [
+            {
+                "role": "user",
+                "content": f"Вопрос: {QUESTION['query']}\n[{QUESTION['source_chunk_id']}] фрагмент",
+            }
+        ],
+        "searches": [],
+    }
+    searched = {
+        "query": QUESTION["query"],
+        "messages": [{"role": "user", "content": f"Вопрос: {QUESTION['query']}\n(пусто)"}],
+        "searches": [{"queries": ["x"]}],
+    }
+    assert dsr.resolve_question(in_window, {}, candidates)["bucket"] == "fact-in-window"
+    assert dsr.resolve_question(searched, {}, candidates)["bucket"] == "fact-elsewhere"
+
+
+def test_an_unanswerable_trace_ends_in_give_up_even_if_the_teacher_said_found():
+    question = {**QUESTION, "unanswerable": True, "bucket": "corpus-empty"}
+    rows, _ = build(trace(searches=1, cover_at=0), question)
+    assert [row["meta"]["variant"] for row in rows] == ["search", "give-up"]
+    assert rows[-1]["completion"][0]["tool_calls"][0]["function"]["arguments"] == {"found": False}
