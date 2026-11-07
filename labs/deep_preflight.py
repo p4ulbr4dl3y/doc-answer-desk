@@ -41,6 +41,16 @@ THINK_OPEN = "<\uff5cthink\uff5c>"
 THINK_CLOSE = "<\uff5c/\uff5cthink\uff5c>"
 ASCII_WORD = re.compile(r"[A-Za-z]{2,}")
 FAMILIES = ("answer", "first-search", "second-search", "refuse")
+# A searcher set is cut from the same traces but its rows are decisions, not answers: `search`
+# continues the loop, `stop` hands the window over, `give-up` says the corpus has nothing. The
+# gates are the same gates; only the column that names the behaviour moves.
+SEARCH_FAMILIES = ("search", "stop", "give-up")
+
+
+def family_of(row: dict[str, Any], shape: str) -> str:
+    """The behaviour a row teaches, named the way its own builder names it."""
+    key = "variant" if shape == "search" else "family"
+    return str(row["meta"].get(key))
 
 
 class Report:
@@ -65,8 +75,8 @@ class Report:
         return 1 if self.failed else 0
 
 
-def families(rows: list[dict[str, Any]]) -> Counter:
-    return Counter(str(row["meta"]["family"]) for row in rows)
+def families(rows: list[dict[str, Any]], shape: str = "answer") -> Counter:
+    return Counter(family_of(row, shape) for row in rows)
 
 
 def question_of(row: dict[str, Any]) -> str:
@@ -179,7 +189,7 @@ def gate_thinking(report: Report, every: list[dict[str, Any]]) -> None:
     )
 
 
-def gate_targets(report: Report, train: list[dict[str, Any]]) -> None:
+def gate_targets(report: Report, train: list[dict[str, Any]], shape: str = "answer") -> None:
     """One prompt, two different *kinds* of target - both get learned.
 
     Two `first-search` rows over one state carrying different queries are not a conflict: either
@@ -189,7 +199,7 @@ def gate_targets(report: Report, train: list[dict[str, Any]]) -> None:
     by_prompt: dict[str, set[str]] = defaultdict(set)
     for row in train:
         key = rows_mod.fingerprint({"prompt": row["prompt"], "completion": []})
-        by_prompt[key].add(str(row["meta"]["family"]))
+        by_prompt[key].add(family_of(row, shape))
     conflicts = {key: sorted(values) for key, values in by_prompt.items() if len(values) > 1}
     report.gate(
         "targets",
@@ -199,13 +209,15 @@ def gate_targets(report: Report, train: list[dict[str, Any]]) -> None:
     )
 
 
-def gate_repeats(report: Report, train: list[dict[str, Any]], val: list[dict[str, Any]]) -> None:
+def gate_repeats(
+    report: Report, train: list[dict[str, Any]], val: list[dict[str, Any]], shape: str = "answer"
+) -> None:
     """A copy must be byte-identical to a base row, must live in train, and must be counted."""
     base = {rows_mod.fingerprint(row) for row in train if not row["meta"].get("mix_copy")}
     copies = [row for row in train if row["meta"].get("mix_copy")]
     orphans = [row["meta"]["id"] for row in copies if rows_mod.fingerprint(row) not in base]
     in_val = [row["meta"]["id"] for row in val if row["meta"].get("mix_copy")]
-    per_family = Counter(str(row["meta"]["family"]) for row in copies)
+    per_family = Counter(family_of(row, shape) for row in copies)
     report.gate(
         "repeats",
         not orphans and not in_val,
@@ -216,7 +228,9 @@ def gate_repeats(report: Report, train: list[dict[str, Any]], val: list[dict[str
 COVERAGE = 0.99
 
 
-def gate_window(report: Report, every: list[dict[str, Any]], window: int) -> None:
+def gate_window(
+    report: Report, every: list[dict[str, Any]], window: int, shape: str = "answer"
+) -> None:
     """The window is a memory decision: what does not fit is dropped, and it has to be named.
 
     A row above the window is not a data defect - `--max-length` discards it at training time,
@@ -225,7 +239,7 @@ def gate_window(report: Report, every: list[dict[str, Any]], window: int) -> Non
     """
     lengths = rows_mod.token_lengths(every)
     over = [
-        (size, str(row["meta"].get("family")))
+        (size, family_of(row, shape))
         for size, row in zip(lengths, every, strict=True)
         if size > window
     ]
@@ -241,15 +255,18 @@ def gate_window(report: Report, every: list[dict[str, Any]], window: int) -> Non
     )
 
 
-def gate_split(report: Report, train: list[dict[str, Any]], val: list[dict[str, Any]]) -> None:
+def gate_split(
+    report: Report, train: list[dict[str, Any]], val: list[dict[str, Any]], shape: str = "answer"
+) -> None:
     train_q = {question_of(row) for row in train}
     val_q = {question_of(row) for row in val}
     train_docs = {row["meta"].get("document_id") for row in train}
     val_docs = {row["meta"].get("document_id") for row in val}
     leaked = (train_q & val_q) - {""}
     docs = (train_docs & val_docs) - {""}
-    got = families(val)
-    missing = [name for name in FAMILIES if not got.get(name)]
+    got = families(val, shape)
+    wanted = SEARCH_FAMILIES if shape == "search" else FAMILIES
+    missing = [name for name in wanted if not got.get(name)]
     report.gate(
         "split",
         not leaked and not docs and not missing,
@@ -280,10 +297,10 @@ def gate_language(report: Report, every: list[dict[str, Any]], sample: int) -> N
     )
 
 
-def show_samples(every: list[dict[str, Any]]) -> None:
+def show_samples(every: list[dict[str, Any]], shape: str = "answer") -> None:
     """Ten numbers are not the same as one row: the shape has to be read at least once."""
-    for name in FAMILIES:
-        row = next((item for item in every if item["meta"]["family"] == name), None)
+    for name in SEARCH_FAMILIES if shape == "search" else FAMILIES:
+        row = next((item for item in every if family_of(item, shape) == name), None)
         if row is None:
             continue
         target = row["completion"][0]
@@ -302,6 +319,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--window", type=int, default=25856)
     parser.add_argument("--sample", type=int, default=40, help="строк на рендер-гейты")
     parser.add_argument("--no-check", action="store_true", help="пропустить подпроцесс `check`")
+    parser.add_argument(
+        "--shape",
+        choices=("answer", "search"),
+        default="answer",
+        help="search: строки искателя, свои гейты в сборщике, здесь общие",
+    )
     args = parser.parse_args(argv)
 
     directory = Path(args.dir).expanduser()
@@ -314,17 +337,22 @@ def main(argv: list[str] | None = None) -> int:
 
     report = Report()
     report.gate("files", True, f"train {len(train)} / val {len(val)} в {directory}")
-    if not args.no_check:
+    if not args.no_check and args.shape == "answer":
         gate_check(report, directory, args.window)
+    elif args.shape == "search":
+        # `check` validates the answerer's families and would fail this shape for having none;
+        # the searcher's own gates (`audit`, `stop_without_evidence`, the cover rule) run inside
+        # the builder, and what is left here is the set-level truth both shapes share.
+        report.gate("check", True, "search: гейты строк живут в сборщике (audit)")
     gate_parity(report, every, args.sample)
     gate_thinking(report, every)
-    gate_targets(report, train)
-    gate_repeats(report, train, val)
-    gate_window(report, every, args.window)
-    gate_split(report, train, val)
+    gate_targets(report, train, args.shape)
+    gate_repeats(report, train, val, args.shape)
+    gate_window(report, every, args.window, args.shape)
+    gate_split(report, train, val, args.shape)
     gate_language(report, every, args.sample)
     print()
-    show_samples(every)
+    show_samples(every, args.shape)
     print()
     return report.dump()
 
