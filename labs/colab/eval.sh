@@ -104,6 +104,24 @@ jstart() { # jstart <driver-file> <name> - the same hiccup, and `job start` is i
     done
     return 1
 }
+await_job() { # await_job <name> <iterations> - poll a detached box job, 10 s per iteration
+    local name=$1 iters=$2 state=missing code=-1 _
+    for _ in $(seq 1 "$iters"); do
+        read -r state code <<<"$(colab job ls | python3 -c '
+import json, sys
+job = {j["job"]: j for j in json.load(sys.stdin)["jobs"]}.get(sys.argv[1]) or {}
+code = job.get("exit_code")
+print(job.get("state", "missing"), -1 if code is None else code)
+' "$name")"
+        [ "$state" = done ] && break
+        sleep 10
+    done
+    if [ "$state" != done ] || [ "$code" != 0 ]; then
+        echo "задача $name не встала (state=$state, code=$code): colabx -a $ACC job logs $name" >&2
+        return 1
+    fi
+    return 0
+}
 driver() { # driver <name> <args...>: a job is a python file with no arguments, so args go here
     local name="$1"; shift
     local file="$STATE/$name.py"
@@ -142,23 +160,19 @@ else
         -e $BOX/packages/lib-uocr-format -e $BOX/packages/plugin-answerer-agent \
         -e $BOX/packages/plugin-answerer-plain)" "install-${SHA:0:12}" \
         || { echo "установка не запустилась" >&2; exit 1; }
-    state=missing
-    code=-1
-    for _ in $(seq 1 120); do
-        read -r state code <<<"$(colab job ls | python3 -c '
-import json, sys
-job = {j["job"]: j for j in json.load(sys.stdin)["jobs"]}.get(sys.argv[1]) or {}
-code = job.get("exit_code")
-print(job.get("state", "missing"), -1 if code is None else code)
-' "install-${SHA:0:12}")"
-        [ "$state" = done ] && break
-        sleep 10
-    done
-    if [ "$state" != done ] || [ "$code" != 0 ]; then
-        echo "установка не встала (state=$state, code=$code): colabx -a $ACC job logs install-${SHA:0:12}" >&2
-        exit 1
-    fi
+    await_job "install-${SHA:0:12}" 120 || exit 1
     echo "$SHA" >"$STATE/src.sha"
+fi
+
+# The box needs a hub token for the model and for the rows, and a rented box that vanished takes
+# `/content/.hf_token` with it: a fresh box has none, and the download then fails 401.
+if ! box "test -f $BOX/.hf_token && echo have" | grep -q have; then
+    token=$(cat "$HOME/.cache/huggingface/token" 2>/dev/null ||
+        rg -o 'HF_TOKEN=\S+' "$HOME/.zshrc" 2>/dev/null | head -1 | cut -d= -f2)
+    [ -n "$token" ] || { echo "нет HF-токена: ни ~/.cache/huggingface/token, ни HF_TOKEN в ~/.zshrc" >&2; exit 1; }
+    printf '%s' "$token" >"$STATE/hf_token"
+    put "$STATE/hf_token" "$BOX/.hf_token" || { echo "токен не залился" >&2; exit 1; }
+    echo "  токен хаба на бокс"
 fi
 
 echo "== 2/5 строки =="
@@ -169,11 +183,12 @@ else
     case "$ROWS" in
         hf:*) spec=${ROWS#hf:}; hub=${spec%%:*}; path=${spec#*:}
               BOX_ROWS="$BOX/data/$path"
-              box "python - <<'PY'
-from huggingface_hub import hf_hub_download
-token = open('$BOX/.hf_token').read().strip()
-print(hf_hub_download('$hub', '$path', repo_type='dataset', token=token, local_dir='$BOX/data'))
-PY" >/dev/null || { echo "не скачал строки с хаба" >&2; exit 1; } ;;
+              echo "  качаю строки с хаба"
+              jstart "$(driver dlrows-${SHA:0:8} python3 $BOX/labs/colab/get_model.py \
+                  --repo "$hub" --file "$path" --dir "$BOX/data" --repo-type dataset \
+                  --token-file "$BOX/.hf_token")" "dlrows-${SHA:0:8}" \
+                  || { echo "скачивание строк не запустилось" >&2; exit 1; }
+              await_job "dlrows-${SHA:0:8}" 60 || exit 1 ;;
         *) echo "--rows принимает hf:<repo>:<path>, иначе --local-rows <файл>" >&2; exit 2 ;;
     esac
 fi
@@ -184,12 +199,15 @@ MODEL="$MODEL_DIR/$TAG/LFM3-1.7B-plain-Q4_K_M.gguf"
 if box_up 8083; then
     echo "модель уже отвечает на :8083"
 else
-    box "test -f $MODEL && echo yes" | grep -q yes || box "python - <<'PY'
-from huggingface_hub import hf_hub_download
-token = open('$BOX/.hf_token').read().strip()
-print(hf_hub_download('$HUB_GGUF-$TAG', 'LFM3-1.7B-plain-Q4_K_M.gguf', token=token,
-                      local_dir='$MODEL_DIR/$TAG'))
-PY" >/dev/null
+    # A gigabyte through one `sh` call is the same wedge as the install: detached job, then poll.
+    if ! box "test -f $MODEL && echo yes" | grep -q yes; then
+        echo "  качаю модель $TAG на бокс (отдельной задачей)"
+        jstart "$(driver dl-${TAG}-${SHA:0:8} python3 $BOX/labs/colab/get_model.py \
+            --repo "$HUB_GGUF-$TAG" --file LFM3-1.7B-plain-Q4_K_M.gguf \
+            --dir "$MODEL_DIR/$TAG" --token-file "$BOX/.hf_token")" "dl-${TAG}-${SHA:0:8}" \
+            || { echo "скачивание не запустилось" >&2; exit 1; }
+        await_job "dl-${TAG}-${SHA:0:8}" 180 || exit 1
+    fi
     # No `--ctx`: serve_gguf sizes it as `slots * 12288`, because llama.cpp *divides* the window
     # between the slots and a folded row needs ~9.4k tokens of it. A smaller one loses rows as
     # `errors` and the report then reads as a model failure.
