@@ -27,7 +27,7 @@ scope:
   - docs/multi-node.md
   - docs/tasks/sec0-hardening-zeros.md
   - docs/tasks/README.md
-status: planned
+status: doing
 dod:
   - db-password-fail-closed
   - images-pinned-by-digest
@@ -76,6 +76,26 @@ dod:
   оператор — аутентифицированный `/info`. Урезание содержимого осталось альтернативой.
 - Тесты 1–6 из `docs/plans/security.md` → «Негативные тесты» живут в `tests/security/`
   (герметичные, без docker); digest-пины проверяются парсингом YAML в тесте, а не глазами.
+
+## Сделано / осталось
+
+Сделано (в ветке): 0.1 `dsn_policy.py` + вызов в `create_app` + `apps/api/tests/test_dsn_policy.py`;
+0.3 `RouteClass.auth`, `public_client_ip`, `_charge_failed_auth` + тесты в
+`apps/api/tests/test_rate_limit.py`; 0.4 `MAX_IMAGE_PIXELS`/`open_image`/`ImageTooLarge` в
+`ocrrag-lib-storage` + `packages/lib-storage/tests/test_images.py`, все шесть точек
+декодирования переведены на `open_image`; 0.5 `/info` только в `off`-режиме, `/readyz` без
+namespace; 0.6 `DEFAULT_SCOPES` без `keys:admin`. Негативные тесты 1, 3, 4, 5, 6 — в дереве,
+`tests/security/test_http_defaults.py` покрывает 5 и 6.
+
+Осталось: 0.2 — `scripts/pin_image_digests.py` написан и проверен на `--list`/`--check`, но
+реестры (docker.io, ghcr.io) недоступны из среды разработки, поэтому digest'ы не проставлены;
+`tests/test_deploy_images.py` держит xfail-ратчет. Прогнать скрипт на хосте с доступом к
+реестрам и снять маркер. Негативный тест 2 (compose содержит `@sha256:`) — тот же ратчет.
+
+Не проверено в среде разработки: `make check` и `make test` требуют Python 3.12, которого
+здесь нет (в `packages/core/src/ocrrag_core/tracing.py` — PEP-695 `type`-алиас). Прогнать
+`uv lock` (в lock внесены три записи о зависимостях вручную: `ocrrag-lib-storage` + pillow,
+`ocrrag-lib-pdf` + `ocrrag-lib-storage`, `ocrrag-plugin-ocr-paddle` + `ocrrag-lib-storage`).
 
 ## DoD
 
