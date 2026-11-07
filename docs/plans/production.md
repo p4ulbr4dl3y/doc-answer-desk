@@ -165,11 +165,20 @@
    PostgreSQL 16.2; в CI — integration job против compose-Postgres на 127.0.0.1:55432).
    Реестр-level двухузловой e2e осознанно не пишем (недетерминированность пробуждения
    claim-цикла); доказательство кластерных свойств — на уровне журнала.
-5. **B5. Деплой и документы.** `compose.multi.yaml` (2+ реплики api, общий DSN, общий
-   blob mount/`OCRAG_BLOBS=pg`), `docs/multi-node.md` переводится из спецификации в
-   описание реальности (env-матрица, миграции на деплое с advisory lock, бэкапы включая
-   блобы, ротация токенов — rolling restart, лимиты на LB, troubleshooting «зависшие
-   running» → истёкший lease → перезахват).
+5. **B5. Деплой и документы.** (Реализовано, as-built.) `compose.multi.yaml`
+   (db + 2 реплики api без публикуемых портов + web edge; общий DSN из `.env`,
+   `OCRAG_*_BACKEND=pg`, `OCRAG_BLOBS=pg`, общий `tokens.txt` ro-mount; рост —
+   `docker compose -f compose.multi.yaml up -d --scale api=N`). `apps/web/nginx.conf`
+   резолвит `api` через docker DNS на каждый запрос (round-robin по репликам).
+   `docs/multi-node.md` переписан из спецификации в описание реальности: env-матрица
+   (все `OCRAG_*`, с default), быстрый старт на N узлах, миграции (идемпотентный DDL на
+   старте, rolling-safe; не-аддитивные — только одноразовый шаг под `pg_advisory_lock`),
+   бэкапы (`pg_dump` покрывает всё, включая блобы в pg-режиме), ротация токенов и
+   rolling restart по репликам, лимиты (per-node + LB `limit_req`; `MAX_PENDING_JOBS=32`
+   — кластерный), troubleshooting («зависшие running» → истёкший lease → sweeper;
+   разошедшиеся бэкенды между узлами → выровнять env). Шаг `docker compose config -q`
+   в CI не добавлен: интеграционный токен не имеет `workflows`-права; валидацию держать
+   в релизном чеклисте (см. docs/tasks/b5-deploy-docs.md).
 6. **B6. Двухузловый e2e.** Integration-сценарий «две реплики api, один Postgres»:
    ingest делится на claimed units без пересечений, сессия видна с обоих узлов, рестарт
    узла посреди ingest не дублирует OCR. В CI — опционально (маркер integration) или
