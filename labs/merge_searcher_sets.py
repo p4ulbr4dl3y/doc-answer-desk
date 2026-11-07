@@ -269,7 +269,7 @@ def merge(
         out / "mix.jsonl",
         [
             {
-                "id": row.get("id"),
+                "id": row.get("id") or ((row.get("meta") or {}).get("id")),
                 "source": row["_source"],
                 "split": split,
                 "variant": variant_of(row),
