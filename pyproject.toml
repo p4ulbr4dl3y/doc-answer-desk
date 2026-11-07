@@ -26,6 +26,8 @@ ocrrag-lib-llm = { workspace = true }
 ocrrag-lib-layout = { workspace = true }
 ocrrag-lib-pdf = { workspace = true }
 ocrrag-lib-storage = { workspace = true }
+ocrrag-lib-fsutil = { workspace = true }
+ocrrag-lib-pgstate = { workspace = true }
 
 [tool.ruff]
 line-length = 100

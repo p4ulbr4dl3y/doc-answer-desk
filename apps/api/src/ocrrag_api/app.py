@@ -45,9 +45,9 @@ from ocrrag_services import (
 from pydantic import ValidationError as ModelValidationError
 
 from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
-from .dsn_policy import assert_databases_are_not_public_secrets
+from ocrrag_lib_pgstate import assert_databases_are_not_public_secrets
 from .edge import EdgeSettings, edge_middleware
-from .jobs import (
+from ocrrag_services.jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
     JobNotRetryable,
@@ -55,9 +55,16 @@ from .jobs import (
     JobRegistry,
     JobRetryActive,
 )
-from .jobs_backend import open_jobs_ledger
-from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, validate_key_ttl_configuration
-from .keys_backend import KeyStoreLike, open_keys_store
+from ocrrag_services.jobs import open_jobs_ledger
+from ocrrag_services.keys import (
+    Bucket,
+    KeyConflict,
+    KeyInvalid,
+    KeyNotFound,
+    KeyStoreLike,
+    open_keys_store,
+    validate_key_ttl_configuration,
+)
 from .openapi import openapi_config
 from .ratelimit import (
     RateLimiter,

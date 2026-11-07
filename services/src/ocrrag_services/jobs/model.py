@@ -1,0 +1,202 @@
+"""What a job is: its states, its ledger and the words the adapter reports it in.
+
+Split from the registry so the journal, the HTTP DTOs and the worker share one model
+without importing each other. Nothing here touches disk or schedules work.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Final
+
+from ocrrag_core import PermanentError
+from ..principal import Principal
+from ..views import IngestReport
+
+
+class JobState(StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
+    # Some units finished, some failed permanently: the index moved, but not completely.
+    partial = "partial"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class UnitState(StrEnum):
+    pending = "pending"
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+# A finished job is history; an unfinished one is work someone is still waiting for.
+TERMINAL_STATES: Final[frozenset[JobState]] = frozenset(
+    {JobState.done, JobState.partial, JobState.failed, JobState.cancelled}
+)
+
+
+class JobKind(StrEnum):
+    """What a job was asked to ingest; the client supplies the words for each kind."""
+
+    upload = "upload"
+    sources = "sources"
+    paths = "paths"
+    corpus = "corpus"
+    # One stored document read again: not an ingest, and the client says so differently —
+    # it replaced a machine reading instead of adding documents to the index (ADR-0044).
+    reread = "reread"
+
+
+class JobNotCancellable(Exception):
+    """The job reached a terminal state before the cancel arrived."""
+
+
+class JobNotRetryable(Exception):
+    """The job is not in a state whose unfinished work can be retried."""
+
+
+class JobRetryActive(Exception):
+    """A retry of the same job is already queued or running."""
+
+
+class JobQueueFull(Exception):
+    """The queue already holds as many unfinished jobs as this node admits.
+
+    One worker means a queue is a promise about *when*, so an unbounded one is a promise
+    nobody can keep. A caller is refused at submission, before any bytes are staged.
+    """
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _describe(exc: BaseException) -> str:
+    """A failure belongs to the job, so keep the type that tells a client how to react."""
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _unit_error(exc: PermanentError) -> str:
+    """A missing upload blob has one useful instruction: send the file again."""
+    if str(exc).startswith("blob ") and str(exc).endswith(" is gone"):
+        return "Файл больше не хранится на сервере. Загрузите его заново."
+    return _describe(exc)
+
+
+@dataclass
+class JobUnit:
+    """One document's place in a job, durable across restarts.
+
+    A unit is the recovery boundary: OCR is not checkpointed page by page, because a
+    document write is atomic and idempotent. The ledger says which files still need work,
+    so a retry never pays for a successful OCR twice (ADR-0037).
+    """
+
+    key: str
+    label: str
+    state: UnitState = UnitState.pending
+    attempts: int = 0
+    error: str | None = None
+    document_id: str = ""
+
+
+@dataclass
+class Job:
+    id: str
+    principal: Principal
+    paths: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    # An upload names bytes already staged on disk; the name and title travel with the job
+    # so a restart does not lose the file name the client sent (ADR-0033).
+    upload_id: str = ""
+    upload_name: str = ""
+    upload_title: str = ""
+    # A re-read names a document that is already in the index, and the label it was shown
+    # under: the card must say "Парадигма победы", not a content hash.
+    reread_id: str = ""
+    reread_label: str = ""
+    # A retry is a new job: the failed parent stays honest history and every job id names
+    # the work that was actually attempted (ADR-0037).
+    retry_of: str = ""
+    state: JobState = JobState.queued
+    total: int | None = None
+    processed: int = 0
+    # The entry being read right now: a file name or a source uri. A page counter cannot be
+    # known before the OCR runs, but the file it is working on can.
+    current: str = ""
+    # What the pipeline is doing with that entry. Empty is a normal value: a job restored
+    # from an older journal has no stage, and a finished one has nothing left to do.
+    stage: str = ""
+    # Durable intent, not a flag on the CancelScope: a cancelled job must stay cancelled
+    # after a restart instead of being resumed as an interrupted one.
+    cancel_requested: bool = False
+    error: str | None = None
+    created_at: datetime = field(default_factory=_now)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    attempts: int = 0
+    units: list[JobUnit] = field(default_factory=list)
+    documents: list[IngestReport] = field(default_factory=list)
+
+    @property
+    def subject(self) -> str:
+        return self.principal.subject
+
+    @property
+    def kind(self) -> JobKind:
+        if self.reread_id:
+            return JobKind.reread
+        if self.upload_id:
+            return JobKind.upload
+        if self.sources:
+            return JobKind.sources
+        if self.paths:
+            return JobKind.paths
+        return JobKind.corpus
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        """The entries the job names, in the vocabulary of its kind."""
+        if self.reread_id:
+            return (self.reread_label or self.reread_id,)
+        if self.upload_id:
+            return (self.upload_name,) if self.upload_name else ()
+        if self.sources:
+            return self.sources
+        if self.paths:
+            return self.paths
+        return ()
+
+    @property
+    def failures(self) -> tuple[JobUnit, ...]:
+        return tuple(unit for unit in self.units if unit.state is UnitState.failed)
+
+
+def _refresh_progress(job: Job) -> None:
+    """Progress is the ledger, not a second counter that can disagree with it."""
+    job.total = len(job.units)
+    job.processed = sum(1 for unit in job.units if unit.state in (UnitState.done, UnitState.failed))
+
+
+def _fail_running(job: Job, error: str, *, pending: bool = False) -> None:
+    """A systemic failure belongs to the unit in flight; giving up also fails pending."""
+    states = (UnitState.running, UnitState.pending) if pending else (UnitState.running,)
+    for unit in job.units:
+        if unit.state in states:
+            unit.state = UnitState.failed
+            unit.error = unit.error or error
+    _refresh_progress(job)
+
+
+def _outcome(job: Job) -> JobState:
+    """Finish honestly: all done, some done, or nothing done."""
+    if not job.units:
+        return JobState.failed
+    done = sum(1 for unit in job.units if unit.state is UnitState.done)
+    if done == len(job.units):
+        return JobState.done
+    return JobState.partial if done else JobState.failed

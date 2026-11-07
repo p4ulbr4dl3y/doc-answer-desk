@@ -210,7 +210,7 @@ def test_a_full_queue_is_a_429_with_a_retry_hint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Capacity is refused before bytes are written: a full queue must not take the file."""
-    import ocrrag_api.job_registry as registry_module
+    import ocrrag_services.jobs.registry as registry_module
 
     monkeypatch.setattr(registry_module, "MAX_PENDING_JOBS", 0)
     with _client(tmp_path) as client:

@@ -27,20 +27,18 @@ from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import anyio
-from ocrrag_core import ConfigError, PermanentError, TransientError
-from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
+from ocrrag_core import ConfigError, PermanentError, PG_CONNECTION_OPTIONS, TransientError
 from ocrrag_lib_storage import (
     DEFAULT_UPLOADS_ROOT,
     MAX_UPLOAD_BYTES,
     BlobStorage,
     BlobStore,
 )
+from ocrrag_lib_pgstate import CONNECT_TIMEOUT, sync_probe
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
-from psycopg.sql import SQL
 from psycopg_pool import AsyncConnectionPool
 
-_CONNECT_TIMEOUT: Final[int] = 5
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 BLOBS_BACKEND_ENV: Final[str] = "OCRAG_BLOBS"
@@ -97,7 +95,7 @@ class BlobStorePg:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
+                kwargs={"connect_timeout": CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
             )
             try:
                 await pool.open()
@@ -112,8 +110,10 @@ class BlobStorePg:
 
     async def _ready_pool(self) -> AsyncConnectionPool[AsyncConnection[Any]]:
         await self._ensure_ready()
-        assert self._pool is not None
-        return self._pool
+        pool = self._pool
+        if pool is None:  # pragma: no cover - _ensure_ready() always sets it
+            raise RuntimeError("connection pool is not open")
+        return pool
 
     # --- contract -----------------------------------------------------------
 
@@ -182,16 +182,7 @@ def default_blobs(uploads_root: str | Path = DEFAULT_UPLOADS_ROOT) -> BlobStorag
     dsn = os.environ.get(BLOBS_DSN_ENV, "").strip() or DEFAULT_BLOBS_DSN
     # Sync probe: selection happens inside the async service build, so the refusal
     # must not depend on a running loop and a broken database must stop the service.
-    import psycopg
-
-    try:
-        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
-            for statement in _DDL:
-                conn.execute(SQL(statement))
-    except Exception as exc:
-        raise ConfigError(
-            f"postgres blobs backend is unavailable ({exc}); check OCRAG_BLOBS_DSN"
-        ) from exc
+    sync_probe(dsn, _DDL, unavailable="postgres blobs backend is unavailable; check OCRAG_BLOBS_DSN")
     return BlobStorePg(dsn)
 
 

@@ -743,6 +743,33 @@ def _check_use_case_facade_imports(source: Source) -> list[Violation]:
     ]
 
 
+def _check_app_service_facades(source: Source) -> list[Violation]:
+    """ARCH037: an app imports the facade of a services subsystem, never its insides.
+
+    `ocrrag_services.jobs` and `ocrrag_services.keys` are the public names of those
+    subsystems; their submodules (`jobs.store`, `keys.pg_schema`, ...) are free to move.
+    An app that reaches across the facade re-couples itself to the layout the facade
+    exists to hide. Names imported *from* a facade (`from ocrrag_services.jobs import Job`)
+    are fine; the rule is about importing subpackages, not about private symbol names.
+    """
+    if source.layer != "app":
+        return []
+    out: list[Violation] = []
+    for module, line in _imports(source.tree):
+        for facade in ("ocrrag_services.jobs", "ocrrag_services.keys"):
+            if module.startswith(f"{facade}."):
+                out.append(
+                    Violation(
+                        source.path,
+                        line,
+                        "ARCH037",
+                        f"an app imports inside '{facade}' - the facade package is public, "
+                        f"its submodules are not ('{module}')",
+                    )
+                )
+    return out
+
+
 def _check_core_upper_layers(source: Source) -> list[Violation]:
     """ARCH001 owns plugin imports; this rule owns everything else above the core."""
     if not source.is_core:
@@ -830,6 +857,11 @@ RULES: tuple[Rule, ...] = (
         "ARCH036",
         "use cases import the service facade only under TYPE_CHECKING",
         _check_use_case_facade_imports,
+    ),
+    Rule(
+        "ARCH037",
+        "an app imports services facades, not subsystem internals",
+        _check_app_service_facades,
     ),
 )
 

@@ -5,6 +5,7 @@ description = "Postgres-backed session journal: the SessionStore contract over s
 requires-python = ">=3.12"
 dependencies = [
   "ocrrag-core",
+  "ocrrag-lib-pgstate",
   "ocrrag-session-jsonl",
   "psycopg[binary]>=3.2,<4",
   "psycopg-pool>=3.2,<4",
@@ -14,6 +15,7 @@ dependencies = [
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-pgstate = { workspace = true }
 ocrrag-session-jsonl = { workspace = true }
 
 [build-system]

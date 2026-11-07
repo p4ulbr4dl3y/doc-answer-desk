@@ -52,12 +52,10 @@ def default_journal(root: str | Path = DEFAULT_SESSIONS_ROOT) -> SessionStore:
     if backend == "jsonl":
         return SessionLog(root)
     if backend == "pg":
-        try:
-            from ocrrag_session_pg import PgSessionLog
-        except ImportError as exc:  # pragma: no cover - services declares the dependency
-            raise ConfigError(
-                "OCRAG_SESSIONS_BACKEND=pg needs the ocrrag-session-pg package"
-            ) from exc
+        # `ocrrag-session-pg` is a declared dependency of `services`; the import stays lazy
+        # only so `import ocrrag_services` does not pull psycopg.
+        from ocrrag_session_pg import PgSessionLog
+
         dsn = os.environ.get(SESSIONS_DSN_ENV, "").strip() or DEFAULT_SESSIONS_DSN
         return PgSessionLog(dsn)
     raise ConfigError(f"OCRAG_SESSIONS_BACKEND must be 'jsonl' or 'pg', got {backend!r}")

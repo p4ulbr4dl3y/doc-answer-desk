@@ -32,8 +32,8 @@ from ocrrag_services import (
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .jobs_model import JobKind, JobState
-from .keys import MAX_KEY_NAME
+from ocrrag_services.jobs import JobKind, JobState
+from ocrrag_services.keys import MAX_KEY_NAME
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]

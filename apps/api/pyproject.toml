@@ -5,13 +5,13 @@ description = "HTTP adapter over ocrrag-services: ask, ingest jobs and sessions"
 requires-python = ">=3.12"
 dependencies = [
   "ocrrag-core",
+  "ocrrag-lib-fsutil",
+  "ocrrag-lib-pgstate",
   "ocrrag-services",
   "litestar>=2.25,<3",
   "uvicorn>=0.54,<1",
   "pydantic>=2.9,<3",
   "anyio>=4.4,<5",
-  "psycopg[binary]>=3.2,<4",
-  "psycopg-pool>=3.2,<4",
 ]
 
 [project.scripts]
@@ -19,6 +19,8 @@ ocrrag-api = "ocrrag_api.__main__:main"
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-fsutil = { workspace = true }
+ocrrag-lib-pgstate = { workspace = true }
 ocrrag-services = { workspace = true }
 
 [build-system]
