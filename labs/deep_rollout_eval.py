@@ -14,8 +14,13 @@ Scoring is stratified by what the question allows, not by the source variant:
 
   * `fact_elsewhere=True` - the corpus holds the fact, the plain answerer missed it: the agent
     must find it and cite a chunk it was shown. Refusing here is the expensive error.
-  * `fact_elsewhere=False` - the corpus has nothing: the agent must refuse instead of composing
-    an answer out of neighbouring numbers.
+  * `fact_elsewhere=False` - the plain pass's window did not hold the fact in any chunk but the
+    question's own. This is **not** "the corpus has nothing": every question in these sets was
+    generated from a chunk, so its reference is in the index by construction (measured 7 November:
+    the loose matcher found the reference in the source chunk for 22 of 22 such rows). Refusing
+    here is neither right nor wrong, so it is not scored - the row is a control.
+  * `meta.unanswerable=True` - the question was asked of a corpus the document was removed from.
+    Only these rows say what an honest give-up is worth.
 
 One row per question, appended to `--out` and skipped on re-run, and the run fails if fewer
 questions were answered than asked - a partial run once printed "19 of 108" as a result.
@@ -442,6 +447,9 @@ def run_one(
         "query": query,
         "variant": str(meta.get("variant") or ""),
         "fact_elsewhere": bool(meta.get("fact_elsewhere")),
+        # The only field that licences a "must say no" verdict: the world was built without the
+        # document, so no amount of searching can produce the fact.
+        "unanswerable": bool(meta.get("unanswerable")),
         "answer": text,
         "reward": None if result is None else result.total,
         "terms": {} if result is None else result.terms,
@@ -479,7 +487,9 @@ def run_one(
 def summarise(rows: list[dict], mode: str = "answer") -> dict:
     answered = [row for row in rows if "error" not in row]
     with_fact = [row for row in answered if row["fact_elsewhere"]]
-    without = [row for row in answered if not row["fact_elsewhere"]]
+    # Not `not fact_elsewhere`: that is the control group, and scoring refusal on it rewarded
+    # saying no to questions whose fact sat one search away.
+    empty = [row for row in answered if row.get("unanswerable")]
     recalls = [
         row["number_recall"]
         for row in answered
@@ -490,6 +500,10 @@ def summarise(rows: list[dict], mode: str = "answer") -> dict:
 
     def share(items: list[dict], predicate) -> float:
         return round(sum(1 for item in items if predicate(item)) / len(items), 3) if items else 0.0
+
+    def verdict(items: list[dict], predicate) -> float | None:
+        """A metric with no rows is `None`, not 0.0: a zero reads as a measurement."""
+        return share(items, predicate) if items else None
 
     harness = {
         "questions": len(rows),
@@ -522,15 +536,17 @@ def summarise(rows: list[dict], mode: str = "answer") -> dict:
             )
             if any(row["coverage"] for row in with_fact)
             else 0,
-            "give_up_right": share(without, lambda row: row["handoff"] == "not-found"),
-            "false_stop": share(without, lambda row: row["handoff"] == "found"),
+            "give_up_right": verdict(empty, lambda row: row["handoff"] == "not-found"),
+            "false_stop": verdict(empty, lambda row: row["handoff"] == "found"),
+            "empty_rows": len(empty),
             "handoffs": dict(collections.Counter(row["handoff"] or "?" for row in answered)),
         }
     return {
         **harness,
         "found_rate": share(with_fact, lambda row: row["found"]),
         "over_decline": share(with_fact, lambda row: row["refused"]),
-        "refusal_right": share(without, lambda row: row["refused"]),
+        "refusal_right": verdict(empty, lambda row: row["refused"]),
+        "empty_rows": len(empty),
         "citation_rate": share(answered, lambda row: row["citations_valid"]),
         "figures_outside_rows": sum(1 for row in answered if row["figures_outside"]),
         "number_recall": round(statistics.mean(recalls), 3) if recalls else None,

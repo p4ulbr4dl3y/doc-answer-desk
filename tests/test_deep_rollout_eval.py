@@ -81,8 +81,22 @@ def test_summary_stratifies_by_what_the_corpus_allows() -> None:
     rows = [
         {**base, "fact_elsewhere": True, "found": True, "refused": False},
         {**base, "fact_elsewhere": True, "found": False, "refused": True},
-        {**base, "fact_elsewhere": False, "found": False, "refused": True, "reward": 1.0},
-        {**base, "fact_elsewhere": False, "found": False, "refused": False, "reward": -1.0},
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "found": False,
+            "refused": True,
+            "reward": 1.0,
+        },
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "found": False,
+            "refused": False,
+            "reward": -1.0,
+        },
     ]
     report = summarise(rows)
     assert report["found_rate"] == 0.5
@@ -357,8 +371,20 @@ def test_the_search_report_is_coverage_and_nothing_else() -> None:
             "coverage_text": False,
             "handoff": "steps",
         },
-        {**base, "fact_elsewhere": False, "coverage": False, "handoff": "not-found"},
-        {**base, "fact_elsewhere": False, "coverage": False, "handoff": "found"},
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "coverage": False,
+            "handoff": "not-found",
+        },
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "coverage": False,
+            "handoff": "found",
+        },
     ]
     report = summarise(rows, mode="search")
     assert report["coverage"] == 0.333
@@ -378,3 +404,50 @@ def test_found_flag_reads_a_bool_a_word_and_refuses_the_rest() -> None:
     assert module.found_flag({"found": "true"}) is True
     assert module.found_flag({}) is None
     assert module.found_flag({"found": "может быть"}) is None
+
+
+def test_a_control_row_is_not_a_refusal_verdict() -> None:
+    """`fact_elsewhere=False` used to mean "must say no".
+
+    It does not: the question was cut from a chunk, so its reference is in the index whatever the
+    flag says (measured: 22 of 22). Scoring refusal on those rows rewards saying no to a fact that
+    sits one search away.
+    """
+    control = {
+        "fact_elsewhere": False,
+        "unanswerable": False,
+        "handoff": "found",
+        "refused": False,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 1.0,
+        "coverage": True,
+        "coverage_text": True,
+    }
+    rows = [control, {**control, "coverage": False}]
+    report = summarise(rows, mode="search")
+    assert report["empty_rows"] == 0
+    # `None`, not 0.0: a metric with no rows is not a measurement.
+    assert report["give_up_right"] is None
+    assert report["false_stop"] is None
+
+
+def test_only_a_corpus_without_the_document_is_asked_to_give_up() -> None:
+    control = {
+        "fact_elsewhere": False,
+        "unanswerable": True,
+        "handoff": "not-found",
+        "refused": True,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 1.0,
+        "coverage": False,
+        "coverage_text": False,
+    }
+    rows = [control, {**control, "handoff": "found", "refused": False}]
+    report = summarise(rows, mode="search")
+    assert report["empty_rows"] == 2
+    assert report["give_up_right"] == 0.5
+    assert report["false_stop"] == 0.5

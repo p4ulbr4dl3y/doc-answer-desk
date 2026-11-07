@@ -39,6 +39,10 @@ if str(REPO / "labs") not in sys.path:
 from ocrrag_core import Pipeline, load_spec  # noqa: E402
 
 STATE: dict[str, Any] = {}
+# Documents dropped from every hit. The spec is validated against the plugin's `AgentSettings`,
+# which forbids unknown keys on purpose, and a knob that deletes documents from the world is the
+# rig's business, not the pipeline's: it is a flag, so no production config can carry it.
+EXCLUDE: list[str] = []
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -62,6 +66,12 @@ async def build(spec_path: pathlib.Path) -> None:
             "max_tool_result_chars": int(deep.get("max_tool_result_chars", 16000)),
             "candidates": int(deep.get("search_candidates", 40)),
             "search_k": int(deep.get("search_k", 6)),
+            # A corpus with a document removed is the only way to ask a fair "there is nothing
+            # here" question: every question in the set was generated *from* a chunk, so its
+            # reference is always somewhere in the index. The filter is the world, not the model -
+            # it is applied to hits before the tool result is written, so nothing leaks the answer
+            # back through the observation text.
+            "exclude_documents": frozenset(EXCLUDE),
             # The plugin keeps this cache inside one `answer()` call, so a second question never
             # sees the first one's hits. A single process-wide dict made the whole stand share
             # it: three eval runs and an oracle on one server got "Повторный запрос" instead of
@@ -111,8 +121,13 @@ async def tool_call(body: dict[str, Any]) -> dict[str, Any]:
             "duplicate": True,
         }
 
+    excluded: frozenset[str] = STATE["exclude_documents"]
+
+    def keep(hits: list[Any]) -> list[Any]:
+        return [hit for hit in hits if hit.chunk.document_id not in excluded]
+
     async def search_one(query: str, k: int | None = None, flt: Any = None) -> list[Any]:
-        return await pipeline.retrieve(query, k=k, flt=None)
+        return keep(await pipeline.retrieve(query, k=k, flt=None))
 
     async def search_many(
         queries: Any,
@@ -122,7 +137,8 @@ async def tool_call(body: dict[str, Any]) -> dict[str, Any]:
         anchor: str | None = None,
         exclude: Any = (),
     ) -> list[Any]:
-        return await pipeline.retrieve_many(queries, k=k, flt=None, anchor=anchor, exclude=exclude)
+        found = await pipeline.retrieve_many(queries, k=k, flt=None, anchor=anchor, exclude=exclude)
+        return keep(found)
 
     started = time.monotonic()
     text, hits = await run_search(
@@ -178,6 +194,7 @@ class Handler(BaseHTTPRequestHandler):
                 "namespace": STATE["namespace"],
                 "search_k": STATE["search_k"],
                 "candidates": STATE["candidates"],
+                "excluded_documents": len(STATE["exclude_documents"]),
                 "max_hit_chars": STATE["max_hit_chars"],
                 "max_tool_result_chars": STATE["max_tool_result_chars"],
                 "cached_calls": sum(len(cache) for cache in STATE["cache"].values()),
@@ -229,8 +246,18 @@ def main() -> None:
     parser.add_argument(
         "--strict-spec", action="store_true", help="reject a caller naming another spec"
     )
+    parser.add_argument(
+        "--exclude-file",
+        help="файл со списком document_id (по одному в строке), которые не попадают в выдачу",
+    )
     args = parser.parse_args()
 
+    if args.exclude_file:
+        EXCLUDE.extend(
+            line.strip()
+            for line in pathlib.Path(args.exclude_file).expanduser().read_text().splitlines()
+            if line.strip() and not line.startswith("#")
+        )
     loop = asyncio.new_event_loop()
     loop.run_until_complete(build(pathlib.Path(args.spec).expanduser()))
     STATE["loop"] = loop
@@ -248,6 +275,7 @@ def main() -> None:
                 "pipeline_hash": STATE["pipeline_hash"],
                 "search_k": STATE["search_k"],
                 "candidates": STATE["candidates"],
+                "excluded_documents": len(STATE["exclude_documents"]),
             },
             ensure_ascii=False,
         ),

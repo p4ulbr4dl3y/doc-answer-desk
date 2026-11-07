@@ -35,6 +35,8 @@ scope:
   - labs/deep_search_rows.py
   - labs/hybrid_rows.py
   - labs/deep_search_reward.py
+  - labs/deep_negative_rows.py
+  - tests/test_deep_negative_rows.py
   - tests/test_deep_search_reward.py
   - tests/test_deep_search_rows.py
   - tests/test_hybrid_rows.py
