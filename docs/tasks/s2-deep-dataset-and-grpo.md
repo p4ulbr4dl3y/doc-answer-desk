@@ -35,9 +35,13 @@ scope:
   - labs/deep_search_rows.py
   - labs/hybrid_rows.py
   - labs/deep_search_reward.py
+  - labs/deep_search_rft.py
   - labs/deep_negative_rows.py
   - tests/test_deep_negative_rows.py
   - tests/test_deep_search_reward.py
+  - tests/test_deep_search_rft.py
+  - docs/experiments/2026-11-08-searcher-stand.md
+  - docs/experiments/2026-11-08-searcher-rft.md
   - tests/test_deep_search_rows.py
   - tests/test_hybrid_rows.py
   - docs/experiments/2026-11-06-deep-v2-dataset.md
