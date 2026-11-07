@@ -98,11 +98,34 @@ def _ingest(client: TestClient, token: str) -> str:
     raise AssertionError(f"job {job_id} did not finish")
 
 
-def test_public_paths_stay_open_in_token_mode(tmp_path: Path) -> None:
+def test_probes_stay_open_in_token_mode(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         assert client.get("/healthz").status_code == 200
         assert client.get("/readyz").status_code == 200
-        assert client.get("/info").status_code == 200
+        assert client.get("/v1/healthz").status_code == 200
+        assert client.get("/v1/readyz").status_code == 200
+
+
+def test_info_needs_a_token_when_the_server_does(tmp_path: Path) -> None:
+    """`/info` names the corpus, the namespace and the plugins: a fingerprint of the
+    deployment that a load balancer never asks for (F-07, ADR-0074 §2)."""
+    with _client(tmp_path) as client:
+        anonymous = client.get("/info")
+        versioned = client.get("/v1/info")
+        authenticated = client.get("/info", headers=_bearer(ALICE))
+
+    assert anonymous.status_code == 401
+    assert versioned.status_code == 401
+    assert authenticated.status_code == 200
+    assert authenticated.json()["corpus"] == "auth"
+
+
+def test_readyz_does_not_name_the_deployment(tmp_path: Path) -> None:
+    """The probe is unauthenticated, so it answers `ready` and nothing else (F-07)."""
+    with _client(tmp_path) as client:
+        payload = client.get("/readyz").json()
+
+    assert payload == {"status": "ready"}
 
 
 def test_missing_token_is_a_structured_401(tmp_path: Path) -> None:
@@ -374,3 +397,68 @@ def test_the_keys_file_location_is_deployment_config(tmp_path: Path) -> None:
     )
     assert settings.keys_file == Path("~/k.json").expanduser()
     assert AuthSettings.from_env({"OCRAG_AUTH": "token"}).keys_file.name == "keys.json"
+
+
+def test_expired_bootstrap_token_is_rejected_and_audited_without_logging_secret(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    expired = "expired-bootstrap-secret"
+    tokens = _tokens(
+        tmp_path,
+        f"{expired} expires=2020-01-01T00:00:00Z scopes=ask",
+    )
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    with TestClient(
+        create_app(
+            spec_path=spec,
+            registry=_registry(),
+            auth=AuthSettings(mode="token", tokens_file=tokens),
+            keys_path=tmp_path / "keys.json",
+            jobs_root=tmp_path / "jobs",
+        )
+    ) as client:
+        response = client.get("/me", headers=_bearer(expired))
+    assert response.status_code == 401
+    audit_line = capsys.readouterr().err
+    assert "fingerprint=" in audit_line
+    assert expired not in audit_line
+
+
+def test_token_file_metadata_sets_token_specific_scopes(tmp_path: Path) -> None:
+    credential = "scoped-bootstrap"
+    tokens = _tokens(tmp_path, f"{credential} scopes=ask,search expires=2099-01-01T00:00:00Z")
+    spec = tmp_path / "pipeline.yaml"
+    spec.write_text(SPEC, encoding="utf-8")
+    with TestClient(
+        create_app(
+            spec_path=spec,
+            registry=_registry(),
+            auth=AuthSettings(mode="token", tokens_file=tokens),
+            keys_path=tmp_path / "keys.json",
+            jobs_root=tmp_path / "jobs",
+        )
+    ) as client:
+        assert client.get("/me", headers=_bearer(credential)).json()["scopes"] == ["ask", "search"]
+
+
+def test_browser_refresh_requires_csrf_and_sets_http_only_cookie(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        csrf_response = client.get("/v1/auth/csrf")
+        csrf = csrf_response.json()["csrf_token"]
+        refused = client.post("/v1/auth/refresh", headers={"X-Ocrrag-CSRF": "wrong"})
+        accepted = client.post(
+            "/v1/auth/refresh",
+            headers={"X-Ocrrag-CSRF": csrf, **_bearer(ALICE)},
+        )
+        restored = client.post("/v1/auth/refresh", headers={"X-Ocrrag-CSRF": csrf})
+
+    assert refused.status_code == 401
+    assert accepted.status_code == 200
+    assert accepted.json()["access_token"] == ALICE
+    assert any(
+        "ocrrag.refresh" in value and "HttpOnly" in value
+        for value in accepted.headers.get_list("set-cookie")
+    )
+    assert restored.status_code == 200
+    assert restored.json()["access_token"] == ALICE

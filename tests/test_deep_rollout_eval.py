@@ -1,0 +1,572 @@
+"""The eval tool is a measuring instrument, and this project has been lied to by its own report.
+
+The plain adapter was reported as "95% refusals" on one test and 86% on another, and "16 rows of
+invented numbers" that were read from the window. So the pieces that decide a number - which row
+represents a question, how a group is stratified, how a rate is formed - are pinned here, not
+inspected by eye after a paid run.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "labs"))
+
+import pytest  # noqa: E402
+from deep_rollout_eval import (  # noqa: E402
+    completed_ids,
+    first_rows,
+    guard_rows,
+    guard_thinking,
+    parse_call,
+    queries_of,
+    question_of,
+    rows_all,
+    summarise,
+)
+
+
+def row(query: str, *, turn: str, reference: str = "38,7", extra: int = 0) -> dict:
+    prompt = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "Вопрос: " + query + ("x" * extra)},
+    ]
+    return {
+        "prompt": prompt,
+        # A real row carries the tool schema, and so must this one: with `tools=None` the stub
+        # policy answers on the first step and the forced-final path is never reached.
+        "tools": [{"type": "function", "function": {"name": "search_documents"}}],
+        "meta": {"query": query, "reference": reference, "turn": turn, "fact_elsewhere": True},
+    }
+
+
+def write(tmp_path: pathlib.Path, rows: list[dict]) -> pathlib.Path:
+    path = tmp_path / "rows.jsonl"
+    path.write_text("".join(json.dumps(item, ensure_ascii=False) + "\n" for item in rows))
+    return path
+
+
+def test_one_row_per_question_and_the_shortest_wins(tmp_path: pathlib.Path) -> None:
+    """A question sampled at three turns must not weigh three times, and turn 0 is the shortest."""
+    path = write(
+        tmp_path,
+        [
+            row("q1", turn="tool_call", extra=500),
+            row("q1", turn="final", extra=0),
+            row("q2", turn="final", extra=10),
+            # No reference means it cannot be scored; it must not enter the sample at all.
+            {"prompt": [{"role": "user", "content": "Вопрос: q3"}], "meta": {"query": "q3"}},
+        ],
+    )
+    rows = first_rows(path)
+    assert [item["meta"]["query"] for item in rows] == ["q1", "q2"]
+    assert rows[0]["meta"]["turn"] == "final"
+
+
+def test_parse_call_reads_the_xml_and_nothing_else() -> None:
+    body = (
+        "<tool_call><function=search_documents>"
+        "<parameter=queries>ставка\nналог</parameter>"
+        "</function></tool_call>"
+    )
+    assert queries_of(parse_call(body) or {}) == ["ставка", "налог"]
+    assert parse_call("Ответ: 38,7 процента [0123456789abcdef].") is None
+
+
+def test_summary_stratifies_by_what_the_corpus_allows() -> None:
+    """Refusal is right on an empty corpus and wrong on a full one, so one rate cannot hold both."""
+    base = {
+        "citations_valid": True,
+        "figures_outside": [],
+        "number_recall": 1.0,
+        "reward": 2.0,
+        "tool_calls": 2,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 5.0,
+        "terms": {},
+    }
+    rows = [
+        {**base, "fact_elsewhere": True, "found": True, "refused": False},
+        {**base, "fact_elsewhere": True, "found": False, "refused": True},
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "found": False,
+            "refused": True,
+            "reward": 1.0,
+        },
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "found": False,
+            "refused": False,
+            "reward": -1.0,
+        },
+    ]
+    report = summarise(rows)
+    assert report["found_rate"] == 0.5
+    assert report["over_decline"] == 0.5
+    assert report["refusal_right"] == 0.5
+    assert report["questions"] == 4
+    assert report["errors"] == 0
+    assert report["mean_tool_calls"] == 2.0
+
+
+def test_errors_are_counted_not_silently_dropped() -> None:
+    """A dead server must lower the score and raise a flag, not disappear from the mean."""
+    report = summarise(
+        [
+            {
+                "query": "q",
+                "error": "ReadTimeout: 600s",
+                "turns": [],
+            }
+        ]
+    )
+    assert report["questions"] == 1
+    assert report["errors"] == 1
+    assert report["found_rate"] == 0.0
+
+
+def test_a_run_that_never_stops_searching_is_asked_for_an_answer(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """Production never ends a turn on a tool call, so the stand must not either.
+
+    The plugin appends `FORCED_FINAL_PROMPT` and asks once more with no tools. Without that step
+    a quarter of the stand's rows were reported as "no answer", which is not an outcome the
+    deployed stack can produce - and the rows whose fact was in the window were counted as if the
+    model had never been given the chance to answer.
+    """
+    import deep_rollout_eval as module
+
+    calls: list[dict] = []
+
+    class StubbornPolicy:
+        def reply(self, messages, tools, kwargs):
+            calls.append({"tools": tools, "messages": list(messages)})
+            if tools is None:
+                return {"role": "assistant", "content": "ОТКАЗ: фактов нет.", "truncated": False}
+            return {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": f"call-{len(calls)}",
+                        "type": "function",
+                        "function": {"name": "search_documents", "arguments": {"queries": ["a"]}},
+                    }
+                ],
+            }
+
+    class QuietEnv:
+        def call(self, queries: list[str], **_: object):
+            import deep_env_client
+
+            return deep_env_client.Observation(
+                text="Новых фрагментов: 1.\n[0123456789abcdef] document=d pages=1",
+                hits=({"id": "0123456789abcdef", "score": 1.0},),
+                fresh=1,
+                repeats=0,
+                seconds=0.1,
+                cached=False,
+            )
+
+    result = module.run_one(
+        StubbornPolicy(), QuietEnv(), row("q1", turn="first-search"), max_steps=2, max_tool_calls=2
+    )
+    assert result["budget"] is True
+    assert result["refused"] is True
+    # The last call is the forced one: no tools, and the plugin's own sentence at the end.
+    assert calls[-1]["tools"] is None
+    assert calls[-1]["messages"][-1]["content"] == module.FORCED_FINAL_PROMPT
+
+
+def searcher_row(query: str, *, source: str = "", answerable: bool = True) -> dict:
+    return {
+        "prompt": [{"role": "system", "content": "s"}, {"role": "user", "content": query}],
+        "tools": [
+            {"type": "function", "function": {"name": "search_documents"}},
+            {"type": "function", "function": {"name": "finish_search"}},
+        ],
+        "meta": {
+            "query": query,
+            "reference": "38,7",
+            "source_chunk_id": source,
+            "fact_elsewhere": answerable,
+            "variant": "search",
+        },
+    }
+
+
+class ScriptedPolicy:
+    """Replays a written script of calls, and remembers whether tools were ever withheld."""
+
+    def __init__(self, script: list[dict | str]) -> None:
+        self.script = list(script)
+        self.tool_less: list[dict] = []
+
+    def reply(self, messages, tools, kwargs):
+        if tools is None:
+            self.tool_less.append({"messages": list(messages)})
+        step = self.script.pop(0) if self.script else "ОТКАЗ: фактов нет."
+        if isinstance(step, str):
+            return {"role": "assistant", "content": step, "truncated": False}
+        return {"role": "assistant", "content": None, "tool_calls": [step]}
+
+
+def call(name: str, arguments: dict, index: int = 0) -> dict:
+    return {
+        "id": f"call-{index}",
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+    }
+
+
+class OneHitEnv:
+    """One chunk comes back, and it is the chunk the question was cut from."""
+
+    def __init__(self) -> None:
+        self.queries: list[list[str]] = []
+
+    def call(self, queries: list[str], **_: object):
+        import deep_env_client
+
+        self.queries.append(list(queries))
+        return deep_env_client.Observation(
+            text="Новых фрагментов: 1.\n[0123456789abcdef] document=d pages=1",
+            hits=({"id": "0123456789abcdef", "score": 1.0},),
+            fresh=1,
+            repeats=0,
+            seconds=0.1,
+            cached=False,
+        )
+
+
+def test_a_searcher_stops_on_finish_search_without_a_second_chat_call() -> None:
+    """The whole point of the tool: saying `found` ends the turn, and prod never asks again."""
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [
+            call("search_documents", {"queries": ["ставка"]}, 0),
+            call("finish_search", {"found": True}, 1),
+        ]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["handoff"] == "found"
+    assert result["coverage"] is True
+    assert result["tool_calls"] == 1
+    # No forced final: the searcher hands the window over, the answer is plain's job.
+    assert policy.tool_less == []
+    assert result["reward"] is None
+
+
+def test_a_searcher_that_says_not_found_hands_over_the_window_it_has() -> None:
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [
+            call("search_documents", {"queries": ["ставка"]}, 0),
+            call("finish_search", {"found": False}, 1),
+        ]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", answerable=False),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["handoff"] == "not-found"
+    # Nothing to cover, and refusing is scored by the plain answerer on the passed window.
+    assert result["coverage"] is False
+    assert policy.tool_less == []
+
+
+def test_a_finish_the_server_could_not_read_does_not_end_the_turn() -> None:
+    """`parse_finish` refuses junk, so the stand must too - otherwise a stop is invented."""
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [
+            call("finish_search", {}, 0),
+            call("finish_search", {"found": "почти"}, 1),
+            call("finish_search", {"found": True}, 2),
+        ]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["malformed"] == 2
+    assert result["handoff"] == "found"
+    assert result["tool_calls"] == 0
+
+
+def test_a_searcher_that_writes_prose_is_labelled_text_not_found() -> None:
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(["Ответ: 38,7 процента."])
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["handoff"] == "text"
+    assert result["coverage"] is False
+
+
+def test_a_searcher_that_burns_the_budget_says_so() -> None:
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [call("search_documents", {"queries": ["a"]}, index) for index in range(3)]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=2,
+        mode="search",
+    )
+    assert result["handoff"] == "budget"
+    assert result["tool_calls"] == 2
+
+
+def test_the_search_report_is_coverage_and_nothing_else() -> None:
+    """A searcher is not asked for an answer, so an answer rate in its report is a lie."""
+    base = {
+        "tool_calls": 2,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 5.0,
+        "truncated": False,
+        "variant": "search",
+        "coverage": True,
+        "coverage_text": True,
+        "handoff": "found",
+        "found": False,
+        "refused": False,
+        "reward": None,
+    }
+    rows = [
+        {**base, "fact_elsewhere": True},
+        {**base, "fact_elsewhere": True, "coverage": False, "coverage_text": True},
+        {
+            **base,
+            "fact_elsewhere": True,
+            "coverage": False,
+            "coverage_text": False,
+            "handoff": "steps",
+        },
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "coverage": False,
+            "handoff": "not-found",
+        },
+        {
+            **base,
+            "fact_elsewhere": False,
+            "unanswerable": True,
+            "coverage": False,
+            "handoff": "found",
+        },
+    ]
+    report = summarise(rows, mode="search")
+    assert report["coverage"] == 0.333
+    assert report["coverage_text"] == 0.667
+    assert report["give_up_right"] == 0.5
+    assert report["false_stop"] == 0.5
+    assert report["handoffs"]["found"] == 3
+    assert "found_rate" not in report
+    assert "mean_reward" not in report
+
+
+def test_found_flag_reads_a_bool_a_word_and_refuses_the_rest() -> None:
+    import deep_rollout_eval as module
+
+    assert module.found_flag({"found": True}) is True
+    assert module.found_flag({"found": "false"}) is False
+    assert module.found_flag({"found": "true"}) is True
+    assert module.found_flag({}) is None
+    assert module.found_flag({"found": "может быть"}) is None
+
+
+def test_a_control_row_is_not_a_refusal_verdict() -> None:
+    """`fact_elsewhere=False` used to mean "must say no".
+
+    It does not: the question was cut from a chunk, so its reference is in the index whatever the
+    flag says (measured: 22 of 22). Scoring refusal on those rows rewards saying no to a fact that
+    sits one search away.
+    """
+    control = {
+        "fact_elsewhere": False,
+        "unanswerable": False,
+        "handoff": "found",
+        "refused": False,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 1.0,
+        "coverage": True,
+        "coverage_text": True,
+    }
+    rows = [control, {**control, "coverage": False}]
+    report = summarise(rows, mode="search")
+    assert report["empty_rows"] == 0
+    # `None`, not 0.0: a metric with no rows is not a measurement.
+    assert report["give_up_right"] is None
+    assert report["false_stop"] is None
+
+
+def test_only_a_corpus_without_the_document_is_asked_to_give_up() -> None:
+    control = {
+        "fact_elsewhere": False,
+        "unanswerable": True,
+        "handoff": "not-found",
+        "refused": True,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 1.0,
+        "coverage": False,
+        "coverage_text": False,
+    }
+    rows = [control, {**control, "handoff": "found", "refused": False}]
+    report = summarise(rows, mode="search")
+    assert report["empty_rows"] == 2
+    assert report["give_up_right"] == 0.5
+    assert report["false_stop"] == 0.5
+
+
+def test_an_errored_row_is_asked_again(tmp_path: pathlib.Path) -> None:
+    """A transport error is not a measurement; resuming past it hides the outage.
+
+    This is not hypothetical: on 7 November the embedder on :8098 was down, 28 of 44 rows failed,
+    and the resume set contained all of them - a second run would have reported sixteen rows.
+    """
+    out = tmp_path / "out.jsonl"
+    out.write_text(
+        "\n".join(
+            json.dumps(row, ensure_ascii=False)
+            for row in (
+                {"id": "a", "query": "вопрос а", "handoff": "found"},
+                {"id": "b", "query": "вопрос б", "error": "HTTPError: HTTP Error 500"},
+                {"query": "вопрос в", "handoff": "found"},
+            )
+        )
+        + "\n"
+    )
+    assert completed_ids(out) == {"a", "вопрос в"}
+
+
+def test_a_missing_out_file_has_nothing_done(tmp_path: pathlib.Path) -> None:
+    assert completed_ids(tmp_path / "nothing.jsonl") == set()
+
+
+def test_a_first_run_writes_and_reads_an_empty_sink(tmp_path):
+    """An empty sink is the normal first run: reading it before the check killed a finished run."""
+    out = tmp_path / "never-written.jsonl"
+    assert not out.is_file()
+    lines = out.read_text().splitlines() if out.is_file() else []
+    assert lines == []
+
+
+def plain_row(question: str, reference: str = "28.02.2025") -> dict:
+    return {
+        "prompt": [
+            {"role": "system", "content": "…"},
+            {"role": "user", "content": f"Вопрос: {question}\n\nУже найденные фрагменты:\n…"},
+        ],
+        "completion": [],
+        "meta": {"id": "doc:positive", "variant": "positive", "reference": reference},
+    }
+
+
+def test_a_row_without_meta_query_is_found_by_its_question_line(tmp_path):
+    """The plain export never carried `meta.query`: 154 rows dropped as if the set was empty."""
+    path = tmp_path / "plain.jsonl"
+    path.write_text(json.dumps(plain_row("Какой срок сдачи отчёта?"), ensure_ascii=False) + "\n")
+    assert question_of(plain_row("Какой срок сдачи отчёта?")) == "Какой срок сдачи отчёта?"
+    assert len(rows_all(path)) == 1
+    assert len(first_rows(path)) == 1
+
+
+def test_a_question_of_three_dots_is_not_a_question():
+    assert question_of(plain_row("...")) == ""
+
+
+def test_an_empty_selection_is_not_a_clean_run():
+    with pytest.raises(SystemExit):
+        guard_rows([])
+
+
+def test_a_row_without_enable_thinking_is_not_the_same_experiment():
+    """The first plain-v9 stand ran with the template's thinking default and read empty answers.
+
+    Nine of thirty-five rows came back `finish_reason=length` with no text; the prompt was fine
+    and the model was answering the wrong question. The guard refuses the file instead.
+    """
+    with_thinking_off = plain_row("Сколько денег в резерве?")
+    with_thinking_off["chat_template_kwargs"] = {"enable_thinking": False}
+    guard_thinking([with_thinking_off], allow=False)  # the good shape passes
+    guard_thinking([plain_row("Сколько денег в резерве?")], allow=True)  # the escape hatch
+    thinking_on = plain_row("Сколько денег в резерве?")
+    thinking_on["chat_template_kwargs"] = {"enable_thinking": True}
+    for row in (plain_row("Сколько денег в резерве?"), thinking_on):
+        with pytest.raises(SystemExit):
+            guard_thinking([row], allow=False)
+
+
+def test_over_decline_falls_back_to_the_plain_sets_own_variant():
+    """A plain set carries no `fact_elsewhere`; reading 0.0 there hid 264 refusals out of 280."""
+    base = {
+        "citations_valid": True,
+        "figures_outside": [],
+        "number_recall": 1.0,
+        "reward": 1.0,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 3.0,
+        "terms": {},
+        "fact_elsewhere": False,
+        "found": False,
+    }
+    rows = [
+        {**base, "variant": "positive", "refused": True},
+        {**base, "variant": "positive", "refused": False},
+        {**base, "variant": "refusal", "refused": True},
+        {**base, "variant": "refusal", "refused": False},
+    ]
+    report = summarise(rows)
+    assert report["over_decline"] == 0.5
+    assert report["refusal_right"] == 0.5
+    assert report["variants"] == {"positive": 2, "refusal": 2}
+    # Nothing says which rows carry the fact, so the rate is unmeasured, not zero.
+    assert summarise([{**base, "refused": True}])["over_decline"] is None

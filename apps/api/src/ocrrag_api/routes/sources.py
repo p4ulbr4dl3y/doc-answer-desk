@@ -7,10 +7,11 @@ from litestar.datastructures import State
 from litestar.di import NamedDependency
 from ocrrag_services import Principal, ScanReport
 
+from ..openapi import SOURCE_ERRORS
 from ..schemas import SourcesResponse
 
 
-@get("/sources")
+@get("/sources", responses=SOURCE_ERRORS)
 async def sources(principal: NamedDependency[Principal], state: State) -> SourcesResponse:
     """What the connector can ingest right now.
 
@@ -26,7 +27,7 @@ async def sources(principal: NamedDependency[Principal], state: State) -> Source
     )
 
 
-@post("/sources/scan", status_code=200)
+@post("/sources/scan", status_code=200, responses=SOURCE_ERRORS)
 async def scan_sources(principal: NamedDependency[Principal], state: State) -> ScanReport:
     """Compare the connector with the index: added, changed, unchanged, missing.
 

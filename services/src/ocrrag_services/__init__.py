@@ -27,9 +27,10 @@ from ocrrag_lib_storage import (
     safe_name,
     sniff_media_type,
 )
-from ocrrag_session_jsonl import SESSION_ID_PATTERN
+from ocrrag_session_jsonl import SESSION_ID_PATTERN, SessionCorrupt, SessionError
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
+from .journal import delete_session, page_sessions, read_session, rename_session
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .service import (
@@ -38,6 +39,7 @@ from .service import (
     MAX_CORPUS_QUERY_CHARS,
     MAX_DOCUMENT_ATTR_CHARS,
     MAX_DOCUMENT_ATTRS,
+    MAX_DOCUMENT_ORIGINS,
     MAX_DOCUMENT_TITLE_CHARS,
     MAX_FILTER_DOCUMENTS,
     MAX_INGEST_ITEMS,
@@ -47,17 +49,21 @@ from .service import (
     MAX_SEARCH_CANDIDATES,
     MAX_SEARCH_K,
     MIN_SEARCH_K,
+    ORIGIN_TOKENS,
+    AttrFacet,
     BlockView,
     CellView,
     DeleteReport,
     DocumentChunk,
     DocumentChunks,
+    DocumentFacets,
     DocumentInfo,
     DocumentNotFound,
     DocumentPage,
     DocumentPages,
     DocumentReview,
     IngestReport,
+    OriginFacet,
     PageLayout,
     PageReviewView,
     PageView,
@@ -90,6 +96,7 @@ from .sessions import (
     SessionPage,
     list_sessions,
 )
+from .use_cases.documents import parse_attr_pair
 
 __all__ = [
     "DEFAULT_LAYOUTS_PATH",
@@ -103,6 +110,7 @@ __all__ = [
     "MAX_CORPUS_QUERY_CHARS",
     "MAX_DOCUMENT_ATTRS",
     "MAX_DOCUMENT_ATTR_CHARS",
+    "MAX_DOCUMENT_ORIGINS",
     "MAX_DOCUMENT_TITLE_CHARS",
     "MAX_FILTER_DOCUMENTS",
     "MAX_INGEST_ITEMS",
@@ -117,11 +125,13 @@ __all__ = [
     "MAX_UPLOAD_BYTES",
     "MEDIA_TYPES",
     "MIN_SEARCH_K",
+    "ORIGIN_TOKENS",
     "PAGE_DPI",
     "SESSION_ID_PATTERN",
     "TITLE_CHARS",
     "UPLOAD_URI_PREFIX",
     "AgentStepView",
+    "AttrFacet",
     "BlobStore",
     "BlockView",
     "CellView",
@@ -129,6 +139,7 @@ __all__ = [
     "DeleteReport",
     "DocumentChunk",
     "DocumentChunks",
+    "DocumentFacets",
     "DocumentInfo",
     "DocumentNotFound",
     "DocumentPage",
@@ -141,6 +152,7 @@ __all__ = [
     "LayoutInvalid",
     "LayoutNotFound",
     "LayoutStore",
+    "OriginFacet",
     "PageCache",
     "PageImage",
     "PageLayout",
@@ -156,7 +168,9 @@ __all__ = [
     "ScanReport",
     "SearchHit",
     "ServiceModel",
+    "SessionCorrupt",
     "SessionDetail",
+    "SessionError",
     "SessionInfo",
     "SessionMessage",
     "SessionNotFound",
@@ -172,10 +186,15 @@ __all__ = [
     "Unauthenticated",
     "UploadStore",
     "default_layouts_path",
+    "delete_session",
     "expand_paths",
     "list_sessions",
     "media_type_for",
+    "page_sessions",
+    "parse_attr_pair",
     "read_raw",
+    "read_session",
+    "rename_session",
     "safe_name",
     "sniff_media_type",
 ]

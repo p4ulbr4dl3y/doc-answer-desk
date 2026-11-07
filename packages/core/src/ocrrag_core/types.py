@@ -85,6 +85,8 @@ class PipelineDescription(Spec):
     pipeline_hash: str
     stages: tuple[StageDescription, ...] = ()
     connector: ConnectorInfo = ConnectorInfo()
+    # The deeper answerer, "" when the pipeline holds only one: a client offers what exists.
+    escalation: str = ""
 
 
 class IngestNotice(Spec):
@@ -329,10 +331,9 @@ class Citation(Spec):
     block_ids: tuple[str, ...] = ()
 
 
-# What an answerer did, in the vocabulary a reader can follow: retrieval, the agent's
-# own search, reranking, generation, and the hand-off to a deeper answerer. The set is
-# closed so a client maps every step to a phrase instead of printing a token it does not
-# know.
+# What an answerer did, in the vocabulary a reader can follow: retrieval, the agent's own
+# search, reranking, generation, and the hand-off to a deeper answerer. Closed, so a client
+# maps every step to a phrase instead of printing a token it does not know.
 StepKind = Literal["retrieve", "tool_search", "rerank", "generate", "escalate"]
 
 
@@ -341,8 +342,7 @@ class AgentStep(Spec):
 
     `hits` is how many fragments the step produced; the fragments themselves travel in
     `HitsFound` while the turn is live and are not duplicated in the stored answer.
-    `duration_ms` is wall-clock time for that move and may be zero when a plugin does not
-    measure it.
+    `duration_ms` is wall-clock time and may be zero when a plugin does not measure it.
     """
 
     step: int
@@ -356,11 +356,11 @@ class EscalationInfo(Spec):
     """How the second answerer's attempt ended, when the first one refused.
 
     A field, not `attrs["escalation.*"]`: a client shows a "deep search" chip and an
-    operator reads why it cost 40 seconds, and neither should parse key names out of a
-    free-form dict (ADR-0035 names untyped attrs as the debt this replaces).
+    operator reads why it cost 40 seconds, and neither should parse a free-form dict
+    (ADR-0035 names untyped attrs as the debt this replaces).
 
-    `outcome="failed"` means the second answerer raised or ran out of budget: `text` is
-    then the first refusal, not a deeper answer, and `error` says what went wrong.
+    `outcome="failed"` means it raised or ran out of budget: `text` is then the first
+    refusal, not a deeper answer, and `error` says what went wrong.
     """
 
     answerer: str

@@ -62,7 +62,12 @@ export function QueueScreen() {
   const list = useMemo(() => {
     const extra = deepLinked.data
     const all = extra && !known ? [...rows, extra] : rows
-    return [...all].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+    // Newest first, and two jobs started in the same second keep one order: a comparator
+    // that answers `-1` for equal timestamps reshuffles the rows on every refetch, and a
+    // queue that reorders itself while it runs reads as progress that moved.
+    return [...all].sort(
+      (a, b) => b.created_at.localeCompare(a.created_at) || a.job_id.localeCompare(b.job_id),
+    )
   }, [rows, deepLinked.data, known])
 
   const cancelJob = useCancelJob()

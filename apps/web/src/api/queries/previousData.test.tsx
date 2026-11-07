@@ -12,7 +12,10 @@ const api = vi.hoisted(() => ({
   search: vi.fn(),
 }))
 
+// The transport is stubbed for search; the corpus module for the list. Both wrap the same
+// two spies, so a test can assert on the request each hook made.
 vi.mock('@/api/client', () => api)
+vi.mock('@/api/corpus', () => ({ listDocuments: api.listDocuments }))
 
 function wrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -59,6 +62,46 @@ describe('a changed query keeps the answer already on screen', () => {
       limit: 50,
       q: 'оплата',
       sort: 'id',
+      origins: [],
+      attrs: [],
+    })
+  })
+
+  it('asks the server again when a chip narrows the corpus', async () => {
+    // A filter is part of the query, not a row predicate: the answer must come from the
+    // server, which counts the whole corpus rather than the page this screen loaded.
+    const client = freshClient()
+    api.listDocuments.mockResolvedValueOnce({
+      namespace: 'n',
+      documents: [{ document_id: 'a' }],
+      total: 3,
+      next_after: null,
+      facets: { origins: [], attrs: [] },
+    })
+    api.listDocuments.mockImplementationOnce(() => new Promise(() => {}))
+
+    const { result, rerender } = renderHook(
+      ({ origins, attrs }: { origins: string[]; attrs: string[] }) =>
+        useCorpusIndex('', 'id', 50, true, { origins, attrs }),
+      {
+        wrapper: wrapper(client),
+        initialProps: { origins: [] as string[], attrs: [] as string[] },
+      },
+    )
+    await waitFor(() => expect(result.current.data).toBeDefined())
+
+    rerender({ origins: ['upload'], attrs: ['collection=2026'] })
+
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(true))
+    // The list stays while the narrowed page travels instead of blanking on the click.
+    expect(result.current.data?.pages[0]?.total).toBe(3)
+    expect(api.listDocuments).toHaveBeenLastCalledWith({
+      after: undefined,
+      limit: 50,
+      q: '',
+      sort: 'id',
+      origins: ['upload'],
+      attrs: ['collection=2026'],
     })
   })
 

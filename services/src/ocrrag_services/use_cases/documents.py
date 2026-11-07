@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -23,13 +24,26 @@ from ocrrag_core import (
 )
 from ocrrag_lib_storage import UPLOAD_URI_PREFIX, sniff_media_type
 
-from ..policy import DEFAULT_PAGE_SIZE, MAX_CORPUS_QUERY_CHARS, MAX_PAGE_SIZE, CorpusSort
+from ..policy import (
+    DEFAULT_PAGE_SIZE,
+    MAX_CORPUS_QUERY_CHARS,
+    MAX_DOCUMENT_ATTR_CHARS,
+    MAX_DOCUMENT_ATTRS,
+    MAX_DOCUMENT_ORIGINS,
+    MAX_PAGE_SIZE,
+    ORIGIN_TOKENS,
+    PROVENANCE_ATTRS,
+    CorpusSort,
+)
 from ..principal import Principal
 from ..views import (
+    AttrFacet,
     DeleteReport,
+    DocumentFacets,
     DocumentInfo,
     DocumentNotFound,
     DocumentPage,
+    OriginFacet,
     ScanReport,
     SourceChange,
     SourceGone,
@@ -183,6 +197,97 @@ async def scan_sources(service: PipelineService, principal: Principal) -> ScanRe
     )
 
 
+def check_attr_pair(key: str, value: str) -> tuple[str, str]:
+    """A tag filter must name a tag a reader can see and type: bounded, not provenance.
+
+    Provenance keys are refused rather than ignored, because a filter that matches nothing
+    looks exactly like a corpus without those documents, while the facets deliberately omit
+    the keys - so the reader could never explain the empty answer (ADR-0065).
+    """
+    key = key.strip()
+    value = value.strip()
+    if not key or not value:
+        # A tag is a label a reader typed: `update_document_meta` removes an empty value,
+        # so a filter for one could only ever match nothing.
+        raise ConfigError("a tag key and value must not be blank")
+    if key in PROVENANCE_ATTRS:
+        raise ConfigError(f"{key!r} is provenance, not a reader tag")
+    if len(key) > MAX_DOCUMENT_ATTR_CHARS or len(value) > MAX_DOCUMENT_ATTR_CHARS:
+        raise ConfigError(
+            f"a tag key and value must be at most {MAX_DOCUMENT_ATTR_CHARS} characters"
+        )
+    return key, value
+
+
+def parse_attr_pair(raw: str) -> tuple[str, str]:
+    """One `key=value` filter, parsed once for every adapter (ADR-0065).
+
+    Split on the first `=`: a value may contain one, a key may not.
+    """
+    key, sep, value = raw.strip().partition("=")
+    if not sep:
+        raise ConfigError(f"attrs must be key=value, got {raw!r}")
+    return check_attr_pair(key, value)
+
+
+def origin_bucket(origin: str) -> str:
+    """The filter token a stored origin belongs to: unknown covers empty and future ones."""
+    return origin if origin in ORIGIN_TOKENS else "unknown"
+
+
+def matches_corpus_filters(
+    stat: DocumentStat, origins: Sequence[str], attrs: Sequence[tuple[str, str]]
+) -> bool:
+    """Several origins mean "any of", several tags mean "all of", and the two axes are "and".
+
+    Exactly the semantics the chips had on the client (`matchesFilters`), so moving the
+    filter to the server did not change what a click on a chip does.
+    """
+    if origins and origin_bucket(stat.origin) not in origins:
+        return False
+    return all(stat.attrs.get(key) == value for key, value in attrs)
+
+
+def corpus_facets(stats: Iterable[DocumentStat]) -> DocumentFacets:
+    """What this set is made of, counted over all of it and not over one page."""
+    origins: Counter[str] = Counter()
+    attrs: Counter[tuple[str, str]] = Counter()
+    for stat in stats:
+        origins[origin_bucket(stat.origin)] += 1
+        for key, value in stat.attrs.items():
+            if key not in PROVENANCE_ATTRS:
+                attrs[(key, value)] += 1
+    return DocumentFacets(
+        origins=tuple(
+            OriginFacet(origin=token, count=origins[token])
+            for token in ORIGIN_TOKENS
+            if origins[token] > 0
+        ),
+        # Most used first, then by key and value: the same order the chips had when the
+        # client counted them, so the bar does not reshuffle when the filter moves over.
+        attrs=tuple(
+            AttrFacet(key=key, value=value, count=count)
+            for (key, value), count in sorted(
+                attrs.items(), key=lambda item: (-item[1], item[0][0], item[0][1])
+            )
+        ),
+    )
+
+
+def _check_corpus_filters(origins: Sequence[str], attrs: Sequence[tuple[str, str]]) -> None:
+    if len(origins) > MAX_DOCUMENT_ORIGINS:
+        raise ConfigError(f"at most {MAX_DOCUMENT_ORIGINS} origins per filter")
+    for token in origins:
+        if token not in ORIGIN_TOKENS:
+            raise ConfigError(f"unknown origin {token!r}")
+    if len(attrs) > MAX_DOCUMENT_ATTRS:
+        raise ConfigError(f"at most {MAX_DOCUMENT_ATTRS} tags per filter")
+    # The HTTP adapter parses `key=value` with `parse_attr_pair`; a Python caller reaches
+    # this function directly, so the same rule holds twice rather than once per adapter.
+    for key, value in attrs:
+        check_attr_pair(key, value)
+
+
 async def document_page(
     service: PipelineService,
     principal: Principal,
@@ -191,6 +296,8 @@ async def document_page(
     after: str | None = None,
     q: str | None = None,
     sort: CorpusSort = "id",
+    origins: Sequence[str] = (),
+    attrs: Sequence[tuple[str, str]] = (),
 ) -> DocumentPage:
     """Indexed documents, keyset-paginated: the source of values for `document_ids`.
 
@@ -199,14 +306,18 @@ async def document_page(
     is a `document_id`, like the sessions page uses a `session_id`: a document
     ingested between two requests cannot shift an item across a page boundary.
 
-    `q` and `sort` are applied before the cursor, so `total`, the pages and the search
-    describe one set. Filtering on the client over the first page silently hid the
-    rest of a large corpus.
+    `q`, `origins`, `attrs` and `sort` are applied before the cursor, so `total`, the
+    facets, the pages and the search describe one set. Filtering on the client over the
+    first page silently hid the rest of a large corpus (ADR-0065): a document with the
+    right tag on page two was unfindable while `total` kept counting the whole corpus.
     """
     principal.require("search")
     _check_range("limit", limit, 1, MAX_PAGE_SIZE)
     if q is not None and len(q) > MAX_CORPUS_QUERY_CHARS:
         raise ConfigError(f"q must be at most {MAX_CORPUS_QUERY_CHARS} characters")
+    wanted_origins = tuple(dict.fromkeys(origins))
+    wanted_attrs = tuple(dict.fromkeys(attrs))
+    _check_corpus_filters(wanted_origins, wanted_attrs)
     stats = list(await service._pipeline.document_stats())
     needle = (q or "").strip().casefold()
     if needle:
@@ -215,6 +326,13 @@ async def document_page(
             for stat in stats
             if needle
             in " ".join((stat.title, stat.source_name, stat.source, stat.heading)).casefold()
+        ]
+    # Counted before the chips narrow the set: a selected chip must not erase the
+    # alternatives the reader did not select.
+    facets = corpus_facets(stats)
+    if wanted_origins or wanted_attrs:
+        stats = [
+            stat for stat in stats if matches_corpus_filters(stat, wanted_origins, wanted_attrs)
         ]
     if sort == "title":
         stats.sort(key=lambda stat: (_corpus_name(stat).casefold(), stat.document_id))
@@ -242,6 +360,7 @@ async def document_page(
         documents=tuple(DocumentInfo.from_stat(stat) for stat in page),
         total=total,
         next_after=page[-1].document_id if len(stats) > len(page) else None,
+        facets=facets,
     )
 
 

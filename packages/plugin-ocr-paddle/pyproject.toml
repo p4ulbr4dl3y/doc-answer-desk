@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-pdf",
+    "ocrrag-lib-storage",
     "ocrrag-lib-uocr-format",
     "anyio>=4,<5",
     "huggingface-hub>=0.34,<2",

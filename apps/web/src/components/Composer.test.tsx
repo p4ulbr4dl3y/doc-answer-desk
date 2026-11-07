@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Composer } from './Composer'
@@ -37,6 +37,21 @@ describe('Composer', () => {
   it('sends when idle', () => {
     render(<Composer {...idle} />)
     expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
+  })
+
+  it('keeps the send control mounted while the answer runs', () => {
+    const onSubmit = vi.fn()
+    const onCancel = vi.fn()
+    render(<Composer {...idle} onSubmit={onSubmit} pending onCancel={onCancel} />)
+
+    // The two controls trade `hidden` instead of replacing each other: a submit button that
+    // appears inside the stop button's own click is what Chromium treats as the click target
+    // afterwards, and the form would send the question the reader just stopped.
+    expect(screen.getByText('Спросить')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Стоп' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('gives the field its focus back when the answer ends', () => {

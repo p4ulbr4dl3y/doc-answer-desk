@@ -28,6 +28,7 @@ from .hits import (
 from .messages import append_history, estimate_messages, user_message
 from .text import (
     DENIAL_RE,
+    EMPTY_ANSWER,
     REFUSAL_RE,
     opens_with_denial,
     refusal,
@@ -39,6 +40,7 @@ from .verdict import JSON_INSTRUCTION, JSON_SCHEMA, json_schema_body, parse_verd
 __all__ = [
     "CITATION_RE",
     "DENIAL_RE",
+    "EMPTY_ANSWER",
     "EMPTY_RESULT",
     "JSON_INSTRUCTION",
     "JSON_SCHEMA",

@@ -1,0 +1,115 @@
+# Deep-pass trace collection: plain primary -> agent deep (beam-free), trace sink.
+#
+# This file is a template, not a spec: labs/deep_traces.py substitutes the provider key,
+# the session id and the trace path, then writes the private spec under ~/.cache/ocrrag.
+# Keep the key out of the repository.
+#
+# Why these shapes:
+# - the plain primary is the deployed LFM3 adapter: json_verdict + json_schema is what it
+#   was trained and served with (see labs/stand.py);
+# - the deep agent gets deploy-sized limits, not the relaxed limits of agent.yaml: tracing
+#   at 6 steps / 12 calls would teach a policy the served 4-step deep pass cannot run;
+# - max_initial_hits is 2: the primary already showed its hits to nobody, but the prior
+#   chunk ids are checked, and re-showing eight fragments turns deep into a re-read.
+version: "2"
+corpus: distill-ocr
+corpus_version: uocr2-q4km-ru-20261028
+
+options:
+  # `escalation_s` is the deep pass's wall clock. On the CPU reranker one search of 40
+  # candidates takes ~45 s, so 240 s cut a three-search trace at the deadline; 900 keeps
+  # the margin. The policy limits are `max_steps`/`max_tool_calls`, not the clock.
+  budget: {deadline_s: 7200, stage_deadline_s: 7200, escalation_s: 1800}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 40}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  # `timeout_s` is a client bound, not a model knob: an embedding batch behind others on a
+  # CPU-only box takes minutes, and the 120 s default cut a request mid-ingest. The server
+  # runs with `-ub 2560` because one table chunk tokenizes past the old 2048 physical batch.
+  - port: embedder
+    plugin: giga
+    config: {base_url: "http://127.0.0.1:8098", dim: 1024, timeout_s: 600}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: eval_chunks}}
+  # The reranker is the bottleneck of a search: 40 candidates, 8 docs per request.
+  # On firebat (CPU) that is 13.5 s per search, on the Mac (Metal, same GGUF) 4.9 s,
+  # and the two hosts together serve ~20 docs/s. `8097` is the splitter
+  # (labs/rerank_split.py): it hashes the query and sends it to the Mac over the
+  # reverse SSH tunnel or to the local CPU instance. The hash keeps a question on
+  # one host, because the two llama.cpp builds differ by ~0.01 in score and
+  # near-ties would otherwise swap by one chunk between shards. The embedder stays
+  # on firebat: it is 30-40 ms per query and the index was built with the firebat
+  # vectors.
+  - port: reranker
+    plugin: llamacpp
+    # `timeout_s` is the client bound, not the model's: the splitter queues a search behind
+    # the other shards, and a 40-candidate search took 6 minutes under load. At the 120 s
+    # default the client gave up, the upstream kept working on an answer nobody read, and
+    # the abandoned work pushed the queue even further out - the collection stalled for
+    # twenty minutes at zero rows.
+    config: {base_url: "http://127.0.0.1:8097", model: ru-reranker-edge-150m, batch: 8, timeout_s: 900}
+  - port: answerer
+    plugin: plain
+    escalate_to: deep
+    config:
+      base_url: "__PRIMARY_URL__"
+      model: "__PRIMARY_MODEL__"
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      # The adapter was trained on the JSON verdict; the grammar makes the shape a serving
+      # guarantee rather than something the model may forget.
+      json_verdict: true
+      json_schema: true
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 12000
+      max_history_tokens: 1500
+  - port: answerer
+    id: deep
+    plugin: agent
+    config:
+      base_url: "https://opencode.ai/inference/go/openai"
+      model: beam-free
+      api_key: "__DEEP_KEY__"
+      headers:
+        User-Agent: "opencode/2.1.4"
+        x-opencode-session: "__DEEP_SESSION__"
+      # beam-free is a reasoning model: low keeps the thoughts from eating the answer budget.
+      extra_body: {reasoning_effort: __REASONING_EFFORT__}
+      # Deploy limits of the deep pass, not the teacher's comfort limits.
+      max_steps: 4
+      max_tool_calls: 6
+      max_tool_calls_per_step: 2
+      max_stalled_steps: 2
+      # Seconds are a teacher constraint, not a policy one: beam-free takes 20-60 s per
+      # call, and a 40 s turn cuts the trace right after the search, before the answer.
+      # The served LFM3 runs the learned 2-step policy in seconds, so steps and tool calls
+      # are the limits a trace must respect; wall-clock is padded here, not in production.
+      turn_budget_s: 1500
+      final_reserve_s: 10
+      timeout_s: 90
+      # Six hits, not eight: the tool-result budget is split between the hits, and the
+      # fact sits at the tail of a 2300-char chunk as often as at the head. Eight hits
+      # gave 1900 chars per hit and cut that tail away; six give 2580.
+      search_k: 6
+      max_initial_hits: 2
+      max_initial_chars: 4000
+      # The per-hit window is `max_tool_result_chars // search_k`. At 6000/8 it was 670
+      # chars: the fact sat at char 2000 of the chunk and the teacher refused on a
+      # question the corpus answers. 16000/6 gives ~2580, still inside the window.
+      max_hit_chars: 2400
+      max_tool_result_chars: 16000
+      max_history_tokens: 1500
+      context_window: 32768
+      reserve_tokens: 2048
+      max_tokens: 1024
+      trace_path: "__TRACE_PATH__"

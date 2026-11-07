@@ -57,14 +57,18 @@ describe('Answer', () => {
     )
 
     const [first, next] = screen.getAllByRole('button', { name: /Открыть источник/ })
-    // "1 2" is a pair of sources: two chips, one uninterruptible run, the full stop last.
+    // "1 2" is one run of two sources; each chip and its punctuation stay together.
     expect(first).toHaveTextContent('1')
     expect(next).toHaveTextContent('2')
-    expect(first?.parentElement).toBe(next?.parentElement)
-    expect(first?.parentElement).toHaveClass('cite-run')
-    // The gap is a margin, not a space: the pair is one box holding "12." and the
-    // full stop stays attached to the second chip.
-    expect(first?.parentElement).toHaveTextContent('12.')
+    const run = first?.closest('.cite-run')
+    expect(first?.parentElement).toHaveClass('cite-item')
+    expect(next?.parentElement).toHaveClass('cite-item')
+    expect(first?.parentElement?.parentElement).toBe(run)
+    expect(next?.parentElement?.parentElement).toBe(run)
+    // The soft break is between citation items, not inside one: punctuation stays attached
+    // to its marker and a long run can wrap without widening the answer column.
+    expect(run).toHaveTextContent('12.')
+    expect(run?.querySelectorAll('wbr')).toHaveLength(1)
   })
 
   it('says the answer may be incomplete when the answerer saw a cut fragment', () => {
@@ -119,7 +123,99 @@ describe('Answer', () => {
       />,
     )
 
+    // The heading carries the state; the answerer's own refusal is the fact under it. A
+    // second sentence saying the same thing is the noise this used to print twice.
+    expect(screen.getByRole('heading', { name: 'Ответа нет' })).toBeInTheDocument()
+    expect(screen.getByText('В документах нет сведений об этом.')).toBeInTheDocument()
+    expect(screen.queryByText('По этим документам ответа на вопрос нет.')).not.toBeInTheDocument()
+  })
+
+  it('falls back to its own sentence when the answerer refused without words', () => {
+    render(
+      <Answer text="" citations={[]} documents={new Map()} onSelect={() => undefined} refused />,
+    )
     expect(screen.getByText('По этим документам ответа на вопрос нет.')).toBeInTheDocument()
+  })
+
+  it('offers the deeper pass inside the refusal, and only where it exists', async () => {
+    const onEscalate = vi.fn()
+    const props = {
+      text: 'В документах нет сведений об этом.',
+      citations: [],
+      documents: new Map(),
+      onSelect: () => undefined,
+      refused: true,
+      canEscalate: true,
+      onEscalate,
+    }
+    const { rerender } = render(<Answer {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Спросить глубже' }))
+    expect(onEscalate).toHaveBeenCalledTimes(1)
+    // The sentence beside the button is the price, not a second name for the action.
+    expect(screen.getByText('Второй проход — только после отказа.')).toBeInTheDocument()
+
+    rerender(<Answer {...props} canEscalate={false} />)
+    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).not.toBeInTheDocument()
+  })
+
+  it('names the second pass, folds its refusal and offers a retry instead of a second door', async () => {
+    const onRetry = vi.fn()
+    render(
+      <Answer
+        text="В приложениях срока тоже нет."
+        citations={[]}
+        documents={new Map()}
+        onSelect={() => undefined}
+        refused
+        canEscalate
+        onEscalate={() => undefined}
+        onRetry={onRetry}
+        escalation={{
+          answerer: 'deep',
+          outcome: 'refused',
+          first_refusal: 'В документах нет сведений об этом.',
+          prior_chunks: 6,
+          seconds: 61,
+          error: '',
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Глубокий поиск · 61 с')).toBeInTheDocument()
+    // The first refusal is compressed, not deleted: it stays one click away.
+    const fold = screen.getByRole('button', { name: /Первый проход ответил отказом/ })
+    expect(screen.getByText('В документах нет сведений об этом.')).not.toBeVisible()
+    await userEvent.click(fold)
+    expect(screen.getByText('В документах нет сведений об этом.')).toBeVisible()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Спросить глубже' })).not.toBeInTheDocument()
+  })
+
+  it('says a deep pass did not finish instead of printing the first refusal twice', () => {
+    render(
+      <Answer
+        text="В документах нет сведений об этом."
+        citations={[]}
+        documents={new Map()}
+        onSelect={() => undefined}
+        refused
+        onRetry={() => undefined}
+        escalation={{
+          answerer: 'deep',
+          outcome: 'failed',
+          first_refusal: '',
+          prior_chunks: 40,
+          seconds: 120,
+          error: 'TimeoutError after 120s',
+        }}
+      />,
+    )
+
+    expect(screen.getByText('Второй проход не дошёл до конца.')).toBeInTheDocument()
+    expect(screen.queryByText(/TimeoutError/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
   })
 
   it('does not print a page number for a one-page document', () => {

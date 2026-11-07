@@ -22,12 +22,12 @@ same for every chat plugin, so this module only owns the loop. Transport failure
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,6 @@ from ocrrag_core import (
     AnswerDelta,
     AnswerOptions,
     Capabilities,
-    Citation,
     ContextOverflow,
     Hit,
     HitsFound,
@@ -55,26 +54,29 @@ from ocrrag_lib_answer import (
     JSON_INSTRUCTION,
     append_history,
     citation,
-    citation_markers,
     estimate_messages,
     format_hits,
     history_citations,
-    opens_with_denial,
-    parse_verdict,
-    refusal,
-    resolve_citations,
     select_hits,
-    strip_tool_markup,
     truncate_chars,
     user_message,
 )
 from ocrrag_lib_llm import ChatClient, Reply, ToolCall, accumulate_stream
 from pydantic import BaseModel, ValidationError
 
+from .answers import (
+    EMPTY_ANSWER,
+    handoff_answer,
+    parse_finish,
+    shape_answer,
+)
 from .settings import AgentSettings
+from .stats import Stats
 from .tools import (
+    FINISH_TOOL_NAME,
     SEARCH_TOOL_NAME,
     SearchArgs,
+    finish_tool,
     run_search,
     search_tool,
 )
@@ -86,9 +88,6 @@ log = logging.getLogger(__name__)
 _TRACE_LOCK = threading.Lock()
 
 CHAT_PATH = "/v1/chat/completions"
-REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
-EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
-TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
 REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
 DUPLICATE_PROMPT = "Повторный запрос с теми же аргументами. Результаты уже выше; используй их."
 TOO_MANY_PROMPT = "error: too many tool calls in one step; answer from what you have"
@@ -99,25 +98,6 @@ FORCED_FINAL_PROMPT = (
 )
 
 SearchKey = tuple[tuple[str, ...], int, tuple[str, ...]]
-
-
-@dataclass
-class _Stats:
-    llm_calls: int = 0
-    tool_calls: int = 0
-    tool_calls_rejected: int = 0
-    searches: int = 0
-    duplicate_searches: int = 0
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
-    cached_tokens: int = 0
-    reasoning_tokens: int = 0
-    reasoning_chars: int = 0
-    cost_usd: float = 0.0
-    list_cost_usd: float = 0.0
-    priced: bool = False
-    token_scale: float = 1.0
-    deadline_hit: bool = False
 
 
 class AgentAnswerer:
@@ -169,6 +149,16 @@ class AgentAnswerer:
         if client is not None:
             await client.aclose()
 
+    def with_trace_meta(self, meta: Mapping[str, Any]) -> None:
+        """Attach provenance to every trace this plugin writes.
+
+        A trace is training material, and training material without its origin
+        cannot be reproduced: the collector knows the spec, the revision, the
+        namespace and the shard, and the plugin is the only place that can put
+        them into the record. The settings are frozen, so they are replaced.
+        """
+        self._settings = self._settings.model_copy(update={"trace_meta": dict(meta)})
+
     async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
         search = self._search
         if search is None:
@@ -180,6 +170,7 @@ class AgentAnswerer:
                 self.name,
             )
 
+        search_mode = self._settings.mode == "search"
         seen: dict[str, Hit] = {}
         earlier = history_citations(opts.history)
         # A prior attempt means this is the deep-search pass: the fragments the first
@@ -195,51 +186,71 @@ class AgentAnswerer:
         )
         for hit in initial_hits:
             seen[hit.chunk.id] = hit
-        system = self._settings.system_prompt
+        system = self._settings.search_prompt if search_mode else self._settings.system_prompt
         if prior is not None:
-            system = f"{system}\n\n{self._recovery_block(prior, checked)}"
-        if self._settings.json_verdict:
+            recovery = (
+                self._settings.search_recovery_prompt
+                if search_mode
+                else self._settings.recovery_prompt
+            )
+            system = f"{system}\n\n{self._recovery_block(prior, checked, recovery=recovery)}"
+        if self._settings.json_verdict and not search_mode:
             system += JSON_INSTRUCTION
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
         history_count = len(messages) - 1
         messages.append({"role": "user", "content": user_message(query, initial_text, prior)})
 
+        # `finish_search` is offered only to a searcher: in answer mode the same turn ends by
+        # writing the answer, and adding a stop tool there would change the prompt of a model
+        # trained without it.
+        tools = [search_tool(max_k=self._settings.search_k, max_queries=self._settings.max_queries)]
+        if search_mode:
+            tools.append(finish_tool())
+
         cache: dict[SearchKey, list[Hit]] = {}
         tool_hits: dict[str, list[Hit]] = {}
         deadline = self._clock() + self._settings.turn_budget_s
-        stats = _Stats()
+        stats = Stats()
         stalled = 0
         steps = 0
         trace_step = 0
+        # The trace is training material: a turn that was paid for and not written
+        # down cannot be learned from later. So every turn keeps its thinking, its
+        # timing, its usage, and every search keeps its queries and its hits.
+        step_reasonings: list[str] = []
+        step_log: list[dict[str, Any]] = []
+        search_log: list[dict[str, Any]] = []
         final: Reply | None = None
+        # Why the loop ended, in one word: it is the difference between "the searcher said the
+        # window is ready" and "the searcher ran out of steps", and only the trace keeps it.
+        reason = "steps"
 
         for steps in range(1, self._settings.max_steps + 1):
             if self._time_left(deadline) <= self._settings.final_reserve_s:
                 stats.deadline_hit = True
+                reason = "deadline"
                 log.debug("%s: turn budget spent, forcing final answer", self.name)
-                final, history_count = await self._final_answer(
-                    messages,
-                    stats=stats,
-                    history_count=history_count,
-                    tool_hits=tool_hits,
-                    deadline=deadline,
-                    progress=opts.progress,
-                )
                 break
+            started = self._clock()
             reply, history_count = await self._chat_fitted(
                 messages,
                 stats=stats,
                 history_count=history_count,
                 tool_hits=tool_hits,
-                tools=[
-                    search_tool(
-                        max_k=self._settings.search_k,
-                        max_queries=self._settings.max_queries,
-                    )
-                ],
+                tools=tools,
                 deadline=deadline,
                 reserve_s=self._settings.final_reserve_s,
+            )
+            step_log.append(
+                {
+                    "step": steps,
+                    "seconds": round(self._clock() - started, 2),
+                    "finish_reason": reply.finish_reason or "",
+                    "tool_calls": len(reply.tool_calls),
+                    "reasoning_chars": len(reply.reasoning),
+                    "usage": dataclasses.asdict(reply.usage) if reply.usage else {},
+                }
             )
             log.debug(
                 "%s: step %d finish=%s tool_calls=%d",
@@ -249,21 +260,39 @@ class AgentAnswerer:
                 len(reply.tool_calls),
             )
             if not reply.tool_calls:
-                final, history_count = await self._final_answer(
-                    messages,
-                    stats=stats,
-                    history_count=history_count,
-                    tool_hits=tool_hits,
-                    deadline=deadline,
-                    reply=reply,
-                    progress=opts.progress,
-                )
+                reason = "text" if search_mode else "reply"
+                if search_mode:
+                    # A searcher that writes text instead of calling a tool has nothing to
+                    # repair: the window is what it hands over.
+                    final = reply
+                else:
+                    final, history_count = await self._final_answer(
+                        messages,
+                        stats=stats,
+                        history_count=history_count,
+                        tool_hits=tool_hits,
+                        deadline=deadline,
+                        reply=reply,
+                        progress=opts.progress,
+                    )
                 break
 
             messages.append(_assistant_message(reply))
+            step_reasonings.append(reply.reasoning)
             step_new = False
             step_calls = 0
+            handoff: str | None = None
             for call in reply.tool_calls:
+                if search_mode and call.name == FINISH_TOOL_NAME:
+                    content, found = parse_finish(call)
+                    messages.append(_tool_message(call.id, content))
+                    if found is None:
+                        stats.tool_calls_rejected += 1
+                        continue
+                    stats.tool_calls += 1
+                    trace_step += 1
+                    handoff = "found" if found else "not-found"
+                    break
                 if stats.tool_calls >= self._settings.max_tool_calls:
                     messages.append(_tool_message(call.id, BUDGET_PROMPT))
                     stats.tool_calls_rejected += 1
@@ -276,7 +305,8 @@ class AgentAnswerer:
                 step_calls += 1
                 stats.tool_calls += 1
                 trace_step += 1
-                content, found, duplicate = await self._run_tool(
+                search_started = self._clock()
+                content, found, duplicate, queries = await self._run_tool(
                     search,
                     call,
                     cache,
@@ -284,6 +314,15 @@ class AgentAnswerer:
                     anchor=query,
                     checked=checked,
                     opts=opts,
+                )
+                search_log.append(
+                    {
+                        "call_id": call.id,
+                        "queries": list(queries),
+                        "seconds": round(self._clock() - search_started, 2),
+                        "duplicate": duplicate,
+                        "hits": [{"id": hit.chunk.id, "score": hit.score} for hit in found],
+                    }
                 )
                 if duplicate:
                     stats.duplicate_searches += 1
@@ -297,6 +336,9 @@ class AgentAnswerer:
                         step_new = True
                 messages.append(_tool_message(call.id, content))
 
+            if handoff is not None:
+                reason = handoff
+                break
             if not step_new:
                 stalled += 1
                 if self._settings.max_stalled_steps and stalled >= self._settings.max_stalled_steps:
@@ -305,34 +347,50 @@ class AgentAnswerer:
                         self.name,
                         stalled,
                     )
-                    final, history_count = await self._final_answer(
-                        messages,
-                        stats=stats,
-                        history_count=history_count,
-                        tool_hits=tool_hits,
-                        deadline=deadline,
-                        progress=opts.progress,
-                    )
+                    reason = "stalled"
                     break
             else:
                 stalled = 0
 
-        if final is None:
-            final, history_count = await self._final_answer(
-                messages,
-                stats=stats,
-                history_count=history_count,
-                tool_hits=tool_hits,
-                deadline=deadline,
-                progress=opts.progress,
-            )
-        answer = self._finish(final, seen, earlier, opts, stats)
-        self._trace(query, messages, final, answer, seen)
+        if search_mode:
+            # A searcher never writes the answer, so the forced-final call is not made: the
+            # window is handed over as it stands, and the trace says why the loop stopped.
+            if final is not None:
+                answer = shape_answer(self._settings, final, seen, earlier, opts, stats)
+            else:
+                stats.steps_taken = steps
+                answer = handoff_answer(
+                    self._settings, seen, earlier, opts, reason=reason, stats=stats
+                )
+        else:
+            if final is None:
+                final, history_count = await self._final_answer(
+                    messages,
+                    stats=stats,
+                    history_count=history_count,
+                    tool_hits=tool_hits,
+                    deadline=deadline,
+                    progress=opts.progress,
+                )
+            answer = shape_answer(self._settings, final, seen, earlier, opts, stats)
+        self._trace(
+            query,
+            messages,
+            final,
+            answer,
+            seen,
+            step_reasonings,
+            step_log,
+            search_log,
+            reason=reason,
+        )
         return answer
 
     # --- internals ---------------------------------------------------------
 
-    def _recovery_block(self, prior: PriorAttempt, checked: frozenset[str]) -> str:
+    def _recovery_block(
+        self, prior: PriorAttempt, checked: frozenset[str], *, recovery: str | None = None
+    ) -> str:
         """The deep-search instructions plus the concrete list of checked fragments.
 
         A model told only "search again" repeats the first query; a model told which ids
@@ -340,7 +398,7 @@ class AgentAnswerer:
         prompt: `prior.refusal_text` is model output over untrusted chunks and is passed
         to the user turn as data, not as an instruction.
         """
-        lines = [self._settings.recovery_prompt.strip()]
+        lines = [(recovery or self._settings.recovery_prompt).strip()]
         if checked:
             listed = ", ".join(sorted(checked))
             lines.append(f"Уже показанные chunk_id ({len(checked)}): {listed}")
@@ -358,21 +416,21 @@ class AgentAnswerer:
         anchor: str = "",
         checked: frozenset[str] = frozenset(),
         opts: AnswerOptions,
-    ) -> tuple[str, list[Hit], bool]:
-        if call.name != SEARCH_TOOL_NAME:
-            return f"error: unknown tool {call.name!r}", [], False
+    ) -> tuple[str, list[Hit], bool, tuple[str, ...]]:
+        if call.name != SEARCH_TOOL_NAME:  # only the search tool reaches run_search
+            return f"error: unknown tool {call.name!r}", [], False, ()
         try:
             raw = json.loads(call.arguments)
         except ValueError as exc:
-            return f"error: tool arguments are not JSON: {_short(exc)}", [], False
+            return f"error: tool arguments are not JSON: {_short(exc)}", [], False, ()
         if not isinstance(raw, dict):
-            return "error: tool arguments must be an object", [], False
+            return "error: tool arguments must be an object", [], False, ()
 
         raw.setdefault("k", self._settings.search_k)
         try:
             args = SearchArgs.model_validate(raw)
         except ValidationError as exc:
-            return f"error: invalid tool arguments: {_short(exc)}", [], False
+            return f"error: invalid tool arguments: {_short(exc)}", [], False, ()
 
         # The schema advertises the cap, but a model can still ask for more: showing it
         # forty blocks when the initial context already holds six costs context and
@@ -403,7 +461,7 @@ class AgentAnswerer:
             log.debug("%s: duplicate search %r", self.name, shown)
             found = cache[key]
             report(found)
-            return DUPLICATE_PROMPT, found, True
+            return DUPLICATE_PROMPT, found, True, tuple(args.queries)
 
         try:
             text, found = await run_search(
@@ -420,17 +478,17 @@ class AgentAnswerer:
         except OcrRagError as exc:
             log.warning("%s: search failed: %s", self.name, exc)
             report([])
-            return f"error: search failed: {_short(exc)}", [], False
+            return f"error: search failed: {_short(exc)}", [], False, tuple(args.queries)
         log.debug("%s: search %r k=%d -> %d hit(s)", self.name, shown, args.k, len(found))
         cache[key] = found
         report(found)
-        return text, found, False
+        return text, found, False, tuple(args.queries)
 
     async def _final_answer(
         self,
         messages: list[dict[str, Any]],
         *,
-        stats: _Stats,
+        stats: Stats,
         history_count: int,
         tool_hits: Mapping[str, list[Hit]],
         deadline: float,
@@ -485,7 +543,7 @@ class AgentAnswerer:
         self,
         messages: list[dict[str, Any]],
         *,
-        stats: _Stats,
+        stats: Stats,
         history_count: int,
         tool_hits: Mapping[str, Sequence[Hit]],
         deadline: float,
@@ -539,7 +597,7 @@ class AgentAnswerer:
         self,
         messages: Sequence[dict[str, Any]],
         *,
-        stats: _Stats,
+        stats: Stats,
         deadline: float,
         tools: Sequence[dict[str, Any]] | None = None,
         max_tokens: int | None = None,
@@ -591,102 +649,37 @@ class AgentAnswerer:
                 stats.token_scale = max(stats.token_scale, min(4.0, ratio))
         return reply
 
-    def _finish(
-        self,
-        reply: Reply,
-        seen: Mapping[str, Hit],
-        earlier: Mapping[str, Citation],
-        opts: AnswerOptions,
-        stats: _Stats,
-    ) -> Answer:
-        text, stripped_markup = strip_tool_markup(reply.content.strip())
-        if stripped_markup:
-            log.warning("%s: dropped a textual tool call from the final answer", self.name)
-        truncated = reply.finish_reason == "length"
-        verdict: bool | None = None
-        if self._settings.json_verdict:
-            parsed = parse_verdict(text)
-            if parsed is None:
-                # A provider can ignore `response_format`; the marker path still works.
-                log.warning("%s: json verdict missing, falling back to the text marker", self.name)
-            else:
-                text, verdict = parsed
-        denied = refusal(text)
-        # A body with resolving citations is an answer, not a refusal: models sometimes
-        # open with `ОТКАЗ:` and then cite the very chunk that answers the question. The
-        # structured verdict outranks that guess in both directions: a chunk quoted next to
-        # "no data here" must not turn the refusal into a grounded answer.
-        markers = citation_markers(denied if denied is not None else text)
-        citations = resolve_citations(markers, seen, earlier, text=denied or text)[
-            : opts.max_citations
-        ]
-        refused = denied is not None and not citations
-        if denied is not None:
-            text = denied or REFUSAL_FALLBACK
-        if verdict:
-            refused = True
-            citations = []
-            text = text.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
-        # A second pass is told to open its refusal with the marker. When it opens with the
-        # denial instead, the answer is still a refusal: quoting the chunk being denied must
-        # not turn "в документах нет" into a grounded answer. Only the opening line counts,
-        # and only in this pass - elsewhere the same words are a caveat inside an answer.
-        if opts.prior is not None and not refused and opens_with_denial(text):
-            refused = True
-            citations = []
-
-        if not text:
-            text = EMPTY_ANSWER
-        elif truncated:
-            text += TRUNCATED_MARKER
-
-        return Answer(
-            text=text,
-            citations=tuple(citations),
-            grounding="answerer",
-            refused=refused,
-            truncated=truncated,
-            attrs={
-                "llm_calls": str(stats.llm_calls),
-                "tool_calls": str(stats.tool_calls),
-                "tool_calls_rejected": str(stats.tool_calls_rejected),
-                "searches": str(stats.searches),
-                "duplicate_searches": str(stats.duplicate_searches),
-                "history_citations": str(len(earlier)),
-                "citations": "model" if citations else "none",
-                "tool_markup": "stripped" if stripped_markup else "none",
-                "prompt_tokens": str(stats.prompt_tokens),
-                "completion_tokens": str(stats.completion_tokens),
-                "cached_tokens": str(stats.cached_tokens),
-                "reasoning_tokens": str(stats.reasoning_tokens),
-                "reasoning_chars": str(stats.reasoning_chars),
-                "cost_usd": f"{stats.cost_usd:.8f}" if stats.priced else "",
-                "list_cost_usd": f"{stats.list_cost_usd:.8f}" if stats.priced else "",
-                "deadline": "hit" if stats.deadline_hit else "none",
-                "model": self._settings.model,
-            },
-        )
-
     def _trace(
         self,
         query: str,
         messages: Sequence[dict[str, Any]],
-        final: Reply,
+        final: Reply | None,
         answer: Answer,
         seen: Mapping[str, Hit],
+        step_reasonings: Sequence[str] = (),
+        step_log: Sequence[Mapping[str, Any]] = (),
+        search_log: Sequence[Mapping[str, Any]] = (),
+        *,
+        reason: str = "",
     ) -> None:
         """Append one JSONL record: the transcript plus the answer and loop counters.
 
         The messages are the ones the last request carried; `_fit_messages` may have
         shrunk older tool results in place, so this is what the model actually saw, not a
         pristine history. Tracing never fails a turn: a broken sink is a warning.
+
+        The record keeps everything the turn produced: the thinking behind every step,
+        the timing and the usage of every call, and the hits of every search with their
+        scores. A dataset built from traces cannot be rebuilt from a thinner trace.
         """
         path = self._settings.trace_path
         if not path:
             return
         record = {
+            "ts": round(time.time(), 3),
             "query": query,
             "model": self._settings.model,
+            "meta": dict(self._settings.trace_meta),
             "limits": {
                 "max_steps": self._settings.max_steps,
                 "max_tool_calls": self._settings.max_tool_calls,
@@ -694,8 +687,16 @@ class AgentAnswerer:
                 "max_stalled_steps": self._settings.max_stalled_steps,
                 "search_k": self._settings.search_k,
             },
+            "mode": self._settings.mode,
+            # Why the loop stopped: `found`/`not-found` is the searcher's own word, the rest are
+            # the budget running out. A searcher writes no answer, so `final` can be absent.
+            "reason": reason,
             "messages": list(messages),
-            "final": {"content": final.content, "finish_reason": final.finish_reason},
+            "final": (
+                {"content": final.content, "finish_reason": final.finish_reason}
+                if final is not None
+                else None
+            ),
             "answer": {
                 "text": answer.text,
                 "citations": [citation.chunk_id for citation in answer.citations],
@@ -704,6 +705,15 @@ class AgentAnswerer:
                 "attrs": dict(answer.attrs),
             },
             "seen_chunk_ids": list(seen),
+            # The thinking behind each turn, in the order the turns happened.
+            "reasonings": {
+                "steps": list(step_reasonings),
+                "final": final.reasoning if final is not None else "",
+            },
+            # One entry per chat round: how long it took, why it stopped, what it cost.
+            "steps": [dict(step) for step in step_log],
+            # One entry per search: the queries it asked, the hits it got and their scores.
+            "searches": [dict(search) for search in search_log],
         }
         try:
             _append_trace(Path(path).expanduser(), record)

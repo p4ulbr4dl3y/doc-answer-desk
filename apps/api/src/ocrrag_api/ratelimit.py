@@ -3,9 +3,11 @@
 One node, one process (ADR-0018 §3), so the limiter lives in memory: a shared store
 would add a dependency without adding a guarantee. A bucket is keyed by
 ``(subject, route class)``; the subject comes from the verified principal, never from a
-header. Memory is bounded twice: a full bucket carries no state and is swept once its
-refill would restore it, and the map never grows past ``max_buckets`` (the least
-recently used bucket is dropped first).
+header. The one exception is the ``auth`` class: a failed authentication has no verified
+principal yet, so its bucket is keyed by the client address (``public_client_ip``) and
+exists to make guessing tokens expensive (ADR-0074 §5). Memory is bounded twice: a full
+bucket carries no state and is swept once its refill would restore it, and the map never
+grows past ``max_buckets`` (the least recently used bucket is dropped first).
 
 The algorithm is a token bucket. It starts with one minute worth of requests and refills
 continuously, so a client may burst up to its minute budget and then settles at the
@@ -15,6 +17,7 @@ time until the next whole token appears.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import os
 import time
@@ -42,6 +45,9 @@ class RouteClass(StrEnum):
     ingest = "ingest"
     read = "read"
     admin = "admin"
+    # Not a route: a failed authentication, charged to the client address instead of a
+    # principal, because there is no verified principal yet (ADR-0074 §5).
+    auth = "auth"
 
 
 class RateLimitSettings(BaseModel):
@@ -58,6 +64,10 @@ class RateLimitSettings(BaseModel):
     ingest_per_minute: int = Field(default=10, ge=0)
     read_per_minute: int = Field(default=300, ge=0)
     admin_per_minute: int = Field(default=20, ge=0)
+    # Failed authentications per minute per client address. Smaller than every other
+    # budget on purpose: a person mistypes a token once, a script guessing them does not
+    # stop (ADR-0074 §5). Zero turns the control off.
+    auth_per_minute: int = Field(default=10, ge=0)
     max_buckets: int = Field(default=4096, ge=1)
 
     @classmethod
@@ -68,6 +78,7 @@ class RateLimitSettings(BaseModel):
             ingest_per_minute=0,
             read_per_minute=0,
             admin_per_minute=0,
+            auth_per_minute=0,
         )
 
     @classmethod
@@ -218,6 +229,28 @@ class RateLimiter:
             del self._buckets[oldest]
 
 
+def public_client_ip(peer: tuple[str, int] | None, forwarded_for: str | None = None) -> str | None:
+    """Return the client address already normalized by ``edge.py``, or ``None`` locally.
+
+    The edge middleware resolves trusted proxy chains before the request guard runs. This
+    helper therefore uses only the ASGI socket peer and deliberately ignores the optional
+    legacy ``forwarded_for`` argument: consulting it again would re-open the trust decision.
+    Loopback is a local CLI/probe, not a client to throttle; other private addresses are
+    valid callers too and receive their own bounded auth bucket.
+    """
+    if peer is None:
+        return None
+    try:
+        address = ipaddress.ip_address(peer[0])
+    except ValueError:
+        return None
+    if address.is_loopback or address.is_unspecified:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address)
+
+
 __all__ = [
     "ENV_PREFIX",
     "MAX_BUCKETS_ENV",
@@ -225,5 +258,6 @@ __all__ = [
     "RateLimiter",
     "RouteClass",
     "is_docs_path",
+    "public_client_ip",
     "route_class",
 ]

@@ -44,8 +44,10 @@ def merge(base: str, adapter: pathlib.Path, out: pathlib.Path) -> pathlib.Path:
     return target
 
 
-def to_gguf(merged: pathlib.Path, out: pathlib.Path, llama_cpp: pathlib.Path) -> pathlib.Path:
-    f16 = out / "LFM3-1.7B-plain-F16.gguf"
+def to_gguf(
+    merged: pathlib.Path, out: pathlib.Path, llama_cpp: pathlib.Path, tag: str
+) -> pathlib.Path:
+    f16 = out / f"LFM3-1.7B-{tag}-F16.gguf"
     if f16.exists():
         print(f"f16 gguf already at {f16}")
         return f16
@@ -69,9 +71,9 @@ def to_gguf(merged: pathlib.Path, out: pathlib.Path, llama_cpp: pathlib.Path) ->
 
 
 def quantize(
-    f16: pathlib.Path, quant: str, out: pathlib.Path, llama_cpp: pathlib.Path
+    f16: pathlib.Path, quant: str, out: pathlib.Path, llama_cpp: pathlib.Path, tag: str
 ) -> pathlib.Path:
-    target = out / f"LFM3-1.7B-plain-{quant}.gguf"
+    target = out / f"LFM3-1.7B-{tag}-{quant}.gguf"
     if target.exists():
         print(f"{quant} already at {target}")
         return target
@@ -97,6 +99,9 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--llama-cpp", default=str(LLAMA_CPP))
     parser.add_argument("--quants", default="Q8_0,Q4_K_M")
+    parser.add_argument(
+        "--tag", default="plain", help="names the files: LFM3-1.7B-<tag>-Q4_K_M.gguf"
+    )
     parser.add_argument("--merge-only", action="store_true")
     args = parser.parse_args()
 
@@ -107,9 +112,9 @@ def main() -> int:
     merged = merge(args.base, pathlib.Path(args.adapter).expanduser(), out)
     if args.merge_only:
         return 0
-    f16 = to_gguf(merged, out, llama_cpp)
+    f16 = to_gguf(merged, out, llama_cpp, args.tag)
     for quant in [q.strip() for q in args.quants.split(",") if q.strip()]:
-        quantize(f16, quant, out, llama_cpp)
+        quantize(f16, quant, out, llama_cpp, args.tag)
     return 0
 
 

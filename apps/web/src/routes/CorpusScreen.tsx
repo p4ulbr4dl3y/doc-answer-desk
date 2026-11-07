@@ -9,20 +9,19 @@ import {
   useMe,
   useUpdateDocumentMeta,
 } from '@/api/queries'
-import { ConfirmInline } from '@/components/ConfirmInline'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader, Select } from '@/components/ui'
-import { chipClass } from '@/lib/chip'
+import { Select } from '@/components/select'
+
+import { FacetBar } from './corpus/Facets'
+import { SelectionBar } from './corpus/SelectionBar'
+import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
 import {
   encodeTag,
-  filterDocuments,
-  hasTag,
+  filterParams,
   isFiltering,
   originFacets,
-  originLabel,
   parseTag,
   tagFacets,
-  tagLabel,
   toggleOrigin,
   toggleTag,
 } from '@/lib/corpus'
@@ -74,11 +73,10 @@ export function CorpusScreen() {
   // The server does the search; a deferred value keeps typing responsive without
   // inventing a debounce timer or searching only the pages already on screen.
   const needle = useDeferredValue(query.trim())
-  const index = useCorpusIndex(needle, sort, search.limit)
 
-  const documents = useMemo(() => documentsOf(index.data), [index.data])
-  const total = index.data?.pages[0]?.total ?? 0
-
+  // The chips live in the URL, so a link means the same list to whoever opens it. They are
+  // also the server's parameters: the list arrives already narrowed, with `total` and the
+  // facets counted over the whole corpus rather than over the pages this screen loaded.
   const origins = useMemo(() => (search.origins ?? []) as OriginKey[], [search.origins])
   const tags = useMemo(
     () => (search.tags ?? []).map(parseTag).filter((tag): tag is Tag => tag !== null),
@@ -86,8 +84,16 @@ export function CorpusScreen() {
   )
   const filters = useMemo<CorpusFilters>(() => ({ origins, tags }), [origins, tags])
   const filtering = isFiltering(filters)
+  const params = useMemo(() => filterParams(filters), [filters])
+  const index = useCorpusIndex(needle, sort, search.limit, true, params)
 
-  const shown = useMemo(() => filterDocuments(documents, filters), [documents, filters])
+  const documents = useMemo(() => documentsOf(index.data), [index.data])
+  // Every page describes the same set, so the first one is the answer about it: the total
+  // and the counts the chips print.
+  const page = index.data?.pages[0]
+  const total = page?.total ?? 0
+  // The server applied the chips before the cursor: what arrived is what the filters leave.
+  const shown = documents
   // Six documents in this corpus are titled "ПРИКАЗЫВАЮ:" and three "ПУБЛИЧНАЯ ОФЕРТА";
   // there the file name is the only thing that tells one row from another. Everywhere else
   // it is the ingest's key printed under a name that already said it. The picker obeys the
@@ -113,10 +119,12 @@ export function CorpusScreen() {
       ),
     [colliding, shown],
   )
-  const tagOptions = useMemo(() => tagFacets(documents), [documents])
+  // Counted by the server over the corpus behind the query, before the chips narrow it: a
+  // selected chip must not erase the alternatives the reader did not select (ADR-0065).
+  const tagOptions = useMemo(() => tagFacets(page), [page])
   // One origin is not a choice. The chips appear the day a corpus mixes uploads with a
   // connector or a folder, and never before — a filter that cannot change the list is noise.
-  const originOptions = useMemo(() => originFacets(documents), [documents])
+  const originOptions = useMemo(() => originFacets(page), [page])
   const selectedIds = useMemo(
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
     [documents, selected],
@@ -129,30 +137,23 @@ export function CorpusScreen() {
   const partlySelected = selectedShown > 0 && !allShownSelected
 
   // A page count is a sum, and a sum over pages nobody loaded is a guess. The number
-  // appears only when the whole corpus is on screen; the footer already says "50 из 100".
+  // appears only when the whole (filtered) corpus is on screen; the footer says how many
+  // are still behind the button.
   const whole = total > 0 && documents.length === total
-  const scope = filtering ? shown : documents
-  const pages = whole ? corpusPages(scope, scope.length) : null
-
-  // Filters and facet counts run over the pages already loaded. While the server still has
-  // another page, neither the count on a chip nor the count under the heading describes the
-  // whole corpus, so neither is printed as if it did.
+  const pages = whole ? corpusPages(documents, documents.length) : null
   const hasMore = Boolean(index.hasNextPage) || documents.length < total
 
-  // The head of the list names its scope: the whole corpus, the count behind the search,
-  // or what the filters left. While loading it can only name the screen — the count is not
-  // known yet, and a number that appears later moves the list under the reader's eyes. The
-  // page header already says «Документы»; saying it again here was a second h1/h2.
+  // The head of the list names its scope: the whole corpus, the count behind the search, or
+  // what the filters left. All three are the server's `total` now, so there is no "из
+  // загруженных" caveat left to print. While loading it can only name the screen — the count
+  // is not known yet, and a number that appears later moves the list under the reader's eyes.
+  // The page header already says «Документы»; saying it again here was a second h1/h2.
   const heading =
     index.isPending || index.isError
       ? null
-      : filtering
-        ? hasMore
-          ? `Найдено: ${documentsLabel(shown.length)} из загруженных`
-          : `Найдено: ${documentsLabel(shown.length)}`
-        : needle && total > 0
-          ? `Найдено: ${documentsLabel(total)}`
-          : documentsLabel(total)
+      : filtering || (needle && total > 0)
+        ? `Найдено: ${documentsLabel(total)}`
+        : documentsLabel(total)
 
   const canEdit = can(me.data, 'ingest')
   const busy = progress !== null
@@ -273,10 +274,10 @@ export function CorpusScreen() {
       <PageHeader title="Документы" />
 
       {/*
-        One row at every width: the search field and the order share it, so the first
-        document is 44px higher on a phone than it was when the select wrapped below.
+        The controls share a row when there is room; the smallest phones wrap them so the
+        search field keeps enough width to show what it searches.
       */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="min-w-0 flex-1 basis-40">
           <span className="sr-only">Найти документ</span>
           <input
@@ -297,56 +298,16 @@ export function CorpusScreen() {
       </div>
 
       {originOptions.length > 1 || tagOptions.length > 0 || filtering ? (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Фильтры">
-          {originOptions.map((facet) => {
-            const active = origins.includes(facet.origin)
-            return (
-              <button
-                key={facet.origin}
-                type="button"
-                aria-pressed={active}
-                onClick={() => applyOrigin(facet.origin)}
-                className={chipClass(active)}
-              >
-                {originLabel(facet.origin)}
-                {!hasMore ? (
-                  <span
-                    className={`numeric ml-1.5 font-mono ${active ? 'text-sheet/70' : 'text-ink-faint'}`}
-                  >
-                    {facet.count}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
-          {tagOptions.length > 0 ? <span className="rule-label">Теги</span> : null}
-          {tagOptions.map((facet) => {
-            const active = hasTag(tags, facet)
-            return (
-              <button
-                key={`${facet.key}=${facet.value}`}
-                type="button"
-                aria-pressed={active}
-                onClick={() => applyTag(facet)}
-                className={chipClass(active)}
-              >
-                {tagLabel(facet)}
-                {!hasMore ? (
-                  <span
-                    className={`numeric ml-1.5 font-mono ${active ? 'text-sheet/70' : 'text-ink-faint'}`}
-                  >
-                    {facet.count}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
-          {filtering ? (
-            <Button variant="ghost" size="sm" onClick={clearFilters}>
-              Сбросить фильтры
-            </Button>
-          ) : null}
-        </div>
+        <FacetBar
+          origins={origins}
+          tags={tags}
+          originOptions={originOptions}
+          tagOptions={tagOptions}
+          filtering={filtering}
+          onOrigin={applyOrigin}
+          onTag={applyTag}
+          onClear={clearFilters}
+        />
       ) : null}
 
       {/*
@@ -355,152 +316,31 @@ export function CorpusScreen() {
         phone the bar sits at the very top, above the system inset.
       */}
       {selectedIds.length > 0 ? (
-        <div
-          // Under the chrome that is actually there: 57px on a desktop, nothing on a phone
-          // where the header is hidden, plus the notch. A constant of 64px left a band of
-          // rows sliding through the gap above the bar.
-          style={{ top: `calc(${inset}px + env(safe-area-inset-top))` }}
-          className="sticky z-20 rounded-panel border border-rule-strong bg-sheet px-3 py-2 shadow-pop"
-        >
-          {/*
-            What is selected on the left, what can be done with it on the right: one
-            edge per question. The destructive action is the second step of a two-step
-            confirm, so it can stand next to the primary without a separator between them.
-          */}
-          <div
-            className="flex flex-wrap items-center gap-x-2 gap-y-1.5"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && tagsOpen) setTagsOpen(false)
-            }}
-          >
-            <p className="text-small font-medium text-ink">
-              Выбрано: <span className="numeric">{documentsLabel(selectedIds.length)}</span>
-            </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSelected(new Set())
-                setTagsOpen(false)
-                setConfirmDelete(false)
-              }}
-              disabled={busy}
-            >
-              Снять выбор
-            </Button>
-
-            {confirmDelete ? (
-              <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
-                <p className="text-caption text-ink-soft">
-                  Удалить <span className="numeric">{selectedIds.length}</span> без возврата?
-                </p>
-                <ConfirmInline
-                  actionLabel="Да, удалить"
-                  busyLabel="Удаляю…"
-                  busy={busy}
-                  onCancel={() => setConfirmDelete(false)}
-                  onConfirm={() => void deleteSelected()}
-                  className="max-md:w-full"
-                />
-              </div>
-            ) : (
-              <div className="ml-auto flex items-center gap-2 max-md:w-full">
-                {canEdit ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-expanded={tagsOpen}
-                    onClick={() => {
-                      setTagsOpen((open) => !open)
-                      // Two intents never share the bar: a delete confirm is not a place
-                      // to type a tag.
-                      setConfirmDelete(false)
-                    }}
-                    disabled={busy}
-                    // Open is the same step the rows take, not the page ground: a pressed
-                    // control painted with `bg-paper` digs a hole in the card in the dark theme.
-                    className={tagsOpen ? 'bg-rule/60 text-ink' : ''}
-                  >
-                    Теги
-                  </Button>
-                ) : null}
-                {canEdit ? (
-                  <Button
-                    variant="quietDanger"
-                    size="sm"
-                    onClick={() => {
-                      setConfirmDelete(true)
-                      setTagsOpen(false)
-                    }}
-                    disabled={busy}
-                  >
-                    Удалить
-                  </Button>
-                ) : null}
-                <Button size="sm" onClick={askSelected} disabled={busy} className="max-md:flex-1">
-                  Спросить по выбранным
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {/*
-            A form, not a caption: every field gets its label above it and its own line,
-            and the row is as wide as its controls — nothing stretches into the empty
-            half of the bar.
-          */}
-          {canEdit && tagsOpen ? (
-            <form
-              className="mt-2 flex flex-wrap items-end gap-2 border-t border-rule pt-2"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void assignTag()
-              }}
-            >
-              <label className="block w-full text-caption text-ink-soft md:w-40">
-                Тег
-                <input
-                  autoFocus
-                  value={tagKey}
-                  onChange={(event) => setTagKey(event.target.value)}
-                  placeholder="коллекция"
-                  maxLength={64}
-                  className="field mt-1 block w-full"
-                />
-              </label>
-              <label className="block w-full text-caption text-ink-soft md:w-40">
-                Значение
-                <input
-                  value={tagValue}
-                  onChange={(event) => setTagValue(event.target.value)}
-                  placeholder="2026"
-                  maxLength={64}
-                  className="field mt-1 block w-full"
-                />
-              </label>
-              <Button
-                type="submit"
-                variant="secondary"
-                size="sm"
-                disabled={busy || !tagKey.trim()}
-                className="max-md:w-full"
-              >
-                Назначить
-              </Button>
-            </form>
-          ) : null}
-
-          {progress ? (
-            <p role="status" className="numeric font-mono text-caption text-ink-faint">
-              Обработка {progress.done} из {progress.total}
-            </p>
-          ) : null}
-          {actionError ? (
-            <p role="alert" className="text-caption text-rust">
-              {actionError}
-            </p>
-          ) : null}
-        </div>
+        <SelectionBar
+          count={selectedIds.length}
+          inset={inset}
+          canEdit={canEdit}
+          busy={busy}
+          tagsOpen={tagsOpen}
+          onTagsOpen={setTagsOpen}
+          confirm={confirmDelete}
+          onConfirmDelete={setConfirmDelete}
+          onDelete={() => void deleteSelected()}
+          onAsk={askSelected}
+          onClear={() => {
+            setSelected(new Set())
+            setTagsOpen(false)
+            setConfirmDelete(false)
+          }}
+          tagKey={tagKey}
+          tagValue={tagValue}
+          onTagKey={setTagKey}
+          onTagValue={setTagValue}
+          onAssignTag={() => void assignTag()}
+          assignable={!busy && tagKey.trim().length > 0}
+          progress={progress}
+          error={actionError}
+        />
       ) : null}
 
       {/*
@@ -634,12 +474,7 @@ export function CorpusScreen() {
               >
                 {index.isFetchingNextPage
                   ? 'Загружаю…'
-                  : // With a filter, the remainder is not the number of matches: those
-                    // are counted as pages arrive, and the footer says only that more
-                    // can be loaded.
-                    filtering
-                    ? 'Показать ещё'
-                    : `Показать ещё (${total - documents.length})`}
+                  : `Показать ещё (${total - documents.length})`}
               </Button>
             </footer>
           ) : null}

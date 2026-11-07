@@ -138,6 +138,43 @@ describe('QuestionIndex', () => {
     expect(row?.className).not.toContain('-mr-')
   })
 
+  it('holds the questions on one axis when the numbers grow a digit', () => {
+    // A gutter narrower than two digits would shift every question under «10» by half a
+    // digit, and the rail would read as two columns instead of one.
+    placeTurns({})
+    render(<QuestionIndex items={ITEMS} />)
+
+    const gutter = screen.getByText('1')
+    expect(gutter).toHaveClass('min-w-4', 'text-right', 'numeric')
+  })
+
+  it('marks the row under the keyboard the way it marks the question being read', async () => {
+    placeTurns({ 1: -600, 3: 90, 5: 700 })
+    const { container } = render(<QuestionIndex items={ITEMS} />)
+
+    const rows = [...container.querySelectorAll('li')]
+    // The marker belongs to the second question; the keyboard walks to the third.
+    await waitFor(() => expect(rows[1]).toHaveClass('border-marker'))
+    await userEvent.tab()
+    await userEvent.tab()
+    await userEvent.tab()
+
+    expect(rows[2]?.className).toContain("has-[:focus-visible]:ring-2")
+    expect(rows[0]?.className).toContain("has-[:focus-visible]:ring-inset")
+  })
+
+  it('takes no surface under the pointer, only ink', () => {
+    // A hover tint as strong as the marker's fill would make the hovered question look more
+    // «current» than the one the reader is actually in (DESIGN §5).
+    placeTurns({})
+    render(<QuestionIndex items={ITEMS} />)
+
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.className).not.toContain('bg-rule')
+      expect(link).toHaveClass('can-hover:text-ink')
+    }
+  })
+
   it('fades the edge that hides more questions', () => {
     // A scrollbar on a Mac is an overlay that appears only while the wheel moves, so the
     // cut has to be said with something that stays. jsdom reports every box as empty.

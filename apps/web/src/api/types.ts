@@ -6,11 +6,15 @@ export type Answer = components['schemas']['Answer']
 export type AskResponse = components['schemas']['AskResponse']
 export type ChunksResponse = components['schemas']['ChunksResponse']
 export type Citation = components['schemas']['Citation']
+export type AttrFacet = components['schemas']['AttrFacet']
 export type DocumentChunk = components['schemas']['DocumentChunk']
 export type DeleteReport = components['schemas']['DeleteReport']
 export type DocumentInfo = components['schemas']['DocumentInfo']
+export type DocumentFacets = components['schemas']['DocumentFacets']
 export type DocumentMetaRequest = components['schemas']['DocumentMetaRequest']
 export type DocumentsResponse = components['schemas']['DocumentsResponse']
+/** How the second pass ended, when a first answer refused and a deeper one ran after it. */
+export type EscalationInfo = components['schemas']['EscalationInfo']
 export type IngestAccepted = components['schemas']['IngestAccepted']
 export type IngestReport = components['schemas']['IngestReport']
 export type JobFailure = components['schemas']['JobFailure']
@@ -71,6 +75,7 @@ export type RegionReport = components['schemas']['RegionReport']
 export type ReindexReport = components['schemas']['ReindexReport']
 
 /** What the server says a page is now; `reindex_required` is the cost of the write. */
+export type OriginFacet = components['schemas']['OriginFacet']
 export type PageLayout = components['schemas']['PageLayout']
 
 /** A whole page, not a patch: re-recognition renumbers blocks, so a diff would not apply. */

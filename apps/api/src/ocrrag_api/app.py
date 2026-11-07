@@ -45,46 +45,36 @@ from ocrrag_services import (
 from pydantic import ValidationError as ModelValidationError
 
 from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
+from .dsn_policy import assert_databases_are_not_public_secrets
+from .edge import EdgeSettings, edge_middleware
 from .jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
     JobNotRetryable,
+    JobQueueFull,
     JobRegistry,
     JobRetryActive,
 )
-from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, KeyStore
+from .jobs_backend import open_jobs_ledger
+from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound, validate_key_ttl_configuration
+from .keys_backend import KeyStoreLike, open_keys_store
+from .openapi import openapi_config
 from .ratelimit import (
     RateLimiter,
     RateLimitSettings,
+    RouteClass,
     is_docs_path,
+    public_client_ip,
     route_class,
 )
-from .routes.ask import ask, ask_stream
 from .routes.common import _stream_turn as _stream_turn
-from .routes.documents import (
-    delete_document,
-    delete_page_layout,
-    document_chunks,
-    document_page_image,
-    document_pages,
-    document_raw,
-    document_review,
-    documents,
-    page_layout,
-    put_page_layout,
-    recognize_region,
-    reindex_document,
-    reread_document,
-    reread_page,
-    update_document_meta,
-    upload_document,
-)
 from .routes.errors import (
     _client_error,
     _document_not_found,
     _forbidden,
     _http_error,
     _job_conflict,
+    _job_queue_full,
     _key_conflict,
     _key_invalid,
     _key_not_found,
@@ -99,37 +89,43 @@ from .routes.errors import (
     _unauthorized,
     _validation_error,
 )
-from .routes.health import healthz, info, me, readyz
-from .routes.jobs import (
-    _stream_jobs as _stream_jobs,
+from .routes.health import readyz as readyz
+from .routes.jobs import _stream_jobs as _stream_jobs
+from .versioning import (
+    canonical_path,
+    deprecation_headers,
+    is_versioned,
+    unversioned_path,
 )
-from .routes.jobs import (
-    cancel_job,
-    ingest,
-    job_status,
-    jobs,
-    jobs_stream,
-    retry_job,
-)
-from .routes.keys import (
-    create_key,
-    get_key,
-    key_audit,
-    list_keys,
-    revoke_key,
-    rotate_key,
-    update_key,
-)
-from .routes.search import search
-from .routes.sessions import (
-    delete_recorded_session,
-    list_recorded_sessions,
-    recorded_session,
-    rename_recorded_session,
-)
-from .routes.sources import scan_sources, sources
+from .wiring import routers
 
-PUBLIC_PATHS = frozenset({"/healthz", "/readyz", "/info"})
+# The two probes answer without a token, in both spellings: a load balancer's target path
+# is infrastructure and cannot follow a release note.
+PROBES: Final[tuple[str, ...]] = ("/healthz", "/readyz")
+# `/info` describes the deployment: corpus name, namespace, index fingerprint and the
+# plugin names behind it. That is a useful fingerprint for an attacker and no use at all
+# to a load balancer, so it is a probe only where the whole server is loopback-private
+# (F-07, ADR-0074 §2). In token mode it is an authenticated route like any other.
+OPERATOR_PROBES: Final[tuple[str, ...]] = ("/info",)
+
+
+def public_paths(*, auth_off: bool) -> frozenset[str]:
+    """The paths that answer without a token, in both spellings.
+
+    Fail-closed stays the construction: a new route is closed unless it is named here, and
+    the only thing `auth_off` adds is the operator view of a server that is private by
+    bind address anyway (`AuthSettings.check_bind` refuses `off` on a non-loopback host).
+    """
+    probes = (*PROBES, *(OPERATOR_PROBES if auth_off else ()))
+    browser_auth = ("/auth/csrf", "/auth/refresh")
+    public = (*probes, *browser_auth)
+    return frozenset({*public, *(canonical_path(path) for path in public)})
+
+
+# Litestar's default is 10 MB, smaller than one phone scan. The service still refuses more
+# than MAX_UPLOAD_BYTES after parsing, so this is only the backstop that keeps a runaway
+# body out of memory; the two megabytes of slack carry the multipart envelope.
+MAX_BODY_BYTES: Final[int] = MAX_UPLOAD_BYTES + 2 * 1024 * 1024
 
 
 def create_app(
@@ -141,6 +137,7 @@ def create_app(
     jobs_root: str | Path | None = DEFAULT_JOBS_ROOT,
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
+    edge: EdgeSettings | None = None,
     rate_limits: RateLimitSettings | None = None,
     rate_limit_clock: Callable[[], float] | None = None,
     keys_path: str | Path | None = None,
@@ -165,10 +162,25 @@ def create_app(
     out of the auth boundary). Token mode gets the defaults, read from
     `OCRAG_RATE_LIMIT_<CLASS>`; loopback-only mode stays unlimited unless limits are
     passed explicitly. `rate_limit_clock` is a test seam, not a deployment knob.
+
+    Two consequences of the mode reach the surface. In token mode `/info` needs a token
+    like any other route: it names the corpus, the namespace and the plugins, which is a
+    fingerprint of the deployment and no use to a probe (F-07). And a failed
+    authentication is charged to the client address (`OCRAG_RATE_LIMIT_AUTH`), so guessing
+    tokens costs the guesser, not the process (ADR-0074 §5).
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
-    keys = KeyStore.open(keys_path or settings.keys_file)
+    validate_key_ttl_configuration()
+    edge_settings = edge or EdgeSettings.from_env()
+    edge_settings.check_exposure(host, token_mode=settings.mode is AuthMode.token)
+    # Same rule, other secret: an exposed server must not be reachable with a database
+    # password that this repository prints in its examples (F-01, ADR-0074 §2).
+    assert_databases_are_not_public_secrets(host, spec_path)
+    keys = open_keys_store(keys_path or settings.keys_file)
+    # Fail fast, like a broken journal directory: an unavailable Postgres is a startup
+    # error, never a silent fallback to the file journal.
+    jobs_ledger = open_jobs_ledger(jobs_root)
     authenticator = build_authenticator(settings, keys)
     limiter = RateLimiter(
         rate_limits if rate_limits is not None else _default_rate_limits(settings),
@@ -187,68 +199,36 @@ def create_app(
         try:
             async with anyio.create_task_group() as tasks:
                 app.state.keyring = keys
+                app.state.authenticator = authenticator
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
-                app.state.jobs = await JobRegistry.open(service, tasks, root=jobs_root)
+                app.state.jobs = await JobRegistry.open(service, tasks, ledger=jobs_ledger)
                 yield
                 tasks.cancel_scope.cancel()
         finally:
+            await jobs_ledger.aclose()
             await keys.aclose()
             await service.aclose()
 
+    # One router per resource: tags and the bearer requirement are declared once, so a
+    # route added to a group is documented the moment it is registered (ADR-0070). Every
+    # path is versioned (ADR-0071); the pre-version spelling is an alias of the same
+    # handler, not a second implementation.
     return Litestar(
-        route_handlers=[
-            healthz,
-            readyz,
-            info,
-            me,
-            list_keys,
-            get_key,
-            create_key,
-            update_key,
-            rotate_key,
-            revoke_key,
-            key_audit,
-            documents,
-            upload_document,
-            update_document_meta,
-            delete_document,
-            document_chunks,
-            reindex_document,
-            document_pages,
-            document_review,
-            page_layout,
-            put_page_layout,
-            delete_page_layout,
-            recognize_region,
-            reread_page,
-            reread_document,
-            document_page_image,
-            document_raw,
-            sources,
-            scan_sources,
-            ask,
-            ask_stream,
-            search,
-            ingest,
-            jobs,
-            jobs_stream,
-            job_status,
-            cancel_job,
-            retry_job,
-            list_recorded_sessions,
-            recorded_session,
-            rename_recorded_session,
-            delete_recorded_session,
-        ],
-        before_request=_guard(authenticator, keys, limiter),
+        route_handlers=routers(),
+        openapi_config=openapi_config(),
+        before_request=_guard(
+            authenticator,
+            keys,
+            limiter,
+            public_paths=public_paths(auth_off=settings.mode is AuthMode.off),
+        ),
         after_response=_count_usage(keys),
-        middleware=[request_id_middleware],
+        before_send=[_stamp_headers],
+        middleware=[edge_middleware(edge_settings), request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
-        # The default is 10 MB, which is smaller than one phone scan; the service still
-        # refuses more than MAX_UPLOAD_BYTES after reading, so this is only the backstop.
-        request_max_body_size=MAX_UPLOAD_BYTES + 2 * 1024 * 1024,
+        request_max_body_size=MAX_BODY_BYTES,
         exception_handlers={
             OcrRagError: _ocrrag_error,
             HTTPException: _http_error,
@@ -262,6 +242,7 @@ def create_app(
             JobNotCancellable: _job_conflict,
             JobNotRetryable: _job_conflict,
             JobRetryActive: _job_conflict,
+            JobQueueFull: _job_queue_full,
             Unauthenticated: _unauthorized,
             Forbidden: _forbidden,
             KeyNotFound: _key_not_found,
@@ -275,32 +256,46 @@ def create_app(
 
 
 def request_id_middleware(app: ASGIApp) -> ASGIApp:
-    """Tag every response, including ones produced by exception handlers.
+    """Mint or accept the request id before a handler runs, so logs and the reply meet.
 
-    A hook on the response object cannot see the request; an ASGI middleware can, and it
-    also covers 400/500 envelopes that never reach an `after_request` hook.
+    The header itself is stamped by `_stamp_headers`: Litestar's exception middleware
+    sits outside every ASGI middleware here, so a 404 or 405 for an unmatched path is sent
+    without passing through this one. A `before_send` hook is the outermost send wrapper and
+    sees those responses too (ADR-0070).
     """
 
     async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await app(scope, receive, send)
-            return
-        request_id = _request_id(scope)
-        scope.setdefault("state", {})["request_id"] = request_id
-
-        async def send_with_id(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                headers = [
-                    (name, value)
-                    for name, value in message.get("headers", [])
-                    if name.lower() != b"x-request-id"
-                ]
-                message["headers"] = [(b"x-request-id", request_id.encode()), *headers]
-            await send(message)
-
-        await app(scope, receive, send_with_id)
+        if scope["type"] == "http":
+            _ensure_request_id(scope)
+        await app(scope, receive, send)
 
     return middleware
+
+
+def _stamp_headers(message: Message, scope: Scope) -> None:
+    """Every response leaves with `X-Request-ID`, and an alias also says it is one.
+
+    `before_send` is the outermost send wrapper: it sees handler responses, error envelopes
+    and the router-level 404/405 that never reach a handler. A deprecated alias answers the
+    same body as its `/v1` twin; the difference is the three headers that announce the move
+    and its end date (ADR-0071).
+    """
+    if message["type"] != "http.response.start":
+        return
+    headers = [
+        (name, value)
+        for name, value in message.get("headers", [])
+        if name.lower() != b"x-request-id"
+    ]
+    headers.insert(0, (b"x-request-id", _ensure_request_id(scope).encode()))
+    state = scope.get("state") or {}
+    path = scope.get("path", "")
+    if state.get("legacy_alias") and not is_versioned(path):
+        headers.extend(
+            (name.lower().encode(), value.encode())
+            for name, value in deprecation_headers(path).items()
+        )
+    message["headers"] = headers
 
 
 KEY_SUBJECT_PREFIX: Final[str] = "key:"
@@ -322,9 +317,11 @@ def _key_id_of(principal: Principal) -> str | None:
 
 
 def _usage_bucket(request: Request) -> Bucket | None:
-    if request.method == "POST" and request.url.path == "/documents":
+    """Count a call under the same name whichever spelling it used."""
+    path = unversioned_path(request.url.path)
+    if request.method == "POST" and path == "/documents":
         return "uploads"
-    return _USAGE_BUCKETS.get(request.url.path)
+    return _USAGE_BUCKETS.get(path)
 
 
 def _default_rate_limits(settings: AuthSettings) -> RateLimitSettings:
@@ -336,17 +333,24 @@ def _default_rate_limits(settings: AuthSettings) -> RateLimitSettings:
 
 def _guard(
     authenticator: Authenticator,
-    keys: KeyStore,
+    keys: KeyStoreLike,
     limiter: RateLimiter,
+    *,
+    public_paths: frozenset[str],
 ) -> Callable[[Request], Awaitable[Response[dict[str, object]] | None]]:
     """Authenticate every request except the public paths, then charge its rate bucket.
 
-    Fail-closed by construction: a new route is closed unless it is added to
-    `PUBLIC_PATHS`, so a forgotten guard is not a possible mistake. The limiter sees the
+    Fail-closed by construction: a new route is closed unless it is named in
+    `public_paths`, so a forgotten guard is not a possible mistake. The limiter sees the
     verified `principal.subject`, so two tokens never share a budget, and the class is
     derived from the route, not from a caller-supplied header. A `Response` returned here
     short-circuits the handler: a refused call does no model, OCR or disk work. Docs and
     schema endpoints stay authenticated but are not counted.
+
+    A *failed* authentication is charged too, to the client address instead of a principal
+    (ADR-0074 §5): without it the only cost of guessing tokens is one SHA-256 per attempt.
+    Successful calls never touch that bucket, so a working client is not limited by
+    somebody else's mistyped token.
 
     Counting happens after the response (`_count_usage`): a call that was refused is not
     an upload, and the status is the only place that distinction exists.
@@ -354,31 +358,74 @@ def _guard(
 
     async def authenticate(request: Request) -> Response[dict[str, object]] | None:
         path = request.url.path
-        if path in PUBLIC_PATHS:
+        if path in public_paths:
             return None
-        principal = await authenticator.authenticate(request)
+        shape = unversioned_path(path)
+        # A route reached through the pre-version spelling says so on the way out. The flag
+        # is set here rather than by a router hook: a handler-level `before_request` would
+        # replace this guard instead of running beside it (ADR-0071).
+        if not is_versioned(path) and not is_docs_path(shape):
+            request.state.legacy_alias = True
+        try:
+            principal = await authenticator.authenticate(request)
+        except Unauthenticated:
+            refusal = _charge_failed_auth(request, limiter)
+            if refusal is not None:
+                return refusal
+            raise
         request.state.principal = principal
         key_id = _key_id_of(principal)
         if key_id is not None:
             request.state.key_id = key_id
-        if is_docs_path(path):
+        if is_docs_path(shape):
             return None
-        retry_after = limiter.check(principal.subject, route_class(request.method, path))
+        retry_after = limiter.check(principal.subject, route_class(request.method, shape))
         if retry_after is None:
             return None
         # The message names no limit and no bucket: a caller learns when to retry, not
         # how to map the deployment's budget.
         request.state.rate_limited = True
-        return Response(
-            {"error": {"code": "RateLimited", "message": "too many requests; retry later"}},
-            status_code=429,
-            headers={"Retry-After": str(retry_after)},
-        )
+        return _rate_limited(retry_after)
 
     return authenticate
 
 
-def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
+def _charge_failed_auth(
+    request: Request, limiter: RateLimiter
+) -> Response[dict[str, object]] | None:
+    """Charge one failed authentication to the client address; answer 429 when spent.
+
+    `None` means "let the 401 through": either the budget is not spent, or the caller has
+    no public address to charge (loopback CLI, a probe inside the compose network, a test
+    transport). The 401 itself is raised by the caller, so a refusal keeps the shape a
+    client already knows - the throttle only replaces it once the address is out of budget.
+    """
+    # Edge middleware has already replaced the socket peer with the validated client IP.
+    # Never inspect X-Forwarded-For here: doing so would re-open the trust decision.
+    address = public_client_ip(request.scope.get("client"), None)
+    if address is None:
+        return None
+    retry_after = limiter.check(f"ip:{address}", RouteClass.auth)
+    if retry_after is None:
+        return None
+    request.state.rate_limited = True
+    return _rate_limited(retry_after)
+
+
+def _rate_limited(retry_after: int) -> Response[dict[str, object]]:
+    """One 429 shape for both budgets.
+
+    The message names no limit and no bucket: a caller learns when to retry, not how to
+    map the deployment's budget.
+    """
+    return Response(
+        {"error": {"code": "RateLimited", "message": "too many requests; retry later"}},
+        status_code=429,
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def _count_usage(keys: KeyStoreLike) -> Callable[[Request], Awaitable[None]]:
     """Count what a key did. This hook runs after a response was sent, so only work counts.
 
     A refusal never reaches it: the exception path returns through the error handlers, and
@@ -397,7 +444,18 @@ def _count_usage(keys: KeyStore) -> Callable[[Request], Awaitable[None]]:
     return count
 
 
-def _request_id(scope: Scope) -> str:
+def _ensure_request_id(scope: Scope) -> str:
+    """The id for this request: the caller's if it is well formed, otherwise a fresh one."""
+    state = scope.setdefault("state", {})
+    existing = state.get("request_id")
+    if isinstance(existing, str):
+        return existing
+    request_id = _mint_request_id(scope)
+    state["request_id"] = request_id
+    return request_id
+
+
+def _mint_request_id(scope: Scope) -> str:
     """Echo a well-formed caller id, otherwise mint one: logs and client reports meet."""
     supplied = ""
     for name, value in scope["headers"]:

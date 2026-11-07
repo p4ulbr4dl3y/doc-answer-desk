@@ -1,13 +1,12 @@
 {
-  "apps/api/src/ocrrag_api/jobs.py": 698,
-  "apps/api/src/ocrrag_api/keys.py": 507,
-  "packages/core/src/ocrrag_core/testing/__init__.py": 753,
-  "packages/core/src/ocrrag_core/types.py": 581,
+  "packages/core/src/ocrrag_core/testing/__init__.py": 723,
+  "packages/core/src/ocrrag_core/types.py": 578,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
-  "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 857,
+  "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 867,
   "packages/plugin-chunker-layout/src/ocrrag_plugin_chunker_layout/chunker.py": 807,
   "scripts/arch_check.py": 1857,
   "scripts/colab_eval_remote.py": 658,
   "scripts/eval_colab.py": 686,
-  "scripts/eval_colab_suite.py": 659
+  "scripts/eval_colab_suite.py": 659,
+  "services/src/ocrrag_services/service.py": 502
 }

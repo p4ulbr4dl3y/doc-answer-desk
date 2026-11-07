@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
+import { startSessionMonitor } from '@/lib/session'
+import { getToken, subscribeToken } from '@/lib/token'
 import { chord } from '@/lib/keys'
 import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
@@ -93,6 +95,22 @@ function IconUpload() {
 
 export function AppLayout() {
   const me = useMe()
+  useEffect(() => {
+    let hadToken = Boolean(getToken())
+    const unsubscribe = subscribeToken(() => {
+      const hasToken = Boolean(getToken())
+      if (hadToken && !hasToken) {
+        // Drop cached data and close every active stream after a 401/revocation.
+        window.location.reload()
+      }
+      hadToken = hasToken
+    })
+    const stopMonitor = startSessionMonitor()
+    return () => {
+      unsubscribe()
+      stopMonitor()
+    }
+  }, [])
   const matchRoute = useMatchRoute()
   const jobs = useJobs(Boolean(me.data))
   const running = (jobs.data?.jobs ?? []).filter(
@@ -164,6 +182,12 @@ export function AppLayout() {
     )
   }
 
+  // A skip target, not a control: the ring would draw a box around the whole page, so the
+  // target drops it under the same `focus-visible` state the rest of the app rings in.
+  const mainClass = `mx-auto w-full max-w-7xl px-4 pb-28 focus-visible:outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${
+    session ? 'md:pb-0' : 'md:pb-16'
+  } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`
+
   return (
     <div className="min-h-dvh md:flex md:flex-col">
       <a
@@ -234,10 +258,7 @@ export function AppLayout() {
               Загрузка
               {running.length > 0 ? (
                 <>
-                  <span
-                    aria-hidden="true"
-                    className="ml-1.5 size-1.5 rounded-full bg-marker"
-                  />
+                  <span aria-hidden="true" className="ml-1.5 size-1.5 rounded-full bg-marker" />
                   <span className="sr-only">
                     {fraction ? `, идёт обработка, ${processed} из ${total}` : ', идёт обработка'}
                   </span>
@@ -251,18 +272,29 @@ export function AppLayout() {
                 printed here: a shortcut worn permanently in the chrome is a manual page, and
                 it doubles the width of a control that is already the loudest thing in the
                 strip. It appears on the one moment that matters — pointer or focus on the
-                button — and lives inside the palette for the rest of the time. */}
+                button — and lives inside the palette for the rest of the time.
+
+                It appears *beside* the button, not inside it: shown in the button's own box
+                the hint widened it by forty pixels on hover, and the global menu on its right
+                jumped under the pointer on the way to it. A hint may appear; a target may not
+                move (`docs/design/journal.md`, «форма, которая меняет размер от состояния»).
+
+                The label ends in an ellipsis because the button opens a chooser rather than
+                taking the reader anywhere: «Перейти» alone promised navigation and delivered
+                an overlay. The word stays — it is the same word the palette calls itself
+                («Быстрый переход»), so the pair still reads as one thing; the ellipsis is the
+                interface's way of saying "there is a dialogue behind this". */}
             <button
               type="button"
               onClick={openPalette}
               aria-keyshortcuts="Meta+K Control+K"
-              title={`Перейти (${chord('K')})`}
-              className="group flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
+              title={`Перейти… (${chord('K')})`}
+              className="group relative flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
             >
-              <span>Перейти</span>
+              <span>Перейти…</span>
               <span
                 aria-hidden="true"
-                className="hidden items-center gap-0.5 hoverable:group-hover:flex group-focus-visible:flex"
+                className="pointer-events-none absolute right-full top-1/2 hidden -translate-y-1/2 items-center gap-0.5 pr-2 hoverable:group-hover:flex group-focus-visible:flex"
               >
                 <Kbd>{chord('K')}</Kbd>
               </span>
@@ -272,14 +304,7 @@ export function AppLayout() {
         </div>
       </header>
 
-      <main
-        id="content"
-        ref={contentRef}
-        tabIndex={-1}
-        className={`mx-auto w-full max-w-7xl px-4 pb-28 outline-none sm:px-5 md:flex md:flex-1 md:flex-col md:pt-8 ${ // design-allow: R6 ADR-0038
-          session ? 'md:pb-0' : 'md:pb-16'
-        } ${processing ? 'pt-6' : 'pt-[calc(1.5rem+env(safe-area-inset-top))]'}`}
-      >
+      <main id="content" ref={contentRef} tabIndex={-1} className={mainClass}>
         <Outlet />
       </main>
 

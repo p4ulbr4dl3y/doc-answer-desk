@@ -51,6 +51,16 @@ ACCEPTED = [
         "В первом семестре выплата достигла 106 350 рублей.",
         "106 350 — строка «1 семестр»",
     ),
+    # A date is one fact: the answer writes it with a space the document does not use, and
+    # the year must not be demanded separately from the dots that carry it.
+    (
+        "Технический паспорт на жилой дом был составлен 04.02.2010.",
+        "технический паспорт составлен 04.02.2010",
+    ),
+    (
+        "Переход к промышленной эксплуатации начинается с 01.01.2027",
+        "Переход к промышленной эксплуатации описанного решения с 01.01.2027.",
+    ),
 ]
 
 REJECTED = [
@@ -78,6 +88,17 @@ REJECTED = [
     (
         "Сведений в документах нет.",
         "38,7 — Образование",
+    ),
+    # The right shape, the wrong day: a date is checked whole, not by its parts.
+    (
+        "Технический паспорт составлен 05.02.2010.",
+        "технический паспорт составлен 04.02.2010",
+    ),
+    # `ввести` and `вводится` are different verbs, not two forms of one: a sentence reference
+    # paraphrased this far stays a miss, and that is the strict side the gate is tuned for.
+    (
+        "Положение вводится в действие с 01.09.2024 г.",
+        "Ввести в действие с 01.09.2024г.",
     ),
 ]
 

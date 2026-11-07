@@ -10,14 +10,26 @@ import re
 from typing import Final
 
 TRUNCATION_MARKER: Final = "\n... (обрезано)"
-REFUSAL_RE: Final = re.compile(r"^[\s*_`#>]*ОТКАЗ\s*[:：]", re.IGNORECASE)
+EMPTY_ANSWER: Final = "Не удалось сформулировать ответ по найденным фрагментам."
+# `Отказ — ...` is as much a marker as `Отказ: ...`: the dash form is what a small model writes
+# when it has no colon habit, and a detector that only knows the colon reads the one correct move
+# as an answer. The dash must follow immediately, so `Отказ от услуги` stays a sentence.
+REFUSAL_RE: Final = re.compile(r"^[\s*_`#>]*ОТКАЗ\s*[:：—–-]", re.IGNORECASE)
 # A second-pass answer is told to open its refusal with the marker. Models still write the
 # denial as prose ("в документах нет ...") and then quote the chunk they are denying, which
 # used to arrive as `refused=False`. This only recognises a denial in the *opening* line of
 # such a pass: elsewhere "no data in this fragment" is a caveat inside a real answer.
 DENIAL_RE: Final = re.compile(
     r"^[\s*_`#>*]*(?:"
-    r"в\s+(?:документах|найденных\s+фрагментах|фрагментах|предоставленных\s+материалах|выдаче)"
+    # The location phrase is not the denial: `В найденных фрагментах есть три ответа [id]`
+    # is an answer, and matching the phrase alone turned grounded answers into refusals with
+    # their citations dropped. What follows the phrase has to deny something.
+    r"в(?:о)?\s+(?:документах|найденных\s+фрагментах|фрагментах|предоставленных\s+материалах|выдаче)"
+    r"[^.!?\n]{0,60}?(?:\bнет\b|\bни\s+одного\b|\bне\s+(?:содерж|указан|привод|приведён|нашл|"
+    r"найд|упомянут|обнаруж|уда(?:лось|ётся))|\bотсутству)"
+    # `во фрагментах` is how the preposition is written before a consonant cluster, and a
+    # refusal phrased that way was read as an answer without citations: the model then gets
+    # no credit for the only correct move it made.
     r"|ни\s+один\s+фрагмент"
     r"|(?:найти|найдено|обнаружить)\s+не\s+удалось"
     r"|(?:строку|строки|сумму|суммы|данные|сведени[яй]|факт)\b[^.!?\n]{0,80}не\s+удалось"
@@ -69,6 +81,7 @@ def refusal(text: str) -> str | None:
 
 
 __all__ = [
+    "EMPTY_ANSWER",
     "REFUSAL_RE",
     "TOOL_MARKUP_MARKERS",
     "TRUNCATION_MARKER",

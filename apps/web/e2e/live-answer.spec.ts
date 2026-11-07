@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 /**
  * The live turn, proved without a backend.
@@ -99,6 +99,17 @@ async function fixtures(page: Page) {
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
 }
 
+/**
+ * The turn's own words before the answer.
+ *
+ * The stage list is `aria-hidden` and the running stage is announced once through a single
+ * live region, so the check reads that one announcement instead of counting copies of the
+ * label: the progress line and the announcement say the same thing by design.
+ */
+function looking(page: Page): Locator {
+  return page.getByRole('status').filter({ hasText: 'Ищу в документах' })
+}
+
 /** Hold the answer back for `delayMs`; an abort closes the stream instead of leaking it. */
 async function holdTheAnswer(page: Page, delayMs: number) {
   await page.addInitScript(
@@ -151,12 +162,12 @@ test('a turn says it is looking while the answer is written', async ({ page }) =
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('что написано в акте')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
 
-  await expect(page.getByText('Ищу в документах…')).toBeVisible()
+  await expect(looking(page)).toBeVisible()
   await expect(page.getByText('Акт подписан сторонами.')).toHaveCount(0)
 
   // The answer and its quoted evidence both carry the sentence; the first is the answer.
   await expect(page.getByText('Акт подписан сторонами.').first()).toBeVisible({ timeout: 5_000 })
-  await expect(page.getByText('Ищу в документах…')).toHaveCount(0)
+  await expect(looking(page)).toHaveCount(0)
 })
 
 test('stopping a turn clears the live steps and keeps the question', async ({ page }) => {
@@ -166,11 +177,12 @@ test('stopping a turn clears the live steps and keeps the question', async ({ pa
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('что написано в акте')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
-  await expect(page.getByText('Ищу в документах…')).toBeVisible()
+  await expect(looking(page)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Остановить ответ' }).click()
+  // The button says the act; the sentence it would spell out is its title.
+  await page.getByRole('button', { name: 'Стоп' }).click()
 
-  await expect(page.getByText('Ищу в документах…')).toHaveCount(0)
+  await expect(looking(page)).toHaveCount(0)
   await page.waitForTimeout(2_000)
   await expect(page.getByText('Акт подписан сторонами.')).toHaveCount(0)
   await expect(page.getByText('Вопрос не выполнен')).toHaveCount(0)
@@ -214,7 +226,7 @@ test('a dialogue is renamed in place and deleted after one confirmation', async 
 
   await page.getByRole('button', { name: 'Действия с диалогом' }).click()
   await page.getByRole('menuitem', { name: 'Удалить' }).click()
-  await expect(page.getByText('Удалить диалог?')).toBeVisible()
+  await expect(page.getByText('Удалить диалог без возврата?')).toBeVisible()
   await page.getByRole('button', { name: 'Удалить', exact: true }).click()
 
   await expect(page).toHaveURL(/\/$/)

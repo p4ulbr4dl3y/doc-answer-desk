@@ -184,6 +184,7 @@ def test_app_cannot_import_another_app_or_a_plugin():
 def test_services_may_import_core_and_the_session_journal():
     assert codes("from ocrrag_core import Pipeline", SERVICE) == []
     assert codes("from ocrrag_session_jsonl import SessionLog", SERVICE) == []
+    assert codes("from ocrrag_session_pg import PgSessionLog", SERVICE) == []
 
 
 def test_services_cannot_import_an_app_or_a_plugin():

@@ -61,4 +61,56 @@ describe('LiveSteps', () => {
     const { container } = render(<LiveSteps steps={[]} phase="done" startedAt={startedAt} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('shows the second pass instead of the first one after the hand-off', async () => {
+    vi.useFakeTimers()
+    render(
+      <LiveSteps
+        steps={[
+          step({ query: 'оплата' }),
+          step({ step: 2, kind: 'generate' }),
+          step({ step: 3, kind: 'escalate', query: 'сроки оплаты' }),
+          step({ step: 4, kind: 'tool_search', query: 'отсрочка' }),
+        ]}
+        phase="streaming"
+        startedAt={startedAt}
+        deepStartedAt={Date.now()}
+      />,
+    )
+    await waitOutDelay()
+
+    expect(screen.getByText('Глубокий поиск')).toBeInTheDocument()
+    // The first pass refused: its stages are finished news, and the list below is the
+    // deep pass's own — the stage only it reported is the one that proves it.
+    expect(screen.getByText('Уточняю запрос')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Глубокий поиск. Уточняю запрос')
+  })
+
+  it('says the model stopped answering, with the way out beside it', async () => {
+    vi.useFakeTimers()
+    const onRetry = vi.fn()
+    render(
+      <LiveSteps
+        steps={[step({ step: 2, kind: 'generate' })]}
+        phase="streaming"
+        startedAt={startedAt}
+        lastEventAt={Date.now()}
+        onRetry={onRetry}
+      />,
+    )
+    await waitOutDelay()
+    expect(screen.getAllByText('Пишу ответ').length).toBeGreaterThan(0)
+
+    // Silence is measured from the last event, not from the start of the turn.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+    expect(screen.getByText('Модель не отвечает')).toBeInTheDocument()
+    // The stage list claims progress the turn is not making, so it leaves with the state.
+    expect(screen.queryAllByText('Пишу ответ')).toHaveLength(0)
+    await act(async () => {
+      screen.getByRole('button', { name: 'Повторить' }).click()
+    })
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
 })

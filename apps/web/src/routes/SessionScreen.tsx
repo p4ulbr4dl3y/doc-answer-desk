@@ -1,7 +1,7 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { can, useDocuments, useLiveAsk, useMe, useSession } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@/api/queries'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { QuestionIndex } from '@/components/QuestionIndex'
@@ -36,6 +36,10 @@ export function SessionScreen() {
   const me = useMe()
   const ask = useLiveAsk()
   const detail = useSession(sessionId)
+  // The deeper search exists only when the built pipeline holds a second answerer: the
+  // door and the knob are drawn from the deployment, not from the request shape.
+  const pipeline = usePipeline()
+  const canEscalate = Boolean(pipeline.data?.escalation) && can(me.data, 'ask')
   // One corpus page is enough to name most citations; the rest are looked up by id below.
   const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
@@ -107,10 +111,37 @@ export function SessionScreen() {
         k: params.k,
         candidates: params.candidates,
         maxPerDocument: params.max_per_document,
+        escalation: params.escalation === 'auto' ? 'auto' : 'off',
       })
     } catch {
       // The question stays available: a failure is not a delivered answer.
       setText(query)
+    }
+  }
+
+  /**
+   * The same question, answered deeper.
+   *
+   * A refusal's door and a retry after a deep pass that did not finish both come here. It
+   * is one request, not a preference: the deeper search is asked for on this question, and
+   * the knob keeps deciding what the next question does.
+   */
+  async function again(question: string) {
+    const query = question.trim()
+    if (!query || ask.pending || !allowed) return
+    follow()
+    try {
+      await ask.ask({
+        query,
+        session: sessionId,
+        documentIds: scope.strict ? scope.docs : [],
+        k: params.k,
+        candidates: params.candidates,
+        maxPerDocument: params.max_per_document,
+        escalation: 'auto',
+      })
+    } catch {
+      // Nothing to restore: the question is already in the dialogue, above the refusal.
     }
   }
 
@@ -134,7 +165,11 @@ export function SessionScreen() {
           : 'lg:grid-cols-[minmax(0,var(--container-measure))]'
       }`}
     >
-      <div className="mx-auto flex min-h-[70dvh] w-full min-w-0 max-w-measure flex-col gap-6 2xl:order-2">
+      {/* The column only has to reach the window's bottom edge where the composer is
+          `sticky` and the dialogue stands beside its index — that is `lg` and up. On a
+          phone the dock is `fixed`, so the height bought nothing and showed below the last
+          answer as a band of paper with the dock floating above it. */}
+      <div className="mx-auto flex w-full min-w-0 max-w-measure flex-col gap-6 lg:min-h-[70dvh] 2xl:order-2">
         {/* One hairline between the title and the text, not two: where the phone carries a
             strip, that strip's own edge is the rule, and the header does not draw a second
             one 66 pixels above it around an empty band. */}
@@ -208,6 +243,8 @@ export function SessionScreen() {
                 documents={sources.documents}
                 onSelect={tabs.openCitation}
                 activeKeys={tabs.openKeySet}
+                canEscalate={canEscalate}
+                onAsk={(question) => void again(question)}
               />
               {ask.live ? (
                 <LiveAnswer
@@ -215,6 +252,15 @@ export function SessionScreen() {
                   documents={sources.documents}
                   onSelect={tabs.openCitation}
                   activeKeys={tabs.openKeySet}
+                  canEscalate={canEscalate}
+                  onAsk={(question) => void again(question)}
+                  onRetry={() => {
+                    const turn = ask.live
+                    if (!turn) return
+                    // The same request, not a rebuilt one: a retry after a turn that went
+                    // silent must not quietly change what is being asked.
+                    void ask.ask(turn.request).catch(() => undefined)
+                  }}
                 />
               ) : null}
             </div>
@@ -270,6 +316,7 @@ export function SessionScreen() {
                   <RequestSettings
                     value={params}
                     hasDocuments={scope.docs.length > 0}
+                    deepAvailable={canEscalate}
                     onChange={scope.narrow}
                   />
                 }

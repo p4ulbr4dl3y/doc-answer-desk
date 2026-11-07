@@ -191,6 +191,10 @@ class Pipeline:
     def description(self) -> PipelineDescription:
         """What a caller may know about this pipeline, without reading its spec."""
         connector = self._parts.get("connector")
+        # The second answerer is named only when the spec really chains to it: a client
+        # hides the deeper search on an empty string, so the answer has to be the built
+        # pipeline's, not the spec's intention.
+        target = self.spec.escalation_target()
         return PipelineDescription(
             corpus=self.spec.corpus,
             corpus_version=self.spec.corpus_version,
@@ -204,6 +208,7 @@ class Pipeline:
             connector=cast(Connector, connector).describe()
             if connector is not None
             else ConnectorInfo(),
+            escalation=target.plugin if target is not None else "",
         )
 
     async def sources(self) -> tuple[SourceRef, ...]:

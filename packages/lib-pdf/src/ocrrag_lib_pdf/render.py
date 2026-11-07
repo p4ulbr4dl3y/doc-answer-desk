@@ -16,6 +16,7 @@ from typing import cast
 
 import pypdfium2 as pdfium
 from ocrrag_core import OcrFailed, UnsupportedFormat
+from ocrrag_lib_storage import open_image
 from PIL import Image
 
 PDF_MAGIC = b"%PDF-"
@@ -209,11 +210,9 @@ def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]
 
 
 def _render_image(data: bytes, *, max_side: int) -> RenderedPage:
-    try:
-        image = Image.open(io.BytesIO(data)).convert("RGB")
-    except Exception as exc:
-        raise OcrFailed(f"cannot decode image: {exc}") from exc
-    return _fit(image, index=0, max_side=max_side)
+    # `open_image` owns the raster budget and the decode errors (F-10): a picture that
+    # claims more pixels than the limit is refused on its header, before it is allocated.
+    return _fit(open_image(data), index=0, max_side=max_side)
 
 
 def _fit(image: Image.Image, *, index: int, max_side: int) -> RenderedPage:

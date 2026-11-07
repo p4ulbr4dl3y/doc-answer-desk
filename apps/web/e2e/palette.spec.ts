@@ -124,7 +124,7 @@ test('the palette adds no request of its own', async ({ page }) => {
   await page.getByRole('combobox').fill('договор')
   await page.keyboard.press('Escape')
 
-  expect(requested.filter((path) => path.startsWith('/search') || path.startsWith('/ask'))).toEqual(
-    [],
-  )
+  expect(
+    requested.filter((path) => path.startsWith('/v1/search') || path.startsWith('/v1/ask')),
+  ).toEqual([])
 })

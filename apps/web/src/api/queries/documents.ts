@@ -9,7 +9,8 @@ import {
 import { useMemo } from 'react'
 
 import * as api from '@/api/client'
-import type { CorpusSort } from '@/api/client'
+import { listDocuments } from '@/api/corpus'
+import type { CorpusSort } from '@/api/corpus'
 import { documentKeys, sourceKeys } from '@/api/keys'
 import type { DocumentsResponse, DocumentInfo } from '@/api/types'
 import { documentOption } from '@/lib/format'
@@ -27,7 +28,7 @@ export function useSources(enabled = true) {
 export function useDocuments(after?: string, limit?: number, enabled = true) {
   return useQuery({
     queryKey: documentKeys.list(after, limit),
-    queryFn: () => api.listDocuments({ after, limit }),
+    queryFn: () => listDocuments({ after, limit }),
     enabled,
   })
 }
@@ -45,7 +46,7 @@ export function useDocumentSearch(q: string, limit = CORPUS_PAGE_SIZE, enabled =
   const needle = q.trim()
   return useQuery({
     queryKey: documentKeys.corpus(needle, 'id', limit),
-    queryFn: () => api.listDocuments({ limit, q: needle, sort: 'id' }),
+    queryFn: () => listDocuments({ limit, q: needle, sort: 'id' }),
     enabled: enabled && needle.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
@@ -53,14 +54,29 @@ export function useDocumentSearch(q: string, limit = CORPUS_PAGE_SIZE, enabled =
 }
 
 /**
- * One filtered corpus, page by page. Search and order run on the server, before the
- * cursor, so `total` and `next_after` describe the same set the reader is looking at.
- * There is no hidden ceiling: `fetchNextPage` is the only thing that loads more.
+ * One filtered corpus, page by page. Search, order and the filter chips all run on the
+ * server, before the cursor, so `total`, the facets and `next_after` describe the same set
+ * the reader is looking at. There is no hidden ceiling: `fetchNextPage` is the only thing
+ * that loads more.
+ *
+ * `filters` is the serialized chip set (`origin` tokens and `key=value` tags). It is part of
+ * the cache address, so narrowing the list asks the server rather than hiding rows the
+ * client happens to hold — that was the defect ADR-0065 names: a tagged document on a page
+ * nobody had loaded was unfindable while `total` kept counting the whole corpus.
  */
-export function useCorpusIndex(q = '', sort: CorpusSort = 'id', limit = 50, enabled = true) {
+export function useCorpusIndex(
+  q = '',
+  sort: CorpusSort = 'id',
+  limit = 50,
+  enabled = true,
+  filters: { origins?: readonly string[]; attrs?: readonly string[] } = {},
+) {
+  const origins = filters.origins ?? []
+  const attrs = filters.attrs ?? []
   return useInfiniteQuery({
-    queryKey: documentKeys.corpus(q.trim(), sort, limit),
-    queryFn: ({ pageParam }) => api.listDocuments({ after: pageParam, limit, q: q.trim(), sort }),
+    queryKey: documentKeys.corpus(q.trim(), sort, limit, `${origins.join(',')}|${attrs.join(',')}`),
+    queryFn: ({ pageParam }) =>
+      listDocuments({ after: pageParam, limit, q: q.trim(), sort, origins, attrs }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_after ?? undefined,
     enabled,

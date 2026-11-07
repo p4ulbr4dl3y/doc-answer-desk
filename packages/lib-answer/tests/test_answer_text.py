@@ -12,6 +12,7 @@ from ocrrag_lib_answer import (
     cut_at_boundary,
     format_hits,
     history_citations,
+    opens_with_denial,
     refusal,
     resolve_citations,
     select_hits,
@@ -268,3 +269,22 @@ def test_the_citing_sentence_never_carries_its_marker():
     resolved = resolve_citations(["a1", "b2"], seen, text=text)
     assert all("[a1]" not in item.snippet and "[b2]" not in item.snippet for item in resolved)
     assert "пятьсот рублей" not in resolved[1].snippet
+
+
+def test_a_denial_needs_something_denied() -> None:
+    """The location phrase alone is not a refusal, and reading it as one is expensive.
+
+    A second pass is told to open its refusal with a denial, so this reader flips the verdict
+    to `refused` and drops the citations. `В найденных фрагментах` is how an *answer* opens
+    just as often ("... есть несколько фототаблиц [id]"), and the older pattern matched the
+    phrase without the negation: grounded answers were counted as refusals with no citations.
+    """
+    assert opens_with_denial("В документах нет отдельной цифры за 2025 год.")
+    assert opens_with_denial("В предоставленных материалах отсутствует информация об объёме.")
+    assert opens_with_denial("Ни один фрагмент не содержит строку «Метка времени».")
+    assert opens_with_denial("Не удалось найти подтверждение суммы.")
+    assert not opens_with_denial("В найденных фрагментах есть несколько фототаблиц.")
+    assert not opens_with_denial(
+        "В документах указано, что доля выросла до 12% [5a1f0c2d3e4b5a69]."
+    )
+    assert not opens_with_denial("В найденных фрагментах указаны номера 1, 5 и 6.")

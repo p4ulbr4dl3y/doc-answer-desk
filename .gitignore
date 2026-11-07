@@ -36,6 +36,9 @@ data/jobs/
 .env
 .env.*
 !.env.example
+tokens.txt
+backups/
+configs/pipeline/production.yaml
 
 # worktrees
 ../ocrrag-s*/
@@ -43,6 +46,17 @@ data/jobs/
 # playwright
 apps/web/test-results/
 apps/web/playwright-report/
+apps/web/e2e/screens.spec.ts-snapshots/
+# the picture stand's run output: PNGs for the comparator, WebP for a person, both artefacts
+apps/web/screens/
+apps/web/screens-webp/
 
 # design skills work dir (taste-skill inspector)
 .taste-skill/
+
+# sandbox workaround: the Playwright browser download is blocked in some environments, so a
+# local config points at an unpacked chromium. Never a project file.
+apps/web/playwright.sandbox.config.ts
+
+# Kaggle pilot artefacts (`labs/kaggle/run.sh` writes kernels, logs and outputs here)
+kaggle-out/

@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/ask": {
+    "/v1/ask": {
         parameters: {
             query?: never;
             header?: never;
@@ -14,14 +14,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Ask */
-        post: operations["AskAsk"];
+        post: operations["ask"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/ask/stream": {
+    "/v1/ask/stream": {
         parameters: {
             query?: never;
             header?: never;
@@ -30,33 +30,108 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** AskStream */
-        post: operations["AskStreamAskStream"];
+        /**
+         * AskStream
+         * @description The same turn as `POST /ask`, delivered as it happens.
+         *
+         *     Events are `step`, `hits`, `delta…`, then one final `answer` that carries the whole
+         *     `AskResponse`, so a listener that missed every delta still has the answer. Everything
+         *     that can refuse the turn runs before the first byte: a blank query, a foreign session
+         *     and a session from another namespace get the same `400`/`404` envelopes as `POST /ask`
+         *     instead of an empty `200`. If the answerer fails after the stream opened, the last
+         *     frame is `error` with the code and message, and the journaled question is closed.
+         *
+         *     A disconnect cancels the turn: the streaming response owns the `http.disconnect` watch
+         *     (Litestar `ASGIStreamingResponse.send_body`) and cancels this generator, whose task
+         *     group then cancels the answerer.
+         */
+        post: operations["askStream"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents": {
+    "/v1/auth/csrf": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Documents */
-        get: operations["DocumentsDocuments"];
+        /**
+         * Csrf
+         * @description Issue a short-lived double-submit value; it is deliberately readable by JS.
+         */
+        get: operations["csrf"];
         put?: never;
-        /** UploadDocument */
-        post: operations["DocumentsUploadDocument"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}": {
+    "/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh
+         * @description Validate a bearer (initial login) or refresh cookie and return it to tab memory.
+         */
+        post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Documents
+         * @description Indexed documents, one page at a time: the values a `document_ids` filter accepts.
+         *
+         *     `q` filters by title, file name, source or OCR heading; `sort` orders the filtered set
+         *     before the cursor. `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs`
+         *     repeats as `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four
+         *     are applied server-side, so a filter over a large corpus does not silently stop at the
+         *     first page the client happened to load, and `total` counts what the filter leaves.
+         *
+         *     The origin tokens include `unknown` for documents whose ingest recorded no provenance.
+         *     An unknown token, a malformed `key=value` or a provenance key is a 400: a link that
+         *     names a chip nobody is allowed to see must not quietly answer with the whole corpus.
+         */
+        get: operations["documents"];
+        put?: never;
+        /**
+         * UploadDocument
+         * @description Upload one PDF, PNG or JPEG and queue its OCR.
+         *
+         *     The body is multipart: `file` is required; `title` is an optional name typed by the
+         *     uploader. The bytes are content-addressed and persisted before the 202, so a restart
+         *     or a retried request cannot lose a file the client already sent. Ingest itself runs as
+         *     a durable job, because OCR takes minutes on a phone scan (ADR-0033).
+         */
+        post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{document_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -66,23 +141,45 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** DeleteDocument */
-        delete: operations["DocumentsDocumentIdDeleteDocument"];
+        /**
+         * DeleteDocument
+         * @description Remove a document from the index and from the reader.
+         *
+         *     A hard delete: the API answers 404 when the id is not indexed, so a stale link or a
+         *     typo is visible instead of silently succeeding. Citations in old sessions keep their
+         *     stored snippet (ADR-0033).
+         */
+        delete: operations["deleteDocument"];
         options?: never;
         head?: never;
-        /** UpdateDocumentMeta */
-        patch: operations["DocumentsDocumentIdUpdateDocumentMeta"];
+        /**
+         * UpdateDocumentMeta
+         * @description Rename a document and set or remove its tags, without re-ingesting it.
+         *
+         *     `attrs` is a merge: only the named keys change, and an empty value removes a tag. The
+         *     response is the fresh corpus row, so a client updates its list without a refetch. A
+         *     stale id is a 404, like delete: a metadata edit that silently applied to nothing would
+         *     look like a save.
+         */
+        patch: operations["updateDocumentMeta"];
         trace?: never;
     };
-    "/documents/{document_id}/chunks": {
+    "/v1/documents/{document_id}/chunks": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** DocumentChunks */
-        get: operations["DocumentsDocumentIdChunksDocumentChunks"];
+        /**
+         * DocumentChunks
+         * @description The text behind a citation: one page window, or the document when unbounded.
+         *
+         *     A window selects chunks whose page span overlaps it, so a citation on page 7 shows the
+         *     whole page rather than only the chunk that starts there. An unknown document is an
+         *     empty window: a stale citation is not a client error.
+         */
+        get: operations["documentChunks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -91,15 +188,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages": {
+    "/v1/documents/{document_id}/pages": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** DocumentPages */
-        get: operations["DocumentsDocumentIdPagesDocumentPages"];
+        /**
+         * DocumentPages
+         * @description The canonical document: pages, typed blocks and tables, not chunks.
+         *
+         *     A reader wants the text OCR saw, not a retrieval window: chunks overlap and cut
+         *     tables at their boundaries. The window is the same zero-based, inclusive range
+         *     `chunks` accepts, so a citation link keeps pointing at the right pages. An unknown
+         *     document is an empty page list, never a 404 (ADR-0031).
+         */
+        get: operations["documentPages"];
         put?: never;
         post?: never;
         delete?: never;
@@ -108,15 +213,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/image": {
+    "/v1/documents/{document_id}/pages/{index}/image": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** DocumentPageImage */
-        get: operations["DocumentsDocumentIdPagesIndexImageDocumentPageImage"];
+        /**
+         * DocumentPageImage
+         * @description One page as WebP, fetched by the client with its token (ADR-0034).
+         *
+         *     The bytes are addressed by the source hash, page index and long side, so the response
+         *     can live in the browser cache forever: the same URL can never describe another image.
+         *     `private` keeps a shared proxy from serving one caller's scan to another, and a matching
+         *     `If-None-Match` answers `304` instead of sending the same bytes again.
+         */
+        get: operations["documentPageImage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -125,26 +238,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/layout": {
+    "/v1/documents/{document_id}/pages/{index}/layout": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** PageLayout */
-        get: operations["DocumentsDocumentIdPagesIndexLayoutPageLayout"];
-        /** PutPageLayout */
-        put: operations["DocumentsDocumentIdPagesIndexLayoutPutPageLayout"];
+        /**
+         * PageLayout
+         * @description One page's revision: what an editor must echo back, and whether the page is human.
+         *
+         *     The blocks are not repeated here — `/pages` already returns the corrected page, and two
+         *     copies of one page are two chances to disagree.
+         */
+        get: operations["pageLayout"];
+        /**
+         * PutPageLayout
+         * @description Store a corrected page: the interpretation layer, never a chunk (ADR-0044).
+         *
+         *     The page is a whole version, not a patch, because re-recognition renumbers blocks. A
+         *     stale `expected_revision` is `409`: two people correcting one page is exactly where the
+         *     last write silently wins. Chunks are rebuilt on the next ingest; `reindex_required` says
+         *     so instead of pretending search already knows.
+         */
+        put: operations["putPageLayout"];
         post?: never;
-        /** DeletePageLayout */
-        delete: operations["DocumentsDocumentIdPagesIndexLayoutDeletePageLayout"];
+        /**
+         * DeletePageLayout
+         * @description Return the page to the machine's reading; the audit line stays.
+         */
+        delete: operations["deletePageLayout"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/recognize": {
+    "/v1/documents/{document_id}/pages/{index}/recognize": {
         parameters: {
             query?: never;
             header?: never;
@@ -153,15 +283,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** RecognizeRegion */
-        post: operations["DocumentsDocumentIdPagesIndexRecognizeRecognizeRegion"];
+        /**
+         * RecognizeRegion
+         * @description Read one rectangle of a page — the figure whose labels nobody read (ADR-0044).
+         *
+         *     A `POST` that writes nothing: the answer is text a person has not accepted yet, and it
+         *     becomes part of the page only through `PUT …/layout`. It needs `ingest` (OCR work for a
+         *     page someone is about to write) and `search` (the answer is document text, and a token
+         *     allowed to index is not automatically allowed to read the corpus).
+         */
+        post: operations["recognizeRegion"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/pages/{index}/reread": {
+    "/v1/documents/{document_id}/pages/{index}/reread": {
         parameters: {
             query?: never;
             header?: never;
@@ -170,23 +308,41 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** RereadPage */
-        post: operations["DocumentsDocumentIdPagesIndexRereadRereadPage"];
+        /**
+         * RereadPage
+         * @description Read one page again and replace only that page's machine reading (ADR-0044).
+         *
+         *     No body: the page and its scan name everything the call needs. A page a person corrected
+         *     is refused (`400`) — the machine reading under a correction is what its fingerprint
+         *     vouches for — and a page that is not there is a `404`, like the image route.
+         *
+         *     Why a request and not a job: this is one OCR call. The whole document is the slow thing,
+         *     and that one is a job. Scopes `ingest` and `search`: the call rewrites the machine's
+         *     reading and returns its text, so a token that may only index must not use it to read.
+         */
+        post: operations["rereadPage"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/raw": {
+    "/v1/documents/{document_id}/raw": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** DocumentRaw */
-        get: operations["DocumentsDocumentIdRawDocumentRaw"];
+        /**
+         * DocumentRaw
+         * @description The original file behind a document, served inline and never re-encoded.
+         *
+         *     The type comes from the bytes, not the name: a PDF is a PDF only when it starts with
+         *     `%PDF-`. Anything else is `415` rather than a guess that a browser executes. The ETag is
+         *     the content hash, so a caller that already has these bytes is answered `304`.
+         */
+        get: operations["documentRaw"];
         put?: never;
         post?: never;
         delete?: never;
@@ -195,7 +351,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/reindex": {
+    "/v1/documents/{document_id}/reindex": {
         parameters: {
             query?: never;
             header?: never;
@@ -204,15 +360,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ReindexDocument */
-        post: operations["DocumentsDocumentIdReindexReindexDocument"];
+        /**
+         * ReindexDocument
+         * @description Rebuild one document's chunks from its stored pages, corrections included.
+         *
+         *     A correction edits the page and every citation at once; the chunk rows are the part of
+         *     the document that has to be rebuilt. Re-reading the source would not help an upload —
+         *     the same bytes hash to the document that is already indexed — so this reads the pages
+         *     the store holds and writes the chunks again. `ingest` is the right, like any write.
+         */
+        post: operations["reindexDocument"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/reread": {
+    "/v1/documents/{document_id}/reread": {
         parameters: {
             query?: never;
             header?: never;
@@ -221,23 +385,37 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** RereadDocument */
-        post: operations["DocumentsDocumentIdRereadRereadDocument"];
+        /**
+         * RereadDocument
+         * @description Queue a re-read of every page of one document; human pages are left alone.
+         *
+         *     The engine may have changed and the index should say what it says now. A document is
+         *     168 OCR calls, so this is a durable job like an upload; the pages a person corrected are
+         *     not re-read, and the job reports how many it kept.
+         */
+        post: operations["rereadDocument"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/documents/{document_id}/review": {
+    "/v1/documents/{document_id}/review": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** DocumentReview */
-        get: operations["DocumentsDocumentIdReviewDocumentReview"];
+        /**
+         * DocumentReview
+         * @description The pages of this document a person should check, with the reason and the revision.
+         *
+         *     A queue, not a report of everything: the rule predicts the harm a fallback reading does,
+         *     so «no band» on a dense single column is not listed. `revision` is what a `PUT` must echo
+         *     back — 0 while the page is still the machine's.
+         */
+        get: operations["documentReview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -246,15 +424,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/healthz": {
+    "/v1/healthz": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Healthz */
-        get: operations["HealthzHealthz"];
+        /**
+         * Healthz
+         * @description Liveness: the process is up. Deliberately touches no plugin.
+         */
+        get: operations["healthz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -263,15 +444,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/info": {
+    "/v1/info": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Info */
-        get: operations["InfoInfo"];
+        /**
+         * Info
+         * @description Pipeline identity, the HTTP counterpart of `ocrrag doctor`.
+         */
+        get: operations["info"];
         put?: never;
         post?: never;
         delete?: never;
@@ -280,7 +464,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/ingest": {
+    "/v1/ingest": {
         parameters: {
             query?: never;
             header?: never;
@@ -289,23 +473,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ingest */
-        post: operations["IngestIngest"];
+        /**
+         * Ingest
+         * @description Queue ingest; no body means the connector corpus, a body names paths or sources.
+         *
+         *     `paths` names files on this host and is local-only: a token names connector entries
+         *     (`sources`) or uploads bytes instead. OCR is slow, so the request only observes
+         *     authorization and enqueues; progress, timestamps and per-document results live on
+         *     `/jobs/{id}`.
+         */
+        post: operations["ingest"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/jobs": {
+    "/v1/jobs": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Jobs */
-        get: operations["JobsJobs"];
+        /**
+         * Jobs
+         * @description This caller's jobs, newest first: a client need not remember ids across restarts.
+         */
+        get: operations["jobs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -314,15 +509,21 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/stream": {
+    "/v1/jobs/stream": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** JobsStream */
-        get: operations["JobsStreamJobsStream"];
+        /**
+         * JobsStream
+         * @description The queue as it changes: a snapshot, then `stage`, `processed` or `state`.
+         *
+         *     The scope check happens before the stream opens, so a token without `ingest` gets a
+         *     normal 403 instead of a connection that closes without saying why.
+         */
+        get: operations["jobsStream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -331,7 +532,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/{job_id}": {
+    "/v1/jobs/{job_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -339,7 +540,7 @@ export interface paths {
             cookie?: never;
         };
         /** JobStatus */
-        get: operations["JobsJobIdJobStatus"];
+        get: operations["jobStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -348,7 +549,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/jobs/{job_id}/cancel": {
+    "/v1/jobs/{job_id}/cancel": {
         parameters: {
             query?: never;
             header?: never;
@@ -357,15 +558,22 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** CancelJob */
-        post: operations["JobsJobIdCancelCancelJob"];
+        /**
+         * CancelJob
+         * @description Stop a queued or running job; the current OCR request is interrupted.
+         *
+         *     A running job is marked as cancelling here and becomes `cancelled` on its next await;
+         *     the client sees that through the same polling it already does. Cancelling twice is not
+         *     an error, but cancelling a finished job is a state conflict.
+         */
+        post: operations["cancelJob"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/jobs/{job_id}/retry": {
+    "/v1/jobs/{job_id}/retry": {
         parameters: {
             query?: never;
             header?: never;
@@ -374,41 +582,57 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** RetryJob */
-        post: operations["JobsJobIdRetryRetryJob"];
+        /**
+         * RetryJob
+         * @description Retry only a failed or partial job's unfinished units, as a new job.
+         *
+         *     The parent stays terminal: its history is what happened, and the child's `retry_of`
+         *     makes the relationship visible. A retry that is already queued or running is a
+         *     conflict rather than a second worker racing the same files.
+         */
+        post: operations["retryJob"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/keys": {
+    "/v1/keys": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** ListKeys */
-        get: operations["KeysListKeys"];
+        /**
+         * ListKeys
+         * @description Every key, and the count an administrator acts on: live and unused for a month.
+         */
+        get: operations["listKeys"];
         put?: never;
-        /** CreateKey */
-        post: operations["KeysCreateKey"];
+        /**
+         * CreateKey
+         * @description Mint a key. The secret is generated here, shown once, and never stored in readable form.
+         */
+        post: operations["createKey"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/keys/audit": {
+    "/v1/keys/audit": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** KeyAudit */
-        get: operations["KeysAuditKeyAudit"];
+        /**
+         * KeyAudit
+         * @description Who did what to which key, newest first, append-only: no endpoint empties it.
+         */
+        get: operations["keyAudit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -417,26 +641,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/keys/{key_id}": {
+    "/v1/keys/{key_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** GetKey */
-        get: operations["KeysKeyIdGetKey"];
+        /**
+         * GetKey
+         * @description One key. Still no secret: the caller may be looking at a colleague's key.
+         */
+        get: operations["getKey"];
         put?: never;
         post?: never;
-        /** RevokeKey */
-        delete: operations["KeysKeyIdRevokeKey"];
+        /**
+         * RevokeKey
+         * @description Revoke, not delete: the audit log and the dialogues keep naming a key that existed.
+         */
+        delete: operations["revokeKey"];
         options?: never;
         head?: never;
-        /** UpdateKey */
-        patch: operations["KeysKeyIdUpdateKey"];
+        /**
+         * UpdateKey
+         * @description Rename, re-scope or extend a key's life; expiry cannot be removed.
+         */
+        patch: operations["updateKey"];
         trace?: never;
     };
-    "/keys/{key_id}/rotate": {
+    "/v1/keys/{key_id}/rotate": {
         parameters: {
             query?: never;
             header?: never;
@@ -445,23 +678,32 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** RotateKey */
-        post: operations["KeysKeyIdRotateRotateKey"];
+        /**
+         * RotateKey
+         * @description A new secret for the same key: same id, so the dialogues it started stay put.
+         */
+        post: operations["rotateKey"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/me": {
+    "/v1/me": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Me */
-        get: operations["MeMe"];
+        /**
+         * Me
+         * @description Who may do what, so a client hides actions its token cannot exercise.
+         *
+         *     A UI that draws the Search button and then eats a 403 is showing a permission model
+         *     it was never told about; one call fixes that without a second round trip per screen.
+         */
+        get: operations["me"];
         put?: never;
         post?: never;
         delete?: never;
@@ -470,15 +712,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/readyz": {
+    "/v1/readyz": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Readyz */
-        get: operations["ReadyzReadyz"];
+        /**
+         * Readyz
+         * @description Readiness: 503 until the pipeline answers, not merely until it was built.
+         *
+         *     A liveness probe that only checks the lifespan would keep a broken deployment in the
+         *     load balancer: the store can be gone while the process is up. The probe asks the
+         *     pipeline a question that cannot touch a real document and answers 503 if the question
+         *     times out or raises. The answer is cached for a second so unauthenticated polling
+         *     cannot turn health checks into load.
+         */
+        get: operations["readyz"];
         put?: never;
         post?: never;
         delete?: never;
@@ -487,7 +738,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/search": {
+    "/v1/search": {
         parameters: {
             query?: never;
             header?: never;
@@ -496,23 +747,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Search */
-        post: operations["SearchSearch"];
+        /**
+         * Search
+         * @description Ranked chunks, no answerer: the retrieval behind `/ask`, exposed for inspection.
+         */
+        post: operations["search"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/sessions": {
+    "/v1/sessions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** ListRecordedSessions */
-        get: operations["SessionsListRecordedSessions"];
+        /**
+         * ListRecordedSessions
+         * @description Sessions this caller may see, newest first, one page at a time.
+         *
+         *     `q` filters by the name the list prints, on the server and before the cursor: a history
+         *     search that only looked at the page the client happened to load would report «не
+         *     найдено» about dialogues it never looked at.
+         */
+        get: operations["listRecordedSessions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -521,34 +782,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sessions/{session_id}": {
+    "/v1/sessions/{session_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** RecordedSession */
-        get: operations["SessionsSessionIdRecordedSession"];
+        /**
+         * RecordedSession
+         * @description One dialogue, oldest message first; `before` walks towards the start.
+         */
+        get: operations["recordedSession"];
         put?: never;
         post?: never;
-        /** DeleteRecordedSession */
-        delete: operations["SessionsSessionIdDeleteRecordedSession"];
+        /**
+         * DeleteRecordedSession
+         * @description Remove one dialogue; a foreign id is a 404, never a delete.
+         */
+        delete: operations["deleteRecordedSession"];
         options?: never;
         head?: never;
-        /** RenameRecordedSession */
-        patch: operations["SessionsSessionIdRenameRecordedSession"];
+        /**
+         * RenameRecordedSession
+         * @description Give a dialogue the name a person chose; the file keeps its original header.
+         *
+         *     Renaming is journaled as an event, so a list screen shows the latest name and an old
+         *     reader still parses the file it already understands.
+         */
+        patch: operations["renameRecordedSession"];
         trace?: never;
     };
-    "/sources": {
+    "/v1/sources": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Sources */
-        get: operations["SourcesSources"];
+        /**
+         * Sources
+         * @description What the connector can ingest right now.
+         *
+         *     Without this a client can only say "ingest everything": paths are a server-side
+         *     detail and connector uris are the connector's own namespace (ADR-0025).
+         */
+        get: operations["sources"];
         put?: never;
         post?: never;
         delete?: never;
@@ -557,7 +836,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sources/scan": {
+    "/v1/sources/scan": {
         parameters: {
             query?: never;
             header?: never;
@@ -566,8 +845,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** ScanSources */
-        post: operations["SourcesScanScanSources"];
+        /**
+         * ScanSources
+         * @description Compare the connector with the index: added, changed, unchanged, missing.
+         *
+         *     A read-only diff. Fetching and hashing happen here; nothing is indexed until the
+         *     client submits the uris it wants through `POST /ingest` (ADR-0033).
+         */
+        post: operations["scanSources"];
         delete?: never;
         options?: never;
         head?: never;
@@ -642,6 +927,12 @@ export interface components {
             answer: components["schemas"]["Answer"];
             namespace: string;
             session?: string | null;
+        };
+        /** AttrFacet */
+        AttrFacet: {
+            count: number;
+            key: string;
+            value: string;
         };
         /** AuditEventResponse */
         AuditEventResponse: {
@@ -769,6 +1060,13 @@ export interface components {
             page_to: number;
             text: string;
         };
+        /** DocumentFacets */
+        DocumentFacets: {
+            /** @default [] */
+            attrs: components["schemas"]["AttrFacet"][];
+            /** @default [] */
+            origins: components["schemas"]["OriginFacet"][];
+        };
         /** DocumentInfo */
         DocumentInfo: {
             attrs?: {
@@ -820,9 +1118,21 @@ export interface components {
         /** DocumentsResponse */
         DocumentsResponse: {
             documents: components["schemas"]["DocumentInfo"][];
+            facets: components["schemas"]["DocumentFacets"];
             namespace: string;
             next_after?: string | null;
             total: number;
+        };
+        /** ErrorDetail */
+        ErrorDetail: {
+            code: string;
+            /** @default [] */
+            fields: components["schemas"]["FieldError"][];
+            message: string;
+        };
+        /** ErrorResponse */
+        ErrorResponse: {
+            error: components["schemas"]["ErrorDetail"];
         };
         /** EscalationInfo */
         EscalationInfo: {
@@ -840,6 +1150,11 @@ export interface components {
             prior_chunks: number;
             /** @default 0 */
             seconds: number;
+        };
+        /** FieldError */
+        FieldError: {
+            key: string;
+            message: string;
         };
         /** IngestAccepted */
         IngestAccepted: {
@@ -970,6 +1285,11 @@ export interface components {
             name?: string | null;
             scopes: string[];
         };
+        /** OriginFacet */
+        OriginFacet: {
+            count: number;
+            origin: string;
+        };
         /** PageLayout */
         PageLayout: {
             /** @default  */
@@ -1058,6 +1378,8 @@ export interface components {
         PipelineInfo: {
             corpus: string;
             corpus_version: string;
+            /** @default  */
+            escalation: string;
             index_hash: string;
             namespace: string;
             pipeline_hash: string;
@@ -1175,14 +1497,26 @@ export interface components {
         };
         /** SessionMessage */
         SessionMessage: {
+            attrs?: {
+                [key: string]: string;
+            };
             /** @default [] */
             citations: components["schemas"]["Citation"][];
+            escalation?: components["schemas"]["EscalationInfo"] | null;
+            /**
+             * @default answerer
+             * @enum {string}
+             */
+            grounding: "answerer" | "auto";
+            refused?: boolean | null;
             /** @enum {string} */
             role: "user" | "assistant";
             seq: number;
             /** @default [] */
             steps: components["schemas"]["AgentStepView"][];
             text: string;
+            /** @default false */
+            truncated: boolean;
             ts: string;
         };
         /** SessionsResponse */
@@ -1279,7 +1613,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    AskAsk: {
+    ask: {
         parameters: {
             query?: never;
             header?: never;
@@ -1316,9 +1650,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    AskStreamAskStream: {
+    askStream: {
         parameters: {
             query?: never;
             header?: never;
@@ -1331,13 +1701,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Request fulfilled, document follows */
+            /** @description one turn, as it happens (step, hits, delta, answer) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/event-stream": string;
                 };
             };
             /** @description Bad request syntax or unsupported method */
@@ -1355,15 +1725,108 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocuments: {
+    csrf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    documents: {
         parameters: {
             query?: {
                 limit?: number;
                 after?: string | null;
                 q?: string | null;
                 sort?: "id" | "title" | "pages" | "chunks";
+                /** @description Any of: upload, connector, path, unknown. */
+                origin?: string[];
+                /** @description Each `key=value`; all of them must match. */
+                attrs?: string[];
             };
             header?: never;
             path?: never;
@@ -1395,9 +1858,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsUploadDocument: {
+    uploadDocument: {
         parameters: {
             query?: never;
             header?: never;
@@ -1434,9 +1933,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request body is larger than this deployment accepts */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdDeleteDocument: {
+    deleteDocument: {
         parameters: {
             query?: never;
             header?: never;
@@ -1471,9 +2033,54 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdUpdateDocumentMeta: {
+    updateDocumentMeta: {
         parameters: {
             query?: never;
             header?: never;
@@ -1512,9 +2119,54 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdChunksDocumentChunks: {
+    documentChunks: {
         parameters: {
             query?: {
                 page_from?: number | null;
@@ -1552,9 +2204,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesDocumentPages: {
+    documentPages: {
         parameters: {
             query?: {
                 page_from?: number | null;
@@ -1592,9 +2280,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesIndexImageDocumentPageImage: {
+    documentPageImage: {
         parameters: {
             query?: {
                 max_side?: number;
@@ -1632,9 +2383,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the document text is indexed but its source bytes are gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the source bytes are not a PDF, PNG or JPEG */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesIndexLayoutPageLayout: {
+    pageLayout: {
         parameters: {
             query?: never;
             header?: never;
@@ -1670,9 +2484,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesIndexLayoutPutPageLayout: {
+    putPageLayout: {
         parameters: {
             query?: never;
             header?: never;
@@ -1712,9 +2589,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesIndexLayoutDeletePageLayout: {
+    deletePageLayout: {
         parameters: {
             query: {
                 expected_revision: number;
@@ -1752,9 +2692,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesIndexRecognizeRecognizeRegion: {
+    recognizeRegion: {
         parameters: {
             query?: never;
             header?: never;
@@ -1794,9 +2797,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdPagesIndexRereadRereadPage: {
+    rereadPage: {
         parameters: {
             query?: never;
             header?: never;
@@ -1832,9 +2898,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdRawDocumentRaw: {
+    documentRaw: {
         parameters: {
             query?: never;
             header?: never;
@@ -1869,9 +2998,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the document text is indexed but its source bytes are gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the source bytes are not a PDF, PNG or JPEG */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdReindexReindexDocument: {
+    reindexDocument: {
         parameters: {
             query?: never;
             header?: never;
@@ -1906,9 +3098,54 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdRereadRereadDocument: {
+    rereadDocument: {
         parameters: {
             query?: never;
             header?: never;
@@ -1943,9 +3180,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request body is larger than this deployment accepts */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    DocumentsDocumentIdReviewDocumentReview: {
+    documentReview: {
         parameters: {
             query?: never;
             header?: never;
@@ -1980,9 +3280,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    HealthzHealthz: {
+    healthz: {
         parameters: {
             query?: never;
             header?: never;
@@ -2004,7 +3367,7 @@ export interface operations {
             };
         };
     };
-    InfoInfo: {
+    info: {
         parameters: {
             query?: never;
             header?: never;
@@ -2024,7 +3387,7 @@ export interface operations {
             };
         };
     };
-    IngestIngest: {
+    ingest: {
         parameters: {
             query?: never;
             header?: never;
@@ -2061,9 +3424,72 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request body is larger than this deployment accepts */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    JobsJobs: {
+    jobs: {
         parameters: {
             query?: never;
             header?: never;
@@ -2081,9 +3507,36 @@ export interface operations {
                     "application/json": components["schemas"]["JobsResponse"];
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    JobsStreamJobsStream: {
+    jobsStream: {
         parameters: {
             query?: {
                 poll?: number;
@@ -2094,13 +3547,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Request fulfilled, document follows */
+            /** @description the queue as it changes: snapshot, then the smallest event */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/event-stream": string;
                 };
             };
             /** @description Bad request syntax or unsupported method */
@@ -2118,9 +3571,36 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    JobsJobIdJobStatus: {
+    jobStatus: {
         parameters: {
             query?: never;
             header?: never;
@@ -2155,9 +3635,63 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    JobsJobIdCancelCancelJob: {
+    cancelJob: {
         parameters: {
             query?: never;
             header?: never;
@@ -2192,9 +3726,63 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    JobsJobIdRetryRetryJob: {
+    retryJob: {
         parameters: {
             query?: never;
             header?: never;
@@ -2229,9 +3817,63 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    KeysListKeys: {
+    listKeys: {
         parameters: {
             query?: never;
             header?: never;
@@ -2249,9 +3891,54 @@ export interface operations {
                     "application/json": components["schemas"]["KeysResponse"];
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    KeysCreateKey: {
+    createKey: {
         parameters: {
             query?: never;
             header?: never;
@@ -2273,24 +3960,63 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedKeyResponse"];
                 };
             };
-            /** @description Bad request syntax or unsupported method */
+            /** @description the request is invalid or violates a resource policy */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        detail: string;
-                        extra?: null | {
-                            [key: string]: unknown;
-                        } | unknown[];
-                        status_code: number;
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    KeysAuditKeyAudit: {
+    keyAudit: {
         parameters: {
             query?: never;
             header?: never;
@@ -2308,9 +4034,54 @@ export interface operations {
                     "application/json": components["schemas"]["KeyAuditResponse"];
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    KeysKeyIdGetKey: {
+    getKey: {
         parameters: {
             query?: never;
             header?: never;
@@ -2345,9 +4116,54 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    KeysKeyIdRevokeKey: {
+    revokeKey: {
         parameters: {
             query?: never;
             header?: never;
@@ -2380,9 +4196,54 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    KeysKeyIdUpdateKey: {
+    updateKey: {
         parameters: {
             query?: never;
             header?: never;
@@ -2406,24 +4267,63 @@ export interface operations {
                     "application/json": components["schemas"]["KeyView"];
                 };
             };
-            /** @description Bad request syntax or unsupported method */
+            /** @description the request is invalid or violates a resource policy */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        detail: string;
-                        extra?: null | {
-                            [key: string]: unknown;
-                        } | unknown[];
-                        status_code: number;
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
     };
-    KeysKeyIdRotateRotateKey: {
+    rotateKey: {
         parameters: {
             query?: never;
             header?: never;
@@ -2458,9 +4358,54 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    MeMe: {
+    me: {
         parameters: {
             query?: never;
             header?: never;
@@ -2478,9 +4423,27 @@ export interface operations {
                     "application/json": components["schemas"]["MeResponse"];
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    ReadyzReadyz: {
+    readyz: {
         parameters: {
             query?: never;
             header?: never;
@@ -2496,13 +4459,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: string;
+                        [key: string]: unknown;
                     };
                 };
             };
         };
     };
-    SearchSearch: {
+    search: {
         parameters: {
             query?: never;
             header?: never;
@@ -2539,9 +4502,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    SessionsListRecordedSessions: {
+    listRecordedSessions: {
         parameters: {
             query?: {
                 limit?: number;
@@ -2578,9 +4577,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    SessionsSessionIdRecordedSession: {
+    recordedSession: {
         parameters: {
             query?: {
                 limit?: number;
@@ -2618,9 +4653,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    SessionsSessionIdDeleteRecordedSession: {
+    deleteRecordedSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -2653,9 +4724,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    SessionsSessionIdRenameRecordedSession: {
+    renameRecordedSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -2694,9 +4801,45 @@ export interface operations {
                     };
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    SourcesSources: {
+    sources: {
         parameters: {
             query?: never;
             header?: never;
@@ -2714,9 +4857,45 @@ export interface operations {
                     "application/json": components["schemas"]["SourcesResponse"];
                 };
             };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
-    SourcesScanScanSources: {
+    scanSources: {
         parameters: {
             query?: never;
             header?: never;
@@ -2732,6 +4911,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanReport"];
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

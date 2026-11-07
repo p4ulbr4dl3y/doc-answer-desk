@@ -37,6 +37,10 @@ def hash_spec(spec: PipelineSpec) -> str:
     # corpus and make the two runs incomparable.
     for stage in payload.get("stages", ()):
         stage.get("config", {}).pop("trace_path", None)
+        # The same for the provenance a trace carries: it names the shard that
+        # collected the turn, not the pipeline that produced it. Two shards of one
+        # collection must share the namespace of a single run.
+        stage.get("config", {}).pop("trace_meta", None)
     return _digest(payload)
 
 

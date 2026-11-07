@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-/** Two sources stay open together: the answer and both passages are on screen at once. */
+/**
+ * Two sources stay open together: the answer, the panel, and both passages stay reachable.
+ * The panel names one source at a time and walks them with «Предыдущий/Следующий источник»;
+ * walking is not closing, so both stay open until «Закрыть все».
+ */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = {
   namespace: 'default',
@@ -102,19 +106,33 @@ test('two sources are open at once and the page does not lock', async ({ page })
   await page.goto('/chat/session-1?open=doc-1:0:0,doc-2:0:0&tab=doc-1:0:0')
 
   const dock = page.getByRole('complementary', { name: 'Проверка источников' })
-  const tabs = dock.getByRole('tablist', { name: 'Открытые источники' })
-  await expect(tabs.getByRole('tab', { name: 'Договор аренды' })).toBeVisible()
-  await expect(tabs.getByRole('tab', { name: 'Акт приёма' })).toBeVisible()
+  // One source at a time, named — and the panel counts the open ones, so the second is
+  // open even while the first is being read.
+  await expect(dock.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
+  await expect(dock).toContainText('1 из 2')
   await expect(dock.getByRole('blockquote')).toContainText('Оплата в течение 30 дней.')
 
-  await tabs.getByRole('tab', { name: 'Акт приёма' }).click()
+  await dock.getByRole('button', { name: 'Следующий источник' }).click()
+  await expect(dock.getByRole('heading', { name: 'Акт приёма' })).toBeVisible()
+  await expect(dock).toContainText('2 из 2')
   await expect(dock.getByRole('blockquote')).toContainText('Акт подписан сторонами.')
   await expect(dock.getByRole('blockquote')).not.toContainText('Оплата в течение 30 дней.')
+
+  // Walking back is not reopening: both sources were open the whole time.
+  await dock.getByRole('button', { name: 'Предыдущий источник' }).click()
+  await expect(dock.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
+  await expect(dock.getByRole('blockquote')).toContainText('Оплата в течение 30 дней.')
+  await expect(dock.getByRole('button', { name: 'Закрыть все' })).toBeVisible()
 
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
 })
 
-test('hovering a source shows the quoted passage without a request', async ({ page }) => {
+/**
+ * The fragment is not previewed under the pointer any more — it lives in the panel. What
+ * did not change: the quote is the one stored with the answer, so opening it costs no
+ * request for the page it came from.
+ */
+test('a source row opens its quoted passage without a request', async ({ page }) => {
   let pageRequests = 0
   await page.route('**/documents/doc-1/pages**', (route) => {
     pageRequests += 1
@@ -124,7 +142,8 @@ test('hovering a source shows the quoted passage without a request', async ({ pa
   await page.goto('/chat/session-1')
 
   const source = page.getByRole('button', { name: /Договор аренды/ })
-  await source.hover()
-  await expect(page.getByText('Оплата в течение 30 дней.')).toBeVisible()
+  await source.click()
+  const dock = page.getByRole('complementary', { name: 'Проверка источников' })
+  await expect(dock.getByRole('blockquote')).toContainText('Оплата в течение 30 дней.')
   expect(pageRequests).toBe(0)
 })

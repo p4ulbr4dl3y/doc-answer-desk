@@ -6,8 +6,14 @@ import hashlib
 from pathlib import Path
 
 import pytest
-from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
-from ocrrag_services import expand_paths, media_type_for, read_raw
+from ocrrag_core import ConfigError, DocumentStat, PermanentError, UnsupportedFormat
+from ocrrag_services import AttrFacet, OriginFacet, expand_paths, media_type_for, read_raw
+from ocrrag_services.use_cases.documents import (
+    corpus_facets,
+    matches_corpus_filters,
+    origin_bucket,
+    parse_attr_pair,
+)
 
 
 @pytest.mark.parametrize(
@@ -72,3 +78,58 @@ async def test_read_raw_hashes_the_same_bytes(tmp_path: Path) -> None:
     assert raw.media_type == "text/plain"
     assert raw.content_hash == hashlib.sha256(b"hello").hexdigest()
     assert raw.uri == str(path)
+
+
+def test_attr_pairs_are_parsed_once_and_provenance_is_refused() -> None:
+    """A filter names a reader tag: a value may carry `=`, a provenance key is a 400."""
+    assert parse_attr_pair("collection=2026") == ("collection", "2026")
+    assert parse_attr_pair("  note = a=b  ") == ("note", "a=b")
+    with pytest.raises(ConfigError, match="key=value"):
+        parse_attr_pair("collection")
+    for raw in ("=2026", "collection="):
+        with pytest.raises(ConfigError, match="must not be blank"):
+            parse_attr_pair(raw)
+    with pytest.raises(ConfigError, match="provenance"):
+        parse_attr_pair("dpi=300")
+    with pytest.raises(ConfigError, match="at most 64"):
+        parse_attr_pair(f"{'k' * 65}=v")
+
+
+def test_facets_count_reader_tags_only_and_bucket_the_unrecorded_origin() -> None:
+    """Counts come from the whole set; provenance keys describe the pipeline, not the tag bar."""
+    stats = [
+        DocumentStat(
+            document_id="a",
+            chunks=1,
+            page_from=0,
+            page_to=0,
+            origin="upload",
+            attrs={"collection": "2026", "dpi": "300"},
+        ),
+        DocumentStat(document_id="b", chunks=1, page_from=0, page_to=0, attrs={"ocr": "fake"}),
+        DocumentStat(
+            document_id="c",
+            chunks=1,
+            page_from=0,
+            page_to=0,
+            origin="",
+            attrs={"collection": "2026"},
+        ),
+        DocumentStat(document_id="d", chunks=1, page_from=0, page_to=0, origin="path", attrs={}),
+    ]
+
+    facets = corpus_facets(stats)
+
+    assert facets.origins == (
+        OriginFacet(origin="upload", count=1),
+        OriginFacet(origin="path", count=1),
+        OriginFacet(origin="unknown", count=2),
+    )
+    assert facets.attrs == (AttrFacet(key="collection", value="2026", count=2),)
+    assert origin_bucket("connector") == "connector"
+    assert origin_bucket("cloud") == "unknown", "a future origin must not vanish from the bar"
+    assert matches_corpus_filters(stats[0], ("upload",), (("collection", "2026"),)) is True
+    assert matches_corpus_filters(stats[0], ("upload",), (("collection", "2025"),)) is False
+    assert matches_corpus_filters(stats[0], ("upload", "path"), ()) is True
+    assert matches_corpus_filters(stats[0], ("path",), ()) is False
+    assert matches_corpus_filters(stats[1], ("unknown",), ()) is True

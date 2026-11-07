@@ -1,0 +1,170 @@
+# ocrrag production stack: Postgres + pgvector, api, web (ADR-0073).
+#
+#   cp .env.example .env          # then edit credentials
+#   openssl rand -hex 32 > tokens.txt
+#   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#   docker compose up -d --build
+#
+# One process per container, one uvicorn worker (ADR-0073 §9). To scale: more machines,
+# not more workers — see docs/multi-node.md.
+# The optional `models` profile starts local llama-servers; without it the spec must
+# point at an external GPU host (see configs/pipeline/production.yaml.example).
+
+name: ocrrag
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
+      POSTGRES_DB: ${POSTGRES_DB:-ocrrag}
+    ports:
+      # Exposed on loopback so the CLI on the host (default DSN 127.0.0.1:55432) works.
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  api:
+    build: .
+    image: ocrrag-api:latest
+    env_file: .env
+    # In-container the DSN lives in production.yaml; nothing compose-specific leaks in.
+    environment:
+      OCRAG_AUTH: ${OCRAG_AUTH:-token}
+      OCRAG_AUTH_TOKENS_FILE: ${OCRAG_AUTH_TOKENS_FILE:-/run/tokens.txt}
+      OCRAG_KEYS_FILE: /app/data/keys.json
+      OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    networks: [default, model-backend]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ocrrag-data:/app/data
+      - ./tokens.txt:/run/tokens.txt:ro
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+      # The connector reads files from its own filesystem: mount the corpus read-only.
+      # - ./data/corpus:/app/data/corpus:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  web:
+    build: ./apps/web
+    image: ocrrag-web:latest
+    networks:
+      default: {}
+      edge-backend:
+        aliases: [web-edge]
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # Optional HTTPS terminator. Set OCRAG_SITE_ADDRESS to a DNS name and, for public
+  # ACME validation, OCRAG_TLS_BIND=0.0.0.0. The default binds only host loopback.
+  edge:
+    profiles: ["tls"]
+    image: caddy:2-alpine
+    networks: [default, edge-backend]
+    environment:
+      OCRAG_SITE_ADDRESS: ${OCRAG_SITE_ADDRESS:-localhost}
+    ports:
+      - "${OCRAG_TLS_BIND:-127.0.0.1}:80:80"
+      - "${OCRAG_TLS_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # --- optional: local model servers (GPU host/VRAM permitting) -------------
+  # Requires GGUF weights under ./data/models (gitignored) and the exact image tag for
+  # your platform (CPU vs CUDA builds differ); verify `ghcr.io/ggml-org/llama-server`
+  # exists for your arch before `--profile models`. Start with: docker compose --profile models up -d
+  embed:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama-server:latest
+    networks: [model-backend]
+    command: ["-m", "/models/Giga-Embeddings-instruct-480M-Q8_0.gguf", "--embeddings", "--pooling", "mean", "--host", "0.0.0.0", "--port", "8098", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  rerank:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama-server:latest
+    networks: [model-backend]
+    command: ["-m", "/models/ru-reranker-edge-150m-q8_0.gguf", "--host", "0.0.0.0", "--port", "8090", "-ub", "4096", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  answerer:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama-server:latest
+    networks: [model-backend]
+    command: ["-m", "/models/LFM3-1.7B-Q8_0.gguf", "--host", "0.0.0.0", "--port", "8081", "--reasoning", "on", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  ocr:
+    profiles: ["models"]
+    image: ghcr.io/ggml-org/llama-server:latest
+    networks: [model-backend]
+    command: ["-m", "/models/ocr-vlm.gguf", "--host", "0.0.0.0", "--port", "8099", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
+    volumes:
+      - ./data/models:/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  pgdata:
+  ocrrag-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  model-backend:
+    internal: true
+  # Only the optional Caddy and web edge join this isolated segment. nginx uses it as
+  # the sole real-IP trust source so per-IP limits survive the TLS proxy hop.
+  edge-backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.240.0/24

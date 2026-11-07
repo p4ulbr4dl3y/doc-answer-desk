@@ -1,7 +1,8 @@
 # ADR-0065: фильтры корпуса - параметры сервера, фасеты - по всему корпусу
 
-- Статус: proposed
+- Статус: accepted
 - Дата: 2026-11-05
+- Реализовано: 2026-11-06
 - Касается: `services`, `apps/api`, `apps/web`
 - Дополняет: ADR-0024 (перечисление документов как capability стора), ADR-0025
   (документы и входы ingest), ADR-0036 (метаданные документа), ADR-0049 (список -
@@ -74,3 +75,56 @@
   метода порта - это отдельное решение, не эта волна.
 - `q` остаётся подстрокой по названию, имени файла, источнику и OCR-заголовку; фильтры
   не превращают его в язык запросов.
+
+## Реализация (2026-11-06)
+
+Что легло в код и где это читать.
+
+| Решение | Где |
+| --- | --- |
+| `PROVENANCE_ATTRS`, `ORIGIN_TOKENS`, `MAX_DOCUMENT_ORIGINS` | `services/src/ocrrag_services/policy.py` |
+| `parse_attr_pair` / `check_attr_pair`, `origin_bucket`, `matches_corpus_filters`, `corpus_facets`, фильтр в `document_page` до курсора | `services/src/ocrrag_services/use_cases/documents.py` |
+| `OriginFacet`, `AttrFacet`, `DocumentFacets`, `DocumentPage.facets` | `services/src/ocrrag_services/views.py` |
+| `DocumentInfo.attrs` без provenance-ключей | `services/src/ocrrag_services/views.py` (`from_stat`) |
+| Повторяемые `origin`/`attrs` в запросе, `facets` в ответе | `apps/api/src/ocrrag_api/routes/documents.py`, `schemas.py` |
+| Список как отдельный модуль запроса (`listDocuments`) | `apps/web/src/api/corpus.ts` |
+| Чипы без локального счёта и без скрытия счётчика при `hasMore` | `apps/web/src/lib/corpus.ts`, `apps/web/src/routes/corpus/Facets.tsx` |
+| Список берёт `total`/фасеты у сервера; фильтры - в адресе запроса | `apps/web/src/routes/CorpusScreen.tsx` |
+
+Отличия от текста решения и то, что выяснилось по дороге:
+
+- **Фасеты - массивы, а не словари.** `origins: [{origin, count}]` в порядке
+  `ORIGIN_TOKENS`, `attrs` - по убыванию счётчика, затем по ключу и значению. Словарь
+  отдавал бы порядок как побочный эффект сериализации, а веб сортировал бы заново; с
+  массивами сервер говорит и порядок тоже. Форма остаётся одна: `facets` лежит в
+  `DocumentsResponse`, отдельного `GET /documents/facets` нет - второй эндпоинт
+  заставил бы клиента делать два запроса за одно состояние.
+- **`DocumentInfo.attrs` теперь тоже без provenance.** Решение скрывало ключи только в
+  фасетах, но иначе правило осталось бы дважды: в вебе для строки документа. Список
+  ключей переехал на сервер целиком, веб хранит его только чтобы отвергнуть ссылку,
+  сделанную до правила. Стор `Document.attrs` не меняется: сырая карта по-прежнему
+  видна фильтрам чанков.
+- **Пустое значение тега - отказ, а не фильтр.** `attrs=collection=` и `origin=`
+  отвергаются: чипа с пустым значением не существует (`update_document_meta` удаляет
+  такой тег), и фильтр, который не может ничего найти, выглядит как пустой корпус.
+- **Веб-мок e2e повторяет сервер.** `apps/web/e2e/fixtures/corpus-list.ts` фильтрует и
+  считает фасеты по тем же правилам: статичный ответ позволил бы чипу «работать» за
+  счёт строк, которые браузер уже держал, - то есть проверять ровно тот дефект, который
+  ADR убирает.
+- **`client.ts` разделён.** Запрос списка вырос на два фильтра и на двадцать строк
+  документации; гейт размеров (`scripts/web_size_check.py`) запрещает такому файлу
+  расти, поэтому список переехал в `src/api/corpus.ts`, а `client.ts` стал 466 → 445
+  строк. Базовая линия опущена, не поднята.
+- **Проверки.** `pytest services/tests apps/api/tests` - 335 passed; `vitest` - 77
+  файлов / 708 тестов; `tsc`, `eslint`, `prettier`, `design_check`, `web_size_check`,
+  `docs_check` - чисто. Новое и переписанное: разбор пары и фасеты без provenance
+  (`services/tests/test_documents.py`), фильтр до курсора и отказы
+  (`test_service.py::test_document_page_filters_by_origin_and_tags_before_the_cursor`),
+  два теста API (400 и схема OpenAPI), `lib/corpus.test.ts`,
+  `previousData.test.tsx::asks the server again when a chip narrows the corpus`,
+  `CorpusScreen.test.tsx` (счётчик при `hasMore`, «Найдено» от сервера, пустой фильтр),
+  `e2e/corpus-facets.spec.ts` (тег на второй странице).
+- **E2E.** Весь набор Playwright (63 теста) прошёл за один прогон в этом окружении, но
+  браузер подменён: `cdn.playwright.dev` недоступен, поэтому запускался сборка Chromium
+  из `/tmp/chromium` с `LD_LIBRARY_PATH`. Это не официальный браузер Playwright, и
+  записывать прогон как CI-зелёный нельзя; утверждения при этом настоящие.

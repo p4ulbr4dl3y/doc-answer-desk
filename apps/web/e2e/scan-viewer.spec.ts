@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 
 /**
- * The gate of phase 2: a citation opens the page it came from and marks the exact blocks
- * the answer used, with the scan underneath the text.
+ * The source dock leads to the cited document page, and its text/scan modes render from the
+ * same page geometry.
  */
 const ME = { kind: 'local', scopes: ['*'] }
 const DOCUMENTS = {
@@ -23,6 +23,14 @@ const DOCUMENTS = {
   next_after: null,
 }
 const SESSIONS = { sessions: [] }
+const INFO = {
+  namespace: 'default',
+  corpus: 'default',
+  corpus_version: '1',
+  index_hash: 'hash',
+  pipeline_hash: 'hash',
+  stages: [],
+}
 const SESSION = {
   session: {
     session_id: 'session-1',
@@ -92,19 +100,19 @@ const PAGES = {
   ],
 }
 
-// The same document with a second page: the range panel only exists where there is more
-// than one page to range over.
+// Six pages make a jump useful: short documents leave the range form out of the toolbar.
 const MULTI_PAGES = {
   ...PAGES,
-  page_count: 2,
-  pages: [PAGES.pages[0], { ...PAGES.pages[0], index: 1, blocks: [] }],
+  page_count: 6,
+  pages: Array.from({ length: 6 }, (_, index) =>
+    index === 0 ? PAGES.pages[0] : { ...PAGES.pages[0], index, blocks: [] },
+  ),
 }
 
-// A 1x1 transparent PNG: the browser needs real image bytes, the content is irrelevant.
-const PAGE_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-  'base64',
-)
+// Match the API page's 1000×1400 geometry. A 1×1 image stretches to a square and makes
+// the OCR boxes look misaligned even though the page and its overlay use the same fractions.
+const PAGE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1400" viewBox="0 0 1000 1400"><rect width="1000" height="1400" fill="#fffdf8"/></svg>'
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
@@ -113,46 +121,50 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: PAGES }))
   // Registered after the page window: a more specific route wins in Playwright.
   await page.route('**/documents/doc-1/pages/*/image**', (route) =>
-    route.fulfill({ status: 200, contentType: 'image/png', body: PAGE_PNG }),
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PAGE_SVG }),
   )
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION }))
+  await page.route('**/info', (route) => route.fulfill({ json: INFO }))
 })
 
-test('a citation opens the page and highlights only the cited block', async ({ page }) => {
+test('a citation links to its document page and the page can be read as a scan', async ({
+  page,
+}) => {
   await page.goto('/chat/session-1?open=doc-1:0:0&tab=doc-1:0:0')
 
   const dock = page.getByRole('complementary', { name: 'Проверка источников' })
-  await dock.getByText('Страница целиком').click()
-  await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
-  await expect(dock.locator('rect[data-block-id="b1"]')).toHaveAttribute('data-active', 'true')
-  await expect(dock.locator('rect[data-block-id="b2"]')).not.toHaveAttribute('data-active', 'true')
+  await expect(dock.getByText('Оплата в течение 30 дней.')).toBeVisible()
+  await dock.getByRole('link', { name: /Открыть страницу/ }).click()
+  await expect(page).toHaveURL(/\/corpus\/doc-1\?page_from=0&page_to=0/)
+  await expect(page.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
 
-  await dock.getByRole('button', { name: 'Текст', exact: true }).click()
-  await expect(dock.getByAltText('Скан, стр. 1')).toBeHidden()
-  await dock.getByRole('button', { name: 'Скан', exact: true }).click()
-  await expect(dock.getByAltText('Скан, стр. 1')).toBeVisible()
+  await page.getByRole('button', { name: 'Скан', exact: true }).click()
+  await expect(page.getByAltText('Скан, стр. 1')).toBeVisible()
+  await expect(page.locator('rect[data-block-id="b1"]')).toHaveCount(1)
+  await expect(page.locator('rect[data-block-id="b2"]')).toHaveCount(1)
 })
 
-test('the page range is a panel that closes after choosing a window', async ({ page }) => {
+test('a long document opens the page jump panel and moves to the chosen page', async ({ page }) => {
   await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: MULTI_PAGES }))
   await page.goto('/corpus/doc-1')
 
   const trigger = page.getByRole('button', { name: 'Страницы', exact: true })
   await trigger.click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText('Оставьте поля пустыми, чтобы увидеть весь документ.')).toBeVisible()
-
-  await page.getByRole('button', { name: 'Закрыть страницы' }).click()
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText('Оставьте поля пустыми, чтобы увидеть весь документ.')).toHaveCount(0)
+  const pageField = page.getByRole('spinbutton', { name: 'Страница' })
+  await expect(pageField).toBeVisible()
 
   await trigger.click()
-  await page.getByLabel('со страницы').fill('1')
-  await page.getByRole('button', { name: 'Показать' }).click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(pageField).toHaveCount(0)
 
-  await expect(page).toHaveURL(/page_from=0/)
-  await expect(page.getByText('Пустые поля показывают весь документ.')).toHaveCount(0)
+  await trigger.click()
+  await page.getByRole('spinbutton', { name: 'Страница' }).fill('2')
+  await page.getByRole('button', { name: 'Открыть', exact: true }).click()
+
+  await expect(page.locator('[data-page-index="1"]').first()).toBeInViewport()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('a one-page document has no page controls at all', async ({ page }) => {

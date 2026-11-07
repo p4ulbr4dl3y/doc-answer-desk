@@ -35,7 +35,7 @@ from .page_views import (
     RowView,
     TableView,
 )
-from .policy import SEARCH_SNIPPET_CHARS
+from .policy import PROVENANCE_ATTRS, SEARCH_SNIPPET_CHARS
 from .regions import page_rect
 
 
@@ -85,6 +85,10 @@ class PipelineInfo(ServiceModel):
     index_hash: str
     pipeline_hash: str
     stages: tuple[StageInfo, ...]
+    # The plugin of the second answerer, empty when this pipeline escalates to nobody.
+    # A screen offers the deeper search on what the pipeline holds, not on what the API
+    # accepts: `escalation=auto` is legal against a one-answerer build and does nothing.
+    escalation: str = ""
 
 
 class DocumentNotFound(Exception):
@@ -312,6 +316,12 @@ class DocumentInfo(ServiceModel):
     `title_source` says who chose the name. `heading` keeps the OCR heading even when the
     uploader overrode it, `origin` says how the bytes entered the index (store@6), and
     `attrs` are the tags a reader can filter by (store@7).
+
+    `attrs` leaves out the provenance keys the OCR plugins write into the same field
+    (`dpi`, `ocr`, block counts): a screen must not have to know them to avoid printing
+    engine parameters as if the reader had typed them. The rule lives on the server so
+    every client inherits it instead of carrying its own copy (ADR-0065) — the store keeps
+    the raw map, which is still what a filter over chunks sees.
     """
 
     document_id: str
@@ -341,8 +351,35 @@ class DocumentInfo(ServiceModel):
             title_source=stat.title_source,
             heading=stat.heading,
             origin=stat.origin,
-            attrs=dict(stat.attrs),
+            attrs={key: value for key, value in stat.attrs.items() if key not in PROVENANCE_ATTRS},
         )
+
+
+class OriginFacet(ServiceModel):
+    """One origin bucket and how many documents it would leave."""
+
+    origin: str
+    count: int
+
+
+class AttrFacet(ServiceModel):
+    """One reader tag (key and value) and how many documents carry it."""
+
+    key: str
+    value: str
+    count: int
+
+
+class DocumentFacets(ServiceModel):
+    """What the corpus behind `q` is made of, counted by the server over all of it.
+
+    Counted after `q` and before `origin`/`attrs`, so picking a chip never erases the
+    alternatives the reader did not pick, while a text search still narrows the facets
+    (ADR-0065). Provenance keys never appear here: they are not reader tags.
+    """
+
+    origins: tuple[OriginFacet, ...] = ()
+    attrs: tuple[AttrFacet, ...] = ()
 
 
 class DocumentPage(ServiceModel):
@@ -350,12 +387,14 @@ class DocumentPage(ServiceModel):
 
     `next_after` is the `document_id` to pass as `after` for the next page; `total` is the
     whole corpus, so a client can say "1-50 of 320" without a second request or a guess.
+    `facets` describes the same set the list describes, counted before the chips narrow it.
     """
 
     namespace: str
     documents: tuple[DocumentInfo, ...] = ()
     total: int = 0
     next_after: str | None = None
+    facets: DocumentFacets = DocumentFacets()
 
 
 def _corpus_name(stat: DocumentStat) -> str:

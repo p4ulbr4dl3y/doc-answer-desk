@@ -77,6 +77,10 @@ class LlamaCppReranker:
             base_url=self._settings.base_url,
             timeout=self._settings.timeout_s,
             headers=headers,
+            # llama-server answers the first rerank on a keep-alive socket and then leaves
+            # the second one hanging until the client times out. Fresh socket per request
+            # costs a TCP handshake, not a lost chunk.
+            limits=httpx.Limits(max_keepalive_connections=0),
             transport=self._transport,
         )
 

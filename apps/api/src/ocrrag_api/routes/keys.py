@@ -12,6 +12,7 @@ from litestar.params import FromPath, JSONBody, Parameter
 from ocrrag_services import Principal
 
 from ..keys import ADMIN_SCOPE, KeyInvalid, KeyRecord
+from ..openapi import KEY_ERRORS, KEY_WRITE_ERRORS
 from ..schemas import (
     AuditEventResponse,
     CreatedKeyResponse,
@@ -43,25 +44,25 @@ def _key_view(record: KeyRecord, now: datetime) -> KeyView:
     )
 
 
-@get("/keys")
+@get("/keys", responses=KEY_ERRORS)
 async def list_keys(state: State, principal: NamedDependency[Principal]) -> KeysResponse:
     """Every key, and the count an administrator acts on: live and unused for a month."""
     principal.require(ADMIN_SCOPE)
     now = datetime.now(UTC)
     return KeysResponse(
-        keys=tuple(_key_view(record, now) for record in state.keyring.list()),
-        stale=len(state.keyring.stale()),
+        keys=tuple(_key_view(record, now) for record in await state.keyring.list()),
+        stale=len(await state.keyring.stale()),
     )
 
 
-@get("/keys/{key_id:str}")
+@get("/keys/{key_id:str}", responses=KEY_ERRORS)
 async def get_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> KeyView:
     """One key. Still no secret: the caller may be looking at a colleague's key."""
     principal.require(ADMIN_SCOPE)
-    return _key_view(state.keyring.get(key_id), datetime.now(UTC))
+    return _key_view(await state.keyring.get(key_id), datetime.now(UTC))
 
 
-@post("/keys", status_code=201)
+@post("/keys", status_code=201, responses=KEY_WRITE_ERRORS)
 async def create_key(
     data: JSONBody[CreateKeyRequest], state: State, principal: NamedDependency[Principal]
 ) -> CreatedKeyResponse:
@@ -76,14 +77,14 @@ async def create_key(
     return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
 
 
-@patch("/keys/{key_id:str}")
+@patch("/keys/{key_id:str}", responses=KEY_WRITE_ERRORS)
 async def update_key(
     key_id: KeyId,
     data: JSONBody[UpdateKeyRequest],
     state: State,
     principal: NamedDependency[Principal],
 ) -> KeyView:
-    """Rename, re-scope or re-date a key. The secret and the id are not part of the request."""
+    """Rename, re-scope or extend a key's life; expiry cannot be removed."""
     principal.require(ADMIN_SCOPE)
     sent = data.model_fields_set
     if "name" in sent and not data.name:
@@ -96,13 +97,13 @@ async def update_key(
         name=data.name,
         scopes=data.scopes,
         expires_at=data.expires_at,
-        # `"expires_at": null` is an answer ("never"), an absent field is a question not asked.
+        # Null is rejected rather than translated to an immortal key.
         clear_expiry="expires_at" in sent and data.expires_at is None,
     )
     return _key_view(record, datetime.now(UTC))
 
 
-@post("/keys/{key_id:str}/rotate", status_code=201)
+@post("/keys/{key_id:str}/rotate", status_code=201, responses=KEY_ERRORS)
 async def rotate_key(
     key_id: KeyId, state: State, principal: NamedDependency[Principal]
 ) -> CreatedKeyResponse:
@@ -112,7 +113,7 @@ async def rotate_key(
     return CreatedKeyResponse(key=_key_view(created.key, datetime.now(UTC)), secret=created.secret)
 
 
-@delete("/keys/{key_id:str}", status_code=204)
+@delete("/keys/{key_id:str}", status_code=204, responses=KEY_ERRORS)
 async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> None:
     """Revoke, not delete: the audit log and the dialogues keep naming a key that existed."""
     principal.require(ADMIN_SCOPE)
@@ -120,7 +121,7 @@ async def revoke_key(key_id: KeyId, state: State, principal: NamedDependency[Pri
     return None
 
 
-@get("/keys/audit")
+@get("/keys/audit", responses=KEY_ERRORS)
 async def key_audit(state: State, principal: NamedDependency[Principal]) -> KeyAuditResponse:
     """Who did what to which key, newest first, append-only: no endpoint empties it."""
     principal.require(ADMIN_SCOPE)

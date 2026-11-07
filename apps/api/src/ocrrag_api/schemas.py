@@ -22,6 +22,7 @@ from ocrrag_services import (
     SESSION_ID_PATTERN,
     TITLE_CHARS,
     DocumentChunk,
+    DocumentFacets,
     DocumentInfo,
     IngestReport,
     PageView,
@@ -31,7 +32,7 @@ from ocrrag_services import (
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .jobs import JobKind, JobState
+from .jobs_model import JobKind, JobState
 from .keys import MAX_KEY_NAME
 
 MAX_PATH_CHARS = 2000
@@ -210,12 +211,17 @@ class JobsResponse(ApiModel):
 
 
 class DocumentsResponse(ApiModel):
-    """One page of the corpus; `next_after` is the cursor for the next one."""
+    """One page of the corpus; `next_after` is the cursor for the next one.
+
+    `total` counts the corpus the filters leave; `facets` counts it after `q` but before
+    `origin`/`attrs`, so a chip the reader did not pick still shows how many it would leave.
+    """
 
     namespace: str
     documents: tuple[DocumentInfo, ...]
     total: int
     next_after: str | None = None
+    facets: DocumentFacets
 
 
 class SourcesResponse(ApiModel):
@@ -371,15 +377,15 @@ class KeysResponse(ApiModel):
 class CreateKeyRequest(ApiModel):
     name: Annotated[str, Field(min_length=1, max_length=MAX_KEY_NAME)]
     scopes: Annotated[tuple[str, ...], Field(min_length=1)]
+    # Omitted means the store applies the mandatory default lifetime (90 days).
     expires_at: datetime | None = None
 
 
 class UpdateKeyRequest(ApiModel):
     """Every field is optional, and the two absences differ.
 
-    A field that is not in the body means "leave it"; `"expires_at": null` means "never
-    expires". A single nullable field cannot carry both answers, so the set of sent fields
-    is part of the request.
+    A field that is not in the body means "leave it". Expiry can be extended, but never
+    cleared: every managed key remains time-bounded.
     """
 
     name: Annotated[str, Field(min_length=1, max_length=MAX_KEY_NAME)] | None = None
@@ -418,6 +424,31 @@ class SessionsResponse(ApiModel):
     next_before: str | None = None
 
 
+class FieldError(ApiModel):
+    """One rejected input: the key as the caller sent it, and the reason it was refused."""
+
+    key: str
+    message: str
+
+
+class ErrorDetail(ApiModel):
+    """A refusal in the one envelope every endpoint uses (ADR-0023).
+
+    `code` is the stable part: `NotFound`, `ValidationError`, `RateLimited`, or the name of a
+    domain error such as `PermanentError`. A client branches on it, never on the sentence.
+    """
+
+    code: str
+    message: str
+    fields: tuple[FieldError, ...] = ()
+
+
+class ErrorResponse(ApiModel):
+    """The published error envelope: a generated client can type every refusal."""
+
+    error: ErrorDetail
+
+
 __all__ = [
     "AskRequest",
     "AskResponse",
@@ -427,6 +458,7 @@ __all__ = [
     "CreatedKeyResponse",
     "DocumentMetaRequest",
     "DocumentsResponse",
+    "ErrorResponse",
     "IngestAccepted",
     "IngestRequest",
     "JobStatus",

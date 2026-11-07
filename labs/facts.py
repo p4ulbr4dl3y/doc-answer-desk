@@ -32,9 +32,12 @@ from decimal import Decimal, InvalidOperation
 CITATION = re.compile(r"\[[0-9a-f]{6,}(?:\s*,\s*[0-9a-f]{6,})*\]", re.I)
 # The same id written without brackets, which the model does: on the v3 test rows one answer said
 # "(ed4afe725313ba84)" and every group of digits inside it was counted as a stated figure. A bare
-# token is an id only when it is 16 hex characters *and* carries a letter: a plain 16-digit number
+# token is an id only when it is at least 12 hex characters *and* carries a letter: a plain number
 # is a number, and no id is all digits often enough to matter.
-BARE_ID = re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{16}\b", re.I)
+# The bound was 16 and that was one bug short: v7's Q4_K_M wrote `f32f5c383573af183`, one character
+# longer than the id it meant, so a `{16}` match found no word boundary at either end and the digits
+# inside became three invented figures.
+BARE_ID = re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b", re.I)
 # A number as a document writes it: digits, then groups of digits separated by spaces or thin
 # spaces, then an optional decimal part. The unit does not matter and is not captured.
 # The space class must include every space a PDF uses as a thousands separator: a non-breaking
@@ -91,8 +94,13 @@ def number_recall(gold: str, answer: str, question: str = "") -> float | None:
     return len(wanted & numbers(answer)) / len(wanted)
 
 
-def figures_outside(answer: str, window: str) -> set[str]:
-    """Numbers the answer states that no fragment states - the only fabrication this can prove.
+def figures_outside(answer: str, window: str, question: str = "") -> set[str]:
+    """Numbers the answer states that neither the window nor the question states.
+
+    The question counts for the same reason `number_recall` subtracts it: an answer that quotes
+    "за март 2025 года" back at a question about March 2025 states no figure of its own. Without
+    the third argument the stand reported 19 fabrications in 16 rows and every one of them was
+    the year from the question - a counter that is always wrong is worse than no counter.
 
     `invented` above compares with the gold and the question, which cannot tell a wrong figure from
     a quoted one: a number taken from the second row of a table is grounded and still missing from
@@ -102,7 +110,7 @@ def figures_outside(answer: str, window: str) -> set[str]:
 
     Needs the fragment text, so the eval file has to keep it - `labs/lfm3_eval.py` writes `window`.
     """
-    return numbers(answer) - numbers(window)
+    return numbers(answer) - numbers(window) - numbers(question)
 
 
 def invented(gold: str, question: str, answer: str) -> set[str]:

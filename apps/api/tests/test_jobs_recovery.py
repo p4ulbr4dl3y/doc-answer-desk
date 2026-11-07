@@ -13,15 +13,20 @@ import anyio
 import pytest
 from ocrrag_api.job_journal import _replay_delta_log
 from ocrrag_api.jobs import (
+    JOURNAL_VERSION,
     MAX_ATTEMPTS,
     MAX_JOBS,
     Job,
+    JobNotRetryable,
     JobRegistry,
     JobState,
     JobUnit,
     UnitState,
-    _dump,
 )
+from ocrrag_api.jobs_model import _unit_error
+from ocrrag_api.jobs_store import FileLedger
+from ocrrag_api.journal import _dump
+from ocrrag_core import ConfigError, PermanentError
 from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
 
 ALICE = Principal(subject="alice", scopes=frozenset({"*"}), kind="token")
@@ -91,6 +96,15 @@ def _read_journal(root: Path, job_id: str) -> dict:
     return json.loads((root / f"{job_id}.json").read_text(encoding="utf-8"))
 
 
+def _done_job(job_id: str) -> Job:
+    return Job(
+        id=job_id,
+        principal=LOCAL_PRINCIPAL,
+        state=JobState.done,
+        units=[JobUnit(key="a.txt", label="a.txt", state=UnitState.done)],
+    )
+
+
 def _running_job(
     job_id: str,
     *,
@@ -124,7 +138,7 @@ async def test_exhausted_attempts_keep_a_partial_job_and_its_failures(tmp_path: 
 
     async with anyio.create_task_group() as tasks:
         registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
 
     assert restored is not None
     assert restored.state is JobState.partial, "a job that indexed one file did not fail"
@@ -151,7 +165,7 @@ async def test_exhausted_attempts_with_nothing_done_is_failed(tmp_path: Path) ->
         registry = await JobRegistry.open(
             cast(PipelineService, _UnusedService()), tasks, root=tmp_path
         )
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
 
     assert restored is not None
     assert restored.state is JobState.failed
@@ -182,7 +196,7 @@ async def test_cancel_reaches_the_journal_before_the_worker_stops(tmp_path: Path
     resumed = _UnusedService()
     async with anyio.create_task_group() as tasks:
         registry = await JobRegistry.open(cast(PipelineService, resumed), tasks, root=tmp_path)
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
         assert resumed.calls == []
 
     assert restored is not None
@@ -202,7 +216,7 @@ async def test_a_cancelled_running_journal_is_not_resumed(tmp_path: Path) -> Non
 
     async with anyio.create_task_group() as tasks:
         registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
 
     assert restored is not None
     assert restored.state is JobState.cancelled
@@ -238,9 +252,9 @@ async def test_the_history_limit_does_not_evict_another_principal(tmp_path: Path
         registry = await JobRegistry.open(
             cast(PipelineService, _UnusedService()), tasks, root=tmp_path
         )
-        bob = registry.get("bob-job")
-        oldest_alice = registry.get("alice-000")
-        alice_jobs = registry.list(ALICE)
+        bob = await registry.get("bob-job")
+        oldest_alice = await registry.get("alice-000")
+        alice_jobs = await registry.list(ALICE)
 
     assert bob is not None, "another caller's finished job is not ours to evict"
     assert (tmp_path / "bob-job.json").exists()
@@ -319,9 +333,8 @@ async def test_a_delta_already_in_the_snapshot_is_not_replayed(tmp_path: Path) -
 async def test_a_job_journal_and_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
-    async with anyio.create_task_group() as tasks:
-        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
-        registry._write("job1", {"id": "job1"})
+    ledger = FileLedger(tmp_path)
+    ledger._write("job1", {"id": "job1"})
 
     assert _mode(tmp_path / "job1.json") == 0o600
     assert _mode(tmp_path) == 0o700
@@ -335,9 +348,109 @@ async def test_rewriting_a_permissive_journal_tightens_it(
     os.chmod(path, 0o644)
     os.chmod(tmp_path, 0o755)
 
-    async with anyio.create_task_group() as tasks:
-        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
-        registry._write("job1", {"id": "job1"})
+    ledger = FileLedger(tmp_path)
+    ledger._write("job1", {"id": "job1"})
 
     assert _mode(path) == 0o600, "an existing 0644 journal must not stay world-readable"
     assert _mode(tmp_path) == 0o700
+
+
+# --- what the ledger refuses and what it survives ---------------------------
+
+
+async def test_a_job_cannot_mix_an_upload_with_paths_or_sources(tmp_path: Path) -> None:
+    """An upload already names its bytes; a second target would silently win or be lost."""
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        with pytest.raises(ConfigError, match="cannot also name"):
+            await registry.submit(LOCAL_PRINCIPAL, paths=("a.txt",), upload_id="up1")
+
+
+async def test_a_reread_job_names_one_document_and_nothing_else(tmp_path: Path) -> None:
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        with pytest.raises(ConfigError, match="nothing else"):
+            await registry.submit(LOCAL_PRINCIPAL, sources=("a.txt",), reread_id="doc-1")
+
+
+async def test_a_job_with_nothing_left_to_retry_says_so(tmp_path: Path) -> None:
+    """A finished ledger is history: retrying it must not look like it started work."""
+    # A partial job whose ledger is entirely done: nothing failed and nothing is pending.
+    _write_journal(
+        tmp_path,
+        Job(
+            id="done01",
+            principal=LOCAL_PRINCIPAL,
+            state=JobState.partial,
+            units=[JobUnit(key="a.txt", label="a.txt", state=UnitState.done)],
+        ),
+    )
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        with pytest.raises(JobNotRetryable, match="nothing left to retry"):
+            await registry.retry(LOCAL_PRINCIPAL, "done01")
+
+
+async def test_an_unreadable_journal_is_skipped_not_fatal(tmp_path: Path) -> None:
+    """One corrupt file must not take the whole history with it on the next start."""
+    (tmp_path / "good.json").write_text(json.dumps(_dump(_done_job("good1"))), encoding="utf-8")
+    (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "wrongshape.json").write_text("[1, 2, 3]", encoding="utf-8")
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        assert await registry.get("good1") is not None
+        assert [job.id for job in await registry.list(LOCAL_PRINCIPAL)] == ["good1"]
+
+
+async def test_a_journal_from_a_newer_core_is_refused_by_name(tmp_path: Path) -> None:
+    """A version this core cannot read is a bug to report, not a job to resume badly."""
+    payload = _dump(_done_job("future1"))
+    payload["version"] = JOURNAL_VERSION + 1
+    (tmp_path / "future1.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        assert await registry.get("future1") is None
+
+
+async def test_cancelling_a_queued_job_makes_it_terminal_without_a_worker(tmp_path: Path) -> None:
+    """The worker has not started, so there is no scope to cancel: the journal is the stop."""
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(
+            cast(PipelineService, _UnusedService()), tasks, root=tmp_path
+        )
+        job = Job(
+            id="queued1",
+            principal=LOCAL_PRINCIPAL,
+            sources=("a.txt",),
+            units=[JobUnit(key="a.txt", label="a.txt")],
+        )
+        registry._jobs[job.id] = job
+
+        returned = await registry.cancel(LOCAL_PRINCIPAL, job.id)
+
+        assert returned is not None
+        assert returned.state is JobState.cancelled
+        assert returned.finished_at is not None
+        assert _read_journal(tmp_path, job.id)["state"] == "cancelled"
+
+
+def test_a_missing_upload_blob_answers_with_an_instruction_not_an_exception_name() -> None:
+    """`blob <sha> is gone` is an internal phrase; the client needs what to do next."""
+    gone = PermanentError("blob abc123 is gone")
+    assert _unit_error(gone) == "Файл больше не хранится на сервере. Загрузите его заново."
+    assert _unit_error(PermanentError("cannot read scan.pdf")) == (
+        "PermanentError: cannot read scan.pdf"
+    )

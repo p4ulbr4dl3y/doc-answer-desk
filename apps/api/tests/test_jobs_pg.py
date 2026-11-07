@@ -1,0 +1,320 @@
+"""The Postgres jobs ledger against a real database: claim, fencing, sweep, cancel.
+
+Skip policy mirrors the keys suite: an unreachable database is skipped only when nothing
+asked for one; `CI=true` or an explicit DSN turns the integration job into a required
+one. Every job the tests create is tagged with one per-run `ACTOR` prefix, and cleanup
+deletes exactly those ids — never a developer's rows.
+
+Admission, `pending_count` and the queue-full refusal are global by design (one queue
+for the cluster), so the exact-limit test measures the current count first and refuses
+at count+1 instead of assuming an empty table. The claim test inserts a job with
+`created_at` far in the past so it is the oldest queued row on any database; the fenced
+writer and the sweep predicates only ever touch rows this run created.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+import anyio
+import psycopg
+import pytest
+from ocrrag_api.job_registry import JobRegistry
+from ocrrag_api.jobs_conformance import check_job_ledger
+from ocrrag_api.jobs_model import (
+    TERMINAL_STATES,
+    Job,
+    JobQueueFull,
+    JobState,
+    JobUnit,
+    UnitState,
+)
+from ocrrag_api.jobs_pg import PgJobsLedger
+from ocrrag_api.jobs_pg_schema import import_jobs_jsonl
+from ocrrag_api.journal import _dump
+from ocrrag_services import LOCAL_PRINCIPAL, IngestReport, PipelineService, Principal
+
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
+DSN = os.environ.get("OCRAG_JOBS_PG_DSN", "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag")
+ACTOR = f"it-{uuid.uuid4().hex[:12]}"
+SKIP_REASON = (
+    "postgres is not configured: set OCRAG_JOBS_PG_DSN or run "
+    "docker compose up -d db (the compose Postgres on 127.0.0.1:55432)"
+)
+
+
+def _required() -> bool:
+    return bool(os.environ.get("OCRAG_JOBS_PG_DSN")) or os.environ.get("CI", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
+def _require_postgres() -> None:
+    try:
+        with psycopg.connect(DSN, connect_timeout=2) as conn:
+            conn.execute("SELECT 1")
+    except psycopg.Error as exc:
+        if _required():
+            pytest.fail(f"postgres is configured at {DSN} but unreachable: {exc}", pytrace=False)
+        pytest.skip(f"{SKIP_REASON} ({exc})")
+
+
+@pytest.fixture(scope="session")
+def pg_available() -> Iterator[bool]:
+    _require_postgres()
+    # The ledger applies its own DDL; the probe just proves reachability.
+    yield True
+    try:
+        with psycopg.connect(DSN, connect_timeout=2, autocommit=True) as conn:
+            conn.execute("DELETE FROM jobs WHERE id LIKE %s", (ACTOR + "-%",))
+    except psycopg.Error:
+        pass  # the probe already reported why there is no database to clean
+
+
+@pytest.fixture
+async def ledger(pg_available: bool) -> AsyncIterator[PgJobsLedger]:
+    pg = PgJobsLedger(DSN, node=f"{ACTOR}-{uuid.uuid4().hex[:6]}")
+    try:
+        yield pg
+    finally:
+        await pg.aclose()
+
+
+def _job(n: object, *, created: datetime | None = None, state: JobState = JobState.queued) -> Job:
+    return Job(
+        id=f"{ACTOR}-{n}",
+        principal=Principal(subject=ACTOR, scopes=frozenset({"*"}), kind="token"),
+        paths=("/tmp/one.pdf",),
+        state=state,
+        created_at=created or datetime(2026, 1, 1, tzinfo=UTC),
+        units=[JobUnit(key="/tmp/one.pdf", label="one.pdf")],
+    )
+
+
+def _expire_lease(job_id: str) -> None:
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id = %s",
+            (job_id,),
+        )
+
+
+async def test_the_ledger_conforms_to_the_shared_contract(ledger: PgJobsLedger) -> None:
+    await check_job_ledger(ledger, run=f"{ACTOR}-c")
+
+
+async def test_a_claim_is_fifo_and_never_hands_the_same_job_out_twice(
+    ledger: PgJobsLedger, pg_available: bool
+) -> None:
+    first = _job("fifo-1", created=datetime(2000, 1, 1, tzinfo=UTC))
+    second = _job("fifo-2", created=datetime(2000, 1, 2, tzinfo=UTC))
+    await ledger.admit(first, 10_000, 0)
+    await ledger.admit(second, 10_000, 0)
+
+    claimed = await ledger.claim_next(30.0)
+    assert claimed is not None
+    # 2000-01-01 sorts before any real submission, so ours is the oldest queued row.
+    assert claimed.id == first.id
+    row = await ledger.load_one(first.id)
+    assert row is not None
+    assert row.state is JobState.running
+    assert row.attempts == 1
+    second_row = await ledger.load_one(second.id)
+    assert second_row is not None
+    assert second_row.state is JobState.queued
+
+
+async def test_a_second_node_cannot_claim_a_running_job(pg_available: bool) -> None:
+    a = PgJobsLedger(DSN, node=f"{ACTOR}-a")
+    b = PgJobsLedger(DSN, node=f"{ACTOR}-b")
+    try:
+        job = _job("claim-guard", created=datetime(2000, 1, 1, tzinfo=UTC))
+        await a.admit(job, 10_000, 0)
+        claimed = await a.claim_next(30.0)
+        assert claimed is not None
+        assert claimed.id == job.id
+        # Deterministic proof: the row is running under node A, so no FIFO claim can
+        # return it; a fenced write from node B is refused (next test).
+        running = await b.load_one(job.id)
+        assert running is not None
+        assert running.state is JobState.running
+    finally:
+        await a.aclose()
+        await b.aclose()
+
+
+async def test_a_stale_writer_is_fenced_out(pg_available: bool) -> None:
+    a = PgJobsLedger(DSN, node=f"{ACTOR}-a")
+    b = PgJobsLedger(DSN, node=f"{ACTOR}-b")
+    try:
+        job = _job("fence", created=datetime(2000, 1, 1, tzinfo=UTC))
+        await a.admit(job, 10_000, 0)
+        claimed = await a.claim_next(30.0)
+        assert claimed is not None
+        stale = await b.load_one(job.id)
+        assert stale is not None
+        assert await b.save(stale, fencing=True) is False
+        assert await a.save(claimed, fencing=True) is True
+    finally:
+        await a.aclose()
+        await b.aclose()
+
+
+async def test_the_sweeper_requeues_an_expired_lease(ledger: PgJobsLedger) -> None:
+    job = _job("sweep", created=datetime(2000, 1, 1, tzinfo=UTC))
+    await ledger.admit(job, 10_000, 0)
+    claimed = await ledger.claim_next(30.0)
+    assert claimed is not None
+    _expire_lease(job.id)
+    reclaimed = await ledger.sweep(3)
+    assert reclaimed >= 1
+    row = await ledger.load_one(job.id)
+    assert row is not None
+    assert row.state is JobState.queued
+    assert row.attempts == 1  # the give-up counter is kept, not reset
+
+
+async def test_the_sweeper_gives_up_at_the_attempt_cap(ledger: PgJobsLedger) -> None:
+    job = _job("giveup", created=datetime(2000, 1, 1, tzinfo=UTC))
+    await ledger.admit(job, 10_000, 0)
+    for expected_attempts in (1, 2, 3):
+        claimed = await ledger.claim_next(30.0)
+        assert claimed is not None
+        assert claimed.attempts == expected_attempts
+        _expire_lease(job.id)
+        await ledger.sweep(3)
+    row = await ledger.load_one(job.id)
+    assert row is not None
+    assert row.state is JobState.failed
+    assert row.error is not None
+    assert "3" in row.error
+    assert all(unit.state is UnitState.failed for unit in row.units)
+
+
+async def test_an_exact_global_limit_refuses_the_next_submission(
+    ledger: PgJobsLedger,
+) -> None:
+    pending = await ledger.pending_count(0)
+    await ledger.admit(_job("admit-a"), pending + 1, 0)  # fills the cluster's last slot
+    with pytest.raises(JobQueueFull, match="already unfinished"):
+        await ledger.admit(_job("admit-b"), pending + 1, 0)
+
+
+async def test_heartbeat_reports_the_cancel_flag(ledger: PgJobsLedger) -> None:
+    job = _job("heartbeat", created=datetime(2000, 1, 1, tzinfo=UTC))
+    await ledger.admit(job, 10_000, 0)
+    claimed = await ledger.claim_next(30.0)
+    assert claimed is not None
+    assert await ledger.heartbeat(job.id, 30.0) == (True, False)
+    await ledger.flag_cancel(job.id)
+    assert await ledger.heartbeat(job.id, 30.0) == (True, True)
+    row = await ledger.load_one(job.id)
+    assert row is not None
+    assert row.cancel_requested
+
+
+async def test_a_queued_job_is_cancelled_atomically(ledger: PgJobsLedger) -> None:
+    job = _job("cancel")
+    await ledger.admit(job, 10_000, 0)
+    assert await ledger.mark_cancelled_if_queued(job.id) is True
+    assert await ledger.mark_cancelled_if_queued(job.id) is False  # already terminal
+    row = await ledger.load_one(job.id)
+    assert row is not None
+    assert row.state is JobState.cancelled
+
+
+def test_the_journal_import_is_idempotent_and_recovers_running_jobs(
+    pg_available: bool, tmp_path: Path
+) -> None:
+    done = _job("import-done", state=JobState.done)
+    running = _job("import-running", state=JobState.running)
+    running.attempts = 1
+    running.units[0].state = UnitState.running
+    for job in (done, running):
+        (tmp_path / f"{job.id}.json").write_text(json.dumps(_dump(job)), encoding="utf-8")
+    inserted, skipped = import_jobs_jsonl(DSN, tmp_path, max_attempts=3)
+    assert (inserted, skipped) == (2, 0)
+    inserted, skipped = import_jobs_jsonl(DSN, tmp_path, max_attempts=3)
+    assert (inserted, skipped) == (0, 2)
+
+    with psycopg.connect(DSN, row_factory=psycopg.rows.dict_row) as conn:
+        cur = conn.execute("SELECT state FROM jobs WHERE id = %s", (done.id,))
+        state_row = cur.fetchone()
+        assert state_row is not None
+        assert state_row["state"] == "done"  # terminal rows stay terminal
+        cur = conn.execute("SELECT payload FROM jobs WHERE id = %s", (running.id,))
+        payload_row = cur.fetchone()
+        assert payload_row is not None
+        payload = payload_row["payload"]
+        recovered = payload if isinstance(payload, dict) else json.loads(payload)
+    assert recovered["state"] == "queued"  # crash recovery, not silence
+    assert recovered["attempts"] == 1  # the give-up counter survives the move
+
+
+class _ClusterService:
+    """OCR is instant and in-process: the registry's machinery is what is under test."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def ingest_source(
+        self, principal: Principal, uri: str, *, progress: Any = None
+    ) -> IngestReport:
+        return self._report(uri)
+
+    async def ingest_file(
+        self, principal: Principal, path: Path, *, progress: Any = None
+    ) -> IngestReport:
+        return self._report(str(path))
+
+    def _report(self, source: str) -> IngestReport:
+        self.calls.append(source)
+        return IngestReport(
+            document_id=f"doc-{len(self.calls)}",
+            source=source,
+            pages=1,
+            chunks=2,
+            namespace="default",
+        )
+
+
+async def test_a_registry_runs_a_job_end_to_end_on_postgres(pg_available: bool) -> None:
+    """The whole cluster path: submit -> pg admission -> claim -> heartbeat -> terminal."""
+    # The claim loop drains the whole queue by design (one cluster, one queue), so this
+    # test first removes the debris of the earlier tests' queueing; what remains is the
+    # one job it submits.
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DELETE FROM jobs WHERE id LIKE %s", (ACTOR + "-%",))
+    ledger = PgJobsLedger(DSN, node=f"{ACTOR}-e2e")
+    service = _ClusterService()
+    async with anyio.create_task_group() as tasks:
+        registry = await JobRegistry.open(cast(PipelineService, service), tasks, ledger=ledger)
+        job = await registry.submit(LOCAL_PRINCIPAL, sources=("scan://one",))
+        final = None
+        with anyio.move_on_after(10.0):
+            while True:
+                current = await registry.get(job.id)
+                if current is not None and current.state in TERMINAL_STATES:
+                    final = current
+                    break
+                await anyio.sleep(0.05)
+        tasks.cancel_scope.cancel()
+    try:
+        assert final is not None, "the job never reached a terminal state"
+        assert final.state is JobState.done
+        assert final.attempts == 1
+        assert [doc.document_id for doc in final.documents] == ["doc-1"]
+        row = await ledger.load_one(job.id)
+        assert row is not None
+        assert row.state is JobState.done
+    finally:
+        await ledger.aclose()

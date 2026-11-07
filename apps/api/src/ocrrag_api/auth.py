@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
+import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -22,7 +25,8 @@ from ocrrag_core import ConfigError
 from ocrrag_services import LOCAL_PRINCIPAL, Principal, Unauthenticated
 from pydantic import BaseModel, ConfigDict, Field
 
-from .keys import KEYS_FILE_ENV, KeyStore, default_keys_path, digest_of
+from .keys import KEYS_FILE_ENV, KNOWN_SCOPES, default_keys_path, digest_of
+from .keys_backend import KeyStoreLike
 
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
@@ -30,17 +34,30 @@ TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
 # log, and both belong next to the process that reads them.
 SCOPES_ENV: Final = "OCRAG_AUTH_SCOPES"
 LOOPBACK_HOSTS: Final = frozenset({"127.0.0.1", "::1", "localhost"})
-# A token in the deployment file is the root of trust: whoever can read that file already
-# runs the process, so it also gets to manage keys. Keys created through the API carry their
-# own scopes and never inherit this list.
+# A token in the deployment file is the bootstrap credential: it loads the corpus, asks it
+# questions and reads its own sessions. It does *not* mint, change or revoke keys - reading
+# `tokens.txt` is already the deepest access a node has, and a file that never expires is
+# the wrong place to keep the right to create credentials that do (F-05, ADR-0074 §2).
+# Administration is a key created through the API, with its own scopes, expiry and audit
+# trail; a deployment that wants the old behaviour says so explicitly with
+# `OCRAG_AUTH_SCOPES`.
+log = logging.getLogger(__name__)
+RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$")
+
 DEFAULT_SCOPES: Final[tuple[str, ...]] = (
     "ask",
     "search",
     "ingest",
     "sessions:read",
     "sessions:write",
-    "keys:admin",
 )
+
+
+@dataclass(frozen=True, slots=True)
+class TokenCredential:
+    digest: bytes
+    expires_at: datetime | None = None
+    scopes: tuple[str, ...] | None = None
 
 
 class AuthMode(StrEnum):
@@ -96,28 +113,74 @@ class AuthSettings(BaseModel):
         if self.mode is AuthMode.token and self.tokens_file is None:
             raise ConfigError(f"{MODE_ENV}=token requires {TOKENS_FILE_ENV}")
 
-    def load_digests(self) -> tuple[bytes, ...]:
-        """SHA-256 of every token in the file; the plaintext never stays in memory."""
+    def load_digests(self) -> tuple[TokenCredential, ...]:
+        """Read legacy token lines and optional ``expires``/``scopes`` attributes.
+
+        Only digests remain in memory. A plain token is intentionally still valid for
+        backwards compatibility; metadata is opt-in per line.
+        """
         if self.tokens_file is None:
             raise ConfigError(f"{MODE_ENV}=token requires {TOKENS_FILE_ENV}")
         try:
             lines = self.tokens_file.read_text(encoding="utf-8").splitlines()
         except OSError as exc:
             raise ConfigError(f"cannot read {TOKENS_FILE_ENV} {self.tokens_file}: {exc}") from exc
-        digests = tuple(
-            _digest(token)
-            for line in lines
-            if (token := line.strip()) and not token.startswith("#")
-        )
-        if not digests:
+        credentials: list[TokenCredential] = []
+        for number, raw in enumerate(lines, 1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            fields = line.split()
+            if len(fields) > 3:
+                raise ConfigError(f"{TOKENS_FILE_ENV} line {number} has too many fields")
+            attrs: dict[str, str] = {}
+            for field in fields[1:]:
+                name, separator, value = field.partition("=")
+                if not separator or not value or name not in {"expires", "scopes"} or name in attrs:
+                    raise ConfigError(f"{TOKENS_FILE_ENV} line {number} has invalid metadata")
+                attrs[name] = value
+            expires_at: datetime | None = None
+            if "expires" in attrs:
+                if not RFC3339.fullmatch(attrs["expires"]):
+                    raise ConfigError(
+                        f"{TOKENS_FILE_ENV} line {number} has invalid expires timestamp"
+                    )
+                try:
+                    expires_at = datetime.fromisoformat(attrs["expires"].replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise ConfigError(
+                        f"{TOKENS_FILE_ENV} line {number} has invalid expires timestamp"
+                    ) from exc
+                if expires_at.tzinfo is None or expires_at.utcoffset() is None:
+                    raise ConfigError(
+                        f"{TOKENS_FILE_ENV} line {number} expires must include a timezone"
+                    )
+            scopes: tuple[str, ...] | None = None
+            if "scopes" in attrs:
+                scopes = tuple(
+                    dict.fromkeys(
+                        part.strip() for part in attrs["scopes"].split(",") if part.strip()
+                    )
+                )
+                if not scopes:
+                    raise ConfigError(f"{TOKENS_FILE_ENV} line {number} scopes cannot be empty")
+                unknown = [scope for scope in scopes if scope not in KNOWN_SCOPES]
+                if unknown:
+                    raise ConfigError(
+                        f"{TOKENS_FILE_ENV} line {number} has unknown scopes: {', '.join(unknown)}"
+                    )
+            credentials.append(TokenCredential(_digest(fields[0]), expires_at, scopes))
+        if not credentials:
             raise ConfigError(f"{TOKENS_FILE_ENV} {self.tokens_file} has no tokens")
-        return digests
+        return tuple(credentials)
 
 
 class Authenticator(Protocol):
-    """One request in, one principal out, or `Unauthenticated`."""
+    """One request in, one principal out, or ``Unauthenticated``."""
 
     async def authenticate(self, request: Request) -> Principal: ...
+
+    async def authenticate_token(self, token: str, request: Request) -> Principal: ...
 
 
 class LocalAuthenticator:
@@ -126,24 +189,41 @@ class LocalAuthenticator:
     async def authenticate(self, request: Request) -> Principal:
         return LOCAL_PRINCIPAL
 
+    async def authenticate_token(self, token: str, request: Request) -> Principal:
+        raise Unauthenticated("token authentication is disabled")
+
 
 class BearerAuthenticator:
-    """Mode `token`: every valid token gets the scopes from the deployment config."""
+    """Mode `token`: per-token lifetime and optional scopes, with legacy defaults."""
 
-    def __init__(self, digests: Sequence[bytes], scopes: Sequence[str]) -> None:
-        self._digests = tuple(digests)
-        self._scopes = tuple(scopes)
+    def __init__(self, credentials: Sequence[TokenCredential], scopes: Sequence[str]) -> None:
+        self._credentials = tuple(credentials)
+        self._default_scopes = tuple(scopes)
 
     async def authenticate(self, request: Request) -> Principal:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             raise Unauthenticated("missing bearer token")
+        return await self.authenticate_token(token.strip(), request)
+
+    async def authenticate_token(self, token: str, request: Request) -> Principal:
         digest = _digest(token.strip())
-        if not any(hmac.compare_digest(digest, known) for known in self._digests):
+        match: TokenCredential | None = None
+        for credential in self._credentials:
+            if hmac.compare_digest(digest, credential.digest):
+                match = credential
+        if match is None:
             raise Unauthenticated("invalid token")
+        request.state.auth_expires_at = match.expires_at
+        if match.expires_at is not None and match.expires_at <= datetime.now(UTC):
+            # An audit-quality log entry contains a one-way fingerprint, never the secret.
+            log.warning(
+                "authentication refused: expired bootstrap token fingerprint=%s", digest.hex()[:16]
+            )
+            raise Unauthenticated("token is expired")
         return Principal(
             subject=f"token:{digest.hex()[:16]}",
-            scopes=frozenset(self._scopes),
+            scopes=frozenset(match.scopes if match.scopes is not None else self._default_scopes),
             kind="token",
         )
 
@@ -156,17 +236,29 @@ class KeyAuthenticator:
     same way an unknown one does - the caller gets a 401 and asks for a new key.
     """
 
-    def __init__(self, store: KeyStore) -> None:
+    def __init__(self, store: KeyStoreLike) -> None:
         self._store = store
 
     async def authenticate(self, request: Request) -> Principal:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             raise Unauthenticated("missing bearer token")
-        record = self._store.by_digest(digest_of(token.strip()))
+        return await self.authenticate_token(token.strip(), request)
+
+    async def authenticate_token(self, token: str, request: Request) -> Principal:
+        record = await self._store.by_digest(digest_of(token.strip()))
         if record is None:
             raise Unauthenticated("invalid token")
+        # Record the managed key before checking life so the 401 path can increment the
+        # refusal counter without turning that best-effort metric into an auth decision.
+        request.state.key_id = record.id
+        request.state.auth_expires_at = record.expires_at
         if not record.is_live(datetime.now(UTC)):
+            log.warning(
+                "authentication refused: managed key is %s key_id=%s",
+                record.status_at(datetime.now(UTC)),
+                record.id,
+            )
             raise Unauthenticated("key is revoked or expired")
         return Principal(
             subject=record.subject,
@@ -182,16 +274,22 @@ class CompositeAuthenticator:
         self._parts = tuple(parts)
 
     async def authenticate(self, request: Request) -> Principal:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise Unauthenticated("missing bearer token")
+        return await self.authenticate_token(token.strip(), request)
+
+    async def authenticate_token(self, token: str, request: Request) -> Principal:
         last: Unauthenticated | None = None
         for part in self._parts:
             try:
-                return await part.authenticate(request)
+                return await part.authenticate_token(token, request)
             except Unauthenticated as exc:
                 last = exc
-        raise last or Unauthenticated("missing bearer token")
+        raise last or Unauthenticated("invalid token")
 
 
-def build_authenticator(settings: AuthSettings, keys: KeyStore | None = None) -> Authenticator:
+def build_authenticator(settings: AuthSettings, keys: KeyStoreLike | None = None) -> Authenticator:
     if settings.mode is AuthMode.off:
         return LocalAuthenticator()
     parts: list[Authenticator] = [BearerAuthenticator(settings.load_digests(), settings.scopes)]
@@ -225,6 +323,7 @@ __all__ = [
     "CompositeAuthenticator",
     "KeyAuthenticator",
     "LocalAuthenticator",
+    "TokenCredential",
     "build_authenticator",
     "principal_of",
 ]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Final
+
 from litestar import Request, Response
 from litestar.exceptions import (
     ClientException,
@@ -28,8 +30,9 @@ from ocrrag_services import (
 )
 from pydantic import ValidationError as ModelValidationError
 
-from ..jobs import JobNotCancellable
-from ..keys import KeyConflict, KeyInvalid, KeyNotFound, KeyStore
+from ..jobs import JobNotCancellable, JobQueueFull
+from ..keys import KeyConflict, KeyInvalid, KeyNotFound
+from ..keys_backend import KeyStoreLike
 
 
 def _status_for(exc: OcrRagError) -> int:
@@ -46,7 +49,31 @@ def _status_for(exc: OcrRagError) -> int:
     return 500
 
 
-RETRY_AFTER_S = "5"
+RETRY_AFTER_S: Final[str] = "5"
+QUEUE_RETRY_AFTER_S: Final[str] = "30"
+# A refusal that comes from the framework (a 405, a 413, a bad multipart body) still needs
+# a name a client can branch on. `MethodNotAllowedException` is Litestar's spelling, not
+# the API's: renaming the class in a dependency must not rename the wire contract.
+_HTTP_CODES: Final[dict[int, str]] = {
+    400: "ValidationError",
+    401: "Unauthenticated",
+    403: "Forbidden",
+    404: "NotFound",
+    405: "MethodNotAllowed",
+    406: "NotAcceptable",
+    409: "Conflict",
+    410: "Gone",
+    413: "PayloadTooLarge",
+    415: "UnsupportedMediaType",
+    422: "UnprocessableEntity",
+    429: "RateLimited",
+    500: "InternalError",
+    503: "ServiceUnavailable",
+}
+
+
+def _http_code(status: int) -> str:
+    return _HTTP_CODES.get(status, f"HttpError{status}")
 
 
 def _ocrrag_error(request: Request, exc: OcrRagError) -> Response[dict[str, object]]:
@@ -117,7 +144,7 @@ def _not_found(request: Request, exc: NotFoundException) -> Response[dict[str, o
 def _http_error(request: Request, exc: HTTPException) -> Response[dict[str, object]]:
     """Envelope for Litestar's own failures, e.g. a 413 from the body-size backstop."""
     return Response(
-        {"error": {"code": type(exc).__name__, "message": exc.detail}},
+        {"error": {"code": _http_code(exc.status_code), "message": exc.detail}},
         status_code=exc.status_code,
         headers=exc.headers,
     )
@@ -130,7 +157,18 @@ def _client_error(request: Request, exc: ClientException) -> Response[dict[str, 
     be reported in the same envelope as every other invalid request.
     """
     if exc.status_code == 400:
-        return _validation_error(request, ValidationException(detail=exc.detail))
+        # A body the parser could not read has no field list, but it does have a reason:
+        # "invalid request" with no hint sends the caller to the server log.
+        return Response(
+            {
+                "error": {
+                    "code": "ValidationError",
+                    "message": exc.detail or "invalid request",
+                    "fields": [],
+                }
+            },
+            status_code=400,
+        )
     return _http_error(request, exc)
 
 
@@ -163,6 +201,15 @@ def _job_conflict(request: Request, exc: JobNotCancellable) -> Response[dict[str
     return Response(
         {"error": {"code": "JobConflict", "message": str(exc)}},
         status_code=409,
+    )
+
+
+def _job_queue_full(request: Request, exc: JobQueueFull) -> Response[dict[str, object]]:
+    """The queue is full: a capacity refusal, not a rate limit, and it names when to retry."""
+    return Response(
+        {"error": {"code": "JobQueueFull", "message": str(exc)}},
+        status_code=429,
+        headers={"Retry-After": QUEUE_RETRY_AFTER_S},
     )
 
 
@@ -213,6 +260,7 @@ def _key_invalid(request: Request, exc: KeyInvalid) -> Response[dict[str, object
 
 
 def _unauthorized(request: Request, exc: Unauthenticated) -> Response[dict[str, object]]:
+    _count_refusal(request)
     return Response(
         {"error": {"code": type(exc).__name__, "message": str(exc)}},
         status_code=401,
@@ -224,7 +272,7 @@ def _count_refusal(request: Request) -> None:
     """A key that keeps hitting the wrong door is a misconfiguration someone should see."""
     key_id: str | None = getattr(request.state, "key_id", None)
     keys = getattr(request.app.state, "keyring", None)
-    if key_id is not None and isinstance(keys, KeyStore):
+    if key_id is not None and isinstance(keys, KeyStoreLike):
         keys.count_refusal(key_id)
 
 

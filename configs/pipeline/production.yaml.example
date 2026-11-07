@@ -1,0 +1,71 @@
+# Production pipeline spec for the docker-compose stack (ADR-0073).
+# Copy to `configs/pipeline/production.yaml` (it is gitignored) and adjust, or the
+# container will refuse to start:
+#   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#
+# Hosts default to the service names of the optional `models` compose profile. If the
+# models live on a GPU host instead, replace `http://embed:8098` etc. with that host —
+# the spec is data, the pipeline is unchanged (ADR-0056).
+#
+# The store DSN must match the `db` service credentials (see .env / docker-compose.yml);
+# everything else mirrors plain.yaml. Keep embedder model and dim untouched: changing
+# them changes the namespace and forces a full reindex (ADR-0020, docs/ARCHITECTURE.md).
+# The spec is data and does not interpolate environment variables, so the password is
+# written here literally: `ocrrag:ocrrag` below is the development pair. An API that
+# serves a non-loopback address refuses to start with it (ADR-0074 §2) — put the value of
+# POSTGRES_PASSWORD from .env here, or the whole DSN of your own database.
+# The four model `api_key` values below are literal: set the same generated secret in
+# OCRAG_MODELS_API_KEY in .env; this spec does not interpolate environment variables.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 8}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  - port: ocr
+    plugin: unlimited
+    config:
+      # VLM-OCR via llama-server (default 8099). Point at your VLM host or the
+      # `models` compose profile; the connector enables only ingest, search works
+      # without it.
+      base_url: "http://ocr:8099"
+      api_key: "replace-this-with-a-random-key"
+      dpi: 200
+      max_side: 2600
+      no_repeat_ngram_size: 24
+      no_repeat_ngram_window: 1024
+  - {port: chunker, plugin: layout, config: {reading_order: geometry}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://embed:8098", dim: 1024, api_key: "replace-this-with-a-random-key"}}
+  - {port: store, plugin: pgvector, config: {dsn: "postgresql://ocrrag:ocrrag@db:5432/ocrrag", dim: 1024}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://rerank:8090"
+      api_key: "replace-this-with-a-random-key"
+      model: ru-reranker-edge-150m
+      batch: 8
+  - port: answerer
+    plugin: plain
+    config:
+      base_url: "http://answerer:8081"
+      api_key: "replace-this-with-a-random-key"
+      model: LFM3-1.7B
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 12000
+      max_history_tokens: 1500

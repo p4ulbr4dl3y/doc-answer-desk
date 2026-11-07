@@ -6,7 +6,6 @@ talk to fakes, and the `build_*` functions are the only place that pays the ~1 G
 
 from __future__ import annotations
 
-import io
 import os
 import re
 from collections.abc import Callable, Sequence
@@ -15,7 +14,7 @@ from typing import Any, TypeVar
 
 import anyio
 from ocrrag_core import ConfigError, OcrFailed
-from PIL import Image
+from ocrrag_lib_storage import open_image
 
 from .engine import Line, Region
 from .settings import PaddleSettings
@@ -310,10 +309,9 @@ def _decode(png: bytes) -> Any:
         raise ConfigError(
             "paddle OCR needs numpy: uv sync --package ocrrag-plugin-ocr-paddle --extra paddle"
         ) from exc
-    try:
-        image = Image.open(io.BytesIO(png)).convert("RGB")
-    except Exception as exc:
-        raise OcrFailed(f"cannot decode rasterised page: {exc}") from exc
+    # The raster budget and the decode errors live in one place (F-10): an over-limit
+    # picture is refused on its header instead of being allocated.
+    image = open_image(png)
     return np.asarray(image)[..., ::-1]
 
 

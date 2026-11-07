@@ -14,7 +14,8 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import _stream_jobs, _stream_turn, readyz
-from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState, _load
+from ocrrag_api.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
+from ocrrag_api.journal import _load
 from ocrrag_core import (
     Answer,
     AnswerDelta,
@@ -281,6 +282,9 @@ def test_health_and_info(tmp_path: Path) -> None:
             "store",
             "answerer",
         ]
+        assert info["escalation"] == "", (
+            "the test pipeline holds one answerer: a screen must not offer a second pass"
+        )
 
 
 def test_ingest_job_feeds_ask(tmp_path: Path) -> None:
@@ -315,6 +319,50 @@ def test_documents_lists_what_ingest_indexed(tmp_path: Path) -> None:
     assert all(document["chunks"] >= 1 for document in payload["documents"])
     assert payload["total"] == len(indexed)
     assert payload["next_after"] is None
+
+
+def test_documents_filter_by_origin_and_tag_and_carry_facets(tmp_path: Path) -> None:
+    """A chip is server-side: repeated `origin`, `key=value` tags, and counts in the answer."""
+    with _client(tmp_path, docs={"act.txt": "Акт подписан.".encode()}) as client:
+        _ingest_all(client)
+        document = client.get("/documents").json()["documents"][0]["document_id"]
+        client.patch(f"/documents/{document}", json={"attrs": {"collection": "2026"}})
+
+        everything = client.get("/documents")
+        tagged = client.get("/documents", params=[("attrs", "collection=2026")])
+        untagged = client.get("/documents", params=[("attrs", "collection=2025")])
+        by_origin = client.get("/documents", params=[("origin", "connector")])
+        uploaded = client.get("/documents", params=[("origin", "upload")])
+        unknown_origin = client.get("/documents", params=[("origin", "cloud")])
+        malformed = client.get("/documents", params=[("attrs", "collection")])
+        provenance = client.get("/documents", params=[("attrs", "dpi=300")])
+
+    assert everything.status_code == 200
+    payload = everything.json()
+    assert payload["facets"]["origins"] == [{"origin": "connector", "count": 1}]
+    assert payload["facets"]["attrs"] == [
+        {"key": "collection", "value": "2026", "count": 1},
+    ]
+    assert (tagged.status_code, tagged.json()["total"]) == (200, 1)
+    assert tagged.json()["facets"] == payload["facets"]
+    assert (untagged.json()["total"], untagged.json()["documents"]) == (0, [])
+    assert (by_origin.json()["total"], uploaded.json()["total"]) == (1, 0)
+    # A filter nobody can explain is a refusal, not the whole corpus.
+    for response in (unknown_origin, malformed, provenance):
+        assert response.status_code == 400, response.text
+
+
+def test_the_schema_publishes_the_corpus_filters_and_the_facets(tmp_path: Path) -> None:
+    """A generated client has to see `origin`/`attrs` and `facets`, not learn them from a bug."""
+    with _client(tmp_path) as client:
+        schema = client.get("/schema/openapi.json").json()
+
+    listing = schema["paths"]["/v1/documents"]["get"]
+    parameters = {item["name"]: item for item in listing["parameters"]}
+    assert parameters["origin"]["schema"]["type"] == "array"
+    assert parameters["attrs"]["schema"]["type"] == "array"
+    props = schema["components"]["schemas"]["DocumentsResponse"]["properties"]
+    assert "facets" in props
 
 
 def test_a_document_is_renamed_and_tagged_without_a_reingest(tmp_path: Path) -> None:
@@ -1086,7 +1134,7 @@ async def test_readyz_is_503_until_the_pipeline_is_open() -> None:
     response = await readyz.fn(State())
 
     assert response.status_code == 503
-    assert response.content == {"status": "not_ready"}
+    assert response.content == {"status": "not_ready", "reason": "pipeline"}
 
 
 def test_job_state_is_an_enum_on_the_wire(tmp_path: Path) -> None:
@@ -1134,12 +1182,18 @@ def test_a_page_image_is_a_cacheable_webp(tmp_path: Path) -> None:
         document_id = _upload_scan(client)
         first = client.get(f"/documents/{document_id}/pages/0/image")
         second = client.get(f"/documents/{document_id}/pages/0/image")
+        current = client.get(
+            f"/documents/{document_id}/pages/0/image",
+            headers={"If-None-Match": first.headers["etag"]},
+        )
 
     assert first.status_code == 200
     assert first.headers["content-type"] == "image/webp"
     assert first.content.startswith(b"RIFF")
     assert first.headers["etag"] == second.headers["etag"]
     assert first.content == second.content
+    assert current.status_code == 304, "the bytes are addressed by hash: a match means no body"
+    assert current.content == b""
     assert "immutable" in first.headers["cache-control"]
     assert first.headers["x-content-type-options"] == "nosniff"
 
@@ -1166,6 +1220,10 @@ def test_raw_returns_the_indexed_bytes_inline(tmp_path: Path) -> None:
     with _client(tmp_path, ocr=_ScanOcr()) as client:
         document_id = _upload_scan(client)
         response = client.get(f"/documents/{document_id}/raw")
+        current = client.get(
+            f"/documents/{document_id}/raw",
+            headers={"If-None-Match": response.headers["etag"]},
+        )
 
     assert response.status_code == 200
     assert response.content == expected
@@ -1173,6 +1231,9 @@ def test_raw_returns_the_indexed_bytes_inline(tmp_path: Path) -> None:
     assert response.headers["content-disposition"] == "inline"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["etag"].startswith('"')
+    assert current.status_code == 304
+    assert current.content == b""
+    assert current.headers["etag"] == response.headers["etag"]
 
 
 def test_raw_of_a_text_source_is_415(tmp_path: Path) -> None:
@@ -1183,7 +1244,7 @@ def test_raw_of_a_text_source_is_415(tmp_path: Path) -> None:
         response = client.get(f"/documents/{document_id}/raw")
 
     assert response.status_code == 415
-    assert response.json()["error"]["code"] == "HTTPException"
+    assert response.json()["error"]["code"] == "UnsupportedMediaType"
 
 
 def test_a_missing_scan_is_gone_not_a_404(tmp_path: Path) -> None:
@@ -1443,7 +1504,7 @@ class _JobList:
     def __init__(self, *jobs: Job) -> None:
         self._jobs = jobs
 
-    def list(self, principal) -> tuple[Job, ...]:  # type: ignore[no-untyped-def]
+    async def list(self, principal) -> tuple[Job, ...]:  # type: ignore[no-untyped-def]
         return tuple(self._jobs)
 
 

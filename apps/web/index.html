@@ -20,6 +20,8 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Поиск и ответы по документам</title>
+    <!-- This bootstrap is SHA-256 allowlisted by the edge CSP in nginx.conf. If its bytes
+         change, update the hash; tests/security/test_edge_headers.py catches drift. -->
     <script>
       /*
        * The room is decided before the first paint: a stored theme that only arrives with

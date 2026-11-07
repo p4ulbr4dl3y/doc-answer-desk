@@ -2,8 +2,8 @@
 
 The deployment file (`OCRAG_AUTH_TOKENS_FILE`) said *whether* a token may come in; it could
 not say *who* it is, what it may do, or when it stops. This module is the second half: keys
-created by an administrator, each with a name a person recognises, its own scopes, an
-optional expiry, and an append-only log of what was done to it (ADR-0041).
+created by an administrator, each with a name a person recognises, its own scopes, a
+mandatory expiry, and an append-only log of what was done to it (ADR-0041).
 
 Two rules are enforced here rather than in the UI, because they are the reason the feature
 exists at all:
@@ -30,17 +30,23 @@ import os
 import secrets
 import time
 from collections.abc import Iterable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
 
 import anyio
+from ocrrag_core import ConfigError
 from pydantic import BaseModel, ConfigDict, Field
 
+from .audit import read_audit_tail
 from .data_paths import DEFAULT_KEYS_PATH, KEYS_FILE_ENV, default_keys_path
 from .private_fs import ensure_private_dir, open_private
 
 logger = logging.getLogger(__name__)
+
+KEYS_MAX_TTL_DAYS_ENV: Final[str] = "OCRAG_KEYS_MAX_TTL_DAYS"
+DEFAULT_KEY_TTL_DAYS: Final[int] = 90
+DEFAULT_MAX_KEY_TTL_DAYS: Final[int] = 365
 
 KEY_PREFIX: Final[str] = "ocr_"
 SECRET_BYTES: Final[int] = 32
@@ -174,9 +180,6 @@ class KeyStore:
         self._path = path
         self._audit_path = audit_path
         self._records = records
-        # Authentication is a read on the request path: match a digest in O(1) instead
-        # of scanning every key (PERF-13).
-        self._by_digest: dict[str, str] = {record.digest: record.id for record in records.values()}
         self._flushed_at = 0.0
         self._lock: anyio.Lock | None = None
         # Per-instance temp name: two stores or two processes never share one temp file.
@@ -207,7 +210,7 @@ class KeyStore:
             raise KeyInvalid(f"keys file {resolved} has no 'keys' list")
         for item in raw:
             record = KeyRecord.model_validate(item)
-            store._put(record)
+            store._records[record.id] = record
         return store
 
     async def aclose(self) -> None:
@@ -220,7 +223,7 @@ class KeyStore:
     def path(self) -> Path:
         return self._path
 
-    def list(self) -> tuple[KeyRecord, ...]:
+    async def list(self) -> tuple[KeyRecord, ...]:
         """Newest first, then by name: the screen reads names more often than dates."""
         return tuple(
             sorted(
@@ -228,24 +231,19 @@ class KeyStore:
             )
         )
 
-    def _put(self, record: KeyRecord) -> None:
-        previous = self._records.get(record.id)
-        if previous is not None and previous.digest != record.digest:
-            self._by_digest.pop(previous.digest, None)
-        self._records[record.id] = record
-        self._by_digest[record.digest] = record.id
+    async def by_digest(self, digest: str) -> KeyRecord | None:
+        for record in self._records.values():
+            if secrets.compare_digest(record.digest, digest):
+                return record
+        return None
 
-    def by_digest(self, digest: str) -> KeyRecord | None:
-        key_id = self._by_digest.get(digest)
-        return self._records.get(key_id) if key_id is not None else None
-
-    def get(self, key_id: str) -> KeyRecord:
+    async def get(self, key_id: str) -> KeyRecord:
         record = self._records.get(key_id)
         if record is None:
             raise KeyNotFound(f"unknown key {key_id!r}")
         return record
 
-    def stale(self, days: int = 30) -> tuple[KeyRecord, ...]:
+    async def stale(self, days: int = 30) -> tuple[KeyRecord, ...]:
         """Live keys nobody used in `days`: the list an administrator acts on.
 
         A key that was never used is measured from when it was issued, not from the epoch:
@@ -255,7 +253,7 @@ class KeyStore:
         cutoff = now.timestamp() - days * 86_400
         return tuple(
             record
-            for record in self.list()
+            for record in await self.list()
             if record.is_live(now)
             and (record.last_used_at or record.created_at).timestamp() < cutoff
         )
@@ -264,19 +262,8 @@ class KeyStore:
         return await anyio.to_thread.run_sync(self._read_audit, limit)
 
     def _read_audit(self, limit: int) -> tuple[AuditEvent, ...]:
-        if not self._audit_path.exists():
-            return ()
-        try:
-            lines = self._audit_path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return ()
-        events = []
-        for line in reversed(lines[-limit:]):
-            try:
-                events.append(AuditEvent.model_validate_json(line))
-            except ValueError:
-                continue
-        return tuple(events)
+        """Only the tail is read: the log grows without limit and reading it must not."""
+        return read_audit_tail(self._audit_path, AuditEvent, limit)
 
     # --- writes -------------------------------------------------------------
 
@@ -290,7 +277,7 @@ class KeyStore:
     ) -> CreatedKey:
         clean_name = _clean_name(name)
         clean_scopes = _clean_scopes(scopes)
-        _check_expiry(expires_at)
+        expires_at = _effective_expiry(expires_at)
         secret = mint_secret()
         record = KeyRecord(
             id=secrets.token_hex(8),
@@ -302,7 +289,7 @@ class KeyStore:
             created_by=actor,
             expires_at=expires_at,
         )
-        self._put(record)
+        self._records[record.id] = record
         await self._commit("create", record, actor, f"scopes={','.join(clean_scopes)}")
         return CreatedKey(key=record, secret=secret)
 
@@ -321,7 +308,7 @@ class KeyStore:
         The two are different answers to the same field, which is why a timestamp alone
         cannot carry them: `null` from a client usually means "unchanged".
         """
-        record = self.get(key_id)
+        record = await self.get(key_id)
         changes: dict[str, object] = {}
         if name is not None:
             changes["name"] = _clean_name(name)
@@ -331,36 +318,42 @@ class KeyStore:
                 self._refuse_last_admin(key_id, "narrowing")
             changes["scopes"] = clean_scopes
         if clear_expiry:
-            changes["expires_at"] = None
+            raise KeyInvalid("an API key must have an expiry")
         elif expires_at is not None:
             _check_expiry(expires_at)
             changes["expires_at"] = expires_at
         if not changes:
             return record
         updated = record.model_copy(update=changes)
-        self._put(updated)
+        self._records[key_id] = updated
         detail = ", ".join(f"{field}={value}" for field, value in changes.items())
         await self._commit("update", updated, actor, detail)
         return updated
 
     async def rotate(self, key_id: str, *, actor: str) -> CreatedKey:
         """A new secret for the same key: same id, same rights, same dialogues."""
-        record = self.get(key_id)
+        record = await self.get(key_id)
         if record.revoked_at is not None:
             raise KeyConflict("a revoked key cannot be rotated; create a new one")
         secret = mint_secret()
-        updated = record.model_copy(update={"hint": hint_of(secret), "digest": digest_of(secret)})
-        self._put(updated)
+        updated = record.model_copy(
+            update={
+                "hint": hint_of(secret),
+                "digest": digest_of(secret),
+                "expires_at": record.expires_at or _effective_expiry(None),
+            }
+        )
+        self._records[key_id] = updated
         await self._commit("rotate", updated, actor, f"hint={updated.hint}")
         return CreatedKey(key=updated, secret=secret)
 
     async def revoke(self, key_id: str, *, actor: str) -> KeyRecord:
-        record = self.get(key_id)
+        record = await self.get(key_id)
         if record.revoked_at is not None:
             return record
         self._refuse_last_admin(key_id, "revoking")
         updated = record.model_copy(update={"revoked_at": _now()})
-        self._put(updated)
+        self._records[key_id] = updated
         await self._commit("revoke", updated, actor)
         return updated
 
@@ -373,7 +366,7 @@ class KeyStore:
         if bucket is not None and bucket != "requests":
             counters[bucket] = getattr(record.usage, bucket) + 1
         usage = record.usage.model_copy(update=counters)
-        self._put(record.model_copy(update={"last_used_at": _now(), "usage": usage}))
+        self._records[key_id] = record.model_copy(update={"last_used_at": _now(), "usage": usage})
         if time.monotonic() - self._flushed_at >= FLUSH_INTERVAL_S:
             await self._flush()
 
@@ -382,12 +375,14 @@ class KeyStore:
         if record is None:
             return
         usage = record.usage.model_copy(update={"refusals": record.usage.refusals + 1})
-        self._put(record.model_copy(update={"usage": usage}))
+        self._records[key_id] = record.model_copy(update={"usage": usage})
 
     # --- internals ----------------------------------------------------------
 
     def _refuse_last_admin(self, key_id: str, action: str) -> None:
-        record = self.get(key_id)
+        record = self._records.get(key_id)
+        if record is None:
+            raise KeyNotFound(f"unknown key {key_id!r}")
         if not record.has(ADMIN_SCOPE):
             return
         others = [
@@ -472,20 +467,53 @@ def _clean_scopes(scopes: Iterable[str]) -> tuple[str, ...]:
     return clean
 
 
-def _check_expiry(expires_at: datetime | None) -> None:
-    if expires_at is None:
-        return
-    if expires_at.tzinfo is None:
+def max_key_ttl_days() -> int:
+    """The deployer's ceiling for a newly issued or extended key lifetime."""
+    raw = os.environ.get(KEYS_MAX_TTL_DAYS_ENV)
+    if raw is None:
+        return DEFAULT_MAX_KEY_TTL_DAYS
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{KEYS_MAX_TTL_DAYS_ENV} must be a positive integer") from exc
+    if value < 1:
+        raise ConfigError(f"{KEYS_MAX_TTL_DAYS_ENV} must be at least 1")
+    return value
+
+
+def validate_key_ttl_configuration() -> None:
+    """Fail startup on a malformed lifetime ceiling rather than fail a later key create."""
+    max_key_ttl_days()
+
+
+def _effective_expiry(expires_at: datetime | None) -> datetime:
+    """No supplied expiry means the documented 90-day lifetime, never an immortal key."""
+    now = _now()
+    default_days = min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days())
+    effective = expires_at if expires_at is not None else now + timedelta(days=default_days)
+    _check_expiry(effective, now=now)
+    return effective
+
+
+def _check_expiry(expires_at: datetime, *, now: datetime | None = None) -> None:
+    if expires_at.tzinfo is None or expires_at.utcoffset() is None:
         raise KeyInvalid("expiry must carry a timezone")
-    if expires_at <= _now():
+    current = now or _now()
+    if expires_at <= current:
         raise KeyInvalid("expiry is in the past: the key would never work")
+    maximum = current + timedelta(days=max_key_ttl_days())
+    if expires_at > maximum:
+        raise KeyInvalid(f"expiry exceeds the maximum key lifetime of {max_key_ttl_days()} days")
 
 
 __all__ = [
     "ADMIN_SCOPE",
     "AUDIT_NAME",
     "DEFAULT_KEYS_PATH",
+    "DEFAULT_KEY_TTL_DAYS",
+    "DEFAULT_MAX_KEY_TTL_DAYS",
     "KEYS_FILE_ENV",
+    "KEYS_MAX_TTL_DAYS_ENV",
     "KEY_PREFIX",
     "KNOWN_SCOPES",
     "MAX_KEY_NAME",
@@ -503,5 +531,7 @@ __all__ = [
     "default_keys_path",
     "digest_of",
     "hint_of",
+    "max_key_ttl_days",
     "mint_secret",
+    "validate_key_ttl_configuration",
 ]

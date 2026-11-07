@@ -1,13 +1,16 @@
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
-import type { Citation } from '@/api/types'
+import type { Citation, EscalationInfo } from '@/api/types'
 import { answerAsText, parseAnswer } from '@/lib/answer'
-import type { AnswerPiece } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
+import { deepSearchLabel } from '@/lib/escalation'
 import { citedPageLabel, formatTime } from '@/lib/format'
+import { OPTION_HOVER } from '@/lib/listbox'
 
+import { AnswerText } from './AnswerText'
 import { CopyButton } from './CopyButton'
 import { Button } from './ui'
+import { FirstRefusal, Refusal } from './Refusal'
 
 /** What a citation can say about its document without fetching the document itself. */
 export type DocumentRef = {
@@ -22,86 +25,17 @@ const GONE = 'Документ больше недоступен'
 /** The one way this app says "this is the one you are looking at". */
 const ACTIVE_ROW = 'border-marker bg-marker-soft/60'
 
-/** A full stop or a comma that must not float away from the citation it follows. */
-const PUNCTUATION = /^[.,;:!?…]+/
+// The marker stroke of the open source sits on the row's own edge, so the number, the name
+// and the "open now" state share one line and one hit area. The stroke is the state, not a
+// second box: without it the reader has to compare the number against the panel. The
+// pointer adds no surface either — a hovered row used to take exactly the open row's fill,
+// which made two sources read as open at once.
+const SOURCE_ROW =
+  `flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}` // design-allow: R9 ADR-0064
 
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)
   return ref?.title ?? (ref?.missing ? GONE : 'Документ')
-}
-
-function AnswerText({
-  pieces,
-  onCite,
-}: {
-  pieces: AnswerPiece[]
-  onCite: (number: number) => void
-}) {
-  // A full stop after a citation belongs to the sentence, not to the margin. It is drawn
-  // inside the anchor's own nowrap box, so it can never start a line alone and a reader
-  // never meets "на странице 5 ⟦1⟧ ." with a stranded full stop underneath it.
-  const { marks, trimmed } = useMemo(() => {
-    const marks = new Map<number, string>()
-    const trimmed = new Map<number, number>()
-    pieces.forEach((piece, index) => {
-      if ('text' in piece) return
-      const next = pieces[index + 1]
-      if (!next || !('text' in next)) return
-      const match = next.text.match(PUNCTUATION)
-      if (!match) return
-      marks.set(index, match[0])
-      trimmed.set(index + 1, match[0].length)
-    })
-    return { marks, trimmed }
-  }, [pieces])
-
-  // Citations that sit next to each other are one gesture, not two: "1 2" reads as a
-  // pair, and two chips touching edge to edge read as one wide marker with a seam in it.
-  const runs = useMemo(() => {
-    const out: { at: number; cites: { cite: number; mark: string }[] }[] = []
-    pieces.forEach((piece, index) => {
-      if ('text' in piece) return
-      const last = out.at(-1)
-      const cite = { cite: piece.cite, mark: marks.get(index) ?? '' }
-      if (last && last.at + last.cites.length === index) last.cites.push(cite)
-      else out.push({ at: index, cites: [cite] })
-    })
-    return out
-  }, [pieces, marks])
-
-  const runAt = new Map(runs.map((run) => [run.at, run]))
-
-  return (
-    <p className="prose-text">
-      {pieces.map((piece, index) => {
-        if ('text' in piece) {
-          const cut = trimmed.get(index) ?? 0
-          return <span key={index}>{piece.text.slice(cut)}</span>
-        }
-        const run = runAt.get(index)
-        if (!run) return null
-        // The anchor looks like a marker stroke on the sentence it supports: that is
-        // what it is, and it is the only place the accent colour is allowed to appear.
-        return (
-          <span key={index} className="cite-run whitespace-nowrap">
-            {run.cites.map((item, position) => (
-              <Fragment key={`${item.cite}-${position}`}>
-                <button
-                  type="button"
-                  onClick={() => onCite(item.cite)}
-                  aria-label={`Открыть источник ${item.cite}`}
-                  className="cite"
-                >
-                  {item.cite}
-                </button>
-                {item.mark}
-              </Fragment>
-            ))}
-          </span>
-        )
-      })}
-    </p>
-  )
 }
 
 /**
@@ -172,9 +106,7 @@ function CitationRow({
         data-citation-key={citationKey(citation)}
         aria-current={active ? 'true' : undefined}
         onClick={() => onSelect(citation)}
-        className={`flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 ${ // design-allow: R9 ADR-0064
-          active ? ACTIVE_ROW : 'border-transparent'
-        }`}
+        className={`${SOURCE_ROW} ${active ? ACTIVE_ROW : 'border-transparent'}`}
         title={label}
       >
         {body}
@@ -200,6 +132,10 @@ export function Answer({
   activeKeys,
   truncated,
   refused,
+  escalation,
+  canEscalate = false,
+  onEscalate,
+  onRetry,
 }: {
   text: string
   citations: Citation[]
@@ -212,6 +148,14 @@ export function Answer({
   truncated?: boolean
   /** The answerer says the documents do not answer the question. */
   refused?: boolean
+  /** Set when a deeper answerer ran after this refusal: who it was, how it ended, what it cost. */
+  escalation?: EscalationInfo | null
+  /** The pipeline holds a second answerer, so the door to it is a promise it can keep. */
+  canEscalate?: boolean
+  /** Run the deeper pass on this question, from the refusal itself. */
+  onEscalate?: () => void
+  /** Ask the same question again: the exit from a deep pass that did not finish. */
+  onRetry?: () => void
 }) {
   const parsed = useMemo(() => parseAnswer(text, citations), [text, citations])
   // `null` means "nobody chose": the answer opens its quotes only when it has no summary
@@ -235,6 +179,11 @@ export function Answer({
       : `${label} — ${citationUrl(citation, window.location.origin)}`
   })
   const copyText = answerAsText(parsed, sources)
+  // A hand-off happened, whether it produced an answer or not: the reader is owed the
+  // name of the pass that answered them and what it cost.
+  const deep = escalation ?? null
+  const deeperFailed = deep?.outcome === 'failed'
+  const firstRefusal = deep?.first_refusal.trim() ?? ''
 
   function open(number: number) {
     const citation = citations[number - 1]
@@ -246,7 +195,14 @@ export function Answer({
     // only its own heading rule above it.
     <article>
       <div className="flex items-center gap-2">
-        <h2 className="rule-label">Ответ</h2>
+        {/* The heading carries the state, so a refusal is never read as an answer that
+            happens to be short. */}
+        <h2 className="rule-label">{refused ? 'Ответа нет' : 'Ответ'}</h2>
+        {deep ? (
+          <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+            {deepSearchLabel(deep.seconds)}
+          </span>
+        ) : null}
         {ts ? (
           <span className="numeric font-mono text-caption text-ink-faint">{formatTime(ts)}</span>
         ) : null}
@@ -260,13 +216,24 @@ export function Answer({
       </div>
 
       <div className="mt-2 border-t border-rule pt-3">
+        {firstRefusal && firstRefusal !== text.trim() ? <FirstRefusal text={firstRefusal} /> : null}
+
         {refused ? (
-          <p className="mb-3 border border-rule bg-paper px-3 py-2 text-small text-ink-soft">
-            По этим документам ответа на вопрос нет.
-          </p>
+          <Refusal
+            pieces={parsed.body}
+            deeperFailed={deeperFailed}
+            // The door appears where no deeper pass has run yet; once one has, the only
+            // action left is the same question again, and the two never share a box.
+            canEscalate={deep === null && canEscalate}
+            onEscalate={deep === null ? onEscalate : undefined}
+            onRetry={deep !== null ? onRetry : undefined}
+            onCite={open}
+          />
         ) : null}
 
-        {parsed.body.length > 0 ? <AnswerText pieces={parsed.body} onCite={open} /> : null}
+        {!refused && parsed.body.length > 0 ? (
+          <AnswerText pieces={parsed.body} onCite={open} />
+        ) : null}
 
         {cut ? (
           <p className="mt-3 border border-azure/20 bg-azure-soft px-3 py-2 text-small leading-5 text-ink">

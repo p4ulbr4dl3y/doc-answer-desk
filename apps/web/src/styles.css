@@ -58,7 +58,14 @@
   --color-ink: #191a14;
   --color-ink-soft: #4a4c42;
   --color-ink-faint: #5b5d50;
-  --color-rule: #d4d6ca;
+  /*
+   * The hairline is the only structure the interface has, so it has to be visible: at
+   * `#d4d6ca` a row divider measured 1.43:1 against its sheet and 1.22:1 against the desk,
+   * which is not a line but a rumour of one. 1.63:1 on the sheet and 1.39:1 on the desk is
+   * the quietest value that still reads as a drawn edge - `rule-strong` keeps the 3:1 a
+   * control's outline needs, and stays the darker of the two.
+   */
+  --color-rule: #c6c9ba;
   --color-rule-strong: #8b8e7f;
 
   /* The one accent: a highlighter, because the product marks text on a page. */
@@ -150,7 +157,13 @@
   --color-ink: #eef0e3;
   --color-ink-soft: #c3c6b5;
   --color-ink-faint: #a3a695;
-  --color-rule: #2e3025;
+  /*
+   * A dark desk loses structure before it loses text: at `#2e3025` a row divider was 1.13:1
+   * against the sheet, which is why the list at night was a column of words with no rows.
+   * The line sits at 1.53:1 on the sheet and 1.86:1 on the desk - still a hairline, now an
+   * edge. It is the same warm grey the light theme uses, turned up for a dark ground.
+   */
+  --color-rule: #424530;
   /* 3.3:1 on the sheet and 3.9:1 on the desk: a control keeps its outline at night. */
   --color-rule-strong: #737668;
 
@@ -240,9 +253,11 @@
      */
     overscroll-behavior-y: contain;
     /*
-     * The grain is what keeps a flat background from reading as an empty div. It stays a
-     * hairline pattern: on a 2x screen a half-pixel dot would alias into noise, so the
-     * texture is drawn at a coarser pitch there.
+     * The grain keeps a flat background from reading as an empty div, and it has to stay
+     * *under* the reading. A dot of one whole pixel is not grain: it lands on the grid as a
+     * small plus and repeats every 4px, which the eye finds before it finds the text. A
+     * half-pixel dot is dithered by the rasteriser instead - present as a texture, never as
+     * a pattern.
      */
     background-image: radial-gradient(
       color-mix(in oklab, var(--color-ink) 5%, transparent) 0.5px,
@@ -251,13 +266,18 @@
     background-size: 3px 3px;
   }
 
+  /*
+   * A denser screen must not draw a denser pattern: at 2x the same `3px` tile is six
+   * physical pixels, and the dot has to shrink with it or the paper turns into a weave -
+   * which is exactly what the old override did by growing the dot to 0.75px.
+   */
   @media (min-resolution: 2dppx) {
     body {
       background-image: radial-gradient(
-        color-mix(in oklab, var(--color-ink) 4%, transparent) 0.75px,
-        transparent 0.75px
+        color-mix(in oklab, var(--color-ink) 4%, transparent) 0.25px,
+        transparent 0.25px
       );
-      background-size: 6px 6px;
+      background-size: 3px 3px;
     }
   }
 
@@ -388,16 +408,19 @@
     transition: box-shadow 150ms var(--ease-out-quick);
   }
 
-  /* Two markers in a row are two sources, so they keep a hair of air between them: butted
-     together they read as one wide marker with a seam, and the reader counts one source. */
-  .cite + .cite {
+  /* A citation and its punctuation stay together; a run can break only between citations. */
+  .cite-item {
+    white-space: nowrap;
+  }
+
+  .cite-item + wbr + .cite-item {
     margin-inline-start: 0.14em;
   }
 
-  /* A run of anchors belongs to the sentence it supports: the number and its marker never
-     break across lines, or the reader pairs a citation with the wrong word. */
+  /* The run belongs to the sentence it supports, but many sources must not widen the page.
+     `wbr` in the component gives the browser a break between whole citation items. */
   .cite-run {
-    white-space: nowrap;
+    white-space: normal;
   }
 
   /* A tap target larger than the stroke, without moving the text around it. */

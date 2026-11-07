@@ -10,8 +10,6 @@ import {
   useUpdateKey,
 } from '@/api/queries'
 import type { KeyView } from '@/api/types'
-import { ActionsMenu } from '@/components/ActionsMenu'
-import { ConfirmInline } from '@/components/ConfirmInline'
 import {
   Button,
   Checkbox,
@@ -25,19 +23,16 @@ import {
   DEFAULT_SCOPES,
   EXPIRY_HORIZON_DAYS,
   SCOPE_CHOICES,
-  createdLabel,
   expiryFrom,
-  lastUsedLabel,
-  rightsLabel,
   sortKeys,
-  stateLabel,
   summaryLine,
-  usageLine,
 } from '@/lib/access'
 import type { ExpiryChoice, Scope } from '@/lib/access'
-import { describeError } from '@/lib/errors'
 import { useCopy } from '@/hooks/useCopy'
 import { usePageTitle } from '@/hooks/usePageTitle'
+
+import { KeyRow } from './access/KeyRow'
+import { COLUMNS } from './access/columns'
 
 /**
  * A table and, behind one word, the form that adds a row to it.
@@ -57,12 +52,6 @@ import { usePageTitle } from '@/hooks/usePageTitle'
  * the response that mints it, so the reveal is the only copy that will ever exist and it
  * says so.
  */
-/**
- * The row's geometry, written once: the heading and the cells are the same six columns, and
- * two copies of that list drift the first time a column changes.
- */
-const COLUMNS = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_6.5rem_7rem_7rem_2.25rem]'
-
 export function AccessScreen() {
   usePageTitle('Доступ')
   const me = useMe()
@@ -76,7 +65,7 @@ export function AccessScreen() {
   const nameId = useId()
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<readonly Scope[]>(DEFAULT_SCOPES)
-  const [expiry, setExpiry] = useState<ExpiryChoice>('never')
+  const [expiry, setExpiry] = useState<ExpiryChoice>('90d')
   const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
   const { state: copyState, copy } = useCopy()
   const [creating, setCreating] = useState(false)
@@ -101,11 +90,6 @@ export function AccessScreen() {
 
   const rows = sortKeys(keys.data?.keys ?? [])
   const summary = summaryLine(rows, keys.data?.stale ?? 0)
-  // The open confirmation owns the failure of its own act; an older error from another
-  // mutation is not news about this row and was already cleared by `resetErrors`.
-  const confirmError =
-    confirm?.kind === 'rotate' ? rotate.error : confirm?.kind === 'revoke' ? revoke.error : null
-
   // One failed write is one message, next to the control that sent it. A shared
   // `create.error ?? revoke.error` kept the first failure on screen and let it speak for a
   // later, unrelated action; every new mutation clears the others before it starts.
@@ -129,7 +113,7 @@ export function AccessScreen() {
           // and the key cannot be made twice by an impatient second click.
           setName('')
           setScopes(DEFAULT_SCOPES)
-          setExpiry('never')
+          setExpiry('90d')
           setSecret({ name: created.key.name, value: created.secret })
         },
       },
@@ -247,7 +231,7 @@ export function AccessScreen() {
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
                   {(
                     [
-                      ['never', 'Бессрочно'],
+                      ['30d', '30 дней'],
                       ['90d', `${EXPIRY_HORIZON_DAYS} дней`],
                     ] as const
                   ).map(([value, label]) => (
@@ -314,7 +298,7 @@ export function AccessScreen() {
                   setCreating(false)
                   setName('')
                   setScopes(DEFAULT_SCOPES)
-                  setExpiry('never')
+                  setExpiry('90d')
                 }}
               >
                 Отмена
@@ -356,188 +340,21 @@ export function AccessScreen() {
                 <span className="sr-only">Действия</span>
               </div>
               <ul>
-                {rows.map((key) => {
-                  const dead = key.status === 'revoked'
-                  const usage = usageLine(key.usage)
-                  return (
-                    <li key={key.id} className="border-b border-rule">
-                      <div
-                        className={`grid grid-cols-[minmax(0,1fr)_2.75rem] items-start gap-x-3 py-2.5 md:items-center ${COLUMNS}`}
-                      >
-                        <div className="min-w-0 md:col-start-1 md:row-start-1">
-                          {renaming?.id === key.id ? (
-                            <>
-                              <form
-                                className="flex items-center gap-1"
-                                onSubmit={(event) => {
-                                  event.preventDefault()
-                                  const value = renaming.value.trim()
-                                  if (!value) return
-                                  resetErrors()
-                                  update.mutate(
-                                    { keyId: key.id, body: { name: value } },
-                                    { onSuccess: () => setRenaming(null) },
-                                  )
-                                }}
-                              >
-                                <input
-                                  autoFocus
-                                  value={renaming.value}
-                                  aria-label={`Имя ключа «${key.name}»`}
-                                  onChange={(event) =>
-                                    setRenaming({ id: key.id, value: event.target.value })
-                                  }
-                                  onKeyDown={(event) => {
-                                    if (event.key === 'Escape') setRenaming(null)
-                                  }}
-                                  className="field min-h-11 min-w-0 flex-1 md:min-h-8"
-                                />
-                                <Button type="submit" size="sm" disabled={update.isPending}>
-                                  Сохранить
-                                </Button>
-                                <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>
-                                  Отмена
-                                </Button>
-                              </form>
-                              {update.isError ? (
-                                <p role="alert" className="mt-1 text-caption text-rust">
-                                  {describeError(update.error)}
-                                </p>
-                              ) : null}
-                            </>
-                          ) : (
-                            <>
-                              {/* A key that no longer works is set in the faint ink: the row
-                                says so before the word "отозван" is reached. */}
-                              <p
-                                title={key.name}
-                                className={`truncate text-body ${dead ? 'text-ink-faint' : 'text-ink'}`}
-                              >
-                                {key.name}
-                              </p>
-                              {usage ? (
-                                <p className="hidden text-caption text-ink-faint md:block">
-                                  {usage}
-                                </p>
-                              ) : null}
-                            </>
-                          )}
-                          {/* The phone has no columns, so the same facts sit under the name as
-                            captions - inside the cell, not across grid rows, or the 40px
-                            menu button would set the height of the name's row and leave a
-                            hole under it. */}
-                          <p className="text-caption text-ink-faint md:hidden">
-                            {rightsLabel(key.scopes)}
-                          </p>
-                          {/* The four facts the row calls its own: issued, last worked,
-                            still works. The phone has no columns, so the same four stand
-                            here - the issue date included, or the phone would read three. */}
-                          <p className="numeric font-mono text-caption text-ink-faint md:hidden">
-                            {createdLabel(key)} · {lastUsedLabel(key.last_used_at)} ·{' '}
-                            {stateLabel(key)}
-                            {usage ? ` · ${usage}` : ''}
-                          </p>
-                        </div>
-                        {/* Desktop reads the four facts as columns under their headings; the
-                          phone reads the same facts as two captions. One markup, two
-                          geometries - each cell named so the grid does not have to guess
-                          where it goes. */}
-                        <p className="hidden text-small text-ink-soft md:col-start-2 md:row-start-1 md:block">
-                          {rightsLabel(key.scopes)}
-                        </p>
-                        <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-3 md:row-start-1 md:block">
-                          {createdLabel(key)}
-                        </p>
-                        <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-4 md:row-start-1 md:block">
-                          {lastUsedLabel(key.last_used_at)}
-                        </p>
-                        <p className="numeric hidden whitespace-nowrap font-mono text-small text-ink-soft md:col-start-5 md:row-start-1 md:block">
-                          {stateLabel(key)}
-                        </p>
-                        <div className="col-start-2 row-start-1 justify-self-end md:col-start-6 md:row-start-1">
-                          {key.status === 'revoked' ? null : (
-                            <ActionsMenu
-                              label={`Действия с ключом «${key.name}»`}
-                              items={[
-                                {
-                                  label: 'Переименовать',
-                                  onSelect: () => {
-                                    resetErrors()
-                                    setRenaming({ id: key.id, value: key.name })
-                                  },
-                                },
-                                {
-                                  label: 'Новый секрет',
-                                  onSelect: () => {
-                                    resetErrors()
-                                    setConfirm({ kind: 'rotate', key })
-                                  },
-                                },
-                                {
-                                  label: 'Отозвать',
-                                  danger: true,
-                                  onSelect: () => {
-                                    resetErrors()
-                                    setConfirm({ kind: 'revoke', key })
-                                  },
-                                },
-                              ]}
-                            />
-                          )}
-                        </div>
-                      </div>
-
-                      {/* The second step stands under the row it is about: a band under a
-                          long table answers a click the reader made somewhere above the
-                          fold, and reads as nothing having happened. */}
-                      {confirm?.key.id === key.id ? (
-                        <section
-                          aria-label={confirm.kind === 'rotate' ? 'Смена секрета' : 'Отзыв ключа'}
-                          className="space-y-2 border-t border-rule-strong py-3"
-                        >
-                          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                            <p className="text-small text-ink-soft">
-                              {confirm.kind === 'rotate'
-                                ? `Новый секрет для «${confirm.key.name}». Прежний перестанет работать сразу, диалоги останутся.`
-                                : `«${confirm.key.name}» перестанет работать сразу, без возврата. Диалоги и журнал останутся.`}
-                            </p>
-                            {/* 8px, not 4: two bordered buttons closer than that read as one
-                                control split in two, and the safe choice must not look like
-                                half of the dangerous one. */}
-                            <div className="flex shrink-0 gap-2">
-                              <ConfirmInline
-                                actionLabel={
-                                  confirm.kind === 'rotate' ? 'Сменить секрет' : 'Отозвать'
-                                }
-                                variant={confirm.kind === 'rotate' ? 'primary' : 'danger'}
-                                busy={rotate.isPending || revoke.isPending}
-                                onCancel={() => setConfirm(null)}
-                                onConfirm={() => {
-                                  const { kind, key: target } = confirm
-                                  resetErrors()
-                                  if (kind === 'rotate') {
-                                    rotate.mutate(target.id, {
-                                      onSuccess: (result) => {
-                                        setConfirm(null)
-                                        setSecret({ name: result.key.name, value: result.secret })
-                                        setCreating(true)
-                                      },
-                                    })
-                                  } else {
-                                    revoke.mutate(target.id, { onSuccess: () => setConfirm(null) })
-                                  }
-                                }}
-                              />
-                            </div>
-                          </div>
-                          {confirmError ? (
-                            <ErrorNotice error={confirmError} title="Ключ не сохранён" />
-                          ) : null}
-                        </section>
-                      ) : null}
-                    </li>
-                  )
-                })}
+                {rows.map((key) => (
+                  <KeyRow
+                    key={key.id}
+                    row={key}
+                    renaming={renaming}
+                    onRename={setRenaming}
+                    confirm={confirm}
+                    onConfirm={setConfirm}
+                    onSecret={setSecret}
+                    resetErrors={resetErrors}
+                    update={update}
+                    rotate={rotate}
+                    revoke={revoke}
+                  />
+                ))}
               </ul>
             </div>
           )}

@@ -56,16 +56,49 @@ serve() {  # file, port
   return 1
 }
 
+# Two things this loop got wrong once and must not again: a quant whose eval died at row 19 of 108
+# was reported as if 19 were the test, and the script still exited 0. So every attempt resumes with
+# `--out` as its own resume source, a wedged server is restarted instead of waited out, the port is polled until free
+# (Metal does not release the previous model instantly, and the next server then answers 500), and
+# the row count decides the exit code.
+rceval=0
 for quant in Q8_0:8092 Q4_K_M:8093; do
   name=${quant%%:*}; port=${quant##*:}
   file="$OUT/LFM3-1.7B-plain-$name.gguf"
-  [ -f "$file" ] || { say "$file is missing"; exit 1; }
+  out="$EVAL_DIR/$TAG-$name-test.jsonl"
+  [ -s "$file" ] || { say "$file is missing"; exit 1; }
+  total=$(wc -l <"$ROWS")
+  for _ in $(seq 1 30); do
+    curl -sf -m 2 "http://127.0.0.1:$port/health" >/dev/null 2>&1 || break
+    sleep 2
+  done
   say "4/5 serve $name on :$port"
   serve "$file" "$port" || exit 1
-  say "ask the test split ($(wc -l <"$ROWS") rows) of $name"
-  timeout 7200 uv run python labs/lfm3_eval.py --rows "$ROWS" \
-    --endpoint "http://127.0.0.1:$port" --out "$EVAL_DIR/$TAG-$name-test.jsonl" 2>&1 | tail -14
+  have=0
+  for attempt in 1 2 3 4; do
+    have=$( [ -f "$out" ] && wc -l <"$out" || echo 0 )
+    [ "$have" -ge "$total" ] && break
+    say "ask the test split ($total rows) of $name — попытка $attempt, уже $have"
+    timeout 7200 uv run python labs/lfm3_eval.py --rows "$ROWS" \
+      --endpoint "http://127.0.0.1:$port" --out "$out" 2>&1 | tail -6
+    now=$( [ -f "$out" ] && wc -l <"$out" || echo 0)
+    say "  $name: $now из $total"
+    [ "$now" -ge "$total" ] && break
+    if ! curl -sf -m 5 "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
+      say "  сервер :$port не отвечает — перезапускаю"
+      kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null; SERVER=
+      for _ in $(seq 1 30); do
+        curl -sf -m 2 "http://127.0.0.1:$port/health" >/dev/null 2>&1 || break
+        sleep 2
+      done
+      serve "$file" "$port" || { rceval=1; break; }
+    fi
+    [ "$now" -eq "$have" ] && [ "$attempt" -ge 3 ] && { say "  счёт не двигается — оставляю как есть"; break; }
+  done
   kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null; SERVER=
+  final=$( [ -f "$out" ] && wc -l <"$out" || echo 0)
+  if [ "$final" -ge "$total" ]; then say "  $name полный: $final/$total"
+  else say "  $name НЕПОЛНЫЙ: $final/$total"; rceval=1; fi
 done
 
 say "5/5 report"
@@ -73,3 +106,5 @@ timeout 300 uv run python labs/lfm3_report.py \
   "$EVAL_DIR/$TAG-Q8_0-test.jsonl" "$EVAL_DIR/$TAG-Q4_K_M-test.jsonl" \
   --label "$TAG Q8_0" --label "$TAG Q4_K_M" 2>&1 | tail -40
 say "done; artefacts in $OUT and $EVAL_DIR/$TAG-*-test.jsonl"
+# The report above is a picture, not a gate: the exit code says whether the picture is complete.
+[ "$rceval" -eq 0 ] || { say "поведенческий прогон неполный — код 1"; exit 1; }

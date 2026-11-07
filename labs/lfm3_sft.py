@@ -41,6 +41,14 @@ from typing import Any
 
 MODEL_ID = "LiquidAI/LFM3-1.7B"
 
+# Cumulative SDPA kernel choices: the number that says whether the fast path is the one running.
+ATTN_STATS = {"efficient": 0, "fallback": 0}
+
+# `torchrun --nproc_per_node 2` starts two of these. Both run the callbacks, both write the
+# history and both push, which turns one curve into two interleaved copies of itself and makes
+# the Hub a race between ranks. Only the first rank owns the artifacts; the second trains.
+IS_MAIN = os.environ.get("RANK", "0") == "0"
+
 # Attention, the gated short convolutions and the MLP. `gate_proj` (the per-head output gate)
 # is optional in the notebook and is not needed for a format/behaviour task.
 LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj", "out_proj", "w1", "w2", "w3"]
@@ -53,23 +61,65 @@ def read(path: pathlib.Path) -> list[dict[str, Any]]:
 
 
 def append(path: pathlib.Path, row: dict[str, Any]) -> None:
+    if not IS_MAIN:
+        return
     with path.open("a", encoding="utf-8") as sink:
         sink.write(json.dumps(row, ensure_ascii=False) + "\n")
         sink.flush()
 
 
+def hub_checkpoints(root: pathlib.Path) -> list[pathlib.Path]:
+    """The checkpoints a pulled snapshot actually contains, oldest first.
+
+    Rank 0 writes them into `out/hub`, rank 1 reads the same place after the marker appears.
+    Deciding "what do we resume from" anywhere else is how the two ranks end up on different
+    steps - the failure that killed the first run: rank 1 kept the literal `hub` and asked the
+    trainer for a directory of that name.
+    """
+    if not root.is_dir():
+        return []
+    found = [path for path in root.glob("checkpoint-*") if path.is_dir()]
+    return sorted(found, key=lambda path: int(path.name.split("-")[-1]))
+
+
+def select_rows(
+    rows: list[dict[str, Any]],
+    lengths: list[int],
+    max_length: int = 0,
+    longest: int = 0,
+    limit: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """Keep what fits `max_length`, then either the `longest` of those or the first `limit`.
+
+    Returns the rows and how many went over the window. `longest` exists for the probe: a run
+    that dies on the worst sample should die in the probe and not at step 70, after the hub
+    has already collected a checkpoint from a window that does not fit.
+    """
+    pairs = list(zip(rows, lengths, strict=True))
+    kept = [(row, n) for row, n in pairs if not max_length or n <= max_length]
+    dropped = len(pairs) - len(kept)
+    if longest:
+        kept = sorted(kept, key=lambda pair: pair[1], reverse=True)[:longest]
+    elif limit:
+        kept = kept[:limit]
+    return [row for row, _ in kept], dropped
+
+
 def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dict[str, float]:
     """A truncated prompt silently teaches answering from half a window: measure it first."""
-    lengths = []
+    per_row = []
     for row in rows:
         text = tokenizer.apply_chat_template(
             row["prompt"] + row["completion"],
             tokenize=False,
             add_generation_prompt=False,
+            # The tool schema lands in the system prompt: measuring without it undercounts
+            # every deep sample by the schema and hides a template that rejects the row.
+            tools=row.get("tools"),
             **row["chat_template_kwargs"],
         )
-        lengths.append(len(tokenizer(text, add_special_tokens=False)["input_ids"]))
-    lengths.sort()
+        per_row.append(len(tokenizer(text, add_special_tokens=False)["input_ids"]))
+    lengths = sorted(per_row)
     stats = {
         "p50": lengths[len(lengths) // 2],
         "p90": lengths[int(len(lengths) * 0.9)],
@@ -81,6 +131,7 @@ def length_report(tokenizer: Any, rows: list[dict[str, Any]], limit: int) -> dic
         f"above max_length {stats['over']}/{len(lengths)}"
     )
     stats["lengths"] = lengths
+    stats["per_row"] = per_row  # file order: `select_rows` ranks by it
     return stats
 
 
@@ -98,8 +149,13 @@ def make_callback(
     from transformers import TrainerCallback
 
     def sample(model: Any, probe: dict[str, Any], step: int) -> None:
+        # `tools` is not decoration: without the schema the model invents parameter names
+        # (`query`, `language`, `origin` - none of which the deployed tool accepts), and the
+        # probe then reports a call shape the trainer never asked for. The deployed passes pass
+        # the schema, so the probe must too.
         text = tokenizer.apply_chat_template(
             probe["prompt"],
+            tools=probe.get("tools"),
             tokenize=False,
             add_generation_prompt=True,
             **probe["chat_template_kwargs"],
@@ -161,12 +217,16 @@ def make_callback(
                 if torch.cuda.is_available()
                 else None,
                 "steps_per_s": round(rate, 4),
+                "sdpa_efficient": ATTN_STATS["efficient"],
+                "sdpa_fallback": ATTN_STATS["fallback"],
                 "elapsed_min": round(elapsed / 60, 1),
                 "eta_min": round((cfg.max_steps - state.global_step) / rate / 60, 1)
                 if cfg.max_steps and cfg.max_steps > 0
                 else None,
             }
             append(metrics_path, row)
+            if not IS_MAIN:
+                return
             print(
                 f"step {row['step']} ep {row['epoch']} loss {row['loss']} eval {row['eval_loss']} "
                 f"lr {row['lr']} |gn| {row['grad_norm']} vram {row['peak_vram_gib']}GiB "
@@ -185,6 +245,8 @@ def make_callback(
             """Loss says the model fits; samples say it behaves."""
             # transformers 5 dropped `control.model` and the callback no longer carries the
             # model, so the trainer is handed in through the holder right after construction.
+            if not IS_MAIN:
+                return
             trainer = self.holder.get("trainer")
             model = getattr(trainer, "model", None)
             if model is None:
@@ -208,6 +270,11 @@ def make_callback(
 def hub_pusher(repo: str, out: pathlib.Path) -> Any:
     """Upload each checkpoint as it lands; a reclaim must cost minutes, not the epoch.
 
+    The checkpoints alone do not say whether the run is healthy: the loss curve, the probe
+    answers and the config travel with them to `logs/`. `--resume hub` reads them back, so a
+    second session continues the same curve instead of starting a new file at step 0 and the
+    operator can read the progress while no session exists at all.
+
     Runs in a thread: a slow upload may not stall training, and a failed upload may not kill
     it - the local copy is the source of truth, the hub is the backup.
     """
@@ -219,22 +286,35 @@ def hub_pusher(repo: str, out: pathlib.Path) -> Any:
     lock = threading.Lock()
     state = {"thread": None}
 
-    def push(path: pathlib.Path, label: str) -> None:
-        def run() -> None:
-            try:
-                api.create_repo(repo, repo_type="model", exist_ok=True, private=True)
+    def run(path: pathlib.Path | None, label: str) -> None:
+        try:
+            api.create_repo(repo, repo_type="model", exist_ok=True, private=True)
+            if path is not None:
                 api.upload_folder(
                     folder_path=str(path),
                     repo_id=repo,
                     path_in_repo=path.name,
                     commit_message=label,
                 )
-                print(f"pushed {path.name} to {repo}", flush=True)
-            except Exception as exc:  # the run keeps going: local checkpoints are complete
-                print(f"push failed for {path.name}: {type(exc).__name__}: {exc}", flush=True)
+            for name in ("metrics.jsonl", "samples.jsonl", "run.json"):
+                log = out / name
+                if not log.exists():
+                    continue
+                api.upload_file(
+                    path_or_fileobj=str(log),
+                    path_in_repo=f"logs/{name}",
+                    repo_id=repo,
+                    commit_message=label,
+                )
+            print(f"pushed {path.name if path else 'logs'} to {repo}", flush=True)
+        except Exception as exc:  # the run keeps going: local checkpoints are complete
+            print(f"push failed for {label}: {type(exc).__name__}: {exc}", flush=True)
 
+    def push(path: pathlib.Path | None, label: str) -> None:
+        if not IS_MAIN:
+            return
         with lock:
-            state["thread"] = threading.Thread(target=run, daemon=False)
+            state["thread"] = threading.Thread(target=run, args=(path, label), daemon=False)
             state["thread"].start()
 
     def join() -> None:
@@ -244,6 +324,50 @@ def hub_pusher(repo: str, out: pathlib.Path) -> Any:
             thread.join(timeout=1800)
 
     return push, join
+
+
+def fast_attention() -> Any:
+    """Ask SDPA for the memory-efficient kernel instead of letting it fall back to math.
+
+    Measured on this T4 at 7680 tokens with a bool causal+window mask: the efficient kernel
+    needs 0.47 GiB, the math fallback asks for 3.52 GiB of fp32 scores - and the math fallback
+    is what the default chooser picked inside the trainer's backward, which is the OOM that
+    kept 8192 out of reach. Forcing the kernel is a rounding difference, not a different
+    computation, and the fallback stays: a shape the kernel refuses still gets an answer.
+    """
+    import torch
+    import torch.nn.functional as F
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    original = F.scaled_dot_product_attention
+
+    def wrapper(query: Any, key: Any, value: Any, *args: Any, **kw: Any) -> Any:
+        if kw.pop("enable_gqa", False):
+            # The memory-efficient kernel has no grouped-query variant: `enable_gqa=True` sends
+            # SDPA to the math fallback, whose fp32 (heads, seq, seq) scores are 3.5 GiB at
+            # 7680 tokens - the OOM. Expanding the four KV heads to sixteen costs 60 MB and is
+            # the same arithmetic.
+            repeat = max(query.shape[1] // key.shape[1], 1)
+            key = key.repeat_interleave(repeat, dim=1)
+            value = value.repeat_interleave(repeat, dim=1)
+        if query.is_cuda and query.dtype in (torch.float16, torch.bfloat16):
+            try:
+                with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+                    out = original(query, key, value, *args, **kw)
+                ATTN_STATS["efficient"] += 1
+                return out
+            except RuntimeError:
+                ATTN_STATS["fallback"] += 1
+                if ATTN_STATS["fallback"] <= 3:
+                    print(
+                        f"sdpa: efficient refused for {tuple(query.shape)}, "
+                        f"mask {kw.get('attn_mask') is not None}, falling back",
+                        flush=True,
+                    )
+        return original(query, key, value, *args, **kw)
+
+    F.scaled_dot_product_attention = wrapper
+    return ATTN_STATS
 
 
 def sliced_trainer_class() -> Any:
@@ -270,6 +394,14 @@ def sliced_trainer_class() -> Any:
             inputs = dict(inputs)
             labels = inputs.pop("labels")
             length = inputs["input_ids"].shape[1]
+            # A one-sample batch is never padded, so an all-ones mask carries no information -
+            # and it is not free: it sends transformers' SDPA wrapper down the additive-mask
+            # path, SDPA then refuses the memory-efficient kernel, and the math fallback
+            # materialises an fp32 (heads, seq, seq) score matrix. At 8192 that is 4.00 GiB per
+            # full-attention layer, which is exactly the allocation that made 8192 OOM.
+            attention = inputs.get("attention_mask")
+            if attention is not None and bool(attention.all()):
+                inputs.pop("attention_mask")
             keep = int((labels != -100).sum(dim=1).max())
             keep = max(min(keep, length - 1), 1)
             # Causal shift: the logits at position p score the label at p + 1. Ask for one extra
@@ -330,6 +462,27 @@ def self_check_loss() -> None:
     assert next_loss < 0.01, f"shift is wrong: a perfect predictor scores {next_loss:.3f}"
     assert copy_loss > 5.0, f"shift is missing: a copy model scores {copy_loss:.3f}"
 
+    captured: dict[str, Any] = {}
+
+    class Watching(Stub):
+        def __call__(self, **kw: Any) -> Any:
+            captured.update(kw)
+            return super().__call__(**kw)
+
+    share.compute_loss(
+        runner,
+        Watching(1),
+        {
+            "input_ids": ids,
+            "labels": labels,
+            "attention_mask": torch.ones_like(ids),
+        },
+    )
+    # An all-ones mask is not information, and transformers turns it into an additive mask that
+    # costs the memory-efficient SDPA kernel: 4.00 GiB of fp32 scores at 8192 tokens.
+    assert "attention_mask" not in captured, "an all-ones mask reached the model and will OOM 8k"
+    print("self-check: all-ones attention_mask dropped", flush=True)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="lfm3_sft", description=__doc__.splitlines()[0])
@@ -346,6 +499,12 @@ def main() -> int:
     parser.add_argument("--save-steps", type=int, default=100)
     parser.add_argument("--eval-steps", type=int, default=100)
     parser.add_argument(
+        "--logging-steps",
+        type=int,
+        default=5,
+        help="как часто писать строку в metrics.jsonl; 1 - когда шагов мало",
+    )
+    parser.add_argument(
         "--patience", type=int, default=3, help="early-stop evals without gain, 0 = off"
     )
     parser.add_argument(
@@ -356,6 +515,24 @@ def main() -> int:
     )
     parser.add_argument(
         "--limit", type=int, default=0, help="keep only N train samples (smoke test)"
+    )
+    parser.add_argument(
+        "--longest",
+        type=int,
+        default=0,
+        help="probe instead of train: N longest samples that fit --max-length",
+    )
+    parser.add_argument(
+        "--optim",
+        default="adamw_torch",
+        choices=("adamw_torch", "adamw_8bit", "adafactor"),
+        help="8-bit Adam and Adafactor drop ~0.15 GiB of optimiser state; on a T4 that is a window",
+    )
+    parser.add_argument(
+        "--no-fast-attn",
+        action="store_false",
+        dest="fast_attn",
+        help="let SDPA pick, even when it picks the fp32 math kernel (see fast_attention)",
     )
     parser.add_argument("--max-steps", type=int, default=-1, help="stop after N optimizer steps")
     parser.add_argument(
@@ -389,13 +566,37 @@ def main() -> int:
     metrics_path, samples_path = out / "metrics.jsonl", out / "samples.jsonl"
 
     use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
+    if torch.cuda.is_available():
+        # T4 is SM75: no flash attention, and the math kernel materialises an (heads, seq, seq)
+        # score matrix in fp32 - 3.5 GiB at 7680, which is the whole backward budget. The
+        # memory-efficient kernel is the only backend that fits, and it changes the result by
+        # rounding, not by logic.
+        torch.backends.cuda.enable_flash_sdp(True)
+        torch.backends.cuda.enable_mem_efficient_sdp(True)
+        if args.fast_attn:
+            fast_attention()
     dtype = torch.bfloat16 if use_bf16 else torch.float16
     device = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
-    print(f"device={device} dtype={dtype}")
+    bf16_ok = torch.cuda.is_bf16_supported(including_emulation=False)
+    print(f"device={device} dtype={dtype} bf16_ok={bf16_ok} fp16={not use_bf16}")
 
     tokenizer = AutoTokenizer.from_pretrained(
         args.model, trust_remote_code=True, padding_side="left"
     )
+    # The flag was declared and never read, so "T4 cannot hold the fp16 head over a 9k window"
+    # was a comment about a path that did not exist: every run loaded fp16 and died in the
+    # backward at 8192 tokens. Quantising the base is what makes 8k fit on 15 GB, and the adapter
+    # still lands on the fp16 base at merge time, so serving is unchanged.
+    quantization = None
+    if args.qlora:
+        from transformers import BitsAndBytesConfig
+
+        quantization = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=dtype,
+            bnb_4bit_use_double_quant=True,
+        )
     model = AutoModelForCausalLM.from_pretrained(
         # No device_map="auto": accelerate then decides to "offload to the cpu" by leaving
         # parameters on the meta device, and the first backward dies with
@@ -405,30 +606,37 @@ def main() -> int:
         dtype=dtype,
         device_map={"": 0},
         trust_remote_code=True,
+        **({"quantization_config": quantization} if quantization else {}),
     )
-    print(f"parameters: {model.num_parameters():,}")
+    if quantization is not None:
+        from peft import prepare_model_for_kbit_training
+
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    print(f"parameters: {model.num_parameters():,} qlora={args.qlora}")
 
     train_rows = read(data / "train.jsonl")
     val_rows = read(data / "val.jsonl")
-    if args.limit:
-        train_rows = train_rows[: args.limit]
-        val_rows = val_rows[: max(2, args.limit // 4)]
     stats = length_report(tokenizer, train_rows, args.max_length)
-    if stats["over"]:
-        # Truncation cuts the completion, and the loss lives there: a cut sample teaches
-        # nothing but noise. Drop it and say so.
-        keep = [
-            r for r, n in zip(train_rows, stats["lengths"], strict=True) if n <= args.max_length
-        ]
-        print(f"dropped {len(train_rows) - len(keep)} over-long samples")
-        train_rows = keep
+    # Truncation cuts the completion, and the loss lives there: a cut sample teaches nothing
+    # but noise. Drop it and say so.
+    train_rows, dropped = select_rows(
+        train_rows, stats["per_row"], args.max_length, args.longest, args.limit
+    )
+    if dropped:
+        print(f"dropped {dropped} over-long samples")
+    if args.longest:
+        print(f"probe on the {len(train_rows)} longest samples that fit")
+    if args.limit:
+        val_rows = val_rows[: max(2, args.limit // 4)]
     probes = val_rows[:SAMPLES]
     print(f"train {len(train_rows)}, val {len(val_rows)}, probes {len(probes)}")
 
     def to_dataset(rows: list[dict[str, Any]]) -> Dataset:
-        return Dataset.from_list(
-            [{k: row[k] for k in ("prompt", "completion", "chat_template_kwargs")} for row in rows]
-        )
+        # `tools` travels with the row: the template renders the schema into the system
+        # prompt, so a row trained without it teaches a model that has never seen the
+        # tool definition it is asked to call.
+        keep = ("prompt", "completion", "chat_template_kwargs", "tools")
+        return Dataset.from_list([{key: row[key] for key in keep if key in row} for row in rows])
 
     peft_config = LoraConfig(
         r=args.rank,
@@ -456,7 +664,7 @@ def main() -> int:
         warmup_steps=max(1, int(0.03 * planned)),
         weight_decay=0.01,
         max_grad_norm=1.0,
-        optim="adamw_torch",
+        optim=args.optim,
         seed=args.seed,
         data_seed=args.seed,
         max_length=args.max_length,
@@ -464,7 +672,7 @@ def main() -> int:
         completion_only_loss=True,
         bf16=use_bf16,
         fp16=not use_bf16,
-        logging_steps=5,
+        logging_steps=args.logging_steps,
         logging_first_step=True,
         save_strategy="steps",
         save_steps=args.save_steps,
@@ -513,6 +721,10 @@ def main() -> int:
                 "model": args.model,
                 "args": vars(args),
                 "tokens": stats,
+                # What `440 steps` in the runner log and in the pulse mean. Without it the
+                # status line printed a number from the previous dataset while the box was
+                # already training the next one.
+                "steps": {"planned": trainer.state.max_steps},
                 "device": device,
                 "dtype": str(dtype),
                 "versions": {
@@ -527,25 +739,77 @@ def main() -> int:
     )
 
     resume = args.resume
-    if resume == "hub" and args.push_to_hub:
-        from huggingface_hub import hf_hub_download, snapshot_download
+    if push is not None:
+        # Exercise the upload path on the first minute, not at step ten: a push bug that only
+        # surfaces at the first checkpoint costs a session, a push bug that surfaces now costs
+        # one line in the log.
+        push(None, "run config")
+    needs_pull = resume == "hub" and bool(args.push_to_hub)
+    ready = out / "hub" / ".ready"
+    if needs_pull and IS_MAIN:
+        ready.unlink(missing_ok=True)
+    if needs_pull and not IS_MAIN:
+        # The second rank must not read a directory the first one is still writing: it waits for
+        # the marker instead of downloading the same checkpoint into the same place at the same
+        # time. A dead first rank leaves nothing to wait for, and a fresh start is not the answer
+        # either - resuming from a different step than rank 0 trains a model against itself.
+        deadline = time.time() + 900
+        while not ready.exists() and time.time() < deadline:
+            time.sleep(2)
+        if not ready.exists():
+            raise SystemExit("rank 0 не выложил чекпоинт за 15 минут: резюме не состоится")
+    if needs_pull and IS_MAIN:
+        from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
+        # `None` means "the hub had nothing to offer", which is not the same as "use whatever
+        # directory exists": a free Colab runtime is reused across sessions, and /content/runs
+        # still holds the mirror of the previous run. v1.1 started on v1's checkpoint-40 that
+        # way - a run on the fixed dataset silently carried the broken one's weights.
+        pulled: pathlib.Path | None = None
         try:
-            pulled = pathlib.Path(snapshot_download(args.push_to_hub, local_dir=str(out / "hub")))
+            # Only the newest checkpoint: the repo holds every one of them, they are ~180 MB
+            # each, and pulling nineteen of them to continue from the nineteenth wastes ten
+            # minutes of a three-hour session on a relocation that happens often.
+            names = HfApi().list_repo_files(args.push_to_hub, repo_type="model")
+            steps = sorted(
+                {
+                    int(first.split("-")[1])
+                    for first in (name.split("/")[0] for name in names)
+                    if first.startswith("checkpoint-") and first.split("-")[1].isdigit()
+                }
+            )
+            if steps:
+                pulled = pathlib.Path(
+                    snapshot_download(
+                        args.push_to_hub,
+                        local_dir=str(out / "hub"),
+                        allow_patterns=[f"checkpoint-{steps[-1]}/*"],
+                    )
+                )
         except Exception as exc:  # a fresh repo is a fresh start, not a crash
             print(f"hub: no checkpoint to resume ({type(exc).__name__})", flush=True)
-            pulled = out / "hub"
-        for name in ("metrics.jsonl", "samples.jsonl"):
+        # Logs belong to a checkpoint, not to a repository: pulling them on a fresh start splices
+        # the previous run's loss (and its step count) into this one, and the pulse then reports
+        # a step of a run that no longer exists. v1.1 hit exactly that after its first attempt.
+        for name in ("metrics.jsonl", "samples.jsonl") if pulled else ():
             try:
                 local = hf_hub_download(
                     args.push_to_hub, f"logs/{name}", local_dir=str(out / "hub")
                 )
                 (out / name).write_text(pathlib.Path(local).read_text())
             except Exception:
-                pass
-        found = sorted(pulled.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
-        resume = str(found[-1]) if found else None
-        print(f"pulled {len(found)} checkpoints from the hub", flush=True)
+                # The same trap for the curve: a stale metrics.jsonl would splice the previous
+                # run's loss into this one, and the pulse reads exactly that file.
+                (out / name).unlink(missing_ok=True)
+        print(f"pulled {pulled or 'nothing'} from the hub", flush=True)
+        ready.parent.mkdir(parents=True, exist_ok=True)
+        ready.write_text("ok", encoding="utf-8")
+    # Both ranks read the same directory, so both continue from the same step: the branch above
+    # decides who downloads, never what the run resumes from.
+    keep = hub_checkpoints(out / "hub")
+    if needs_pull:
+        resume = str(keep[-1]) if keep else None
+        print(f"resume from the hub: {resume or 'fresh start'}", flush=True)
     if resume == "true":
         checkpoints = sorted(
             (out / "lora").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1])
@@ -578,6 +842,11 @@ def main() -> int:
         tokenizer.save_pretrained(str(out / "merged"))
         print(f"merged model saved to {out / 'merged'}")
     if join is not None:
+        join()
+        # The last push races the last eval: at `max_steps` the trainer saves and pushes before
+        # `on_evaluate` has appended its probe answers, so the hub keeps a samples.jsonl one eval
+        # short (measured: 3 of 6 probes on the v2 epoch). One more push closes the run complete.
+        push(None, "final logs")
         join()
     print(f"metrics: {metrics_path}\nsamples: {samples_path}")
     return 0

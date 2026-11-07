@@ -9,10 +9,11 @@ from litestar.params import JSONBody
 from ocrrag_core import StoreFilter
 from ocrrag_services import Principal
 
+from ..openapi import SEARCH_ERRORS
 from ..schemas import SearchRequest, SearchResponse
 
 
-@post("/search", status_code=200)
+@post("/search", status_code=200, responses=SEARCH_ERRORS)
 async def search(
     data: JSONBody[SearchRequest], principal: NamedDependency[Principal], state: State
 ) -> SearchResponse:

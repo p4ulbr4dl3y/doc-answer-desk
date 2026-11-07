@@ -18,12 +18,13 @@ from ocrrag_services import (
     SessionInfo,
 )
 
+from ..openapi import SESSION_ERRORS
 from ..schemas import RenameRequest, SessionsResponse
 
 _SessionId = Annotated[str, FromPath[str], Parameter(pattern=SESSION_ID_PATTERN)]
 
 
-@get("/sessions")
+@get("/sessions", responses=SESSION_ERRORS)
 async def list_recorded_sessions(
     principal: NamedDependency[Principal],
     state: State,
@@ -41,7 +42,7 @@ async def list_recorded_sessions(
     return SessionsResponse(sessions=page.sessions, next_before=page.next_before)
 
 
-@get("/sessions/{session_id:str}")
+@get("/sessions/{session_id:str}", responses=SESSION_ERRORS)
 async def recorded_session(
     session_id: _SessionId,
     principal: NamedDependency[Principal],
@@ -53,7 +54,7 @@ async def recorded_session(
     return await state.chat.read_session(principal, session_id, limit=limit, before=before)
 
 
-@patch("/sessions/{session_id:str}", status_code=200)
+@patch("/sessions/{session_id:str}", status_code=200, responses=SESSION_ERRORS)
 async def rename_recorded_session(
     session_id: _SessionId,
     data: JSONBody[RenameRequest],
@@ -68,7 +69,7 @@ async def rename_recorded_session(
     return await state.chat.rename_session(principal, session_id, data.title)
 
 
-@delete("/sessions/{session_id:str}", status_code=204)
+@delete("/sessions/{session_id:str}", status_code=204, responses=SESSION_ERRORS)
 async def delete_recorded_session(
     session_id: _SessionId,
     principal: NamedDependency[Principal],

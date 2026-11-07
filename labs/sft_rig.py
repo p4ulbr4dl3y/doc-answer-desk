@@ -36,6 +36,15 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "sft_spec.tmpl.yaml"
 OPENCODE_URL = "https://opencode.ai/inference/go/openai/v1"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
+CORPUS = os.environ.get("OCRRAG_CORPUS", "doc2seek-distill")
+CORPUS_VERSION = os.environ.get("OCRRAG_CORPUS_VERSION", "uocr2-q4km-ru-20261028")
+USER_AGENT = os.environ.get("ANSWERER_USER_AGENT", "opencode/1.0")
+REASONING_EFFORT = os.environ.get("ANSWERER_REASONING_EFFORT", "none")
+MAX_TOKENS = os.environ.get("ANSWERER_MAX_TOKENS", "1200")
+# The reranker can live behind a tunnel; the key is empty for the local server.
+RERANK_BASE_URL = os.environ.get("RERANK_BASE_URL", "http://127.0.0.1:8090")
+RERANK_KEY = os.environ.get("RERANK_API_KEY", "")
+RERANK_TIMEOUT_S = os.environ.get("RERANK_TIMEOUT_S", "120")
 
 DSN = os.environ.get("OCRRAG_DSN", "postgresql://yegor@127.0.0.1:5432/ocrrag")
 NS_SUFFIX = os.environ.get("OCRRAG_NS_SUFFIX", "539ccb02")
@@ -65,10 +74,27 @@ def render_spec(prompt_file: Path | None = None) -> Path:
     # to be able to point at a second provider without the template and the file disagreeing.
     text = (
         text.replace("__OPENCODE_KEY__", key)
+        .replace("__CORPUS__", CORPUS)
+        .replace("__CORPUS_VERSION__", CORPUS_VERSION)
         .replace("__ANSWERER_BASE_URL__", os.environ.get("ANSWERER_BASE_URL", OPENCODE_URL))
         .replace("__ANSWERER_MODEL__", os.environ.get("ANSWERER_MODEL", DEFAULT_MODEL))
         .replace("__ANSWERER_KEY__", os.environ.get("ANSWERER_API_KEY", key))
-        .replace("__OPENCODE_SESSION__", _session())
+        .replace("__OPENCODE_SESSION__", os.environ.get("ANSWERER_SESSION") or _session())
+        .replace("__ANSWERER_USER_AGENT__", USER_AGENT)
+        .replace("__ANSWERER_MAX_TOKENS__", MAX_TOKENS)
+        .replace(
+            "        # __REASONING_EFFORT_PLAIN__",
+            f"        reasoning_effort: {REASONING_EFFORT}" if REASONING_EFFORT else "",
+        )
+        .replace(
+            "      # __REASONING_EFFORT_AGENT__",
+            f"      extra_body:\n        reasoning_effort: {REASONING_EFFORT}"
+            if REASONING_EFFORT
+            else "      extra_body: {}",
+        )
+        .replace("__RERANK_BASE_URL__", RERANK_BASE_URL)
+        .replace("__RERANK_KEY__", RERANK_KEY)
+        .replace("__RERANK_TIMEOUT_S__", RERANK_TIMEOUT_S)
         .replace("__DSN__", DSN)
         .replace("__NS_TABLE__", TABLE)
     )

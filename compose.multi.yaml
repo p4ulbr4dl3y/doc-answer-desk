@@ -1,0 +1,98 @@
+# ocrrag multi-node stack: Postgres + pgvector, two or more api replicas, web edge.
+#
+#   cp .env.example .env          # set POSTGRES_PASSWORD; backends must all be pg
+#   openssl rand -hex 32 > tokens.txt   # the SAME file everywhere, mounted read-only
+#   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#   docker compose -f compose.multi.yaml up -d --build
+#
+# Replicas are stateless: sessions, keys/audit, uploads (blobs) and the ingest job queue
+# live in Postgres (OCRAG_*_BACKEND=pg / OCRAG_BLOBS=pg). The api replicas publish no
+# ports — the web edge is the only door. Forwarded client headers are trusted only from
+# OCRAG_TRUSTED_PROXIES (set it to the actual edge networks for your deployment). Scale in place:
+#   docker compose -f compose.multi.yaml up -d --scale api=3
+# For several physical machines, run the same pieces against one external Postgres (any
+# DSN via the *_DSN vars); see docs/multi-node.md. Mixed backends across replicas are a
+# footgun: every replica must agree on OCRAG_*_BACKEND / OCRAG_BLOBS — there is no
+# failover between "this node reads the file journal" and "that node reads Postgres".
+
+name: ocrrag-multi
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
+      POSTGRES_DB: ${POSTGRES_DB:-ocrrag}
+    ports:
+      # Loopback so the host CLI (default DSN 127.0.0.1:55432) and pg_dump work.
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  api:
+    build: .
+    image: ocrrag-api:latest
+    env_file: .env
+    environment:
+      OCRAG_AUTH: ${OCRAG_AUTH:-token}
+      OCRAG_AUTH_TOKENS_FILE: /run/tokens.txt
+      OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      # All shared state in Postgres, password from .env (one secret, one place).
+      OCRAG_SESSIONS_BACKEND: ${OCRAG_SESSIONS_BACKEND:-pg}
+      OCRAG_SESSIONS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_KEYS_BACKEND: ${OCRAG_KEYS_BACKEND:-pg}
+      OCRAG_KEYS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-pg}
+      OCRAG_BLOBS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      # One-shot migrations (keys.json, file job journal): point at a mounted path,
+      # restart once, then unset. Idempotent; safe to re-run.
+      # OCRAG_KEYS_IMPORT: /app/data/keys.json
+      # OCRAG_JOBS_IMPORT: /app/data/jobs
+    # No host ports: only the web edge answers. Sessions/queue/blobs are in Postgres,
+    # so any replica can serve any request.
+    volumes:
+      - ./tokens.txt:/run/tokens.txt:ro
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+      # B3a alternative: a shared POSIX mount (NFS/CSI) visible to every node, then
+      # OCRAG_BLOBS=fs + OCRAG_UPLOADS_ROOT=/data/uploads on ALL of them — one mode, or
+      # documents vanish depending on which replica answered.
+      # - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  web:
+    build: ./apps/web
+    image: ocrrag-web:latest
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      # Start after the replicas exist; per-request DNS resolves whichever is up.
+      - api
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+volumes:
+  pgdata:
+  # uploads:   # B3a only: shared uploads volume for OCRAG_BLOBS=fs

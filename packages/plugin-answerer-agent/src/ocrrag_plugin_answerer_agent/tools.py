@@ -1,13 +1,18 @@
-"""The only tool: search through the core's retrieval facades.
+"""The tools a searcher calls: retrieval, and the decision to stop.
 
-No store access, no second index, no reranking here. The tool validates model arguments,
-calls the facade and formats hits compactly so a 40-hit retrieval does not flood the
-context window. Scores are deliberately omitted: after reranking they are logits, and
-after fusion they are RRF constants - the order already carries the ranking.
+No store access, no second index, no reranking here. `search_documents` validates model
+arguments, calls the facade and formats hits compactly so a 40-hit retrieval does not
+flood the context window. Scores are deliberately omitted: after reranking they are
+logits, and after fusion they are RRF constants - the order already carries the ranking.
 
-The tool takes one to three queries in one call. The core fuses them (`MultiSearchFn`),
-so the model gets one ranked list instead of three lists it would merge badly, and the
-rerank stays anchored on the question as asked.
+`search_documents` takes one to three queries in one call. The core fuses them
+(`MultiSearchFn`), so the model gets one ranked list instead of three lists it would merge
+badly, and the rerank stays anchored on the question as asked.
+
+`finish_search` exists only in `mode: search` (ADR-0070). It carries one boolean and no
+text: an agent that only finds fragments must be able to say "the window is ready", and a
+stop that also answers would put the answer back inside the agent, which is the part the
+deep pass measured as broken.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from ocrrag_lib_answer import EMPTY_RESULT, cut_at_boundary, format_hits
 from pydantic import Field
 
 SEARCH_TOOL_NAME = "search_documents"
+FINISH_TOOL_NAME = "finish_search"
 MAX_QUERY_CHARS = 512
 MAX_QUERIES = 3
 MAX_DOCUMENT_IDS = 20
@@ -75,8 +81,41 @@ SEARCH_TOOL: Final[dict[str, Any]] = {
     },
 }
 
+FINISH_TOOL: Final[dict[str, Any]] = {
+    "type": "function",
+    "function": {
+        "name": FINISH_TOOL_NAME,
+        "description": (
+            "Закончить поиск и передать найденные фрагменты ответчику. found=true, если в "
+            "показанных фрагментах есть прямой ответ на вопрос; found=false, если бюджета "
+            "не хватило и ответа в них нет."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "found": {
+                    "type": "boolean",
+                    "description": "Есть ли в показанных фрагментах прямой ответ на вопрос.",
+                }
+            },
+            "required": ["found"],
+        },
+    },
+}
+
 DocumentId = Annotated[str, Field(min_length=1, max_length=MAX_DOCUMENT_ID_CHARS)]
 Query = Annotated[str, Field(min_length=1, max_length=MAX_QUERY_CHARS)]
+
+
+class FinishArgs(Spec):
+    """The searcher's stop: whether the window holds the answer, nothing else.
+
+    No `reason` field on purpose. A free-text reason is the model's own account of what it
+    found, and the whole point of the split is that this account is written by the answerer
+    over the window, not by the searcher over its own summary.
+    """
+
+    found: bool
 
 
 class SearchArgs(Spec):
@@ -88,6 +127,11 @@ class SearchArgs(Spec):
         """Cache key: a reformulation set and the window, not the call order."""
         normalized = tuple(sorted(normalize_query(query) for query in self.queries))
         return (normalized, self.k, self.document_ids)
+
+
+def finish_tool() -> dict[str, Any]:
+    """The stop tool, deep-copied so a caller can never mutate the module-level schema."""
+    return deepcopy(FINISH_TOOL)
 
 
 def normalize_query(query: str) -> str:
@@ -211,9 +255,13 @@ async def run_search(
 
 
 __all__ = [
+    "FINISH_TOOL",
+    "FINISH_TOOL_NAME",
     "SEARCH_TOOL",
     "SEARCH_TOOL_NAME",
+    "FinishArgs",
     "SearchArgs",
+    "finish_tool",
     "normalize_query",
     "run_search",
     "search_tool",

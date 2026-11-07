@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e web-size web-size-baseline
+.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -87,9 +87,21 @@ web-size-baseline:
 	uv run python scripts/web_size_check.py --write
 
 # Browser smoke: the built SPA with intercepted API responses. No backend, no OCR fixtures.
+# `--project chromium` is the flows only: the picture stand keeps no committed baselines, so
+# its missing snapshots would fail every run here instead of saying something about a screen.
 ui-e2e: ui-deps ui-types
-	cd $(UI) && npx playwright test
+	cd $(UI) && npx playwright test --project chromium
 	@echo "ui-e2e: ok"
+
+# The picture stand (ADR-0068): every screen in `e2e/screens/scenes.json`, across four
+# widths and both themes, photographed against the shared fixtures. The run is not a gate —
+# a pixel diff belongs to a person, not to a threshold — so it is a separate target, and
+# what it leaves behind is one lossless WebP contact sheet a reviewer can open at once.
+ui-screens: ui-deps ui-types
+	cd $(UI) && npx playwright test --project screens --update-snapshots
+	@node $(UI)/e2e/screens/collect.mjs
+	@node $(UI)/e2e/screens/contact-sheet.mjs
+	@echo "ui-screens: ok -> $(UI)/screens/contact-sheet.webp"
 
 bench:
 	@if uv run pytest --collect-only -q -m bench >/dev/null 2>&1; then \

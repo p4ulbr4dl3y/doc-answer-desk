@@ -62,6 +62,10 @@ export function actionItems(): PaletteItem[] {
       target: { to: '/corpus' },
     },
     // The theme lives here for the keyboard and for a phone, where the masthead is gone.
+    // It is a preference, not a place: three rows of it stood under the four destinations
+    // and pushed the first document past the fold, so the palette opened on settings
+    // rather than on what it is for. The rows stay (ADR-0039) and are found by their own
+    // word — `найтиТему` — instead of occupying the top of the list.
     ...(['light', 'dark', 'system'] as Theme[]).map((value) => ({
       id: `action:theme:${value}`,
       kind: 'action' as const,
@@ -69,6 +73,19 @@ export function actionItems(): PaletteItem[] {
       target: { run: 'theme' as const, value },
     })),
   ]
+}
+
+/**
+ * What the palette shows for a query.
+ *
+ * An empty query is a menu: the four destinations, then the documents and the dialogues.
+ * The theme is a preference, not a destination — three rows of it stood where the list
+ * should start and pushed the first document below the fold — so it appears once the query
+ * names it («тема», «тёмная»). The rows themselves stay (ADR-0039): the keyboard reaches
+ * them by their word instead of stepping over them on the way to everything else.
+ */
+export function paletteRows(query: string, items: readonly PaletteItem[]): PaletteItem[] {
+  return query.trim().length > 0 ? [...items] : items.filter((item) => !isTheme(item))
 }
 
 export function documentItems(documents: readonly DocumentInfo[]): PaletteItem[] {
@@ -102,6 +119,11 @@ export function paletteItems(input: {
   sessions: readonly SessionInfo[]
 }): PaletteItem[] {
   return [...actionItems(), ...documentItems(input.documents), ...sessionItems(input.sessions)]
+}
+
+/** A row that changes a preference rather than going anywhere. */
+function isTheme(item: PaletteItem): boolean {
+  return 'run' in item.target
 }
 
 /** The palette ranks titles the way every other list does: one rule, in `lib/rank`. */

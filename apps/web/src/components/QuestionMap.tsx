@@ -58,7 +58,7 @@ export function QuestionMap({
           onClick={() => setOpen(true)}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className={`-mr-2 flex min-h-11 shrink-0 items-center gap-1.5 rounded-control border border-transparent px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60`}
+          className={`-mr-2 flex min-h-11 shrink-0 items-center gap-1.5 rounded-control border border-transparent px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none`}
         >
           Вопросы
           <span className="numeric font-mono text-ink-faint">{items.length}</span>
@@ -71,7 +71,9 @@ export function QuestionMap({
               the strip this sheet came out of, and a serif title here printed the same
               words twice within one screen. */}
           <header className="flex items-center gap-2 border-b border-rule px-4 py-2">
-            <p className="rule-label min-w-0 flex-1 truncate" title="Вопросы диалога">Вопросы диалога</p>
+            <p className="rule-label min-w-0 flex-1 truncate" title="Вопросы диалога">
+              Вопросы диалога
+            </p>
             <CloseButton label="Закрыть вопросы" onClick={() => setOpen(false)} className="-mr-2" />
           </header>
           <div className="flex min-h-0 flex-1 flex-col px-4 py-3">

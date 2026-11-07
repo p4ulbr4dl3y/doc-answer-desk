@@ -174,14 +174,20 @@ def _read_pages(
                 broken += 1
                 continue
             for page in parsed:
+                # A few decorative header/footer/caption blocks arrive without coordinates.
+                # They cannot participate in geometry; dropping them changes no chunk text
+                # because the same types are in DEFAULT_DROP_TYPES.
+                positioned = tuple(block for block in page.blocks if block.bbox is not None)
+                if not positioned:
+                    continue
                 pages.append(
                     PageFacts(
                         doc=record["doc"],
                         category=record.get("category", "?"),
                         page=page.index + 1,
-                        blocks=page.blocks,
-                        order=_geometric(page.blocks),
-                        tokens=tuple(_tokens(tokenizer, block.text) for block in page.blocks),
+                        blocks=positioned,
+                        order=_geometric(positioned),
+                        tokens=tuple(_tokens(tokenizer, block.text) for block in positioned),
                     )
                 )
     return pages, broken

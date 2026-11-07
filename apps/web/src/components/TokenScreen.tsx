@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { meWith } from '@/api/client'
+import { refreshSession } from '@/lib/session'
 import { describeError, isUnauthorized } from '@/lib/errors'
 import { setToken } from '@/lib/token'
 
@@ -33,7 +34,11 @@ export function TokenScreen() {
       // Prove the key before storing it: a rejected candidate must leave the field as
       // typed, so the reader can fix a typo instead of retyping the whole secret.
       await meWith(candidate)
-      setToken(candidate)
+      const sessionToken = await refreshSession(candidate)
+      if (!sessionToken) {
+        throw new Error('Ключ больше не действует')
+      }
+      setToken(sessionToken)
       await client.resetQueries()
     } catch (cause) {
       setFailure(
