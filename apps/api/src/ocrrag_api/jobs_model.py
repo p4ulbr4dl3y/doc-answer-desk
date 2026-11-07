@@ -179,3 +179,23 @@ def _refresh_progress(job: Job) -> None:
     """Progress is the ledger, not a second counter that can disagree with it."""
     job.total = len(job.units)
     job.processed = sum(1 for unit in job.units if unit.state in (UnitState.done, UnitState.failed))
+
+
+def _fail_running(job: Job, error: str, *, pending: bool = False) -> None:
+    """A systemic failure belongs to the unit in flight; giving up also fails pending."""
+    states = (UnitState.running, UnitState.pending) if pending else (UnitState.running,)
+    for unit in job.units:
+        if unit.state in states:
+            unit.state = UnitState.failed
+            unit.error = unit.error or error
+    _refresh_progress(job)
+
+
+def _outcome(job: Job) -> JobState:
+    """Finish honestly: all done, some done, or nothing done."""
+    if not job.units:
+        return JobState.failed
+    done = sum(1 for unit in job.units if unit.state is UnitState.done)
+    if done == len(job.units):
+        return JobState.done
+    return JobState.partial if done else JobState.failed

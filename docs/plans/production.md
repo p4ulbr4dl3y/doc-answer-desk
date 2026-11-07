@@ -140,13 +140,31 @@
    под маркером `postgres` (в этой среде не запускались: нет Postgres); запуск:
    `docker compose up -d db` и `uv run pytest services -m postgres`. CI
    (integration job) их подхватит без изменений workflow.
-4. **B4. Задания → Postgres.** Таблицы `jobs` + `job_units` по модели `jobs_model.py`.
-   Захват: `SELECT ... FOR UPDATE SKIP LOCKED` + lease (`lease_until`, heartbeat
-   писателя); `MAX_PENDING_JOBS` — глобальный `count(*)` незавершённых. Семантика
-   ADR-0033/0037 сохраняется один-в-один: `queued/running → pending` при старте после
-   краша, `partial` как исход, повтор — новый job, `MAX_ATTEMPTS`. Файловый журнал
-   остаётся только для юнит-тестов (`jobs_root=None`). Самая деликатная фаза: здесь живёт
-   корректность ingest'а; начинается с conformance-сьюта на обеих реализациях журнала.
+4. **B4. Задания → Postgres.** (Реализовано, as-built.) Одна таблица `jobs` (`id`,
+   `subject`, `state`, `retry_of`, `created_at`, `lease_until`, `lease_owner`,
+   `payload jsonb`); `payload` — журнал v2 один-в-один, юниты и документы живут в нём.
+   Отклонение от плана: отдельной таблицы `job_units` нет — захват на уровне задания
+   (один узел — один воркер, ADR-0033), журнал заданий и так идёт в payload, поэтому
+   второй формат и вторая таблица ничего не дают. Захват: `SELECT ... FOR UPDATE SKIP
+   LOCKED` + lease 30 с, heartbeat писателя 5 с (заодно читает cancel-флаг); sweeper
+   возвращает `queued` задания с истёкшим lease (crash recovery) и ставит точку после
+   `MAX_ATTEMPTS`. Запись из воркера фенсится `lease_owner` — узел без lease строку не
+   перезапишет. Отмена: монотонный флаг `cancel_requested` в payload +
+   атомарная `mark_cancelled_if_queued`; кросс-узловая отмена — за один heartbeat.
+   `MAX_PENDING_JOBS` — точный глобальный `count(*)` незавершённых (приём — вставка в
+   транзакции с `pg_advisory_xact_lock`). Семантика ADR-0033/0037 один-в-один:
+   `queued/running → queued` при старте после краша, `partial` как исход, повтор —
+   новый job, `MAX_ATTEMPTS`. Выбор бэкенда: `OCRAG_JOBS_BACKEND=file|pg` (default
+   `file`, как и до B4) + `OCRAG_JOBS_DSN`; `jobs_root` в pg-режиме игнорируется; в
+   `file`-режиме всё как раньше. Одноразовая идемпотентная миграция — через
+   `OCRAG_JOBS_IMPORT=<каталог>`. Старт с недоступной БД останавливает API (fail closed,
+   как keys.json). Conformance `check_job_ledger` — общий контракт обеих реализаций
+   (файловые тесты бегут без БД); `apps/api/tests/test_jobs_pg.py` под маркерами
+   `integration`/`postgres` покрывает claim, фенсинг, sweeper, глобальный лимит,
+   отмену и импорт против настоящего Postgres (локально проверено на встроенном
+   PostgreSQL 16.2; в CI — integration job против compose-Postgres на 127.0.0.1:55432).
+   Реестр-level двухузловой e2e осознанно не пишем (недетерминированность пробуждения
+   claim-цикла); доказательство кластерных свойств — на уровне журнала.
 5. **B5. Деплой и документы.** `compose.multi.yaml` (2+ реплики api, общий DSN, общий
    blob mount/`OCRAG_BLOBS=pg`), `docs/multi-node.md` переводится из спецификации в
    описание реальности (env-матрица, миграции на деплое с advisory lock, бэкапы включая

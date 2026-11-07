@@ -1504,7 +1504,7 @@ class _JobList:
     def __init__(self, *jobs: Job) -> None:
         self._jobs = jobs
 
-    def list(self, principal) -> tuple[Job, ...]:  # type: ignore[no-untyped-def]
+    async def list(self, principal) -> tuple[Job, ...]:  # type: ignore[no-untyped-def]
         return tuple(self._jobs)
 
 

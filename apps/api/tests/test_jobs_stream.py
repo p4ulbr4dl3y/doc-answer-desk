@@ -19,7 +19,7 @@ class _CountingRegistry:
     def __init__(self) -> None:
         self.calls = 0
 
-    def list(self, principal):  # type: ignore[no-untyped-def]
+    async def list(self, principal):  # type: ignore[no-untyped-def]
         self.calls += 1
         return ()
 
@@ -28,7 +28,7 @@ class _OneJobRegistry:
     def __init__(self, job: Job) -> None:
         self._job = job
 
-    def list(self, principal):  # type: ignore[no-untyped-def]
+    async def list(self, principal):  # type: ignore[no-untyped-def]
         return (self._job,)
 
 

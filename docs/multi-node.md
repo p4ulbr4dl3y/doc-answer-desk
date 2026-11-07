@@ -62,7 +62,7 @@ CLI (`ocrrag ...`) при этом не знает про compose: он соби
 |---|---|---|---|
 | Чанки, вектора, BM25 | Postgres (pgvector) | Postgres, тот же инстанс | `pg_dump` |
 | Сессии/диалоги | JSONL `data/sessions/` | Postgres `sessions`, `session_events` (`OCRAG_SESSIONS_BACKEND=pg`) | с БД; JSONL — файлом |
-| Задания ingest | журнал `data/jobs/*.json` | Postgres `jobs`, `job_units` (claim + lease) | с БД |
+| Задания ingest | журнал `data/jobs/*.json` | Postgres `jobs` (claim + lease; юниты в `payload`) | с БД |
 | Ключи, аудит | `keys.json`, `audit.jsonl` | Postgres `keys`, `key_audit` (`OCRAG_KEYS_BACKEND=pg`) | с БД |
 | Блобы загрузок | `data/uploads/` (FS) | B3a: общий mount; B3b: `bytea` в Postgres (`OCRAG_BLOBS=fs|pg`) | FS или БД соответственно |
 | Page-cache растров | `data/cache/pages/` | то же, локально на каждом узле | не нужен (пересоздаётся) |
@@ -104,7 +104,7 @@ Page-cache никогда не разделяется: это чистый кэ�
 
 | Переменная | Default | Зачем |
 |---|---|---|
-| Jobs в Postgres | — | вместо файлового журнала `data/jobs` (точные env — при реализации B4) |
+| Jobs в Postgres | — | `OCRAG_JOBS_BACKEND=pg` (default `file`) + `OCRAG_JOBS_DSN`; одноразовая идемпотентная миграция журнала `OCRAG_JOBS_IMPORT=<каталог>` |
 
 Принцип на этапе B: один DSN (стора) по умолчанию, переопределение по роли при
 необходимости; никаких новых обязательных сервисов.

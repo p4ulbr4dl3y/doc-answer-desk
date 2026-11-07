@@ -53,6 +53,7 @@ from .jobs import (
     JobRegistry,
     JobRetryActive,
 )
+from .jobs_backend import open_jobs_ledger
 from .keys import Bucket, KeyConflict, KeyInvalid, KeyNotFound
 from .keys_backend import KeyStoreLike, open_keys_store
 from .openapi import openapi_config
@@ -141,6 +142,9 @@ def create_app(
     settings = auth or AuthSettings()
     settings.check_bind(host)
     keys = open_keys_store(keys_path or settings.keys_file)
+    # Fail fast, like a broken journal directory: an unavailable Postgres is a startup
+    # error, never a silent fallback to the file journal.
+    jobs_ledger = open_jobs_ledger(jobs_root)
     authenticator = build_authenticator(settings, keys)
     limiter = RateLimiter(
         rate_limits if rate_limits is not None else _default_rate_limits(settings),
@@ -161,10 +165,11 @@ def create_app(
                 app.state.keyring = keys
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
-                app.state.jobs = await JobRegistry.open(service, tasks, root=jobs_root)
+                app.state.jobs = await JobRegistry.open(service, tasks, ledger=jobs_ledger)
                 yield
                 tasks.cancel_scope.cancel()
         finally:
+            await jobs_ledger.aclose()
             await keys.aclose()
             await service.aclose()
 

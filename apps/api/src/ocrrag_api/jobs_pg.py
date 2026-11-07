@@ -1,0 +1,388 @@
+"""Jobs in Postgres: one table, a lease and a claim (ADR-0073 §4, B4).
+
+The payload is the journal v2 document; the table adds only what a cluster needs to
+answer its questions without jsonb spelunking: who owns the job (`lease_owner`,
+`lease_until`), which state to lock for claiming (`state`) and the caller (`subject`).
+
+Claim is `FOR UPDATE SKIP LOCKED` inside a transaction that also bumps `attempts` and
+stamps the lease, so a job is never started twice and a worker that dies mid-claim holds
+nothing. A broken database stops the API at startup, like a broken uploads root; every
+state-changing write from a worker is fenced by `lease_owner`, so a node that lost its
+lease cannot overwrite the node that now owns the job. Cross-node cancel is a
+`cancel_requested` flag in the payload: set unconditionally by the canceller, seen by
+the owner on its next heartbeat (at most five seconds).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import socket
+from collections.abc import Sequence
+from typing import Any, Final
+
+import anyio
+from ocrrag_core import ConfigError, TransientError
+from psycopg import AsyncConnection
+from psycopg.rows import dict_row
+from psycopg.sql import SQL
+from psycopg_pool import AsyncConnectionPool
+
+from .jobs_model import (
+    TERMINAL_STATES,
+    Job,
+    JobQueueFull,
+    JobState,
+    _now,
+    _refresh_progress,
+)
+from .jobs_pg_schema import _CONNECT_TIMEOUT, _DDL, jsonb, row_to_job
+from .jobs_store import reset_interrupted
+
+log = logging.getLogger(__name__)
+
+# One admission serializer per database: count-then-insert must not lose decisions
+# between replicas (the last-admin rule used the same shape for keys).
+_ADMIT_LOCK: Final[str] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:jobs:admit'))"
+_PENDING: Final[str] = "state IN ('queued', 'running')"
+
+
+def default_node() -> str:
+    """One owner per process: host and pid are unique enough for a lease."""
+    return f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(3)}"
+
+
+class PgJobsLedger:
+    """PostgreSQL-backed job ledger: `jobs` table, fenced writes, leased claims."""
+
+    supports_leases = True
+
+    def __init__(self, dsn: str, *, node: str | None = None, pool_maxsize: int = 4) -> None:
+        if not dsn.strip():
+            raise ConfigError("the postgres jobs backend needs a dsn")
+        self.dsn = dsn
+        self.node = node or default_node()
+        self._pool_maxsize = pool_maxsize
+        self._pool: AsyncConnectionPool[AsyncConnection[Any]] | None = None
+        self._ready_lock = anyio.Lock()
+        self._ready = False
+
+    async def aclose(self) -> None:
+        if self._pool is not None:
+            await self._pool.close()
+            self._pool = None
+        self._ready = False
+
+    # --- internals -----------------------------------------------------------
+
+    async def _ensure_ready(self) -> None:
+        if self._ready:
+            return
+        async with self._ready_lock:
+            if self._ready:
+                return
+            pool: AsyncConnectionPool[AsyncConnection[Any]] = AsyncConnectionPool(
+                self.dsn,
+                min_size=0,
+                max_size=self._pool_maxsize,
+                open=False,
+                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "row_factory": dict_row},
+            )
+            try:
+                await pool.open()
+                async with pool.connection() as conn:
+                    for statement in _DDL:
+                        await conn.execute(SQL(statement))
+            except Exception as exc:
+                await pool.close()
+                raise ConfigError(f"postgres jobs backend is unavailable ({exc})") from exc
+            self._pool = pool
+            self._ready = True
+
+    async def _ready_pool(self) -> AsyncConnectionPool[AsyncConnection[Any]]:
+        await self._ensure_ready()
+        assert self._pool is not None
+        return self._pool
+
+    # --- lifecycle -----------------------------------------------------------
+
+    async def load(self) -> list[Job]:
+        pool = await self._ready_pool()
+        jobs: list[Job] = []
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT payload FROM jobs")
+            rows = await cur.fetchall()
+        for row in rows:
+            try:
+                jobs.append(row_to_job(row))
+            except (KeyError, TypeError, ValueError) as exc:
+                log.warning("skipping an unreadable jobs row: %s", exc)
+        return jobs
+
+    async def load_one(self, job_id: str) -> Job | None:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT payload FROM jobs WHERE id = %s", (job_id,))
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        try:
+            return row_to_job(row)
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    async def list_for(self, subject: str | None, limit: int) -> tuple[Job, ...]:
+        pool = await self._ready_pool()
+        if subject is None:
+            query = "SELECT payload FROM jobs ORDER BY created_at DESC, id DESC LIMIT %s"
+            params: tuple[Any, ...] = (limit,)
+        else:
+            query = (
+                "SELECT payload FROM jobs WHERE subject = %s"
+                " ORDER BY created_at DESC, id DESC LIMIT %s"
+            )
+            params = (subject, limit)
+        async with pool.connection() as conn:
+            cur = await conn.execute(query, params)
+            rows = await cur.fetchall()
+        jobs: list[Job] = []
+        for row in rows:
+            try:
+                jobs.append(row_to_job(row))
+            except (KeyError, TypeError, ValueError) as exc:
+                log.warning("skipping an unreadable jobs row: %s", exc)
+        return tuple(jobs)
+
+    async def save(self, job: Job, *, fencing: bool = False, strict: bool = False) -> bool:
+        pool = await self._ready_pool()
+        try:
+            async with pool.connection() as conn:
+                if fencing:
+                    cur = await conn.execute(
+                        "UPDATE jobs SET subject = %s, state = %s, retry_of = %s,"
+                        " created_at = %s, payload = %s"
+                        " WHERE id = %s AND state = 'running' AND lease_owner = %s",
+                        (
+                            job.subject,
+                            job.state.value,
+                            job.retry_of,
+                            job.created_at,
+                            jsonb(job),
+                            job.id,
+                            self.node,
+                        ),
+                    )
+                    return cur.rowcount == 1
+                await conn.execute(
+                    "INSERT INTO jobs (id, subject, state, retry_of, created_at, payload)"
+                    " VALUES (%s, %s, %s, %s, %s, %s)"
+                    " ON CONFLICT (id) DO UPDATE SET subject = EXCLUDED.subject,"
+                    " state = EXCLUDED.state, retry_of = EXCLUDED.retry_of,"
+                    " created_at = EXCLUDED.created_at, payload = EXCLUDED.payload",
+                    (
+                        job.id,
+                        job.subject,
+                        job.state.value,
+                        job.retry_of,
+                        job.created_at,
+                        jsonb(job),
+                    ),
+                )
+                return True
+        except Exception as exc:
+            raise TransientError(f"cannot persist job {job.id}: {exc}") from exc
+
+    async def remove(self, job_ids: Sequence[str]) -> None:
+        if not job_ids:
+            return
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            await conn.execute("DELETE FROM jobs WHERE id = ANY(%s)", (list(job_ids),))
+
+    # --- admission -----------------------------------------------------------
+
+    async def admit(self, job: Job, limit: int, local_pending: int) -> None:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn, conn.transaction():
+            await conn.execute(_ADMIT_LOCK)
+            cur = await conn.execute(f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}")
+            pending = (await cur.fetchone() or {"n": 0})["n"]
+            if pending >= limit:
+                raise JobQueueFull(f"{limit} jobs are already unfinished; retry later")
+            await conn.execute(
+                "INSERT INTO jobs (id, subject, state, retry_of, created_at, payload)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    job.id,
+                    job.subject,
+                    job.state.value,
+                    job.retry_of,
+                    job.created_at,
+                    jsonb(job),
+                ),
+            )
+
+    async def pending_count(self, local_pending: int) -> int:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(f"SELECT count(*) AS n FROM jobs WHERE {_PENDING}")
+            return int((await cur.fetchone() or {"n": 0})["n"])
+
+    async def has_active_retry(self, parent_id: str, local_active: bool) -> bool:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                f"SELECT EXISTS(SELECT 1 FROM jobs WHERE retry_of = %s AND {_PENDING}) AS active",
+                (parent_id,),
+            )
+            row = await cur.fetchone()
+            return bool(row and row["active"])
+
+    async def forget_overflow(self, max_jobs: int, *, subject: str | None = None) -> list[str]:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "DELETE FROM jobs WHERE id IN ("
+                "  SELECT id FROM ("
+                "    SELECT id, row_number() OVER ("
+                "      PARTITION BY subject ORDER BY created_at DESC, id DESC"
+                "    ) AS rn FROM jobs"
+                "    WHERE state = ANY(%s::text[]) AND (%s::text IS NULL OR subject = %s::text)"
+                "  ) ranked WHERE rn > %s"
+                ") RETURNING id",
+                ([s.value for s in TERMINAL_STATES], subject, subject, max_jobs),
+            )
+            rows = await cur.fetchall()
+        return [row["id"] for row in rows]
+
+    # --- the cluster ----------------------------------------------------------
+
+    async def claim_next(self, lease_seconds: float) -> Job | None:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT id FROM jobs WHERE state = 'queued'"
+                " ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED"
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return None
+            job_id = row["id"]
+            cur = await conn.execute("SELECT payload FROM jobs WHERE id = %s", (job_id,))
+            loaded = await cur.fetchone()
+            if loaded is None:
+                return None
+            job = row_to_job(loaded)
+            job.state = JobState.running
+            job.started_at = _now()
+            job.attempts += 1
+            job.error = None
+            job.current = ""
+            job.stage = ""
+            _refresh_progress(job)
+            cur = await conn.execute(
+                "UPDATE jobs SET state = 'running', lease_owner = %s,"
+                " lease_until = now() + make_interval(secs => %s), payload = %s"
+                " WHERE id = %s AND state = 'queued'",
+                (self.node, lease_seconds, jsonb(job), job_id),
+            )
+            if cur.rowcount != 1:  # lost the race to a cancel landing in the same row
+                return None
+            return job
+
+    async def sweep(self, max_attempts: int) -> int:
+        """Requeue leases that expired and give up queues that already died enough."""
+        pool = await self._ready_pool()
+        touched = 0
+        async with pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT id FROM jobs WHERE state = 'running'"
+                " AND lease_until IS NOT NULL AND lease_until < now()",
+            )
+            expired = [row["id"] for row in await cur.fetchall()]
+            cur = await conn.execute(
+                "SELECT id FROM jobs WHERE state = 'queued' AND lease_owner = ''"
+                " AND (payload->>'attempts')::integer >= %s",
+                (max_attempts,),
+            )
+            exhausted = [row["id"] for row in await cur.fetchall()]
+            for job_id in (*expired, *exhausted):
+                cur = await conn.execute(
+                    "SELECT payload FROM jobs WHERE id = %s FOR UPDATE",
+                    (job_id,),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    continue
+                job = row_to_job(row)
+                if job.state not in (JobState.queued, JobState.running):
+                    continue
+                reset_interrupted(job, max_attempts)
+                cur = await conn.execute(
+                    "UPDATE jobs SET state = %s, lease_owner = '', lease_until = NULL,"
+                    " retry_of = %s, created_at = %s, payload = %s"
+                    " WHERE id = %s AND state = %s",
+                    (
+                        job.state.value,
+                        job.retry_of,
+                        job.created_at,
+                        jsonb(job),
+                        job.id,
+                        "running" if job_id in expired else "queued",
+                    ),
+                )
+                touched += cur.rowcount
+        return touched
+
+    async def heartbeat(self, job_id: str, lease_seconds: float) -> tuple[bool, bool]:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE jobs SET lease_until = now() + make_interval(secs => %s)"
+                " WHERE id = %s AND state = 'running' AND lease_owner = %s",
+                (lease_seconds, job_id, self.node),
+            )
+            owner = cur.rowcount == 1
+            cur = await conn.execute(
+                "SELECT (payload->>'cancel_requested') AS cancel_flag FROM jobs WHERE id = %s",
+                (job_id,),
+            )
+            row = await cur.fetchone()
+            return owner, bool(row and row["cancel_flag"] == "true")
+
+    async def flag_cancel(self, job_id: str) -> None:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE jobs SET payload ="
+                " jsonb_set(payload, '{cancel_requested}', 'true'::jsonb, true)"
+                " WHERE id = %s",
+                (job_id,),
+            )
+
+    async def mark_cancelled_if_queued(self, job_id: str) -> bool:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT payload FROM jobs WHERE id = %s AND state = 'queued' FOR UPDATE",
+                (job_id,),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return False
+            job = row_to_job(row)
+            job.cancel_requested = True
+            job.state = JobState.cancelled
+            job.current = ""
+            job.stage = ""
+            job.finished_at = _now()
+            cur = await conn.execute(
+                "UPDATE jobs SET state = 'cancelled', lease_owner = '', lease_until = NULL,"
+                " payload = %s WHERE id = %s AND state = 'queued'",
+                (jsonb(job), job_id),
+            )
+            return cur.rowcount == 1
+
+
+__all__ = ["PgJobsLedger", "default_node"]
