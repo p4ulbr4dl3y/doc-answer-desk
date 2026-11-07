@@ -59,7 +59,10 @@ async def readyz(state: State) -> Response[dict[str, object]]:
     except Exception:
         log.exception("readiness: the pipeline refused the probe")
         return _remember(state, 503, {"status": "not_ready", "reason": "pipeline"})
-    return _remember(state, 200, {"status": "ready", "namespace": service.namespace})
+    # The probe answers `ready` and nothing else: it is unauthenticated, and the namespace
+    # names the corpus, the embedding model and the index fingerprint (F-07). An operator
+    # who wants the identity asks `/info` with a token.
+    return _remember(state, 200, {"status": "ready"})
 
 
 @get("/info")
