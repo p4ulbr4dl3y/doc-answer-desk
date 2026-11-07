@@ -39,6 +39,7 @@ members = [
     "ocrrag-plugin-store-pgvector",
     "ocrrag-services",
     "ocrrag-session-jsonl",
+    "ocrrag-session-pg",
 ]
 
 [[package]]
@@ -1352,6 +1353,8 @@ dependencies = [
     { name = "litestar" },
     { name = "ocrrag-core" },
     { name = "ocrrag-services" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
     { name = "pydantic" },
     { name = "uvicorn" },
 ]
@@ -1362,6 +1365,8 @@ requires-dist = [
     { name = "litestar", specifier = ">=2.25,<3" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "ocrrag-services", editable = "services" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg-pool", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "uvicorn", specifier = ">=0.54,<1" },
 ]
@@ -1739,7 +1744,10 @@ dependencies = [
     { name = "ocrrag-lib-pdf" },
     { name = "ocrrag-lib-storage" },
     { name = "ocrrag-session-jsonl" },
+    { name = "ocrrag-session-pg" },
     { name = "pillow" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -1752,7 +1760,10 @@ requires-dist = [
     { name = "ocrrag-lib-pdf", editable = "packages/lib-pdf" },
     { name = "ocrrag-lib-storage", editable = "packages/lib-storage" },
     { name = "ocrrag-session-jsonl", editable = "packages/session-jsonl" },
+    { name = "ocrrag-session-pg", editable = "packages/session-pg" },
     { name = "pillow", specifier = ">=10,<12" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg-pool", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pyyaml", specifier = ">=6,<7" },
 ]
@@ -1771,6 +1782,29 @@ dependencies = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.4,<5" },
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[[package]]
+name = "ocrrag-session-pg"
+version = "0.0.1"
+source = { editable = "packages/session-pg" }
+dependencies = [
+    { name = "anyio" },
+    { name = "ocrrag-core" },
+    { name = "ocrrag-session-jsonl" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-session-jsonl", editable = "packages/session-jsonl" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg-pool", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
 ]
 

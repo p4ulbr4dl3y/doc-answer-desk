@@ -23,6 +23,7 @@ from ocrrag_api.jobs import (
     UnitState,
 )
 from ocrrag_api.jobs_model import _unit_error
+from ocrrag_api.jobs_store import FileLedger
 from ocrrag_api.journal import _dump
 from ocrrag_core import ConfigError, PermanentError
 from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
@@ -136,7 +137,7 @@ async def test_exhausted_attempts_keep_a_partial_job_and_its_failures(tmp_path: 
 
     async with anyio.create_task_group() as tasks:
         registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
 
     assert restored is not None
     assert restored.state is JobState.partial, "a job that indexed one file did not fail"
@@ -163,7 +164,7 @@ async def test_exhausted_attempts_with_nothing_done_is_failed(tmp_path: Path) ->
         registry = await JobRegistry.open(
             cast(PipelineService, _UnusedService()), tasks, root=tmp_path
         )
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
 
     assert restored is not None
     assert restored.state is JobState.failed
@@ -194,7 +195,7 @@ async def test_cancel_reaches_the_journal_before_the_worker_stops(tmp_path: Path
     resumed = _UnusedService()
     async with anyio.create_task_group() as tasks:
         registry = await JobRegistry.open(cast(PipelineService, resumed), tasks, root=tmp_path)
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
         assert resumed.calls == []
 
     assert restored is not None
@@ -214,7 +215,7 @@ async def test_a_cancelled_running_journal_is_not_resumed(tmp_path: Path) -> Non
 
     async with anyio.create_task_group() as tasks:
         registry = await JobRegistry.open(cast(PipelineService, service), tasks, root=tmp_path)
-        restored = registry.get(job.id)
+        restored = await registry.get(job.id)
 
     assert restored is not None
     assert restored.state is JobState.cancelled
@@ -250,9 +251,9 @@ async def test_the_history_limit_does_not_evict_another_principal(tmp_path: Path
         registry = await JobRegistry.open(
             cast(PipelineService, _UnusedService()), tasks, root=tmp_path
         )
-        bob = registry.get("bob-job")
-        oldest_alice = registry.get("alice-000")
-        alice_jobs = registry.list(ALICE)
+        bob = await registry.get("bob-job")
+        oldest_alice = await registry.get("alice-000")
+        alice_jobs = await registry.list(ALICE)
 
     assert bob is not None, "another caller's finished job is not ours to evict"
     assert (tmp_path / "bob-job.json").exists()
@@ -281,9 +282,8 @@ async def test_an_attempt_is_journaled_before_ocr_runs(tmp_path: Path) -> None:
 async def test_a_job_journal_and_directory_are_owner_only(
     tmp_path: Path, leaky_umask: None
 ) -> None:
-    async with anyio.create_task_group() as tasks:
-        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
-        registry._write("job1", {"id": "job1"})
+    ledger = FileLedger(tmp_path)
+    ledger._write("job1", {"id": "job1"})
 
     assert _mode(tmp_path / "job1.json") == 0o600
     assert _mode(tmp_path) == 0o700
@@ -297,9 +297,8 @@ async def test_rewriting_a_permissive_journal_tightens_it(
     os.chmod(path, 0o644)
     os.chmod(tmp_path, 0o755)
 
-    async with anyio.create_task_group() as tasks:
-        registry = JobRegistry(cast(PipelineService, _UnusedService()), tasks, root=tmp_path)
-        registry._write("job1", {"id": "job1"})
+    ledger = FileLedger(tmp_path)
+    ledger._write("job1", {"id": "job1"})
 
     assert _mode(path) == 0o600, "an existing 0644 journal must not stay world-readable"
     assert _mode(tmp_path) == 0o700
@@ -358,8 +357,8 @@ async def test_an_unreadable_journal_is_skipped_not_fatal(tmp_path: Path) -> Non
         registry = await JobRegistry.open(
             cast(PipelineService, _UnusedService()), tasks, root=tmp_path
         )
-        assert registry.get("good1") is not None
-        assert [job.id for job in registry.list(LOCAL_PRINCIPAL)] == ["good1"]
+        assert await registry.get("good1") is not None
+        assert [job.id for job in await registry.list(LOCAL_PRINCIPAL)] == ["good1"]
 
 
 async def test_a_journal_from_a_newer_core_is_refused_by_name(tmp_path: Path) -> None:
@@ -372,7 +371,7 @@ async def test_a_journal_from_a_newer_core_is_refused_by_name(tmp_path: Path) ->
         registry = await JobRegistry.open(
             cast(PipelineService, _UnusedService()), tasks, root=tmp_path
         )
-        assert registry.get("future1") is None
+        assert await registry.get("future1") is None
 
 
 async def test_cancelling_a_queued_job_makes_it_terminal_without_a_worker(tmp_path: Path) -> None:

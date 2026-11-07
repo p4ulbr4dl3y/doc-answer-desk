@@ -1,43 +1,46 @@
 """The queue and the worker: admission, cancellation, retry and one job at a time.
 
-OCR costs seconds per page, so `POST /ingest` cannot run inside a request. Jobs live in
-memory and are journalled to disk (`journal`), and the next process resumes what was
-queued or running. One node, one worker, no broker (ADR-0018, ADR-0033).
+OCR costs seconds per page, so `POST /ingest` cannot run inside a request. Jobs are
+durable (`jobs_store`: one versioned JSON document per job, or the `jobs` table behind
+`OCRAG_JOBS_BACKEND=pg`), one worker runs per node at a time, and the next process —
+or, in Postgres mode, any replica — picks up what was queued or running. One node, one
+worker, no broker (ADR-0018, ADR-0033). In Postgres mode a claim is
+`FOR UPDATE SKIP LOCKED` with a 30 s lease the writer heartbeats; a node that lost its
+lease can no longer write the row, and `MAX_PENDING_JOBS` is counted across the cluster.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import secrets
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any
 
 import anyio
 from anyio.abc import TaskGroup
-from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError
+from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError, TransientError
 from ocrrag_services import IngestReport, PipelineService, Principal, expand_paths
 from ocrrag_services.documents import authorize_paths
 
 from .data_paths import DEFAULT_JOBS_ROOT
+from .jobs_cluster import claim_loop, heartbeat, sweep_loop
 from .jobs_model import (
     TERMINAL_STATES,
     Job,
     JobNotCancellable,
     JobNotRetryable,
-    JobQueueFull,
     JobRetryActive,
     JobState,
     JobUnit,
     UnitState,
     _describe,
+    _fail_running,
     _now,
+    _outcome,
     _refresh_progress,
     _unit_error,
 )
-from .journal import _dump, _load
-from .private_fs import ensure_private_dir, write_private_text
+from .jobs_store import FileLedger, JobLedger, LeaseLost, reset_interrupted
 
 log = logging.getLogger(__name__)
 
@@ -63,15 +66,19 @@ class JobRegistry:
         tasks: TaskGroup,
         *,
         root: str | Path | None = DEFAULT_JOBS_ROOT,
+        ledger: JobLedger | None = None,
     ) -> None:
         self._service = service
         self._tasks = tasks
         self._jobs: dict[str, Job] = {}
         self._lock = anyio.Lock()
-        # One journal writer at a time: a cancel must not be overwritten by a unit write.
-        self._journal_lock = anyio.Lock()
         self._scopes: dict[str, anyio.CancelScope] = {}
-        self._root = None if root is None else Path(root).expanduser()
+        # One durability backend: the file journal (one JSON document per job), or the
+        # Postgres `jobs` table behind `OCRAG_JOBS_BACKEND=pg`. `root` only applies to the
+        # file backend; the pg factory builds the ledger.
+        self._ledger = ledger if ledger is not None else FileLedger(root)
+        self._leases = self._ledger.supports_leases
+        self._wake = anyio.Event()
 
     @classmethod
     async def open(
@@ -80,10 +87,17 @@ class JobRegistry:
         tasks: TaskGroup,
         *,
         root: str | Path | None = DEFAULT_JOBS_ROOT,
+        ledger: JobLedger | None = None,
     ) -> JobRegistry:
         """Reopen the journal and resume what the previous process left unfinished."""
-        registry = cls(service, tasks, root=root)
+        registry = cls(service, tasks, root=root, ledger=ledger)
         await registry._restore()
+        if registry._leases:
+            # The two cluster loops: claim queued work, requeue expired leases. The claim
+            # loop also wakes on an insert made by this process, so a submission never
+            # waits for the poll.
+            tasks.start_soon(claim_loop, registry)
+            tasks.start_soon(sweep_loop, registry, MAX_ATTEMPTS)
         return registry
 
     async def submit(
@@ -105,8 +119,6 @@ class JobRegistry:
             raise ConfigError("an upload job cannot also name paths or sources")
         if reread_id and (paths or sources or upload_id):
             raise ConfigError("a re-read job names one document and nothing else")
-        if _pending_count(self._jobs.values()) >= MAX_PENDING_JOBS:
-            raise JobQueueFull(f"{MAX_PENDING_JOBS} jobs are already unfinished; retry later")
         job = Job(
             id=secrets.token_hex(6),
             principal=principal,
@@ -118,13 +130,20 @@ class JobRegistry:
             reread_id=reread_id,
             reread_label=reread_label,
         )
-        self._jobs[job.id] = job
-        await self._journal(job)
+        # Admission is one decision against the durable store: file mode counts this
+        # process, Postgres counts the cluster (advisory lock + count + insert).
+        await self._ledger.admit(job, MAX_PENDING_JOBS, _pending_count(self._jobs.values()))
         await self._prune()
-        self._tasks.start_soon(self._run, job)
+        if self._leases:
+            self._wake.set()
+        else:
+            self._jobs[job.id] = job
+            self._tasks.start_soon(self._run, job)
         return job
 
-    def get(self, job_id: str) -> Job | None:
+    async def get(self, job_id: str) -> Job | None:
+        if self._leases:
+            return await self._ledger.load_one(job_id)
         return self._jobs.get(job_id)
 
     async def cancel(self, principal: Principal, job_id: str) -> Job | None:
@@ -136,7 +155,10 @@ class JobRegistry:
         finished job refuses: the state it reached is the truth.
         """
         principal.require("ingest")
-        job = self._jobs.get(job_id)
+        if self._leases:
+            job = await self._ledger.load_one(job_id)
+        else:
+            job = self._jobs.get(job_id)
         if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
             return None
         if job.state is JobState.cancelled:
@@ -145,6 +167,21 @@ class JobRegistry:
             raise JobNotCancellable(f"job {job_id!r} already finished as {job.state.value}")
         job.cancel_requested = True
         scope = self._scopes.get(job.id)
+        if self._leases:
+            # The flag is monotonic: set it unconditionally and let the owner notice on
+            # its next heartbeat (at most five seconds). A queued job nobody owns yet is
+            # cancelled atomically; a job mid-claim is caught by the owner's next check.
+            await self._ledger.flag_cancel(job.id)
+            if scope is not None:
+                scope.cancel()
+            elif job.state is JobState.queued and await self._ledger.mark_cancelled_if_queued(
+                job.id
+            ):
+                job.state = JobState.cancelled
+                job.current = ""
+                job.stage = ""
+                job.finished_at = _now()
+            return job
         if scope is not None:
             await self._journal(job, strict=True)
             scope.cancel()
@@ -164,22 +201,21 @@ class JobRegistry:
         start parallel work on the same files.
         """
         principal.require("ingest")
-        parent = self._jobs.get(job_id)
+        if self._leases:
+            parent = await self._ledger.load_one(job_id)
+        else:
+            parent = self._jobs.get(job_id)
         if parent is None or (
             not principal.sees_every_session() and parent.subject != principal.subject
         ):
             return None
         if parent.state not in (JobState.failed, JobState.partial):
             raise JobNotRetryable(f"job {job_id!r} is {parent.state.value}, not retryable")
-        active = next(
-            (
-                job
-                for job in self._jobs.values()
-                if job.retry_of == parent.id and job.state in (JobState.queued, JobState.running)
-            ),
-            None,
+        local_active = any(
+            job.retry_of == parent.id and job.state in (JobState.queued, JobState.running)
+            for job in self._jobs.values()
         )
-        if active is not None:
+        if await self._ledger.has_active_retry(parent.id, local_active):
             raise JobRetryActive(f"job {job_id!r} already has an active retry")
         # An empty ledger means the parent failed before it could snapshot its work (an
         # empty connector, for example). Retrying it re-plans from the current source, while
@@ -191,8 +227,6 @@ class JobRegistry:
         ]
         if parent.units and not units:
             raise JobNotRetryable(f"job {job_id!r} has nothing left to retry")
-        if _pending_count(self._jobs.values()) >= MAX_PENDING_JOBS:
-            raise JobQueueFull(f"{MAX_PENDING_JOBS} jobs are already unfinished; retry later")
         child = Job(
             id=secrets.token_hex(6),
             principal=parent.principal,
@@ -207,49 +241,70 @@ class JobRegistry:
             total=len(units) if units else None,
             units=units,
         )
-        self._jobs[child.id] = child
-        await self._journal(child, strict=True)
+        # Admission again inserts the row itself (pg) or just counts and writes (file);
+        # a full queue raises before the child exists anywhere.
+        await self._ledger.admit(child, MAX_PENDING_JOBS, _pending_count(self._jobs.values()))
         await self._prune()
-        self._tasks.start_soon(self._run, child)
+        if self._leases:
+            self._wake.set()
+        else:
+            self._jobs[child.id] = child
+            self._tasks.start_soon(self._run, child)
         log.info("retrying ingest job %s as %s", parent.id, child.id)
         return child
 
-    def list(self, principal: Principal) -> tuple[Job, ...]:
+    async def list(self, principal: Principal) -> tuple[Job, ...]:
         """Only this caller's jobs, newest first: an id is not the only secret."""
         principal.require("ingest")
-        owned = [
-            job
-            for job in self._jobs.values()
-            if principal.sees_every_session() or job.subject == principal.subject
-        ]
+        sees_all = principal.sees_every_session()
+        if self._leases:
+            return await self._ledger.list_for(None if sees_all else principal.subject, MAX_JOBS)
+        owned = [job for job in self._jobs.values() if sees_all or job.subject == principal.subject]
         owned.sort(key=lambda job: (job.created_at, job.id), reverse=True)
         return tuple(owned[:MAX_JOBS])
 
-    async def _run(self, job: Job) -> None:
+    async def _run(self, job: Job, *, claimed: bool = False) -> None:
         async with self._lock:
-            # A job cancelled while it waited for the lock never starts.
-            if job.state is not JobState.queued:
+            # A job cancelled while it waited for the lock never starts. In Postgres mode
+            # the claim path hands over an already-`running` row, so it skips the guard.
+            if not claimed and job.state is not JobState.queued:
                 return
             with anyio.CancelScope() as scope:
                 self._scopes[job.id] = scope
                 try:
-                    job.state = JobState.running
-                    job.started_at = _now()
-                    job.attempts += 1
-                    await self._journal(job)
+                    if not self._leases:
+                        # Postgres stamped state, started_at and attempts at claim time;
+                        # the claim already persisted the row.
+                        job.state = JobState.running
+                        job.started_at = _now()
+                        job.attempts += 1
+                        await self._journal(job)
                     try:
-                        await self._ingest(job)
+                        if self._leases:
+                            async with anyio.create_task_group() as beat:
+                                beat.start_soon(heartbeat, self, job, scope)
+                                try:
+                                    await self._ingest(job)
+                                finally:
+                                    beat.cancel_scope.cancel()
+                        else:
+                            await self._ingest(job)
+                    except LeaseLost:
+                        # Another node owns the row now: stop writing it. The job's work
+                        # is idempotent, so whoever holds the lease finishes the document.
+                        log.warning("job %s was fenced out; another node owns it now", job.id)
+                        return
                     except OcrRagError as exc:
                         job.error = _describe(exc)
-                        self._fail_running(job, job.error)
-                        job.state = self._outcome(job)
+                        _fail_running(job, job.error)
+                        job.state = _outcome(job)
                     except Exception as exc:  # boundary: fail the job, not the server
                         log.exception("ingest job %s crashed", job.id)
                         job.error = f"internal error: {type(exc).__name__}"
-                        self._fail_running(job, job.error)
-                        job.state = self._outcome(job)
+                        _fail_running(job, job.error)
+                        job.state = _outcome(job)
                     else:
-                        job.state = self._outcome(job)
+                        job.state = _outcome(job)
                     finally:
                         # Reaching here through Cancelled means the scope was cancelled:
                         # a shutdown is not an intent to cancel, so only an explicit
@@ -263,27 +318,16 @@ class JobRegistry:
                         job.stage = ""
                         job.finished_at = _now()
                         with anyio.CancelScope(shield=True):
-                            await self._journal(job)
-
-    @staticmethod
-    def _fail_running(job: Job, error: str, *, pending: bool = False) -> None:
-        """A systemic failure belongs to the unit in flight; giving up also fails pending."""
-        states = (UnitState.running, UnitState.pending) if pending else (UnitState.running,)
-        for unit in job.units:
-            if unit.state in states:
-                unit.state = UnitState.failed
-                unit.error = unit.error or error
-        _refresh_progress(job)
-
-    @staticmethod
-    def _outcome(job: Job) -> JobState:
-        """Finish honestly: all done, some done, or nothing done."""
-        if not job.units:
-            return JobState.failed
-        done = sum(1 for unit in job.units if unit.state is UnitState.done)
-        if done == len(job.units):
-            return JobState.done
-        return JobState.partial if done else JobState.failed
+                            try:
+                                await self._journal(job)
+                            except (LeaseLost, TransientError):
+                                log.warning(
+                                    "job %s finished but its final state was not saved",
+                                    job.id,
+                                )
+                    if self._leases:
+                        # The database is the ledger; the working set stays lean.
+                        self._jobs.pop(job.id, None)
 
     async def _prepare(self, job: Job) -> None:
         """Snapshot the work once; a restart or a retry reads the same list.
@@ -381,111 +425,47 @@ class JobRegistry:
     # --- journal -------------------------------------------------------------
 
     async def _restore(self) -> None:
-        if self._root is None:
+        if self._leases:
+            # Crash recovery is the sweeper's job: requeue leases that expired and give
+            # up queues that already reached the attempt cap. The claim loop finds the
+            # work; there is nothing to resume inside this process.
+            await self._ledger.sweep(MAX_ATTEMPTS)
             return
-        payloads = await anyio.to_thread.run_sync(self._read_all)
-        for payload in payloads:
-            try:
-                job = _load(payload)
-            except (KeyError, TypeError, ValueError) as exc:
-                log.warning("skipping an unreadable job journal entry: %s", exc)
-                continue
+        for job in await self._ledger.load():
             self._jobs[job.id] = job
         for job in sorted(self._jobs.values(), key=lambda item: (item.created_at, item.id)):
             if job.state in (JobState.queued, JobState.running):
-                await self._resume(job)
+                outcome = reset_interrupted(job, MAX_ATTEMPTS)
+                await self._ledger.save(job)
+                if outcome == "resumed":
+                    log.info("resuming ingest job %s (attempt %d)", job.id, job.attempts + 1)
+                    self._tasks.start_soon(self._run, job)
         await self._prune()
 
-    async def _resume(self, job: Job) -> None:
-        """A queued job was never started; a running one died with its process."""
-        if job.cancel_requested:
-            job.state = JobState.cancelled
-            job.current = ""
-            job.finished_at = _now()
-            await self._journal(job)
-            return
-        # A unit that was in flight did not finish: its document write may or may not have
-        # landed, and re-running is idempotent. Successful and permanently failed units
-        # stay as they are; only pending work is attempted again.
-        for unit in job.units:
-            if unit.state is UnitState.running:
-                unit.state = UnitState.pending
-        job.state = JobState.queued
-        job.started_at = None
-        job.finished_at = None
-        job.error = None
-        job.current = ""
-        job.stage = ""
-        _refresh_progress(job)
-        if job.attempts >= MAX_ATTEMPTS:
-            # Giving up is not the same as failing everything: keep the units that did
-            # land in the index and report the rest, instead of dropping the ledger.
-            job.error = f"interrupted {job.attempts} times, not retrying"
-            self._fail_running(job, job.error, pending=True)
-            job.state = self._outcome(job)
-            job.finished_at = _now()
-            await self._journal(job)
-            return
-        await self._journal(job)
-        log.info("resuming ingest job %s (attempt %d)", job.id, job.attempts + 1)
-        self._tasks.start_soon(self._run, job)
-
     async def _journal(self, job: Job, *, strict: bool = False) -> None:
-        """Write the whole job atomically; a failure while running is logged, not fatal."""
-        if self._root is None:
-            return
-        async with self._journal_lock:
-            payload = _dump(job)
+        """Persist the whole job; `strict` surfaces the failure for admission paths.
+
+        In Postgres mode every write from a worker is fenced by `lease_owner`: a node
+        whose lease expired (and whose job was requeued and claimed elsewhere) gets
+        `False` back and stops touching the row instead of overwriting the new owner's
+        progress. A transient database failure mid-run is logged and tolerated, like a
+        journal disk error was in file mode.
+        """
+        if self._leases:
             try:
-                await anyio.to_thread.run_sync(self._write, job.id, payload)
-            except OSError as exc:
+                ok = await self._ledger.save(job, fencing=True, strict=strict)
+            except TransientError as exc:
                 if strict:
                     raise
                 log.exception("cannot journal job %s: %s", job.id, exc)
-
-    def _write(self, job_id: str, payload: dict[str, Any]) -> None:
-        root = self._root
-        if root is None:
+                return
+            if not ok:
+                raise LeaseLost(f"job {job.id} is owned by another node now")
             return
-        ensure_private_dir(root)
-        write_private_text(
-            root / f"{job_id}.json",
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        )
-
-    def _read_all(self) -> list[dict[str, Any]]:
-        root = self._root
-        if root is None:
-            return []
-        ensure_private_dir(root)
-        payloads: list[dict[str, Any]] = []
-        for path in sorted(root.glob("*.json")):
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                log.warning("skipping job journal %s: %s", path, exc)
-                continue
-            if isinstance(payload, dict):
-                payloads.append(payload)
-        return payloads
+        await self._ledger.save(job, strict=strict)
 
     async def _prune(self) -> None:
-        """Cap each caller's finished history; another caller's jobs are not ours to drop."""
-        by_subject: dict[str, list[Job]] = {}
-        for job in self._jobs.values():
-            if job.state in TERMINAL_STATES:
-                by_subject.setdefault(job.subject, []).append(job)
-        stale: list[str] = []
-        for finished in by_subject.values():
-            finished.sort(key=lambda job: (job.created_at, job.id), reverse=True)
-            stale.extend(job.id for job in finished[MAX_JOBS:])
+        """Cap finished history; the rule lives in the ledger (per caller, global in pg)."""
+        stale = await self._ledger.forget_overflow(MAX_JOBS)
         for job_id in stale:
             self._jobs.pop(job_id, None)
-        if stale:
-            await anyio.to_thread.run_sync(self._forget, stale)
-
-    def _forget(self, job_ids: list[str]) -> None:
-        if self._root is None:
-            return
-        for job_id in job_ids:
-            (self._root / f"{job_id}.json").unlink(missing_ok=True)

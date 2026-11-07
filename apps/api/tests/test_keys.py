@@ -470,7 +470,7 @@ async def test_parallel_creates_keep_every_key(tmp_path: Path) -> None:
 
     reopened = KeyStore.open(tmp_path / "keys.json")
     assert len(ids) == 25
-    assert {record.id for record in reopened.list()} == set(ids)
+    assert {record.id for record in await reopened.list()} == set(ids)
     # Every create is also one audit line: the log never loses an operation.
     assert len(await reopened.audit(limit=100)) == 25
 
@@ -490,11 +490,11 @@ async def test_parallel_touches_count_every_request(tmp_path: Path) -> None:
     await store.aclose()
 
     reopened = KeyStore.open(tmp_path / "keys.json")
-    usage = reopened.get(created.key.id).usage
+    usage = (await reopened.get(created.key.id)).usage
     assert usage.requests == 50
     assert usage.searches == 40
     assert usage.questions == 10
-    assert reopened.get(created.key.id).last_used_at is not None
+    assert (await reopened.get(created.key.id)).last_used_at is not None
 
 
 async def test_a_slow_fsync_does_not_stall_the_event_loop(
@@ -526,7 +526,7 @@ async def test_a_slow_fsync_does_not_stall_the_event_loop(
             await store.create(name="Анна", scopes=("ask",), expires_at=None, actor="root")
 
     assert ticks == 1
-    assert KeyStore.open(tmp_path / "keys.json").list()
+    assert await KeyStore.open(tmp_path / "keys.json").list()
 
 
 async def test_the_keys_file_audit_log_and_directory_are_owner_only(

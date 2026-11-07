@@ -9,10 +9,13 @@ dependencies = [
   "ocrrag-lib-pdf",
   "ocrrag-lib-storage",
   "ocrrag-session-jsonl",
+  "ocrrag-session-pg",
   "pydantic>=2.9,<3",
   "pyyaml>=6,<7",
   "anyio>=4.4,<5",
   "pillow>=10,<12",
+  "psycopg[binary]>=3.2,<4",
+  "psycopg-pool>=3.2,<4",
 ]
 
 [tool.uv.sources]
@@ -21,6 +24,7 @@ ocrrag-lib-layout = { workspace = true }
 ocrrag-lib-pdf = { workspace = true }
 ocrrag-lib-storage = { workspace = true }
 ocrrag-session-jsonl = { workspace = true }
+ocrrag-session-pg = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -31,7 +31,8 @@ from ocrrag_services import (
 from pydantic import ValidationError as ModelValidationError
 
 from ..jobs import JobNotCancellable, JobQueueFull
-from ..keys import KeyConflict, KeyInvalid, KeyNotFound, KeyStore
+from ..keys import KeyConflict, KeyInvalid, KeyNotFound
+from ..keys_backend import KeyStoreLike
 
 
 def _status_for(exc: OcrRagError) -> int:
@@ -270,7 +271,7 @@ def _count_refusal(request: Request) -> None:
     """A key that keeps hitting the wrong door is a misconfiguration someone should see."""
     key_id: str | None = getattr(request.state, "key_id", None)
     keys = getattr(request.app.state, "keyring", None)
-    if key_id is not None and isinstance(keys, KeyStore):
+    if key_id is not None and isinstance(keys, KeyStoreLike):
         keys.count_refusal(key_id)
 
 

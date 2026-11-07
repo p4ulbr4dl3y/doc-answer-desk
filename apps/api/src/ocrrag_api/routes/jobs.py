@@ -55,7 +55,7 @@ async def ingest(
 @get("/jobs", responses=JOB_LIST_ERRORS)
 async def jobs(principal: NamedDependency[Principal], state: State) -> JobsResponse:
     """This caller's jobs, newest first: a client need not remember ids across restarts."""
-    return JobsResponse(jobs=tuple(_job_status(job) for job in state.jobs.list(principal)))
+    return JobsResponse(jobs=tuple(_job_status(job) for job in await state.jobs.list(principal)))
 
 
 @get(
@@ -83,7 +83,7 @@ async def jobs_stream(
 async def job_status(
     job_id: FromPath[str], principal: NamedDependency[Principal], state: State
 ) -> JobStatus:
-    job = state.jobs.get(job_id)
+    job = await state.jobs.get(job_id)
     if job is None or (not principal.sees_every_session() and job.subject != principal.subject):
         raise NotFoundException(detail=f"unknown job {job_id!r}")
     return _job_status(job)
@@ -177,7 +177,7 @@ async def _stream_jobs(
     snapshot_sent = False
     last_sent = anyio.current_time()
     while True:
-        current = {job.id: _job_status(job) for job in registry.list(principal)}
+        current = {job.id: _job_status(job) for job in await registry.list(principal)}
         sent = False
         if not snapshot_sent:
             snapshot_sent = True

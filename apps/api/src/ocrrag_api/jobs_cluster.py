@@ -1,0 +1,92 @@
+"""The two background loops of a Postgres-backed registry (ADR-0073 §4, B4).
+
+Kept out of `job_registry` so the god-file gate stays honest. `claim_loop` is what makes
+several replicas one queue: it claims the oldest queued job with `FOR UPDATE SKIP LOCKED`
+(the wake event makes a local insert instant, the poll covers other nodes) and runs one
+job at a time — one worker per node (ADR-0073 §9). `sweep_loop` is the crash path: a job
+whose lease expired is queued again, a queue that already reached the attempt cap fails
+honestly. `heartbeat` refreshes a running job's lease and surfaces a cancel another node
+assessed. Neither loop exists in file mode; the file ledger reports `supports_leases`
+False and the registry never starts them.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import anyio
+
+log = logging.getLogger(__name__)
+
+LEASE_SECONDS = 30.0
+HEARTBEAT_SECONDS = 5.0
+SWEEP_SECONDS = 5.0
+CLAIM_POLL_SECONDS = 2.0
+
+
+async def claim_loop(registry: object, *, poll_seconds: float = CLAIM_POLL_SECONDS) -> None:
+    """Claim and run queued work, one job at a time.
+
+    `registry` is the `JobRegistry` being served; it is typed as `object` only to keep
+    this module free of an import cycle with `job_registry`.
+    """
+    while True:
+        try:
+            job = await registry._ledger.claim_next(LEASE_SECONDS)
+        except Exception:
+            log.exception("cannot claim the next ingest job")
+            await anyio.sleep(poll_seconds)
+            continue
+        if job is not None:
+            registry._jobs[job.id] = job
+            await registry._run(job, claimed=True)
+            continue
+        # anyio's Event has no clear(): arm a fresh one for the next window. A submit
+        # that lands between the claim and the arm sets the old event and is picked up
+        # by the poll instead — a wake is a hint, the poll is the guarantee.
+        registry._wake = anyio.Event()
+        with anyio.move_on_after(poll_seconds):
+            await registry._wake.wait()
+
+
+async def sweep_loop(registry: object, max_attempts: int) -> None:
+    """Requeue expired leases; give up queues that crashed enough, on every replica."""
+    while True:
+        await anyio.sleep(SWEEP_SECONDS)
+        try:
+            reclaimed = await registry._ledger.sweep(max_attempts)
+        except Exception:
+            log.exception("cannot sweep expired ingest jobs")
+            continue
+        if reclaimed:
+            log.info("requeued or failed %d interrupted ingest job(s)", reclaimed)
+
+
+async def heartbeat(registry: object, job: object, scope: anyio.CancelScope) -> None:
+    """Refresh the lease; stop the job when a peer asked to cancel or the lease is gone."""
+    while True:
+        await anyio.sleep(HEARTBEAT_SECONDS)
+        try:
+            still_owner, cancel_requested = await registry._ledger.heartbeat(job.id, LEASE_SECONDS)
+        except Exception:
+            log.exception("cannot heartbeat job %s", job.id)
+            continue
+        if cancel_requested:
+            job.cancel_requested = True
+            scope.cancel()
+            return
+        if not still_owner:
+            log.warning("job %s lost its lease; another node owns it now", job.id)
+            scope.cancel()
+            return
+
+
+__all__ = [
+    "CLAIM_POLL_SECONDS",
+    "HEARTBEAT_SECONDS",
+    "LEASE_SECONDS",
+    "SWEEP_SECONDS",
+    "claim_loop",
+    "heartbeat",
+    "sweep_loop",
+]

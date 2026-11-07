@@ -50,8 +50,8 @@ async def list_keys(state: State, principal: NamedDependency[Principal]) -> Keys
     principal.require(ADMIN_SCOPE)
     now = datetime.now(UTC)
     return KeysResponse(
-        keys=tuple(_key_view(record, now) for record in state.keyring.list()),
-        stale=len(state.keyring.stale()),
+        keys=tuple(_key_view(record, now) for record in await state.keyring.list()),
+        stale=len(await state.keyring.stale()),
     )
 
 
@@ -59,7 +59,7 @@ async def list_keys(state: State, principal: NamedDependency[Principal]) -> Keys
 async def get_key(key_id: KeyId, state: State, principal: NamedDependency[Principal]) -> KeyView:
     """One key. Still no secret: the caller may be looking at a colleague's key."""
     principal.require(ADMIN_SCOPE)
-    return _key_view(state.keyring.get(key_id), datetime.now(UTC))
+    return _key_view(await state.keyring.get(key_id), datetime.now(UTC))
 
 
 @post("/keys", status_code=201, responses=KEY_ERRORS)
