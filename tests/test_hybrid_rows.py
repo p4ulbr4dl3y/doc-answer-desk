@@ -154,3 +154,52 @@ def test_normalized_tables_remove_the_markup_before_the_cap() -> None:
     assert "<td" in raw
     assert "<td" not in clean
     assert "Омская область | 5,4" in clean
+
+
+def test_a_row_whose_fact_was_handed_over_is_not_a_refusal_row() -> None:
+    """A `stop` row has `fact_elsewhere=False` and the answer already in the window it holds.
+
+    The fold labelled it a refusal row, so the stand's `refusal_right` called the refusals on it
+    correct and the grounded answers on it false - 22 control rows in the v2 fold, 15 in the v1
+    one, every one of them with five fragments in the window.
+    """
+    stand = [{"query": "q1", "window_text": observation(), "window_ids": [FIRST, SECOND]}]
+    rows = {
+        "q1": {
+            "meta": {
+                "query": "q1",
+                "reference": "38,7",
+                "fact_elsewhere": False,
+                "fact_in_prompt": True,
+                "variant": "stop",
+                "id": "doc:stop:abc",
+            }
+        }
+    }
+    built, _ = build(stand, rows, max_fragments=5)
+    meta = built[0]["meta"]
+    assert meta["variant"] == "positive"
+    assert meta["fact_in_prompt"] is True
+    assert meta["answerable_source"] == "stop"
+    assert built[0]["completion"][0]["content"] == "38,7"
+
+
+def test_a_corpus_without_the_document_stays_a_refusal_row() -> None:
+    """`unanswerable` outranks the rest: a row built without the document is refused."""
+    stand = [{"query": "q1", "window_text": observation(), "window_ids": [FIRST, SECOND]}]
+    rows = {
+        "q1": {
+            "meta": {
+                "query": "q1",
+                "reference": "38,7",
+                "fact_elsewhere": False,
+                "fact_in_prompt": True,
+                "unanswerable": True,
+                "variant": "give-up",
+                "id": "doc:give-up:abc",
+            }
+        }
+    }
+    built, _ = build(stand, rows, max_fragments=5)
+    assert built[0]["meta"]["variant"] == "refusal"
+    assert built[0]["completion"][0]["content"] == "ОТКАЗ"

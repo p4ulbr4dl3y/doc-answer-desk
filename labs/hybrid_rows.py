@@ -21,6 +21,7 @@ from the prompt text.
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import pathlib
 import re
@@ -28,6 +29,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+from deep_fact import fact_in
 from ocrrag_core.types import Chunk, Hit
 from ocrrag_lib_answer.hits import format_hits
 from ocrrag_lib_answer.messages import user_message
@@ -180,8 +182,22 @@ def build(
         # and "plain refuses on an empty window" is half of what the hybrid number has to show.
         empty += int(not kept)
         question = str(meta.get("query") or "")
-        answerable = bool(meta.get("fact_elsewhere"))
         reference = str(meta.get("reference") or "")
+        # The label is a fact about the artifact the answerer is handed, not about the corpus: does
+        # *this* window hold the answer? The searcher set's own flags answer a different question
+        # (`search`/`stop`/`give-up` is what the corpus holds and what the searcher was given), and
+        # the fold used to copy that answer into a label with the opposite meaning:
+        #
+        #   stop       fact_in_prompt=True, fact_elsewhere=False  ->  labelled refusal
+        #   search     fact_elsewhere=True, cap may drop the source ->  labelled positive
+        #
+        # Both are wrong in both directions: a `stop` row whose fact survived the cap is answerable
+        # (the v1 fold lost 15 such rows, the v2 one all 22 of its control rows), while a `search`
+        # row whose source the five-fragment cap dropped is not (9 more in v2). Reading the folded
+        # text fixes both, and it is the same rule the plain sets use: `positive` means the window
+        # holds the answer, and it is checked, not assumed.
+        visible = fact_in(text, reference)
+        answerable = visible and not bool(meta.get("unanswerable"))
         out.append(
             {
                 "prompt": [
@@ -199,7 +215,11 @@ def build(
                     "document_id": str(meta.get("document_id") or ""),
                     "query": question,
                     "reference": reference,
-                    "fact_elsewhere": answerable,
+                    "fact_elsewhere": bool(meta.get("fact_elsewhere")),
+                    "fact_in_prompt": bool(meta.get("fact_in_prompt")),
+                    "fact_in_window": visible,
+                    "unanswerable": bool(meta.get("unanswerable")),
+                    "answerable_source": str(meta.get("variant") or ""),
                     # Coverage of the folded window: the plain answerer can only answer from what
                     # it was handed, so the hybrid number has to say whether the fact survived
                     # the fold (`window_ids` holds the search order, `kept` what plain may read).
@@ -284,11 +304,17 @@ def main(argv: list[str] | None = None) -> int:
         if row["meta"]["fact_elsewhere"]
         and row["meta"]["source_chunk_id"] in row["meta"]["window_ids"]
     )
-    answerable = sum(1 for row in built if row["meta"]["fact_elsewhere"])
+    answerable = sum(1 for row in built if row["meta"]["variant"] == "positive")
+    # Which rows the label moved, and why: the fold's own `variant` and the searcher set's are not
+    # the same question, and the report has to show the difference or the label reads as the source.
+    sources = collections.Counter(
+        f"{row['meta'].get('answerable_source') or '?'}:{row['meta']['variant']}" for row in built
+    )
     report = {
         "runs": len(stand),
         "rows": len(built),
         "answerable": answerable,
+        "by_source": dict(sorted(sources.items())),
         "covered_after_fold": covered,
         "skipped": skipped,
         "max_fragments": args.max_fragments,

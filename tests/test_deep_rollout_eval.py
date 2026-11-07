@@ -17,6 +17,7 @@ sys.path.insert(0, str(REPO / "labs"))
 
 import pytest  # noqa: E402
 from deep_rollout_eval import (  # noqa: E402
+    answerable_of,
     completed_ids,
     first_rows,
     guard_rows,
@@ -639,3 +640,91 @@ def test_over_decline_falls_back_to_the_plain_sets_own_variant():
     assert report["variants"] == {"positive": 2, "refusal": 2}
     # Nothing says which rows carry the fact, so the rate is unmeasured, not zero.
     assert summarise([{**base, "refused": True}])["over_decline"] is None
+
+
+def scored(**over: object) -> dict:
+    """A row as the stand writes it, with everything but the flags under test held still."""
+    base = {
+        "citations_valid": True,
+        "figures_outside": [],
+        "number_recall": 1.0,
+        "reward": 1.0,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 3.0,
+        "terms": {},
+        "found": False,
+        "refused": False,
+        "variant": "positive",
+        "fact_elsewhere": False,
+        "fact_in_prompt": False,
+        "unanswerable": False,
+        "answerable": True,
+    }
+    return {**base, **over}
+
+
+def test_a_stop_row_is_answerable_though_the_fact_is_not_elsewhere():
+    """`fact_elsewhere=False` is not a refusal licence: a stop row was handed its own answer.
+
+    All 22 control rows of the v2 hybrid fold are this shape - `fact_in_prompt=True`, the searcher
+    stopped because the fact was in hand, five fragments in the window. Reading answerability off
+    `fact_elsewhere` put them in `refusal_right`, so the model's twelve grounded answers on them
+    were reported as false answers and the ten refusals as correct ones.
+    """
+    rows = [
+        scored(fact_in_prompt=True, refused=False),
+        scored(fact_in_prompt=True, refused=True),
+    ]
+    report = summarise(rows)
+    assert report["over_decline"] == 0.5
+    # No row here says "there is no answer", so no refusal can be checked against that claim.
+    assert report["refusal_right"] is None
+
+
+def test_a_give_up_row_is_the_one_whose_refusal_is_right():
+    """A corpus-empty row refuses correctly; a stop row does not.
+
+    The two used to share a bucket, and that bucket is what `refusal_right` was read from.
+    """
+    rows = [
+        scored(variant="refusal", answerable=False, unanswerable=True, refused=True),
+        scored(variant="refusal", answerable=False, unanswerable=True, refused=False),
+        scored(variant="positive", fact_in_prompt=True, refused=False),
+    ]
+    report = summarise(rows)
+    assert report["refusal_right"] == 0.5
+    assert report["over_decline"] == 0.0
+    assert report["empty_rows"] == 2
+
+
+def test_the_sets_own_label_outranks_a_stale_flag():
+    """A fold labels a row by what its window holds; the flag beside it says something else.
+
+    The label is what the model was judged by, so it wins: a `stop` row whose fact the five-fragment
+    cap dropped is a refusal row, whatever `fact_in_prompt` said about the window before the cap.
+    """
+    assert not answerable_of({"variant": "refusal", "fact_in_prompt": True})
+    assert answerable_of({"variant": "positive", "fact_elsewhere": False})
+
+
+def test_a_row_the_world_was_built_without_is_refused_even_if_a_flag_flaps():
+    """`unanswerable` outranks the others: a contradictory row must not pay for a refusal."""
+    report = summarise(
+        [scored(unanswerable=True, fact_elsewhere=True, answerable=False, refused=True)]
+    )
+    assert report["over_decline"] is None
+    assert report["refusal_right"] == 1.0
+
+
+def test_answerability_is_read_from_the_flags_the_set_carries():
+    """One rule for three shapes of row: search, stop, plain - `unanswerable` above all."""
+    assert answerable_of({"variant": "search", "fact_elsewhere": True})
+    assert answerable_of({"variant": "stop", "fact_in_prompt": True})
+    assert answerable_of({"variant": "stop", "fact_in_window": True})
+    # A plain answerer set has no flags at all: its `variant` is the only thing that can speak.
+    assert answerable_of({"variant": "positive"})
+    assert not answerable_of({"variant": "give-up"})
+    assert not answerable_of({"variant": "give-up", "unanswerable": True})
+    assert not answerable_of({"variant": "stop", "fact_in_prompt": True, "unanswerable": True})

@@ -282,6 +282,34 @@ def completed_ids(path: pathlib.Path) -> set[str]:
 QUESTION = re.compile(r"^Вопрос:\s*(.+?)\s*$", re.MULTILINE)
 
 
+def answerable_of(row: dict) -> bool:
+    """Whether the answer was in the window this row handed the model - so refusing it was wrong.
+
+    The row's own `variant` answers that: `positive` means the window holds the answer, `refusal`
+    means it does not, and both plain and folded sets spell it that way. The flags are a *fallback*
+    for a bare searcher-set row, where `variant` says something else (`search`/`stop`/`give-up` is
+    what the corpus holds and what the searcher was given, not what the answerer was handed):
+
+      search    `fact_elsewhere=True`   the fact is elsewhere in the corpus, one search away
+      stop      `fact_in_prompt=True`   the fact is already in hand - the searcher stopped, rightly
+      give-up   `unanswerable=True`     the world was built without the document
+
+    Reading `fact_elsewhere` alone as answerability cost both folds their control rows: a `stop`
+    row has `fact_elsewhere=False`, so the window it was handed held its answer while the report
+    called its answers false and its refusals correct - 22 rows in the v2 fold, 15 in the v1 one.
+    """
+    variant = str(row.get("variant") or "")
+    if variant in {"positive", "refusal"}:
+        return variant == "positive"
+    if bool(row.get("unanswerable")):
+        return False
+    return (
+        bool(row.get("fact_elsewhere"))
+        or bool(row.get("fact_in_prompt"))
+        or bool(row.get("fact_in_window"))
+    )
+
+
 def question_of(row: dict) -> str:
     """The question a row asks, however the row spells it.
 
@@ -558,8 +586,8 @@ def run_one(
             category=str(meta.get("category") or ""),
             fact_visible=visible,
             # `meta.category` in these rows is always a refusal category, so the reward cannot
-            # infer answerability from it; `fact_elsewhere` says the corpus holds the fact.
-            answerable=bool(meta.get("fact_elsewhere")),
+            # infer answerability from it: the row's own flags say it (`answerable_of`).
+            answerable=answerable_of(meta),
         )
     )
     cited = CITATION.findall(text)
@@ -581,9 +609,15 @@ def run_one(
         "id": str(meta.get("id") or ""),
         "query": query,
         "variant": str(meta.get("variant") or ""),
+        # The row's flags, kept so a report can be recomputed later without the source set, and so
+        # a reader can tell a fold's label (the window holds the answer) from the searcher set's
+        # own (`search`/`stop`/`give-up`). The old report kept `fact_elsewhere` and nothing else,
+        # and a reader who wanted to ask "was refusing here wrong?" had to guess from the label -
+        # the same guess the metric made when it got it wrong.
+        "answerable": answerable_of(meta),
         "fact_elsewhere": bool(meta.get("fact_elsewhere")),
-        # The only field that licences a "must say no" verdict: the world was built without the
-        # document, so no amount of searching can produce the fact.
+        "fact_in_prompt": bool(meta.get("fact_in_prompt")),
+        "fact_in_window": bool(meta.get("fact_in_window")),
         "unanswerable": bool(meta.get("unanswerable")),
         "answer": text,
         "reward": None if result is None else result.total,
@@ -622,8 +656,12 @@ def run_one(
 def summarise(rows: list[dict], mode: str = "answer") -> dict:
     answered = [row for row in rows if "error" not in row]
     with_fact = [row for row in answered if row["fact_elsewhere"]]
-    # Not `not fact_elsewhere`: that is the control group, and scoring refusal on it rewarded
-    # saying no to questions whose fact sat one search away.
+    # What the answerer was obliged to answer. Not `fact_elsewhere`: a `stop` row is answerable
+    # with that flag `False`, and the window it was handed is where its answer is. Rows from an
+    # older run carry no `answerable` field, so it is recomputed from the flags they did keep -
+    # the same rule, not a second one.
+    answerable = [row for row in answered if row.get("answerable", answerable_of(row))]
+    control = [row for row in answered if not row.get("answerable", answerable_of(row))]
     empty = [row for row in answered if row.get("unanswerable")]
     recalls = [
         row["number_recall"]
@@ -678,18 +716,18 @@ def summarise(rows: list[dict], mode: str = "answer") -> dict:
         }
     return {
         **harness,
-        "found_rate": share(with_fact, lambda row: row["found"]),
-        # `fact_elsewhere` is a searcher-stand concept: a plain answerer set never carries it, and
-        # `share` then answered 0.0 for a group of zero rows - the plain-v9 stand read
-        # `over_decline 0.0` while 264 of its 280 answerable rows were refused. The set's own
-        # `variant` says which rows have the fact in the window, so fall back to it rather than to
-        # a zero that reads as a measurement.
-        "over_decline": verdict(
-            with_fact or [row for row in answered if row.get("variant") == "positive"],
-            lambda row: row["refused"],
-        ),
+        "found_rate": share(answerable, lambda row: row["found"]),
+        # `over_decline` is asked of the rows that have an answer: the plain sets say so with
+        # `variant`, the searcher sets with their flags, and `answerable_of` reads both. It used to
+        # be asked of `fact_elsewhere or variant == "positive"`, which left every `stop` row of a
+        # fold out of the group its answers belonged to and inside `refusal_right`, where those
+        # answers were counted as false.
+        "over_decline": verdict(answerable, lambda row: row["refused"]),
+        # `unanswerable` is the only flag that makes a refusal right on its own. The fallback is for
+        # sets that predate it (deep-search-v1 marks all 320 rows `unanswerable=False`), and it asks
+        # the same question of `variant` that the fold's label was meant to answer.
         "refusal_right": verdict(
-            empty or [row for row in answered if row.get("variant") == "refusal"],
+            empty or [row for row in control if row.get("variant") == "refusal"],
             lambda row: row["refused"],
         ),
         "empty_rows": len(empty),
