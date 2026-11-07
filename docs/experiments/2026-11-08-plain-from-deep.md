@@ -127,3 +127,6 @@ uv run python labs/plain_from_deep_window.py \
    Без этого добор - предположение.
 2. Строгий порог доказательства (`contains`) и мягкий (`fact_in`) держать как два поля в отчёте
    сборки; решение о целевом обучении принимать по строгому.
+
+Наборы: `p4ulbr4dl3y/ocrrag-deep-env/plain-v2-deep-window/` (406 перерисованных окон, доля отказов
+19.0 %) и `plain-v2-deep-window-bal30/` (вариант с `--cap-refusal-share 0.30`).
