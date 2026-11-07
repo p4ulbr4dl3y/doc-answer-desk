@@ -22,12 +22,12 @@
 # documents, and two runs at the same config agree to 0. The flag changes speed, not numbers.
 set -euo pipefail
 
-BIN="${BIN:-$HOME/work/llama.cpp-conv/build-m/bin/llama-server}"
+BIN="${BIN:-$HOME/work/llama.cpp-conv/build-metal/bin/llama-server}"
 MODELS="${MODELS:-$HOME/.cache/ocrrag/stack/models}"
 EMBED_MODEL="${EMBED_MODEL:-$MODELS/giga-embeddings-480m-0826-q8_0.gguf}"
 RERANK_MODEL="${RERANK_MODEL:-$MODELS/edge150m-Q8_0.gguf}"
 EMBED_PORT="${EMBED_PORT:-8098}"
-RERANK_PORT="${RERANK_PORT:-8090}"
+RERANK_PORT="${RERANK_PORT:-8200}"
 
 start() {
   local port="$1" name="$2"
@@ -55,19 +55,25 @@ start() {
 
 case "${1:-up}" in
   up)
+    # A 3200-char corpus-v2 table tokenizes to 2151 tokens: at `-ub 2048` llama-server
+    # answers 500 "too large to process" instead of embedding it. The embedder must cover
+    # the chunker's largest fragment, not the average one.
     start "$EMBED_PORT" embedder -m "$EMBED_MODEL" --embeddings --pooling mean \
-      -ngl 99 -c 16384 -b 4096 -ub 2048
+      -ngl 99 -c 16384 -b 8192 -ub 8192
     # `-t 8` is this machine's core count and matters only for the CPU-side ops.
-    start "$RERANK_PORT" reranker -m "$RERANK_MODEL" --rerank --pooling rank \
+    start "$RERANK_PORT" reranker -m "$RERANK_MODEL" --reranking \
       -ngl 99 -c 3072 -b 8192 -ub 3072 -t 8 -tb 8
     ;;
   rerank)
-    start "$RERANK_PORT" reranker -m "$RERANK_MODEL" --rerank --pooling rank \
+    start "$RERANK_PORT" reranker -m "$RERANK_MODEL" --reranking \
       -ngl 99 -c 3072 -b 8192 -ub 3072 -t 8 -tb 8
     ;;
   embed)
+    # A 3200-char corpus-v2 table tokenizes to 2151 tokens: at `-ub 2048` llama-server
+    # answers 500 "too large to process" instead of embedding it. The embedder must cover
+    # the chunker's largest fragment, not the average one.
     start "$EMBED_PORT" embedder -m "$EMBED_MODEL" --embeddings --pooling mean \
-      -ngl 99 -c 16384 -b 4096 -ub 2048
+      -ngl 99 -c 16384 -b 8192 -ub 8192
     ;;
   *)
     echo "usage: $0 [up|rerank|embed]" >&2
