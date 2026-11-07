@@ -1,23 +1,32 @@
 # Production и мультиузел: топологии, env, эксплуатация
 
-- Статус: дорожки **A и B реализованы и влиты** (A — упаковка: `Dockerfile`,
-  `docker-compose.yml`, `apps/web/`, web-edge с per-request DNS; B — общее состояние в
-  Postgres: B1 сессии, B2 ключи/аудит, B3 блобы, B4 очередь заданий; мультиузел —
-  `compose.multi.yaml`). Дальше по плану — B6 (двухузловой e2e); дорожка C (модели на
-  отдельных машинах) кода не требует и не имеет.
-- Env-матрица, бэкапы, ротация токенов и troubleshooting ниже описывают **то, что уже
-  работает**, а не целевое состояние. Расхождения — пожалуйста, репортите как баги.
+- Статус: реализация A и B1–B5 есть; B6 (двухузловой e2e) остаётся. Для PostgreSQL
+  добавлена sec3 граница: раздельные роли, закрытый по умолчанию host port, connection
+  timeouts и admin backup/restore. Текущий diff ещё требует lint/typecheck и live PG/Compose
+  проверки. Дорожка C (модели на отдельных машинах) кода не требует.
+- Ниже описаны намеренная топология и текущая реализация; незапущенные проверки отмечены
+  явно. Расхождения — пожалуйста, репортите как баги.
 - План и порядок работ: `docs/plans/production.md`; решения: `docs/adr/0073-production-topology.md`.
 
 ## Быстрый старт (одна машина)
 
 ```bash
 cp .env.example .env
-openssl rand -hex 24            # -> POSTGRES_PASSWORD в .env (дефолт `ocrrag` API не примет)
+# В production сгенерируйте отдельные пароли для PostgreSQL и каждой роли:
+# POSTGRES_PASSWORD, OCRAG_ADMIN_PASSWORD, OCRAG_STORE_PASSWORD,
+# OCRAG_STATE_PASSWORD, OCRAG_KEYS_PASSWORD, OCRAG_AUDIT_PASSWORD.
 openssl rand -hex 32 > tokens.txt
 cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
-# спека — данные, env не интерполирует: пароль БД вписывается в DSN стора буквально
-docker compose up -d --build
+set -a; . ./.env; set +a
+# Production: сначала только DB, без host-публикации.
+docker compose -f docker-compose.yml up -d db
+docker compose -f docker-compose.yml exec -T \
+  -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD -e OCRAG_STATE_PASSWORD \
+  -e OCRAG_KEYS_PASSWORD -e OCRAG_AUDIT_PASSWORD db \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < scripts/db_roles.sql
+docker compose -f docker-compose.yml up -d --build
+# Для локального dev замените `docker compose -f docker-compose.yml` на `docker compose`;
+# авто-подхватываемый override публикует DB только на 127.0.0.1:55432.
 curl -fsS localhost:8000/readyz   # {"status":"ready"}
 ```
 
@@ -30,10 +39,15 @@ GGUF-веса для `--profile models` кладутся в `data/models/`.
 ## Быстрый старт (несколько узлов на одной машине — compose.multi.yaml)
 
 ```bash
-cp .env.example .env            # POSTGRES_PASSWORD — один и тот же во всех местах
+cp .env.example .env
 openssl rand -hex 32 > tokens.txt   # тот же файл будет на всех репликах (ro-mount)
 cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
-# тот же пароль в DSN стора, что и в .env: реплики читают одну базу
+set -a; . ./.env; set +a
+docker compose -f compose.multi.yaml up -d db
+docker compose -f compose.multi.yaml exec -T \
+  -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD -e OCRAG_STATE_PASSWORD \
+  -e OCRAG_KEYS_PASSWORD -e OCRAG_AUDIT_PASSWORD db \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < scripts/db_roles.sql
 docker compose -f compose.multi.yaml up -d --build
 curl -fsS localhost:8080/v1/readyz   # {"status":"ready",...}
 docker compose -f compose.multi.yaml ps   # db + api ×2 (replicas) + web
@@ -42,11 +56,14 @@ docker compose -f compose.multi.yaml up -d --scale api=3   # рост — одн
 
 Реплики `api` stateless: sessions, keys/audit, блобы и очередь заданий — в Postgres
 (`OCRAG_*_BACKEND=pg`, `OCRAG_BLOBS=pg`), порты наружу не публикуют, edge — `web`
-(одинаковый `tokens.txt` всем репликам — читается один раз на старте, ADR-0021). DSN
-стора в `production.yaml` указывает на `db:5432`; пароль в спеке — тот же
-`POSTGRES_PASSWORD` из `.env` (спека не интерполирует env, значение вписывается буквально).
-API, который слушает не loopback, отказывается стартовать с паролем из примеров —
-`ocrrag` в `.env`, в `OCRAG_*_DSN` или в спеке (ADR-0074 §2); исключение —
+(одинаковый `tokens.txt` всем репликам — читается один раз на старте, ADR-0021). Для store,
+sessions/jobs/blobs, keys и audit созданы отдельные роли/схемы (`ocrrag_store`,
+`ocrrag_state`, `ocrrag_keys`, `ocrrag_audit`); `ocrrag_admin` обслуживает миграции и backup.
+DSN стора задаётся только через `OCRAG_STORE_DSN`, а не в pipeline spec. Bootstrap создаёт
+все схемы; приложение создаёт app tables своей ролью, кроме `audit.key_audit`, которую
+создаёт bootstrap оператор. API, который
+слушает не loopback, отказывается стартовать с паролем из примеров —
+`ocrrag` в `.env`, в используемом `OCRAG_*_DSN` или в спеке (ADR-0074 §2); исключение —
 `OCRAG_ALLOW_INSECURE_DB_PASSWORD=1` для dev-стенда.
 
 На несколько **физических машин**: та же сборка образа, общий `tokens.txt`, DSN любого
@@ -132,11 +149,11 @@ CLI (`ocrrag ...`) при этом не знает про compose: он соби
 
 | Состояние | 1 машина (default) | N машин | Бэкап |
 |---|---|---|---|
-| Чанки, вектора, BM25 | Postgres (pgvector) | Postgres, тот же инстанс | `pg_dump` |
-| Сессии/диалоги | JSONL `data/sessions/` | Postgres `sessions`, `session_events` (`OCRAG_SESSIONS_BACKEND=pg`) | с БД; JSONL — файлом |
-| Задания ingest | журнал `data/jobs/*.json` | Postgres `jobs` (claim + lease; юниты в `payload`) | с БД |
-| Ключи, аудит | `keys.json`, `audit.jsonl` | Postgres `keys`, `key_audit` (`OCRAG_KEYS_BACKEND=pg`) | с БД |
-| Блобы загрузок | `data/uploads/` (FS) | B3a: общий mount; B3b: `bytea` в Postgres (`OCRAG_BLOBS=fs\|pg`) | FS или БД соответственно |
+| Чанки, вектора, BM25 | Postgres (pgvector) | Postgres schema `store`, role `ocrrag_store` | `scripts/backup.sh` (`ocrrag_admin`) |
+| Сессии/диалоги | JSONL `data/sessions/` | Postgres schema `state`, role `ocrrag_state` | с БД; JSONL — файлом |
+| Задания ingest | журнал `data/jobs/*.json` | Postgres schema `state`, role `ocrrag_state` | с БД |
+| Ключи, аудит | `keys.json`, `audit.jsonl` | schema `keys` / append-only `audit.key_audit`; role `ocrrag_keys` | с БД |
+| Блобы загрузок | `data/uploads/` (FS) | B3a: общий mount; B3b: schema `state`, `bytea` (`OCRAG_BLOBS=fs\|pg`) | FS или БД соответственно |
 | Page-cache растров | `data/cache/pages/` | то же, локально на каждом узле | не нужен (пересоздаётся) |
 | Paddle / PDFium | in-process на узле | in-process на каждом узле | — |
 | Модели (llama-server) | локально или на GPU-хосте | пулы за nginx (`least_conn`) | — |
@@ -144,6 +161,13 @@ CLI (`ocrrag ...`) при этом не знает про compose: он соби
 | Rate-limit buckets | память процесса | память × N узлов; глобальный лимит — `limit_req` на LB | — |
 
 Page-cache никогда не разделяется: это чистый кэш, ключ — хеш источника.
+
+Все PG-пулы задают connection-level `statement_timeout=120s`, `lock_timeout=5s` и
+`idle_in_transaction_session_timeout=60s`; серверные настройки Postgres не меняются. Для
+внешней БД используйте `sslmode=verify-full` и доверенный `sslrootcert`; `sslmode=disable`
+допустим только внутри изолированной compose-сети. 5432 не публикуется в base compose и
+`compose.multi.yaml`; только local-dev `docker-compose.override.yml` публикует его на
+`127.0.0.1:55432`.
 
 ## Env-переменные
 
@@ -160,23 +184,28 @@ Page-cache никогда не разделяется: это чистый кэ�
 | `OCRAG_SITE_ADDRESS` | `localhost` | домен Caddy при включённом `tls`-профиле |
 | `OCRAG_TLS_BIND` | `127.0.0.1` | адрес хоста для публикации портов 80/443 Caddy |
 | `OCRAG_MODELS_API_KEY` | примерный placeholder | ключ команд llama-server; такой же случайный ключ нужно вписать в четыре `api_key` в спеки |
-| DSN стора | compose `db` | живёт в спеке: `store.config.dsn` в `configs/pipeline/production.yaml` |
+| `OCRAG_STORE_DSN` | loopback dev DSN / compose `db` | отдельная роль `ocrrag_store`; секрет не хранится в pipeline spec |
 | Хосты моделей | compose `embed`/`rerank`/`answerer`/`ocr` | в спеке (`base_url`); без models-профиля — внешний GPU-хост |
 | `OCRAG_SESSIONS_BACKEND` | `jsonl` | `pg` — сессии в Postgres (обязателен на N узлах) |
-| `OCRAG_SESSIONS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN сессий; в compose — `...@db:5432/ocrrag` |
+| `OCRAG_SESSIONS_DSN` | role `ocrrag_state` | сессии в schema `state`; в compose DSN отдельный, в N-mode роль state |
 | `OCRAG_KEYS_BACKEND` | `file` | `pg` — ключи и аудит в Postgres (обязателен на N узлах) |
-| `OCRAG_KEYS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN ключей; в compose — `...@db:5432/ocrrag` |
+| `OCRAG_KEYS_DSN` | role `ocrrag_keys` | ключи в schema `keys`; append-only audit в `audit.key_audit` |
 | `OCRAG_KEYS_IMPORT` | — | одноразовый идемпотентный импорт `keys.json` при старте |
 | `OCRAG_KEYS_MAX_TTL_DAYS` | `365` | максимальный срок нового ключа и продления; ключ без даты создаётся на 90 дней (или на меньший заданный максимум) |
 | `OCRAG_BLOBS` | `fs` | `pg` — блобы `bytea` в Postgres; `fs` — общий mount (B3a). Page-кэш всегда локальный |
-| `OCRAG_BLOBS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN блобов; в compose — `...@db:5432/ocrrag` |
+| `OCRAG_BLOBS_DSN` | role `ocrrag_state` | блобы в schema `state` |
 | `OCRAG_UPLOADS_ROOT` | `data/uploads` | корень режима `fs`; на N узлах — общий mount |
 | `OCRAG_JOBS_BACKEND` | `file` | `pg` — очередь заданий в Postgres (обязателен на N узлах) |
-| `OCRAG_JOBS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN заданий; в compose — `...@db:5432/ocrrag` |
+| `OCRAG_JOBS_DSN` | role `ocrrag_state` | очередь в schema `state` |
 | `OCRAG_JOBS_IMPORT` | — | одноразовый идемпотентный импорт файлового журнала (`data/jobs`) в таблицу `jobs` при старте |
+| `OCRAG_*_PASSWORD` | dev placeholder | разные роли для admin/store/state/keys/audit; задать отдельные случайные значения и создать роли `scripts/db_roles.sql` |
 
-Принцип: один DSN (стора) по умолчанию, переопределение по роли при необходимости;
-никаких новых обязательных сервисов. **Все бэкенды на всех репликах обязаны быть
+Все подключения применяют connection-level `statement_timeout=120s`, `lock_timeout=5s`
+и `idle_in_transaction_session_timeout=60s`; это не меняет глобальные настройки Postgres.
+Для внешней БД используйте `sslmode=verify-full` и доверенный `sslrootcert`; `disable`
+допустим только внутри изолированной compose-сети. Порт 5432 в base compose и
+`compose.multi.yaml` не публикуется; только авто-подхватываемый `docker-compose.override.yml`
+даёт loopback-доступ для local dev. **Все бэкенды на всех репликах обязаны быть
 одинаковыми** — раздельный выбор (file на одном узле, pg на другом) раздваивает состояние
 молча (см. troubleshooting).
 
@@ -211,11 +240,11 @@ lease (падение, зависание > 30 с), больше не может
   `rename` (NFS v3+ и локальные разделы подходят; объектные хранилища без атомарного
   rename — нет, блоб может оказаться оборванным). Права `0700`/`0600` выставляются
   самим стором, достаточно одного общего uid/gid или одинаковых числовых uid на узлах.
-- **`pg` (для N узлов без общего раздела)** — `OCRAG_BLOBS=pg`, `OCRAG_BLOBS_DSN`
-  (в compose ставьте `...@db:5432/ocrrag`). Таблица `blobs (digest text PK, bytes bytea
-  NOT NULL, size_bytes bigint, created_at)` создаётся идемпотентно при старте.
+- **`pg` (для N узлов без общего раздела)** — `OCRAG_BLOBS=pg`, DSN роли
+  `ocrrag_state` (в compose default указывает на `db:5432/ocrrag`). Таблица `blobs`
+  создаётся app-role идемпотентно после того, как оператор bootstrap создал schema `state`.
   Синхронный probe: недоступная БД останавливает сервис, как нечитаемый `keys.json`.
-  Байты уезжают в `pg_dump` автоматически, но база пухнет на размер корпуса — осознанный
+  Байты входят в backup schema `state`, но база пухнет на размер корпуса — осознанный
   trade-off режима. Предел 64 МиБ на блоб тот же, что у fs-стора (ADR-0033).
 - **Page-кэш растров всегда локальный** (`data/cache/pages/`), не дублируйте и не делите:
   это кэш, ключ — хеш источника, пересоздаётся конвертором.
@@ -316,23 +345,27 @@ store отвечает, ≤ 2 с).
 
 ## Бэкапы и восстановление
 
-В репо есть рабочие скрипты: `scripts/backup.sh [target-dir]` (pg_dump custom format +
-tar volume с исключением `cache/`, самопроверка архивов) и `scripts/restore.sh <dump> <tgz>`
-(`pg_restore --clean --if-exists` + пересоздание каталогов volume). Оба — bash,
+В репо есть скрипты: `scripts/backup.sh [target-dir]` (pg_dump custom format
+только схем `store/state/keys/audit` как `ocrrag_admin` + tar volume с исключением `cache/`,
+самопроверка архивов) и `scripts/restore.sh <dump> <tgz>` (`pg_restore --clean --if-exists`
+как `ocrrag_admin`, затем `db_roles.sql` восстанавливает владельцев и grants). Перед первым
+backup/restore роли должны быть созданы через `scripts/db_roles.sql`. Код готов; реальный
+Postgres backup/restore текущего diff ещё не проверен. Оба — bash,
 идемпотентны только по факту «записали рядом новую копию»; restore — разрушительная
 операция, перед ней остановите api и убедитесь, что дамп свежий.
 
 | Что | Как | Период | Проверка восстановления |
 |---|---|---|---|
-| Postgres целиком (чанки, сессии, jobs, keys, блобы в режиме `pg`) | `pg_dump -Fc > ocrrag-$(date +%F).dump` | ежедневно, 14 дней хранения | раз в квартал: `createdb` из дампа + `/v1/readyz` = ready |
+| Postgres state schemas (`store`, `state`, `keys`, `audit`) | `scripts/backup.sh` как `ocrrag_admin` | ежедневно, 14 дней хранения | квартальный restore тестом `scripts/restore.sh`; `/v1/readyz` = ready |
 | Блобы `data/uploads/` (режим `fs`) | `rsync -a --delete` в другое место | ежедневно | выборочная сверка `sha256sum` vs `document_by_hash` |
 | `keys.json`, токены, nginx-конфиг | в секрет-хранилище/конфиг-менеджменте | при изменении | — |
 | Спеки `configs/pipeline/*.yaml` | git | — | — |
 
-Восстановление на чистую машину: `git clone` → `.env` из секрет-хранилища →
-`createdb` + `pg_restore` → поднять compose → `readyz` → выборочный `/v1/search` по
-известному запросу → переключить DNS/LB. Блобы в `pg` восстанавливаются вместе с базой,
-без отдельного шага.
+Восстановление на чистую машину: `git clone` → `.env` из секрет-хранилища → поднять DB
+→ выполнить `scripts/db_roles.sql` bootstrap-superuser'ом → `scripts/restore.sh`
+(дамп восстанавливается `ocrrag_admin`, роли/grants затем переприменяются) → поднять API
+и web → `readyz` → выборочный `/v1/search` по известному запросу. Блобы в `pg`
+восстанавливаются вместе с schema `state`; отдельного шага нет.
 
 ## Rolling restart и ротация токенов (без простоя)
 

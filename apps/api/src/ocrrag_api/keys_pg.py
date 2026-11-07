@@ -35,6 +35,7 @@ from datetime import datetime
 from typing import Any, Final, LiteralString
 
 import anyio
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from psycopg import AsyncConnection, Connection
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
@@ -115,7 +116,7 @@ class PgKeysStore:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "row_factory": dict_row},
+                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
             )
             try:
                 await pool.open()
@@ -155,7 +156,7 @@ class PgKeysStore:
         detail: str = "",
     ) -> None:
         await conn.execute(
-            "INSERT INTO key_audit (at, actor, action, key_id, name, detail)"
+            "INSERT INTO audit.key_audit (at, actor, action, key_id, name, detail)"
             " VALUES (%s, %s, %s, %s, %s, %s)",
             (_now(), actor or "unknown", action, record.id, record.name, detail),
         )
@@ -243,7 +244,7 @@ class PgKeysStore:
         try:
             async with pool.connection() as conn:
                 cur = await conn.execute(
-                    "SELECT at, actor, action, key_id, name, detail FROM key_audit"
+                    "SELECT at, actor, action, key_id, name, detail FROM audit.key_audit"
                     " ORDER BY id DESC LIMIT %s",
                     (limit,),
                 )
@@ -447,6 +448,7 @@ class PgKeysStore:
                 self.dsn,
                 connect_timeout=_CONNECT_TIMEOUT,
                 autocommit=True,
-                options="-c statement_timeout=2000",
+                options="-c statement_timeout=2000 -c lock_timeout=1000 "
+                "-c idle_in_transaction_session_timeout=5000",
             )
         return self._sync

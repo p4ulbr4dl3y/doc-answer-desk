@@ -27,10 +27,9 @@ from urllib.parse import unquote, urlsplit
 from ocrrag_core import ConfigError
 
 ALLOW_ENV: Final[str] = "OCRAG_ALLOW_INSECURE_DB_PASSWORD"
-# Every DSN the process may be given, by the environment variable that carries it, paired
-# with the variable that selects the backend. The store DSN is not here: it lives in the
-# pipeline spec, which `_spec_dsns` reads.
+# Every DSN the process may be given, by the environment variable that carries it.
 DSN_ENVS: Final[tuple[str, ...]] = (
+    "OCRAG_STORE_DSN",
     "OCRAG_SESSIONS_DSN",
     "OCRAG_KEYS_DSN",
     "OCRAG_BLOBS_DSN",
@@ -99,11 +98,29 @@ def assert_databases_are_not_public_secrets(
                 f"the example credentials."
             )
 
-    sources: list[tuple[str, str]] = [
-        (name, values[name]) for name in DSN_ENVS if values.get(name, "").strip()
-    ]
+    # Only credentials used by active backends are judged. Compose can expose a DSN
+    # variable for an optional backend that remains in file/jsonl mode; that credential is
+    # not a connection path until the backend selector opts in.
+    sources: list[tuple[str, str]] = []
+    store_dsn = values.get("OCRAG_STORE_DSN", "").strip()
+    if store_dsn:
+        sources.append(("OCRAG_STORE_DSN", store_dsn))
+    for backend, wanted, dsn_env in BACKEND_ENVS:
+        dsn = values.get(dsn_env, "").strip()
+        if values.get(backend, "").strip().lower() == wanted and dsn:
+            sources.append((dsn_env, dsn))
+
     if spec_path is not None:
-        sources.extend(_spec_dsns(spec_path))
+        spec_sources = tuple(_spec_dsns(spec_path))
+        spec_text = _read_spec(spec_path)
+        uses_pgvector = re.search(r"\bplugin\s*:\s*pgvector\b", spec_text) is not None
+        if uses_pgvector and not store_dsn and not spec_sources:
+            raise ConfigError(
+                "a pgvector store on a non-loopback bind needs an explicit OCRAG_STORE_DSN "
+                "or a DSN in the store stage of the pipeline spec"
+            )
+        if not store_dsn:
+            sources.extend(spec_sources)
 
     for source, dsn in sources:
         reason = _weak_password_reason(dsn)
@@ -150,11 +167,16 @@ def _spec_dsns(spec_path: str | Path) -> Iterable[tuple[str, str]]:
     here - building the pipeline reports that, with a better message.
     """
     path = Path(spec_path)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return ()
+    text = _read_spec(path)
     return tuple((str(path), match) for match in _DSN_RE.findall(text))
+
+
+def _read_spec(spec_path: str | Path) -> str:
+    """Read a pipeline spec without depending on a YAML parser."""
+    try:
+        return Path(spec_path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def _is_loopback(host: str) -> bool:

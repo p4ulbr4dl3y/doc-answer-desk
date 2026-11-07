@@ -43,6 +43,15 @@ def test_a_hit_carries_the_document_uri_not_the_store_name() -> None:
     assert hit(row, "cosine").source == "s3://corpus/scan.pdf"
 
 
+def test_store_dsn_is_overridden_by_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pipeline spec is non-secret; the store role credential stays in env."""
+    monkeypatch.setenv("OCRAG_STORE_DSN", "postgresql://ocrrag_store:secret@db:5432/ocrrag")
+    settings = PgVectorSettings.model_validate(
+        {"dsn": "postgresql://bootstrap:secret@db/ocrrag", "dim": 8}
+    )
+    assert settings.dsn == "postgresql://ocrrag_store:secret@db:5432/ocrrag"
+
+
 def test_settings_require_dim_and_a_safe_table_name() -> None:
     with pytest.raises(ValidationError):
         PgVectorSettings()

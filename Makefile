@@ -48,7 +48,14 @@ e2e: deps
 	uv run pytest -q -m e2e
 
 test-integration: deps
-	uv run pytest -q -m integration
+	@export OCRAG_DB_ADMIN_DSN="$${OCRAG_DB_ADMIN_DSN:-postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag}"; \
+	  export OCRAG_ADMIN_PASSWORD="$${OCRAG_ADMIN_PASSWORD:-test-admin-password-2026}"; \
+	  export OCRAG_STORE_PASSWORD="$${OCRAG_STORE_PASSWORD:-test-store-password-2026}"; \
+	  export OCRAG_STATE_PASSWORD="$${OCRAG_STATE_PASSWORD:-test-state-password-2026}"; \
+	  export OCRAG_KEYS_PASSWORD="$${OCRAG_KEYS_PASSWORD:-test-keys-password-2026}"; \
+	  export OCRAG_AUDIT_PASSWORD="$${OCRAG_AUDIT_PASSWORD:-test-audit-password-2026}"; \
+	  psql "$$OCRAG_DB_ADMIN_DSN" -v ON_ERROR_STOP=1 -f scripts/db_roles.sql; \
+	  uv run pytest -q -m integration
 
 test-all:
 	uv run pytest -q

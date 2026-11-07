@@ -1,9 +1,10 @@
 """Which keys store this process serves: the JSON file, or Postgres (ADR-0073 §3).
 
 Selection is configuration, not a fork. `OCRAG_KEYS_BACKEND=file` (default) keeps the
-battled `keys.json` + `audit.jsonl`; `pg` writes `keys`/`key_audit` into Postgres so every
-replica reads and writes one store — a key revoked on one node is revoked everywhere at
-once. `OCRAG_KEYS_DSN` overrides the loopback compose default. `OCRAG_KEYS_IMPORT` (a
+battled `keys.json` + `audit.jsonl`; `pg` writes `keys` and the append-only `audit.key_audit`
+into their restricted schemas so every replica reads and writes one store — a key revoked
+on one node is revoked everywhere at once. `OCRAG_KEYS_DSN` overrides the loopback compose
+default. `OCRAG_KEYS_IMPORT` (a
 path) does a one-shot, idempotent import of an existing `keys.json` at startup; it is how
 a deployment moves without re-minting keys for its clients.
 
@@ -20,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
+
 from .keys import (
     AuditEvent,
     Bucket,
@@ -35,7 +38,7 @@ KEYS_BACKEND_ENV: Final[str] = "OCRAG_KEYS_BACKEND"
 KEYS_DSN_ENV: Final[str] = "OCRAG_KEYS_DSN"
 KEYS_IMPORT_ENV: Final[str] = "OCRAG_KEYS_IMPORT"
 # The loopback compose Postgres: the same default the sessions backend uses.
-DEFAULT_KEYS_DSN: Final[str] = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
+DEFAULT_KEYS_DSN: Final[str] = "postgresql://ocrrag_keys:ocrrag@127.0.0.1:55432/ocrrag"
 
 
 @runtime_checkable
@@ -94,9 +97,13 @@ def open_keys_store(path: str | Path | None = None) -> KeyStoreLike:
     from .keys_pg_schema import _DDL, import_keys_json
 
     try:
-        with psycopg.connect(dsn, connect_timeout=5) as conn:
+        with psycopg.connect(dsn, connect_timeout=5, options=PG_CONNECTION_OPTIONS) as conn:
             for statement in _DDL:
                 conn.execute(SQL(statement))
+            if conn.execute("SELECT to_regclass('audit.key_audit')").fetchone()[0] is None:
+                raise KeyInvalid(
+                    "postgres keys audit schema is not initialized; run scripts/db_roles.sql"
+                )
     except Exception as exc:
         raise KeyInvalid(
             f"postgres keys backend is unavailable ({exc}); check OCRAG_KEYS_DSN"
