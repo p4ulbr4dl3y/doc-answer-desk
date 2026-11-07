@@ -13,6 +13,7 @@
 | `~/.cache/ocrrag/lfm3/v7-gguf/LFM3-1.7B-plain-Q4_K_M.gguf` | 1.0 GiB | ответчик на CPU (артефакт заказчика) |
 | `~/.cache/ocrrag/eval/*.jsonl` | 6 MiB | замеры, на которых стоят числа в доках |
 | `~/.cache/ocrrag/sft/dataset/plain-v2-merged-final-fixed.jsonl` + `-rejected.jsonl` | 60 MiB | строки, из которых собраны датасеты |
+| `~/.cache/ocrrag/sft/dataset/searcher-v2` | 36 MiB | финальный searcher-датасет: 1911 строк, `report.json`, `mix.jsonl`, preflight |
 | `~/.cache/ocrrag/lfm3/*.log`, `ppl-docs.txt`, `imatrix-*.dat` | 5 MiB | журналы прогонов |
 
 Восстановить прод одной командой:
@@ -36,6 +37,7 @@ bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
 | данные v7 (сырая разметка) | `p4ulbr4dl3y/ocrrag-lfm3-plain-data-v7` | train 2268 / val 154 / test 108 |
 | данные v6, v5, v4, v2 | `p4ulbr4dl3y/ocrrag-lfm3-plain-data-{v6,v5,v4,v2}` | те же три файла |
 | выход учителя: `sft/runs/*` и все генерации датасета | `p4ulbr4dl3y/ocrrag-plain-data-source` (dataset) | `runs/`, `dataset/` |
+| searcher v2: 1911 строк, три корзины, `report.json`, `mix.jsonl`, preflight | `p4ulbr4dl3y/ocrrag-searcher` (dataset) | `dataset/searcher-v2/`, `traces/searcher-v2-new-traces.tgz` |
 | реранкер GGUF | `p4ulbr4dl3y/ru-reranker-edge-150m-GGUF` | `edge150m-Q8_0.gguf` |
 | эмбеддер GGUF | `p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF` | Q8_0 и др. |
 
