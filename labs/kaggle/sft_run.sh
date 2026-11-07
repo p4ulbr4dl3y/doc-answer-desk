@@ -81,8 +81,17 @@ fi
 
 echo "== kaggle: $NAME lens=$LENS epochs=$EPOCHS accum=$ACCUM cards=$CARDS max_steps=$MAX_STEPS"
 started=$(date +%s)
-kagglex run "$kernel" --gpu --name "$NAME" --timeout "$KERNEL_TIMEOUT" \
-    --wait-timeout "$WAIT_TIMEOUT" --out "$RUN_DIR" > "$RUN_DIR/run.json" 2> "$RUN_DIR/run.err"
+# `WAIT=0` pushes and returns: on 7 November `GetKernelSessionStatus` started answering 403
+# (token scope), so `--wait` could no longer tell a queued kernel from a hung one and gave up
+# after 14 minutes while the kernel itself was fine. The kernel streams `logs/train.log` to the
+# Hub, which is the authority on progress; the wrapper is not.
+if [ "${WAIT:-1}" = 0 ]; then
+    kagglex run "$kernel" --gpu --name "$NAME" --timeout "$KERNEL_TIMEOUT" --no-wait \
+        --out "$RUN_DIR" > "$RUN_DIR/run.json" 2> "$RUN_DIR/run.err"
+else
+    kagglex run "$kernel" --gpu --name "$NAME" --timeout "$KERNEL_TIMEOUT" \
+        --wait-timeout "$WAIT_TIMEOUT" --out "$RUN_DIR" > "$RUN_DIR/run.json" 2> "$RUN_DIR/run.err"
+fi
 rc=$?
 elapsed=$(( $(date +%s) - started ))
 printf '== rc=%s %ss\n' "$rc" "$elapsed"
@@ -99,8 +108,10 @@ if not raw:
 data = json.loads(raw)
 print(json.dumps({k: data.get(k) for k in ("ok", "status", "duration_s", "quota", "failure")
                   if data.get(k) is not None}, ensure_ascii=False))
+# `data["log"]` is absent on a `--no-wait` run, and `Path("")` is `.`: the first version read a
+# directory, raised IsADirectoryError, and threw away the error message that explained the failure.
 log = pathlib.Path(data.get("log") or "")
-if not log.exists():
+if not log.is_file():
     raise SystemExit(0)
 for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
     if line.startswith(("STAGE ", "RESULT ", "DONE train", "DONE fetch", "DONE packages")):
