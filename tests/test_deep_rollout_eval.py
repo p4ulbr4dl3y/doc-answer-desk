@@ -541,3 +541,32 @@ def test_a_row_without_enable_thinking_is_not_the_same_experiment():
     for row in (plain_row("Сколько денег в резерве?"), thinking_on):
         with pytest.raises(SystemExit):
             guard_thinking([row], allow=False)
+
+
+def test_over_decline_falls_back_to_the_plain_sets_own_variant():
+    """A plain set carries no `fact_elsewhere`; reading 0.0 there hid 264 refusals out of 280."""
+    base = {
+        "citations_valid": True,
+        "figures_outside": [],
+        "number_recall": 1.0,
+        "reward": 1.0,
+        "tool_calls": 1,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 3.0,
+        "terms": {},
+        "fact_elsewhere": False,
+        "found": False,
+    }
+    rows = [
+        {**base, "variant": "positive", "refused": True},
+        {**base, "variant": "positive", "refused": False},
+        {**base, "variant": "refusal", "refused": True},
+        {**base, "variant": "refusal", "refused": False},
+    ]
+    report = summarise(rows)
+    assert report["over_decline"] == 0.5
+    assert report["refusal_right"] == 0.5
+    assert report["variants"] == {"positive": 2, "refusal": 2}
+    # Nothing says which rows carry the fact, so the rate is unmeasured, not zero.
+    assert summarise([{**base, "refused": True}])["over_decline"] is None

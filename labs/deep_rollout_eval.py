@@ -637,8 +637,19 @@ def summarise(rows: list[dict], mode: str = "answer") -> dict:
     return {
         **harness,
         "found_rate": share(with_fact, lambda row: row["found"]),
-        "over_decline": share(with_fact, lambda row: row["refused"]),
-        "refusal_right": verdict(empty, lambda row: row["refused"]),
+        # `fact_elsewhere` is a searcher-stand concept: a plain answerer set never carries it, and
+        # `share` then answered 0.0 for a group of zero rows - the plain-v9 stand read
+        # `over_decline 0.0` while 264 of its 280 answerable rows were refused. The set's own
+        # `variant` says which rows have the fact in the window, so fall back to it rather than to
+        # a zero that reads as a measurement.
+        "over_decline": verdict(
+            with_fact or [row for row in answered if row.get("variant") == "positive"],
+            lambda row: row["refused"],
+        ),
+        "refusal_right": verdict(
+            empty or [row for row in answered if row.get("variant") == "refusal"],
+            lambda row: row["refused"],
+        ),
         "empty_rows": len(empty),
         "citation_rate": share(answered, lambda row: row["citations_valid"]),
         "figures_outside_rows": sum(1 for row in answered if row["figures_outside"]),
