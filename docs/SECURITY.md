@@ -1,0 +1,185 @@
+# SECURITY — модель угроз, реестр находок и базовые правила
+
+- Статус: accepted (базовая линия); находки закрыты частично, статус каждой — в реестре ниже
+- Базовая линия аудита: `d65fedd` (ветка `arena/9ed56eda-ocrrag`), статическое ревью кода,
+  конфигов, compose-топологии и CI. Без пентеста, без фаззинга парсеров, без сканирования CVE
+- Решение: `docs/adr/0074-security-hardening.md`
+- План закрытия: `docs/plans/security.md`
+- Тенантность (F-08): `docs/adr/0075-tenancy-row-acl.md`
+- Как сообщить об уязвимости: `SECURITY.md` в корне репозитория
+
+Этот документ — источник истины о том, **что считается безопасным поведением системы**.
+Проза поясняет; проверяют поведение тесты. Реестр негативных тестов, по одному на каждый
+контроль, — `docs/plans/security.md` → «Негативные тесты».
+
+## 1. Границы доверия
+
+Всё, что пересекает границу, считается недоверенным, пока не проверено. Границ пять, и у
+каждой свой набор контролей.
+
+| # | Граница | Что пересекает | Кто проверяет |
+|---|---|---|---|
+| T1 | браузер → web-край (nginx) | статика SPA, `Authorization: Bearer`, multipart-загрузка | nginx (лимит тела, заголовки), затем API |
+| T2 | web-край → API (Litestar) | тот же запрос, проксированный; `X-Forwarded-*` | `_guard` в `apps/api/src/ocrrag_api/app.py`: аутентификация → авторизация → лимит |
+| T3 | API/services → Postgres | SQL, DSN | параметризованные запросы (`sql.Identifier` + плейсхолдеры), одна роль на всё сегодня (F-02) |
+| T4 | API → модельные серверы (llama-server, VLM-OCR) | HTTP: эмбеддинги, реранк, промпты, страницы | `base_url` только из спеки (данные, не ввод пользователя); аутентификации на серверах нет (F-15) |
+| T5 | недоверенный документ → OCR/чанкер/эмбеддер/ответчик | байты PDF/PNG, распознанный текст, таблицы | лимиты размера и страниц, sniff сигнатур, изоляция разметки промпта; песочницы нет (F-11) |
+
+Отдельный случай T5 — **текст документа как источник инструкций** (F-14): всё, что попало в
+индекс, потенциально пытается управлять ответом. Это не дефект реализации, а свойство RAG;
+см. «Остаточные риски».
+
+**Что не является границей доверия:** спека пайплайна (`configs/pipeline/*.yaml`) и файлы
+конфигурации плагинов — это доверенный ввод оператора (ADR-0056: механизм, не политика).
+Кто может писать спеку, тот может включить любой установленный плагин, поэтому спека
+никогда не принимается по HTTP и не интерполирует переменные окружения.
+
+## 2. Ассеты
+
+| Актив | Где живёт | Цена утечки |
+|---|---|---|
+| Корпус документов и производные (чанки, вектора, canonical-страницы) | Postgres (`plugin-store-pgvector`), блобы (`OCRAG_BLOBS=fs|pg`) | полная: это содержимое документов |
+| API-ключи и токены | `keys.json`/`audit.jsonl` или `keys`/`key_audit` в Postgres; `tokens.txt` (ro-mount) | полный контроль над API в рамках scopes ключа |
+| Сессии и журнал заданий | JSONL на узле или `sessions`/`session_events`/`jobs` в Postgres | история вопросов, имена файлов, содержимое payload |
+| Трейсы answerer'ов | `trace_path` из конфига плагина | промпты и ответы целиком (F-12) |
+| Секреты БД | `.env`, DSN в спеке и env | корпус + ключи одновременно, пока роль одна (F-02) |
+
+## 3. Акторы
+
+- **Владелец деплоя / оператор** — доверенный полностью: читает `.env`, пишет спеку,
+  монтирует `tokens.txt`. От него защищаться бессмысленно, но его ошибки обязаны быть
+  fail-closed (F-01, F-03).
+- **Легитимный пользователь API** — доверенный в рамках своих scopes. Не доверен в части
+  «прочитать чужое» (F-08) и «сломать сервис объёмом» (F-09, F-10).
+- **Анонимный сетевой клиент** — не доверен ни в чём. Сегодня без токена доступны только
+  `/healthz`, `/readyz`, `/info` (F-07) и попытки аутентификации (F-06).
+- **Документ** — не доверен как данные и как текст (F-11, F-14).
+- **Установленный пакет** — не доверен: плагины грузятся через entry points, `ep.load()`
+  выполняет произвольный код установки (F-17).
+
+## 4. Реестр находок
+
+Нумерация `F-xx` постоянная: на неё ссылаются ADR, план и таски (прецедент — «security
+audit F-13» в `apps/api/src/ocrrag_api/ratelimit.py`).
+
+Severity: **crit** = эксплуатация без учётки или полная потеря конфиденциальности либо
+целостности; **high** = потеря контроля при реалистичных условиях; **med** = требует
+условий или ошибки оператора; **low** = гигиена.
+
+| ID | Sev | Находка | Доказательство в коде | Статус | Таск |
+|---|---|---|---|---|---|
+| F-01 | crit | Дефолтный пароль Postgres `ocrrag` во всех фолбэках; БД опубликована на `127.0.0.1:55432`; проверка смены пароля отсутствует | `.env.example:7`, `docker-compose.yml:20`, `compose.multi.yaml:24,51-57`, `configs/pipeline/production.yaml.example:45`, `apps/api/src/ocrrag_api/keys_backend.py:38`, `apps/api/src/ocrrag_api/jobs_backend.py:36` | open | `sec0-hardening-zeros`, `sec3-db-boundary` |
+| F-02 | high | Одна роль Postgres на корпус, ключи, сессии, задания и блобы: утечка любого DSN даёт всё | `docker-compose.yml` (env `db`), `.env.example` (один `POSTGRES_USER`) | open | `sec3-db-boundary` |
+| F-03 | high | TLS вне стека: compose отдаёт HTTP на loopback, терминатор — дисциплина оператора; `X-Forwarded-For`/`Proto` принимаются без allowlist доверенных прокси | `docker-compose.yml`, `apps/web/nginx.conf:44-45`, `docs/multi-node.md` → «Быстрый старт» | open | `sec1-transport-headers` |
+| F-04 | high | Токен браузера в `localStorage` (долгоживущий bearer, доступен любому скрипту); CSP, `frame-ancestors`, HSTS отсутствуют и в nginx, и в API | `apps/web/src/lib/token.ts:1-11`, `apps/web/nginx.conf:31-32` (только `nosniff` + `Referrer-Policy`) | open | `sec1-transport-headers`, `sec2-token-lifecycle` |
+| F-05 | high | Токены из `tokens.txt` получают `DEFAULT_SCOPES` включая `keys:admin` и не имеют ни срока, ни отзыва (в отличие от ключей API, у которых `expires_at`/`revoked_at`/`last_used_at` и ротация уже реализованы): компрометация файла = полный контроль навсегда | `apps/api/src/ocrrag_api/auth.py:37-45,62,77`; контраст — `keys.py:64,113-126,331-344` | open | `sec0-hardening-zeros`, `sec2-token-lifecycle` |
+| F-06 | med | Лимит частоты начисляется после успешной аутентификации (перебор токенов не троттлится, смягчено энтропией 256 бит) и in-memory на процесс: в `compose.multi.yaml` бюджет умножается на число реплик; ключ — `subject`, не IP | `apps/api/src/ocrrag_api/app.py:312-327`, `apps/api/src/ocrrag_api/ratelimit.py:1-11` | partially (ADR-0073 §7: внешний `limit_req`) | `sec0-hardening-zeros`, `sec1-transport-headers` |
+| F-07 | med | `/info` публичен и раскрывает namespace, хэши индекса/пайплайна и имена плагинов — бесплатный фингерпринт деплоя | `apps/api/src/ocrrag_api/routes/health.py:65-66`, `apps/api/src/ocrrag_api/app.py:99-101` | open | `sec0-hardening-zeros` |
+| F-08 | crit | Документы и корпус не изолированы по принципалу: `namespace` выводится из спеки, любой токен со `search`/`ask` читает весь корпус, с `ingest` — удаляет и переиндексирует чужое. Изолированы только сессии и задания | `packages/core/src/ocrrag_core/pipeline_identity.py` (`derive_namespace`), `packages/core/src/ocrrag_core/pipeline_catalog.py:84-115`, `services/src/ocrrag_services/use_cases/retrieval.py`, `documents.py`; контраст — `services/src/ocrrag_services/journal.py` (`check_session_owner`) | open | `sec6-tenancy-acl` |
+| F-09 | med | Загрузка целиком в памяти (до 64 МиБ + 1 на запрос), глобального лимита конкурентности нет | `apps/api/src/ocrrag_api/routes/documents.py:101-107`, `apps/api/src/ocrrag_api/app.py:104-106` | open | `sec4-untrusted-input` |
+| F-10 | med | `Image.open(...).convert("RGB")` без явного `Image.MAX_IMAGE_PIXELS` — декомпрессионная бомба отрабатывает до любого ресайза | `packages/lib-pdf/src/ocrrag_lib_pdf/render.py:213`, `packages/plugin-ocr-paddle/src/ocrrag_plugin_ocr_paddle/backend.py:314`, `raster.py:15`, `services/src/ocrrag_services/regions.py:70`, `services/src/ocrrag_services/use_cases/pages.py:281,459` | open | `sec0-hardening-zeros` |
+| F-11 | high | Недоверенные PDF/PNG разбираются в процессе API нативными библиотеками (pdfium, paddle), без песочницы и без отдельного воркера; лимит контейнера по памяти/CPU не задан | `packages/lib-pdf/src/ocrrag_lib_pdf/render.py` (лок pdfium, `MAX_PDF_PAGES=500`), `Dockerfile` (`CMD ocrrag-api`), `docker-compose.yml` (нет `mem_limit`/`cap_drop`) | open | `sec4-untrusted-input` |
+| F-12 | med | Трейсы answerer'ов пишутся мимо `private_fs` с правами по умолчанию, хотя содержат промпты, контекст и ответы | `packages/plugin-answerer-plain/**` и `packages/plugin-answerer-agent/**` (`trace_path`), контраст — `apps/api/src/ocrrag_api/private_fs.py` (0600/0700) | open | `sec4-untrusted-input` |
+| F-13 | med | Аудит только операций с ключами: чтения корпуса, ingest, delete, правки метаданных не журналируются; общий request-id и отказоустойчивый след отсутствуют | `apps/api/src/ocrrag_api/audit.py`, `keys_pg.py` (`key_audit`); `ratelimit.py:1` упоминает F-13 как основание лимитов | partially | `sec7-audit-trail` |
+| F-14 | med | Prompt-инъекция через индексированный документ: митигации защищают целостность (цитаты только по показанным чанкам, `escape_structure`), но не конфиденциальность и не поведение агента | `packages/lib-answer/src/ocrrag_lib_answer/hits.py`, `messages.py`, `packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py` (единственный инструмент — search, бюджеты) | partially | `sec8-injection-defense` |
+| F-15 | med | Модельные серверы llama-server/VLM без аутентификации и доступны из compose-сети любому, кто в неё попал; при внешнем провайдере корпус уходит третьей стороне без договора в коде | `docker-compose.yml:81-114` (профиль `models`), `labs/**` (`api_key: "unused"`), `configs/pipeline/production.yaml.example:36-58` | open | `sec1-transport-headers` |
+| F-16 | high | Supply chain: образы без digest (`ghcr.io/ggml-org/llama-server:latest`, `pgvector/pgvector:pg17`), в CI нет `pip-audit`/`npm audit`/`trivy`/`bandit`/`semgrep`/`gitleaks`, нет Dependabot, SBOM и подписи | `docker-compose.yml:17,81-114`, `compose.multi.yaml:21`, `Dockerfile` (база `python:3.12-slim`), `.github/workflows/ci.yml` (джобы `check`, `integration`, `web`) | open | `sec5-supply-chain` |
+| F-17 | med | Плагины грузятся через entry points: `ep.load()` выполняет код любого установленного распределения; allowlist имён плагинов в спеке отсутствует | `packages/core/src/ocrrag_core/registry.py`, `packages/core/src/ocrrag_core/spec.py` (`yaml.safe_load`) | open | `sec5-supply-chain` |
+| F-18 | low | Нет `SECURITY.md`, модели угроз, негативных security-тестов в гейте и процесса раскрытия | корень репо (нет `SECURITY.md`), `.github/` (только `workflows`) | closing | `sec9-security-process` |
+| F-19 | low | Идентификатор задания — `token_hex(6)` (48 бит): угадываемо, смягчено owner-проверкой по `subject` | `apps/api/src/ocrrag_api/routes/jobs.py`, `journal.py` | accepted | — |
+| F-20 | high | Ключ `owner` не зарезервирован в `attrs` документа: метаданные принимают любые ключи, кроме `PROVENANCE_ATTRS`, поэтому владелец документа может переназначить собственника (и тем самым расширить или передать доступ) — сегодня поля нет, но резервирование обязано появиться вместе с тенантностью | `services/src/ocrrag_services/use_cases/documents.py:213,258`, `services/src/ocrrag_services/policy.py:59-68`, `apps/api/src/ocrrag_api/schemas.py:117-123` | open | `sec6-tenancy-acl` |
+
+## 5. Контроли, которые уже работают (регрессии запрещены)
+
+Их нельзя ломать правками «по ходу»: каждый — ответ на конкретный класс атак, и каждый
+покрыт тестом. Если контроль мешает, это ADR, а не тихое удаление.
+
+1. **Fail-closed guard.** `_guard` аутентифицирует всё, кроме `PUBLIC_PATHS`; новый роут
+   закрыт по построению (`app.py:99-101,295-330`).
+2. **Отказ открытого сервера.** `AuthSettings.check_bind` не даёт `OCRAG_AUTH=off`
+   связаться с non-loopback адресом (`auth.py:92-102`).
+3. **Секреты не хранятся в открытом виде.** Токены и ключи — только SHA-256-дайджесты,
+   сравнение константное по времени (`hmac.compare_digest`, `secrets.compare_digest`);
+   секрет ключа показывается один раз при создании (`keys.py`, 32 байта энтропии).
+   Ключи API поддерживают срок, отзыв, ротацию и `last_used_at` (`keys.py:64,113-126`).
+4. **Последний админ защищён.** Снятие `keys:admin` у последнего владельца отклоняется;
+   в PG-бэкенде — атомарно под advisory lock (`keys_pg.py`).
+5. **Авторизация по scopes на уровне use case.** `Principal.require(...)` вызывается в
+   `services`, а не в роутах: роут нельзя добавить в обход политики (`principal.py`,
+   `policy.py`). `paths` в ingest доступен только локальному принципалу.
+6. **403 без оракула.** Ответ «not allowed» не называет ни scope, ни subject; чужая сессия
+   и чужое задание — 404, а не 403 (`journal.py`, `routes/jobs.py`).
+7. **Приватная ФС.** `private_fs` создаёт файлы 0600 и каталоги 0700 с момента создания и
+   заменяет атомарно (`apps/api/src/ocrrag_api/private_fs.py`).
+8. **Граница загрузки.** Sniff сигнатур, лимит 64 МиБ (+ backstop 66m в nginx),
+   content-addressing, `safe_name` (`packages/lib-storage/src/ocrrag_lib_storage/uploads.py`).
+9. **Коннектор файлов не выходит за root.** `resolve().is_relative_to(root)` режет и `..`,
+   и symlink-escape (`packages/plugin-connector-files/src/ocrrag_plugin_connector_files/files.py`).
+10. **PDF ограничен до растеризации.** `MAX_PDF_PAGES=500`, масштаб режется до аллокации
+    битмапа, лок pdfium на процесс (`packages/lib-pdf/src/ocrrag_lib_pdf/render.py`).
+11. **SQL параметризован везде.** Имена — `sql.Identifier`, значения — плейсхолдеры;
+    конкатенации строк в запросах нет (`plugin-store-pgvector`, `keys_pg`, `jobs_pg`,
+    `session-pg`).
+12. **Спека — `yaml.safe_load`**, интерполяции env нет: спека остаётся данными (`spec.py`).
+13. **Веб не рендерит HTML модели.** `dangerouslySetInnerHTML` отсутствует, токены ходят
+    заголовком, 401 сбрасывает токен (`apps/web/src/api/client.ts`).
+14. **Целостность ответа.** `escape_structure` не даёт чанку подделать разметку промпта;
+    цитата возможна только на реально показанный модели чанк; отказ предыдущей попытки
+    подаётся как данные, а не как инструкция (`packages/lib-answer`).
+15. **Инфраструктура образа.** non-root `ocrrag`, порты на loopback, `tokens.txt`
+    read-only, секреты в `.gitignore`, в git секретов нет (`Dockerfile`, `docker-compose.yml`).
+16. **Лимиты частоты по классам маршрутов** с ключом из проверенного принципала и
+    bounded-памятью бакетов (`ratelimit.py`).
+
+## 6. Базовые правила для нового кода
+
+Проверяет не ревьюер, а гейт: `make check` + `security`-джоба CI (`sec5-supply-chain`) +
+негативные тесты из `sec9-security-process`.
+
+1. Новый роут закрыт. В `PUBLIC_PATHS` добавляется только проба, и только с ADR.
+2. Проверка права — в use case (`Principal.require`), не в обработчике HTTP.
+3. Новый scope — в `policy.py` вместе с тестом «без scope = 403, с чужим ресурсом = 404».
+4. Недоверенные байты: известен размер до чтения, лимит объявлен, поток на диск, а не в
+   память; растеризация — только после явной границы пикселей.
+5. Секрет не попадает ни в лог, ни в трейс, ни в ответ, ни в спеку, ни в git.
+6. SQL: `sql.Identifier` для имён, плейсхолдеры для значений. Строковых склеек нет.
+7. Путь к файлу — из конфигурации или из проверенного root; никогда из ввода пользователя.
+8. Ошибка наружу — типизированной (`ocrrag_core.errors`) и без внутренностей стека.
+9. Изменение, которое расширяет поверхность доверия (новый публичный путь, новый scope,
+   новый плагин, новая колонка с секретом), сопровождается правкой этого документа и
+   негативным тестом.
+10. Миграция схемы — expand-only (ADR-0073 §10); ломать существующие строки нельзя без
+    плана backfill в таске.
+
+## 7. Definition of Done для безопасности
+
+Деплой считается готовым к публичному доступу, когда одновременно:
+
+- в реестре нет `open` находок severity `crit` и `high`;
+- каждая закрытая находка имеет негативный тест, который падает при откате правки
+  (сквозной перечень — `docs/plans/security.md` → «Негативные тесты», ссылки `sec*`);
+- `security`-джоба CI зелёная: `pip-audit`, `npm audit`, `bandit`, `semgrep`, `trivy fs`,
+  `trivy image`, `gitleaks` — без critical/high либо с явным waiver в таске;
+- все образы в compose закреплены по digest;
+- модель угроз (разделы 1–3) соответствует фактической топологии, расхождение = новый ADR;
+- проведён внешний пентест границы T1–T2, критичные находки закрыты;
+- операторская документация (`docs/multi-node.md`, `.env.example`) не предлагает
+  небезопасных значений по умолчанию.
+
+Для внутреннего single-tenant деплоя за TLS-терминатором обязательны пункты 1–4 и 6–7;
+пентест и тенантность (F-08) — при выходе за границу одной команды.
+
+## 8. Остаточные риски (не закрываются кодом)
+
+1. **Нативные парсеры недоверенных байтов.** pdfium и paddle — C/C++; память-безопасность
+   не гарантируется. Мера — изоляция (воркер, лимиты, песочница), а не правка кода.
+2. **Prompt-инъекция.** Документ в индексе может пытаться управлять ответом. Полностью
+   устраняется только отказом от недоверенного корпуса. Меры — снижение влияния: изоляция
+   разметки, read-only инструменты, бюджеты, карантин подозрительных документов,
+   цитируемость только показанного.
+3. **Оператор.** Слабый пароль БД, `tokens.txt` в общем каталоге, публикация порта,
+   отключённый TLS — код обязан отказывать (fail-closed), но не может заставить.
+4. **Внешний LLM-провайдер.** При `base_url` вне деплоя corpus покидает периметр; это
+   договорная, а не техническая мера.
+5. **Доступность.** Отказ Postgres или модельного сервера = отказ сервиса (ADR-0073:
+   pgvector — единственная точка отказа). HA — отдельный ADR.
