@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from .images import (
+    MAX_IMAGE_PIXELS,
+    ImageTooLarge,
+    open_image,
+)
 from .uploads import (
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_UPLOADS_ROOT,
@@ -22,6 +27,7 @@ from .uploads import (
 __all__ = [
     "DEFAULT_PAGE_CACHE_ROOT",
     "DEFAULT_UPLOADS_ROOT",
+    "MAX_IMAGE_PIXELS",
     "MAX_NAME_CHARS",
     "MAX_PAGE_CACHE_BYTES",
     "MAX_UPLOAD_BYTES",
@@ -29,9 +35,11 @@ __all__ = [
     "UPLOAD_URI_PREFIX",
     "BlobStorage",
     "BlobStore",
+    "ImageTooLarge",
     "PageCache",
     "PageCacheStore",
     "UploadStore",
+    "open_image",
     "safe_name",
     "sniff_media_type",
 ]
