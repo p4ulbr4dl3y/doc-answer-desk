@@ -152,7 +152,7 @@ Page-cache никогда не разделяется: это чистый кэ�
 | Переменная | Default | Зачем |
 |---|---|---|
 | `OCRAG_AUTH` | `off` (loopback) | `token` — production (ADR-0021); в compose — `/run/tokens.txt` |
-| `OCRAG_AUTH_TOKENS_FILE` | — | файл токенов (`openssl rand -hex 32 > tokens.txt`); читается один раз при старте |
+| `OCRAG_AUTH_TOKENS_FILE` | — | файл токенов (`<token>` или `<token> expires=<RFC3339> scopes=<csv>`); читается один раз при старте |
 | `OCRAG_KEYS_FILE` | `~/.local/share/ocrrag/keys.json` | файл ключей; в контейнере compose — `/app/data/keys.json` |
 | `OCRAG_LAYOUTS_FILE` | `~/.local/share/ocrrag/layouts.json` | правки страниц (ADR-0044) |
 | `OCRAG_RATE_LIMIT_*` | см. `ratelimit.py` | бюджеты ask/ingest/read/admin в минуту; глобальный лимит — `limit_req` на LB |
@@ -167,6 +167,7 @@ Page-cache никогда не разделяется: это чистый кэ�
 | `OCRAG_KEYS_BACKEND` | `file` | `pg` — ключи и аудит в Postgres (обязателен на N узлах) |
 | `OCRAG_KEYS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN ключей; в compose — `...@db:5432/ocrrag` |
 | `OCRAG_KEYS_IMPORT` | — | одноразовый идемпотентный импорт `keys.json` при старте |
+| `OCRAG_KEYS_MAX_TTL_DAYS` | `365` | максимальный срок нового ключа и продления; ключ без даты создаётся на 90 дней (или на меньший заданный максимум) |
 | `OCRAG_BLOBS` | `fs` | `pg` — блобы `bytea` в Postgres; `fs` — общий mount (B3a). Page-кэш всегда локальный |
 | `OCRAG_BLOBS_DSN` | `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag` | DSN блобов; в compose — `...@db:5432/ocrrag` |
 | `OCRAG_UPLOADS_ROOT` | `data/uploads` | корень режима `fs`; на N узлах — общий mount |

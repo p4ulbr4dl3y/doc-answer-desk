@@ -2,8 +2,8 @@
 
 The deployment file (`OCRAG_AUTH_TOKENS_FILE`) said *whether* a token may come in; it could
 not say *who* it is, what it may do, or when it stops. This module is the second half: keys
-created by an administrator, each with a name a person recognises, its own scopes, an
-optional expiry, and an append-only log of what was done to it (ADR-0041).
+created by an administrator, each with a name a person recognises, its own scopes, a
+mandatory expiry, and an append-only log of what was done to it (ADR-0041).
 
 Two rules are enforced here rather than in the UI, because they are the reason the feature
 exists at all:
@@ -30,11 +30,12 @@ import os
 import secrets
 import time
 from collections.abc import Iterable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, Literal
 
 import anyio
+from ocrrag_core import ConfigError
 from pydantic import BaseModel, ConfigDict, Field
 
 from .audit import read_audit_tail
@@ -42,6 +43,10 @@ from .data_paths import DEFAULT_KEYS_PATH, KEYS_FILE_ENV, default_keys_path
 from .private_fs import ensure_private_dir, open_private
 
 logger = logging.getLogger(__name__)
+
+KEYS_MAX_TTL_DAYS_ENV: Final[str] = "OCRAG_KEYS_MAX_TTL_DAYS"
+DEFAULT_KEY_TTL_DAYS: Final[int] = 90
+DEFAULT_MAX_KEY_TTL_DAYS: Final[int] = 365
 
 KEY_PREFIX: Final[str] = "ocr_"
 SECRET_BYTES: Final[int] = 32
@@ -272,7 +277,7 @@ class KeyStore:
     ) -> CreatedKey:
         clean_name = _clean_name(name)
         clean_scopes = _clean_scopes(scopes)
-        _check_expiry(expires_at)
+        expires_at = _effective_expiry(expires_at)
         secret = mint_secret()
         record = KeyRecord(
             id=secrets.token_hex(8),
@@ -313,7 +318,7 @@ class KeyStore:
                 self._refuse_last_admin(key_id, "narrowing")
             changes["scopes"] = clean_scopes
         if clear_expiry:
-            changes["expires_at"] = None
+            raise KeyInvalid("an API key must have an expiry")
         elif expires_at is not None:
             _check_expiry(expires_at)
             changes["expires_at"] = expires_at
@@ -331,7 +336,13 @@ class KeyStore:
         if record.revoked_at is not None:
             raise KeyConflict("a revoked key cannot be rotated; create a new one")
         secret = mint_secret()
-        updated = record.model_copy(update={"hint": hint_of(secret), "digest": digest_of(secret)})
+        updated = record.model_copy(
+            update={
+                "hint": hint_of(secret),
+                "digest": digest_of(secret),
+                "expires_at": record.expires_at or _effective_expiry(None),
+            }
+        )
         self._records[key_id] = updated
         await self._commit("rotate", updated, actor, f"hint={updated.hint}")
         return CreatedKey(key=updated, secret=secret)
@@ -456,20 +467,53 @@ def _clean_scopes(scopes: Iterable[str]) -> tuple[str, ...]:
     return clean
 
 
-def _check_expiry(expires_at: datetime | None) -> None:
-    if expires_at is None:
-        return
-    if expires_at.tzinfo is None:
+def max_key_ttl_days() -> int:
+    """The deployer's ceiling for a newly issued or extended key lifetime."""
+    raw = os.environ.get(KEYS_MAX_TTL_DAYS_ENV)
+    if raw is None:
+        return DEFAULT_MAX_KEY_TTL_DAYS
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{KEYS_MAX_TTL_DAYS_ENV} must be a positive integer") from exc
+    if value < 1:
+        raise ConfigError(f"{KEYS_MAX_TTL_DAYS_ENV} must be at least 1")
+    return value
+
+
+def validate_key_ttl_configuration() -> None:
+    """Fail startup on a malformed lifetime ceiling rather than fail a later key create."""
+    max_key_ttl_days()
+
+
+def _effective_expiry(expires_at: datetime | None) -> datetime:
+    """No supplied expiry means the documented 90-day lifetime, never an immortal key."""
+    now = _now()
+    default_days = min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days())
+    effective = expires_at if expires_at is not None else now + timedelta(days=default_days)
+    _check_expiry(effective, now=now)
+    return effective
+
+
+def _check_expiry(expires_at: datetime, *, now: datetime | None = None) -> None:
+    if expires_at.tzinfo is None or expires_at.utcoffset() is None:
         raise KeyInvalid("expiry must carry a timezone")
-    if expires_at <= _now():
+    current = now or _now()
+    if expires_at <= current:
         raise KeyInvalid("expiry is in the past: the key would never work")
+    maximum = current + timedelta(days=max_key_ttl_days())
+    if expires_at > maximum:
+        raise KeyInvalid(f"expiry exceeds the maximum key lifetime of {max_key_ttl_days()} days")
 
 
 __all__ = [
     "ADMIN_SCOPE",
     "AUDIT_NAME",
     "DEFAULT_KEYS_PATH",
+    "DEFAULT_KEY_TTL_DAYS",
+    "DEFAULT_MAX_KEY_TTL_DAYS",
     "KEYS_FILE_ENV",
+    "KEYS_MAX_TTL_DAYS_ENV",
     "KEY_PREFIX",
     "KNOWN_SCOPES",
     "MAX_KEY_NAME",
@@ -487,5 +531,7 @@ __all__ = [
     "default_keys_path",
     "digest_of",
     "hint_of",
+    "max_key_ttl_days",
     "mint_secret",
+    "validate_key_ttl_configuration",
 ]

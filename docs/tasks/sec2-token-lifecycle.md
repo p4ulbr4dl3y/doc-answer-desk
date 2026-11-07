@@ -7,8 +7,12 @@ scope:
   - apps/api/src/ocrrag_api/keys_pg.py
   - apps/api/src/ocrrag_api/routes/keys.py
   - apps/api/src/ocrrag_api/routes/auth.py
+  - apps/api/src/ocrrag_api/openapi.py
   - apps/api/tests/
   - apps/web/src/lib/token.ts
+  - apps/web/src/lib/session.ts
+  - apps/web/src/components/
+  - apps/web/src/lib/access.ts
   - apps/web/src/api/client.ts
   - apps/web/src/routes/
   - apps/web/e2e/
@@ -21,7 +25,7 @@ scope:
   - docs/tasks/sec2-token-lifecycle.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros, sec1-transport-headers]
-status: planned
+status: doing
 dod:
   - tokens-file-supports-expiry
   - new-keys-require-expiry
@@ -66,5 +70,7 @@ F-05 и F-04: токен из `tokens.txt` бессрочен и (до `sec0`) �
 
 - Тесты 10–11 из плана: просроченный секрет → 401 + строка аудита; скрипт в jsdom не
   находит токен в хранилище.
-- `make ui-check`, `make ui-e2e` зелёные; перезагрузка страницы сохраняет сессию обменом.
+- Перезагрузка страницы сохраняет сессию обменом; `npm test`, lint, typecheck и build зелёные.
+  Осталось прогнать `make ui-check`/`make ui-e2e`: среда имеет Python 3.11 (проект требует
+  ≥3.12) и в ней не установлен Chromium Playwright.
 - Статусы F-04, F-05 обновлены в `docs/SECURITY.md`; `docs/API.md` описывает refresh.

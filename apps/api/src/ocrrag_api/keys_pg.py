@@ -54,6 +54,7 @@ from .keys import (
     _check_expiry,
     _clean_name,
     _clean_scopes,
+    _effective_expiry,
     _now,
     digest_of,
     hint_of,
@@ -263,7 +264,7 @@ class PgKeysStore:
     ) -> CreatedKey:
         clean_name = _clean_name(name)
         clean_scopes = _clean_scopes(scopes)
-        _check_expiry(expires_at)
+        expires_at = _effective_expiry(expires_at)
         secret = mint_secret()
         record = KeyRecord(
             id=secrets.token_hex(8),
@@ -311,6 +312,8 @@ class PgKeysStore:
     ) -> KeyRecord:
         clean_name = _clean_name(name) if name is not None else None
         clean_scopes = _clean_scopes(scopes) if scopes is not None else None
+        if clear_expiry:
+            raise KeyInvalid("an API key must have an expiry")
         if expires_at is not None:
             _check_expiry(expires_at)
         pool = await self._ready_pool()
@@ -325,9 +328,7 @@ class PgKeysStore:
                     if record.has(ADMIN_SCOPE) and ADMIN_SCOPE not in clean_scopes:
                         await self._refuse_last_admin(conn, record, "narrowing")
                     changes["scopes"] = clean_scopes
-                if clear_expiry:
-                    changes["expires_at"] = None
-                elif expires_at is not None:
+                if expires_at is not None:
                     changes["expires_at"] = expires_at
                 if not changes:
                     return record
@@ -363,11 +364,15 @@ class PgKeysStore:
                 if record.revoked_at is not None:
                     raise KeyConflict("a revoked key cannot be rotated; create a new one")
                 updated = record.model_copy(
-                    update={"hint": hint_of(secret), "digest": digest_of(secret)}
+                    update={
+                        "hint": hint_of(secret),
+                        "digest": digest_of(secret),
+                        "expires_at": record.expires_at or _effective_expiry(None),
+                    }
                 )
                 await conn.execute(
-                    "UPDATE keys SET hint = %s, digest = %s WHERE id = %s",
-                    (updated.hint, updated.digest, key_id),
+                    "UPDATE keys SET hint = %s, digest = %s, expires_at = %s WHERE id = %s",
+                    (updated.hint, updated.digest, updated.expires_at, key_id),
                 )
                 await self._audit(conn, "rotate", updated, actor, f"hint={updated.hint}")
                 return CreatedKey(key=updated, secret=secret)

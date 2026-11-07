@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TokenScreen } from './TokenScreen'
 
 vi.mock('@/api/client', () => ({ meWith: vi.fn(async () => ({ kind: 'token', scopes: ['ask'] })) }))
+vi.mock('@/lib/session', () => ({
+  refreshSession: vi.fn(async (candidate?: string) => candidate ?? null),
+}))
 
 function gate() {
   render(

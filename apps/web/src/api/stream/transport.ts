@@ -1,5 +1,5 @@
 import { Cancelled, isAbort, toApiError, toNetworkError } from '@/lib/errors'
-import { getToken } from '@/lib/token'
+import { getToken, setToken, subscribeToken } from '@/lib/token'
 
 import type { AskStreamEvent } from './events'
 import { toEvent } from './events'
@@ -32,6 +32,13 @@ export async function* askStream(
   signal?: AbortSignal,
 ): AsyncGenerator<AskStreamEvent> {
   const token = getToken()
+  const controller = new AbortController()
+  const abortFromCaller = () => controller.abort()
+  if (signal?.aborted) controller.abort()
+  else signal?.addEventListener('abort', abortFromCaller, { once: true })
+  const unsubscribe = subscribeToken(() => {
+    if (getToken() !== token) controller.abort()
+  })
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
@@ -43,7 +50,7 @@ export async function* askStream(
     response = await fetch('/v1/ask/stream', {
       method: 'POST',
       headers,
-      signal,
+      signal: controller.signal,
       body: JSON.stringify({
         query: body.query,
         session: body.session ?? null,
@@ -55,13 +62,28 @@ export async function* askStream(
       }),
     })
   } catch (cause) {
+    unsubscribe()
+    signal?.removeEventListener('abort', abortFromCaller)
     if (isAbort(cause)) throw new Cancelled()
     throw toNetworkError(cause)
   }
-  if (!response.ok) await readError(response)
+  if (!response.ok) {
+    unsubscribe()
+    signal?.removeEventListener('abort', abortFromCaller)
+    if (response.status === 401 && getToken() === token) {
+      // Reuse the ordinary client’s invalidation path: clearing the token aborts every
+      // other open stream in this tab as well.
+      setToken(null)
+    }
+    await readError(response)
+  }
 
   const reader = response.body?.getReader()
-  if (!reader) throw toNetworkError(new Error('the answer stream has no body'))
+  if (!reader) {
+    unsubscribe()
+    signal?.removeEventListener('abort', abortFromCaller)
+    throw toNetworkError(new Error('the answer stream has no body'))
+  }
 
   const decoder = new TextDecoder()
   let buffer = ''
@@ -92,6 +114,8 @@ export async function* askStream(
     if (isAbort(cause)) throw new Cancelled()
     throw toNetworkError(cause)
   } finally {
+    unsubscribe()
+    signal?.removeEventListener('abort', abortFromCaller)
     reader.releaseLock()
   }
 }

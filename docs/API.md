@@ -44,7 +44,16 @@ jobs), ADR-0021 (auth), ADR-0033 (загрузка, удаление, scan, жу
 `sessions:read`, `sessions:write` - и **не** получает `keys:admin`: бессрочный файл не то
 место, где хранится право выпускать ключи (ADR-0074 §2). Администрирование ключей - ключ,
 созданный через API, у которого есть имя, срок и аудит. Старое поведение возвращается
-явным `OCRAG_AUTH_SCOPES`.
+явным `OCRAG_AUTH_SCOPES`. Файл обратно совместим: каждая непустая строка — `<token>`
+или `<token> expires=<RFC3339> scopes=<csv>`; например `bootstrap expires=2027-04-01T00:00:00Z
+scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AUTH_SCOPES`, дата с истёкшим сроком
+даёт `401` и безопасную audit-строку с fingerprint, не с секретом.
+
+Для браузера `GET /v1/auth/csrf` выдаёт double-submit значение. При вводе ключа клиент
+отправляет `POST /v1/auth/refresh` с `Authorization: Bearer …` и тем же значением в
+`X-Ocrrag-CSRF`; ответ ставит HttpOnly `SameSite=Lax` cookie и возвращает bearer только
+в JSON, чтобы вкладка держала его в памяти. После reload тот же `POST` использует cookie
+без Authorization и возвращает bearer вкладке. CLI/API bearer-контракт не меняется.
 
 | scope | что открывает |
 |---|---|
@@ -71,6 +80,8 @@ jobs), ADR-0021 (auth), ADR-0033 (загрузка, удаление, scan, жу
 | `GET` | `/v1/readyz` | `{status: "ready"}` или `503 {status: "not_ready", reason}` |
 | `GET` | `/v1/info` | `{corpus, corpus_version, namespace, index_hash, pipeline_hash, stages[], escalation}` |
 | `GET` | `/v1/me` | `{kind, scopes, name}` |
+| `GET` | `/v1/auth/csrf` | — | `{csrf_token}` + double-submit cookie |
+| `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie) | `{access_token}` + HttpOnly cookie |
 
 `/v1/readyz` не верит тому, что lifespan когда-то прошёл: он задаёт пайплайну вопрос,
 который тот обязан вычислить (страницы документа `0000…`), и ждёт не дольше двух секунд.
@@ -357,7 +368,7 @@ JSON-конверт ошибки, а не `200 text/event-stream`.
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
 | `GET` | `/v1/keys` | - | `{keys[], stale}` |
-| `POST` | `/v1/keys` | `{name, scopes[], expires_at?}` | `201 {key, secret}` |
+| `POST` | `/v1/keys` | `{name, scopes[], expires_at?}`; omitted → 90 дней | `201 {key, secret}` |
 | `GET` | `/v1/keys/{id}` | - | `KeyView` |
 | `PATCH` | `/v1/keys/{id}` | `{name?, scopes?, expires_at?}` | `KeyView` |
 | `DELETE` | `/v1/keys/{id}` | - | `204` |
@@ -376,9 +387,11 @@ revoked_at, last_used_at, usage}`. `status` - `active`, `expired` или `revoke
 же ключ. `DELETE` отзывает ключ, а не стирает запись: аудит и сессии должны уметь назвать
 того, кто действовал. Повторный отзыв идемпотентен, а ротация отозванного - `409 KeyConflict`.
 
-`PATCH` различает отсутствие поля и `null`: отсутствующее поле не меняется, а
-`"expires_at": null` значит «бессрочно». Пустые `name`/`scopes`, неизвестный scope,
-просроченная или беззонная дата - `400 KeyInvalid`. Сужение или отзыв последнего ключа с
+`PATCH` различает отсутствие поля и `null`: отсутствующее поле не меняется; передать
+`"expires_at": null` нельзя, поскольку ключи обязаны иметь срок. Новый ключ без даты
+получает срок 90 дней; `OCRAG_KEYS_MAX_TTL_DAYS` ограничивает максимальный TTL (по умолчанию
+365 дней), включая продление. Пустые `name`/`scopes`, неизвестный scope, просроченная,
+беззонная или слишком дальняя дата - `400 KeyInvalid`. Сужение или отзыв последнего ключа с
 `keys:admin` - `409 KeyConflict`: иначе управлять ключами станет некому. Неизвестный id -
 `404`.
 

@@ -65,7 +65,7 @@ export function AccessScreen() {
   const nameId = useId()
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<readonly Scope[]>(DEFAULT_SCOPES)
-  const [expiry, setExpiry] = useState<ExpiryChoice>('never')
+  const [expiry, setExpiry] = useState<ExpiryChoice>('90d')
   const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
   const { state: copyState, copy } = useCopy()
   const [creating, setCreating] = useState(false)
@@ -113,7 +113,7 @@ export function AccessScreen() {
           // and the key cannot be made twice by an impatient second click.
           setName('')
           setScopes(DEFAULT_SCOPES)
-          setExpiry('never')
+          setExpiry('90d')
           setSecret({ name: created.key.name, value: created.secret })
         },
       },
@@ -231,7 +231,7 @@ export function AccessScreen() {
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
                   {(
                     [
-                      ['never', 'Бессрочно'],
+                      ['30d', '30 дней'],
                       ['90d', `${EXPIRY_HORIZON_DAYS} дней`],
                     ] as const
                   ).map(([value, label]) => (
@@ -298,7 +298,7 @@ export function AccessScreen() {
                   setCreating(false)
                   setName('')
                   setScopes(DEFAULT_SCOPES)
-                  setExpiry('never')
+                  setExpiry('90d')
                 }}
               >
                 Отмена

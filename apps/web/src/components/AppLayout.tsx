@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react'
 
 import { useJobs, useMe } from '@/api/queries'
 import { isUnauthorized } from '@/lib/errors'
+import { startSessionMonitor } from '@/lib/session'
+import { getToken, subscribeToken } from '@/lib/token'
 import { chord } from '@/lib/keys'
 import { openPalette } from '@/lib/palette'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
@@ -93,6 +95,22 @@ function IconUpload() {
 
 export function AppLayout() {
   const me = useMe()
+  useEffect(() => {
+    let hadToken = Boolean(getToken())
+    const unsubscribe = subscribeToken(() => {
+      const hasToken = Boolean(getToken())
+      if (hadToken && !hasToken) {
+        // Drop cached data and close every active stream after a 401/revocation.
+        window.location.reload()
+      }
+      hadToken = hasToken
+    })
+    const stopMonitor = startSessionMonitor()
+    return () => {
+      unsubscribe()
+      stopMonitor()
+    }
+  }, [])
   const matchRoute = useMatchRoute()
   const jobs = useJobs(Boolean(me.data))
   const running = (jobs.data?.jobs ?? []).filter(

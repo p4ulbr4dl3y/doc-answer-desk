@@ -109,9 +109,8 @@ describe('staleLine', () => {
 })
 
 describe('expiryFrom', () => {
-  it('turns a preset into a moment, and "never" into nothing', () => {
-    expect(expiryFrom('never', NOW)).toBeNull()
-    // 90 days of 24 hours, expressed in the instant the server compares against.
+  it('turns bounded presets into expiry instants', () => {
+    expect(expiryFrom('30d', NOW)).toBe(new Date(NOW.getTime() + 30 * 86_400_000).toISOString())
     expect(expiryFrom('90d', NOW)).toBe(new Date(NOW.getTime() + 90 * 86_400_000).toISOString())
   })
 })

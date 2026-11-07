@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, Cancelled } from '@/lib/errors'
+import { setToken } from '@/lib/token'
 
 import { askStream } from './stream'
 
@@ -33,6 +34,7 @@ async function collect(signal?: AbortSignal) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  setToken(null)
 })
 
 describe('askStream', () => {
@@ -98,6 +100,32 @@ describe('askStream', () => {
 
     expect(failure).toBeInstanceOf(ApiError)
     expect(failure).toMatchObject({ code: 'Forbidden', status: 403, requestId: 'req-1' })
+  })
+
+  it('closes an active SSE stream when its bearer is invalidated', async () => {
+    setToken('stream-key')
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(stream) {
+              stream.enqueue(new TextEncoder().encode('event: delta\ndata: {"text":"на"}\n\n'))
+              init?.signal?.addEventListener('abort', () => {
+                stream.error(new DOMException('The operation was aborted.', 'AbortError'))
+              })
+            },
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const stream = askStream({ query: 'вопрос' })
+    expect((await stream.next()).value).toEqual({ type: 'delta', text: 'на' })
+
+    setToken(null)
+
+    await expect(stream.next()).rejects.toBeInstanceOf(Cancelled)
   })
 
   it('turns an abort into Cancelled, not into a transport failure', async () => {
