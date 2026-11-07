@@ -40,3 +40,11 @@ ocrrag doctor                                                  # пути, ид�
 (нужны `.env`, `tokens.txt` и `configs/pipeline/production.yaml` — все три из примеров,
 см. `docs/multi-node.md` → «Быстрый старт»). Решение — `docs/adr/0073-production-topology.md`,
 полный план (вторая машина, общее состояние в Postgres) — `docs/plans/production.md`.
+
+## Безопасность
+
+Модель угроз, границы доверия, реестр находок и контроли — `docs/SECURITY.md`;
+как сообщить об уязвимости — `SECURITY.md`. Решения —
+`docs/adr/0074-security-hardening.md` и `docs/adr/0075-tenancy-row-acl.md`,
+план закрытия по дорожкам — `docs/plans/security.md` (таски `sec0`…`sec9`).
+Перед публичным деплоем обязателен чек-лист профиля B из `SECURITY.md`.
