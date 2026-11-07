@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 import anyio
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from ocrrag_core import Turn
 from ocrrag_session_jsonl import (
     FALLBACK_TITLE_CHARS,
@@ -140,7 +141,7 @@ class PgSessionLog:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "row_factory": dict_row},
+                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
             )
             try:
                 await pool.open()

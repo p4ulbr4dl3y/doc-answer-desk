@@ -1,7 +1,7 @@
 # План: production для `ocrrag` — одна машина и несколько, без оверинжиниринга
 
-- Статус: A выполнена (9/10; боевой смоук на docker-хосте ждёт); B1 и B2 написаны (код и
-  conformance под маркером `postgres`), PG-прогон ждёт хост с Postgres; остальное не начато
+- Статус: A реализована (9/10; production smoke остаётся); B1–B5 реализованы, B6 e2e
+  остаётся; Postgres/Compose проверки текущего sec3 diff ещё не запускались.
 - Основание: аудит кода на `23c3703` (схема хранения состояния, ADR-0018/0021/0033/0037)
 - ADR решает: `docs/adr/0073-production-topology.md`
 - Куда смотреть за целевым состоянием: `docs/multi-node.md`
@@ -11,12 +11,13 @@
 | Дорожка | Фаз | Готово | Осталось |
 |---|---|---|---|
 | A. Production на одной машине | 10 | 9 из 10 | боевой смоук на docker-хосте |
-| B. Несколько машин (состояние в Postgres) | 6 | 3 из 6 (код, без PG-прогона) | B4–B6; смоук B1–B3 |
+| B. Несколько машин (состояние в Postgres) | 6 | 5 из 6 (реализация; live PG проверки по задаче sec3 pending) | B6 двухузловой e2e + smoke |
 | C. Модели на отдельных машинах | 4 | 1 из 4 | пулы на GPU-хостах (инфра) |
 
-Цель: довести `ocrrag` до состояния, где production — это `docker compose up` на любой
-машине, а вторая машина появляется изменением env, а не переписыванием; стек при этом не
-обрастает сервисами сверх Postgres, который уже обязателен.
+Цель: довести `ocrrag` до состояния, где production bring-up после обязательного
+операторского bootstrap PostgreSQL — это `docker compose up` на любой машине, а вторая
+машина появляется изменением env, а не переписыванием; стек при этом не обрастает
+сервисами сверх Postgres, который уже обязателен.
 
 Три дорожки независимы. A обязательна для любого production. C не зависит от A и B и не
 меняет код вообще. B нужна только когда появится вторая машина или второй писатель;
@@ -48,31 +49,33 @@
    Прод-OCR — `unlimited` (VLM llama-server); Paddle остаётся опциональной extra для локального
    запуска и в образ не входит (`uv sync --extra paddle` при необходимости). Образ в этом
    окружении не собирался (нет docker); сборку проверяет первый же `docker compose up --build`.
-3. **A3. Корневой `docker-compose.yml`.** Сделано: `db` (pgvector/pgvector:pg17, published на
-   `127.0.0.1:55432` для CLI на хосте, healthcheck, volume `pgdata`), `api` (loopback `:8000`,
+3. **A3. Корневой `docker-compose.yml`.** Сделано: `db` (pgvector/pgvector:pg17, host-порт
+   не публикуется в base compose; только локальный dev override публикует `127.0.0.1:55432`,
+   healthcheck, volume `pgdata`), `api` (loopback `:8000`,
    volume `ocrrag-data:/app/data`, read-only `configs/pipeline/production.yaml`), `web`
    (multi-stage `apps/web/Dockerfile`: node:22 build → nginx, static + прокси `/v1` и пробы
    на api; loopback `:8080`). Профиль `models` — четыре llama-server (embed/rerank/answerer/ocr)
    с volume `./data/models`; без профиля спеки указывают на внешний GPU-хост. `logging` —
    json-file с `max-size`/`max-file` у всех сервисов.
-4. **A4. Схема и миграции.** Реализация отличается от первой редакции плана к лучшему для
-   текущего кода: alembic не вводится — схема pgvector создаётся и дополняется самим плагином
-   при `setup()` (`schema.install_schema`, `IF NOT EXISTS`, идемпотентно). Правило rolling
+4. **A4. Схема и миграции.** Alembic не вводится: операторский `scripts/db_roles.sql`
+   создаёт extension `vector`, роли и все схемы; app-role создаёт/дополняет только свои
+   application tables при `setup()` (`IF NOT EXISTS`, идемпотентно). `audit.key_audit`
+   создаётся bootstrap-скриптом оператором. Правило rolling
    deploy — только expand-изменения схемы; проверка на копии production-дампа (см.
    `docs/multi-node.md` → «Схема и миграции»). Alembic — отдельный ADR, когда понадобятся
    деструктивные миграции.
-5. **A5. `.env.example`.** Сделано: `POSTGRES_*`, `OCRAG_AUTH=token`, `OCRAG_AUTH_TOKENS_FILE=/run/tokens.txt`.
-   `docker-compose.yml` дополнительно выставляет `OCRAG_KEYS_FILE=/app/data/keys.json`.
-   Прод-спека — `configs/pipeline/production.yaml.example` → `production.yaml` (gitignored),
-   DSN и хосты моделей настраиваются там; env-интерполяции в спеках нет по дизайну (спека — данные).
+5. **A5. `.env.example`.** Содержит bootstrap и отдельные role credentials; compose передаёт
+   приложению только app-role DSN. `OCRAG_STORE_DSN` и внешние DB DSN — через env, не pipeline
+   spec. `docker-compose.yml` выставляет `OCRAG_KEYS_FILE=/app/data/keys.json`; модельные
+   endpoints остаются в `configs/pipeline/production.yaml` (спека — данные, без env interpolation).
 6. **A6. Обратный прокси.** В репо — `apps/web/nginx.conf` (regex-прокси API-путей как в
    `vite.config.ts`, `client_max_body_size 66m`, `proxy_read_timeout 300s`, immutable-кэш
    `/assets/`). Внешний TLS-терминатор (nginx/Caddy) перед портами — по `docs/multi-node.md`;
    `limit_req` для глобального лимита — там же.
-7. **A7. Бэкапы и restore.** Сделано: `scripts/backup.sh` (pg_dump -Fc + tar volume с
-   исключением `cache/`, верификация архивов) и `scripts/restore.sh` (`--clean --if-exists`
-   в pg + пересоздание data-каталогов); оба bash, с `set -euo pipefail`. Боевая проверка
-   restore руками (квартальный drill) — на стороне оператора.
+7. **A7. Бэкапы и restore.** Реализовано: `scripts/backup.sh`/`restore.sh` используют
+   `ocrrag_admin`, архивируют app schemas `store/state/keys/audit` и data volume (без `cache/`);
+   после restore роли/grants повторно применяются bootstrap-скриптом. Реальную проверку на
+   Docker/Postgres для текущего diff ещё предстоит выполнить; регулярный restore drill — у оператора.
 8. **A8. Пробы и логи.** `/healthz` — healthcheck образа; `/readyz` — алерт/LB. Логи — stdout →
    docker json-file с лимитами (задано для всех сервисов). `X-Request-ID` уже есть (ADR-0070).
    Замечание: пайплайн собирается без обращений к моделям, поэтому «ready» ≠ «модели доступны»:
@@ -93,11 +96,11 @@
 1. **B1. Сессии → Postgres — написано, PG-прогон ждёт docker-хост.** Пакет
    `packages/session-pg` — зеркало API `ocrrag-session-jsonl`
    (`start/append/read/history/list/delete`) поверх протокола `SessionStore` и таблиц
-   `sessions` + `session_events` (источник истины — события; `sessions` — проекция для
+   schema `state`, role `ocrrag_state`, таблицы `sessions` + `session_events` (источник истины — события; `sessions` — проекция для
    листинга; обе пишутся в одной транзакции; писатели сериализуются `SELECT ... FOR UPDATE`,
    `seq` — `max(seq)+1`). DDL идемпотентен и применяется при первом обращении (ADR-0073 §10;
    Alembic не вводится). Выбор: `OCRAG_SESSIONS_BACKEND=jsonl|pg` (default `jsonl`),
-   `OCRAG_SESSIONS_DSN` (default — loopback compose `postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag`);
+   `OCRAG_SESSIONS_DSN` (default — отдельная role `ocrrag_state`; loopback dev port доступен только override);
    имя `OCRAG_SESSIONS` не используется — оно занято CLI под путь к журналу. Services не
    меняют контракты (ADR-0009, ADR-0026): выбор бэкенда — фабрика `default_journal()` в
    `services/journal.py`, apps и use cases без изменений. Conformance-тесты
@@ -107,8 +110,9 @@
    ask (тест `test_concurrent_appends_keep_seq_unique` там же).
 2. **B2. Ключи и аудит → Postgres — написано, PG-прогон ждёт docker-хост.** Живут в
    `apps/api` (`keys_pg.py` + `keys_pg_schema.py`; пакет не новый — KeyStore существует
-   только там). Таблицы `keys` (digest UNIQUE, scopes jsonb, счётчики `usage_*` колонками)
-   + `key_audit` (insert-only, `bigserial id` — канонический порядок чтения). «Последний
+   только там). Отдельная роль `ocrrag_keys` владеет app table `keys` (digest UNIQUE, scopes
+   jsonb, счётчики `usage_*` колонками); аудиты пишутся в bootstrap-created
+   `audit.key_audit` (insert-only, `bigserial id` — канонический порядок чтения). «Последний
    админ не самоблокируется» переезжает в транзакции: каждая мутация — одна транзакция с
    `pg_advisory_xact_lock(hashtext('ocrrag:keys'))` + проверка живых админов внутри неё
    (гонка двух реплик: одна отказывает, вторая успешна; тест на это есть). Аудит пишется
@@ -116,7 +120,7 @@
    «аудит — best effort»: неатомарный аудит недопустим для права управлять ключами).
    Write-then-rename не нужен: строка whole-or-absent. Счётчики — `UPDATE … x = x + 1` на
    запрос (5-секундный flush файла не нужен). Выбор: `OCRAG_KEYS_BACKEND=file|pg`
-   (default `file`), `OCRAG_KEYS_DSN` (default — loopback compose), одноразовый
+   (default `file`), `OCRAG_KEYS_DSN` (default — отдельная роль `ocrrag_keys`), одноразовый
    идемпотентный импорт `OCRAG_KEYS_IMPORT=/path/keys.json` при старте (`ON CONFLICT
    (id) DO NOTHING`; digest/hint/счётчики/сроки переносятся; это миграция, не действие —
    audit-строк не пишется). Решение про флаг импорта — здесь, как и предписывал план.
@@ -155,7 +159,7 @@
    транзакции с `pg_advisory_xact_lock`). Семантика ADR-0033/0037 один-в-один:
    `queued/running → queued` при старте после краша, `partial` как исход, повтор —
    новый job, `MAX_ATTEMPTS`. Выбор бэкенда: `OCRAG_JOBS_BACKEND=file|pg` (default
-   `file`, как и до B4) + `OCRAG_JOBS_DSN`; `jobs_root` в pg-режиме игнорируется; в
+   `file`, как и до B4) + `OCRAG_JOBS_DSN` (role `ocrrag_state`); `jobs_root` в pg-режиме игнорируется; в
    `file`-режиме всё как раньше. Одноразовая идемпотентная миграция — через
    `OCRAG_JOBS_IMPORT=<каталог>`. Старт с недоступной БД останавливает API (fail closed,
    как keys.json). Conformance `check_job_ledger` — общий контракт обеих реализаций
@@ -166,19 +170,32 @@
    Реестр-level двухузловой e2e осознанно не пишем (недетерминированность пробуждения
    claim-цикла); доказательство кластерных свойств — на уровне журнала.
 5. **B5. Деплой и документы.** (Реализовано, as-built.) `compose.multi.yaml`
-   (db + 2 реплики api без публикуемых портов + web edge; общий DSN из `.env`,
+   (db + 2 реплики api без публикуемых портов + web edge; role-specific DSN из `.env`,
    `OCRAG_*_BACKEND=pg`, `OCRAG_BLOBS=pg`, общий `tokens.txt` ro-mount; рост —
    `docker compose -f compose.multi.yaml up -d --scale api=N`). `apps/web/nginx.conf`
    резолвит `api` через docker DNS на каждый запрос (round-robin по репликам).
    `docs/multi-node.md` переписан из спецификации в описание реальности: env-матрица
    (все `OCRAG_*`, с default), быстрый старт на N узлах, миграции (идемпотентный DDL на
    старте, rolling-safe; не-аддитивные — только одноразовый шаг под `pg_advisory_lock`),
-   бэкапы (`pg_dump` покрывает всё, включая блобы в pg-режиме), ротация токенов и
+   бэкапы (`scripts/backup.sh` покрывает app schemas, включая блобы в pg-режиме), ротация токенов и
    rolling restart по репликам, лимиты (per-node + LB `limit_req`; `MAX_PENDING_JOBS=32`
    — кластерный), troubleshooting («зависшие running» → истёкший lease → sweeper;
    разошедшиеся бэкенды между узлами → выровнять env). Шаг `docker compose config -q`
    в CI не добавлен: интеграционный токен не имеет `workflows`-права; валидацию держать
    в релизном чеклисте (см. docs/tasks/b5-deploy-docs.md).
+
+### Sec3. Граница доступа к PostgreSQL — реализация есть, проверка pending
+
+`docs/tasks/sec3-db-boundary.md` закрывает F-01/F-02: `scripts/db_roles.sql` создаёт
+`ocrrag_admin`, `ocrrag_store`, `ocrrag_state`, `ocrrag_keys`, `ocrrag_audit` и схемы
+`store/state/keys/audit`; runtime DSN разделены, `ocrrag_keys` не имеет SELECT на
+`store.chunks`. Порт БД отсутствует в base и multi-node Compose; `docker-compose.override.yml`
+даёт только loopback публикацию для dev. PG-клиентам заданы statement 120s, lock 5s и
+idle-in-transaction 60s timeouts. Для удалённой БД применяется `sslmode=verify-full` с
+доверенным `sslrootcert`; `disable` разрешён только для изолированной compose-сети.
+Backup/restore работает как `ocrrag_admin`. Интеграционный negative test добавлен, но SQL,
+Compose и Postgres-тесты текущего diff здесь ещё не запускались — статус остаётся in progress.
+
 6. **B6. Двухузловый e2e.** Integration-сценарий «две реплики api, один Postgres»:
    ingest делится на claimed units без пересечений, сессия видна с обоих узлов, рестарт
    узла посреди ingest не дублирует OCR. В CI — опционально (маркер integration) или

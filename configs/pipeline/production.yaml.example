@@ -7,13 +7,9 @@
 # models live on a GPU host instead, replace `http://embed:8098` etc. with that host —
 # the spec is data, the pipeline is unchanged (ADR-0056).
 #
-# The store DSN must match the `db` service credentials (see .env / docker-compose.yml);
-# everything else mirrors plain.yaml. Keep embedder model and dim untouched: changing
-# them changes the namespace and forces a full reindex (ADR-0020, docs/ARCHITECTURE.md).
-# The spec is data and does not interpolate environment variables, so the password is
-# written here literally: `ocrrag:ocrrag` below is the development pair. An API that
-# serves a non-loopback address refuses to start with it (ADR-0074 §2) — put the value of
-# POSTGRES_PASSWORD from .env here, or the whole DSN of your own database.
+# The store DSN is supplied separately as OCRAG_STORE_DSN in .env and is intentionally
+# not stored in this pipeline spec. Keep embedder model and dim untouched: changing them
+# changes the namespace and forces a full reindex (ADR-0020, docs/ARCHITECTURE.md).
 # The four model `api_key` values below are literal: set the same generated secret in
 # OCRAG_MODELS_API_KEY in .env; this spec does not interpolate environment variables.
 version: "2"
@@ -49,7 +45,7 @@ stages:
       no_repeat_ngram_window: 1024
   - {port: chunker, plugin: layout, config: {reading_order: geometry}}
   - {port: embedder, plugin: giga, config: {base_url: "http://embed:8098", dim: 1024, api_key: "replace-this-with-a-random-key"}}
-  - {port: store, plugin: pgvector, config: {dsn: "postgresql://ocrrag:ocrrag@db:5432/ocrrag", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024}}
   - port: reranker
     plugin: llamacpp
     config:

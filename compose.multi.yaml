@@ -1,8 +1,10 @@
 # ocrrag multi-node stack: Postgres + pgvector, two or more api replicas, web edge.
 #
-#   cp .env.example .env          # set POSTGRES_PASSWORD; backends must all be pg
+#   cp .env.example .env          # set distinct DB role passwords, all backends must be pg
 #   openssl rand -hex 32 > tokens.txt   # the SAME file everywhere, mounted read-only
 #   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#   docker compose -f compose.multi.yaml up -d db
+#   # then source .env and run scripts/db_roles.sql inside db; see docs/multi-node.md
 #   docker compose -f compose.multi.yaml up -d --build
 #
 # Replicas are stateless: sessions, keys/audit, uploads (blobs) and the ingest job queue
@@ -24,9 +26,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
       POSTGRES_DB: ${POSTGRES_DB:-ocrrag}
-    ports:
-      # Loopback so the host CLI (default DSN 127.0.0.1:55432) and pg_dump work.
-      - "127.0.0.1:55432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -43,20 +42,35 @@ services:
   api:
     build: .
     image: ocrrag-api:latest
-    env_file: .env
     environment:
       OCRAG_AUTH: ${OCRAG_AUTH:-token}
       OCRAG_AUTH_TOKENS_FILE: /run/tokens.txt
+      OCRAG_AUTH_SCOPES: ${OCRAG_AUTH_SCOPES:-}
+      OCRAG_ALLOW_INSECURE_DB_PASSWORD: ${OCRAG_ALLOW_INSECURE_DB_PASSWORD:-}
+      OCRAG_KEYS_FILE: ${OCRAG_KEYS_FILE:-/app/data/keys.json}
+      OCRAG_LAYOUTS_FILE: ${OCRAG_LAYOUTS_FILE:-}
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_RATE_LIMIT_ASK: ${OCRAG_RATE_LIMIT_ASK:-30}
+      OCRAG_RATE_LIMIT_INGEST: ${OCRAG_RATE_LIMIT_INGEST:-10}
+      OCRAG_RATE_LIMIT_READ: ${OCRAG_RATE_LIMIT_READ:-300}
+      OCRAG_RATE_LIMIT_ADMIN: ${OCRAG_RATE_LIMIT_ADMIN:-20}
+      OCRAG_RATE_LIMIT_AUTH: ${OCRAG_RATE_LIMIT_AUTH:-10}
+      OCRAG_RATE_LIMIT_MAX_BUCKETS: ${OCRAG_RATE_LIMIT_MAX_BUCKETS:-4096}
       OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
-      # All shared state in Postgres, password from .env (one secret, one place).
+      # Each state domain authenticates as a distinct role/schema. Bootstrap them once
+      # with scripts/db_roles.sql before starting the replicas.
+      OCRAG_KEYS_MAX_TTL_DAYS: ${OCRAG_KEYS_MAX_TTL_DAYS:-365}
       OCRAG_SESSIONS_BACKEND: ${OCRAG_SESSIONS_BACKEND:-pg}
-      OCRAG_SESSIONS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_SESSIONS_DSN: ${OCRAG_SESSIONS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_KEYS_BACKEND: ${OCRAG_KEYS_BACKEND:-pg}
-      OCRAG_KEYS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_KEYS_DSN: ${OCRAG_KEYS_DSN:-postgresql://ocrrag_keys:${OCRAG_KEYS_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_KEYS_IMPORT: ${OCRAG_KEYS_IMPORT:-}
       OCRAG_BLOBS: ${OCRAG_BLOBS:-pg}
-      OCRAG_BLOBS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
-      OCRAG_JOBS_DSN: postgresql://ocrrag:${POSTGRES_PASSWORD:-ocrrag}@db:5432/ocrrag
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       # One-shot migrations (keys.json, file job journal): point at a mounted path,
       # restart once, then unset. Idempotent; safe to re-run.
       # OCRAG_KEYS_IMPORT: /app/data/keys.json

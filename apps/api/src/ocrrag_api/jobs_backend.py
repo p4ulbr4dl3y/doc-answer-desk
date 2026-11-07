@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Final
 
 from ocrrag_core import ConfigError
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 
 from .data_paths import DEFAULT_JOBS_ROOT
 from .job_registry import MAX_ATTEMPTS
@@ -33,7 +34,7 @@ JOBS_BACKEND_ENV: Final[str] = "OCRAG_JOBS_BACKEND"
 JOBS_DSN_ENV: Final[str] = "OCRAG_JOBS_DSN"
 JOBS_IMPORT_ENV: Final[str] = "OCRAG_JOBS_IMPORT"
 # The loopback compose Postgres: the same default the other backends use.
-DEFAULT_JOBS_DSN: Final[str] = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
+DEFAULT_JOBS_DSN: Final[str] = "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag"
 
 
 def open_jobs_ledger(root: str | Path | None = DEFAULT_JOBS_ROOT) -> JobLedger:
@@ -55,7 +56,7 @@ def open_jobs_ledger(root: str | Path | None = DEFAULT_JOBS_ROOT) -> JobLedger:
     from psycopg.sql import SQL
 
     try:
-        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT) as conn:
+        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
             for statement in _DDL:
                 conn.execute(SQL(statement))
     except Exception as exc:
