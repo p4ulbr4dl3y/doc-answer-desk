@@ -35,6 +35,7 @@ import re
 import statistics
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -44,6 +45,7 @@ sys.path.insert(0, str(REPO / "labs"))
 from deep_fact import fact_in  # noqa: E402
 from deep_reward import CITATION, Turn, is_refusal, score  # noqa: E402
 from facts import figures_outside, number_recall  # noqa: E402
+from ocrrag_plugin_answerer_agent.tools import FINISH_TOOL_NAME  # noqa: E402
 
 # The plugin's own words, so the stand does not paraphrase the instruction the product sends.
 FORCED_FINAL_PROMPT = (
@@ -69,6 +71,24 @@ def parse_call(text: str) -> dict | None:
     return {"name": name.group(1).strip(), "arguments": arguments}
 
 
+def found_flag(arguments: object) -> bool | None:
+    """`finish_search({"found": true})`, read the way `answers.parse_finish` reads it.
+
+    llama-server parses the parameter as a bool, a client that copied the schema may hand over the
+    string. Anything else is not a decision: the served plugin does not end the loop on a call it
+    cannot read, and a stand that ends on it prints a stop the product never makes.
+    """
+    raw = arguments.get("found") if isinstance(arguments, dict) else arguments
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw if raw is not None else "").strip().lower()
+    if text in ("true", "1", "да"):
+        return True
+    if text in ("false", "0", "нет"):
+        return False
+    return None
+
+
 def queries_of(call: dict) -> list[str]:
     """The schema takes a list; a model writes it as one query per line or as a JSON array."""
     raw = call["arguments"].get("queries") or ""
@@ -85,6 +105,13 @@ def queries_of(call: dict) -> list[str]:
         if isinstance(parsed, list):
             return [str(item).strip() for item in parsed if str(item).strip()]
     return [line.strip() for line in text.split("\n") if line.strip()]
+
+
+def arguments_of(call: dict) -> dict:
+    """The arguments a call carries, by tool: the searcher has one boolean, the answerer a list."""
+    if call["name"] == FINISH_TOOL_NAME:
+        return {"found": found_flag(call["arguments"].get("found"))}
+    return {"queries": queries_of(call)}
 
 
 class HfPolicy:
@@ -150,7 +177,7 @@ class HfPolicy:
                 {
                     "id": f"call-{uuid.uuid4()}",
                     "type": "function",
-                    "function": {"name": call["name"], "arguments": {"queries": queries_of(call)}},
+                    "function": {"name": call["name"], "arguments": arguments_of(call)},
                 }
             ],
         }
@@ -188,8 +215,14 @@ class ServerPolicy:
             data=json.dumps(body, ensure_ascii=False).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=900) as response:
-            payload = json.loads(response.read())
+        try:
+            with urllib.request.urlopen(request, timeout=900) as response:
+                payload = json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            # A bare "HTTP Error 500" cost a re-run: the server says what was wrong in the body,
+            # and the stand reports the row instead of guessing at the cause.
+            detail = (error.read() or b"").decode("utf-8", "replace")[:400]
+            raise RuntimeError(f"HTTP {error.code}: {detail}") from error
         choice = payload["choices"][0]
         message = choice["message"]
         truncated = choice.get("finish_reason") == "length"
@@ -241,7 +274,9 @@ def first_rows(path: pathlib.Path) -> list[dict]:
     return [row for _, _, row in sorted(by_query.values(), key=lambda item: item[1])]
 
 
-def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> dict:
+def run_one(
+    policy, env, row: dict, *, max_steps: int, max_tool_calls: int, mode: str = "answer"
+) -> dict:
     meta = row.get("meta") or {}
     query = str(meta.get("query") or "")
     reference = str(meta.get("reference") or "")
@@ -258,6 +293,7 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
     calls = duplicates = malformed = 0
     truncated = False
     steps = 0
+    handoff: str | None = None
     turns: list[dict] = []
     while steps < max_steps:
         steps += 1
@@ -276,8 +312,29 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
             turns.append({"kind": "budget", "text": ""})
             break
         messages.append(reply)
+        stopped = False
         for call in calls_in_reply:
             arguments = call["function"]["arguments"]
+            if mode == "search" and call["function"]["name"] == FINISH_TOOL_NAME:
+                # The searcher ends the turn by saying whether it found the fact, and the plugin
+                # stops there: no second chat call, no composed answer. A call the server could
+                # not read is not a decision, so the loop keeps going and the row says `malformed`.
+                found = found_flag(arguments)
+                if found is None:
+                    malformed += 1
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call["id"],
+                            "content": "Некорректный вызов: нужен один параметр found "
+                            "(true/false).",
+                        }
+                    )
+                    continue
+                handoff = "found" if found else "not-found"
+                turns.append({"kind": "handoff", "found": found})
+                stopped = True
+                break
             queries = arguments.get("queries") if isinstance(arguments, dict) else None
             queries = queries if isinstance(queries, list) else [str(queries or "")]
             queries = [str(item).strip() for item in queries if str(item).strip()]
@@ -305,11 +362,20 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
             seen = seen | frozenset(observed.ids)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": observed.text})
             turns.append({"kind": "tool_call", "queries": queries, "observation": observed.text})
+        if stopped:
+            break
         if calls >= max_tool_calls:
             break
     forced = False
     final = next((turn for turn in reversed(turns) if turn["kind"] in ("final", "refusal")), None)
-    if final is None:
+    if mode == "search" and handoff is None and final is not None:
+        # A searcher that wrote prose instead of calling the tool still ended its turn; the reason
+        # is `text`, because the product hands over whatever window it has and the plain answerer
+        # reads it - inventing a `found` side here would put a label on silence.
+        handoff = "text"
+    if mode == "search" and handoff is None:
+        handoff = "budget" if calls >= max_tool_calls else "steps"
+    if mode != "search" and final is None:
         # The served loop never ends on a tool call: when the steps run out it appends the
         # plugin's own `FORCED_FINAL_PROMPT` and asks once more with no tools, so the user always
         # gets an answer or an honest refusal. A stand that just stops reports "no answer", which
@@ -341,20 +407,34 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
     world = prompt_text + "\n" + "\n".join(str(turn.get("observation") or "") for turn in turns)
     visible = bool(reference) and fact_in(world, reference)
     refused = bool(final and final["kind"] == "refusal")
-    result = score(
-        Turn(kind=(final or {}).get("kind") or "final", text=text, seen_ids=seen),
-        reference=reference,
-        category=str(meta.get("category") or ""),
-        fact_visible=visible,
-        # `meta.category` in these rows is always a refusal category, so the reward cannot infer
-        # answerability from it; `fact_elsewhere` is the field that says the corpus holds the fact.
-        answerable=bool(meta.get("fact_elsewhere")),
+    # A searcher is not asked for an answer, so the answer reward measures nothing here: leaving
+    # it out keeps `mean_reward` from appearing in a report that holds no answers.
+    result = (
+        None
+        if mode == "search"
+        else score(
+            Turn(kind=(final or {}).get("kind") or "final", text=text, seen_ids=seen),
+            reference=reference,
+            category=str(meta.get("category") or ""),
+            fact_visible=visible,
+            # `meta.category` in these rows is always a refusal category, so the reward cannot
+            # infer answerability from it; `fact_elsewhere` says the corpus holds the fact.
+            answerable=bool(meta.get("fact_elsewhere")),
+        )
     )
     cited = CITATION.findall(text)
     # A citation is valid only against the window this question actually produced: an id that
     # the model was never shown is a fabricated reference, and a fact next to it is not a find.
     valid_citations = bool(cited) and all(chunk in seen for chunk in cited)
+    # Coverage is the searcher's whole job: the chunk that holds the fact has to be inside the
+    # window it hands over. The loose reading (`reference` visible anywhere) is reported beside it
+    # because a paraphrase in the window is not the same as the chunk the question was cut from.
+    source = str(meta.get("source_chunk_id") or "").strip("[] ")
     return {
+        "mode": mode,
+        "coverage": bool(source) and source in seen,
+        "coverage_text": visible,
+        "handoff": handoff,
         # The id is what makes two runs comparable: `first_rows` already collapses the variants
         # of one question, and a stand that aligns models by question text alone cannot tell a
         # row that moved from a row that is missing.
@@ -363,8 +443,8 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
         "variant": str(meta.get("variant") or ""),
         "fact_elsewhere": bool(meta.get("fact_elsewhere")),
         "answer": text,
-        "reward": result.total,
-        "terms": result.terms,
+        "reward": None if result is None else result.total,
+        "terms": {} if result is None else result.terms,
         # A refusal that quotes the figure is not a found answer: one v2 row opened with
         # "в найденных фрагментах нет данных" and was still paid as a hit, because the number
         # it was refusing to confirm sat in the sentence.
@@ -387,43 +467,72 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
     }
 
 
-def summarise(rows: list[dict]) -> dict:
+def summarise(rows: list[dict], mode: str = "answer") -> dict:
     answered = [row for row in rows if "error" not in row]
     with_fact = [row for row in answered if row["fact_elsewhere"]]
     without = [row for row in answered if not row["fact_elsewhere"]]
-    recalls = [row["number_recall"] for row in answered if row["number_recall"] is not None]
+    recalls = [
+        row["number_recall"]
+        for row in answered
+        if row.get("number_recall") is not None and mode != "search"
+    ]
     seconds = sorted(row["seconds"] for row in answered)
     calls = [row["tool_calls"] for row in answered]
 
     def share(items: list[dict], predicate) -> float:
         return round(sum(1 for item in items if predicate(item)) / len(items), 3) if items else 0.0
 
-    return {
+    harness = {
         "questions": len(rows),
         "errors": len(rows) - len(answered),
-        "found_rate": share(with_fact, lambda row: row["found"]),
-        "over_decline": share(with_fact, lambda row: row["refused"]),
-        "refusal_right": share(without, lambda row: row["refused"]),
-        "citation_rate": share(answered, lambda row: row["citations_valid"]),
-        "figures_outside_rows": sum(1 for row in answered if row["figures_outside"]),
-        "number_recall": round(statistics.mean(recalls), 3) if recalls else None,
-        "mean_reward": round(statistics.mean(row["reward"] for row in answered), 3)
-        if answered
-        else 0,
         "mean_tool_calls": round(statistics.mean(calls), 2) if calls else 0,
+        "calls_to_stop": round(statistics.mean(row["tool_calls"] for row in with_fact), 2)
+        if with_fact
+        else 0,
         "dup_rate": round(sum(row["duplicates"] for row in answered) / max(sum(calls), 1), 3),
         "malformed_calls": sum(row["malformed"] for row in answered),
         "seconds_p50": seconds[len(seconds) // 2] if seconds else None,
         "seconds_p95": seconds[min(len(seconds) - 1, int(len(seconds) * 0.95))]
         if seconds
         else None,
-        "answered": sum(1 for row in answered if not row["refused"]),
-        "refused": sum(1 for row in answered if row["refused"]),
-        "budget": sum(1 for row in answered if row.get("budget")),
         "truncated": sum(1 for row in answered if row.get("truncated")),
         # `first_rows` keeps one row per question, and for 135 of 141 that row is the
         # `first-search` shape: the report has to say so, or "val" reads as "every shape".
         "variants": dict(collections.Counter(row.get("variant") or "?" for row in answered)),
+    }
+    if mode == "search":
+        # No `found_rate` and no `over_decline`: those score an answer the searcher is not asked
+        # for. What a searcher is paid for is a window, and the window is measured by coverage.
+        return {
+            **harness,
+            "coverage": share(with_fact, lambda row: row["coverage"]),
+            "coverage_text": share(with_fact, lambda row: row["coverage_text"]),
+            "stop_share": share(with_fact, lambda row: row["handoff"] == "found"),
+            "mean_tool_calls_covered": round(
+                statistics.mean(row["tool_calls"] for row in with_fact if row["coverage"]), 2
+            )
+            if any(row["coverage"] for row in with_fact)
+            else 0,
+            "give_up_right": share(without, lambda row: row["handoff"] == "not-found"),
+            "false_stop": share(without, lambda row: row["handoff"] == "found"),
+            "handoffs": dict(collections.Counter(row["handoff"] or "?" for row in answered)),
+        }
+    return {
+        **harness,
+        "found_rate": share(with_fact, lambda row: row["found"]),
+        "over_decline": share(with_fact, lambda row: row["refused"]),
+        "refusal_right": share(without, lambda row: row["refused"]),
+        "citation_rate": share(answered, lambda row: row["citations_valid"]),
+        "figures_outside_rows": sum(1 for row in answered if row["figures_outside"]),
+        "number_recall": round(statistics.mean(recalls), 3) if recalls else None,
+        "mean_reward": round(
+            statistics.mean(row["reward"] for row in answered if row["reward"] is not None), 3
+        )
+        if any(row["reward"] is not None for row in answered)
+        else None,
+        "answered": sum(1 for row in answered if not row["refused"]),
+        "refused": sum(1 for row in answered if row["refused"]),
+        "budget": sum(1 for row in answered if row.get("budget")),
     }
 
 
@@ -436,6 +545,12 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--max-new", type=int, default=512)
     parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument(
+        "--mode",
+        choices=("answer", "search"),
+        default="answer",
+        help="search: строки искателя, завершение по finish_search, метрика - покрытие окна",
+    )
     parser.add_argument("--max-steps", type=int, default=4)
     parser.add_argument("--max-tool-calls", type=int, default=6)
     parser.add_argument("--url", default="http://127.0.0.1:9101")
@@ -473,19 +588,30 @@ def main() -> None:
         if str(meta.get("id") or query) in done:
             continue
         result = run_one(
-            policy, env, row, max_steps=args.max_steps, max_tool_calls=args.max_tool_calls
+            policy,
+            env,
+            row,
+            max_steps=args.max_steps,
+            max_tool_calls=args.max_tool_calls,
+            mode=args.mode,
         )
         results.append(result)
         with out.open("a") as handle:
             handle.write(json.dumps(result, ensure_ascii=False) + "\n")
+        walked = (
+            f"coverage={result.get('coverage')} handoff={result.get('handoff')}"
+            if args.mode == "search"
+            else f"found={result.get('found')} refused={result.get('refused')}"
+        )
         print(
-            f"{index}/{len(rows)} calls={result.get('tool_calls')} found={result.get('found')} "
-            f"refused={result.get('refused')} {result.get('seconds')}s",
+            f"{index}/{len(rows)} calls={result.get('tool_calls')} {walked} "
+            f"{result.get('seconds')}s",
             flush=True,
         )
 
     written = [json.loads(line) for line in out.read_text().splitlines() if line.strip()]
-    report = summarise(written)
+    report = summarise(written, args.mode)
+    report["mode"] = args.mode
     report["model"] = args.endpoint or args.model
     report["adapter"] = args.adapter
     print(json.dumps(report, ensure_ascii=False, indent=1), flush=True)

@@ -110,8 +110,16 @@ class Env:
                 "Authorization": f"Bearer {self.token}",
             },
         )
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            return json.loads(response.read())
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            # The server puts the cause in the body (`{"error": "ValueError: ..."}`), and a bare
+            # "HTTP Error 500" sent a whole stand run to the wrong suspect. The type stays
+            # `HTTPError`, because `call()` retries on 5xx by looking at the code.
+            detail = (error.read() or b"").decode("utf-8", "replace")[:400]
+            error.msg = f"{error.msg}: {detail}"
+            raise
 
 
 def main() -> None:

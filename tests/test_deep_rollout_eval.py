@@ -161,3 +161,220 @@ def test_a_run_that_never_stops_searching_is_asked_for_an_answer(
     # The last call is the forced one: no tools, and the plugin's own sentence at the end.
     assert calls[-1]["tools"] is None
     assert calls[-1]["messages"][-1]["content"] == module.FORCED_FINAL_PROMPT
+
+
+def searcher_row(query: str, *, source: str = "", answerable: bool = True) -> dict:
+    return {
+        "prompt": [{"role": "system", "content": "s"}, {"role": "user", "content": query}],
+        "tools": [
+            {"type": "function", "function": {"name": "search_documents"}},
+            {"type": "function", "function": {"name": "finish_search"}},
+        ],
+        "meta": {
+            "query": query,
+            "reference": "38,7",
+            "source_chunk_id": source,
+            "fact_elsewhere": answerable,
+            "variant": "search",
+        },
+    }
+
+
+class ScriptedPolicy:
+    """Replays a written script of calls, and remembers whether tools were ever withheld."""
+
+    def __init__(self, script: list[dict | str]) -> None:
+        self.script = list(script)
+        self.tool_less: list[dict] = []
+
+    def reply(self, messages, tools, kwargs):
+        if tools is None:
+            self.tool_less.append({"messages": list(messages)})
+        step = self.script.pop(0) if self.script else "ОТКАЗ: фактов нет."
+        if isinstance(step, str):
+            return {"role": "assistant", "content": step, "truncated": False}
+        return {"role": "assistant", "content": None, "tool_calls": [step]}
+
+
+def call(name: str, arguments: dict, index: int = 0) -> dict:
+    return {
+        "id": f"call-{index}",
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+    }
+
+
+class OneHitEnv:
+    """One chunk comes back, and it is the chunk the question was cut from."""
+
+    def __init__(self) -> None:
+        self.queries: list[list[str]] = []
+
+    def call(self, queries: list[str], **_: object):
+        import deep_env_client
+
+        self.queries.append(list(queries))
+        return deep_env_client.Observation(
+            text="Новых фрагментов: 1.\n[0123456789abcdef] document=d pages=1",
+            hits=({"id": "0123456789abcdef", "score": 1.0},),
+            fresh=1,
+            repeats=0,
+            seconds=0.1,
+            cached=False,
+        )
+
+
+def test_a_searcher_stops_on_finish_search_without_a_second_chat_call() -> None:
+    """The whole point of the tool: saying `found` ends the turn, and prod never asks again."""
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [
+            call("search_documents", {"queries": ["ставка"]}, 0),
+            call("finish_search", {"found": True}, 1),
+        ]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["handoff"] == "found"
+    assert result["coverage"] is True
+    assert result["tool_calls"] == 1
+    # No forced final: the searcher hands the window over, the answer is plain's job.
+    assert policy.tool_less == []
+    assert result["reward"] is None
+
+
+def test_a_searcher_that_says_not_found_hands_over_the_window_it_has() -> None:
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [
+            call("search_documents", {"queries": ["ставка"]}, 0),
+            call("finish_search", {"found": False}, 1),
+        ]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", answerable=False),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["handoff"] == "not-found"
+    # Nothing to cover, and refusing is scored by the plain answerer on the passed window.
+    assert result["coverage"] is False
+    assert policy.tool_less == []
+
+
+def test_a_finish_the_server_could_not_read_does_not_end_the_turn() -> None:
+    """`parse_finish` refuses junk, so the stand must too - otherwise a stop is invented."""
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [
+            call("finish_search", {}, 0),
+            call("finish_search", {"found": "почти"}, 1),
+            call("finish_search", {"found": True}, 2),
+        ]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["malformed"] == 2
+    assert result["handoff"] == "found"
+    assert result["tool_calls"] == 0
+
+
+def test_a_searcher_that_writes_prose_is_labelled_text_not_found() -> None:
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(["Ответ: 38,7 процента."])
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=6,
+        mode="search",
+    )
+    assert result["handoff"] == "text"
+    assert result["coverage"] is False
+
+
+def test_a_searcher_that_burns_the_budget_says_so() -> None:
+    import deep_rollout_eval as module
+
+    policy = ScriptedPolicy(
+        [call("search_documents", {"queries": ["a"]}, index) for index in range(3)]
+    )
+    result = module.run_one(
+        policy,
+        OneHitEnv(),
+        searcher_row("q1", source="0123456789abcdef"),
+        max_steps=4,
+        max_tool_calls=2,
+        mode="search",
+    )
+    assert result["handoff"] == "budget"
+    assert result["tool_calls"] == 2
+
+
+def test_the_search_report_is_coverage_and_nothing_else() -> None:
+    """A searcher is not asked for an answer, so an answer rate in its report is a lie."""
+    base = {
+        "tool_calls": 2,
+        "duplicates": 0,
+        "malformed": 0,
+        "seconds": 5.0,
+        "truncated": False,
+        "variant": "search",
+        "coverage": True,
+        "coverage_text": True,
+        "handoff": "found",
+        "found": False,
+        "refused": False,
+        "reward": None,
+    }
+    rows = [
+        {**base, "fact_elsewhere": True},
+        {**base, "fact_elsewhere": True, "coverage": False, "coverage_text": True},
+        {
+            **base,
+            "fact_elsewhere": True,
+            "coverage": False,
+            "coverage_text": False,
+            "handoff": "steps",
+        },
+        {**base, "fact_elsewhere": False, "coverage": False, "handoff": "not-found"},
+        {**base, "fact_elsewhere": False, "coverage": False, "handoff": "found"},
+    ]
+    report = summarise(rows, mode="search")
+    assert report["coverage"] == 0.333
+    assert report["coverage_text"] == 0.667
+    assert report["give_up_right"] == 0.5
+    assert report["false_stop"] == 0.5
+    assert report["handoffs"]["found"] == 3
+    assert "found_rate" not in report
+    assert "mean_reward" not in report
+
+
+def test_found_flag_reads_a_bool_a_word_and_refuses_the_rest() -> None:
+    import deep_rollout_eval as module
+
+    assert module.found_flag({"found": True}) is True
+    assert module.found_flag({"found": "false"}) is False
+    assert module.found_flag({"found": "true"}) is True
+    assert module.found_flag({}) is None
+    assert module.found_flag({"found": "может быть"}) is None

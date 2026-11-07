@@ -367,6 +367,29 @@ def audit(row: dict[str, Any]) -> str | None:
     return None
 
 
+def inherited_splits(paths: list[pathlib.Path]) -> dict[str, str]:
+    """Document -> split, taken from a dataset that already decided it.
+
+    The searcher is measured against the same questions as the answerer it replaces, so its val
+    must be the answerer's val. Recomputing the split from a different row set puts 22 of the 22
+    stand questions into train, and a stand number measured on training prompts is not a number.
+    """
+    out: dict[str, str] = {}
+    for path in paths:
+        for name in ("train.jsonl", "val.jsonl", "test.jsonl"):
+            file = path / name if path.is_dir() else path
+            if not file.exists():
+                continue
+            for line in file.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                meta = json.loads(line).get("meta") or {}
+                document, split = str(meta.get("document_id") or ""), str(meta.get("split") or "")
+                if document and split:
+                    out[document] = split
+    return out
+
+
 def build(args: argparse.Namespace) -> int:
     traces: list[dict[str, Any]] = []
     skipped: collections.Counter[str] = collections.Counter()
@@ -430,9 +453,17 @@ def build(args: argparse.Namespace) -> int:
             )
             rows.append(row)
 
-    # Split by document, never by question: one document must not straddle train and val.
+    # Split by document, never by question: one document must not straddle train and val. The
+    # answerer's decision is reused where it exists, so both datasets hold out the same documents.
+    inherited = inherited_splits([pathlib.Path(item).expanduser() for item in args.split_from])
+    from_answerer = 0
     for row in rows:
-        row["meta"]["split"] = sft_build.split_of(row["meta"]["document_id"] or row["meta"]["id"])
+        document = row["meta"]["document_id"]
+        if document in inherited:
+            row["meta"]["split"] = inherited[document]
+            from_answerer += 1
+        else:
+            row["meta"]["split"] = sft_build.split_of(document or row["meta"]["id"])
     train = [row for row in rows if row["meta"]["split"] == "train"]
     val = [row for row in rows if row["meta"]["split"] == "val"]
     test = [row for row in rows if row["meta"]["split"] == "test"]
@@ -452,6 +483,11 @@ def build(args: argparse.Namespace) -> int:
         "documents": len(
             {row["meta"]["document_id"] for row in rows if row["meta"]["document_id"]}
         ),
+        # Which split decision came from the answerer and which fell back to the hash: the stand
+        # compares against a table measured on the answerer's val, so this number is the promise
+        # that both files hold out the same documents.
+        "split_inherited": from_answerer,
+        "split_fallback": len(rows) - from_answerer,
         "index_hashes": sorted({row["meta"]["index_hash"] for row in rows}),
         "tools_sha256": tools_sha256,
         "search_k": search_k,
@@ -478,6 +514,12 @@ def main(argv: list[str] | None = None) -> int:
     build_parser = sub.add_parser("build", help="собрать набор для искателя из трейсов")
     build_parser.add_argument("--traces", action="append", default=[])
     build_parser.add_argument("--out", type=pathlib.Path, required=True)
+    build_parser.add_argument(
+        "--split-from",
+        action="append",
+        default=[],
+        help="чей split наследовать (по умолчанию deep-v2: те же вопросы на стенде)",
+    )
     build_parser.set_defaults(func=build)
     args = parser.parse_args(argv)
     if not args.traces:
@@ -485,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
             str(v2.TRACE_DIR / "deep-only-s*.jsonl"),
             str(v2.TRACE_DIR / "deep-replay-mac.jsonl"),
         ]
+    if not args.split_from:
+        args.split_from = [str(v2.STATE / "sft/dataset/deep-v2")]
     return int(args.func(args))
 
 
