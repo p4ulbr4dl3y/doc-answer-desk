@@ -10,6 +10,7 @@ import re
 from typing import Final
 
 TRUNCATION_MARKER: Final = "\n... (обрезано)"
+EMPTY_ANSWER: Final = "Не удалось сформулировать ответ по найденным фрагментам."
 # `Отказ — ...` is as much a marker as `Отказ: ...`: the dash form is what a small model writes
 # when it has no colon habit, and a detector that only knows the colon reads the one correct move
 # as an answer. The dash must follow immediately, so `Отказ от услуги` stays a sentence.
@@ -80,6 +81,7 @@ def refusal(text: str) -> str | None:
 
 
 __all__ = [
+    "EMPTY_ANSWER",
     "REFUSAL_RE",
     "TOOL_MARKUP_MARKERS",
     "TRUNCATION_MARKER",
