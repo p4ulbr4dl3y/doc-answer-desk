@@ -80,6 +80,18 @@ async def test_sends_query_and_documents_in_order():
     assert calls == [{"query": "арендная плата", "documents": ["фрагмент 0", "фрагмент 1"]}]
 
 
+async def test_does_not_reuse_keepalive_sockets():
+    # The server answers the first request on a reused socket and then leaves the second one
+    # hanging. Keep-alive must stay disabled even if httpx changes its defaults.
+    reranker = LlamaCppReranker()
+    await reranker.setup(LlamaCppRerankSettings(base_url=API), {})
+    try:
+        assert reranker._client is not None
+        assert reranker._client._transport._pool._max_keepalive_connections == 0
+    finally:
+        await reranker.aclose()
+
+
 async def test_batches_documents_by_settings():
     handler, calls = recording()
     reranker = await make(handler, batch=2)
