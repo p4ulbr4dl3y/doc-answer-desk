@@ -34,6 +34,8 @@ scope:
   - docs/plans/grpo-deep-policy.md
   - labs/deep_search_rows.py
   - labs/hybrid_rows.py
+  - labs/deep_search_reward.py
+  - tests/test_deep_search_reward.py
   - tests/test_deep_search_rows.py
   - tests/test_hybrid_rows.py
   - docs/experiments/2026-11-06-deep-v2-dataset.md
