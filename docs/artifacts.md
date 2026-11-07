@@ -9,8 +9,8 @@
 |---|---|---|
 | `~/.cache/ocrrag/stack/models/giga-embeddings-480m-0826-q8_0.gguf` | 0.5 GiB | эмбеддер стенда, `:8098` |
 | `~/.cache/ocrrag/stack/models/edge150m-Q8_0.gguf` | 0.15 GiB | реранкер стенда, `:8090` |
-| `~/.cache/ocrrag/lfm3/v7-gguf/LFM3-1.7B-plain-Q8_0.gguf` | 1.7 GiB | ответчик на Metal |
-| `~/.cache/ocrrag/lfm3/v7-gguf/LFM3-1.7B-plain-Q4_K_M.gguf` | 1.0 GiB | ответчик на CPU (артефакт заказчика) |
+| `~/.cache/ocrrag/lfm3/v9-gguf/LFM3-1.7B-plain-Q8_0.gguf` | 1.8 GiB | ответчик на Metal |
+| `~/.cache/ocrrag/lfm3/v9-gguf/LFM3-1.7B-plain-Q4_K_M.gguf` | 1.1 GiB | ответчик на CPU (артефакт заказчика) |
 | `~/.cache/ocrrag/eval/*.jsonl` | 6 MiB | замеры, на которых стоят числа в доках |
 | `~/.cache/ocrrag/sft/dataset/plain-v2-merged-final-fixed.jsonl` + `-rejected.jsonl` | 60 MiB | строки, из которых собраны датасеты |
 | `~/.cache/ocrrag/sft/dataset/searcher-v2` | 36 MiB | финальный searcher-датасет: 1911 строк, `report.json`, `mix.jsonl`, preflight |
@@ -18,10 +18,15 @@
 
 Восстановить прод одной командой:
 
-```
+```bash
 bash labs/fetch_prod.sh        # скачивает недостающее, проверяет размеры
+TAG=v7 bash labs/fetch_prod.sh # откат ответчика на v7 (v7 остался на хабе)
 bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
 ```
+
+Ответчик - это `v9` (`docs/experiments/2026-11-09-plain-v9-sft.md`): на том же val 275 ответов из 351
+против 17, `mean_reward` +1.313 против −0.789. Плата за это - ложные ответы на пустом окне: 2 из 71
+против 1, поэтому v7 не удалён - иначе откат стоил бы пересборки сильно позже.
 
 ## Где что опубликовано
 
@@ -110,8 +115,8 @@ uv run python labs/lfm3_gguf.py --merge ~/.cache/ocrrag/lfm3/base \
 | `~/work/{gguf-convert,colab,hf,ngram-ab,pages}` | 1 MiB вместе | скрипты и мелкие выборки; не модели |
 
 `~/work/models` **не осталась ни одна модель**: пайплайн берёт их из `~/.cache/ocrrag/stack/models`
-(эмбеддер, реранкер) и `~/.cache/ocrrag/lfm3/v7-gguf` (ответчик). Проверено `rg 'work/models'` по
-`labs/ scripts/ docs/ Makefile` — совпадений нет.
+(эмбеддер, реранкер) и `~/.cache/ocrrag/lfm3/v9-gguf` (ответчик). Проверено `rg 'work/models'` по
+`labs/ scripts/ docs/ Makefile` - совпадений нет.
 
 ### Что было и чем закрыто в доках
 

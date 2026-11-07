@@ -93,10 +93,15 @@ def adapter(tag: str, repo: str, ckpt: str, note: str, data: str, extra: str) ->
 GGUF_CARD = """# ocrrag plain answerer, LFM3-1.7B + LoRA {tag} (GGUF)
 
 Grounded extractive answerer for the `plain` plugin of ocrrag: reads a window of retrieved chunks
-and either answers with `[chunk_id]` citations or refuses with a typed verdict.
+and either answers with `[chunk_id]` citations, or refuses in prose when the window does not hold
+its fact. Tags up to v7 refused with a JSON verdict instead -
+`docs/experiments/2026-11-09-plain-v9-stand.md`.
 
 - adapter: `{USER}/ocrrag-lfm3-plain-lora-{tag}`
-- prompt: the served one, 2530 chars, sha256 `5449aca38687225a`, `enable_thinking=False`
+- prompt: the one the rows were built with - v9 is 2437 chars, sha256 `36a0d43a601f8318`; every tag
+  up to v7 was 2530 chars, sha256 `5449aca38687225a` (the JSON verdict). `enable_thinking=False`
+  is required in every row, and `llama-server` needs `--jinja`: the LFM3 template defaults thinking
+  on, and with thinking on the model spends 512 tokens and returns an empty answer.
 
 | file | size | for |
 |---|---|---|

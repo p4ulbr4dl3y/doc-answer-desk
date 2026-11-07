@@ -22,7 +22,7 @@ fi
 if [ "$DO" = "--yes" ]; then
   # Not "any llama-server": the stand's embedder and reranker are supposed to be up, and they hold
   # files we keep. Refuse only when a server holds a file this script deletes, or when a run is live.
-  doomed="/lfm3/gguf/|/lfm3/v4-gguf/|/lfm3/v6-gguf/|/lfm3/base/|/lfm3/v7-gguf/F16|/lfm3/adapter"
+  doomed="/lfm3/gguf/|/lfm3/v4-gguf/|/lfm3/v6-gguf/|/lfm3/base/|/lfm3/v7-gguf/F16|/lfm3/v9-gguf/F16|/lfm3/adapter"
   busy=$(pgrep -fl "llama-server" | rg -N "$doomed" | head -1)
   [ -z "$busy" ] && busy=$(pgrep -f "lfm3_eval|publish_artifacts|sufficiency_eval" | head -1)
   if [ -n "$busy" ]; then
@@ -38,6 +38,8 @@ lfm3/v4-gguf
 lfm3/v6-gguf
 lfm3/v7-gguf/merged
 lfm3/v7-gguf/LFM3-1.7B-plain-F16.gguf
+lfm3/v9-gguf/merged
+lfm3/v9-gguf/LFM3-1.7B-plain-F16.gguf
 lfm3/adapter
 lfm3/v7-adapter
 lfm3/v3-adapter-card
