@@ -37,9 +37,28 @@ bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
 | данные v7 (сырая разметка) | `p4ulbr4dl3y/ocrrag-lfm3-plain-data-v7` | train 2268 / val 154 / test 108 |
 | данные v6, v5, v4, v2 | `p4ulbr4dl3y/ocrrag-lfm3-plain-data-{v6,v5,v4,v2}` | те же три файла |
 | выход учителя: `sft/runs/*` и все генерации датасета | `p4ulbr4dl3y/ocrrag-plain-data-source` (dataset) | `runs/`, `dataset/` |
+| firebat plain-run `20261107T103332Z-sft` (1752 строки, остановлен вручную) | `p4ulbr4dl3y/ocrrag-plain-data-source` | `runs/20261107T103332Z-sft/` |
+| firebat pre-stop snapshot (1223 строки, 2026-11-07) | `p4ulbr4dl3y/ocrrag-plain-data-source` | `snapshots/firebat-20261107/` |
+| firebat machine snapshot: код, логи, smoke, GGUF-реранкер | `p4ulbr4dl3y/ocrrag-work-archive` | `firebat/20261107/` |
 | searcher v2: 1911 строк, три корзины, `report.json`, `mix.jsonl`, preflight | `p4ulbr4dl3y/ocrrag-searcher` (dataset) | `dataset/searcher-v2/`, `traces/searcher-v2-new-traces.tgz` |
 | реранкер GGUF | `p4ulbr4dl3y/ru-reranker-edge-150m-GGUF` | `edge150m-Q8_0.gguf` |
 | эмбеддер GGUF | `p4ulbr4dl3y/giga-embeddings-instruct-480M-0826-GGUF` | Q8_0 и др. |
+
+### firebat, 2026-11-07
+
+Прогон `20261107T103332Z-sft` остановлен вручную 2026-11-07 в 16:39:03 UTC (19:39 MSK):
+`SIGTERM` процессу `sft_build.py` (pid 79366), watchdog на Mac и llama.cpp `:8098`/`:8090`.
+Последняя запись `16:38:28Z`, JSONL целые, 0 битых строк.
+
+Итог: **1752 records** (1706 уникальных id, 26 id с дублями), **875 windows**, **3151 calls**,
+**24 errors**, **59 документов**. Это plain Q/A, **не searcher-трейсы**; в `searcher-v2` строки
+не входят. Полный каталог — `runs/20261107T103332Z-sft/` (`README`, `summary.json`, `SHA256SUMS`,
+pre-shard-файлы). Промежуточный снапшот — `snapshots/firebat-20261107/`.
+
+Машинный срез (код, логи, `sft-smoke`, `edge150m-Q8_0.gguf`) — `ocrrag-work-archive` →
+`firebat/20261107/beam-nonrun.tgz`. Секреты (`a6_key`, `auth.json`, `rerank.key`, `env.sh`,
+`*.spec.generated.yaml`) в архив не попали. Временная локальная копия:
+`~/.cache/ocrrag/firebat-20261107-beam` (325 MiB) — после проверки хешей её можно удалить.
 
 ## Что удалено и почему это не потеря
 

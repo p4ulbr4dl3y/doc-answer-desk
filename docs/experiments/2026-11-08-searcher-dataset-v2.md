@@ -123,4 +123,6 @@ mix, dropped, preflight, per-source reports, SHA256SUMS) и
 
 **Что дальше.** (1) Аудит 28 `corpus-empty` с текстовым совпадением. (2) Стенд before/after на
 Q4_K_M: остановка на покрытом окне, поиск на `fact-elsewhere`, отказ на `corpus-empty`.
-(3) Дождаться firebat plain-run и добавить новые вопросы только новым `run_id`.
+(3) Firebat plain-run остановлен 2026-11-07 16:39 UTC и выгружен: 1752 records,
+`ocrrag-plain-data-source/runs/20261107T103332Z-sft/`. В searcher-v2 он не входит; новые вопросы —
+только новым `run_id` после `searcher_prepare`.
