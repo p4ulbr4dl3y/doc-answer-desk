@@ -23,7 +23,6 @@ import sys
 from typing import Any
 
 import anyio
-
 from ocrrag_core import Block, ChunkOptions, Document, Page
 from ocrrag_core.types import BBox
 from ocrrag_lib_uocr_format import ParseError, attach_tables, parse_pages
@@ -69,7 +68,10 @@ def _bbox(raw: tuple[int, int, int, int] | None, width: int, height: int) -> BBo
         return None
     x0, x1 = sorted((raw[0], raw[2]))
     y0, y1 = sorted((raw[1], raw[3]))
-    scale = lambda value, side: round(min(max(value * side / FRAME, 0.0), float(side)), 2)
+
+    def scale(value: int, side: int) -> float:
+        return round(min(max(value * side / FRAME, 0.0), float(side)), 2)
+
     return BBox(
         x0=scale(x0, width),
         y0=scale(y0, height),

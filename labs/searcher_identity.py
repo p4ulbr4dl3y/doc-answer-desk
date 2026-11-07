@@ -14,7 +14,6 @@ import json
 import pathlib
 
 import anyio
-
 from ocrrag_core import Pipeline, load_spec
 from ocrrag_eval.runner import build_registry
 

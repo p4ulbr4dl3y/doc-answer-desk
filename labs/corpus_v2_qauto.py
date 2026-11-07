@@ -26,8 +26,8 @@ import urllib.request
 from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from corpus_v2_chunks import complete, manifest_of, rows_of  # noqa: E402
-from corpus_v2_questions import pick  # noqa: E402
+from corpus_v2_chunks import complete, manifest_of, rows_of
+from corpus_v2_questions import pick
 
 REPO = "p4ulbr4dl3y/ocrrag-plain-corpus-v2"
 RUN = "uocr2-q4km-ru-v2-20261106"

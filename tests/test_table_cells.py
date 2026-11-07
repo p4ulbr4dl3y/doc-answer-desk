@@ -41,8 +41,8 @@ def test_a_value_is_answered_by_its_label_and_its_column() -> None:
 
 
 def test_a_column_under_a_spanning_header_inherits_it() -> None:
-    """`2025 г.` spans both months: without the span, February has no year and the row is unusable."""
-    february = [item for item in rows(month_table(), 5, 3) if item.value == "4,1"][0]
+    """`2025 г.` spans both months: without it February has no year and the row is unusable."""
+    february = next(item for item in rows(month_table(), 5, 3) if item.value == "4,1")
     assert february.path[0] == "2025 г."
 
 

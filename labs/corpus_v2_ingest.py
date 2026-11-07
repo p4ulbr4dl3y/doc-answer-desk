@@ -21,11 +21,11 @@ import anyio
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-import sft_rig  # noqa: E402
-from corpus_v2_chunks import complete, manifest_of, rows_of, unique_pages  # noqa: E402
-from ocrrag_core import RawDoc, load_spec  # noqa: E402
-from ocrrag_core.pipeline import Pipeline  # noqa: E402
-from ocrrag_eval.replay import REPLAY_MEDIA_TYPE  # noqa: E402
+import sft_rig
+from corpus_v2_chunks import complete, manifest_of, rows_of, unique_pages
+from ocrrag_core import RawDoc, load_spec
+from ocrrag_core.pipeline import Pipeline
+from ocrrag_eval.replay import REPLAY_MEDIA_TYPE
 
 DEFAULT_MANIFEST = pathlib.Path("data/corpus-v2/manifest.jsonl")
 DEFAULT_PAGES = pathlib.Path("/tmp/v2pages")
@@ -89,7 +89,8 @@ async def ingest_one(
     if got != want:
         raise SystemExit(
             f"{doc_id}: ingest produced {len(got)} chunks, prebuilt file has {len(want)}; "
-            f"first difference at {next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), 'end')}"
+            "first difference at "
+            f"{next((i for i, (a, b) in enumerate(zip(got, want, strict=False)) if a != b), 'end')}"
         )
     return {
         "doc_id": doc_id,

@@ -34,12 +34,10 @@ import argparse
 import collections
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
 import psycopg
-
 from sft_build import contains
 
 DSN = os.environ.get("OCRRAG_DSN", "postgresql://yegor@127.0.0.1:5432/ocrrag")

@@ -17,7 +17,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, "/content/.colabx")
-from prelude import llamacpp  # noqa: E402
+from prelude import llamacpp
 
 MODELS = "/content/artefacts/gguf"
 EMBEDDER = f"{MODELS}/giga-embeddings-480m-0826-q8_0.gguf"
