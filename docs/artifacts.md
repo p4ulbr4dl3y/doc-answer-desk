@@ -37,7 +37,7 @@ bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
 | адаптер v9 (264 шага, eval 0.1258) | `p4ulbr4dl3y/ocrrag-lfm3-plain-v9-sft` | `lora/` + чекпоинты 10…264 |
 | кванти v9 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v9` | Q4_K_M, Q8_0, F16 |
 | стендовый риг (модели + корпус + спек) | `p4ulbr4dl3y/ocrrag-deep-stand` (dataset) | `gguf/LFM3-1.7B-{,-v2-,-v11-}Q4_K_M.gguf`, `env/spec-stand.yaml`, `env/eval_chunks.{sql,csv.gz}`, `data/val-*.jsonl` |
-| среда стенда и его окна | `p4ulbr4dl3y/ocrrag-deep-env` (dataset) | `gguf/edge150m-Q8_0.gguf`, `gguf/parts/emb-part-00…08`, `stand/hybrid-trained.jsonl`, `plain-v9-trl/*`, `search-v9/*`, `pg/eval_chunks.*` |
+| среда стенда и его окна | `p4ulbr4dl3y/ocrrag-deep-env` (dataset) | `gguf/edge150m-Q8_0.gguf`, `gguf/parts/emb-part-00…08`, `stand/hybrid-trained.jsonl`, `plain-v9-trl/*` (SFT-экспорт: 2118/346/227), `plain-v9/val-trl.jsonl` (стендовый val, 362 строки → 351 вопрос, sha `5f8ae5a3294614de`), `search-v9/*`, `pg/eval_chunks.*` |
 | адаптер v6 (`checkpoint-280`, eval 0.19410) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v6` | адаптер в корне + карточка + чекпоинты |
 | кванти v6 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v6` | Q8_0, Q4_K_M |
 | адаптер v3 (`checkpoint-150`, eval 0.19417) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v3` | адаптер в корне + карточка + чекпоинты |

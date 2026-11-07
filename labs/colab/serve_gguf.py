@@ -32,15 +32,35 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, help="path inside the box, /content/...")
     parser.add_argument("--port", type=int, default=8083)
-    parser.add_argument("--ctx", type=int, default=16384, help="KV window; the eval rows decide")
+    parser.add_argument("--ctx", type=int, default=32768, help="KV window; the eval rows decide")
     parser.add_argument("--threads", type=int, default=2, help="the box has two vCPU")
+    # `--slots` is the whole point of a rented card for a stand: the eval client is serial, so one
+    # slot means the GPU waits out every round trip. `ctx` is *divided* between slots - four slots
+    # of a 5.4k prompt need more than the 16k that was enough for one - and `stand.sh` runs exactly
+    # this many clients, so the two numbers have to agree or half the requests die mid-run.
+    parser.add_argument(
+        "--slots", type=int, default=4, help="parallel slots; match stand.sh --shards"
+    )
+    # Prompt processing is where a stand spends its time (5.4k tokens per row, ~90 out). The
+    # default `-ub 512` splits that into eleven ubatches; at 2048 it is three, and the same
+    # window comes back in fewer, larger GEMMs.
+    parser.add_argument("--batch", type=int, default=2048)
+    parser.add_argument("--ubatch", type=int, default=2048)
     parser.add_argument("--tag", default=None, help="llama.cpp release tag; default: pinned")
     args = parser.parse_args(argv)
+
+    if args.ctx < args.slots * 6144:
+        print(
+            f"ctx {args.ctx} / slots {args.slots} = {args.ctx // args.slots} на слот: строке нужно "
+            f"~5900 токенов, подними --ctx до {args.slots * 8192}",
+            file=sys.stderr,
+        )
 
     info = llamacpp(tag=args.tag)
     print({"server": info["server"], "cudart": info["cudart"]}, flush=True)
     print(
-        f"serving {args.model} on :{args.port} ctx={args.ctx} tag={args.tag or 'pinned'}",
+        f"serving {args.model} on :{args.port} ctx={args.ctx} slots={args.slots} "
+        f"ub={args.ubatch} tag={args.tag or 'pinned'}",
         flush=True,
     )
     return subprocess.call(
@@ -61,6 +81,12 @@ def main(argv: list[str] | None = None) -> int:
             "on",
             "-t",
             str(args.threads),
+            "-np",
+            str(args.slots),
+            "-b",
+            str(args.batch),
+            "-ub",
+            str(args.ubatch),
             "--no-webui",
         ]
     )
