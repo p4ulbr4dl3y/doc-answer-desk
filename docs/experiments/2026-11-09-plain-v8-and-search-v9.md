@@ -136,10 +136,18 @@ python labs/deep_preflight.py --dir …/search-v9 --shape search
 | window | PASS max 9560 при 25856, p50 3860 | PASS max 21539, p50 1869 |
 | split | PASS 2 семьи в val, пересечений 0 | PASS 3 семьи в val, пересечений 0 |
 | language | PASS 0 / 0 | PASS 0 / 0 |
-| parity | SKIP - нет `transformers` локально | SKIP |
+| parity | **PASS** 40/40 рендеров | PASS 40/40 |
 
-`SKIP`, а не `PASS`: рендер-паритет с `apply_chat_template` проверен для `searcher-v2` на Colab
-(1911/1911, расхождений 0), для plain v8 он не проверялся. Это единственная незакрытая проверка.
+`parity` сначала стоял `SKIP`: локально не было `transformers`. Он закрыт без установки в `.venv` -
+через `uv run`:
+
+```
+uv run --with transformers --with jinja2 python labs/deep_preflight.py \
+    --dir ~/.cache/ocrrag/sft/dataset/plain-v8 --shape plain   # PASS 9/9, parity 40/40
+uv run --with transformers --with jinja2 python labs/deep_preflight.py \
+    --dir ~/.cache/ocrrag/sft/dataset/plain-v9 --shape plain   # PASS 9/9, parity 40/40
+```
+
 
 Тесты: `tests/test_table_cells.py` (7), `tests/test_merge_sets.py` (11).
 
@@ -204,7 +212,7 @@ plain v9 (v8 + firebat) и search v9 **приняты как базы**: оба 
 него нельзя утверждать ничего про качество модели.
 
 Что осталось открытым:
-1. рендер-паритет plain v8 (нужен `transformers`, локально его нет);
+1. ~~рендер-паритет plain v8~~ - закрыт, PASS 9/9 (см. выше);
 2. `give-up` 7.4 % против плана 25 % - ограничение материала;
 3. 562 строки v1 - контроль, не материал: если заголовки PDF совпадут с v2, миры придётся
    разводить (сегодня пересечение по `document_id` = 0, манифест v2 и стенд v1 не делят ни одного
