@@ -15,6 +15,8 @@ on thinking and the measured pipeline stops being the deployed pipeline.
 
 The build comes from `--tag` (or `$COLABX_LLAMACPP_TAG`); the pinned release may predate the
 architecture inside the file and then fails at load with `unknown model architecture: 'lfm3'`.
+That is why the default below is `b12192` and not whatever the prelude pins: a stand that serves
+an LFM3 GGUF and dies at load has measured nothing, and the failure reads like a rig problem.
 """
 
 from __future__ import annotations
@@ -46,7 +48,11 @@ def main(argv: list[str] | None = None) -> int:
     # window comes back in fewer, larger GEMMs.
     parser.add_argument("--batch", type=int, default=2048)
     parser.add_argument("--ubatch", type=int, default=2048)
-    parser.add_argument("--tag", default=None, help="llama.cpp release tag; default: pinned")
+    parser.add_argument(
+        "--tag",
+        default="b12192",
+        help="llama.cpp release tag; b12192 is the first that knows `lfm3`",
+    )
     args = parser.parse_args(argv)
 
     if args.ctx < args.slots * 6144:
@@ -60,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     print({"server": info["server"], "cudart": info["cudart"]}, flush=True)
     print(
         f"serving {args.model} on :{args.port} ctx={args.ctx} slots={args.slots} "
-        f"ub={args.ubatch} tag={args.tag or 'pinned'}",
+        f"ub={args.ubatch} tag={args.tag}",
         flush=True,
     )
     return subprocess.call(

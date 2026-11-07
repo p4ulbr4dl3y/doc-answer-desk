@@ -1,107 +1,138 @@
-#!/bin/bash
-# One watchdog cycle. Prints a snapshot, judges the shape of the run, and recovers a lost session.
+#!/usr/bin/env bash
+# Watch the rented box instead of remembering it: ping, health, and a loud exit when it breaks.
 #
-# Exit codes are a contract with watch_loop.sh, and that contract was violated on 2026-11-02: a
-# successful recovery returned 1, the loop read "stop", and the run sat dead for three hours while
-# everything looked fine. So:
-#   0 = healthy, or recovered and worth watching again (the loop must continue)
-#   2 = the attempt failed for a reason that retrying may fix (no Colab capacity, a dead runtime)
-#   1 = the run is done or needs a human (the loop must stop and wake the operator)
+#   ACC=pb PORTS="8083 9101" bash labs/colab/watch.sh
+#   ACC=pb ONCE=1 bash labs/colab/watch.sh        # одна проверка, без цикла
 #
-# Crash checks are the easy half. The expensive failure was silent: the loss fell to 0.0008 and the
-# eval loss to 0.0009 because the causal shift was missing, so the model learned to copy its input.
-# Nothing crashed, the numbers looked perfect, and 1.5 h of T4 produced an adapter that answered
-# nothing. The checks below look for the *shape* of that failure too: a loss too low to be real, a
-# flat curve, an eval without samples, a frozen run.
-cd "$(dirname "$0")/../.." || exit 1
+# The keepalive ping and the health check are the same call on purpose: a cell every five minutes
+# both resets Colab's idle clock (~90 min on the free tier) and returns the state, so watching costs
+# nothing extra. Two pollers would collide instead - one `colabx` call per five minutes is already
+# more interruption than a session that is being written to needs.
+#
+# What counts as "something happened", and why the exit code carries it: a background job that
+# fails wakes the agent, a job that merely prints is read later by nobody. So the loop survives only
+# while the box is healthy, and anything else ends it:
+#
+#   no answer xN    - the runtime is gone, and `/content` (binaries, models, rows) went with it
+#   no GPU          - the card was reclaimed: the stand now runs on two vCPU, which is a different
+#                     machine and a different experiment
+#   disk low        - `/content` is a one-session scratch disk, and a full one fails mid-run
+#   port down xN    - a server the stand needs stopped answering (N cycles, because a restart is
+#                     normal and a dead server is not)
+#
+# `PORTS` is empty by default: which ports must answer depends on what is being run, and a watcher
+# that declares a stand broken because its server has not started yet is a watcher nobody keeps.
+#
+# The state itself comes from `labs/colab/probe.py`, run on the box - one python file instead of a
+# shell one-liner whose quoting has four layers. Its own failure to produce a line is a fault too:
+# a watcher that cannot read the box must not report a healthy one.
+set -uo pipefail
+
+REPO=${REPO:-$(cd "$(dirname "$0")/../.." && pwd)}
+ACC=${ACC:-pb}
+SESSION=${SESSION:-}
+INTERVAL=${INTERVAL:-300}
+PORTS=${PORTS:-}
+DISK_MIN=${DISK_MIN:-5}
+MAX_FAILS=${MAX_FAILS:-3}
+ONCE=${ONCE:-0}
+STATUS_EVERY=${STATUS_EVERY:-12}
+
+export PATH="$HOME/.local/bin:$PATH"
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
-RUN=${RUN:-plain-lfm3-v3}
-RUN_DIR=${RUN_DIR:-/content/runs/$RUN}
-export RUN_DIR
 
-# A registered session that answers nothing is dead: without this timeout the probe itself hangs
-# and the cycle never reaches its verdict.
-recover() {
-  echo "RECOVER $1 at $(date +%H:%M), rebuilding and resuming from the hub"
-  RUN="$RUN" RUN_DIR="$RUN_DIR" labs/colab/recover.sh
-  local rc=$?
-  case "$rc" in
-    0) echo "RECOVERED at $(date +%H:%M); watch resumes next cycle"; return 0 ;;
-    2) echo "RETRY recovery could not get a working GPU at $(date +%H:%M); the loop will try again"; return 2 ;;
-    *) echo "FATAL recovery failed at $(date +%H:%M) with $rc - this needs a human"; return 1 ;;
-  esac
+fails=0
+cycle=0
+port_counts=""
+
+count_of() { printf '%s\n' $port_counts | sed -n "$1p"; }
+set_count() {
+    port_counts=$(printf '%s\n' $port_counts | awk -v i="$1" -v v="$2" '{ if (NR == i) print v; else print }')
+    port_counts=$(printf '%s' "$port_counts" | tr '\n' ' ')
 }
+for port in $PORTS; do port_counts="$port_counts 0"; done
+port_counts=${port_counts# }
 
-# Which account holds the session, not which account the CLI happens to be pointing at. A session on
-# `pb` addressed through the current account `alt` answers `exit_code 127` with empty output, which
-# this script used to read as "the session is gone" - and then tore down a healthy T4 that had just
-# started training. Ask the registry where the session actually is.
-CXFLAGS=$(bash labs/colab/who.sh) || CXFLAGS=""
-if [ -z "$CXFLAGS" ]; then
-  recover "no live session on any account"; exit $?
-fi
+while :; do
+    cycle=$((cycle + 1))
+    ts=$(date -u +%FT%TZ)
+    raw=$(timeout 150 colabx -a "$ACC" ${SESSION:+-s "$SESSION"} exec --timeout 120 \
+        "$REPO/labs/colab/probe.py" --ports $PORTS 2>&1)
+    if ! printf '%s' "$raw" | rg -q '"ok": *true'; then
+        fails=$((fails + 1))
+        echo "$ts cycle#$cycle BOX UNREACHABLE ($fails/$MAX_FAILS): $(printf '%s' "$raw" | head -c 300)"
+        if [ "$fails" -ge "$MAX_FAILS" ]; then
+            echo "FAULT: сеанс $ACC не отвечает $fails циклов подряд - /content вместе с ним пропал"
+            exit 1
+        fi
+        sleep "$INTERVAL"
+        continue
+    fi
+    fails=0
 
-if ! timeout 150 colabx $CXFLAGS sh 'true' --timeout 90 >/dev/null 2>&1; then
-  recover "session gone"; exit $?
-fi
-
-SNAP=$(timeout 300 colabx $CXFLAGS exec --timeout 240 labs/colab/snap.py 2>/dev/null | python3 -c \
-  'import json,sys;print(json.load(sys.stdin)["stdout"])' 2>/dev/null)
-# A snapshot that cannot be read is a VM that is not answering - the same class as a dead session,
-# and it used to wake the operator as if the run itself had broken.
-[ -z "$SNAP" ] && { recover "snapshot failed"; exit $?; }
-printf '[%s] %s\n' "$(date +%H:%M)" "$SNAP"
-
-# A live session with a frozen run is a different failure from a dead session: the process died
-# (OOM, killed job) while the GPU is still ours. Restarting is cheap and idempotent because the job
-# resumes from the hub. But "frozen" and "finished" look identical from the metrics file, and
-# restarting a finished run cost an hour of free T4 and pushed checkpoints nobody will load - so ask
-# the run itself first: a merged model or an exit code means it is over, not stuck.
-STALE=$(printf '%s' "$SNAP" | python3 -c 'import json,sys;print(int(json.load(sys.stdin)["stale_min"]))' 2>/dev/null || echo 0)
-if [ "$STALE" -gt 20 ]; then
-  STATE=$(colabx $CXFLAGS sh "test -d $RUN_DIR/merged && echo finished || cat /content/.colabx/jobs/resume/exit 2>/dev/null || echo running" --timeout 120 2>/dev/null | tail -c 40)
-  case "$STATE" in
-    *finished*) echo "DONE run is finished (merged model present); not restarting"; exit 1 ;;
-    *[0-9]*) echo "DONE job exited with code $(printf '%s' "$STATE" | tr -dc 0-9); not restarting"; exit 1 ;;
-  esac
-  echo "RESTART run frozen for ${STALE} min with no exit and no merged model; starting a resume job"
-  RUN="$RUN" RUN_DIR="$RUN_DIR" colabx $CXFLAGS job start --name resume labs/colab/resume.py 2>&1 | tail -1
-  exit 0
-fi
-
-python3 - "$SNAP" <<'PY'
-import json
-import sys
-
-s = json.loads(sys.argv[1])
-step, total = s["step"], s["total"]
-loss, trail, evals = s["loss"], s["loss_trail"], s["eval_trail"]
-bad = []
-
-if step >= total:
-    print(f"DONE training finished at {step}/{total}; samples {s['samples']}, "
-          f"checkpoints {len(s['checkpoints'])}")
+    state=$(printf '%s' "$raw" | python3 -c '
+import json, sys
+envelope = json.load(sys.stdin)
+line = (envelope.get("stdout") or "").strip().splitlines()
+print(line[-1] if line else "")')
+    fields=$(printf '%s' "$state" | python3 -c '
+import json, sys
+try:
+    box = json.loads(sys.stdin.read() or "{}")
+except ValueError:
+    box = {}
+if not isinstance(box, dict) or "gpu" not in box:
     sys.exit(1)
-if s["stale_min"] > 20:
-    bad.append(f"metrics frozen for {s['stale_min']:.0f} min at step {step}")
-if loss is not None and (loss != loss or abs(loss) == float("inf")):
-    bad.append(f"loss is {loss} at step {step}")
-if evals and evals[-1] < 0.02:
-    bad.append(f"eval_loss {evals[-1]:.5f} is too low to be real (copy collapse)")
-if loss is not None and step >= 50 and loss < 0.05:
-    bad.append(f"train loss {loss:.5f} at step {step} (copy collapse)")
-if step >= 75 and len(trail) >= 5 and max(trail[-5:]) - min(trail[-5:]) < 0.02:
-    bad.append(f"loss flat at {trail[-1]:.3f} over the last 5 logs")
-expected = len(evals) * 3
-# A sample is appended after the eval it belongs to, so a snapshot taken mid-eval sees two of
-# three and calls a healthy sampler broken. Only judge a file that has had a moment to settle.
-if expected > 0 and s["samples"] < expected and s["stale_min"] > 2:
-    bad.append(f"samples.jsonl has {s['samples']} entries after {step} steps: sampler broken")
+print("gpu=" + (box.get("gpu") or ""))
+print("vram_used=%s" % box.get("vram_used", -1))
+print("vram_total=%s" % box.get("vram_total", -1))
+print("disk_free_gb=%s" % box.get("disk_free_gb", -1))
+for port, up in (box.get("ports") or {}).items():
+    print("port_%s=%s" % (port, "up" if up else "down"))') || {
+        echo "$ts cycle#$cycle BAD PROBE: $(printf '%s' "$state" | head -c 200)"
+        exit 1
+    }
 
-if bad:
-    print("ANOMALY " + " | ".join(bad))
-    for item in s["sample_tail"]:
-        print(f"  sample step {item.get('step')} {item.get('variant')}: {item.get('text')}")
-    sys.exit(1)
-sys.exit(0)
-PY
+    gpu=$(printf '%s' "$fields" | sed -n 's/^gpu=//p')
+    vram=$(printf '%s' "$fields" | sed -n 's/^vram_used=//p')
+    total=$(printf '%s' "$fields" | sed -n 's/^vram_total=//p')
+    disk=$(printf '%s' "$fields" | sed -n 's/^disk_free_gb=//p')
+
+    if [ -z "$gpu" ]; then
+        echo "FAULT: бокс $ACC без GPU - карту забрали, стенд поедет на двух vCPU"
+        exit 1
+    fi
+    if [ "$disk" != "-1" ] && [ "$(printf '%.0f' "$disk")" -lt "$DISK_MIN" ]; then
+        echo "FAULT: на /content осталось ${disk}G (< ${DISK_MIN}G) - прогон упадёт на записи"
+        exit 1
+    fi
+
+    note=""
+    index=0
+    for port in $PORTS; do
+        index=$((index + 1))
+        count=$(count_of "$index")
+        count=${count:-0}
+        if [ "$(printf '%s' "$fields" | sed -n "s/^port_$port=//p")" = "up" ]; then
+            count=0
+        else
+            count=$((count + 1))
+            note="$note :$port down($count/$MAX_FAILS)"
+            if [ "$count" -ge "$MAX_FAILS" ]; then
+                echo "$ts cycle#$cycle :$port молчит $count циклов - сервер, на который смотрит стенд, умер или не поднялся"
+                exit 1
+            fi
+        fi
+        set_count "$index" "$count"
+    done
+
+    extra=""
+    if [ $((cycle % STATUS_EVERY)) -eq 1 ]; then
+        extra=" $(timeout 100 colabx -a "$ACC" job ls 2>/dev/null \
+            | rg -o '"(job|state)": *"[^"]*"' | tr -d '"' | tr '\n' ' ' | head -c 400)"
+    fi
+    echo "$ts cycle#$cycle OK gpu=$gpu vram=${vram}/${total}M disk=${disk}G$note$extra"
+
+    [ "$ONCE" = "1" ] && exit 0
+    sleep "$INTERVAL"
+done
