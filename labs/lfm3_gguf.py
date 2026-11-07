@@ -70,6 +70,16 @@ def to_gguf(
     return f16
 
 
+def bin_path(llama_cpp: pathlib.Path, name: str) -> pathlib.Path:
+    """The build directory is named after what it targets (`build-metal`), and it has been renamed
+    twice; the tool itself is what the caller means, so find it instead of hardcoding one name."""
+    for build in ("build-metal", "build-m", "build"):
+        candidate = llama_cpp / build / "bin" / name
+        if candidate.exists():
+            return candidate
+    raise SystemExit(f"no {name} under {llama_cpp}/build*/bin")
+
+
 def quantize(
     f16: pathlib.Path, quant: str, out: pathlib.Path, llama_cpp: pathlib.Path, tag: str
 ) -> pathlib.Path:
@@ -80,7 +90,7 @@ def quantize(
     started = time.time()
     subprocess.run(
         [
-            str(llama_cpp / "build-m/bin/llama-quantize"),
+            str(bin_path(llama_cpp, "llama-quantize")),
             str(f16),
             str(target),
             quant,
