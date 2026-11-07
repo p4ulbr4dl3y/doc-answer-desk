@@ -25,8 +25,7 @@ from ocrrag_core import (
 )
 from ocrrag_lib_layout import doubt_note, doubt_words, doubts_of
 from ocrrag_lib_pdf import page_count, render_page
-from ocrrag_lib_storage import PAGE_DPI, UPLOAD_URI_PREFIX
-from PIL import Image
+from ocrrag_lib_storage import PAGE_DPI, UPLOAD_URI_PREFIX, open_image
 
 from ..models import PageImage
 from ..policy import DEFAULT_PAGE_MAX_SIDE, MAX_PAGE_MAX_SIDE
@@ -278,7 +277,7 @@ async def recognize_region(
     # The largest raster the viewer ever makes: a region is worth reading at full detail,
     # or a figure's labels come back as the smudge they look like at page scale.
     png = await anyio.to_thread.run_sync(_render_png, data, media_type, index, MAX_PAGE_MAX_SIDE)
-    size = await anyio.to_thread.run_sync(lambda: Image.open(io.BytesIO(png)).size)
+    size = await anyio.to_thread.run_sync(lambda: open_image(png).size)
     page_size = (page.width, page.height)
     wanted = raster_box(_box_tuple(box), page_size=page_size, raster=size)
     cropped, clipped = await anyio.to_thread.run_sync(crop_raster, png, wanted)
@@ -456,7 +455,7 @@ def _render_png(data: bytes, media_type: str, index: int, max_side: int) -> byte
 def _render_page(data: bytes, media_type: str, index: int, max_side: int) -> bytes:
     """Render one page and re-encode it once; the cache stores this exact byte string."""
     png = _render_png(data, media_type, index, max_side)
-    image = Image.open(io.BytesIO(png)).convert("RGB")
+    image = open_image(png)
     buffer = io.BytesIO()
     image.save(buffer, "WEBP", quality=80, method=4)
     return buffer.getvalue()

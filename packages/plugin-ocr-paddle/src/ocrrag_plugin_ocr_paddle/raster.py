@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import io
 
-from ocrrag_core import BBox, OcrFailed
+from ocrrag_core import BBox
+from ocrrag_lib_storage import open_image
 from PIL import Image
 
 COORD_DIGITS = 2
 
 
 def _open_image(png: bytes) -> Image.Image:
-    try:
-        return Image.open(io.BytesIO(png)).convert("RGB")
-    except Exception as exc:
-        raise OcrFailed(f"cannot decode rasterised page: {exc}") from exc
+    """One decode path for the whole plugin: budget and typed errors come with it."""
+    return open_image(png)
 
 
 def _crop(

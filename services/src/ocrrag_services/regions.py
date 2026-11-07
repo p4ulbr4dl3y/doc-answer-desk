@@ -16,7 +16,7 @@ import io
 from typing import Final
 
 from ocrrag_core import BBox, Block, ConfigError, Page
-from PIL import Image
+from ocrrag_lib_storage import open_image
 
 # A rectangle this small on a 200 dpi scan is a smudge, not a line: the model would answer
 # with a guess, and a guess that costs a model call is worse than «выделите побольше».
@@ -67,7 +67,7 @@ def crop_raster(png: bytes, box: Region) -> tuple[bytes, Region]:
     """
     if box[0] >= box[2] or box[1] >= box[3]:
         raise ConfigError(f"region {box!r} is empty: x0 < x1 and y0 < y1 are required")
-    image = Image.open(io.BytesIO(png)).convert("RGB")
+    image = open_image(png)
     width, height = image.size
     clipped = (
         min(max(box[0], 0.0), float(width)),
