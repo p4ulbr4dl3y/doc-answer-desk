@@ -4,5 +4,6 @@ from __future__ import annotations
 
 from .app import create_app
 from .auth import AuthMode, AuthSettings
+from .edge import EdgeSettings
 
-__all__ = ["AuthMode", "AuthSettings", "create_app"]
+__all__ = ["AuthMode", "AuthSettings", "EdgeSettings", "create_app"]

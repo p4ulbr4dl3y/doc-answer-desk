@@ -21,9 +21,11 @@ docker compose up -d --build
 curl -fsS localhost:8000/readyz   # {"status":"ready"}
 ```
 
-Web: `http://127.0.0.1:8080` (статика + прокси API на тот же origin). Для TLS поставьте
-nginx/Caddy перед 8080/8000 — пример прокси ниже. GGUF-веса для `--profile models`
-кладутся в `data/models/` (см. комментарии в `docker-compose.yml`).
+Web: `http://127.0.0.1:8080` (статика + прокси API на тот же origin). Для TLS-профиля
+задайте `OCRAG_SITE_ADDRESS` и включите `docker compose --profile tls up -d`; профиль
+выключен по умолчанию. Для реального домена выставьте `OCRAG_TLS_BIND=0.0.0.0`, откройте
+80/443 снаружи и направьте DNS на хост; локальный `localhost` профиль — только smoke-test.
+GGUF-веса для `--profile models` кладутся в `data/models/`.
 
 ## Быстрый старт (несколько узлов на одной машине — compose.multi.yaml)
 
@@ -51,6 +53,46 @@ API, который слушает не loopback, отказывается ст�
 бэкенда переопределяется через `OCRAG_*_DSN` (например, на внешний managed Postgres),
 три реплики на разных хостах за одним LB — см. «Балансировка API». Спека `production.yaml`
 и env обязаны совпадать между узлами (модель, namespace, бэкенды).
+
+## TLS, доверенные прокси и заголовки края
+
+Одноузловой стек имеет необязательный Caddy с авто-HTTPS: `OCRAG_SITE_ADDRESS=example.org`
+и `docker compose --profile tls up -d`. Для публичного ACME challenge нужны DNS на этот
+хост, входящие 80/443 и `OCRAG_TLS_BIND=0.0.0.0`; по умолчанию bind остаётся loopback.
+Caddy хранит сертификаты в `caddy-data`, проксирует на `web`, а HSTS выдаёт только на
+HTTPS. Этот профиль не активируется обычным `docker compose up` и не проверяется Docker
+smoke-тестом в CI. Для локальной проверки допустим `localhost` и `curl -k`.
+
+`OCRAG_TRUSTED_PROXIES` — список IP/CIDR прокси, которые подключаются прямо к API; без
+него token-режим на non-loopback bind отказывает стартом. Compose приводит значения для
+loopback и частных bridge-сетей лишь как удобный локальный default. Nginx отдельно
+доверяет real-IP headers только isolated `edge-backend` сети `172.31.240.0/24`, где
+находятся Caddy и web (`web-edge` alias гарантирует маршрут через этот сегмент); при изменении её subnet синхронно обновите `set_real_ip_from` в
+`apps/web/nginx.conf`. Вне этого стека замените proxy CIDR на фактические сети:
+чрезмерно широкая доверенная сеть позволяет соседу подделать forwarded headers. API идёт
+по `X-Forwarded-For` справа налево до первого
+неназванного адреса и принимает `X-Forwarded-Proto` только от доверенного peer. На прямом
+недоверенном подключении оба заголовка игнорируются; частный неназванный peer вызывает
+одно предупреждение в логе.
+
+Nginx на `web` отдаёт CSP с SHA-256 хешем единственного bootstrap-скрипта из
+`apps/web/index.html`, `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff`,
+`no-referrer` и `Permissions-Policy`. Узкая директива `style-src-attr 'unsafe-inline'`
+нужна динамическим React layout-стилям; `script-src` остаётся без `unsafe-inline`, а
+inline `<style>`-блоки разрешены только с того же origin. Изменение inline-скрипта
+требует обновить CSP hash;
+`tests/security/test_edge_headers.py` сверяет фактические байты. HSTS намеренно отсутствует
+на HTTP и устанавливается Caddy в TLS-профиле. Край ограничивает API до 25 запросов/с с
+burst 50, POST — дополнительными 5/с с burst 10, а долгие соединения — 64 на IP; отказ по
+частоте — 429. Эти лимиты являются пер-IP защитой одного edge, не глобальным кластерным
+бюджетом.
+
+Модельные llama-server не публикуют порты и изолированы отдельной `internal`-сетью вместе
+с API. Для `--profile models` замените placeholder `OCRAG_MODELS_API_KEY` и впишите то же
+значение в `api_key` четырёх model stages в `production.yaml`: pipeline spec не
+интерполирует переменные среды. Не запускайте профиль с placeholder-ключом. Внешнему
+провайдеру моделей обязателен TLS; передача корпуса за периметр требует отдельного
+согласования обработки данных.
 
 ## Топологии
 
@@ -114,6 +156,10 @@ Page-cache никогда не разделяется: это чистый кэ�
 | `OCRAG_KEYS_FILE` | `~/.local/share/ocrrag/keys.json` | файл ключей; в контейнере compose — `/app/data/keys.json` |
 | `OCRAG_LAYOUTS_FILE` | `~/.local/share/ocrrag/layouts.json` | правки страниц (ADR-0044) |
 | `OCRAG_RATE_LIMIT_*` | см. `ratelimit.py` | бюджеты ask/ingest/read/admin в минуту; глобальный лимит — `limit_req` на LB |
+| `OCRAG_TRUSTED_PROXIES` | loopback + private CIDRs в compose | доверенные IP/CIDR непосредственных прокси; заголовки от остальных игнорируются |
+| `OCRAG_SITE_ADDRESS` | `localhost` | домен Caddy при включённом `tls`-профиле |
+| `OCRAG_TLS_BIND` | `127.0.0.1` | адрес хоста для публикации портов 80/443 Caddy |
+| `OCRAG_MODELS_API_KEY` | примерный placeholder | ключ команд llama-server; такой же случайный ключ нужно вписать в четыре `api_key` в спеки |
 | DSN стора | compose `db` | живёт в спеке: `store.config.dsn` в `configs/pipeline/production.yaml` |
 | Хосты моделей | compose `embed`/`rerank`/`answerer`/`ocr` | в спеке (`base_url`); без models-профиля — внешний GPU-хост |
 | `OCRAG_SESSIONS_BACKEND` | `jsonl` | `pg` — сессии в Postgres (обязателен на N узлах) |
@@ -311,7 +357,8 @@ tar volume с исключением `cache/`, самопроверка архи
 | Что | Где | Значение |
 |---|---|---|
 | Rate limit (ask/ingest/read/admin) | в процессе, на узел | `OCRAG_RATE_LIMIT_*`; общий на кластер счётчик не вводится by design |
-| Глобальный лимит запросов | LB | `limit_req` в nginx (пример выше) |
+| Лимиты края | nginx web | 25 req/s + burst 50, POST 5 req/s + burst 10, 64 соединения/IP; 429 при превышении |
+| Глобальный лимит запросов | внешний LB | `limit_req` в nginx (пример выше); compose edge ограничивает каждый IP локально |
 | Незавершённые задания | Postgres, кластер | `MAX_PENDING_JOBS=32` (ADR-0033); сверх — `429 JobQueueFull` |
 | Попытки ingest | задание | `MAX_ATTEMPTS=3` → честный `failed`, выполненные юниты сохранены |
 
@@ -336,6 +383,10 @@ tar volume с исключением `cache/`, самопроверка архи
 | Апстрим отдаёт 502 на rerank/embed | мёртвый экземпляр модели | `docker ps` на модельных хостах, `proxy_next_upstream` уже шлёт на живой |
 | ingest/ask → 503 (TransientError) при живом `/readyz` | модель недостижима (embed/rerank/answerer/OCR); пайплайн собирается без моделей | проверить `base_url` в спеке и `/health` модели; `docker compose logs api` |
 | `429 JobQueueFull` под нагрузкой | глобальный лимит незавершённых (32) | дождаться дренажа или осознанно поднять `MAX_PENDING_JOBS` |
+| API отказывает стартовать с `OCRAG_TRUSTED_PROXIES` | token mode на non-loopback без списка доверия | назвать сети непосредственного proxy/LB; не задавать `0.0.0.0/0` |
+| клиентский IP всегда равен адресу прокси | proxy peer отсутствует в `OCRAG_TRUSTED_PROXIES` | добавить точный peer CIDR и проверить `X-Forwarded-For` |
+| Caddy не выпускает сертификат | DNS/ports/bind не доступны из Интернета | проверить A/AAAA, 80/443 и `OCRAG_TLS_BIND=0.0.0.0`; `localhost` не для публичного TLS |
+| модель отвечает 401 или API получает 401 от модели | ключи в env и pipeline spec расходятся | синхронно заменить `OCRAG_MODELS_API_KEY` и четыре `api_key` значения |
 | 403 `paths` на токене | `paths`-ингест локальный по дизайну (ADR-0033) | грузить через `POST /v1/documents` |
 
 ## Ограничения (честно)
@@ -347,7 +398,9 @@ tar volume с исключением `cache/`, самопроверка архи
 - Page-cache и PDFium/paddle — локальны на каждом узле; горячий старт после деплоя
   медленнее.
 - Реплики обязаны отдавать одну и ту же модель (эмбеддер входит в `INDEX_PORTS`).
-- TLS/certificates — зона LB/nginx/Caddy; compose публикует только петлю `8080`.
+- Обычный compose публикует web/API только на loopback; Caddy `tls` profile opt-in и по
+  умолчанию тоже привязывает 80/443 к loopback. Публичный TLS требует явного
+  `OCRAG_TLS_BIND=0.0.0.0` и доступного домена.
 - `apps/web/nginx.conf` использует docker DNS (`resolver 127.0.0.11`); на Kubernetes
   укажите `kube-dns` (встроенный комментарий в том же файле) — иначе прокси не будет
   резолвить `api`.

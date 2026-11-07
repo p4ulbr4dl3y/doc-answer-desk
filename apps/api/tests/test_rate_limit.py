@@ -267,27 +267,18 @@ def test_env_overrides_leave_other_defaults_intact() -> None:
     assert settings.read_per_minute == 300
 
 
-def test_public_client_ip_reads_the_socket_first_and_the_proxy_chain_second() -> None:
-    """Direct exposure trusts the socket; a peer from inside the network is the only case
-    where the header means anything, and then only its vouchable tail (ADR-0074 §5).
-
-    The addresses are ordinary public ones on purpose: the reserved documentation ranges
-    changed meaning between Python releases, and a control must not depend on that.
-    """
+def test_public_client_ip_uses_the_edge_normalized_socket_peer() -> None:
+    """Forwarded metadata is normalized before auth; this helper must never trust it again."""
     assert public_client_ip(None, "93.184.216.34") is None
     assert public_client_ip(("93.184.216.34", 4321), None) == "93.184.216.34"
-    # A caller that is itself outside the network cannot invent a client behind itself.
-    assert public_client_ip(("93.184.216.34", 4321), "93.184.216.35") == "93.184.216.34"
-    # Behind a proxy in the compose network: the rightmost outside entry is the client,
-    # everything left of it was written by the client and is not vouchable.
-    assert public_client_ip(("172.18.0.3", 5000), "93.184.216.9, 93.184.216.35") == "93.184.216.35"
-    assert public_client_ip(("127.0.0.1", 5000), "93.184.216.34") == "93.184.216.34"
-    assert public_client_ip(("::1", 5000), "2606:2800:220:1:248:1893:25c8:1946") == (
-        "2606:2800:220:1:248:1893:25c8:1946"
-    )
-    # Nobody from outside in sight: a local caller is not throttled.
-    assert public_client_ip(("127.0.0.1", 5000), "10.0.0.5, 172.18.0.9") is None
-    assert public_client_ip(("172.18.0.3", 5000), "not-an-ip, ") is None
+    assert public_client_ip(("93.184.216.34", 4321), "198.51.100.9") == "93.184.216.34"
+    # Edge middleware has already resolved a trusted proxy's XFF chain to this caller.
+    assert public_client_ip(("203.0.113.35", 5000), "93.184.216.9") == "203.0.113.35"
+    # A private non-loopback caller is still charged; only local loopback is exempt.
+    assert public_client_ip(("172.18.0.3", 5000), None) == "172.18.0.3"
+    assert public_client_ip(("127.0.0.1", 5000), "93.184.216.34") is None
+    assert public_client_ip(("::1", 5000), "2606:2800:220:1:248:1893:25c8:1946") is None
+    assert public_client_ip(("not-an-ip", 5000), None) is None
 
 
 def test_failed_auth_is_charged_to_the_address_and_success_is_not(tmp_path: Path) -> None:

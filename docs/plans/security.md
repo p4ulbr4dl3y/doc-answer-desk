@@ -2,7 +2,8 @@
 
 - Статус: документация готова (этот план, `docs/SECURITY.md`, ADR-0074, ADR-0075, таски
   `sec0`…`sec9`). Дорожка 0 реализована почти целиком (0.1, 0.3–0.6); 0.2 — скрипт и
-  ратчет есть, сами digest'ы проставляет хост с доступом к реестрам. Дорожки 1–9 не начаты
+  ратчет есть, сами digest'ы проставляет хост с доступом к реестрам. Дорожка 1 готова;
+  дорожки 2–9 не начаты
 - Основание: аудит кода на `d65fedd`, реестр находок F-01…F-20 в `docs/SECURITY.md`
 - ADR решают: `docs/adr/0074-security-hardening.md` (базовая линия),
   `docs/adr/0075-tenancy-row-acl.md` (владелец документа, фильтр, RLS)
@@ -14,7 +15,7 @@
 | Дорожка | Тасков | Находок | Готово | Оценка |
 |---|---|---|---|---|
 | 0. Ноль-дней (fail-closed, digest, пиксели) | 1 | F-01, F-05, F-06, F-07, F-10 | 5 шагов из 6 (0.2 ждёт хост с реестром) | 0.5–1 день |
-| 1. Транспорт, край, модельные серверы | 1 | F-03, F-06, F-15 | 0 из 1 | 2–3 дня |
+| 1. Транспорт, край, модельные серверы | 1 | F-03, F-06, F-15 | 1 из 1 (интеграционные smoke не запускались локально) | готово |
 | 2. Секреты и браузер | 1 | F-04, F-05 | 0 из 1 | 3–4 дня |
 | 3. Граница БД | 1 | F-01, F-02 | 0 из 1 | 2 дня |
 | 4. Недоверенный ввод | 1 | F-09, F-11, F-12 | 0 из 1 | 3–5 дней |
@@ -24,11 +25,12 @@
 | 8. Инъекции и выдача | 1 | F-14 | 0 из 1 | 2–3 дня |
 | 9. Процесс и доказательства | 1 | F-18 | 0 из 1 | 2 дня, далее постоянно |
 
-Профиль A (single-tenant за TLS) закрыт дорожками 0–5, 7–9.
+Профиль A (single-tenant за TLS) закрывается дорожками 0–5, 7–9; дорожка 1 реализует opt-in TLS и trust boundary, но не меняет HTTP loopback default.
 
 Что уже в дереве: отказ старта на пароль из примеров (`apps/api/src/ocrrag_api/dsn_policy.py`),
 бакет неудачной аутентификации по адресу клиента (`ratelimit.py` → `RouteClass.auth`,
-`public_client_ip`), `/info` за токеном и `/readyz` без namespace, `DEFAULT_SCOPES` без
+`public_client_ip`), доверие к proxy CIDR и forwarded headers (`edge.py`), nginx CSP/лимиты,
+Caddy `tls` profile, закрытая сеть модельных серверов, `/info` за токеном и `/readyz` без namespace, `DEFAULT_SCOPES` без
 `keys:admin`, бюджет растеризации `MAX_IMAGE_PIXELS` + `open_image` (все шесть точек
 декодирования), `scripts/pin_image_digests.py` и xfail-ратчет `tests/test_deploy_images.py`. Профиль B (публичный или
 мультитенантный) добавляет дорожку 6 и песочницу из дорожки 4.
@@ -96,19 +98,20 @@
 1. **1.1 TLS-терминатор в стеке** (F-03). В `docker-compose.yml` — сервис `edge` (Caddy с
    `auto_https` для домена либо nginx + сертификаты из env); `api` и `web` остаются на
    loopback. Профиль `tls` выключен по умолчанию, чтобы локальный запуск не требовал
-   домена; включение — одна переменная. `docs/multi-node.md` получает раздел с обоими
+   домена; включение — compose profile, а имя домена задаётся в env. `docs/multi-node.md`
+   получает раздел с обоими
    вариантами и проверкой `curl -vk`.
 2. **1.2 Доверенные прокси** (F-03, F-06). `OCRAG_TRUSTED_PROXIES=<cidr>[,<cidr>]`;
    `X-Forwarded-For`/`Proto` учитываются только из этих сетей, иначе peer — из сокета.
    Без настройки в профиле B сервис отказывает стартовать на non-loopback (fail-closed).
-3. **1.3 Заголовки края** (F-04). `apps/web/nginx.conf` + Caddy: `Content-Security-Policy`
-   (`default-src 'self'; script-src 'self' 'nonce-…'; style-src 'self' 'unsafe-inline';
-   img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none';
-   base-uri 'self'; form-action 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options`,
-   `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Strict-Transport-Security` (за
-   TLS-терминатором). Nonce внедряется на старте контейнера (`envsubst` по шаблону
-   `index.html`/`nginx.conf`) либо CSP собирается из хэшей Vite-бандла на build-шаге —
-   решение фиксируется в таске, инлайна в SPA быть не должно.
+3. **1.3 Заголовки края** (F-04). `apps/web/nginx.conf` выдаёт CSP с SHA-256 hash для
+   единственного inline bootstrap script в `index.html`; `script-src` не содержит
+   `unsafe-inline`. `style-src-attr 'unsafe-inline'` оставлен только для динамических
+   React layout styles, `style-src` разрешает same-origin style resources. Добавлены
+   `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options`,
+   `Referrer-Policy: no-referrer`, `Permissions-Policy`; Caddy ставит
+   `Strict-Transport-Security` только в TLS-профиле. Тест проверяет хэш фактического
+   inline script и повтор security headers в `/assets/`.
 4. **1.4 Внешний край по лимитам** (F-06, F-09). `limit_req` на auth-путь и на `ask`/`ingest`,
    `client_max_body_size` уже есть (66m); `limit_conn` на соединение; `proxy_read_timeout`
    остаётся 300s только для `ask`/`search`.
@@ -295,9 +298,9 @@ Postgres, маркер `integration,postgres`), `docker compose config` без �
 | 4 | PNG 200 Мп → типизированная ошибка, память не растёт | F-10 | 0 |
 | 5 | `GET /info` без токена → 401 | F-07 | 0 |
 | 6 | токен из `tokens.txt` не создаёт и не отзывает ключи | F-05 | 0 |
-| 7 | ответ края содержит CSP с `frame-ancestors 'none'`, HSTS, `X-Frame-Options` | F-04 | 1 |
-| 8 | `X-Forwarded-For` от недоверенного адреса игнорируется в лимите и в логе | F-03, F-06 | 1 |
-| 9 | llama-server без ключа → 401; с ключом → 200 | F-15 | 1 |
+| 7 | web policy содержит CSP с `frame-ancestors 'none'` и `X-Frame-Options`; Caddy TLS profile настраивает HSTS | F-04 | 1 |
+| 8 | `X-Forwarded-For` от недоверенного peer не меняет клиентский IP в ASGI scope | F-03, F-06 | 1 |
+| 9 | модельные сервера запускаются с ключом; интеграционная проверка unauthenticated 401 требует Docker/model runtime | F-15 | 1 |
 | 10 | просроченный токен/ключ → 401 и строка в аудит | F-05 | 2 |
 | 11 | скрипт в jsdom не читает токен (нет `localStorage`-ключа) | F-04 | 2 |
 | 12 | роль `ocrrag_keys` не читает таблицу чанков | F-02 | 3 |

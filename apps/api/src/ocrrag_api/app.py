@@ -46,6 +46,7 @@ from pydantic import ValidationError as ModelValidationError
 
 from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
 from .dsn_policy import assert_databases_are_not_public_secrets
+from .edge import EdgeSettings, edge_middleware
 from .jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
@@ -134,6 +135,7 @@ def create_app(
     jobs_root: str | Path | None = DEFAULT_JOBS_ROOT,
     registry: Registry | None = None,
     auth: AuthSettings | None = None,
+    edge: EdgeSettings | None = None,
     rate_limits: RateLimitSettings | None = None,
     rate_limit_clock: Callable[[], float] | None = None,
     keys_path: str | Path | None = None,
@@ -167,6 +169,8 @@ def create_app(
     """
     settings = auth or AuthSettings()
     settings.check_bind(host)
+    edge_settings = edge or EdgeSettings.from_env()
+    edge_settings.check_exposure(host, token_mode=settings.mode is AuthMode.token)
     # Same rule, other secret: an exposed server must not be reachable with a database
     # password that this repository prints in its examples (F-01, ADR-0074 §2).
     assert_databases_are_not_public_secrets(host, spec_path)
@@ -217,7 +221,7 @@ def create_app(
         ),
         after_response=_count_usage(keys),
         before_send=[_stamp_headers],
-        middleware=[request_id_middleware],
+        middleware=[edge_middleware(edge_settings), request_id_middleware],
         dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
         lifespan=[lifespan],
         request_max_body_size=MAX_BODY_BYTES,
@@ -392,7 +396,9 @@ def _charge_failed_auth(
     transport). The 401 itself is raised by the caller, so a refusal keeps the shape a
     client already knows - the throttle only replaces it once the address is out of budget.
     """
-    address = public_client_ip(request.scope.get("client"), request.headers.get("x-forwarded-for"))
+    # Edge middleware has already replaced the socket peer with the validated client IP.
+    # Never inspect X-Forwarded-For here: doing so would re-open the trust decision.
+    address = public_client_ip(request.scope.get("client"), None)
     if address is None:
         return None
     retry_after = limiter.check(f"ip:{address}", RouteClass.auth)

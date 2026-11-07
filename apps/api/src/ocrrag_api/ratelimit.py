@@ -229,40 +229,14 @@ class RateLimiter:
             del self._buckets[oldest]
 
 
-def _is_inside_the_network(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Addresses that belong to the deployment rather than to a caller on the internet.
+def public_client_ip(peer: tuple[str, int] | None, forwarded_for: str | None = None) -> str | None:
+    """Return the client address already normalized by ``edge.py``, or ``None`` locally.
 
-    Spelled as a list of "inside" properties instead of ``not is_global`` so the meaning
-    stays put across Python releases: the reserved-range flags were tightened in 3.12, and
-    a throttle whose idea of "local" moves with the interpreter is not a control.
-    """
-    return (
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_unspecified
-        # `is_site_local` (the deprecated fec0::/10) exists on IPv6 addresses only.
-        or (isinstance(address, ipaddress.IPv6Address) and address.is_site_local)
-    )
-
-
-def public_client_ip(peer: tuple[str, int] | None, forwarded_for: str | None) -> str | None:
-    """The address to charge for a failed authentication, or ``None`` to charge nobody.
-
-    Two deployments reach this process. Directly exposed, the socket peer *is* the client
-    and a ``X-Forwarded-For`` header is a caller-supplied string with no authority: it is
-    ignored. Behind a reverse proxy on the same host or in the same compose network the
-    peer belongs to the network, so the header is the only signal available; the entries a
-    proxy chain appends are read right to left, because everything to the left of them was
-    written by the client and is not vouchable. ``None`` means "no caller address in
-    sight" - a loopback CLI, a health check inside the network, a test transport - and
-    such a caller is not throttled.
-
-    This is a heuristic, not a trust model: ``OCRAG_TRUSTED_PROXIES`` (ADR-0074 §2) is what
-    replaces it, and until then a caller that reaches the process through a proxy and lies
-    in the header can spread its attempts over invented addresses. The bound that keeps
-    that cheap is ``max_buckets``.
+    The edge middleware resolves trusted proxy chains before the request guard runs. This
+    helper therefore uses only the ASGI socket peer and deliberately ignores the optional
+    legacy ``forwarded_for`` argument: consulting it again would re-open the trust decision.
+    Loopback is a local CLI/probe, not a client to throttle; other private addresses are
+    valid callers too and receive their own bounded auth bucket.
     """
     if peer is None:
         return None
@@ -270,21 +244,11 @@ def public_client_ip(peer: tuple[str, int] | None, forwarded_for: str | None) ->
         address = ipaddress.ip_address(peer[0])
     except ValueError:
         return None
-    if not _is_inside_the_network(address):
-        return str(address)
-    if not forwarded_for:
+    if address.is_loopback or address.is_unspecified:
         return None
-    for raw in reversed(forwarded_for.split(",")):
-        candidate = raw.strip()
-        if not candidate:
-            continue
-        try:
-            parsed = ipaddress.ip_address(candidate)
-        except ValueError:
-            continue
-        if not _is_inside_the_network(parsed):
-            return str(parsed)
-    return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address)
 
 
 __all__ = [
