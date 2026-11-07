@@ -15,6 +15,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 cd "$ROOT" || exit 1
 
 LENS=${LENS:-27904}
+DATA=${DATA:-data}
 EPOCHS=${EPOCHS:-1}
 ACCUM=${ACCUM:-4}
 LR=${LR:-2e-4}
@@ -44,8 +45,8 @@ eval "$(rg '^export HF' "$HOME/.zshrc")"
 
 mkdir -p "$RUN_DIR"
 kernel="$RUN_DIR/sft_train.kernel.py"
-export LENS EPOCHS ACCUM LR RANK CARDS EVAL_STEPS SAVE_STEPS LOGGING_STEPS HUB RESUME MAX_STEPS \
-    TRAIN_TIMEOUT EXTRA
+export LENS DATA EPOCHS ACCUM LR RANK CARDS EVAL_STEPS SAVE_STEPS LOGGING_STEPS HUB RESUME \
+    MAX_STEPS TRAIN_TIMEOUT EXTRA
 python3 - "$kernel" <<'PY'
 import json
 import os
@@ -55,7 +56,7 @@ import sys
 target = pathlib.Path(sys.argv[1])
 src = pathlib.Path("labs/kaggle/sft_train.py").read_text(encoding="utf-8")
 
-keys = ("LENS", "EPOCHS", "ACCUM", "LR", "RANK", "CARDS", "EVAL_STEPS", "SAVE_STEPS",
+keys = ("LENS", "DATA", "EPOCHS", "ACCUM", "LR", "RANK", "CARDS", "EVAL_STEPS", "SAVE_STEPS",
         "LOGGING_STEPS", "HUB", "RESUME", "MAX_STEPS", "TRAIN_TIMEOUT", "EXTRA")
 params = {key: os.environ[key] for key in keys if os.environ.get(key)}
 prelude = "import os as _os\n_os.environ.update(%s)\n" % json.dumps(params)

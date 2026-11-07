@@ -455,6 +455,15 @@ def run_one(
         "number_recall": number_recall(reference, text, query),
         "steps": steps,
         "tool_calls": calls,
+        # What the searcher hands over. In `search` mode the product passes the window to the
+        # plain answerer, and a stand that keeps only the score cannot rebuild that prompt - the
+        # hybrid measurement would have to re-run the model to see what it had found.
+        # Ordered, not sorted: the window is handed over in the order it was found, and plain
+        # reads it top-down - a sorted list would render the fragments in an order no run had.
+        "window_ids": list(seen),
+        "window_text": "\n".join(
+            str(turn.get("observation") or "") for turn in turns if turn.get("observation")
+        ),
         "duplicates": duplicates,
         "malformed": malformed,
         # A run that stopped on the budget printed no answer at all, and a run that hit

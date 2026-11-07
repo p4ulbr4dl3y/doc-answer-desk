@@ -25,6 +25,9 @@ import threading
 import time
 
 REPO = os.environ.get("REPO", "p4ulbr4dl3y/ocrrag-deep-env")
+# Which dataset under the repo to train on. The answerer's set and the searcher's set have the
+# same file names and different shapes, so the directory - not a copy of the kernel - chooses.
+DATA = os.environ.get("DATA", "data")
 LENS = int(os.environ.get("LENS", "27904"))
 EPOCHS = os.environ.get("EPOCHS", "1")
 ACCUM = os.environ.get("ACCUM", "4")
@@ -227,10 +230,10 @@ def main() -> int:
     done("params", t)
 
     t = stage("fetch")
-    download(["code.tgz", "data/train.jsonl", "data/val.jsonl"], ENV)
+    download(["code.tgz", f"{DATA}/train.jsonl", f"{DATA}/val.jsonl"], ENV)
     sh(f"cd {REPO_DIR} && tar xzf {ENV}/code.tgz", timeout=600)
     counts = {
-        name: sum(1 for _ in (ENV / "data" / name).open(encoding="utf-8"))
+        name: sum(1 for _ in (ENV / DATA / name).open(encoding="utf-8"))
         for name in ("train.jsonl", "val.jsonl")
     }
     done("fetch", t, rows=counts)
@@ -264,7 +267,7 @@ def main() -> int:
     cmd = (
         f"cd {REPO_DIR} && HF_TOKEN={token()} torchrun --nproc_per_node {CARDS} "
         f"--master_port 29500 labs/lfm3_sft.py "
-        f"--data {ENV / 'data'} --out {OUT} --max-length {LENS} "
+        f"--data {ENV / DATA} --out {OUT} --max-length {LENS} "
         f"--epochs {EPOCHS} --batch 1 --accum {ACCUM} --lr {LR} --rank {RANK} "
         f"--save-steps {SAVE_STEPS} --eval-steps {EVAL_STEPS} --logging-steps {LOGGING_STEPS} "
         f"--keep 2 --patience 0 "
