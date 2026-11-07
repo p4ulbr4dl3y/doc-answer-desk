@@ -15,6 +15,7 @@ import json
 import pathlib
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
 
 
@@ -43,6 +44,10 @@ class Env:
         self.url = url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        # The server's duplicate detection lives inside a session, exactly as the plugin's does
+        # inside one `answer()` call. One client is one session, so two models sharing a server
+        # cannot answer each other's questions with "the results are above".
+        self.session = uuid.uuid4().hex
 
     @classmethod
     def from_file(cls, url: str, token_file: str | pathlib.Path, **kwargs: float) -> Env:
@@ -66,6 +71,7 @@ class Env:
             "queries": list(queries),
             "seen_ids": list(seen_ids),
             "anchor": anchor,
+            "session": self.session,
         }
         if k is not None:
             body["k"] = int(k)

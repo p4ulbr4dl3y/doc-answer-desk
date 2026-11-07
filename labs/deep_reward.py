@@ -41,6 +41,7 @@ W_CITED = 1.0
 W_REFUSAL_RIGHT = 1.0
 W_SEARCH_FOUND = 1.0
 W_INVENTED_CITATION = -1.0
+W_GAVE_UP = -0.5
 
 
 @dataclass(frozen=True)
@@ -96,12 +97,22 @@ def score(
     reference: str,
     category: str,
     fact_visible: bool,
+    answerable: bool | None = None,
 ) -> Score:
     """`fact_visible` says whether any observation in this conversation carried the fact.
 
     It is passed in rather than recomputed because the transcript is the record of what the
     model saw; `deep_reward_check.py` derives it from the trace the same way the trainer does.
+
+    `answerable` says whether the corpus holds the fact for this question at all. It has to be
+    said out loud: the only row field that carries it is `meta.fact_elsewhere`, while
+    `meta.category` in the deep-v2 rows is always a *refusal* category - so the previous
+    `category != "answerable"` guard was never true on real data, and every give-up on a
+    question whose fact was two searches away was paid the full refusal reward. A reward that
+    pays for giving up trains giving up. Left as `None` it falls back to the old string test so
+    the recorded traces keep scoring the way they did.
     """
+    answerable = (category == "answerable") if answerable is None else bool(answerable)
     terms: dict[str, float] = {}
     text = turn.text or ""
 
@@ -128,10 +139,9 @@ def score(
         # citations, and a refusal with a citation claims both "I found it" and "there is
         # nothing". The SFT gates reject it for the same reason.
         clean = not CITATION.search(text)
-        terms["refusal_right"] = W_REFUSAL_RIGHT * float(
-            not fact_visible and category != "answerable"
-        )
+        terms["refusal_right"] = W_REFUSAL_RIGHT * float(not fact_visible and not answerable)
         terms["refusal_when_fact_shown"] = -W_REFUSAL_RIGHT * float(fact_visible)
+        terms["gave_up"] = W_GAVE_UP * float(answerable and not fact_visible)
         terms["refusal_with_citation"] = -0.5 * float(not clean)
         return Score(total=sum(terms.values()), terms=terms)
 

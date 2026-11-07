@@ -96,6 +96,7 @@ def main() -> None:
             continue
         reference = str(row.get("reference") or "")
         category = str(row.get("category") or "")
+        answerable = bool(row.get("fact_elsewhere"))
         if not reference:
             continue
         seen: set[str] = set()
@@ -110,6 +111,7 @@ def main() -> None:
                 reference=reference,
                 category=category,
                 fact_visible=fact_seen if kind != "tool_call" else False,
+                answerable=answerable,
             )
             by_kind[kind].append(result.total)
             by_category[category].append(result.total)

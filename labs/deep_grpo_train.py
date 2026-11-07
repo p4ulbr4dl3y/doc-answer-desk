@@ -161,6 +161,7 @@ def main() -> None:
         completions: list[str],
         reference: list[str],
         category: list[str],
+        answerable: list[bool],
         visible: list[bool],
         seen: list[str],
         anchor: list[str],
@@ -202,6 +203,10 @@ def main() -> None:
                 reference=reference[index],
                 category=category[index],
                 fact_visible=bool(visible[index]),
+                # Without this column every refusal on a question whose fact still had searches
+                # left in the budget was paid the full refusal reward - the reward would have
+                # taught the policy to close the loop early, which is the failure being fixed.
+                answerable=bool(answerable[index]),
             )
             scores.append(result.total)
             scored.append({"kind": turn.kind, "total": result.total, "terms": result.terms})
@@ -214,6 +219,7 @@ def main() -> None:
             "prompt": [row["_text"] for row in rows],
             "reference": [str(row["meta"]["reference"]) for row in rows],
             "category": [str(row["meta"].get("category") or "") for row in rows],
+            "answerable": [bool(row["meta"].get("fact_elsewhere")) for row in rows],
             "visible": [fact_in(row["_text"], str(row["meta"]["reference"])) for row in rows],
             "seen": [",".join(CITATION.findall(row["_text"])) for row in rows],
             "anchor": [str(row["meta"].get("query") or "") for row in rows],

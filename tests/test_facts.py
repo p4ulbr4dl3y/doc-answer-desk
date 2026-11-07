@@ -75,6 +75,20 @@ def test_a_number_the_window_states_is_not_a_fabrication() -> None:
     assert figures_outside(answer, other) == {"345", "8.1"}
 
 
+def test_a_figure_the_question_stated_is_not_the_answer_s_fabrication() -> None:
+    """Quoting the question's own month and year back is not inventing a figure.
+
+    The stand counted 19 fabrications in 16 rows before this: every one was the `2025` of the
+    question, restated in a refusal. `number_recall` always subtracted the question; this did not.
+    """
+    question = "Каково значение для Республики Калмыкия в марте 2025 года?"
+    window = "Таблица: строка «Республика Калмыкия», столбцы январь и февраль."
+    answer = "ОТКАЗ: в найденных фрагментах нет данных за март 2025 года."
+    # The window states neither figure, so without the question this reads as a fabrication.
+    assert figures_outside(answer, window) == {"2025"}
+    assert figures_outside(answer, window, question) == set()
+
+
 def test_a_number_derived_from_the_window_is_flagged_but_a_hex_id_is_not() -> None:
     """69,2 is 71,5 minus 2,3%: arithmetic, so it is flagged - and an id is never a figure."""
     window = "портфель в сентябре 71,5 трлн руб., рост на +2,3% [2fd4965f150e3c9a]"

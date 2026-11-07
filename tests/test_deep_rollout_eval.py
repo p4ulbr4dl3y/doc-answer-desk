@@ -25,6 +25,9 @@ def row(query: str, *, turn: str, reference: str = "38,7", extra: int = 0) -> di
     ]
     return {
         "prompt": prompt,
+        # A real row carries the tool schema, and so must this one: with `tools=None` the stub
+        # policy answers on the first step and the forced-final path is never reached.
+        "tools": [{"type": "function", "function": {"name": "search_documents"}}],
         "meta": {"query": query, "reference": reference, "turn": turn, "fact_elsewhere": True},
     }
 
@@ -104,3 +107,57 @@ def test_errors_are_counted_not_silently_dropped() -> None:
     assert report["questions"] == 1
     assert report["errors"] == 1
     assert report["found_rate"] == 0.0
+
+
+def test_a_run_that_never_stops_searching_is_asked_for_an_answer(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """Production never ends a turn on a tool call, so the stand must not either.
+
+    The plugin appends `FORCED_FINAL_PROMPT` and asks once more with no tools. Without that step
+    a quarter of the stand's rows were reported as "no answer", which is not an outcome the
+    deployed stack can produce - and the rows whose fact was in the window were counted as if the
+    model had never been given the chance to answer.
+    """
+    import deep_rollout_eval as module
+
+    calls: list[dict] = []
+
+    class StubbornPolicy:
+        def reply(self, messages, tools, kwargs):
+            calls.append({"tools": tools, "messages": list(messages)})
+            if tools is None:
+                return {"role": "assistant", "content": "ОТКАЗ: фактов нет.", "truncated": False}
+            return {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": f"call-{len(calls)}",
+                        "type": "function",
+                        "function": {"name": "search_documents", "arguments": {"queries": ["a"]}},
+                    }
+                ],
+            }
+
+    class QuietEnv:
+        def call(self, queries: list[str], **_: object):
+            import deep_env_client
+
+            return deep_env_client.Observation(
+                text="Новых фрагментов: 1.\n[0123456789abcdef] document=d pages=1",
+                hits=({"id": "0123456789abcdef", "score": 1.0},),
+                fresh=1,
+                repeats=0,
+                seconds=0.1,
+                cached=False,
+            )
+
+    result = module.run_one(
+        StubbornPolicy(), QuietEnv(), row("q1", turn="first-search"), max_steps=2, max_tool_calls=2
+    )
+    assert result["budget"] is True
+    assert result["refused"] is True
+    # The last call is the forced one: no tools, and the plugin's own sentence at the end.
+    assert calls[-1]["tools"] is None
+    assert calls[-1]["messages"][-1]["content"] == module.FORCED_FINAL_PROMPT

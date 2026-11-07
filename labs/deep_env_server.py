@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import hashlib
 import json
 import pathlib
@@ -61,7 +62,13 @@ async def build(spec_path: pathlib.Path) -> None:
             "max_tool_result_chars": int(deep.get("max_tool_result_chars", 16000)),
             "candidates": int(deep.get("search_candidates", 40)),
             "search_k": int(deep.get("search_k", 6)),
-            "cache": {},
+            # The plugin keeps this cache inside one `answer()` call, so a second question never
+            # sees the first one's hits. A single process-wide dict made the whole stand share
+            # it: three eval runs and an oracle on one server got "Повторный запрос" instead of
+            # fragments, and a fresh session that had shown nothing was told the results were
+            # already above. One dict per session, and a bounded number of sessions.
+            "cache": collections.OrderedDict(),
+            "sessions": 64,
         }
     )
 
@@ -86,7 +93,14 @@ async def tool_call(body: dict[str, Any]) -> dict[str, Any]:
     # fixed `DUPLICATE_PROMPT` line and not the window again. A rollout that re-ran a query must
     # learn that repeating buys nothing, exactly as the model is told in production.
     key = args.key()
-    cache: dict[Any, tuple[str, tuple[Any, ...], float]] = STATE["cache"]
+    session = str(body.get("session") or "")
+    if not session:
+        raise ValueError("нет session: кэш принадлежит сессии, а не процессу")
+    sessions: collections.OrderedDict[str, dict[Any, Any]] = STATE["cache"]
+    cache = sessions.setdefault(session, {})
+    sessions.move_to_end(session)
+    while len(sessions) > int(STATE["sessions"]):
+        sessions.popitem(last=False)
     if key in cache:
         text, hits, seconds = cache[key]
         return {
@@ -166,7 +180,8 @@ class Handler(BaseHTTPRequestHandler):
                 "candidates": STATE["candidates"],
                 "max_hit_chars": STATE["max_hit_chars"],
                 "max_tool_result_chars": STATE["max_tool_result_chars"],
-                "cached_calls": len(STATE["cache"]),
+                "cached_calls": sum(len(cache) for cache in STATE["cache"].values()),
+                "sessions": len(STATE["cache"]),
             },
         )
 

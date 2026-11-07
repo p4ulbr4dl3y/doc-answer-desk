@@ -41,8 +41,20 @@ def refusal(text: str = "ОТКАЗ: в найденных фрагментах 
     return Turn(kind="refusal", text=text, seen_ids=frozenset({SEEN}))
 
 
-def run(turn: Turn, *, fact_visible: bool = False, category: str = CATEGORY):
-    return score(turn, reference=REFERENCE, category=category, fact_visible=fact_visible)
+def run(
+    turn: Turn,
+    *,
+    fact_visible: bool = False,
+    category: str = CATEGORY,
+    answerable: bool | None = None,
+):
+    return score(
+        turn,
+        reference=REFERENCE,
+        category=category,
+        fact_visible=fact_visible,
+        answerable=answerable,
+    )
 
 
 def test_answer_with_fact_and_seen_citation_earns_both_halves() -> None:
@@ -105,6 +117,30 @@ def test_refusal_on_an_answerable_question_earns_nothing() -> None:
     # when this window happens to miss it, and the search is what should have fixed that.
     result = run(refusal(), category="answerable")
     assert result.terms["refusal_right"] == 0.0
+
+
+def test_answerability_is_read_from_the_row_not_from_the_category() -> None:
+    """The deep-v2 rows only ever carry refusal categories, so the category cannot decide.
+
+    Every `meta.category` in that dataset is `refusal`, `refusal-empty` or `refusal-near-miss`;
+    a guard written as `category != "answerable"` was therefore never false, and a give-up on a
+    question whose fact two searches away was paid the full refusal reward.
+    """
+    paid = run(refusal(), category="refusal-empty")
+    assert paid.terms["refusal_right"] == 1.0
+
+    honest = run(refusal(), category="refusal-empty", answerable=True)
+    assert honest.terms["refusal_right"] == 0.0
+    # Giving up is not merely unpaid: it costs, because the search that would have found the
+    # fact was still inside the budget.
+    assert honest.terms["gave_up"] == -0.5
+
+
+def test_the_fact_being_in_the_prompt_makes_a_refusal_wrong() -> None:
+    """`fact_visible` covers what the prompt showed, not only what a search bought."""
+    result = run(refusal(), category="refusal-empty", fact_visible=True)
+    assert result.terms["refusal_right"] == 0.0
+    assert result.terms["refusal_when_fact_shown"] == -1.0
 
 
 def test_search_that_surfaces_the_fact_pays_for_itself() -> None:

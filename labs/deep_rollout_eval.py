@@ -28,6 +28,7 @@ questions were answered than asked - a partial run once printed "19 of 108" as a
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import pathlib
 import re
@@ -44,6 +45,11 @@ from deep_fact import fact_in  # noqa: E402
 from deep_reward import CITATION, Turn, is_refusal, score  # noqa: E402
 from facts import figures_outside, number_recall  # noqa: E402
 
+# The plugin's own words, so the stand does not paraphrase the instruction the product sends.
+FORCED_FINAL_PROMPT = (
+    "Инструменты больше недоступны. Ответь по уже найденным фрагментам; "
+    "если фактов нет, скажи, что ответа нет."
+)
 TOOL_CALL = re.compile(r"<tool_call>(.*?)</tool_call>", re.S)
 FUNCTION = re.compile(r"<function=([^>\s]+)>")
 PARAMETER = re.compile(r"<parameter=([^>\s]+)>(.*?)(?=</parameter>|</function>|$)", re.S)
@@ -64,11 +70,21 @@ def parse_call(text: str) -> dict | None:
 
 
 def queries_of(call: dict) -> list[str]:
-    """The schema takes a list; the model writes one query per line."""
+    """The schema takes a list; a model writes it as one query per line or as a JSON array."""
     raw = call["arguments"].get("queries") or ""
     if isinstance(raw, list):
         return [str(item).strip() for item in raw if str(item).strip()]
-    return [line.strip() for line in str(raw).split("\n") if line.strip()]
+    text = str(raw).strip()
+    if text.startswith("["):
+        # LFM3 copies the schema literally often enough that the XML parser hands over the array
+        # as text; splitting it on newlines would search for the literal string `["a", "b"]`.
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, list):
+            return [str(item).strip() for item in parsed if str(item).strip()]
+    return [line.strip() for line in text.split("\n") if line.strip()]
 
 
 class HfPolicy:
@@ -81,6 +97,9 @@ class HfPolicy:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.torch = torch
+        # `trust_remote_code=True` is a deliberate exception to the project's rule, and it is
+        # measured, not assumed: transformers 5.22.2 has no `models.lfm3` and no `lfm3` in
+        # `CONFIG_MAPPING`, so LFM3 only loads through the code the model repo ships.
         self.tokenizer = AutoTokenizer.from_pretrained(
             model, trust_remote_code=True, padding_side="left"
         )
@@ -171,13 +190,20 @@ class ServerPolicy:
         )
         with urllib.request.urlopen(request, timeout=900) as response:
             payload = json.loads(response.read())
-        message = payload["choices"][0]["message"]
+        choice = payload["choices"][0]
+        message = choice["message"]
+        truncated = choice.get("finish_reason") == "length"
         calls = message.get("tool_calls") or []
         if not calls:
-            return {"role": "assistant", "content": message.get("content") or ""}
+            return {
+                "role": "assistant",
+                "content": message.get("content") or "",
+                "truncated": truncated,
+            }
         return {
             "role": "assistant",
             "content": None,
+            "truncated": truncated,
             "tool_calls": [
                 {
                     "id": call.get("id") or f"call-{uuid.uuid4()}",
@@ -193,19 +219,26 @@ class ServerPolicy:
 
 
 def first_rows(path: pathlib.Path) -> list[dict]:
-    """One row per question, the shortest one - that is the question before any search."""
-    by_query: dict[str, dict] = {}
+    """One row per question - the shortest one, which is the question before any search.
+
+    The order is the file's order, not the length's: sorting by length hid the fact that a run
+    can be cut short, and a run that stops after sixty rows should have spent them on the
+    questions whose facts the corpus holds, not on the ones every model refuses anyway.
+    """
+    by_query: dict[str, tuple[int, int, dict]] = {}
+    position = 0
     for line in path.read_text().splitlines():
         if not line.strip():
             continue
         row = json.loads(line)
+        position += 1
         query = str((row.get("meta") or {}).get("query") or "")
         if not query or not (row.get("meta") or {}).get("reference"):
             continue
         length = sum(len(str(message.get("content") or "")) for message in row["prompt"])
         if query not in by_query or length < by_query[query][0]:
-            by_query[query] = (length, row)
-    return [row for _, row in sorted(by_query.values(), key=lambda item: item[0])]
+            by_query[query] = (length, position, row)
+    return [row for _, _, row in sorted(by_query.values(), key=lambda item: item[1])]
 
 
 def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> dict:
@@ -223,6 +256,7 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
     started = time.monotonic()
     seen: frozenset[str] = frozenset(CITATION.findall(json.dumps(messages, ensure_ascii=False)))
     calls = duplicates = malformed = 0
+    truncated = False
     steps = 0
     turns: list[dict] = []
     while steps < max_steps:
@@ -233,6 +267,7 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
             return {"query": query, "error": f"{type(error).__name__}: {error}", "turns": turns}
         calls_in_reply = reply.get("tool_calls") or []
         if not calls_in_reply:
+            truncated = bool(reply.get("truncated"))
             text = reply.get("content") or ""
             messages.append(reply)
             turns.append({"kind": "final" if not is_refusal(text) else "refusal", "text": text})
@@ -272,38 +307,82 @@ def run_one(policy, env, row: dict, *, max_steps: int, max_tool_calls: int) -> d
             turns.append({"kind": "tool_call", "queries": queries, "observation": observed.text})
         if calls >= max_tool_calls:
             break
-    seconds = time.monotonic() - started
-
+    forced = False
     final = next((turn for turn in reversed(turns) if turn["kind"] in ("final", "refusal")), None)
+    if final is None:
+        # The served loop never ends on a tool call: when the steps run out it appends the
+        # plugin's own `FORCED_FINAL_PROMPT` and asks once more with no tools, so the user always
+        # gets an answer or an honest refusal. A stand that just stops reports "no answer", which
+        # is not an outcome production can produce, and it branded a quarter of the rows as
+        # missing when the deployed stack would have closed them.
+        forced = True
+        try:
+            reply = policy.reply(
+                [*messages, {"role": "user", "content": FORCED_FINAL_PROMPT}], None, kwargs
+            )
+        except Exception as error:
+            return {"query": query, "error": f"{type(error).__name__}: {error}", "turns": turns}
+        text = reply.get("content") or ""
+        if reply.get("tool_calls"):
+            # Tools are off, so a call now is not a decision - it is the model failing to answer.
+            text = ""
+        turns.append({"kind": "final" if not is_refusal(text) else "refusal", "text": text})
+        messages.append({"role": "assistant", "content": text})
+        # The forced turn is the turn that counts; leaving `final` at None would score an empty
+        # answer and report the row as not refused, hiding the very answer it just bought.
+        final = turns[-1]
+    seconds = time.monotonic() - started
     text = str((final or {}).get("text") or "")
-    window = "\n".join(str(turn.get("observation") or "") for turn in turns)
-    visible = bool(reference) and fact_in(window, reference)
+    # The world is everything the model could read: the prompt it started from - the question,
+    # the prior refusal and the fragments already shown - plus the observations its own searches
+    # bought. Reading only the observations called a fact "invisible" when it was sitting in the
+    # prompt, and paid a refusal on an answerable question as if the corpus were empty.
+    prompt_text = "\n".join(str(message.get("content") or "") for message in messages[:2])
+    world = prompt_text + "\n" + "\n".join(str(turn.get("observation") or "") for turn in turns)
+    visible = bool(reference) and fact_in(world, reference)
+    refused = bool(final and final["kind"] == "refusal")
     result = score(
         Turn(kind=(final or {}).get("kind") or "final", text=text, seen_ids=seen),
         reference=reference,
         category=str(meta.get("category") or ""),
         fact_visible=visible,
+        # `meta.category` in these rows is always a refusal category, so the reward cannot infer
+        # answerability from it; `fact_elsewhere` is the field that says the corpus holds the fact.
+        answerable=bool(meta.get("fact_elsewhere")),
     )
     cited = CITATION.findall(text)
     # A citation is valid only against the window this question actually produced: an id that
     # the model was never shown is a fabricated reference, and a fact next to it is not a find.
     valid_citations = bool(cited) and all(chunk in seen for chunk in cited)
     return {
+        # The id is what makes two runs comparable: `first_rows` already collapses the variants
+        # of one question, and a stand that aligns models by question text alone cannot tell a
+        # row that moved from a row that is missing.
+        "id": str(meta.get("id") or ""),
         "query": query,
         "variant": str(meta.get("variant") or ""),
         "fact_elsewhere": bool(meta.get("fact_elsewhere")),
         "answer": text,
         "reward": result.total,
         "terms": result.terms,
-        "found": bool(reference) and fact_in(text, reference) and valid_citations,
-        "refused": bool(final and final["kind"] == "refusal"),
+        # A refusal that quotes the figure is not a found answer: one v2 row opened with
+        # "в найденных фрагментах нет данных" and was still paid as a hit, because the number
+        # it was refusing to confirm sat in the sentence.
+        "found": bool(reference) and fact_in(text, reference) and valid_citations and not refused,
+        "refused": refused,
         "citations_valid": valid_citations,
-        "figures_outside": sorted(figures_outside(text, window)),
+        "figures_outside": sorted(figures_outside(text, world, query)),
         "number_recall": number_recall(reference, text, query),
         "steps": steps,
         "tool_calls": calls,
         "duplicates": duplicates,
         "malformed": malformed,
+        # A run that stopped on the budget printed no answer at all, and a run that hit
+        # `max_tokens` printed half of one. Both used to arrive in the report as "answered".
+        # `budget` used to mean "no answer at all". With the forced final step it means "had to be
+        # told to stop searching", which is a policy observation rather than a lost row.
+        "budget": forced,
+        "truncated": truncated,
         "seconds": round(seconds, 1),
     }
 
@@ -340,6 +419,11 @@ def summarise(rows: list[dict]) -> dict:
         else None,
         "answered": sum(1 for row in answered if not row["refused"]),
         "refused": sum(1 for row in answered if row["refused"]),
+        "budget": sum(1 for row in answered if row.get("budget")),
+        "truncated": sum(1 for row in answered if row.get("truncated")),
+        # `first_rows` keeps one row per question, and for 135 of 141 that row is the
+        # `first-search` shape: the report has to say so, or "val" reads as "every shape".
+        "variants": dict(collections.Counter(row.get("variant") or "?" for row in answered)),
     }
 
 
@@ -368,7 +452,12 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     done = set()
     if out.exists():
-        done = {json.loads(line)["query"] for line in out.read_text().splitlines() if line.strip()}
+        # Older files carry no id; fall back to the question so a half-finished run is still
+        # resumable instead of being paid for twice.
+        done = {
+            str(row.get("id") or row["query"])
+            for row in (json.loads(line) for line in out.read_text().splitlines() if line.strip())
+        }
     policy = (
         ServerPolicy(args.endpoint, max_new=args.max_new, temperature=args.temperature)
         if args.endpoint
@@ -379,8 +468,9 @@ def main() -> None:
 
     results: list[dict] = []
     for index, row in enumerate(rows, 1):
-        query = str((row.get("meta") or {}).get("query") or "")
-        if query in done:
+        meta = row.get("meta") or {}
+        query = str(meta.get("query") or "")
+        if str(meta.get("id") or query) in done:
             continue
         result = run_one(
             policy, env, row, max_steps=args.max_steps, max_tool_calls=args.max_tool_calls

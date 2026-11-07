@@ -94,8 +94,13 @@ def number_recall(gold: str, answer: str, question: str = "") -> float | None:
     return len(wanted & numbers(answer)) / len(wanted)
 
 
-def figures_outside(answer: str, window: str) -> set[str]:
-    """Numbers the answer states that no fragment states - the only fabrication this can prove.
+def figures_outside(answer: str, window: str, question: str = "") -> set[str]:
+    """Numbers the answer states that neither the window nor the question states.
+
+    The question counts for the same reason `number_recall` subtracts it: an answer that quotes
+    "за март 2025 года" back at a question about March 2025 states no figure of its own. Without
+    the third argument the stand reported 19 fabrications in 16 rows and every one of them was
+    the year from the question - a counter that is always wrong is worse than no counter.
 
     `invented` above compares with the gold and the question, which cannot tell a wrong figure from
     a quoted one: a number taken from the second row of a table is grounded and still missing from
@@ -105,7 +110,7 @@ def figures_outside(answer: str, window: str) -> set[str]:
 
     Needs the fragment text, so the eval file has to keep it - `labs/lfm3_eval.py` writes `window`.
     """
-    return numbers(answer) - numbers(window)
+    return numbers(answer) - numbers(window) - numbers(question)
 
 
 def invented(gold: str, question: str, answer: str) -> set[str]:
