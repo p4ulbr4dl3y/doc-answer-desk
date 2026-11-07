@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import psycopg
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from ocrrag_core.errors import PermanentError, StoreUnavailable
 from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import (
@@ -74,7 +75,7 @@ class PgVectorStore:
             max_size=settings.pool_size,
             open=False,
             timeout=15.0,
-            kwargs={"application_name": "ocrrag-store-pgvector"},
+            kwargs={"application_name": "ocrrag-store-pgvector", "options": PG_CONNECTION_OPTIONS},
         )
         try:
             await pool.open(wait=True, timeout=5.0)

@@ -18,16 +18,17 @@ set +a
 TARGET="${1:-backups}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$TARGET"
+: "${OCRAG_ADMIN_PASSWORD:?set OCRAG_ADMIN_PASSWORD in .env (run scripts/db_roles.sql first)}"
 
-echo "== Postgres (pg_dump, custom format)"
-docker compose exec -T db \
-  pg_dump -U "${POSTGRES_USER:-ocrrag}" -d "${POSTGRES_DB:-ocrrag}" -Fc \
+echo "== Postgres (pg_dump as ocrrag_admin, custom format)"
+docker compose -f docker-compose.yml exec -T -e OCRAG_ADMIN_PASSWORD db sh -c \
+  'PGPASSWORD="$OCRAG_ADMIN_PASSWORD" pg_dump -U ocrrag_admin -d "${POSTGRES_DB:-ocrrag}" -Fc -n store -n state -n keys -n audit' \
   > "$TARGET/ocrrag-$STAMP.dump"
 
 echo "== data volume (uploads, sessions, jobs, keys)"
 # tar runs inside the api container, so no host-side access to the named volume is needed.
 # Exclude cache/pages: it is a derived artifact.
-docker compose exec -T api \
+docker compose -f docker-compose.yml exec -T api \
   tar --exclude='./cache' -czf - -C /app/data . \
   > "$TARGET/ocrrag-data-$STAMP.tgz"
 

@@ -36,7 +36,7 @@ TITLE_CHARS = 80
 # The loopback compose Postgres: the same default `plugin-store-pgvector` uses for its
 # local development database. It never leaves this machine; a real deployment sets
 # `OCRAG_SESSIONS_DSN`.
-DEFAULT_SESSIONS_DSN: Final[str] = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
+DEFAULT_SESSIONS_DSN: Final[str] = "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag"
 SESSIONS_BACKEND_ENV: Final[str] = "OCRAG_SESSIONS_BACKEND"
 SESSIONS_DSN_ENV: Final[str] = "OCRAG_SESSIONS_DSN"
 

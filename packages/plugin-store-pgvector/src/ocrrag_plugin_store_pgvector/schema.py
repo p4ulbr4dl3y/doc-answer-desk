@@ -69,7 +69,6 @@ def _base_ddl(settings: PgVectorSettings) -> tuple[sql.SQL | sql.Composed, ...]:
     table_id = sql.Identifier(settings.table)
     dim = sql.Literal(settings.dim)
     return (
-        sql.SQL("CREATE EXTENSION IF NOT EXISTS vector"),
         sql.SQL(
             """
             CREATE TABLE IF NOT EXISTS {table} (

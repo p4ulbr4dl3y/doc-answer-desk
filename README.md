@@ -36,9 +36,22 @@ ocrrag doctor                                                  # пути, ид�
 
 ## Продакшн
 
-`docker compose up -d --build` поднимает Postgres+pgvector, API и web одной командой
-(нужны `.env`, `tokens.txt` и `configs/pipeline/production.yaml` — все три из примеров,
-см. `docs/multi-node.md` → «Быстрый старт»). Решение — `docs/adr/0073-production-topology.md`,
+Для production сначала создайте `.env`, `tokens.txt` и `configs/pipeline/production.yaml`
+по примерам, затем поднимите только DB и выполните операторский bootstrap ролей/схем:
+
+```sh
+docker compose -f docker-compose.yml up -d db
+set -a; . ./.env; set +a
+docker compose -f docker-compose.yml exec -T \
+  -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD -e OCRAG_STATE_PASSWORD \
+  -e OCRAG_KEYS_PASSWORD -e OCRAG_AUDIT_PASSWORD db \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < scripts/db_roles.sql
+docker compose -f docker-compose.yml up -d --build
+```
+
+Для локального dev `docker-compose.override.yml` публикует DB только на loopback; production
+запускайте с явным `-f docker-compose.yml`, как выше. Полная инструкция —
+`docs/multi-node.md` → «Быстрый старт». Решение — `docs/adr/0073-production-topology.md`,
 полный план (вторая машина, общее состояние в Postgres) — `docs/plans/production.md`.
 
 ## Безопасность

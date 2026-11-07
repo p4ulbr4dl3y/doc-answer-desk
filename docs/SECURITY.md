@@ -1,6 +1,6 @@
 # SECURITY — модель угроз, реестр находок и базовые правила
 
-- Статус: accepted (базовая линия); находки закрыты частично, статус каждой — в реестре ниже
+- Статус: accepted (базовая линия); sec3 implementation внесена, live SQL/Compose/Postgres validation ожидает выполнения
 - Базовая линия аудита: `d65fedd` (ветка `arena/9ed56eda-ocrrag`), статическое ревью кода,
   конфигов, compose-топологии и CI. Без пентеста, без фаззинга парсеров, без сканирования CVE
 - Решение: `docs/adr/0074-security-hardening.md`
@@ -21,9 +21,17 @@
 |---|---|---|---|
 | T1 | браузер → web-край (nginx) | статика SPA, `Authorization: Bearer`, multipart-загрузка | nginx (лимит тела, заголовки), затем API |
 | T2 | web-край → API (Litestar) | тот же запрос, проксированный; `X-Forwarded-*` | `_guard` в `apps/api/src/ocrrag_api/app.py`: аутентификация → авторизация → лимит |
-| T3 | API/services → Postgres | SQL, DSN | параметризованные запросы (`sql.Identifier` + плейсхолдеры), одна роль на всё сегодня (F-02) |
+| T3 | API/services → Postgres | SQL, role-specific DSN, TLS mode | параметризованные запросы; отдельные store/state/keys роли и admin/audit roles; app роли не создают схемы и гранты (F-02/sec3) |
 | T4 | API → модельные серверы (llama-server, VLM-OCR) | HTTP: эмбеддинги, реранк, промпты, страницы | `base_url` только из спеки (данные, не ввод пользователя); аутентификации на серверах нет (F-15) |
 | T5 | недоверенный документ → OCR/чанкер/эмбеддер/ответчик | байты PDF/PNG, распознанный текст, таблицы | лимиты размера и страниц, sniff сигнатур, изоляция разметки промпта; песочницы нет (F-11) |
+
+Для T3 оператор запускает `scripts/db_roles.sql` до старта приложения: скрипт создаёт все
+схемы (`store`, `state`, `keys`, `audit`), расширение и роли. Затем app-role создают
+таблицы только в своей схеме; исключение — `audit.key_audit`, которую создаёт bootstrap,
+а app-role ключей может только читать и добавлять строки (без UPDATE/DELETE). Backup и
+restore выполняются отдельной `ocrrag_admin` ролью. Внешняя БД требует TLS DSN с
+`sslmode=verify-full` и доверенным `sslrootcert`; `sslmode=disable` допускается только
+для изолированной compose-сети.
 
 Отдельный случай T5 — **текст документа как источник инструкций** (F-14): всё, что попало в
 индекс, потенциально пытается управлять ответом. Это не дефект реализации, а свойство RAG;
@@ -39,10 +47,10 @@
 | Актив | Где живёт | Цена утечки |
 |---|---|---|
 | Корпус документов и производные (чанки, вектора, canonical-страницы) | Postgres (`plugin-store-pgvector`), блобы (`OCRAG_BLOBS=fs|pg`) | полная: это содержимое документов |
-| API-ключи и токены | `keys.json`/`audit.jsonl` или `keys`/`key_audit` в Postgres; `tokens.txt` (ro-mount) | полный контроль над API в рамках scopes ключа |
-| Сессии и журнал заданий | JSONL на узле или `sessions`/`session_events`/`jobs` в Postgres | история вопросов, имена файлов, содержимое payload |
+| API-ключи и токены | `keys.json`/`audit.jsonl` или schema `keys` + `audit.key_audit` в Postgres; `tokens.txt` (ro-mount) | полный контроль над API в рамках scopes ключа |
+| Сессии и журнал заданий | JSONL на узле или schema `state` (`sessions`/`session_events`/`jobs`/blobs) в Postgres | история вопросов, имена файлов, содержимое payload |
 | Трейсы answerer'ов | `trace_path` из конфига плагина | промпты и ответы целиком (F-12) |
-| Секреты БД | `.env`, DSN в спеке и env | корпус + ключи одновременно, пока роль одна (F-02) |
+| Секреты БД | `.env`; role-specific DSN в env, не pipeline spec | доменный доступ по роли; admin credentials остаются операторскими |
 
 ## 3. Акторы
 
@@ -68,8 +76,8 @@ Severity: **crit** = эксплуатация без учётки или пол�
 
 | ID | Sev | Находка | Доказательство в коде | Статус | Таск |
 |---|---|---|---|---|---|
-| F-01 | crit | Дефолтный пароль Postgres `ocrrag` во всех фолбэках; БД опубликована на `127.0.0.1:55432`; проверка смены пароля отсутствует | `.env.example:7`, `docker-compose.yml:20`, `compose.multi.yaml:24,51-57`, `configs/pipeline/production.yaml.example:45`, `apps/api/src/ocrrag_api/keys_backend.py:38`, `apps/api/src/ocrrag_api/jobs_backend.py:36` | partially: отказ старта реализован, порт и роли — нет | `sec0-hardening-zeros` (готово), `sec3-db-boundary` |
-| F-02 | high | Одна роль Postgres на корпус, ключи, сессии, задания и блобы: утечка любого DSN даёт всё | `docker-compose.yml` (env `db`), `.env.example` (один `POSTGRES_USER`) | open | `sec3-db-boundary` |
+| F-01 | crit | Примерные пароли остаются в dev template; оператор должен заменить bootstrap и role passwords перед production | `.env.example`, `apps/api/src/ocrrag_api/dsn_policy.py`, `docker-compose.yml`, `docker-compose.override.yml` | in progress: app DSN fail-closed guard есть; DB host port снят с base/multi compose и оставлен в loopback dev override; отдельные роли реализованы; текущие проверки pending | `sec0-hardening-zeros`, `sec3-db-boundary` |
+| F-02 | high | Общая роль Postgres на корпус, ключи, сессии, задания и блобы позволяла утечке любого DSN читать всё | `scripts/db_roles.sql`, role-specific DSN в Compose, `apps/api/tests/test_db_roles.py` | in progress: bootstrap DDL задаёт роли `ocrrag_store`, `ocrrag_state`, `ocrrag_keys`, `ocrrag_audit`, `ocrrag_admin` и схемы; негативный тест запрещённого SELECT добавлен, выполнение ожидает Postgres validation | `sec3-db-boundary` |
 | F-03 | high | TLS опционален и не включён в обычном запуске; `X-Forwarded-For`/`Proto` можно доверять только явно названным сетям прокси | `docker-compose.yml` (`tls` profile), `apps/api/src/ocrrag_api/edge.py`, `docs/multi-node.md` | partially: Caddy HTTPS-профиль и fail-closed proxy allowlist добавлены; HTTP loopback остаётся default | `sec1-transport-headers` |
 | F-04 | high | Токен браузера в `localStorage` (долгоживущий bearer, доступен любому скрипту); HSTS действует только при включённом TLS-профиле | `apps/web/src/lib/token.ts`, `apps/api/src/ocrrag_api/routes/auth.py`, `apps/web/nginx.conf`, `deploy/Caddyfile` | partially: bearer теперь только в памяти вкладки, восстановление — HttpOnly `SameSite=Lax` cookie + CSRF; HSTS требует включённого TLS-профиля | `sec1-transport-headers`, `sec2-token-lifecycle` |
 | F-05 | high | Bootstrap-токены и API-ключи могут жить дольше нужного; plain legacy-строки `tokens.txt` по совместимости не истекают, а ротация файла требует рестарта | `apps/api/src/ocrrag_api/auth.py`, `apps/api/src/ocrrag_api/keys.py`, `apps/api/src/ocrrag_api/keys_pg.py` | partially: `tokens.txt` поддерживает `expires`/`scopes`, истёкший токен даёт 401 и warning fingerprint без секрета; новые ключи получают 90-дневный срок и configurable max, но старые plain token lines надо мигрировать вручную | `sec0-hardening-zeros`, `sec2-token-lifecycle` |
@@ -83,7 +91,7 @@ Severity: **crit** = эксплуатация без учётки или пол�
 | F-13 | med | Аудит только операций с ключами: чтения корпуса, ingest, delete, правки метаданных не журналируются; общий request-id и отказоустойчивый след отсутствуют | `apps/api/src/ocrrag_api/audit.py`, `keys_pg.py` (`key_audit`); `ratelimit.py:1` упоминает F-13 как основание лимитов | partially | `sec7-audit-trail` |
 | F-14 | med | Prompt-инъекция через индексированный документ: митигации защищают целостность (цитаты только по показанным чанкам, `escape_structure`), но не конфиденциальность и не поведение агента | `packages/lib-answer/src/ocrrag_lib_answer/hits.py`, `messages.py`, `packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py` (единственный инструмент — search, бюджеты) | partially | `sec8-injection-defense` |
 | F-15 | med | Модельные серверы llama-server/VLM принимают общий API-ключ и изолированы в compose `internal` сети; при внешнем провайдере корпус уходит третьей стороне без договора в коде | `docker-compose.yml` (профиль `models`, `model-backend`), `configs/pipeline/production.yaml.example` | partially: ключ и изоляция реализованы в локальном profile; оператор обязан заменить placeholder и отдельно согласовать внешнего провайдера | `sec1-transport-headers` |
-| F-16 | high | Supply chain: образы без digest (`ghcr.io/ggml-org/llama-server:latest`, `pgvector/pgvector:pg17`), в CI нет `pip-audit`/`npm audit`/`trivy`/`bandit`/`semgrep`/`gitleaks`, нет Dependabot, SBOM и подписи | `docker-compose.yml:17,81-114`, `compose.multi.yaml:21`, `Dockerfile` (база `python:3.12-slim`), `.github/workflows/ci.yml` (джобы `check`, `integration`, `web`) | open: есть `scripts/pin_image_digests.py` и xfail-ратчет `tests/test_deploy_images.py`, сами digest'ы не проставлены (нужен хост с доступом к реестрам) | `sec5-supply-chain` |
+| F-16 | high | Supply chain: образы без digest (`ghcr.io/ggml-org/llama-server:latest`, `pgvector/pgvector:pg17`), в CI нет `pip-audit`/`npm audit`/`trivy`/`bandit`/`semgrep`/`gitleaks`, нет Dependabot, SBOM и подписи | `docker-compose.yml:17,81-114`, `compose.multi.yaml:21`, `Dockerfile` (база `python:3.12-slim`), `.github/workflows/ci.yml` (джобы `check`, `integration`, `web`) | open: digest pins and supply-chain gates are still unverified in this checkout; user reported a prior registry-enabled run and xfail-ratchet change, not present in this branch | `sec5-supply-chain` |
 | F-17 | med | Плагины грузятся через entry points: `ep.load()` выполняет код любого установленного распределения; allowlist имён плагинов в спеке отсутствует | `packages/core/src/ocrrag_core/registry.py`, `packages/core/src/ocrrag_core/spec.py` (`yaml.safe_load`) | open | `sec5-supply-chain` |
 | F-18 | low | Нет `SECURITY.md`, модели угроз, негативных security-тестов в гейте и процесса раскрытия | корень репо (нет `SECURITY.md`), `.github/` (только `workflows`) | closing | `sec9-security-process` |
 | F-19 | low | Идентификатор задания — `token_hex(6)` (48 бит): угадываемо, смягчено owner-проверкой по `subject` | `apps/api/src/ocrrag_api/routes/jobs.py`, `journal.py` | accepted | — |
@@ -124,7 +132,9 @@ Severity: **crit** = эксплуатация без учётки или пол�
     был один. Прямой `Image.open` в прод-коде отсутствует.
 12. **SQL параметризован везде.** Имена — `sql.Identifier`, значения — плейсхолдеры;
     конкатенации строк в запросах нет (`plugin-store-pgvector`, `keys_pg`, `jobs_pg`,
-    `session-pg`).
+    `session-pg`). Postgres-пулы также задают `statement_timeout=120s`, `lock_timeout=5s`
+    и `idle_in_transaction_session_timeout=60s`; object creation ограничено своей schema-role.
+    `ocrrag_keys` не может читать `store.chunks` (негативный интеграционный тест sec3).
 13. **Спека — `yaml.safe_load`**, интерполяции env нет: спека остаётся данными (`spec.py`).
 14. **Веб не рендерит HTML модели.** `dangerouslySetInnerHTML` отсутствует, токены ходят
     заголовком, 401 сбрасывает токен (`apps/web/src/api/client.ts`).

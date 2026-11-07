@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Restore the ocrrag production stack from a backup made by scripts/backup.sh.
-# DESTRUCTIVE: drops and recreates the public schema of the ocrrag database and
-# replaces the data volume contents. Read docs/multi-node.md ("Бэкапы и
+# DESTRUCTIVE: replaces the Postgres schemas and the data volume contents. The dump is
+# restored as ocrrag_admin, then scripts/db_roles.sql reapplies app ownership and grants.
+# Read docs/multi-node.md ("Бэкапы и
 # восстановление") before running this for real.
 #
 #   scripts/restore.sh backups/ocrrag-20261107-030000.dump backups/ocrrag-data-20261107-030000.tgz
@@ -18,17 +19,25 @@ set -a
 set +a
 
 echo "== stopping api (db stays up)"
-docker compose stop api web
+docker compose -f docker-compose.yml stop api web
 
-echo "== restoring Postgres from $DUMP"
-docker compose exec -T db \
-  pg_restore -U "${POSTGRES_USER:-ocrrag}" -d "${POSTGRES_DB:-ocrrag}" \
-  --clean --if-exists < "$DUMP"
+: "${OCRAG_ADMIN_PASSWORD:?set OCRAG_ADMIN_PASSWORD in .env (run scripts/db_roles.sql first)}"
+echo "== restoring Postgres as ocrrag_admin from $DUMP"
+docker compose -f docker-compose.yml exec -T -e OCRAG_ADMIN_PASSWORD db sh -c \
+  'PGPASSWORD="$OCRAG_ADMIN_PASSWORD" pg_restore -U ocrrag_admin -d "${POSTGRES_DB:-ocrrag}" --clean --if-exists --no-owner --no-privileges -n store -n state -n keys -n audit' \
+  < "$DUMP"
+
+echo "== reapplying the role boundary and schema ownership"
+docker compose -f docker-compose.yml exec -T \
+  -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD -e OCRAG_STATE_PASSWORD \
+  -e OCRAG_KEYS_PASSWORD -e OCRAG_AUDIT_PASSWORD db \
+  psql -U "${POSTGRES_USER:-ocrrag}" -d "${POSTGRES_DB:-ocrrag}" -v ON_ERROR_STOP=1 \
+  < scripts/db_roles.sql
 
 echo "== restoring data volume from $DATA"
-docker compose run --rm --no-deps -v "$PWD/$DATA:/tmp/restore.tgz:ro" api \
+docker compose -f docker-compose.yml run --rm --no-deps -v "$PWD/$DATA:/tmp/restore.tgz:ro" api \
   sh -c 'rm -rf /app/data/uploads /app/data/sessions /app/data/jobs /app/data/keys.json && tar -xzf /tmp/restore.tgz -C /app/data'
 
 echo "== starting the stack"
-docker compose up -d
-echo "restore complete; watch: docker compose logs -f api ; curl -fsS localhost:8000/readyz"
+docker compose -f docker-compose.yml up -d
+echo "restore complete; watch: docker compose -f docker-compose.yml logs -f api ; curl -fsS localhost:8000/readyz"

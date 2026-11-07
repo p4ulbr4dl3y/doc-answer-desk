@@ -3,12 +3,20 @@
 #   cp .env.example .env          # then edit credentials
 #   openssl rand -hex 32 > tokens.txt
 #   cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
+#   docker compose up -d db                         # local dev includes the loopback override
+#   set -a; . ./.env; set +a
+#   docker compose exec -T -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD \
+#     -e OCRAG_STATE_PASSWORD -e OCRAG_KEYS_PASSWORD -e OCRAG_AUDIT_PASSWORD db \
+#     psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 < scripts/db_roles.sql
 #   docker compose up -d --build
+# For production omit docker-compose.override.yml and use `docker compose -f docker-compose.yml`.
 #
 # One process per container, one uvicorn worker (ADR-0073 §9). To scale: more machines,
 # not more workers — see docs/multi-node.md.
 # The optional `models` profile starts local llama-servers; without it the spec must
 # point at an external GPU host (see configs/pipeline/production.yaml.example).
+# For production use this file explicitly (`docker compose -f docker-compose.yml ...`);
+# the auto-loaded docker-compose.override.yml publishes Postgres on loopback for dev only.
 
 name: ocrrag
 
@@ -19,9 +27,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
       POSTGRES_DB: ${POSTGRES_DB:-ocrrag}
-    ports:
-      # Exposed on loopback so the CLI on the host (default DSN 127.0.0.1:55432) works.
-      - "127.0.0.1:55432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -38,12 +43,34 @@ services:
   api:
     build: .
     image: ocrrag-api:latest
-    env_file: .env
-    # In-container the DSN lives in production.yaml; nothing compose-specific leaks in.
+    # Do not env_file the bootstrap/admin credentials into the API container.
+    # The store uses its own role; the other DSNs are only used if their pg backend is enabled.
     environment:
       OCRAG_AUTH: ${OCRAG_AUTH:-token}
       OCRAG_AUTH_TOKENS_FILE: ${OCRAG_AUTH_TOKENS_FILE:-/run/tokens.txt}
-      OCRAG_KEYS_FILE: /app/data/keys.json
+      OCRAG_AUTH_SCOPES: ${OCRAG_AUTH_SCOPES:-}
+      OCRAG_ALLOW_INSECURE_DB_PASSWORD: ${OCRAG_ALLOW_INSECURE_DB_PASSWORD:-}
+      OCRAG_KEYS_FILE: ${OCRAG_KEYS_FILE:-/app/data/keys.json}
+      OCRAG_LAYOUTS_FILE: ${OCRAG_LAYOUTS_FILE:-}
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_RATE_LIMIT_ASK: ${OCRAG_RATE_LIMIT_ASK:-30}
+      OCRAG_RATE_LIMIT_INGEST: ${OCRAG_RATE_LIMIT_INGEST:-10}
+      OCRAG_RATE_LIMIT_READ: ${OCRAG_RATE_LIMIT_READ:-300}
+      OCRAG_RATE_LIMIT_ADMIN: ${OCRAG_RATE_LIMIT_ADMIN:-20}
+      OCRAG_RATE_LIMIT_AUTH: ${OCRAG_RATE_LIMIT_AUTH:-10}
+      OCRAG_RATE_LIMIT_MAX_BUCKETS: ${OCRAG_RATE_LIMIT_MAX_BUCKETS:-4096}
+      OCRAG_KEYS_MAX_TTL_DAYS: ${OCRAG_KEYS_MAX_TTL_DAYS:-365}
+      OCRAG_KEYS_BACKEND: ${OCRAG_KEYS_BACKEND:-file}
+      OCRAG_KEYS_DSN: ${OCRAG_KEYS_DSN:-postgresql://ocrrag_keys:${OCRAG_KEYS_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_KEYS_IMPORT: ${OCRAG_KEYS_IMPORT:-}
+      OCRAG_SESSIONS_BACKEND: ${OCRAG_SESSIONS_BACKEND:-jsonl}
+      OCRAG_SESSIONS_DSN: ${OCRAG_SESSIONS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-fs}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-file}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     networks: [default, model-backend]
     ports:

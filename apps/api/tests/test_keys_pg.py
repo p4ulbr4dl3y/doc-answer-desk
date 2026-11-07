@@ -96,11 +96,20 @@ def _require_exclusive_admins() -> None:
 @pytest.fixture(scope="session")
 def pg_available() -> Iterator[bool]:
     _require_postgres()
-    # The journal applies its own DDL; the probe just proves reachability.
+    # Production bootstraps the append-only audit schema with scripts/db_roles.sql.
+    # A developer's disposable integration database gets the compatible table here.
+    with psycopg.connect(DSN, connect_timeout=2, autocommit=True) as conn:
+        conn.execute("CREATE SCHEMA IF NOT EXISTS audit")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS audit.key_audit ("
+            "id bigserial PRIMARY KEY, at timestamptz NOT NULL, actor text NOT NULL, "
+            "action text NOT NULL, key_id text NOT NULL, name text NOT NULL, "
+            "detail text NOT NULL DEFAULT '')"
+        )
     yield True
     try:
         with psycopg.connect(DSN, connect_timeout=2, autocommit=True) as conn:
-            conn.execute("DELETE FROM key_audit WHERE actor LIKE %s", (ACTOR + "%",))
+            conn.execute("DELETE FROM audit.key_audit WHERE actor LIKE %s", (ACTOR + "%",))
             conn.execute("DELETE FROM keys WHERE created_by LIKE %s", (ACTOR + "%",))
     except psycopg.Error:
         pass  # the probe already reported why there is no database to clean

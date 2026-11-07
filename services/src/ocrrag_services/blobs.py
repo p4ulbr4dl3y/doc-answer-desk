@@ -28,6 +28,7 @@ from typing import Any, Final, LiteralString
 
 import anyio
 from ocrrag_core import ConfigError, PermanentError, TransientError
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from ocrrag_lib_storage import (
     DEFAULT_UPLOADS_ROOT,
     MAX_UPLOAD_BYTES,
@@ -45,7 +46,7 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 BLOBS_BACKEND_ENV: Final[str] = "OCRAG_BLOBS"
 BLOBS_DSN_ENV: Final[str] = "OCRAG_BLOBS_DSN"
 # The loopback compose Postgres: the same default the sessions and keys backends use.
-DEFAULT_BLOBS_DSN: Final[str] = "postgresql://ocrrag:ocrrag@127.0.0.1:55432/ocrrag"
+DEFAULT_BLOBS_DSN: Final[str] = "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag"
 
 _DDL: Final[tuple[LiteralString, ...]] = (
     """
@@ -96,7 +97,7 @@ class BlobStorePg:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "row_factory": dict_row},
+                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
             )
             try:
                 await pool.open()
@@ -184,7 +185,7 @@ def default_blobs(uploads_root: str | Path = DEFAULT_UPLOADS_ROOT) -> BlobStorag
     import psycopg
 
     try:
-        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT) as conn:
+        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
             for statement in _DDL:
                 conn.execute(SQL(statement))
     except Exception as exc:

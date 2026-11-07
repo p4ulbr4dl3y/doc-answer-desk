@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import psycopg
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
@@ -71,7 +72,7 @@ def import_jobs_jsonl(dsn: str, path: str | Path, *, max_attempts: int) -> tuple
     skipped = 0
     if not root.is_dir():
         raise FileNotFoundError(f"jobs import path is not a directory: {root}")
-    with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT) as conn:
+    with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
         for statement in _DDL:
             conn.execute(SQL(statement))
         for file in sorted(root.glob("*.json")):

@@ -1,4 +1,4 @@
-"""Postgres schema and one-shot migration for the keys store (`keys`, `key_audit`).
+"""Postgres schema and one-shot migration for the keys table and JSON import.
 
 Split from `keys_pg` so each module has one reason to change: this one knows the DDL,
 the column contract and the `keys.json` import; `keys_pg` knows the operations. The DDL
@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import psycopg
+from ocrrag_core.postgres import PG_CONNECTION_OPTIONS
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
@@ -44,17 +45,6 @@ _DDL: Final[tuple[LiteralString, ...]] = (
       usage_searches  integer NOT NULL DEFAULT 0,
       usage_uploads   integer NOT NULL DEFAULT 0,
       usage_refusals  integer NOT NULL DEFAULT 0
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS key_audit (
-      id      bigserial PRIMARY KEY,
-      at      timestamptz NOT NULL,
-      actor   text NOT NULL,
-      action  text NOT NULL,
-      key_id  text NOT NULL,
-      name    text NOT NULL,
-      detail  text NOT NULL DEFAULT ''
     )
     """,
 )
@@ -136,7 +126,7 @@ def import_keys_json(dsn: str, path: str | Path) -> tuple[int, int]:
 
     inserted = skipped = 0
     try:
-        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT) as conn:
+        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
             for statement in _DDL:
                 conn.execute(SQL(statement))
             for record in records:
