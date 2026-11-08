@@ -45,7 +45,9 @@ def audit(path: Path) -> dict[str, object]:
             continue
         messages = row.get("prompt") or row.get("messages")
         window = "\n".join(m["content"] for m in messages[1:])
-        reference = str(meta.get("reference") or "")
+        # The delivered plain shape keeps the reference at the top level; reading only `meta` made
+        # this audit skip every row of `plain-v9` and report an empty result, which reads as clean.
+        reference = str(row.get("reference") or meta.get("reference") or "")
         if not reference.strip():
             continue
         flat_window, flat_reference = normalise(window), normalise(reference)

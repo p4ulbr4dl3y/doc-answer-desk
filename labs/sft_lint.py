@@ -115,6 +115,14 @@ def main(dir_: str, refusal_share: str = "0.25 0.40", max_report: int = 10) -> i
         if not data:
             bad.append(f"empty split: {path}")
             continue
+        if data[0].get("completion") is None:
+            # This lint reads `prompt`/`completion` with a JSON verdict. `plain-v9` delivers
+            # `messages`/`target`, so every check below would fire on a missing key and bury the
+            # real verdict in thousands of "empty completion" lines. A lint that cannot read the
+            # shape says so - `labs/plain_set_audit.py` is the reader for this one.
+            print(f"{path.name}: форма messages/target, не prompt/completion")
+            print("  читает labs/plain_set_audit.py --dir <набор>")
+            return 2
         # One system prompt per split: a prompt that drifts between rows trains the model on a
         # different instruction than the one served, which is the oldest bug in this project.
         shas = {hash(system_of(r)) for r in data}
@@ -126,7 +134,11 @@ def main(dir_: str, refusal_share: str = "0.25 0.40", max_report: int = 10) -> i
             meta = row.get("meta") or {}
             doc = meta.get("document_id") or ""
             question = row.get("prompt", [{}, {}])[-1].get("content", "")
-            first = question.splitlines()[0][:120] if isinstance(question, str) else ""
+            # `plain-v9` carries `messages`/`target`, not `prompt`/`completion`: a shape this lint
+            # does not know produced an IndexError on an empty string instead of a verdict, and a
+            # lint that dies is read as a lint that passed.
+            lines = question.splitlines() if isinstance(question, str) else []
+            first = lines[0][:120] if lines else ""
             if doc and first:
                 key = f"{doc}::{first}"
                 if key in seen and seen[key] != split:

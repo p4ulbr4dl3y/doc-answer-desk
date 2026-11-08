@@ -204,6 +204,43 @@ def test_a_document_never_lands_in_two_splits() -> None:
     assert dropped["document-split-clash"] == 1
 
 
+def test_a_question_in_two_splits_keeps_the_first() -> None:
+    """The same wording asked of two documents measures memory of the question, not transfer."""
+    question = "какой риск выше необнаружения существенного искажения"
+    rows = [
+        ("base", plain_row(row_id="a", split="train", question=question)),
+        (
+            "extra",
+            plain_row(
+                row_id="b",
+                split="test",
+                question=question,
+                document="doc2",
+                chunk="2222222222222222",
+            ),
+        ),
+    ]
+    dropped = __import__("collections").Counter()
+    kept = merge_sets.check_splits(rows, dropped, shape="plain")
+    assert [row["id"] for _, row in kept] == ["a"]
+    assert dropped["question-in-two-splits"] == 1
+
+
+def test_a_searcher_question_may_be_asked_in_two_worlds() -> None:
+    """`search` asks one question with the document present and with it removed; both are rows."""
+    question = "сколько рублей стоит контейнер для транспортировки"
+    first = search_row(row_id="a", split="train", document="doc1")
+    second = search_row(row_id="b", split="val", document="doc2", chunk="2222222222222222")
+    first["meta"]["query"] = question
+    second["meta"]["query"] = question
+    kept = merge_sets.check_splits(
+        [("base", first), ("extra", second)],
+        __import__("collections").Counter(),
+        shape="search",
+    )
+    assert len(kept) == 2
+
+
 def test_a_give_up_row_that_found_the_fact_is_dropped() -> None:
     row = search_row(variant="give-up", found=True)
     assert merge_sets.search_shape(row) == "give-up-with-evidence"

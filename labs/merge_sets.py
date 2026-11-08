@@ -351,10 +351,16 @@ def provenance(rows: list[tuple[str, dict]], shape: str) -> dict[str, dict]:
 
 
 def check_splits(
-    rows: list[tuple[str, dict]], dropped: collections.Counter
+    rows: list[tuple[str, dict]], dropped: collections.Counter, shape: str = "plain"
 ) -> list[tuple[str, dict]]:
-    """A document gets one split; the first row to claim it fixes the map for the whole merge."""
+    """A document gets one split; the first row to claim it fixes the map for the whole merge.
+
+    A question gets one split too, and only for `plain`: the same wording asked of two documents
+    measures memory of the question, not transfer. `search` rows are exempt because the same
+    question is deliberately asked in a corpus that has the document and in one that does not.
+    """
     claimed: dict[str, str] = {}
+    asked: dict[str, str] = {}
     out: list[tuple[str, dict]] = []
     for path, row in rows:
         meta = row.get("meta") or {}
@@ -366,6 +372,12 @@ def check_splits(
         if document in claimed and claimed[document] != split:
             gate(dropped, "document-split-clash")
             continue
+        question = question_of(row, shape)
+        if shape == "plain" and len(question.split()) >= 3:
+            if question in asked and asked[question] != split:
+                gate(dropped, "question-in-two-splits")
+                continue
+            asked.setdefault(question, split)
         claimed[document] = split
         meta["split"] = split
         out.append((path, row))
@@ -484,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     base_rows = [row for _, _, rows in batches for row in rows]
     allowed = {"v2", *args.allow_world}
     merged = merge(base_rows, shape=args.shape, dropped=dropped, allow_worlds=allowed)
-    merged = check_splits(merged, dropped)
+    merged = check_splits(merged, dropped, shape=args.shape)
     caps = {}
     for item in args.cap:
         family, _, count = item.partition("=")
