@@ -20,6 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "labs"))
 
 import best_of_n
 import reward_delta
+import rs_select
 
 CHUNK = "295b6f1a2c3d4e5f"
 FACT = "Объём составил 12,5 млрд рублей"
@@ -112,3 +113,52 @@ def test_the_previous_best_of_n_file_is_not_read_back_as_a_sample(tmp_path: path
         [str(tmp_path / "run-*.jsonl")], str(tmp_path / "run-1-best.jsonl")
     )
     assert [path.name for path in picked] == ["run-1.jsonl", "run-2.jsonl"]
+
+
+def test_rs_keeps_the_liked_sample_and_drops_the_row_without_one(tmp_path: pathlib.Path) -> None:
+    """RS writes back what the model said; a row with no sample must vanish, not be invented."""
+    wrong = "Объём составил 99,9 млрд рублей."
+    right = f"{FACT} [{CHUNK}]."
+
+    def fold_row(row_id: str) -> dict:
+        return {**source(), "meta": {**source()["meta"], "id": row_id}}
+
+    fold = [fold_row("r1"), fold_row("r2"), fold_row("r3"), fold_row("r4")]
+    (tmp_path / "fold.jsonl").write_text("".join(json.dumps(row) + "\n" for row in fold))
+    runs = [
+        [{**answer(wrong), "id": "r2"}],
+        [{**answer(wrong), "id": "r2"}, {**answer(right), "id": "r2"}],
+    ]
+    for index, rows in enumerate(runs):
+        text = "".join(json.dumps(row) + "\n" for row in rows)
+        (tmp_path / f"run-{index}.jsonl").write_text(text)
+
+    train, holdout, dropped, picks = rs_select.build(
+        tmp_path / "fold.jsonl",
+        [tmp_path / "run-0.jsonl", tmp_path / "run-1.jsonl"],
+        val_every=2,
+        min_reward=0.0,
+    )
+    assert [row["meta"]["id"] for row in holdout] == ["r1", "r3"], "каждая вторая - в холдаут"
+    assert [row["meta"]["id"] for row in train] == ["r2"], "r4 не получил семпла и выпал"
+    assert [row["meta"]["id"] for row in dropped["no_sample"]] == ["r4"]
+    assert dropped["low_reward"] == [], "семпл с наградой 2.0 не должен попасть в отсев"
+    assert picks[0]["reward"] == 2.0, "из двух семплов выбран тот, что награда оценила выше"
+    assert train[0]["completion"] == [{"role": "assistant", "content": right}]
+    assert train[0]["prompt"] == source()["prompt"], "промпт и эталон берутся из фолда"
+
+
+def test_rs_drops_a_row_whose_best_sample_is_still_bad(tmp_path: pathlib.Path) -> None:
+    """Samples that all miss the fact teach nothing: the row goes to the hard-negative pile."""
+    fold = [{**source(), "meta": {**source()["meta"], "id": "r1"}}]
+    (tmp_path / "fold.jsonl").write_text("".join(json.dumps(row) + "\n" for row in fold))
+    runs = [[{**answer("Объём составил 99,9 млрд рублей."), "id": "r1"}]]
+    (tmp_path / "run-0.jsonl").write_text(json.dumps(runs[0][0]) + "\n")
+
+    train, holdout, dropped, picks = rs_select.build(
+        tmp_path / "fold.jsonl", [tmp_path / "run-0.jsonl"], val_every=0, min_reward=0.0
+    )
+    assert train == []
+    assert picks == []
+    assert holdout == []
+    assert [row["meta"]["id"] for row in dropped["low_reward"]] == ["r1"]
