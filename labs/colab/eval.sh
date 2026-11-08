@@ -121,9 +121,16 @@ jstart() { # jstart <driver-file> <name> - the same hiccup, and `job start` is i
     return 1
 }
 await_job() { # await_job <name> <iterations> - poll a detached box job, 10 s per iteration
-    local name=$1 iters=$2 state=missing code=-1 _
+    local name=$1 iters=$2 state=missing code=-1 _ out=
     for _ in $(seq 1 "$iters"); do
-        read -r state code <<<"$(colab job ls | python3 -c '
+        # `job ls` itself comes back empty on a busy box (the client gives up, the box is fine):
+        # say so instead of spinning silently for the whole budget.
+        if ! out=$(colab job ls 2>/dev/null); then
+            echo "  job ls не ответил (попытка $_ из $iters)" >&2
+            sleep 10
+            continue
+        fi
+        read -r state code <<<"$(printf '%s' "$out" | python3 -c '
 import json, sys
 job = {j["job"]: j for j in json.load(sys.stdin)["jobs"]}.get(sys.argv[1]) or {}
 code = job.get("exit_code")
