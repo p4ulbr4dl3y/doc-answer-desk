@@ -77,7 +77,7 @@ colab() { colabx -a "$ACC" -s "$SESSION" "$@"; }
 box() {
     local i json
     for i in 1 2 3; do
-        json=$(colab sh "$1") || { sleep 5; continue; }
+        json=$(colab sh "$1") || { echo "  sh не прошёл (попытка $i)" >&2; sleep 5; continue; }
         printf '%s' "$json" | python3 -c '
 import json, sys
 try:
@@ -90,11 +90,12 @@ raise SystemExit(0 if ok else 1)' || { sleep 5; continue; }
     done
     return 1
 }
-put() { # put <local> <remote>
-    local i
-    for i in 1 2 3; do
-        colab put "$1" "$2" >/dev/null && return 0
-        sleep 5
+put() { # put <local> <remote> - and say *why* it failed: a swallowed detail cost a rerun
+    local i out
+    for i in 1 2 3 4 5 6; do
+        out=$(colab put "$1" "$2" 2>&1) && return 0
+        echo "  put не прошёл (попытка $i): $(printf '%s' "$out" | tail -c 160)" >&2
+        sleep 10
     done
     return 1
 }
