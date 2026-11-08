@@ -8,14 +8,29 @@ from ocrrag_core import Spec
 from pydantic import Field
 
 DEFAULT_REWRITE_PROMPT = (
-    "Ты - эксперт по поиску в документах. Твоя задача - перефразировать вопрос "
-    "пользователя в 2-3 поисковых запроса (по 2-5 слов). Выводи только запросы, каждый с новой строки."
+    "Ты готовишь поисковые запросы по корпусу русских документов. Из вопроса сделай "
+    "{num_queries} разных запроса, каждый с новой строки, без нумерации и без пояснений.\n\n"
+    '- Сохраняй дословно номера, коды, даты, суммы, названия и аббревиатуры: "No 1/26", '
+    '"код строки 29", "выдел 5 квартал 69". Это то, чем строки отличаются друг от друга.\n'
+    "- Остальные слова меняй: синоним, термин документа, более общая формулировка.\n"
+    "- Каждый запрос - самостоятельная фраза, а не обрывок темы.\n"
+    "- Пиши на языке вопроса.\n\n"
+    "Если сказано, что прошлый поиск отказал:\n"
+    "- ищи другие документы, страницы и строки, а не пересказывай вопрос;\n"
+    "- не повторяй запросы и фрагменты, которые уже показаны."
 )
 
+# The example carries the rule the old one broke: it keeps `код строки 29`, because in this
+# corpus the row code is what separates the wanted cell from its neighbours. The five-word
+# ceiling that used to sit in the prompt dropped exactly that token, and the numbers below
+# are the ones the answerer then took from the adjacent row.
 DEFAULT_REWRITE_FEW_SHOT: tuple[tuple[str, str], ...] = (
     (
-        "Вопрос: Какой штраф за просрочку платежа по договору?",
-        "штраф за просрочку платежа\nнеустойка по договору\nразмер пени",
+        "Вопрос: Сколько тысяч рублей планом на 2014 год предусмотрено на эксплуатацию "
+        "средств телекоммуникаций (код строки 29)?",
+        "план информатизации ФНС 2014 код строки 29 телекоммуникации\n"
+        "эксплуатация средств телекоммуникаций расходы\n"
+        "телекоммуникационная инфраструктура ФНС финансирование",
     ),
 )
 
@@ -79,6 +94,9 @@ class RewriteSettings(Spec):
     rewrite_base_url: str | None = None
     rewrite_model: str | None = None
     rewrite_prompt: str = DEFAULT_REWRITE_PROMPT
+    # The example is data a caller may own: the strategy it demonstrates depends on the corpus,
+    # and a pinned tuple in code made "zero-shot versus one-shot" uncomparable without a patch.
+    few_shot: tuple[tuple[str, str], ...] = DEFAULT_REWRITE_FEW_SHOT
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
 
     num_queries: int = Field(default=3, ge=1, le=5)

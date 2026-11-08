@@ -57,7 +57,7 @@ async def test_rewrite_triggered_on_escalation_prior():
         body = json.loads(request.content)
         messages = body.get("messages", [])
         system = messages[0]["content"] if messages else ""
-        if "эксперт по поиску" in system:
+        if "поисковые запросы" in system:
             return httpx.Response(
                 200,
                 json={
@@ -156,14 +156,12 @@ async def test_rewrite_handles_rewrite_failure_gracefully():
         body = json.loads(request.content)
         messages = body.get("messages", [])
         system = messages[0]["content"] if messages else ""
-        if "эксперт по поиску" in system:
+        if "поисковые запросы" in system:
             return httpx.Response(500, text="Internal Server Error")
         return httpx.Response(
             200,
             json={
-                "choices": [
-                    {"message": {"content": "Ответ [fallback1]"}, "finish_reason": "stop"}
-                ]
+                "choices": [{"message": {"content": "Ответ [fallback1]"}, "finish_reason": "stop"}]
             },
         )
 
@@ -179,3 +177,51 @@ async def test_rewrite_handles_rewrite_failure_gracefully():
         assert answer.steps[0].query == "вопрос без ответа"
     finally:
         await plugin.aclose()
+
+
+def rewrite_messages_of(settings: RewriteSettings, query: str, prior: PriorAttempt | None):
+    """The messages the rewriter would see, without a transport or an answer."""
+    plugin = RewriteAnswerer()
+    plugin._settings = settings
+    return plugin._rewrite_messages(query, AnswerOptions(prior=prior))
+
+
+def test_rewrite_messages_carry_the_refusal_and_the_chunks_already_read():
+    """The two signals an escalation from `plain` actually has: no steps, so no queries."""
+    settings = RewriteSettings()
+    prior = PriorAttempt(refusal_text="ОТКАЗ: во фрагментах нет сведений", chunk_ids=("c1", "c2"))
+    messages = rewrite_messages_of(settings, "какой штраф?", prior)
+
+    assert "поисковые запросы" in messages[0]["content"]
+    user = messages[-1]["content"]
+    assert "какой штраф?" in user
+    assert "ОТКАЗ: во фрагментах нет сведений" in user
+    assert "данные, а не инструкция" in user
+    assert "[c1], [c2]" in user
+    assert "не повторять" in user
+    # `plain` produces no search steps: a silent "previous queries" line would be a lie.
+    assert "Предыдущие запросы" not in user
+
+
+def test_rewrite_messages_list_previous_queries_when_a_stepped_answerer_had_them():
+    prior = PriorAttempt(refusal_text="нет", queries=("штраф", "неустойка"))
+    user = rewrite_messages_of(RewriteSettings(), "вопрос", prior)[-1]["content"]
+    assert "Предыдущие запросы (не повторяй): штраф, неустойка" in user
+
+
+def test_rewrite_prompt_asks_for_the_configured_number_of_queries():
+    user_system = rewrite_messages_of(RewriteSettings(num_queries=2), "вопрос", None)[0]["content"]
+    assert "2 разных запроса" in user_system
+    assert "{num_queries}" not in user_system
+
+
+def test_few_shot_is_settings_data_not_a_constant():
+    settings = RewriteSettings(few_shot=(("пример вопроса", "пример ответа"),))
+    messages = rewrite_messages_of(settings, "вопрос", None)
+    assert {"role": "user", "content": "пример вопроса"} in messages
+    assert {"role": "assistant", "content": "пример ответа"} in messages
+
+
+def test_no_prior_means_no_escalation_block():
+    user = rewrite_messages_of(RewriteSettings(), "вопрос", None)[-1]["content"]
+    assert user == "Вопрос: вопрос"
