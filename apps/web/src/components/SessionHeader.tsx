@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { useDeleteSession, useRenameSession } from '@/api/queries'
 import { formatDate } from '@/lib/format'
+import { BOUNDS } from '@/lib/wire'
 
 import { ActionsMenu } from './ActionsMenu'
 import { ConfirmInline } from './ConfirmInline'
@@ -82,7 +83,7 @@ export function SessionHeader({
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               aria-label="Название диалога"
-              maxLength={80}
+              maxLength={BOUNDS.sessionTitleChars}
               autoFocus
               className="field min-w-0 flex-1"
             />

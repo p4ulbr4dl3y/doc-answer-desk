@@ -8,7 +8,7 @@ scope:
   - services/src/ocrrag_services/policy.py
   - services/src/ocrrag_services/journal.py
   - services/src/ocrrag_services/keys/model.py
-  - services/tests/test_policy.py
+  - services/tests/test_keys.py
   - apps/web/src/lib/wire.ts
   - apps/web/src/lib/search.ts
   - apps/web/src/lib/search.test.ts
@@ -24,11 +24,12 @@ scope:
   - apps/web/src/features/document/components/DocumentHeader.tsx
   - apps/web/src/routes/corpus/SelectionBar.tsx
   - apps/web/src/routes/AccessScreen.tsx
+  - apps/web/src/routes/AccessScreen.test.tsx
   - apps/web/src/routes/CorpusScreen.tsx
   - docs/adr/0077-web-vocabulary-is-generated.md
   - docs/tasks/web-wire-bounds.md
 depends_on: [web-wire-vocab]
-status: planned
+status: review
 dod:
   - bounds-generated-not-copied
   - session-id-pattern-generated
@@ -95,3 +96,50 @@ ADR-0077 уже сгенерировал `lib/wire.ts` с `BOUNDS`, но **ис�
 - `grep -rnE "\b(80|90|200|300)\b" apps/web/src/lib/{search,access,ids}.ts` — пусто.
 - `grep -rn "maxLength={[0-9]" apps/web/src` — пусто.
 - Мутация: `OCRAG_KEYS_MAX_TTL_DAYS=30` → форма ключа предлагает 30 и создание проходит.
+
+## Результат
+
+**Решение по TTL — вариант 2** (предел деплоя виден клиенту). `PipelineInfo` получил
+`key_ttl: {default, max}`: `default = min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days())`,
+`max = max_key_ttl_days()`. Форма ключа строит пресеты из `/v1/info`
+(`expiryPresets` / `expiryFrom`), а до ответа берёт сгенерированные константы. На деплое
+с `OCRAG_KEYS_MAX_TTL_DAYS=30` остаётся одна строка «30 дней», и создание проходит.
+
+**Генератор** (`export_wire_vocab.py`) научился трём вещам, каждая нужна, чтобы не
+оставить литерал:
+
+1. `BOUNDS` пополнились `maxTitleLength`, `maxDocumentTitleChars`, `sessionTitleChars`,
+   `maxDocumentAttrs`, `maxDocumentAttrChars`, `maxFilterDocuments`, `defaultKeyTtlDays`,
+   `maxKeyTtlDays`.
+2. `PATTERNS.sessionId` — `SESSION_ID_PATTERN` как **строка**; `lib/ids.ts` компилирует
+   `new RegExp(...)`, так что правило в браузере и на сервере — одна строка.
+3. Абсолютные re-export'ы (`from ocrrag_core import MAX_TITLE_LENGTH`) читаются **там, где
+   значение написано** (`titles.py`), а не в `__init__`, который его переименовывает.
+   Попутно: цикл-страж стал по-модульным (иначе `MAX_DOCUMENT_TITLE_CHARS =
+   MAX_TITLE_LENGTH` выглядел как «`MAX_TITLE_LENGTH` импортирует себя»), и `Final`-аннотация
+   без значения больше не считается определением имени.
+
+**Клиент:** `lib/search.ts` реэкспортирует `BOUNDS`, `lib/access.ts` считает срок от `ttl`,
+`api/client.ts` **опускает** `k` (дефолт остаётся серверным — для этого `SearchRequest.k`
+стал `int | None`, а маршрут передаёт его только когда он есть), `usePageImage` берёт
+`BOUNDS.defaultPageMaxSide`, `maxLength` в пяти компонентах — из `BOUNDS`, скоуп вопроса
+гаснет на `maxFilterDocuments` и говорит почему.
+
+`isSessionId` оставлен: он был мёртвым не по своей вине, а теперь компилируется из
+`PATTERNS.sessionId` — одна строка с сервером.
+
+## Проверено
+
+- `apps/web`: `tsc --noEmit`, `eslint .` — чисто; `vitest run` — **731 passed** (79 файлов);
+  `vite build` собирается; `prettier --check` по изменённым файлам — чисто.
+- Python (копия с `requires-python = ">=3.11"`; репозиторий остаётся на `>=3.12`):
+  `tests/test_wire_vocab.py` — новые имена покрыты, включая путь через re-export и
+  `PATTERNS`; `services/tests/test_keys.py` — новый тест `/info` с `=30`;
+  `services/tests` и `apps/api/tests` — те же 7 предсуществующих падений, что и на HEAD,
+  новых нет.
+- DoD-грепы: литералов `80|90|200|300` в `lib/{search,access,ids}.ts` нет, `maxLength={N}`
+  в `apps/web/src` нет; `export_wire_vocab.py --check` — файл актуален.
+- `schema.d.ts` пересобран через `export_openapi.py` + `openapi-typescript` (в песочнице
+  нет CPython 3.12, поэтому `make ui-types` не запускается; сверка сделана руками).
+- **Не проверено:** `make check`, `make ui-check` целиком (нет 3.12) и `make ui-e2e`
+  (Chromium не скачивается).

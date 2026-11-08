@@ -7,10 +7,22 @@
  * key that was never used says so instead of showing a date-shaped dash.
  */
 
-import type { KeyUsage, KeyView } from '@/api/types'
-import { SCOPES } from './wire'
+import type { KeyTtlDays, KeyUsage, KeyView } from '@/api/types'
+import { BOUNDS, SCOPES } from './wire'
 
 import { daysBetween, formatDay, plural } from './format'
+
+/**
+ * The second preset: short enough to be a trial, long enough to be useful. It is a display
+ * choice, not a server rule — the server bounds the ceiling, not the ladder a form offers.
+ */
+const SHORT_KEY_TTL_DAYS = 30
+
+/** What a screen offers before `/v1/info` has answered: the generated constants. */
+export const DEFAULT_KEY_TTL: KeyTtlDays = {
+  default: BOUNDS.defaultKeyTtlDays,
+  max: BOUNDS.maxKeyTtlDays,
+}
 
 /**
  * The rights a key can be granted, as the server closes them (`KNOWN_SCOPES`).
@@ -157,13 +169,41 @@ export function staleLine(count: number): string | null {
   return `${count} ${which} — ${what}`
 }
 
-export type ExpiryChoice = '30d' | '90d'
+/**
+ * The lifetimes a form offers: the documented default and the shortest useful one.
+ *
+ * A deployment may lower the ceiling (`OCRAG_KEYS_MAX_TTL_DAYS`), and the server then issues
+ * the shorter of the two — so the presets are clipped to what `/v1/info` reports, and the
+ * form never proposes a lifetime the service would refuse with `KeyInvalid`.
+ */
+export type ExpiryChoice = 'short' | 'default'
 
-export const EXPIRY_HORIZON_DAYS = 90
+export type ExpiryPreset = { choice: ExpiryChoice; days: number }
 
-/** A bounded preset, turned into the instant the key stops working. */
-export function expiryFrom(choice: ExpiryChoice, now = new Date()): string {
-  const days = choice === '30d' ? 30 : EXPIRY_HORIZON_DAYS
+/** How long a key lives when nobody said: the server's number, or the documented one. */
+export function expiryDays(choice: ExpiryChoice, ttl: KeyTtlDays): number {
+  const longest = Math.max(1, ttl.max)
+  const wanted = choice === 'short' ? SHORT_KEY_TTL_DAYS : ttl.default
+  return Math.min(wanted, longest)
+}
+
+/**
+ * The presets this deployment can actually issue, longest first.
+ *
+ * One preset when the ceiling is at or below the short one: a list that offers the same
+ * lifetime twice is a choice that is not a choice.
+ */
+export function expiryPresets(ttl: KeyTtlDays): ExpiryPreset[] {
+  const longest = expiryDays('default', ttl)
+  const presets: ExpiryPreset[] = [{ choice: 'default', days: longest }]
+  const short = expiryDays('short', ttl)
+  if (short < longest) presets.push({ choice: 'short', days: short })
+  return presets
+}
+
+/** A chosen preset, turned into the instant the key stops working. */
+export function expiryFrom(choice: ExpiryChoice, ttl: KeyTtlDays, now = new Date()): string {
+  const days = expiryDays(choice, ttl)
   return new Date(now.getTime() + days * 86_400_000).toISOString()
 }
 

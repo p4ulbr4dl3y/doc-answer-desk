@@ -1243,6 +1243,11 @@ export interface components {
         KeyAuditResponse: {
             events: components["schemas"]["AuditEventResponse"][];
         };
+        /** KeyTtlDays */
+        KeyTtlDays: {
+            default: number;
+            max: number;
+        };
         /** KeyUsageResponse */
         KeyUsageResponse: {
             /** @default 0 */
@@ -1381,6 +1386,7 @@ export interface components {
             /** @default  */
             escalation: string;
             index_hash: string;
+            key_ttl?: components["schemas"]["KeyTtlDays"];
             namespace: string;
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
@@ -1467,8 +1473,7 @@ export interface components {
             candidates?: number | null;
             /** @default [] */
             document_ids: (string | unknown)[];
-            /** @default 10 */
-            k: number;
+            k?: number | null;
             max_per_document?: number | null;
             query: string;
         };

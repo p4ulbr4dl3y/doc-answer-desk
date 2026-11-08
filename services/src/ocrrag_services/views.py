@@ -23,6 +23,7 @@ from ocrrag_core import (
 )
 from pydantic import Field
 
+from .keys.model import DEFAULT_KEY_TTL_DAYS, DEFAULT_MAX_KEY_TTL_DAYS
 from .models import ServiceModel
 from .page_views import (
     BlockView,
@@ -78,6 +79,18 @@ class SourcesView(ServiceModel):
     location: str = ""
 
 
+class KeyTtlDays(ServiceModel):
+    """How long a newly issued key lives, and the longest a deployment allows.
+
+    The default is the documented `DEFAULT_KEY_TTL_DAYS`, but a deployment may lower the
+    ceiling (`OCRAG_KEYS_MAX_TTL_DAYS`), and the server then issues the shorter of the two.
+    A form that offered the constant instead would propose a lifetime the server refuses.
+    """
+
+    default: int
+    max: int
+
+
 class PipelineInfo(ServiceModel):
     corpus: str
     corpus_version: str
@@ -89,6 +102,16 @@ class PipelineInfo(ServiceModel):
     # A screen offers the deeper search on what the pipeline holds, not on what the API
     # accepts: `escalation=auto` is legal against a one-answerer build and does nothing.
     escalation: str = ""
+    # What a key form may offer. A build with no keyring still answers: the lifetime is a
+    # constant of the service, and a screen that asked for it would otherwise have to guess
+    # that this build has no keys.
+    key_ttl: KeyTtlDays = Field(
+        # A factory, not a value: a shared instance would be one object printed into the
+        # OpenAPI schema as a bare class name, and the schema export would fail on it.
+        default_factory=lambda: KeyTtlDays(
+            default=DEFAULT_KEY_TTL_DAYS, max=DEFAULT_MAX_KEY_TTL_DAYS
+        )
+    )
 
 
 class DocumentNotFound(Exception):

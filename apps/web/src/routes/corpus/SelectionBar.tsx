@@ -1,6 +1,7 @@
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
 import { documentsLabel } from '@/lib/format'
+import { BOUNDS } from '@/lib/wire'
 
 /**
  * The bar that appears when rows are selected: what is picked on the left, what can be
@@ -154,7 +155,7 @@ export function SelectionBar({
               value={tagKey}
               onChange={(event) => onTagKey(event.target.value)}
               placeholder="коллекция"
-              maxLength={64}
+              maxLength={BOUNDS.maxDocumentAttrChars}
               className="field mt-1 block w-full"
             />
           </label>
@@ -164,7 +165,7 @@ export function SelectionBar({
               value={tagValue}
               onChange={(event) => onTagValue(event.target.value)}
               placeholder="2026"
-              maxLength={64}
+              maxLength={BOUNDS.maxDocumentAttrChars}
               className="field mt-1 block w-full"
             />
           </label>

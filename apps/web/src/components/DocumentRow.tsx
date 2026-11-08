@@ -6,6 +6,7 @@ import { Button, Checkbox } from '@/components/ui'
 import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
+import { BOUNDS } from '@/lib/wire'
 
 import { HOVER_STEP } from './button'
 
@@ -129,7 +130,7 @@ export function DocumentRow({
               <input
                 autoFocus
                 value={draft}
-                maxLength={300}
+                maxLength={BOUNDS.maxDocumentTitleChars}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') cancelEditing()

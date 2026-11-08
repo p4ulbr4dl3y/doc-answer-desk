@@ -311,6 +311,7 @@ export function SessionScreen() {
                 documents={scope.options}
                 selected={scope.chosen}
                 onAddDocument={scope.addDocument}
+                scopeFull={scope.full}
                 onRemoveDocument={scope.removeDocument}
                 settings={
                   <RequestSettings
