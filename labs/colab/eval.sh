@@ -30,10 +30,16 @@ SESSION=${SESSION:-main-t4}
 REPO=${REPO:-$HOME/ocrrag}
 BOX=${BOX:-/content}
 TAG=${TAG:-v9}
-SHARDS=${SHARDS:-4}
+# One shard by default: four concurrent 9.4k-token prefills share the server's batch and each waits
+# ~5x longer (p50 6.6 s against 1.2 s on a T4), while the answers come out identical. Shard short
+# prompts, not folded windows. See docs/experiments/2026-11-09-v2-hybrid-seam.md.
+SHARDS=${SHARDS:-1}
 # Pinned: b11925 cannot load `lfm3` ("unknown model architecture"), b12192 can. `colabx env`
 # reads it from the environment, and `serve_gguf.py` is told the same tag below.
 LLAMA_TAG=${LLAMA_TAG:-b12192}
+SERVE_CTX=${SERVE_CTX:-}
+# SERVE_CTX stays empty unless a run needs more than `slots * 12288` per slot (search mode with
+# thinking and tool calls). `CTX` below is a different thing: what the live server reports.
 MODE=${MODE:-answer}
 LIMIT=${LIMIT:-0}
 NAME=""
@@ -211,8 +217,11 @@ MODEL="$MODEL_DIR/$TAG/LFM3-1.7B-plain-Q4_K_M.gguf"
 # polls later - on a brand new box that is the first thing that happens.
 # Only when the channel answers *and* the prelude is really missing: three failed `sh` calls are a
 # busy box, not a bare one, and reinstalling 800 MB of llama.cpp over a hiccup helps nobody.
-if ! box "python3 -c 'import prelude' 2>/dev/null && echo have" | grep -q have &&
-    box "echo alive" | grep -q alive; then
+# The prelude is `/content/.colabx/prelude.py`, imported by scripts that put that directory on the
+# path (`serve_gguf.py` does); a bare `python3 -c 'import prelude'` fails even on a ready box, and the
+# false negative re-downloaded 800 MB of llama.cpp three times in one session.
+if ! box "test -f $BOX/.colabx/prelude.py && test -x $BOX/.colabx/llama/llama-$LLAMA_TAG/llama-server && echo have" |
+    grep -q have && box "echo alive" | grep -q alive; then
     echo "  prelude и llama.cpp $LLAMA_TAG на бокс (~800 МБ, один долгий вызов)"
     COLABX_LLAMACPP_TAG="$LLAMA_TAG" colab env --llamacpp ||
         { echo "colabx env не встал: colabx -a $ACC env --llamacpp" >&2; exit 1; }
@@ -233,7 +242,7 @@ else
     # between the slots and a folded row needs ~9.4k tokens of it. A smaller one loses rows as
     # `errors` and the report then reads as a model failure.
     jstart "$(driver serve-$TAG python $BOX/labs/colab/serve_gguf.py \
-        --model "$MODEL" --port 8083 --slots "$SHARDS" --tag "$LLAMA_TAG")" "serve-$TAG" \
+        --model "$MODEL" --port 8083 --slots "$SHARDS" ${SERVE_CTX:+--ctx "$SERVE_CTX"} --tag "$LLAMA_TAG")" "serve-$TAG" \
         || { echo "сервер не запустился" >&2; exit 1; }
     for _ in $(seq 1 40); do
         box_up 8083 && break
