@@ -40,15 +40,18 @@ from ocrrag_lib_answer.citations import citation as make_citation
 from ocrrag_lib_llm import ChatClient
 from pydantic import BaseModel
 
-from .settings import RewriteSettings
+from .settings import DEFAULT_REWRITE_FEW_SHOT, RewriteSettings
 
 log = logging.getLogger(__name__)
 
 
 def parse_rewrite_queries(text: str, max_queries: int) -> list[str]:
     """Parse raw LLM output into clean search query lines."""
+    # Strip any thinking tags or residual reasoning
+    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    cleaned = re.sub(r"</?think>", "", cleaned)
     queries: list[str] = []
-    for line in text.splitlines():
+    for line in cleaned.splitlines():
         line = line.strip()
         if not line:
             continue
@@ -108,12 +111,15 @@ class RewriteAnswerer:
 
         rewrite_base_url = self._settings.rewrite_base_url or self._settings.base_url
         rewrite_model = self._settings.rewrite_model or self._settings.model
+        rewrite_body = dict(self._settings.extra_body)
+        if "chat_template_kwargs" not in rewrite_body:
+            rewrite_body["chat_template_kwargs"] = {"enable_thinking": False}
         self._rewrite_client = ChatClient(
             rewrite_base_url,
             model=rewrite_model,
             api_key=self._settings.api_key,
             headers=self._settings.headers,
-            extra_body=self._settings.extra_body,
+            extra_body=rewrite_body,
             timeout_s=self._settings.timeout_s,
             retry_attempts=self._settings.retry_attempts,
             retry_backoff_s=self._settings.retry_backoff_s,
@@ -167,8 +173,12 @@ class RewriteAnswerer:
         if self._rewrite_client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
 
-        # Build prompt for rewriter
-        messages = [{"role": "system", "content": self._settings.rewrite_prompt}]
+        # Build prompt for rewriter with multi-turn few-shot
+        messages: list[dict[str, Any]] = [{"role": "system", "content": self._settings.rewrite_prompt}]
+        for ex_user, ex_asst in DEFAULT_REWRITE_FEW_SHOT:
+            messages.append({"role": "user", "content": ex_user})
+            messages.append({"role": "assistant", "content": ex_asst})
+
         user_parts = [f"Вопрос: {query}"]
         if opts.prior is not None and opts.prior.queries:
             user_parts.append(
