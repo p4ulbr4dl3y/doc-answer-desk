@@ -50,13 +50,29 @@ fi
 
 echo "== files"
 tar czf /tmp/deep-env.tgz labs packages || exit 1
-timeout 900 colabx -a "$ACC" sh 'mkdir -p /content/gguf /content/spec /content/logs' --timeout 880 >/dev/null || exit 1
+# A long `sh` call wedges the client and not the box: the first run of this script sat nine
+# minutes on `tar xzf` of a 2.6 MB tarball, the box never received `labs/`, and the chain died at
+# "== files" with the tarball already uploaded. Short calls, retried, and each one says whether the
+# work actually landed - the retry is the check, not a sleep.
+sh_retry() { # sh_retry <cmd> [tries]
+    local i
+    for i in $(seq 1 "${2:-5}"); do
+        timeout 120 colabx -a "$ACC" ${SESSION:+-s "$SESSION"} sh "$1" \
+            --timeout 60 --retries 2 >/dev/null 2>&1 && return 0
+        sleep 5
+    done
+    return 1
+}
+sh_retry 'mkdir -p /content/gguf /content/spec /content/logs && echo ok' || exit 1
 timeout 1800 colabx -a "$ACC" put /tmp/deep-env.tgz /content/deep-env.tgz --timeout 1700 >/dev/null || exit 1
 timeout 300 colabx -a "$ACC" put "$TOKEN_FILE" /content/env.token --timeout 280 >/dev/null || exit 1
 printf '%s' "$HF_TOKEN" > /tmp/hf-token-env
 timeout 300 colabx -a "$ACC" put /tmp/hf-token-env /content/.hf_token --timeout 280 >/dev/null || exit 1
 rm -f /tmp/hf-token-env
-timeout 900 colabx -a "$ACC" sh 'cd /content && tar xzf deep-env.tgz' --timeout 880 >/dev/null || exit 1
+sh_retry 'cd /content && tar xzf deep-env.tgz && test -f labs/colab/eval.sh && echo unpacked' || {
+    echo "распаковка не подтвердилась: colabx -a $ACC sh 'ls /content'" >&2
+    exit 1
+}
 
 # Plugins are found by entry point, so the packages must be installed, not merely on the path;
 # `--no-deps` because the image already carries the heavy ones and this install is about the
