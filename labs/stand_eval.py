@@ -68,21 +68,41 @@ def percentile(values: list[float], share: float) -> float:
     return ordered[position]
 
 
-def ask(client: httpx.Client, endpoint: str, query: str, timeout: float) -> dict:
+def ask(
+    client: httpx.Client,
+    endpoint: str,
+    query: str,
+    timeout: float,
+    escalation: str = "off",
+    window: dict[str, int] | None = None,
+) -> dict:
     started = time.perf_counter()
-    response = client.post(f"{endpoint}/ask", json={"query": query}, timeout=timeout)
+    body: dict[str, object] = {"query": query}
+    if escalation != "off":
+        body["escalation"] = escalation
+    # A narrow window is how the escalation path is reached at all on this corpus: a healthy
+    # first pass answers the question, so `auto` never fires and the second answerer is never
+    # measured. `k=1` makes the first pass fail the way a bad retrieval fails.
+    body.update(window or {})
+    response = client.post(f"{endpoint}/ask", json=body, timeout=timeout)
     elapsed = time.perf_counter() - started
     response.raise_for_status()
     body = response.json()
     if "error" in body:
         raise RuntimeError(f"pipeline error: {body['error']}")
     answer = body["answer"]
+    # The second pass is the thing under test when it is on: an answered escalation and an
+    # answered first pass look identical in `text` alone, and the cost is a second model call.
+    escalation_info = answer.get("escalation") or {}
     return {
         "seconds": round(elapsed, 2),
         "text": answer["text"],
         "refused": bool(answer["refused"]),
         "citations": [item["chunk_id"] for item in answer["citations"]],
         "attrs": answer["attrs"],
+        "escalated": escalation_info.get("outcome") or "none",
+        "escalation_seconds": escalation_info.get("seconds") or 0.0,
+        "finished_by": escalation_info.get("answerer") or "primary",
     }
 
 
@@ -94,6 +114,18 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="jsonl sink, appended and resumed")
     parser.add_argument("--timeout", type=float, default=300.0)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=0,
+        help="search window for the first pass; 0 keeps the pipeline's own (min is 1)",
+    )
+    parser.add_argument(
+        "--escalation",
+        default="off",
+        choices=("off", "auto"),
+        help="auto lets the pipeline's second answerer run when the first one refused",
+    )
     args = parser.parse_args()
 
     rows = [json.loads(line) for line in pathlib.Path(args.rows).read_text().splitlines() if line]
@@ -116,7 +148,8 @@ def main() -> int:
             query = question_of(row["prompt"])
             gold = row["meta"].get("reference") or ""
             try:
-                got = ask(client, args.endpoint, query, args.timeout)
+                window = {"k": args.k} if args.k else None
+                got = ask(client, args.endpoint, query, args.timeout, args.escalation, window)
             except (httpx.HTTPError, RuntimeError) as error:
                 record = {
                     "key": key,
@@ -165,7 +198,13 @@ def report(label: str, records: list[dict]) -> int:
     empty_silent = [record for record in refusing if not record["refused"]]
     cited = [record for record in answerable if record["citations"]]
 
+    rescued = [record for record in answerable if record.get("escalated") == "answered"]
     print(f"\n== {label}: {len(good)} rows, {len(failed)} failed")
+    if any(record.get("escalated") not in (None, "none") for record in good):
+        print(
+            f"  escalation        answered {len(rescued)}/{len(over_decline)}"
+            f"  still refused {sum(1 for r in refusing if r.get('escalated') == 'refused')}"
+        )
     print(f"  over-decline      {len(over_decline)}/{len(answerable)}")
     print(f"  refused correctly {len(refusing) - len(empty_silent)}/{len(refusing)}")
     print(f"  answered with cites {len(cited)}/{len(answerable)}")
