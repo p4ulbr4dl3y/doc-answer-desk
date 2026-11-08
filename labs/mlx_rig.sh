@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# The MLX stand: the same three ports the GGUF rig uses, served by Metal.
+#
+#   bash labs/mlx_rig.sh up      # start what is down, wait for every /health
+#   bash labs/mlx_rig.sh check   # report only, start nothing
+#   bash labs/mlx_rig.sh down    # stop the three processes this script started
+#
+# The ports are the spec's (labs/sft_spec.tmpl.yaml): 8098 embedder, 8090 reranker, 8081
+# answerer. Two of the three are llama.cpp shapes that MLX does not ship, so the embedder
+# and the reranker come from labs/mlx_servers.py; the answerer is mlx_vlm's own server,
+# which already speaks /v1/chat/completions and reads chat_template_kwargs.
+#
+# Nothing here is production and the interpreter is not in the repo: the MLX venv and the
+# converted model directories live outside it, so every path is an environment variable
+# with the value this Mac happens to have.
+set -uo pipefail
+
+MLX_PY=${MLX_PY:-/tmp/mlxrr/.venv/bin/python}
+MLX_MODELS=${MLX_MODELS:-/tmp/mlxrr}
+EMBED_MODEL=${EMBED_MODEL:-$MLX_MODELS/mlx-giga-bf16}
+RERANK_MODEL=${RERANK_MODEL:-$MLX_MODELS/mlx-rerank-fp16}
+CHAT_MODEL=${CHAT_MODEL:-$MLX_MODELS/mlx-lfm3-8bit}
+EMBED_PORT=${EMBED_PORT:-8098}
+RERANK_PORT=${RERANK_PORT:-8090}
+CHAT_PORT=${CHAT_PORT:-8081}
+LOG_DIR=${LOG_DIR:-$MLX_MODELS/logs}
+RUN_DIR=${RUN_DIR:-$MLX_MODELS/run}
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+
+mkdir -p "$LOG_DIR" "$RUN_DIR"
+PATH="$PATH:/opt/homebrew/bin"
+
+mode=${1:-check}
+
+code() { curl -s -m 5 -o /dev/null -w "%{http_code}" "$@" 2>/dev/null; }
+
+wait_for() { # name, url, tries
+    local name=$1 url=$2 tries=$3
+    for _ in $(seq 1 "$tries"); do
+        [ "$(code "$url")" = "200" ] && return 0
+        sleep 2
+    done
+    echo "$name never answered $url; log: $LOG_DIR/$name.log" >&2
+    return 1
+}
+
+start() { # name, port, command...
+    local name=$1 port=$2
+    shift 2
+    if [ "$(code "http://127.0.0.1:$port/health")" = "200" ]; then
+        echo "$name already up on :$port"
+        return 0
+    fi
+    ( cd "$HERE" && nohup "$@" >"$LOG_DIR/$name.log" 2>&1 & echo $! >"$RUN_DIR/$name.pid" )
+    wait_for "$name" "http://127.0.0.1:$port/health" 90
+}
+
+stop() { # name
+    local name=$1 pid
+    pid=$(cat "$RUN_DIR/$name.pid" 2>/dev/null) || true
+    if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
+        # The servers spawn no children of their own; one signal is enough for the group.
+        pkill -TERM -P "$pid" 2>/dev/null
+        kill -TERM "$pid" 2>/dev/null
+        echo "$name stopped (pid $pid)"
+    else
+        echo "$name not running"
+    fi
+    rm -f "$RUN_DIR/$name.pid"
+}
+
+up() {
+    local status=0
+    start embed "$EMBED_PORT" "$MLX_PY" labs/mlx_servers.py embed \
+        --model "$EMBED_MODEL" --port "$EMBED_PORT" || status=1
+    start rerank "$RERANK_PORT" "$MLX_PY" labs/mlx_servers.py rerank \
+        --model "$RERANK_MODEL" --port "$RERANK_PORT" || status=1
+    # Thinking stays off at the server as well as in the spec: the model reasons by default
+    # and would spend the whole `max_tokens` on `reasoning_content`.
+    start answerer "$CHAT_PORT" "$MLX_PY" -m mlx_vlm.server \
+        --model "$CHAT_MODEL" --host 127.0.0.1 --port "$CHAT_PORT" || status=1
+    return $status
+}
+
+check() {
+    local status=0 layer
+    for layer in "embed $EMBED_PORT" "rerank $RERANK_PORT" "answerer $CHAT_PORT"; do
+        set -- $layer
+        if [ "$(code "http://127.0.0.1:$1/health")" = "200" ]; then
+            printf '%-9s up   :%s\n' "$1" "$2"
+        else
+            printf '%-9s DOWN :%s\n' "$1" "$2"
+            status=1
+        fi
+    done
+    printf '%-9s %s\n' models "$(code "http://127.0.0.1:$CHAT_PORT/v1/models")"
+    return $status
+}
+
+case "$mode" in
+    up) up ;;
+    down) stop answerer; stop rerank; stop embed ;;
+    check) check ;;
+    *) echo "usage: $0 {up|down|check}" >&2; exit 2 ;;
+esac
