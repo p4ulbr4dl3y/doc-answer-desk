@@ -23,3 +23,9 @@ class GigaSettings(Spec):
     timeout_s: float = 120.0
     query_instruction: str = DEFAULT_QUERY_INSTRUCTION
     api_key: str = ""
+    # llama-server ignores the field, `giga-embeddings-mlx serve` requires it and 404s on a
+    # mismatch, so it is empty by default and left out of the body when it is. Setting it
+    # here is not free: `index_hash` hashes `stage.config` whole, so a spec that names a
+    # model gets a namespace of its own - every other stage and option being equal - and
+    # an index built before the change is not found again. Leave it empty for llama.cpp.
+    model: str = ""

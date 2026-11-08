@@ -74,6 +74,14 @@ def _wait_ready(url: str, proc: subprocess.Popen[bytes], log: Path) -> None:
 
 @pytest.fixture(scope="module")
 def server_url() -> Iterator[str]:
+    # A rig that is already up wins over starting one: `OCRRAG_EMBED_URL` points the suite
+    # at a running server of the same shape (Metal via `labs/mlx_rig.sh`, a remote fleet)
+    # and nothing is loaded or stopped here.
+    external = os.environ.get("OCRRAG_EMBED_URL")
+    if external:
+        yield external
+        return
+
     for path in (BINARY, MODEL):
         if not path.exists():
             pytest.skip(f"missing {path}")

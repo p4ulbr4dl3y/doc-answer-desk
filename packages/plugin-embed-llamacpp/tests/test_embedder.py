@@ -95,6 +95,44 @@ async def test_custom_instruction_is_used_and_documents_stay_clean():
     assert bodies == [["Instruct: найди ответ\nQuery: вопрос"], ["вопрос"]]
 
 
+async def test_model_field_is_absent_unless_configured():
+    """llama-server ignores `model`; the MLX one demands it. Absent, not empty, when unset."""
+    bodies: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        texts = body["input"]
+        return httpx.Response(200, json=payload([(i, vector(t)) for i, t in enumerate(texts)]))
+
+    embedder = await make(handler)
+    try:
+        await embedder.embed(["оплата"], EmbedOptions(), kind="document")
+    finally:
+        await embedder.aclose()
+
+    assert bodies == [{"input": ["оплата"]}]
+
+
+async def test_configured_model_is_sent_with_the_batch():
+    bodies: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        texts = body["input"]
+        return httpx.Response(200, json=payload([(i, vector(t)) for i, t in enumerate(texts)]))
+
+    embedder = await make(handler, model="Giga-Embeddings-instruct-480M-0826", batch=1)
+    try:
+        await embedder.embed(["оплата", "приёмка"], EmbedOptions(), kind="document")
+    finally:
+        await embedder.aclose()
+
+    assert [body["model"] for body in bodies] == ["Giga-Embeddings-instruct-480M-0826"] * 2
+    assert [body["input"] for body in bodies] == [["оплата"], ["приёмка"]]
+
+
 async def test_batches_follow_settings_and_keep_input_order():
     def shuffled(request: httpx.Request, texts: list[str]) -> httpx.Response:
         # server answers out of order on purpose: the client must re-sort by index

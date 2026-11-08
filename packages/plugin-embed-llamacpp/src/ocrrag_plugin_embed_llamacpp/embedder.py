@@ -120,7 +120,13 @@ class GigaEmbedder:
         self, client: httpx.AsyncClient, batch: Sequence[str]
     ) -> list[Embedding]:
         try:
-            response = await client.post(EMBEDDINGS_PATH, json={"input": list(batch)})
+            body: dict[str, object] = {"input": list(batch)}
+            # Omitted, not sent empty: llama-server is happy either way, an MLX server is
+            # not (`giga-embeddings-mlx serve` 404s on a mismatch), and the field is only
+            # there for the servers that demand it.
+            if self._settings.model:
+                body["model"] = self._settings.model
+            response = await client.post(EMBEDDINGS_PATH, json=body)
         except httpx.TransportError as exc:
             raise TransientError(f"giga: embeddings transport error: {exc}") from exc
         except httpx.HTTPError as exc:
