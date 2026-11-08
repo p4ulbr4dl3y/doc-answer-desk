@@ -14,6 +14,7 @@ import { KEEP_PLACE } from '@/lib/nav'
 import { corpusPages, documentName, documentOption, documentsLabel } from '@/lib/format'
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
+import { BOUNDS } from '@/lib/wire'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
 export function NewChatScreen() {
@@ -67,7 +68,12 @@ export function NewChatScreen() {
     })
   }
 
+  // The scope is a bounded list on the wire: a picker that built a longer one built a
+  // request the server answers with a 400.
+  const scopeFull = docs.length >= BOUNDS.maxFilterDocuments
+
   function addDocument(id: string) {
+    if (scopeFull || docs.includes(id)) return
     narrow({ docs: [...docs, id] })
   }
 
@@ -122,6 +128,7 @@ export function NewChatScreen() {
       documents={options}
       selected={selected}
       onAddDocument={addDocument}
+      scopeFull={scopeFull}
       onRemoveDocument={removeDocument}
       settings={
         <RequestSettings

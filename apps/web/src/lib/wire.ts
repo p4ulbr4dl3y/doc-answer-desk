@@ -200,4 +200,26 @@ export const BOUNDS = {
   defaultPageMaxSide: 1600,
   /** services.policy: largest raster long side. */
   maxPageMaxSide: 2400,
+  /** core.titles: characters in a document name the server accepts. */
+  maxTitleLength: 300,
+  /** services.policy: characters in a rename the server accepts. */
+  maxDocumentTitleChars: 300,
+  /** services.journal: characters in a dialogue name. */
+  sessionTitleChars: 80,
+  /** services.policy: tags one document may carry. */
+  maxDocumentAttrs: 32,
+  /** services.policy: characters in one tag. */
+  maxDocumentAttrChars: 64,
+  /** services.policy: documents one filter may name. */
+  maxFilterDocuments: 200,
+  /** services.keys: lifetime of a key issued without one. */
+  defaultKeyTtlDays: 90,
+  /** services.keys: the ceiling a deployment may lower; `/info` has the real one. */
+  maxKeyTtlDays: 365,
+}
+
+/** Server-side patterns a client compiles instead of restating. */
+export const PATTERNS = {
+  /** packages/session-jsonl: what a session id may be; the client mints some. */
+  sessionId: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$',
 }

@@ -43,6 +43,8 @@ type ComposerProps = {
   /** Documents the question is narrowed to; each one becomes a removable chip. */
   selected?: readonly DocumentOption[]
   onAddDocument?: (id: string) => void
+  /** The scope holds as many documents as the server accepts: attaching is over. */
+  scopeFull?: boolean
   onRemoveDocument?: (id: string) => void
   /** Extra request controls, rendered inside the settings popover. */
   settings?: ReactNode
@@ -68,6 +70,7 @@ export function Composer({
   documents = [],
   selected = [],
   onAddDocument,
+  scopeFull = false,
   onRemoveDocument,
   settings,
 }: ComposerProps) {
@@ -282,6 +285,13 @@ export function Composer({
             </span>
           ) : null}
         </div>
+
+        {scopeFull ? (
+          /* A button that would do nothing is a bug on screen; the sentence is the reason. */
+          <span className="text-caption text-ink-faint" data-scope-full>
+            Документов в вопросе уже максимум
+          </span>
+        ) : null}
 
         {offered.length > 0 && !pending ? (
           <Button

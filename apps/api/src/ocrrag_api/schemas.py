@@ -9,7 +9,6 @@ from typing import Annotated, Literal, Self
 from litestar.datastructures import UploadFile
 from ocrrag_core import Answer, SourceKind, TitleSource
 from ocrrag_services import (
-    DEFAULT_SEARCH_K,
     MAX_DOCUMENT_ATTR_CHARS,
     MAX_DOCUMENT_ATTRS,
     MAX_DOCUMENT_TITLE_CHARS,
@@ -30,10 +29,9 @@ from ocrrag_services import (
     SessionInfo,
     SourceInfo,
 )
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
 from ocrrag_services.jobs import JobKind, JobState
 from ocrrag_services.keys import MAX_KEY_NAME
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
@@ -134,7 +132,9 @@ class SearchRequest(ApiModel):
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
-    k: int = Field(default=DEFAULT_SEARCH_K, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
+    # Omitted rather than filled in by a client: the default window is this constant, and a
+    # copy in the browser would keep sending the old one after it changed here.
+    k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
     candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
     max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
 

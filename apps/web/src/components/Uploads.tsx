@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { UPLOAD_MEDIA_TYPES } from '@/lib/wire'
+import { BOUNDS, UPLOAD_MEDIA_TYPES } from '@/lib/wire'
 import { fileName, formatBytes, plural } from '@/lib/format'
 import type { Uploads } from '@/hooks/uploads'
 
@@ -98,7 +98,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
               <input
                 type="text"
                 value={draft.title}
-                maxLength={300}
+                maxLength={BOUNDS.maxTitleLength}
                 disabled={uploads.busy}
                 title={uploads.busy ? 'Идёт отправка файлов' : undefined}
                 onChange={(event) => uploads.retitle(draft.id, event.target.value)}

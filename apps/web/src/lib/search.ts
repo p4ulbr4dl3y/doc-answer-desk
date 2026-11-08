@@ -11,19 +11,27 @@ import { cleanSnippet } from '@/lib/answer'
 import { ORIGINS, parseTag } from '@/lib/corpus'
 import type { Origin } from '@/lib/corpus'
 import { matchCount, queryPattern } from '@/lib/document'
+import { BOUNDS } from '@/lib/wire'
 
 /**
  * One request, one corpus, in the normal case: a few hundred documents is a page a browser
  * draws without complaint, and a list that is fully loaded can state its size honestly
  * ("100 документов · 4 380 страниц"). Pagination is for the corpus that outgrows this.
  */
-export const CORPUS_PAGE_SIZE = 200
-export const MAX_PAGE_SIZE = 200
+export const CORPUS_PAGE_SIZE = BOUNDS.maxPageSize
+export const MAX_PAGE_SIZE = BOUNDS.maxPageSize
 
-/** The same bounds the API enforces (`services/src/ocrrag_services/service.py`). */
-export const DEFAULT_SEARCH_K = 10
-export const MAX_SEARCH_K = 50
-export const MAX_SEARCH_CANDIDATES = 200
+/**
+ * The bounds the API enforces, read from the module generated off `services.policy`.
+ *
+ * These were five hand-written numbers above a comment saying they matched the API — which
+ * is a copy with a promise attached, and a promise is not a gate. A change on the server now
+ * changes `wire.ts`, and `make ui-check` fails until this file is regenerated.
+ */
+export const DEFAULT_SEARCH_K = BOUNDS.defaultSearchK
+export const MIN_SEARCH_K = BOUNDS.minSearchK
+export const MAX_SEARCH_K = BOUNDS.maxSearchK
+export const MAX_SEARCH_CANDIDATES = BOUNDS.maxSearchCandidates
 
 type Raw = Record<string, unknown>
 

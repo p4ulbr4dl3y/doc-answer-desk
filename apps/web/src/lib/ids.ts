@@ -1,6 +1,14 @@
-/** Session ids are minted by the client, so the rule from the published schema lives here. */
+/** Session ids are minted by the client, so the rule comes from the server that stores them. */
 
-const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+import { PATTERNS } from '@/lib/wire'
+
+/**
+ * `SESSION_ID_PATTERN` from `packages/session-jsonl`, compiled rather than restated.
+ *
+ * The pattern used to be written out here and kept honest by a test. A test can be skipped;
+ * a value compiled from the same string cannot disagree.
+ */
+const SESSION_ID = new RegExp(PATTERNS.sessionId)
 
 export function isSessionId(value: string): boolean {
   return SESSION_ID.test(value)

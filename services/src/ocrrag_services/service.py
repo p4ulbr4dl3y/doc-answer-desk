@@ -36,6 +36,7 @@ from ocrrag_lib_storage import (
 from pydantic import ValidationError
 
 from .blobs import default_blobs
+from .keys import DEFAULT_KEY_TTL_DAYS, max_key_ttl_days
 from .models import PageImage, ServiceModel, SourceBytes
 from .policy import (
     DEFAULT_PAGE_MAX_SIDE,
@@ -79,6 +80,7 @@ from .views import (
     DocumentPages,
     DocumentReview,
     IngestReport,
+    KeyTtlDays,
     OriginFacet,
     PageLayout,
     PageReviewView,
@@ -187,6 +189,11 @@ class PipelineService:
                 StageInfo(port=stage.port, plugin=stage.plugin) for stage in described.stages
             ),
             escalation=described.escalation,
+            key_ttl=KeyTtlDays(
+                # The default is what an issued key gets; the max is what a form may offer.
+                default=min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days()),
+                max=max_key_ttl_days(),
+            ),
         )
 
     async def ingest_paths(
