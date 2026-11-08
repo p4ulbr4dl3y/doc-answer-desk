@@ -17,7 +17,14 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "labs"))
 
-from deep_reward import Turn, cites, evidence_ids, is_refusal, score
+from deep_reward import (
+    W_ANSWERED_WITHOUT_FACT,
+    Turn,
+    cites,
+    evidence_ids,
+    is_refusal,
+    score,
+)
 
 # Two chunks: one was shown to the model, one exists in the corpus but never entered the window.
 SEEN = "aaaaaaaabbbbbbbb"
@@ -82,9 +89,40 @@ def test_invented_citation_cancels_the_fact() -> None:
 
 
 def test_wrong_number_is_not_rescued_by_a_real_citation() -> None:
+    # And it no longer costs nothing: the window never held the answer, so this is a guess wearing
+    # the citation of a real chunk. Scoring it 0.0 against -0.5 for declining is what taught the
+    # policy to answer anyway (docs/experiments/2026-11-09-v2-hybrid-seam.md).
     result = run(final(f"{WRONG} [{SEEN}]."))
     assert result.terms["fact"] == 0.0
     assert result.terms["cited"] == 0.0
+    assert result.terms["answered_without_fact"] == W_ANSWERED_WITHOUT_FACT
+    assert result.total == W_ANSWERED_WITHOUT_FACT
+
+
+def test_answering_without_the_fact_costs_more_than_declining() -> None:
+    """The order GRPO learns: a wrong answer must not beat an honest refusal on the same row."""
+    answered = run(final(f"{WRONG} [{SEEN}]."))
+    declined = run(refusal(), answerable=True)
+    assert declined.terms["gave_up"] == -0.5
+    assert answered.total < declined.total
+
+
+def test_a_fact_in_the_window_keeps_an_unmatched_answer_off_the_penalty() -> None:
+    # `fact_in` is lexical, so a grounded answer phrased in its own words fails it. When the fact
+    # *was* in front of the model the row keeps its old score - it is not punished twice.
+    result = run(final(f"{WRONG} [{SEEN}]."), fact_visible=True)
+    assert "answered_without_fact" not in result.terms
+    assert result.total == 0.0
+
+
+def test_an_empty_reference_is_neither_paid_nor_punished() -> None:
+    result = score(
+        final(f"{WRONG} [{SEEN}]."),
+        reference="",
+        category=CATEGORY,
+        fact_visible=False,
+    )
+    assert "answered_without_fact" not in result.terms
     assert result.total == 0.0
 
 

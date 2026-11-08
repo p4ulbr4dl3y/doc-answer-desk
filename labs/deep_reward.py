@@ -42,6 +42,12 @@ W_REFUSAL_RIGHT = 1.0
 W_SEARCH_FOUND = 1.0
 W_INVENTED_CITATION = -1.0
 W_GAVE_UP = -0.5
+# Below `W_GAVE_UP` on purpose: a refusal that gives up when the fact was one search away costs
+# -0.5, and an answer whose window never held the fact has to cost *more* than that, or the policy
+# learns to answer anyway. It did: on the v2 fold five confident answers took a neighbouring cell
+# and were scored 0.0 against -0.5 for declining, while the reader cannot tell them from a right
+# answer (docs/experiments/2026-11-09-v2-hybrid-seam.md).
+W_ANSWERED_WITHOUT_FACT = -0.75
 
 
 @dataclass(frozen=True)
@@ -161,4 +167,9 @@ def score(
         # An uncited answer is unverifiable by the reader, so it earns the fact but not the
         # citation half. It is not negative: the number may well be right.
         terms["uncited"] = -0.25
+    if reference and not has_fact and not fact_visible:
+        # Nothing put the answer in front of the model and the answer does not contain it: that is
+        # a guess, not a retrieval, and it reads exactly like a citation of the right cell. An
+        # empty reference is left alone - there is nothing to have missed.
+        terms["answered_without_fact"] = W_ANSWERED_WITHOUT_FACT
     return Score(total=sum(terms.values()), terms=terms)
