@@ -147,7 +147,10 @@ class AgentSettings(Spec):
     max_tokens: int = Field(default=1024, ge=1)
     timeout_s: float = Field(default=120.0, gt=0)
     api_key: str = ""
-    search_k: int = Field(default=8, ge=1, le=40)
+    # 6 is the budget every traced searcher row was written against (`searcher_spec.tmpl.yaml`,
+    # `tools_sha256 1ef2b14b...`): a default of 8 makes the served tool schema differ from the one
+    # the set teaches, and the set cannot tell you - it only says `k maximum: 6`.
+    search_k: int = Field(default=6, ge=1, le=40)
     # Three reformulations is where fusion stops paying: each adds an embedding and a
     # dense pass, while the rerank pool stays capped, so cost grows linearly and quality
     # barely moves past three. Neighbouring paraphrases are also where a model starts
