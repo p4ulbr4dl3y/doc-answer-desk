@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'darwin'",
@@ -31,6 +31,7 @@ members = [
     "ocrrag-lib-uocr-format",
     "ocrrag-plugin-answerer-agent",
     "ocrrag-plugin-answerer-plain",
+    "ocrrag-plugin-answerer-rewrite",
     "ocrrag-plugin-chunker-layout",
     "ocrrag-plugin-connector-files",
     "ocrrag-plugin-contextualizer-llm",
@@ -1569,6 +1570,27 @@ requires-dist = [
 name = "ocrrag-plugin-answerer-plain"
 version = "0.0.1"
 source = { editable = "packages/plugin-answerer-plain" }
+dependencies = [
+    { name = "httpx" },
+    { name = "ocrrag-core" },
+    { name = "ocrrag-lib-answer" },
+    { name = "ocrrag-lib-llm" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27,<1" },
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-answer", editable = "packages/lib-answer" },
+    { name = "ocrrag-lib-llm", editable = "packages/lib-llm" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[[package]]
+name = "ocrrag-plugin-answerer-rewrite"
+version = "0.0.1"
+source = { editable = "packages/plugin-answerer-rewrite" }
 dependencies = [
     { name = "httpx" },
     { name = "ocrrag-core" },
