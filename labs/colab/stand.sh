@@ -18,6 +18,9 @@
 #   --shards N   how many clients (must match the server's `--slots`; 5 = 4 slots + one spare)
 #   --mode       answer | search
 #   --limit N    first N rows only (a smoke run, not a stand)
+#   --temperature T  sampling temperature; unset means 0.0 (greedy). Best-of-N and RS need the
+#                same rows answered several times, and a greedy run answers them the same way,
+#                so the sampler's half of the experiment exists only at T > 0.
 #   --endpoint   the model server; default :8083 inside the box
 #   --env        the retrieval environment; for `--mode answer` the stub is enough
 #   --token-file file holding the environment's token
@@ -30,6 +33,7 @@ SHARDS=${SHARDS:-4}
 MODE=${MODE:-answer}
 LIMIT=${LIMIT:-0}
 MAX_NEW=${MAX_NEW:-512}
+TEMPERATURE=${TEMPERATURE:-}
 ENDPOINT=${ENDPOINT:-http://127.0.0.1:8083}
 ENV_URL=${ENV_URL:-http://127.0.0.1:9101}
 TOKEN_FILE=${TOKEN_FILE:-$REPO/.env.token}
@@ -44,6 +48,7 @@ while [ $# -gt 0 ]; do
         --mode) MODE="$2"; shift 2 ;;
         --limit) LIMIT="$2"; shift 2 ;;
         --max-new) MAX_NEW="$2"; shift 2 ;;
+        --temperature) TEMPERATURE="$2"; shift 2 ;;
         --endpoint) ENDPOINT="$2"; shift 2 ;;
         --env) ENV_URL="$2"; shift 2 ;;
         --token-file) TOKEN_FILE="$2"; shift 2 ;;
@@ -98,7 +103,7 @@ print(json.dumps({"rows": len(lines), "shards": shards, "size": size}))
 PY
 }
 
-echo "stand: rows=$ROWS shards=$SHARDS mode=$MODE endpoint=$ENDPOINT env=$ENV_URL"
+echo "stand: rows=$ROWS shards=$SHARDS mode=$MODE temperature=${TEMPERATURE:-0.0} endpoint=$ENDPOINT env=$ENV_URL"
 echo "split: $(split_rows)"
 
 started=$(date +%s)
@@ -111,6 +116,7 @@ for index in $(seq 0 $((SHARDS - 1))); do
         --url "$ENV_URL" \
         --token-file "$TOKEN_FILE" \
         --max-new "$MAX_NEW" \
+        ${TEMPERATURE:+--temperature "$TEMPERATURE"} \
         --out "$WORK/out-$index.jsonl" \
         >"$WORK/log-$index.txt" 2>&1 &
     pids+=("$!")

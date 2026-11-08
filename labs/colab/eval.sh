@@ -20,6 +20,9 @@
 # `--mode search` needs the environment reachable *from the box*: reverse the tunnel
 # (`bash labs/colab/tunnel.sh reverse`) and pass `--env-url http://127.0.0.1:9101`.
 #
+# A sampler run (best-of-N, RS) passes `--temperature 0.7`; the default is greedy, and greedy
+# answers the same row the same way, so five greedy runs are one run paid five times.
+#
 # Ports. `colabx` has no port-forward of its own; the tunnel is `labs/colab/tunnel.sh`, and this
 # script does not need it - the clients run inside the box. That is also why the health checks
 # below ask the box, not the Mac: the Mac's own :8083 would answer for a server it does not have.
@@ -42,6 +45,7 @@ SERVE_CTX=${SERVE_CTX:-}
 # thinking and tool calls). `CTX` below is a different thing: what the live server reports.
 MODE=${MODE:-answer}
 LIMIT=${LIMIT:-0}
+TEMPERATURE=${TEMPERATURE:-}
 NAME=""
 ENV_URL=${ENV_URL:-stub}
 HUB_ENV=${HUB_ENV:-p4ulbr4dl3y/ocrrag-deep-env}
@@ -61,6 +65,7 @@ while [ $# -gt 0 ]; do
         --shards) SHARDS="$2"; shift 2 ;;
         --mode) MODE="$2"; shift 2 ;;
         --limit) LIMIT="$2"; shift 2 ;;
+        --temperature) TEMPERATURE="$2"; shift 2 ;;
         --name) NAME="$2"; shift 2 ;;
         --env-url) ENV_URL="$2"; shift 2 ;;
         --wait) WAIT="$2"; shift 2 ;;
@@ -290,7 +295,8 @@ echo "== 4/5 прогон =="
 BOX_OUT="$BOX/runs/$NAME.jsonl"
 jstart "$(driver "stand-$NAME" bash "$BOX/labs/colab/stand.sh" \
     --rows "$BOX_ROWS" --out "$BOX_OUT" --shards "$SHARDS" --mode "$MODE" --limit "$LIMIT" \
-    --env "$ENV_BOX" --token-file "$BOX/.env.token" --repo "$BOX")" "stand-$NAME" \
+    --env "$ENV_BOX" --token-file "$BOX/.env.token" --repo "$BOX" \
+    ${TEMPERATURE:+--temperature "$TEMPERATURE"})" "stand-$NAME" \
     || { echo "job start упал" >&2; exit 1; }
 colab job wait "stand-$NAME" --timeout "$WAIT" 2>&1 | tail -45
 
