@@ -35,15 +35,22 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
-from .postgres import PG_CONNECTION_OPTIONS
 from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn
+from .postgres import PG_CONNECTION_OPTIONS
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .snippet import ELLIPSIS, LEAD_CHARS, SNIPPET_CHARS, citation_snippet, match_window
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
 from .tables import attach_tables, parse_tables
-from .titles import MAX_TITLE_LENGTH, document_title, normalize_title, resolve_title
+from .titles import (
+    MAX_TITLE_LENGTH,
+    document_display_name,
+    document_title,
+    file_label,
+    normalize_title,
+    resolve_title,
+)
 from .tracing import NULL_TRACER, NullTracer, Tracer
 from .types import (
     AgentStep,
@@ -206,8 +213,10 @@ __all__ = [
     "corrected_pages",
     "dedupe_by_document",
     "derive_namespace",
+    "document_display_name",
     "document_title",
     "estimate_tokens",
+    "file_label",
     "hash_spec",
     "index_hash",
     "keep_corrected_pages",

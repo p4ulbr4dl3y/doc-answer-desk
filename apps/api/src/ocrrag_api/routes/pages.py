@@ -268,6 +268,7 @@ def _pages_response(view: DocumentPages) -> PagesResponse:
         origin=view.origin,
         page_count=view.page_count,
         pages=tuple(_page_response(page) for page in view.pages),
+        display_name=view.display_name,
     )
 
 

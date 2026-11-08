@@ -24,6 +24,7 @@ from ocrrag_core import (
 )
 from ocrrag_lib_storage import UPLOAD_URI_PREFIX, sniff_media_type
 
+from ..naming import corpus_name
 from ..policy import (
     DEFAULT_PAGE_SIZE,
     MAX_CORPUS_QUERY_CHARS,
@@ -47,7 +48,6 @@ from ..views import (
     ScanReport,
     SourceChange,
     SourceGone,
-    _corpus_name,
 )
 from .checks import _check_document_attrs, _check_range
 from .ingest import _indexed_by_source
@@ -335,17 +335,17 @@ async def document_page(
             stat for stat in stats if matches_corpus_filters(stat, wanted_origins, wanted_attrs)
         ]
     if sort == "title":
-        stats.sort(key=lambda stat: (_corpus_name(stat).casefold(), stat.document_id))
+        stats.sort(key=lambda stat: (corpus_name(stat).casefold(), stat.document_id))
     elif sort == "pages":
         stats.sort(
             key=lambda stat: (
                 -(stat.page_to - stat.page_from),
-                _corpus_name(stat).casefold(),
+                corpus_name(stat).casefold(),
                 stat.document_id,
             )
         )
     elif sort == "chunks":
-        stats.sort(key=lambda stat: (-stat.chunks, _corpus_name(stat).casefold(), stat.document_id))
+        stats.sort(key=lambda stat: (-stat.chunks, corpus_name(stat).casefold(), stat.document_id))
     total = len(stats)
     if after is not None:
         position = next(

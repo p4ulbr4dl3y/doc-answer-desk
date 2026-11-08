@@ -211,24 +211,17 @@ export function fileLabel(source: string): string {
 }
 
 /**
- * How a document is named on screen: its own title when the OCR found one, else the source
- * name the ingest recorded, else an honest "Документ без названия". A client must not
- * invent a name from a slug, a hash or the first line of text (ADR-0032).
+ * The name a document is printed under: the one the server decided.
+ *
+ * The precedence used to be written here, and the corpus cursor and the CLI each carried a
+ * copy that disagreed, so one document had two names. The rule is now
+ * `ocrrag_core.titles.document_display_name`, and it travels as `display_name`. This
+ * function prints that value and nothing else: a payload without one gets the honest
+ * "Документ без названия" rather than a name the browser invented from a slug or a hash
+ * (ADR-0032).
  */
-export function documentName(doc: {
-  document_id: string
-  title?: string | undefined
-  heading?: string | undefined
-  source_name?: string | undefined
-  source?: string | undefined
-}): string {
-  return (
-    doc.title ||
-    doc.heading ||
-    fileLabel(doc.source_name ?? '') ||
-    fileLabel(doc.source ?? '') ||
-    'Документ без названия'
-  )
+export function documentName(doc: { display_name?: string | undefined }): string {
+  return doc.display_name?.trim() || 'Документ без названия'
 }
 
 /**
@@ -344,8 +337,7 @@ export type DocumentOption = {
  */
 export function documentOption(doc: {
   document_id: string
-  title?: string | undefined
-  heading?: string | undefined
+  display_name?: string | undefined
   source_name?: string | undefined
   source?: string | undefined
 }): DocumentOption {
@@ -359,6 +351,7 @@ export function documentOption(doc: {
 export function documentNames(
   documents: readonly {
     document_id: string
+    display_name?: string | undefined
     title?: string | undefined
     source_name?: string | undefined
     source?: string | undefined

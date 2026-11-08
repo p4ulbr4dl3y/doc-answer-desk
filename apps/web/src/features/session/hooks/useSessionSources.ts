@@ -33,9 +33,9 @@ export function useSessionSources({
     const refs = new Map<string, { title: string; pages: number }>()
     for (const document of corpus.data?.documents ?? []) {
       refs.set(document.document_id, {
-        // The document screen names a page by the heading the OCR read; a citation tab
-        // that used the upload's file name instead would look like another document.
-        title: document.heading?.trim() || documentName(document),
+        // One document, one name: the server's `display_name`, which is what the corpus
+        // row prints. A tab that preferred the OCR heading renamed it mid-dialogue.
+        title: documentName(document),
         pages: document.page_to - document.page_from + 1,
       })
     }
@@ -72,7 +72,7 @@ export function useSessionSources({
         refs.set(documentId, { title: null, missing: true })
       } else {
         refs.set(documentId, {
-          title: data.heading?.trim() || documentName(data),
+          title: documentName(data),
           missing: false,
           pages: data.page_count,
         })

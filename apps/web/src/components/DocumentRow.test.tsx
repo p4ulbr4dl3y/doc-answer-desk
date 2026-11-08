@@ -24,6 +24,7 @@ function document(overrides: Partial<DocumentInfo> = {}): DocumentInfo {
     page_to: 56,
     source: 'upload:konst.pdf',
     source_name: 'konst.pdf',
+    display_name: 'КОНСТИТУЦИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ',
     title: 'КОНСТИТУЦИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ',
     title_source: 'ocr',
     heading: '',

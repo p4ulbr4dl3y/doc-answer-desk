@@ -1075,6 +1075,8 @@ export interface components {
             chunks: number;
             /** @default  */
             content_hash: string;
+            /** @default  */
+            display_name: string;
             document_id: string;
             /** @default  */
             heading: string;
@@ -1164,6 +1166,8 @@ export interface components {
         /** IngestReport */
         IngestReport: {
             chunks: number;
+            /** @default  */
+            display_name: string;
             document_id: string;
             /** @default  */
             heading: string;
@@ -1352,6 +1356,8 @@ export interface components {
         PagesResponse: {
             /** @default  */
             content_hash: string;
+            /** @default  */
+            display_name: string;
             document_id: string;
             /** @default  */
             heading: string;
