@@ -95,7 +95,7 @@ error`, а стенд при этом отдаёт закэшированные 
 
 | набор | строк | где | чем восстанавливается |
 |---|---:|---|---|
-| `plain-v9` | **2742** | `~/.cache/ocrrag/sft/dataset/plain-v9`, HF `ocrrag-deep-env/plain-v9` | `labs/merge_sets.py` из `plain-v8` + поставки firebat |
+| `plain-v9` | **2742** | `~/.cache/ocrrag/sft/dataset/plain-v9`, HF `ocrrag-deep-env/plain-v9` | `labs/merge_sets.py` из `plain-v8` + поставки firebat; прочитан `labs/plain_set_audit.py` (`plain-v9/audit.txt` на HF) |
 | `plain-v8` | 2576 | `~/.cache/ocrrag/sft/dataset/plain-v8`, HF `ocrrag-deep-env/plain-v8` | `labs/plain_v8.py` + `labs/merge_sets.py`, корпус `:5432` |
 | `plain-v8-raw` | 2576 | рядом, промежуточный | тот же сборщик до мерджа |
 | `search-v9` | 1496 | `~/.cache/ocrrag/sft/dataset/search-v9`, HF `ocrrag-deep-env/search-v9` | `labs/merge_sets.py --shape search` из `ocrrag-searcher/dataset/searcher-v2`, пересобран 10 ноября (см. ниже) |
@@ -122,10 +122,21 @@ uv run --with jinja2 --with tokenizers --with transformers \
     --db postgresql://yegor@127.0.0.1:5432/ocrrag        # PASS 4/4: identity, shape, splits, evidence
 ```
 
+Для plain - так же, только своим чекером (той же формы, что требует LFM3):
+
+```
+uv run --with jinja2 --with tokenizers --with transformers \
+    python labs/deep_preflight.py --dir ~/.cache/ocrrag/sft/dataset/plain-v9 --shape plain --window 25856
+.venv/bin/python labs/plain_set_audit.py --dir ~/.cache/ocrrag/sft/dataset/plain-v9
+```
+
 Preflight для формы `search` строковые гейты **не выполняет** - он делегирует их сборщику
-(`deep_preflight.py:379`), поэтому `PASS 9/9` сам по себе не значит, что набору можно учить.
-Читает готовый набор `labs/search_set_audit.py`: identity из схемы тула, форма трейса, сплиты и
-доказательства (`stop` показывает свой факт, `give-up` не показывает свой документ).
+(`deep_preflight.py:379`), для формы `plain` - сборщику и мерджеру. Поэтому `PASS 9/9` сам по
+себе не значит, что набору можно учить. Файл читают
+`labs/search_set_audit.py` (identity из схемы тула, форма трейса, сплиты, доказательства) и
+`labs/plain_set_audit.py` (метки отказов против окна, цитаты, числа цели, клетки, сплиты).
+`labs/sft_lint.py` на форме `messages/target` честно отказывается (код 2) вместо того, чтобы
+падать.
 
 ## Чего здесь нет и почему
 
