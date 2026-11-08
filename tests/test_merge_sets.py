@@ -55,6 +55,34 @@ def plain_row(
     }
 
 
+def search_tools(k: int = 6) -> list[dict]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "search_documents",
+                "parameters": {
+                    "properties": {
+                        "queries": {"type": "array"},
+                        "k": {"type": "integer", "maximum": k},
+                    },
+                    "required": ["queries"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "finish_search",
+                "parameters": {
+                    "properties": {"found": {"type": "boolean"}},
+                    "required": ["found"],
+                },
+            },
+        },
+    ]
+
+
 def search_row(
     *,
     row_id: str = "s1",
@@ -63,29 +91,44 @@ def search_row(
     split: str = "train",
     found: bool = True,
     index_hash: str = "a",
+    chunk: str = "1111111111111111",
+    reference: str = "пять рублей",
+    block_text: str | None = None,
+    visible_chunk: str | None = None,
+    visible_document: str | None = None,
+    top_level_id: bool = True,
 ) -> dict:
-    return {
-        "id": row_id,
+    shown = chunk if visible_chunk is None else visible_chunk
+    shown_document = document if visible_document is None else visible_document
+    body = reference if block_text is None else block_text
+    block = "" if not shown else f"[{shown}] document={shown_document} pages=1-1\n{body}"
+    row = {
         "prompt": [
             {"role": "system", "content": "sys"},
-            {"role": "user", "content": "Вопрос: сколько"},
+            {"role": "user", "content": f"Вопрос: сколько\n\n{block}"},
         ],
         "completion": [{"role": "assistant", "content": "{}"}],
-        "tools": [{"type": "function"}],
+        "tools": search_tools(),
         "meta": {
             "id": row_id,
             "variant": variant,
             "query": "сколько",
             "document_id": document,
+            "source_chunk_id": chunk,
+            "reference": reference,
             "split": split,
             "found_verbatim": found,
             "found_by_source_chunk": found,
+            "unanswerable": variant == "give-up",
             "index_hash": index_hash,
             "template_sha256": "t",
-            "tools_sha256": "x",
-            "search_k": 6,
         },
     }
+    if top_level_id:
+        # Only the fixtures carry this: the shipped rows keep their name in `meta.id`, and a gate
+        # that reads the top-level key silently degrades to file order on real data.
+        row["id"] = row_id
+    return row
 
 
 def write(directory: pathlib.Path, rows: list[dict]) -> pathlib.Path:
@@ -167,7 +210,7 @@ def test_a_give_up_row_that_found_the_fact_is_dropped() -> None:
 
 
 def test_a_mid_trace_prompt_is_a_legal_state() -> None:
-    row = search_row()
+    row = search_row(variant="search")
     row["prompt"] = [
         {"role": "system", "content": "sys"},
         {"role": "assistant", "content": "call"},
@@ -190,6 +233,97 @@ def test_a_cap_trims_a_family_inside_every_split(tmp_path: pathlib.Path) -> None
     assert counts["val"] == 5
     assert counts["test"] == 5
     assert dropped["cap-stop"] == 15
+
+
+def test_a_cap_picks_by_seed_and_not_by_file_order(tmp_path: pathlib.Path) -> None:
+    """The shipped rows keep their name in `meta.id`; a cap that reads the top-level `id` sees
+
+    the same key for every row and keeps a prefix of the file instead of a sample.
+    """
+    rows = [
+        # The two halves of the family sit in file order, as the buckets do in a real delivery.
+        (str(tmp_path), search_row(row_id=f"a{index}", top_level_id=False))
+        for index in range(10)
+    ] + [(str(tmp_path), search_row(row_id=f"b{index}", top_level_id=False)) for index in range(10)]
+    kept = merge_sets.apply_caps(
+        list(rows), {"stop": 10}, shape="search", dropped=__import__("collections").Counter()
+    )
+    ids = [merge_sets.row_id(row) for _, row in kept]
+    prefix = [merge_sets.row_id(row) for _, row in rows][:10]
+    assert len(ids) == 10
+    assert ids != prefix, "the cap kept the head of the file, so the seed is not picking rows"
+    assert (
+        merge_sets.apply_caps(
+            list(rows), {"stop": 10}, shape="search", dropped=__import__("collections").Counter()
+        )
+        == kept
+    )
+
+
+def test_a_stop_without_its_fact_on_screen_is_dropped() -> None:
+    row = search_row(reference="1682 реки и ручьёв", block_text="климат области и осадки")
+    dropped = __import__("collections").Counter()
+    kept = merge_sets.merge([("base", row)], shape="search", dropped=dropped)
+    assert kept == []
+    assert dropped["stop-without-fact"] == 1
+
+
+def test_a_stop_reads_the_fact_from_the_numbers_the_renderer_wrote() -> None:
+    row = search_row(reference="1 682 реки", block_text="всего 1682 реки и ручьёв")
+    assert merge_sets.search_shape(row) == ""
+
+
+def test_a_stop_whose_source_chunk_is_not_on_screen_is_dropped() -> None:
+    row = search_row(visible_chunk="2222222222222222")
+    dropped = __import__("collections").Counter()
+    merge_sets.merge([("base", row)], shape="search", dropped=dropped)
+    assert dropped["stop-without-source-chunk"] == 1
+
+
+def test_a_give_up_row_that_shows_its_own_document_is_dropped() -> None:
+    row = search_row(variant="give-up", found=False, visible_document="doc1")
+    assert merge_sets.search_shape(row) == "give-up-own-document"
+
+
+def test_a_search_row_that_already_holds_the_reference_is_dropped() -> None:
+    row = search_row(variant="search", reference="в конце года доля выросла до 70 процентов")
+    assert merge_sets.search_shape(row) == "search-with-reference"
+
+
+def test_a_tools_identity_is_read_from_the_schema_the_row_carries() -> None:
+    row = search_row(top_level_id=False)
+    identity = merge_sets.provenance([("base", row)], "search")
+    assert list(identity["tools_sha256"]["values"]) == [f'"{merge_sets.tools_hash(row)}"']
+    assert identity["search_k"]["values"] == {"6": 1}
+    assert identity["tools_sha256"]["unique"]
+    assert identity["search_k"]["unique"]
+
+
+def test_a_row_whose_declared_schema_is_not_its_own_is_dropped() -> None:
+    row = search_row()
+    row["meta"]["tools_sha256"] = "deadbeef"
+    assert merge_sets.search_shape(row) == "tools-mismatch"
+
+
+def test_a_row_without_an_id_is_not_a_row() -> None:
+    row = search_row()
+    row["meta"].pop("id")
+    row.pop("id")
+    dropped = __import__("collections").Counter()
+    kept = merge_sets.merge([("base", row)], shape="search", dropped=dropped)
+    assert kept == []
+    assert dropped["no-row-id"] == 1
+
+
+def test_the_fact_in_prompt_flag_is_measured_on_the_delivered_prompt() -> None:
+    row = search_row(variant="search", block_text="климат области", reference="пять рублей")
+    row["meta"]["fact_in_prompt"] = True
+    kept = merge_sets.merge(
+        [("base", row)], shape="search", dropped=__import__("collections").Counter()
+    )
+    meta = kept[0][1]["meta"]
+    assert meta["fact_in_prompt"] is False
+    assert meta["fact_in_prompt_declared"] is True
 
 
 def test_provenance_is_read_per_world() -> None:

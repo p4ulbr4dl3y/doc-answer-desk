@@ -13,7 +13,15 @@ door a new batch comes through, for both plain and search:
 3. **dedupe** - one row per (question, window); the same prompt with two labels drops *both*.
 4. **split** - a document may live in exactly one split; a newcomer inherits the existing map, and
    a clash stops the merge instead of being silently re-split.
-5. **caps** - deterministic, seeded, applied to whole families, and reported per family.
+5. **caps** - deterministic, seeded, applied to whole families, and reported per family. The
+   seed picks rows by `meta.id`; the top-level `id` exists only in test fixtures, and reading it
+   silently turned the cap into "the first N rows of the file" (see `2026-11-10-search-v9-rebuild`).
+6. **evidence** - a `stop` row must show the fact it claims to hold, a `give-up` row must not show
+   its own document, and a `search` row must not already hold the reference. Each is one gate
+   below, and each was found by auditing a set the report called green.
+
+Identity (`tools_sha256`, `search_k`) is read from the row itself - the tool schema it carries -
+because a report that says `null` and calls it "unique" proves nothing.
 
     python labs/merge_sets.py --shape plain --out ~/.cache/ocrrag/sft/dataset/plain-v9 \
         --base ~/.cache/ocrrag/sft/dataset/plain-v8 \
@@ -81,6 +89,78 @@ def prompt_hash(row: dict) -> str:
     return hashlib.sha1(content.encode()).hexdigest()
 
 
+BLOCK_HEADER = re.compile(r"\[([0-9a-f]{16})\] document=(\S+) pages=\S+\n")
+THOUSANDS = re.compile(r"(?<=\d)[\s\u00a0](?=\d{3})")
+NUMBERS = re.compile(r"\d+[.,]?\d*")
+WORDS = re.compile(r"[a-z\u0430-\u044f\u0451]{4,}")
+
+
+def row_id(row: dict) -> str:
+    """A row's name is `meta.id`; the top-level `id` is a test fixture, not the shipped shape."""
+    meta = row.get("meta") or {}
+    return str(meta.get("id") or row.get("id") or "")
+
+
+def tools_hash(row: dict) -> str:
+    tools = row.get("tools") or []
+    return hashlib.sha256(
+        json.dumps(tools, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+
+
+def tool_search_k(row: dict) -> int | None:
+    """The `k` budget is written in the tool schema, so it is read there and not from a report."""
+    for tool in row.get("tools") or []:
+        function = tool.get("function") or {}
+        if function.get("name") != "search_documents":
+            continue
+        properties = (function.get("parameters") or {}).get("properties") or {}
+        maximum = (properties.get("k") or {}).get("maximum")
+        if isinstance(maximum, int):
+            return maximum
+    return None
+
+
+def rendered_blocks(row: dict) -> dict[str, tuple[str, str]]:
+    """Every fragment the model actually sees, keyed by chunk id, with its document id."""
+    blocks: dict[str, tuple[str, str]] = {}
+    for message in turns(row):
+        content = message.get("content") or ""
+        hits = list(BLOCK_HEADER.finditer(content))
+        for index, hit in enumerate(hits):
+            end = hits[index + 1].start() if index + 1 < len(hits) else len(content)
+            blocks.setdefault(hit.group(1), (hit.group(2), content[hit.end() : end]))
+    return blocks
+
+
+def numbers(text: str) -> set[str]:
+    flat = THOUSANDS.sub("", fold(text))
+    # `23,3%` in the reference and `23.3%` in the chunk are the same number to a reader.
+    return {value.replace(",", ".") for value in NUMBERS.findall(flat)}
+
+
+def fact_readable(text: str, reference: str) -> bool:
+    """Is the reference readable in the text the model was shown?"""
+    wanted = fold(reference)
+    if not wanted:
+        return False
+    visible = fold(text)
+    if wanted in visible:
+        return True
+    digits = numbers(wanted)
+    if digits and digits <= numbers(visible):
+        return True
+    # A reference copied out of a table loses its punctuation and word order on the way in, so
+    # the last measure is how much of its long-word vocabulary survived - not exact wording.
+    words = WORDS.findall(wanted)
+    return bool(words) and sum(word in visible for word in words) / len(words) >= 0.8
+
+
+def reference_readable(row: dict) -> bool:
+    visible = "\n".join(str(message.get("content") or "") for message in turns(row))
+    return fact_readable(visible, str((row.get("meta") or {}).get("reference") or ""))
+
+
 def plain_shape(row: dict) -> str:
     messages = row.get("messages") or []
     target = row.get("target")
@@ -109,10 +189,41 @@ def search_shape(row: dict) -> str:
         return "shape-no-tools"
     if variant not in {"search", "stop", "give-up"}:
         return "shape-variant"
+    declared = meta.get("tools_sha256")
+    if declared and declared != tools_hash(row):
+        # A row whose schema is not the one its own meta names teaches a tool block nobody sends.
+        return "tools-mismatch"
     if variant == "give-up" and (meta.get("found_verbatim") or meta.get("found_by_source_chunk")):
         # The corpus carried the answer and the row teaches "stop looking": that is the defect
         # found in `searcher-v2` (28 rows), and it is dropped here for any later delivery too.
         return "give-up-with-evidence"
+    if variant == "give-up" and not meta.get("unanswerable"):
+        # "There is nothing here" needs a world that has nothing, and `unanswerable` is the record
+        # of that world. Without it the row teaches surrender on a corpus that holds the answer.
+        return "give-up-without-unanswerable"
+    if variant == "stop" and meta.get("unanswerable"):
+        # The opposite contradiction, and just as cheap to catch.
+        return "stop-in-unanswerable-world"
+    blocks = rendered_blocks(row)
+    if variant == "give-up" and any(
+        document == meta.get("document_id") for document, _ in blocks.values()
+    ):
+        # `give-up` teaches "this corpus has nothing for this question". A row whose own document
+        # is already on screen teaches the opposite verdict on the same screen.
+        return "give-up-own-document"
+    if variant == "stop":
+        source = str(meta.get("source_chunk_id") or "")
+        if source not in blocks:
+            return "stop-without-source-chunk"
+        if not reference_readable(row):
+            # `stop` says "the fact is in hand". 85 rows of `search-v9` said so with the reference
+            # absent from every fragment shown - a false stop, the error the stand calls worst.
+            return "stop-without-fact"
+    if variant == "search" and len(str(meta.get("reference") or "").split()) >= 3:
+        visible = fold("\n".join(str(message.get("content") or "") for message in turns(row)))
+        if fold(str(meta["reference"])) in visible:
+            # Searching while the reference is already on screen teaches a loop, not a search.
+            return "search-with-reference"
     return ""
 
 
@@ -161,10 +272,41 @@ def merge(
         kept = [(path, row) for path, row in kept if prompt_hash(row) not in contradicting]
         dropped["prompt-with-two-labels"] += before - len(kept)
 
+    if shape == "search":
+        with_id = []
+        for path, row in kept:
+            if not row_id(row):
+                # The cap, the dedupe and the mix sidecar are keyed by id, so a row without one
+                # cannot be named and is not a row.
+                gate(dropped, "no-row-id")
+                continue
+            with_id.append((path, row))
+        kept = with_id
+        # `fact_in_prompt` came from the plain set ("the fact was in the answerer's window") and
+        # drifts from what the searcher can see. Recompute it on the delivered prompt and keep the
+        # declared value beside it, so nobody gates on a number that was never measured here.
+        corrected = 0
+        for _, row in kept:
+            meta = row["meta"]
+            declared = meta.get("fact_in_prompt")
+            measured = reference_readable(row)
+            if declared is not None:
+                meta["fact_in_prompt_declared"] = bool(declared)
+                corrected += int(bool(declared) != measured)
+            meta["fact_in_prompt"] = measured
+            if meta.get("variant") == "give-up":
+                # A give-up row is only true in a corpus the document was removed from; the live
+                # index still has it (`source_in_index`). Record which document the world lacked,
+                # because that is the one thing a server has to reproduce to ask this question.
+                meta["excluded_document"] = str(
+                    meta.get("excluded_document") or meta.get("document_id") or ""
+                )
+        dropped["fact-in-prompt-corrected"] += corrected
+
     best: dict[tuple, tuple[str, dict]] = {}
     for path, row in kept:
         if shape == "search":
-            key: tuple = ("id", str((row.get("meta") or {}).get("id") or row.get("id")))
+            key: tuple = ("id", row_id(row))
         else:
             key = (question_of(row, shape), window_ids(row, shape))
         if key in best:
@@ -172,6 +314,21 @@ def merge(
             continue
         best[key] = (path, row)
     return list(best.values())
+
+
+def identity_value(row: dict, key: str, shape: str) -> object:
+    """Provenance for a search row is read from the row, not from the batch report that made it."""
+    meta = row.get("meta") or {}
+    declared = meta.get(key)
+    if declared is not None:
+        return declared
+    if shape != "search":
+        return None
+    if key == "tools_sha256":
+        return tools_hash(row)
+    if key == "search_k":
+        return tool_search_k(row)
+    return None
 
 
 def provenance(rows: list[tuple[str, dict]], shape: str) -> dict[str, dict]:
@@ -183,7 +340,7 @@ def provenance(rows: list[tuple[str, dict]], shape: str) -> dict[str, dict]:
         meta = row.get("meta") or {}
         world = str(meta.get("world", "v2"))
         for key in PROVENANCE[shape]:
-            value = json.dumps(meta.get(key), ensure_ascii=False, sort_keys=True)
+            value = json.dumps(identity_value(row, key, shape), ensure_ascii=False, sort_keys=True)
             seen[world][key][value] += 1
     out: dict[str, dict] = {}
     for world, counters in seen.items():
@@ -240,9 +397,10 @@ def apply_caps(
             continue
         # A cap shrinks a family inside every split, keeping the split shares the balance step set:
         # capping globally would empty val and test of the family that is being trimmed.
-        part.sort(
-            key=lambda item: hashlib.sha1(f"{seed}:{item[1].get('id', '')}".encode()).hexdigest()
-        )
+        # The seed picks rows, so the same seed keeps the same rows on every rebuild. It has to
+        # read `meta.id`: with the top-level `id` the key was a constant for every shipped row, the
+        # stable sort fell back to file order, and the cap became "the first N rows of the file".
+        part.sort(key=lambda item: hashlib.sha1(f"{seed}:{row_id(item[1])}".encode()).hexdigest())
         per_split = collections.Counter((item[1].get("meta") or {}).get("split") for item in part)
         quota = {split: round(count * limit / len(part)) for split, count in per_split.items()}
         taken: collections.Counter = collections.Counter()
@@ -260,7 +418,12 @@ def write(rows: list[tuple[str, dict]], out: pathlib.Path, *, shape: str, report
     out.mkdir(parents=True, exist_ok=True)
     for split in SPLITS:
         part = [row for _, row in rows if (row.get("meta") or {}).get("split") == split]
-        part.sort(key=lambda row: str(row.get("id", "")))
+        part.sort(key=row_id)
+        for row in part:
+            # `_split` is the builder's own copy of the split and it is not what delivers the row:
+            # the file is. They disagreed on 91 rows of the first `search-v9`, so the delivery
+            # overwrites the copy instead of shipping two answers to one question.
+            row["_split"] = split
         (out / f"{split}.jsonl").write_text(
             "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in part)
         )
@@ -269,7 +432,7 @@ def write(rows: list[tuple[str, dict]], out: pathlib.Path, *, shape: str, report
         meta = row.get("meta") or {}
         sidecar.append(
             {
-                "id": row.get("id") or meta.get("id"),
+                "id": row_id(row),
                 "from": path,
                 "source": meta.get("source", ""),
                 "variant": meta.get("variant", ""),
@@ -293,6 +456,14 @@ def main(argv: list[str] | None = None) -> int:
         "--cap", action="append", default=[], help="family=count, e.g. stop=760", metavar="FAMILY=N"
     )
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--expect-tools-sha256",
+        default=None,
+        help="refuse a delivery whose tool schema is not the one the serving plugin sends",
+    )
+    parser.add_argument(
+        "--expect-search-k", type=int, default=None, help="refuse a delivery trained with another k"
+    )
     args = parser.parse_args(argv)
     if not args.base and not args.extra:
         parser.error("nothing to merge: pass --base or --extra")
@@ -341,6 +512,20 @@ def main(argv: list[str] | None = None) -> int:
         "caps": caps,
         "seed": args.seed,
     }
+    if args.shape == "search":
+        tools = sorted({identity_value(row, "tools_sha256", args.shape) for _, row in merged})
+        budgets = sorted({identity_value(row, "search_k", args.shape) for _, row in merged})
+        report["serving"] = {"tools_sha256": tools, "search_k": budgets}
+        # The point of an identity is that it can break the run, not that it is printed.
+        if args.expect_tools_sha256 and tools != [args.expect_tools_sha256]:
+            raise SystemExit(
+                f"tools schema {tools} is not the served one {args.expect_tools_sha256}: "
+                "the rows would teach a tool block nobody sends"
+            )
+        if args.expect_search_k is not None and budgets != [args.expect_search_k]:
+            raise SystemExit(
+                f"search_k {budgets} is not the served {args.expect_search_k}: retrace or repin"
+            )
     out_dir = pathlib.Path(args.out).expanduser()
     write(merged, out_dir, shape=args.shape, report=report)
     # The builder's own drop table is the evidence for *how* the rows were made; keep it next to
