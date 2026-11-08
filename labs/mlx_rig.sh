@@ -85,8 +85,9 @@ up() {
 check() {
     local status=0 layer
     for layer in "embed $EMBED_PORT" "rerank $RERANK_PORT" "answerer $CHAT_PORT"; do
+        # shellcheck disable=SC2086  # the pair is a name and a port, split on purpose
         set -- $layer
-        if [ "$(code "http://127.0.0.1:$1/health")" = "200" ]; then
+        if [ "$(code "http://127.0.0.1:$2/health")" = "200" ]; then
             printf '%-9s up   :%s\n' "$1" "$2"
         else
             printf '%-9s DOWN :%s\n' "$1" "$2"
