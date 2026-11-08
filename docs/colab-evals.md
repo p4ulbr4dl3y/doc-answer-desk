@@ -167,16 +167,28 @@ colabx -a pb sh '<bindir>/llama-cli --list-devices | tail -2'   # ждём CUDA0
 | `ru-reranker-edge-150m-GGUF`, `giga-embeddings-instruct-480M-0826-GGUF` | model | реранкер и эмбеддер |
 
 ```python
-import os, pathlib
+import os
+import pathlib
+
 from huggingface_hub import snapshot_download
 
 tok = pathlib.Path("/content/.hf_token").read_text().strip()
 os.environ["HF_TOKEN"] = tok
-snapshot_download("p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v9", allow_patterns=["*Q4_K_M.gguf"],
-                  local_dir="/content/models/v9", token=tok, max_workers=8)
-snapshot_download("p4ulbr4dl3y/ocrrag-deep-stand", repo_type="dataset",
-                  allow_patterns=["gguf/*", "env/*", "data/val-*.jsonl"],
-                  local_dir="/content/models/stand", token=tok, max_workers=8)
+snapshot_download(
+    "p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v9",
+    allow_patterns=["*Q4_K_M.gguf"],
+    local_dir="/content/models/v9",
+    token=tok,
+    max_workers=8,
+)
+snapshot_download(
+    "p4ulbr4dl3y/ocrrag-deep-stand",
+    repo_type="dataset",
+    allow_patterns=["gguf/*", "env/*", "data/val-*.jsonl"],
+    local_dir="/content/models/stand",
+    token=tok,
+    max_workers=8,
+)
 ```
 
 Гигабайт уезжает за ~10-15 с. `repo_type="dataset"` обязателен для `deep-stand`/`deep-env`,
@@ -327,8 +339,24 @@ Already-active SSH session`. Протухший мост от прошлого �
 * `pip install -e` семи пакетов через один `sh`-вызов дважды подвесил сессию на 25+ минут (пип
   кончился, а вызов не вернулся), и вся цепочка стендов стояла на `== 1/5 исходники ==`. Теперь
   установка уезжает **отдельной задачей**, а `eval.sh` только опрашивает её состояние.
+* То же выяснилось про загрузку модели: гигабайт через один `sh`-вызов дописывается до конца
+  (`ls` показывает файл целиком), а **ответ клиенту не приходит** - стенд стоит на `== 3/5 сервер
+  и среда ==`, хотя модель на боксе уже лежит. Теперь и модель, и строки с хаба качает
+  `labs/colab/get_model.py` отдельной задачей (`jstart` + `await_job`); длинных `sh`-вызовов в
+  стенде не осталось.
 * `colabx up --gpu T4` иногда возвращает `ColabRequestError: … Service Unavailable`: это на стороне
-  Colab, лечится повтором (или другим `--gpu`).
+  Colab, лечится повтором (или другим `--gpu`). Один раз через это не прошёл ни один из шести
+  повторов на аккаунте `pb` — карта выдалась на соседнем (`ACC=extra`); профилей пять, и это пять
+  шансов.
+* Свежий бокс - это не только пустой `/content`, но и отсутствие `prelude` с llama.cpp: без
+  `COLABX_LLAMACPP_TAG=b12192 colabx env --llamacpp` сервер падает в логе задачи
+  (`ModuleNotFoundError: No module named 'prelude'`), а цепочка стендов умирает через сорок
+  `box_up`, то есть минут через десять. Теперь `eval.sh` проверяет `import prelude` и ставит env
+  сам. Тег **обязан** быть `b12192`: `b11925` (умолчание `colabx`) не умеет `lfm3`.
+* `put` файла в 1.3 МБ иногда не проходит три раза подряд, а через минуту тот же `put` отвечает за
+  2 с: это не размер файла и не «кончилось место», а тот же занятый/моргающий канал. Ретраев
+  теперь шесть, и **причина** каждого отказа печатается - проглоченная причина стоила лишнего
+  прогона.
 * Один GPU на аккаунт; пять профилей (`alt`, `extra`, `personal`, `kathryn`, `pb`) - это пять
   шансов получить карту, но `/content` у каждого свой.
 * `-no-cnv` больше нет, `--no-webui` есть, `--jinja` обязателен.

@@ -77,7 +77,13 @@ colab() { colabx -a "$ACC" -s "$SESSION" "$@"; }
 box() {
     local i json
     for i in 1 2 3; do
-        json=$(colab sh "$1") || { echo "  sh не прошёл (попытка $i)" >&2; sleep 5; continue; }
+        # Short and repeated beats long and patient: while the box loads a model, a 30-second
+        # `sh` fails in 30 seconds, where the default one sits there for minutes.
+        json=$(colab sh --timeout 30 --retries 2 "$1" 2>&1) || {
+            echo "  sh не прошёл (попытка $i): $(printf '%s' "$json" | tail -c 200)" >&2
+            sleep 5
+            continue
+        }
         printf '%s' "$json" | python3 -c '
 import json, sys
 try:
@@ -93,7 +99,7 @@ raise SystemExit(0 if ok else 1)' || { sleep 5; continue; }
 put() { # put <local> <remote> - and say *why* it failed: a swallowed detail cost a rerun
     local i out
     for i in 1 2 3 4 5 6; do
-        out=$(colab put "$1" "$2" 2>&1) && return 0
+        out=$(colab put --timeout 120 --attempts 2 "$1" "$2" 2>&1) && return 0
         echo "  put не прошёл (попытка $i): $(printf '%s' "$out" | tail -c 160)" >&2
         sleep 10
     done
@@ -203,7 +209,10 @@ MODEL="$MODEL_DIR/$TAG/LFM3-1.7B-plain-Q4_K_M.gguf"
 # A fresh box has neither the prelude nor llama.cpp. Without this check `serve_gguf.py` dies in its
 # job log with `ModuleNotFoundError: No module named 'prelude'`, and the run dies forty `box_up`
 # polls later - on a brand new box that is the first thing that happens.
-if ! box "python3 -c 'import prelude' 2>/dev/null && echo have" | grep -q have; then
+# Only when the channel answers *and* the prelude is really missing: three failed `sh` calls are a
+# busy box, not a bare one, and reinstalling 800 MB of llama.cpp over a hiccup helps nobody.
+if ! box "python3 -c 'import prelude' 2>/dev/null && echo have" | grep -q have &&
+    box "echo alive" | grep -q alive; then
     echo "  prelude и llama.cpp $LLAMA_TAG на бокс (~800 МБ, один долгий вызов)"
     COLABX_LLAMACPP_TAG="$LLAMA_TAG" colab env --llamacpp ||
         { echo "colabx env не встал: colabx -a $ACC env --llamacpp" >&2; exit 1; }
@@ -235,9 +244,10 @@ fi
 echo "модель: $MODEL (:8083, slots $SHARDS)"
 # A server that was already up may hold a window too small for these rows: `/props` reports the
 # per-slot context, and a lost row is invisible in a summary that counts it as an `error`.
-CTX=$(box "curl -s -m 5 http://127.0.0.1:8083/props" |
-    python3 -c 'import json,sys; print(json.load(sys.stdin).get("default_generation_settings",{}).get("n_ctx",0))' 2>/dev/null || echo 0)
-if [ "${CTX:-0}" -lt 12288 ] 2>/dev/null; then
+# `/props` carries the whole chat template (~10 KB): a truncated envelope reads as a *failed* call, so
+# the stand sat on it for minutes. Pull one number out on the box instead, and cap the call.
+CTX=$(box "curl -s -m 5 http://127.0.0.1:8083/props | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"default_generation_settings\"][\"n_ctx\"])' 2>/dev/null || echo 0" | tr -d '[:space:]' || echo 0)
+if [ "${CTX:-0}" -gt 0 ] && [ "${CTX:-0}" -lt 12288 ] 2>/dev/null; then
     echo "внимание: на слот ${CTX:-0} токенов, окно из пяти фрагментов ~9.4k - строки упадут:" >&2
     echo "  colabx -a $ACC job kill serve-$TAG, потом запусти eval.sh ещё раз" >&2
 fi
