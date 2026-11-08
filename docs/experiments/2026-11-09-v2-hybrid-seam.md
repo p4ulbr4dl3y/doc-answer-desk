@@ -443,13 +443,23 @@ ACC=extra bash labs/colab/eval.sh --local-rows <фолд> --tag v9 --shards <n> 
   (`--token v2-stand-token-7f3a91`), файла не существовало, стенды падали с `HTTP 401 no token`.
   Записан в `~/.cache/ocrrag/searcher/env.token`, проверено живым `env.call`;
 * **`deep-v2/{train,val}.jsonl` не годятся для стенда** — пошаговые срезы без `finish_search`
-  (см. блокер в «Следующем эксперименте»).
+  (см. блокер в «Следующем эксперименте»): эпизод кончается по шагам, покрытие не считается;
+* **блокер снят до утра**: рецепт полного поискового набора — `labs/deep_search_rows.py build
+  --out <dir>` с умолчаниями (трейсы `deep-trace/deep-only-s*.jsonl` + `deep-replay-mac.jsonl`,
+  вопросы и split из `deep-v2`). Вышло 1329 строк: `search` 821 / `stop` 510,
+  `found_by_source_chunk` 498, 77 документов → `/tmp/eval-search/v2-searcher-big/{train,val}.jsonl`
+  (1062 и 269). На этих строках `finish_search` есть, поэтому `handoff` работает;
+* **поисковый стенд на `val`** идёт фоном: `p50 30.7 с/строка` (проба из трёх строк: `handoffs`
+  found 1 / not-found 2), ожидаемо 1.2-1.5 ч, выход `/tmp/eval-search/v2-search-val.jsonl`,
+  задача `mw77w361-cfj5` (`/Users/yegor/.pi/agent/bg/mw77w361-cfj5.log`).
 
 Первое дело:
 
-1. восстановить сборку полного поискового набора на v2-корпусе (вид `/tmp/eval-search/v2-searcher-41.jsonl`:
-   варианты `search`/`stop`, два инструмента), прогнать 150-300 вопросов → фолд `hybrid_rows.py` →
-   5 семплов → `labs/rs_select.py` → SFT → пере-стенд на холдауте против жадного прогона. Остальное
-   под это уже готово, включая цену награды;
+1. дождаться стенда и продолжить цепочку: `hybrid_rows.py --search-stand /tmp/eval-search/v2-search-val.jsonl
+   --rows /tmp/eval-search/v2-searcher-big/val.jsonl --out … --chunks-table metal_chunks --ns
+   doc2seek-distill_uocr2-q4km-ru-v2-20261106_giga_1024_ba85939c` → пять семплов ответчика при 0.7 →
+   `labs/rs_select.py` (22/11/8 на сорока одной строке) → SFT (Kaggle `DATA=<набор>`, см.
+   `docs/experiments/2026-11-09-plain-v9-sft.md`) → merge и GGUF → пере-стенд на холдауте против
+   жадного прогона. Цена награды и инструменты под это готовы;
 2. на Mac живы: `:8083` ответчик v9 Q4_K_M, `:8085` искатель, `:9101` v1-мир, `:9102` v2-мир
    (`metal_chunks`), `:8090`/`:8098` реранкер и эмбеддер v2.
