@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+import { refuse } from './fixtures/errors'
+
 /** A retry is a new job: the failed parent stays in history, the child opens. */
 const ME = { kind: 'local', scopes: ['*'] }
 const EMPTY_DOCUMENTS = { namespace: 'default', documents: [], total: 0, next_after: null }
@@ -115,4 +117,36 @@ test('a job with only a general failure still offers a retry', async ({ page }) 
   // The connector's line is the second account, not the verdict: it stays under the
   // sentence only because an unmapped class leaves the sentence with nothing more to say.
   await expect(page.getByText('ConfigError: connector found no sources')).toBeVisible()
+})
+
+/**
+ * A job that finished while the reader was looking at it.
+ *
+ * The retry button was drawn from the row the queue had a moment ago; by the time it is
+ * pressed the job is done, and the service says so with `JobConflict` — not with a bare
+ * 409, which the screen would read as a lost race between two retries and answer with
+ * «Повтор уже запущен».
+ */
+test('a job that finished before the retry says so, instead of offering the retry again', async ({
+  page,
+}) => {
+  const done = { ...FAILED, state: 'done', failures: [], error: null }
+  await mockQueue(page, () => {})
+  // A running row, so the screen draws the retry the reader is about to press.
+  await page.route('**/jobs', (route) => route.fulfill({ json: { jobs: [FAILED] } }))
+  await page.route('**/jobs/job-1', (route) => route.fulfill({ json: FAILED }))
+  await page.route('**/jobs/job-1/retry', refuse(409, 'JobConflict', 'job job-1 is done'))
+  // The refetch that follows the refusal finds the settled row.
+  await page.route('**/jobs', (route) => route.fulfill({ json: { jobs: [done] } }))
+  await page.goto('/queue?job=job-1')
+
+  await page.getByRole('button', { name: 'Повторить' }).click()
+
+  await expect(page.getByText('Не удалось повторить')).toBeVisible()
+  // The typed code, not the transport's: «уже неактуально» is the sentence for a job that
+  // moved on, and a screen that only knew the status would print the generic line.
+  await expect(page.getByText('Действие уже неактуально — обновите страницу.')).toBeVisible()
+  await expect(page.getByText('Повтор уже запущен. Обновите очередь.')).toHaveCount(0)
+  // The service's own words stay in the log, not on the screen.
+  await expect(page.getByText('job job-1 is done')).toHaveCount(0)
 })
