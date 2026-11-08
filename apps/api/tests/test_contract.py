@@ -143,6 +143,11 @@ def test_the_schema_is_what_a_client_codes_against(tmp_path: Path) -> None:
         "the document describes one spelling: a generated client must not learn the alias"
     )
 
+    # A document has one name, and the server decides it: a client that re-derived the
+    # precedence is how three surfaces came to name the same document differently.
+    for name in ("DocumentInfo", "PagesResponse", "IngestReport"):
+        assert "display_name" in schema["components"]["schemas"][name]["properties"], name
+
     operations = _operations(schema)
     identifiers = [operation["operationId"] for operation in operations]
     assert len(set(identifiers)) == len(identifiers), "two operations cannot share a name"

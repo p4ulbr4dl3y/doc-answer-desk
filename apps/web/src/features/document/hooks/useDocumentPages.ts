@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { pageHasNoRaster, usePageRaster, usePages, useReview } from '@/api/queries'
 import type { Block } from '@/lib/document'
 import { pageBlocks, stripLeadingTitle } from '@/lib/document'
-import { documentName, pagesLabel } from '@/lib/format'
+import { documentName, fileLabel, pagesLabel } from '@/lib/format'
 
 /** Below this many sheets, scrolling reaches every page and a jump form is furniture. */
 export const PAGE_JUMP_MIN = 4
@@ -29,18 +29,10 @@ export function useDocumentPages({
   const pages = usePages(documentId, from, to)
   const review = useReview(documentId)
 
-  // The heading the OCR read is the document's own name; the upload's title is usually a
-  // file name and belongs in the subtitle, where provenance belongs.
-  const name = documentName(
-    pages.data ?? {
-      document_id: documentId,
-      title: '',
-      source_name: '',
-      source: '',
-    },
-  )
-  const heading = pages.data?.heading?.trim() ?? ''
-  const title = heading || name
+  // One document, one name: the server's `display_name`, from the rule every surface uses.
+  // Preferring the OCR heading here renamed a document the corpus had listed differently.
+  const name = documentName(pages.data ?? { display_name: '' })
+  const title = name
 
   const canonical = useMemo(
     () =>
@@ -76,9 +68,12 @@ export function useDocumentPages({
   // It stays reachable through the actions, where it is a copy, not a caption.
   const source = pages.data?.source_name?.trim() ?? ''
   const subtitle = multiPage ? pagesLabel(0, pageCount - 1) : ''
-  // No heading, no title, only a stored file: the name on screen is a key, so it is set
+  // No title, no heading, only a stored file: the name on screen is a key, so it is set
   // in mono. Serif is the document's own words; mono is ours.
-  const fromFile = !heading && Boolean(source) && name !== 'Документ без названия'
+  const fromFile =
+    Boolean(source) &&
+    name !== 'Документ без названия' &&
+    (name === fileLabel(source) || name === fileLabel(pages.data?.source_name ?? ''))
 
   const mediaType = pages.data?.media_type ?? ''
   // A format that can hold a scan is not the same as a document that has one: a text
@@ -99,7 +94,6 @@ export function useDocumentPages({
     pages,
     review,
     name,
-    heading,
     title,
     canonical,
     blocks,

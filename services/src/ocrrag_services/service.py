@@ -102,7 +102,6 @@ from .views import (
     TableView,
     _box,
     _box_tuple,
-    _corpus_name,
 )
 
 
@@ -507,5 +506,4 @@ __all__ = [
     "TableView",
     "_box",
     "_box_tuple",
-    "_corpus_name",
 ]

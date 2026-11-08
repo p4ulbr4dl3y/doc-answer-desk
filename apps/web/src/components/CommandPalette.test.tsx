@@ -10,6 +10,7 @@ import { PaletteDialog } from './CommandPalette'
 const DOCUMENTS = [
   {
     document_id: 'doc-1',
+    display_name: 'Договор аренды',
     title: 'Договор аренды',
     source: 'upload:dogovor.pdf',
     source_name: 'dogovor.pdf',

@@ -230,6 +230,35 @@ async def test_document_page_walks_by_cursor(tmp_path: Path) -> None:
     assert second.next_after is None
 
 
+async def test_one_document_has_one_name_in_the_row_the_order_and_the_report(
+    tmp_path: Path,
+) -> None:
+    """A heading-only document is named by its heading everywhere, including where it sorts.
+
+    The cursor used to order by `title` and print a name that read `heading` second, so this
+    document was listed as «Договор аренды» and ordered as if it were «act.txt».
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором.", encoding="utf-8")
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(ocr=TitledOcr)
+    ) as service:
+        reports = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        page = await service.document_page(LOCAL_PRINCIPAL, sort="title")
+        pages = await service.document_pages(LOCAL_PRINCIPAL, reports[0].document_id)
+
+    name = "Договор аренды"
+    assert reports[0].display_name == name
+    assert pages.display_name == name
+    assert page.documents[0].display_name == name
+    # The order follows the names it prints: `sort=title` used to read `title` only, so a
+    # document named by its heading sorted as if its name were the file name.
+    assert [item.display_name for item in page.documents] == sorted(
+        (item.display_name for item in page.documents), key=str.casefold
+    )
+
+
 async def test_document_page_filters_and_sorts_before_the_cursor(tmp_path: Path) -> None:
     docs = {f"{name}.txt": name.encode() for name in ("alpha", "beta", "gamma")}
 

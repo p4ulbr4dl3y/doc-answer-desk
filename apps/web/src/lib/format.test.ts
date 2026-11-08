@@ -126,39 +126,25 @@ describe('fileName', () => {
 })
 
 describe('documentName', () => {
-  it('prefers the title the OCR found', () => {
-    expect(
-      documentName({
-        document_id: 'x',
-        title: 'Акт приёма-передачи',
-        source_name: 'act.pdf',
-        source: '/tmp/act.pdf',
-      }),
-    ).toBe('Акт приёма-передачи')
+  /**
+   * The precedence lives on the server (`ocrrag_core.titles`), so this only checks that the
+   * name which arrived is the name on screen. Two previous versions of this file tested a
+   * chain in the browser that the corpus cursor and the CLI did not share — and the three
+   * disagreed about a document whose only name was its OCR heading.
+   */
+  it('prints the name the server decided', () => {
+    expect(documentName({ display_name: 'Договор купли-продажи №1' })).toBe(
+      'Договор купли-продажи №1',
+    )
   })
 
-  it('prefers the OCR heading over a random file name', () => {
-    expect(
-      documentName({
-        document_id: 'x',
-        heading: 'Договор купли-продажи №1',
-        source_name: 'image1_kupi-prodai.jmvefv.png',
-      }),
-    ).toBe('Договор купли-продажи №1')
+  it('leaves a name with spaces in it alone', () => {
+    expect(documentName({ display_name: '  акт 1.pdf  ' })).toBe('акт 1.pdf')
   })
 
-  it('falls back to the recorded source name, never to a slug', () => {
-    expect(
-      documentName({ document_id: 'x', source_name: 'акт 1.pdf', source: '/data/акт 1.pdf' }),
-    ).toBe('акт 1.pdf')
-  })
-
-  it('shows the file name when the source is all it has', () => {
-    expect(documentName({ document_id: 'x', source: '/data/act.pdf' })).toBe('act.pdf')
-  })
-
-  it('is honest when nothing names the document', () => {
-    expect(documentName({ document_id: '0123456789abcdef' })).toBe('Документ без названия')
+  it('is honest when the payload has no name', () => {
+    expect(documentName({})).toBe('Документ без названия')
+    expect(documentName({ display_name: '   ' })).toBe('Документ без названия')
   })
 })
 
@@ -175,8 +161,8 @@ describe('collidingNames', () => {
 describe('documentNames', () => {
   it('indexes names by document id', () => {
     const names = documentNames([
-      { document_id: 'a', title: 'Акт' },
-      { document_id: 'b', source_name: 'policy.pdf' },
+      { document_id: 'a', display_name: 'Акт' },
+      { document_id: 'b', display_name: 'policy.pdf' },
     ])
     expect(names.get('a')).toBe('Акт')
     expect(names.get('b')).toBe('policy.pdf')
@@ -463,13 +449,18 @@ describe('fileLabel', () => {
 
 describe('documentOption', () => {
   it('names the row the way the rest of the app names the document', () => {
-    const row = documentOption({ document_id: 'd1', title: 'Акт приёма', source: '/in/act.pdf' })
+    const row = documentOption({
+      document_id: 'd1',
+      display_name: 'Акт приёма',
+      source: '/in/act.pdf',
+    })
     expect(row).toEqual({ id: 'd1', name: 'Акт приёма', meta: 'act.pdf' })
   })
 
   it('shows the file name, never the folder the ingest read it from', () => {
     const row = documentOption({
       document_id: 'd2',
+      display_name: 'prikaz-41.pdf',
       source_name: 'uploads/inbox/hash__prikaz-41.pdf',
     })
     expect(row.name).toBe('prikaz-41.pdf')

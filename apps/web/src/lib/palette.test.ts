@@ -16,6 +16,9 @@ import type { PaletteItem } from './palette'
 function document(id: string, title: string, sourceName = ''): DocumentInfo {
   return {
     document_id: id,
+    // What the server would answer (`ocrrag_core.titles`): the title, else the heading,
+    // else the file. The client prints it; it does not re-derive it.
+    display_name: title || sourceName,
     title,
     source: sourceName ? `upload:${sourceName}` : '',
     source_name: sourceName,
@@ -93,9 +96,12 @@ describe('document and session items', () => {
     expect(items[1]?.subtitle).toBeUndefined()
   })
 
-  it('names a document by its heading when the OCR found no title', () => {
-    // One naming rule for every list (`lib/format`): the palette does not make up its own.
-    const [item] = documentItems([{ ...document('doc-1', '', 'scan.pdf'), heading: 'Глава 2' }])
+  it('prints the name the server decided, not one it assembles itself', () => {
+    // One naming rule (`ocrrag_core.titles`), answered as `display_name`: a palette with its
+    // own precedence is the fourth copy of a rule that already disagreed with itself twice.
+    const [item] = documentItems([
+      { ...document('doc-1', '', 'scan.pdf'), heading: 'Глава 2', display_name: 'Глава 2' },
+    ])
     expect(item?.title).toBe('Глава 2')
     expect(item?.subtitle).toBe('scan.pdf')
   })

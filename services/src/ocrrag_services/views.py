@@ -25,6 +25,7 @@ from pydantic import Field
 
 from .keys.model import DEFAULT_KEY_TTL_DAYS, DEFAULT_MAX_KEY_TTL_DAYS
 from .models import ServiceModel
+from .naming import corpus_name, ingested_name
 from .page_views import (
     BlockView,
     CellView,
@@ -148,6 +149,7 @@ class IngestReport(ServiceModel):
     heading: str = ""
     origin: SourceKind = ""
     kept: int = 0
+    display_name: str = ""
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
@@ -162,6 +164,7 @@ class IngestReport(ServiceModel):
             title=document.title,
             title_source=document.title_source,
             heading=document.heading,
+            display_name=ingested_name(result),
             origin=document.origin,
             kept=len(result.kept_pages),
         )
@@ -359,6 +362,10 @@ class DocumentInfo(ServiceModel):
     heading: str = ""
     origin: SourceKind = ""
     attrs: dict[str, str] = Field(default_factory=dict)
+    # The name to print, from the one rule (`naming`). A client shows this instead of
+    # re-deriving a precedence: three copies of that rule is how a list and the sort that
+    # orders it came to disagree.
+    display_name: str = ""
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -375,6 +382,7 @@ class DocumentInfo(ServiceModel):
             heading=stat.heading,
             origin=stat.origin,
             attrs={key: value for key, value in stat.attrs.items() if key not in PROVENANCE_ATTRS},
+            display_name=corpus_name(stat),
         )
 
 
@@ -418,21 +426,6 @@ class DocumentPage(ServiceModel):
     total: int = 0
     next_after: str | None = None
     facets: DocumentFacets = DocumentFacets()
-
-
-def _corpus_name(stat: DocumentStat) -> str:
-    """The name a reader sees, for filtering and title order.
-
-    The same precedence as the client: the document's own title, then the file name from
-    the source, then the bare id. No slug is prettified.
-    """
-    if stat.title.strip():
-        return stat.title.strip()
-    for value in (stat.source_name, stat.source):
-        name = value.replace("\\", "/").rsplit("/", 1)[-1].strip()
-        if name:
-            return name
-    return stat.document_id
 
 
 class DocumentChunk(ServiceModel):
@@ -501,5 +494,4 @@ __all__ = [
     "TableView",
     "_box",
     "_box_tuple",
-    "_corpus_name",
 ]

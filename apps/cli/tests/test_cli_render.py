@@ -5,13 +5,14 @@ from __future__ import annotations
 from ocrrag_cli.render import (
     counted,
     document_name,
+    document_row,
     hit_lines,
     pages,
     session_row,
     verdict_lines,
 )
 from ocrrag_core import Answer, Citation, EscalationInfo
-from ocrrag_services import SearchHit, SessionInfo
+from ocrrag_services import DocumentInfo, IngestReport, SearchHit, SessionInfo
 
 
 def _hit(**overrides: object) -> SearchHit:
@@ -50,6 +51,37 @@ def test_the_name_prefers_a_title_then_a_file_name() -> None:
     assert document_name("", "act.pdf", "3f2c") == "act.pdf"
     assert document_name("", "", "3f2c") == "3f2c"
     assert document_name("", "") == "?"
+
+
+def test_a_row_prints_the_name_the_server_decided() -> None:
+    """`display_name` is the rule (`ocrrag_core.titles`); the CLI does not re-derive it.
+
+    A document named only by its OCR heading used to print the file name here and the
+    heading in the browser — the same document, two names.
+    """
+    report = IngestReport(
+        document_id="3f2c",
+        source="ecology__mnr-gov-ru__act.pdf",
+        pages=2,
+        chunks=4,
+        namespace="n",
+        source_name="ecology__mnr-gov-ru__act.pdf",
+        heading="АКТ проверки",
+        display_name="АКТ проверки",
+    )
+    info = DocumentInfo(
+        document_id="3f2c",
+        chunks=4,
+        page_from=0,
+        page_to=1,
+        source="ecology__mnr-gov-ru__act.pdf",
+        source_name="ecology__mnr-gov-ru__act.pdf",
+        heading="АКТ проверки",
+        display_name=report.display_name,
+    )
+
+    assert report.display_name == "АКТ проверки"
+    assert "АКТ проверки" in document_row(info)
 
 
 def test_a_citation_without_a_source_falls_back_to_the_id() -> None:

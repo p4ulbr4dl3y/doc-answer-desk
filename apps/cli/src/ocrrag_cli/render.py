@@ -32,7 +32,11 @@ def pages(page_from: int, page_to: int) -> str:
 
 
 def document_name(*candidates: str) -> str:
-    """First meaningful name: title, then file name, then the id the caller passed."""
+    """First meaningful name among the candidates this adapter was given.
+
+    The rule itself is `ocrrag_core.titles.document_display_name`, and the server answers it
+    as `display_name`; this helper is the last resort of a row that has no DTO of its own.
+    """
     for value in candidates:
         name = value.strip()
         if name:
@@ -41,8 +45,15 @@ def document_name(*candidates: str) -> str:
 
 
 def document_row(document: DocumentInfo, *, verbose: bool = False) -> str:
+    # The server decided the name; the chain runs only for a document that predates the
+    # field, and it is the same order, so a stale payload still prints the right name.
     name = document_name(
-        document.title, document.source_name, document.source, document.document_id
+        document.display_name,
+        document.title,
+        document.heading,
+        document.source_name,
+        document.source,
+        document.document_id,
     )
     span = pages(document.page_from, document.page_to)
     line = f"{document.document_id}  {span:<10} chunks={document.chunks:<4} {name}"

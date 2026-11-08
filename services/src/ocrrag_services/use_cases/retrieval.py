@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import anyio
-from ocrrag_core import ConfigError, apply_page_versions
+from ocrrag_core import ConfigError, apply_page_versions, document_display_name
 
 from ..models import SourceBytes
 from ..policy import MAX_READ_CHUNKS
@@ -109,6 +109,11 @@ async def document_pages(
         title=document.title,
         title_source=document.title_source,
         heading=document.heading,
+        # The name the reader sees, from the one rule. The document screen used to prefer
+        # the OCR heading on its own and so renamed documents the corpus listed differently.
+        display_name=document_display_name(
+            document.title, document.heading, document.source_name, document.source, document.id
+        ),
         origin=document.origin,
         page_count=(
             stat.page_count if stat is not None and stat.page_count else len(document.pages)

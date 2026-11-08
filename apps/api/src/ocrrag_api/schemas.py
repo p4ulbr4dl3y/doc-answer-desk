@@ -284,9 +284,11 @@ class PageResponse(ApiModel):
 class PagesResponse(ApiModel):
     """The canonical document: what OCR saw, before chunking touched it.
 
-    `title` is what a client shows; `title_source` says whether the uploader or the OCR
-    chose it; `heading` is always the OCR heading. `pages` is empty for an unknown id,
-    which a reader shows as "not found" rather than falling back to chunks.
+    `display_name` is what a client shows — the one rule, decided on the server
+    (`ocrrag_core.titles`); `title_source` says whether the uploader or the OCR chose the
+    title and `heading` is always the OCR heading, which is not always the name. `pages` is
+    empty for an unknown id, which a reader shows as "not found" rather than falling back
+    to chunks.
     """
 
     namespace: str
@@ -301,6 +303,7 @@ class PagesResponse(ApiModel):
     origin: SourceKind = ""
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
+    display_name: str = ""
 
 
 class RegionRequest(ApiModel):
