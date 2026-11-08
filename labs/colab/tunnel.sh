@@ -76,17 +76,19 @@ stop >/dev/null 2>&1
 
 # One flag, two directions. Forward: the Mac reaches the card's server. Reverse: the box reaches
 # this Mac's corpus, which is the only way a search-mode stand can live next to the model it drives.
+# A plain flags string, not an array: under `set -u` bash 3.2 dies on an empty array expansion,
+# and tests/test_colab_scripts.py exists because that bug once cost a night.
 if [ "$DIRECTION" = "reverse" ]; then
-    FORWARD=(-R "$REVERSE_PORT:127.0.0.1:$REVERSE_TARGET")
+    FORWARD="-R $REVERSE_PORT:127.0.0.1:$REVERSE_TARGET"
 else
-    FORWARD=(-L "$PORT:127.0.0.1:$REMOTE")
+    FORWARD="-L $PORT:127.0.0.1:$REMOTE"
 fi
 
 env HOME="$home" nohup ssh \
     -o "ProxyCommand=$COLAB_PY -m colab_cli.cli ssh --proxy-mode -s $SESSION --identity $KEY" \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
     -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-    -i "$KEY" -N "${FORWARD[@]}" root@colab-runtime \
+    -i "$KEY" -N $FORWARD root@colab-runtime \
     >"$STATE/ssh.log" 2>&1 </dev/null &
 echo $! >"$STATE/ssh.pid"
 
