@@ -6,7 +6,8 @@
 | Файл | Строк | `id` | Статус | Где описан |
 | --- | ---: | --- | --- | --- |
 | `distill-subset30-v0.jsonl` | 90 | `gs-001`…`gs-090` | silver, ревью ассистента | `docs/experiments/2026-10-30-golden-retrieval.md` |
-| `distill-subset30-v1.jsonl` + `.labels.json` | 250 | `gs1-001`…`gs1-250` | silver, **LLM-draft, человеком не ревьюирован** | `docs/experiments/2026-10-30-golden-v1.md` |
+| `distill-subset30-v1.jsonl` + `.labels.json` | 250 | `gs1-001`...`gs1-250` | silver, **LLM-draft, человеком не ревьюирован** | `docs/experiments/2026-10-30-golden-v1.md` |
+| `prompt-regression-v1.jsonl` | 5 | `pr-001`...`pr-005` | производный от `v1`, схема шире (см. ниже) | `docs/experiments/2026-11-08-prompt-regression.md` |
 
 Общее для обоих:
 
@@ -46,6 +47,22 @@
 | `evidence` | list | `document_id`, `page` (1-based, provenance), `quote` - дословная подстрока одного блока страницы |
 | `must_refuse` | bool | `true` только у `type: "refusal"`; такие строки не несут `evidence` и `reference_answer` |
 | `split` | str | `dev`, `heldout` или пусто (строка не разделена); см. «Разбиение dev/heldout» |
+
+### Набор для правки промпта
+
+`prompt-regression-v1.jsonl` - не поколение golden и не сравнивается с ними по recall: это
+пять вопросов, на которых правка системного промпта обязана что-то показать, и каждый
+собран из строки `v1`, а не написан руками (корпуса в репозитории нет, свежую цитату не к
+чему привязать). Строки генерируются `labs/prompt_regression.py --build`, тест сверяет
+закоммиченный файл с источником. Отличия схемы, читать при правке:
+
+- `reference_answer` у `pr-002-composite` - это список частей через `;`, по одной на часть
+  вопроса, а не дословная подстрока одной цитаты: у составного вопроса эталон составной;
+- дополнительное поле `category` - `partial`, `composite`, `near-miss`, `id-lure`,
+  `verbatim`. Оно нужно отчёту: срез - и есть смысл набора, а по `type` эти пять строк
+  неразличимы;
+- `must_refuse: true` у `pr-003-near-miss` без `evidence`: вопрос спрашивает про 2024 год у
+  документа, который отвечает про 2014-й.
 
 ## Как harness использует набор
 
