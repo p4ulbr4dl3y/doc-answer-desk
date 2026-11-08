@@ -7,6 +7,9 @@ import { citationPath, citationUrl } from './citation'
 const citation: Citation = {
   block_ids: [],
   chunk_id: 'chunk-1',
+  claim: '',
+  document_title: 'Договор',
+  page_count: 3,
   document_id: 'doc-1',
   page_from: 0,
   page_to: 2,

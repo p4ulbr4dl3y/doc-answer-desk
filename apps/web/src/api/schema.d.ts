@@ -1028,7 +1028,13 @@ export interface components {
             /** @default [] */
             block_ids: string[];
             chunk_id: string;
+            /** @default  */
+            claim: string;
             document_id: string;
+            /** @default  */
+            document_title: string;
+            /** @default 0 */
+            page_count: number;
             page_from: number;
             page_to: number;
             snippet: string;

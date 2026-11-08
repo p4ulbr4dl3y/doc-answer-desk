@@ -10,6 +10,9 @@ import { Answer } from './Answer'
 const CITATION: Citation = {
   document_id: 'doc-1',
   chunk_id: 'chunk-1',
+  claim: 'Оплата в течение 30 дней.',
+  document_title: 'Счёт',
+  page_count: 1,
   page_from: 2,
   page_to: 2,
   snippet: 'оплата в течение 30 дней',

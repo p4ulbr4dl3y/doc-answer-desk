@@ -392,6 +392,67 @@ async def test_answerer_conformance_rejects_a_citation_outside_hits():
         await check_answerer(Inventing(), [hit])
 
 
+async def test_answerer_conformance_rejects_a_claim_the_answer_never_said():
+    """A citation quotes a sentence of the answer; one it invented is not evidence.
+
+    The claim reaches the reader as «what the answer said», so an answerer that made one up
+    would put words in the answer's mouth on the screen that exists to check it.
+    """
+    from ocrrag_core.conformance import check_answerer
+    from ocrrag_core.testing import FakeAnswerer
+    from ocrrag_core.types import Answer, Chunk, Citation, Hit
+
+    chunk = Chunk(id="d:1", document_id="d", text="аренда 100", order=0, page_from=0, page_to=0)
+    hit = Hit(chunk=chunk, score=1.0, score_kind="cosine")
+
+    class Claiming(FakeAnswerer):
+        async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            return Answer(
+                text="аренда 100",
+                citations=(
+                    Citation(
+                        document_id="d",
+                        chunk_id="d:1",
+                        page_from=0,
+                        page_to=0,
+                        snippet="аренда 100",
+                        claim="аренда 200",
+                    ),
+                ),
+            )
+
+    with pytest.raises(AssertionError, match="never said"):
+        await check_answerer(Claiming(), [hit])
+
+
+async def test_answerer_conformance_accepts_a_claim_with_other_whitespace():
+    """A claim is a sentence, not a line break: the check compares text, not formatting."""
+    from ocrrag_core.conformance import check_answerer
+    from ocrrag_core.testing import FakeAnswerer
+    from ocrrag_core.types import Answer, Chunk, Citation, Hit
+
+    chunk = Chunk(id="d:1", document_id="d", text="аренда 100", order=0, page_from=0, page_to=0)
+    hit = Hit(chunk=chunk, score=1.0, score_kind="cosine")
+
+    class Wrapped(FakeAnswerer):
+        async def answer(self, query, hits, opts):  # type: ignore[no-untyped-def]
+            return Answer(
+                text="Аренда\nстоит 100.",
+                citations=(
+                    Citation(
+                        document_id="d",
+                        chunk_id="d:1",
+                        page_from=0,
+                        page_to=0,
+                        snippet="аренда 100",
+                        claim="Аренда стоит 100.",
+                    ),
+                ),
+            )
+
+    await check_answerer(Wrapped(), [hit])
+
+
 async def test_answerer_conformance_checks_the_blocks_of_a_citation():
     from ocrrag_core.conformance import check_answerer
     from ocrrag_core.testing import FakeAnswerer

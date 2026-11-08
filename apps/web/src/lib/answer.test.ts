@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  answerAsText,
-  claimsOf,
-  cleanSnippet,
-  parseAnswer,
-  piecesText,
-  stripLeadingName,
-} from './answer'
+import { answerAsText, cleanSnippet, parseAnswer, piecesText, stripLeadingName } from './answer'
 
 const CITATIONS = [
   { chunk_id: '4766b8ab3a1fc81b' },
@@ -298,49 +291,5 @@ describe('stripLeadingName', () => {
 
   it('does not strip a passage down to nothing', () => {
     expect(stripLeadingName('КОНСТИТУЦИЯ', 'КОНСТИТУЦИЯ')).toBe('КОНСТИТУЦИЯ')
-  })
-})
-
-describe('claimsOf', () => {
-  const cites = [{ chunk_id: '4766b8ab3a1fc81b' }, { chunk_id: 'abf02d3a5f0bc700' }]
-
-  it('gives back the sentence a source was cited for, not the whole answer', () => {
-    const parsed = parseAnswer(
-      'Мы, многонациональный народ, принимаем Конституцию [4766b8ab3a1fc81b]. Статья 2 объявляет человека высшей ценностью [abf02d3a5f0bc700].',
-      cites,
-    )
-    const claims = claimsOf(parsed)
-    expect(claims.get(1)).toBe('Мы, многонациональный народ, принимаем Конституцию.')
-    expect(claims.get(2)).toBe('Статья 2 объявляет человека высшей ценностью.')
-  })
-
-  it('reads a sentence cited twice as one claim', () => {
-    const parsed = parseAnswer(
-      'Права и свободы человека и гражданина [4766b8ab3a1fc81b] [abf02d3a5f0bc700].',
-      cites,
-    )
-    const claims = claimsOf(parsed)
-    expect(claims.get(1)).toBe(claims.get(2))
-    expect(claims.get(1)).toContain('Права и свободы')
-  })
-
-  it('keeps the first citation of a source, which is the one it was fetched for', () => {
-    const parsed = parseAnswer(
-      'Первое утверждение [4766b8ab3a1fc81b]. Второе, уже другое [4766b8ab3a1fc81b].',
-      cites,
-    )
-    expect(claimsOf(parsed).get(1)).toBe('Первое утверждение.')
-  })
-
-  it('says nothing about a source the answer never cited', () => {
-    const parsed = parseAnswer('Просто ответ без ссылок.', cites)
-    expect(claimsOf(parsed).size).toBe(0)
-  })
-
-  it('does not hand a panel a paragraph to compare a fragment with', () => {
-    const long = `${'слово '.repeat(60)}[4766b8ab3a1fc81b].`
-    const claim = claimsOf(parseAnswer(long, cites)).get(1) ?? ''
-    expect(claim.length).toBeLessThanOrEqual(241)
-    expect(claim.endsWith('…')).toBe(true)
   })
 })

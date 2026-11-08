@@ -21,12 +21,21 @@ scope:
   - apps/web/src/lib/answer.ts
   - apps/web/src/lib/answer.test.ts
   - apps/web/src/features/session/hooks/useSessionSources.ts
+  - apps/web/src/lib/answer.ts
+  - apps/web/src/lib/answer.test.ts
+  - apps/web/src/lib/citation.test.ts
+  - apps/web/src/components/Answer.test.tsx
+  - apps/web/src/routes/SessionScreen.tsx
+  - apps/web/e2e/layout-regression.spec.ts
+  - scripts/web_size_baseline.json
+  - packages/core/tests/test_conformance.py
+  - packages/lib-answer/tests/test_answer_text.py
   - apps/web/src/api/queries/documents.ts
   - apps/web/src/features/document/hooks/useDocumentPages.ts
   - docs/adr/0035-contract-versions.md
   - docs/tasks/web-citation-claim.md
 depends_on: [web-document-name-one-rule]
-status: planned
+status: review
 dod:
   - claim-on-the-wire
   - title-and-pages-on-the-wire
@@ -89,3 +98,44 @@ dod:
 - Сетевой сценарий в e2e: диалог с 8 цитатами даёт **ноль** запросов `/pages` за именами
   (проверяется счётчиком `page.route`).
 - Негативный conformance-тест: ответчик, вернувший `claim`, которого нет в `text`, краснеет.
+
+## Результат
+
+**Утверждение считается один раз — на сервере.** `Citation.claim` заполняется в
+`citation(hit, claim)`, то есть из `resolve_citations`, где `citing_sentence` уже резал
+предложение. В браузере `claimsOf`, `SENTENCE_BREAK`, `CLAIM_LIMIT`, `lastSentence` и
+`clipClaim` удалены (`answer.ts` 564 → 511 строк); `useSessionSources` читает
+`citation.claim`.
+
+**Имя и число страниц едут с цитатой.** `Citation.document_title` и `Citation.page_count`
+заполняет `naming.named_citations` на выходе `ask` — один `document_stat` на документ, а не
+на цитату. `useSessionSources` больше не вызывает `useDocumentLookup`: диалог с двенадцатью
+источниками — ноль запросов `/pages` вместо двенадцати. Пустое имя означает «документ
+удалён», и док говорит это, как и раньше.
+
+`useDocumentNames` остаётся: им пользуется экран поиска, где имена берутся из `SearchHit`
+(это предмет `web-search-match-on-server`).
+
+**Conformance доказывает утверждение.** `check_answerer` требует, чтобы непустой `claim`
+был подстрокой `answer.text` после нормализации пробелов. Пустой `claim` законен:
+auto-цитата не цитирует предложение, а цитата из прошлого хода сохраняет своё.
+
+## Проверено
+
+- `apps/web`: `tsc --noEmit`, `eslint .`, `prettier --check` — чисто; `vitest run` —
+  **724 passed** / 79 файлов (минус пять тестов `claimsOf`: правило уехало на сервер).
+- Python (копия с `requires-python = ">=3.11"`; репозиторий остаётся на `>=3.12`): полный
+  прогон — **24 падения, ровно baseline `bfd5c2e`**, новых нет.
+- Новое: два conformance-теста (выдуманное утверждение краснеет; перенос строки не делает
+  текст другим), два теста `resolve_citations` (claim — то самое предложение; без прозы
+  claim пуст), сервисный тест «ответ называет источники сам», поля цитаты в
+  `apps/api/tests/test_contract.py`.
+- `web_size_check`: `answer.ts` 564 → 511, baseline понижен; `client.ts` 448 при baseline
+  445 — предсуществующее на `bfd5c2e`, файл не тронут.
+
+## Не проверено
+
+`make ui-e2e` (Chromium в песочнице не скачивается): сценарий «восемь цитат — ноль
+запросов `/pages`» подтверждён структурно (в `useSessionSources` больше нет
+`useDocumentLookup`, `SessionScreen` не передаёт хуку список корпуса), но счётчиком
+`page.route` не измерен.

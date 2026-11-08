@@ -147,6 +147,11 @@ def test_the_schema_is_what_a_client_codes_against(tmp_path: Path) -> None:
     # precedence is how three surfaces came to name the same document differently.
     for name in ("DocumentInfo", "PagesResponse", "IngestReport"):
         assert "display_name" in schema["components"]["schemas"][name]["properties"], name
+    # A citation arrives able to describe itself: the sentence it was cited for, the name
+    # of its document, and the page count. Without them a screen re-cut the answer and asked
+    # the server for one name per document.
+    citation = schema["components"]["schemas"]["Citation"]["properties"]
+    assert {"claim", "document_title", "page_count"} <= set(citation)
 
     operations = _operations(schema)
     identifiers = [operation["operationId"] for operation in operations]

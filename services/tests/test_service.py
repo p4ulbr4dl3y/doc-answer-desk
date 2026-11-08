@@ -259,6 +259,25 @@ async def test_one_document_has_one_name_in_the_row_the_order_and_the_report(
     )
 
 
+async def test_an_answer_names_its_sources_without_being_asked(tmp_path: Path) -> None:
+    """Citations carry the document's name and page count: the screen asks for neither.
+
+    A dialogue with twelve sources used to make twelve `GET /pages` requests — window `0..0`
+    — for two values the server had when it built the answer.
+    """
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан директором. Оплата произведена вовремя.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        reports = await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        answer = await service.ask(LOCAL_PRINCIPAL, "кто подписал акт")
+
+    assert answer.citations, "the fake answerer must cite, or this test proves nothing"
+    for citation in answer.citations:
+        assert citation.document_title == reports[0].display_name
+        assert citation.page_count == 1
+
+
 async def test_document_page_filters_and_sorts_before_the_cursor(tmp_path: Path) -> None:
     docs = {f"{name}.txt": name.encode() for name in ("alpha", "beta", "gamma")}
 
