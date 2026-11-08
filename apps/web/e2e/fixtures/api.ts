@@ -17,6 +17,7 @@ import {
   SOURCES,
 } from './corpus'
 import { listResponse } from './corpus-list'
+import { refuse } from './errors'
 
 /**
  * The API the screenshots are taken against.
@@ -38,16 +39,6 @@ import { listResponse } from './corpus-list'
 const NAMESPACE = 'default'
 
 type Handler = (route: Route) => Promise<void> | void
-
-/** The envelope the service uses for a refusal; the client turns it into one `ApiError`. */
-const refuse =
-  (status: number, detail: string, code?: string): Handler =>
-  (route) =>
-    route.fulfill({
-      status,
-      contentType: 'application/json',
-      body: JSON.stringify({ status_code: status, detail, extra: code ? { code } : null }),
-    })
 
 const json =
   (body: unknown, status = 200): Handler =>
@@ -74,7 +65,7 @@ export type ApiOptions = {
    */
   me?: { kind: 'local' | 'token'; name?: string | null; scopes: string[] }
   /** Routed away from the happy path, to picture the error state of one screen. */
-  fail?: 'info' | 'documents' | 'session' | 'jobs' | 'keys'
+  fail?: 'info' | 'documents' | 'session' | 'jobs' | 'keys' | 'forbidden'
   /** A dialogue where the question has been asked and the answer has not arrived. */
   pending?: boolean
 }
@@ -254,7 +245,9 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
     {
       path: /^\/info$/,
       handler: (route) =>
-        fail === 'info' ? refuse(500, 'Пайплайн не настроен')(route) : json(INFO)(route),
+        fail === 'info'
+          ? refuse(500, 'InternalError', 'Пайплайн не настроен')(route)
+          : json(INFO)(route),
     },
 
     // --- sources ----------------------------------------------------------
@@ -292,14 +285,18 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
     {
       path: /^\/sessions\/([^/]+)$/,
       handler: (route) =>
-        fail === 'session' ? refuse(500, 'Не удалось прочитать диалог')(route) : sessionsOne(route),
+        fail === 'session'
+          ? refuse(500, 'InternalError', 'Не удалось прочитать диалог')(route)
+          : sessionsOne(route),
     },
 
     // --- the queue --------------------------------------------------------
     {
       path: /^\/jobs$/,
       handler: (route) =>
-        fail === 'jobs' ? refuse(503, 'Очередь недоступна')(route) : json({ jobs: JOBS })(route),
+        fail === 'jobs'
+          ? refuse(503, 'ServiceUnavailable', 'Очередь недоступна')(route)
+          : json({ jobs: JOBS })(route),
     },
     {
       path: /^\/jobs\/stream$/,
@@ -322,7 +319,7 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
     {
       path: /^\/keys$/,
       handler: (route) => {
-        if (fail === 'keys') return refuse(503, 'Ключи недоступны')(route)
+        if (fail === 'keys') return refuse(503, 'ServiceUnavailable', 'Ключи недоступны')(route)
         if (route.request().method() === 'POST') {
           return json({ key: KEYS[0], secret: 'ocr_live_5f2c8a4e9b1d7f30' }, 201)(route)
         }
@@ -342,8 +339,12 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
       path: /^\/documents$/,
       handler: (route) =>
         fail === 'documents'
-          ? refuse(503, 'Каталог документов недоступен')(route)
-          : documentsList(route),
+          ? refuse(503, 'ServiceUnavailable', 'Каталог документов недоступен')(route)
+          : // A refusal with a name, not a broken server: the screen says what the access
+            // does not include, which is a different sentence from «не удалось».
+            fail === 'forbidden'
+            ? refuse(403, 'Forbidden', 'not allowed')(route)
+            : documentsList(route),
     },
     { path: new RegExp(`^${DOC}$`), handler: documentsOne },
     { path: new RegExp(`^${DOC}/pages$`), handler: documentsPages },
@@ -420,5 +421,5 @@ export async function routeApi(page: Page, options: ApiOptions = {}): Promise<vo
 
 /** A refusal the access gate understands: the visitor has no key yet. */
 export async function routeNeedsToken(page: Page): Promise<void> {
-  await page.route('**/me', refuse(401, 'Нужен ключ доступа', 'unauthorized'))
+  await page.route('**/me', refuse(401, 'Unauthenticated', 'Нужен ключ доступа'))
 }

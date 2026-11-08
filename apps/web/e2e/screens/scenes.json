@@ -178,6 +178,13 @@
       "fail": "documents"
     },
     {
+      "name": "error-access-1440",
+      "title": "Отказ доступа к корпусу",
+      "route": "/corpus",
+      "viewport": 1440,
+      "fail": "forbidden"
+    },
+    {
       "name": "empty-search-1440",
       "title": "Поиск без запроса",
       "route": "/search",
