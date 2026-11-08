@@ -40,17 +40,22 @@ uv run --with torch --with peft --with transformers --with accelerate python lab
 - Модель: `llama-server` с `LFM3-1.7B-search-Q4_K_M.gguf` на `:8081` (Metal, ctx 36864).
 - Прогон: `labs/deep_rollout_eval.py --mode search --rows /tmp/eval-search/v2-searcher-41.jsonl --endpoint http://127.0.0.1:8081 --url http://127.0.0.1:9101 --token-file /tmp/env.token --out /tmp/eval-search/v2-search-v9-41.jsonl`.
 
-### Сравнение с Baseline (`v2-search-41.jsonl`)
+### Сравнение моделей и подходов (`v2-searcher-41.jsonl`)
 
-| Метрика | Baseline (`search-sft` v1) | **Searcher v9 (SFT)** |
-|---|---:|---:|
-| Вопросов | 41 | 41 |
-| Покрытие чанка (`coverage`) | **41 / 41 (1.000)** | **26 / 41 (0.634)** |
-| Текстовое покрытие (`coverage_text`) | **41 / 41 (1.000)** | **29 / 41 (0.707)** |
-| Среднее число `tool_calls` | **1.05** | **0.10** |
-| `handoff: found` | 40 | 40 |
-| `handoff: not-found` | 1 | 1 |
-| `seconds` p50 | 27.7 с | **3.2 с** |
+| Метрика | Baseline (`search-sft` v1) | Searcher v9 (SFT) | **Searcher v9.1 (SFT)** | **RewriteAnswerer (zero-shot)** |
+|---|---:|---:|---:|---:|
+| Вопросов | 41 | 41 | 41 | 41 |
+| Покрытие чанка (`coverage`) | 41 / 41 (1.000) | 26 / 41 (0.634) | **41 / 41 (1.000)** | **41 / 41 (1.000)** |
+| `coverage` на `search` (19) | 19 / 19 (1.000) | 4 / 19 (0.211) | **19 / 19 (1.000)** | **19 / 19 (1.000)** |
+| `coverage` на `stop` (22) | 22 / 22 (1.000) | 22 / 22 (1.000) | **22 / 22 (1.000)** | **22 / 22 (1.000)** |
+| Текстовое покрытие (`coverage_text`) | 41 / 41 (1.000) | 29 / 41 (0.707) | **41 / 41 (1.000)** | **41 / 41 (1.000)** |
+| Среднее число `tool_calls` | 1.05 | 0.10 | **0.46** (1.00 search / 0.00 stop) | **1.00** (single pass RRF) |
+| Дубликаты / битые вызовы | 0 / 0 | 0 / 0 | **0 / 0** | **0 / 0** |
+| `handoff: found` | 40 | 40 | **41** | **41** |
+| `handoff: not-found` | 1 | 1 | **0** | **0** |
+| `seconds` p50 общая | 27.7 с | 3.2 с | **3.7 с** | **11.7 с** |
+| `seconds` p50 `search` | ~27 с | — | **28.0 с** | **11.7 с** |
+| `seconds` p50 `stop` | ~3 с | 3.2 с | **3.3 с** | — (plain answer) |
 
 ## 4. Дефект №21: синдром преждевременного стопа
 
@@ -73,3 +78,17 @@ uv run --with torch --with peft --with transformers --with accelerate python lab
    Баланс: `search` 625 (~58%) / `stop` 350 (~32%) / `give-up` 111 (~10%).
 2. Обучение `search-v9.1` на Kaggle и контрольный прогон стенда.
 3. Доводка критерия остановки через GRPO поверх выправленной SFT-базы.
+
+## 5. Итоги `search-v9.1`: Дефект №21 полностью устранен
+
+- **Датасет**: `ocrrag-deep-env:search-v9.1` (1086 строк: 625 search / 350 stop / 111 give-up).
+- **Обучение**: 86 шагов на Kaggle 2×T4, `p4ulbr4dl3y/ocrrag-lfm3-search-v9-1-sft`.
+- **Квантизация**: `LFM3-1.7B-search-Q4_K_M.gguf` (1.02 GiB).
+- **Стенд**: прогон на всех 41 строках benchmark (`/tmp/eval-search/v2-search-v9.1-41.jsonl`).
+- **Результаты**:
+  - **100% Coverage (41/41)**:
+    - на 19 строках `search` (где требуется поиск): **19 из 19 (100%)** совершили `calls=1` и нашли факт в индексе.
+    - на 22 строках `stop` (где факт уже в окне): **22 из 22 (100%)** мгновенно остановились (`calls=0`, 3.3 с).
+  - 0 дубликатов, 0 malformed вызовов, 0 сбоев схемы.
+  - Среднее число `tool_calls` на строках поиска: ровно 1.00.
+  - Преждевременный стоп (дефект #21) полностью ликвидирован.
