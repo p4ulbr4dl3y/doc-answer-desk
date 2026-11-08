@@ -1,4 +1,5 @@
 import type { Doubt } from '@/api/types'
+import { DOUBT_REASONS } from './wire'
 
 export type { Doubt }
 
@@ -13,9 +14,16 @@ export type { Doubt }
  * What stays here is language: a report is read as words, and a word is not a rule.
  */
 
-/** Worst first: a page with nothing on it is a bigger problem than a missing box. */
-export const DOUBT_ORDER: readonly Doubt[] = ['empty', 'order', 'text', 'boxes']
+/**
+ * Worst first: a page with nothing on it is a bigger problem than a missing box.
+ *
+ * The order is the server's (`DOUBT_ORDER` in `lib-layout`), generated into
+ * `lib/wire.ts`: the queue sorts by it, so a second copy here would be a second
+ * opinion about which page a reader sees first (ADR-0077).
+ */
+export const DOUBT_ORDER: readonly Doubt[] = DOUBT_REASONS
 
+/** The word for one reason. A reason this build has no word for is not printed as a gap. */
 export const DOUBT_WORD: Record<Doubt, string> = {
   empty: 'пусто',
   order: 'порядок',
@@ -34,9 +42,19 @@ export const DOUBT_NOTE: Record<Doubt, string> = {
   boxes: 'у блока нет координат, страницу нечем разметить',
 }
 
-/** The reasons in the order the report uses, as one quiet line: «порядок · текст». */
+/** The word for one reason, or the token itself when this build has no word for it yet. */
+export function doubtWord(reason: Doubt): string {
+  return DOUBT_WORD[reason] ?? reason
+}
+
+/**
+ * The reasons in the order the report uses, as one quiet line: «порядок · текст».
+ *
+ * A reason the order does not name is kept at the end as its own token rather than dropped:
+ * silently losing a reason would tell a reader a page is fine when the server flagged it.
+ */
 export function doubtWords(reasons: readonly Doubt[]): string {
-  return DOUBT_ORDER.filter((reason) => reasons.includes(reason))
-    .map((reason) => DOUBT_WORD[reason])
-    .join(' · ')
+  const known = DOUBT_ORDER.filter((reason) => reasons.includes(reason))
+  const rest = reasons.filter((reason) => !DOUBT_ORDER.includes(reason))
+  return [...known, ...rest].map(doubtWord).join(' · ')
 }

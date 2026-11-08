@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '@/api/client'
 import { sessionKeys } from '@/api/keys'
 import { askStream } from '@/api/stream'
-import type { AskStreamBody, AskStreamEvent, StepKind } from '@/api/stream'
+import type { AskStreamBody, AskStreamEvent } from '@/api/stream'
 import type { AskResponse, Citation } from '@/api/types'
 import { ApiError, isCancelled } from '@/lib/errors'
 
@@ -49,7 +49,8 @@ export function useSession(sessionId: string, limit = 30) {
 
 export type LiveStep = {
   step: number
-  kind: StepKind
+  /** A move's name as the answerer reported it; `StepKind` is the set this build knows. */
+  kind: string
   query: string
   hits: Citation[]
   durationMs: number

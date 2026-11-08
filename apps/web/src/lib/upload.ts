@@ -1,7 +1,12 @@
 /** What the uploader accepts before a byte reaches the server. */
 
-export const MAX_UPLOAD_BYTES = 64 * 1024 * 1024
-export const UPLOAD_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg'] as const
+import { BOUNDS, UPLOAD_MEDIA_TYPES } from './wire'
+
+// Both are the server's: `MAX_UPLOAD_BYTES` and `UPLOAD_MEDIA_TYPES` from `lib-storage`,
+// generated into `lib/wire.ts`. A client list that is wider than the server's offers a
+// file the API refuses; narrower, and a supported format is never offered at all (ADR-0077).
+export const MAX_UPLOAD_BYTES = BOUNDS.maxUploadBytes
+export const UPLOAD_MIME_TYPES = UPLOAD_MEDIA_TYPES
 
 export type UploadDraft = {
   id: string

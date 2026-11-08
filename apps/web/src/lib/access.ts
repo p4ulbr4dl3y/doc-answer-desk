@@ -8,10 +8,18 @@
  */
 
 import type { KeyUsage, KeyView } from '@/api/types'
+import { SCOPES } from './wire'
 
 import { daysBetween, formatDay, plural } from './format'
 
-export type Scope = 'ask' | 'search' | 'ingest' | 'sessions:read' | 'sessions:write' | 'keys:admin'
+/**
+ * The rights a key can be granted, as the server closes them (`KNOWN_SCOPES`).
+ *
+ * The list is generated into `lib/wire.ts`, not restated here: a scope the server
+ * accepts and this screen does not draw is a right nobody can grant, and the two lists
+ * used to drift in exactly that direction (ADR-0077).
+ */
+export type Scope = (typeof SCOPES)[number]
 
 export type ScopeChoice = {
   value: Scope
@@ -20,27 +28,38 @@ export type ScopeChoice = {
   detail?: string
 }
 
-/** Ordered the way a key grows: what it can do, then what it administers. */
-export const SCOPE_CHOICES: readonly ScopeChoice[] = [
+const SCOPE_WORDS: Record<string, Omit<ScopeChoice, 'value'>> = {
   // No detail: "Вопросы" on this screen can only mean asking the corpus.
-  { value: 'ask', label: 'Вопросы' },
-  { value: 'search', label: 'Поиск', detail: 'Искать фрагменты без ответа' },
-  { value: 'ingest', label: 'Загрузка', detail: 'Добавлять документы и запускать обработку' },
-  { value: 'sessions:read', label: 'История', detail: 'Читать свои диалоги' },
-  {
-    value: 'sessions:write',
-    label: 'Правка диалогов',
-    detail: 'Переименовывать и удалять свои диалоги',
+  ask: { label: 'Вопросы' },
+  search: { label: 'Поиск', detail: 'Искать фрагменты без ответа' },
+  ingest: { label: 'Загрузка', detail: 'Добавлять документы и запускать обработку' },
+  'sessions:read': { label: 'История', detail: 'Читать свои диалоги' },
+  'sessions:write': { label: 'Правка диалогов', detail: 'Переименовывать и удалять свои диалоги' },
+  'keys:admin': {
+    label: 'Управление ключами',
+    detail: 'Выдавать, менять и отзывать ключи',
   },
-  { value: 'keys:admin', label: 'Управление ключами', detail: 'Выдавать, менять и отзывать ключи' },
-]
+}
+
+function scopeChoiceOf(value: Scope): ScopeChoice {
+  const words = SCOPE_WORDS[value]
+  return words ? { value, ...words } : { value, label: value }
+}
+
+/**
+ * Every right the server knows, in the order the wire declares, said in words a reader of
+ * the access screen can act on. A scope this build has no sentence for is not hidden: it
+ * is offered under its own token, so a new server-side right is still grantable before the
+ * screen learns to describe it.
+ */
+export const SCOPE_CHOICES: readonly ScopeChoice[] = SCOPES.map((value) => scopeChoiceOf(value))
 
 export const ALL_SCOPES: readonly Scope[] = SCOPE_CHOICES.map((choice) => choice.value)
 
 /** What a key gets before anyone touches the boxes: everything an ordinary reader needs. */
 export const DEFAULT_SCOPES: readonly Scope[] = ['ask', 'search', 'sessions:read', 'sessions:write']
 
-const WORDS: Record<Scope, string> = {
+const WORDS: Record<string, string> = {
   ask: 'вопросы',
   search: 'поиск',
   ingest: 'загрузка',
@@ -58,7 +77,7 @@ export function scopeLabel(scope: string): string {
 export function rightsLabel(scopes: readonly string[]): string {
   if (scopes.length === 0) return 'ничего'
   if (ALL_SCOPES.every((scope) => scopes.includes(scope))) return 'полный доступ'
-  return scopes.map((scope) => WORDS[scope as Scope] ?? scope).join(', ')
+  return scopes.map((scope) => WORDS[scope] ?? scope).join(', ')
 }
 
 /**

@@ -1,22 +1,25 @@
 import type { AskResponse, Citation } from '@/api/types'
+import type { STEP_KINDS } from '@/lib/wire'
 
 import type { RawEvent } from './parse'
 
 /**
  * Every move a turn can report, in the order the pipeline makes them.
  *
- * `escalate` is the hand-off itself: the first answerer refused, and a second one is
- * taking over. It carries the same step numbering as the moves before it, which is how a
- * screen tells the two passes apart — the deep pass's own steps come after it.
+ * The set is the server's `StepKind` (core), generated into `lib/wire.ts`; this file
+ * only owns the reading of a frame. `escalate` is the hand-off itself: the first answerer
+ * refused, and a second one is taking over. It carries the same step numbering as the moves
+ * before it, which is how a screen tells the two passes apart.
  */
-export type StepKind = 'retrieve' | 'tool_search' | 'rerank' | 'generate' | 'escalate'
+export type StepKind = (typeof STEP_KINDS)[number]
 
 export type AskStreamEvent =
-  | { type: 'step'; step: number; kind: StepKind; query: string }
+  /** `kind` is `string`, not `StepKind`: a plugin may name a move this build has not met. */
+  | { type: 'step'; step: number; kind: string; query: string }
   | {
       type: 'hits'
       step: number
-      kind: StepKind
+      kind: string
       query: string
       durationMs: number
       hits: Citation[]
@@ -24,20 +27,22 @@ export type AskStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'answer'; response: AskResponse }
 
-const STEP_KINDS: readonly StepKind[] = [
-  'retrieve',
-  'tool_search',
-  'rerank',
-  'generate',
-  'escalate',
-]
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function isStepKind(value: unknown): value is StepKind {
-  return typeof value === 'string' && (STEP_KINDS as readonly string[]).includes(value)
+/**
+ * A step carries a kind, but the kind is not this build's to refuse.
+ *
+ * An answerer plugin reports the moves it makes; a plugin this build has never seen may
+ * report one with a name of its own. Dropping the frame lost the step, its query and its
+ * fragments together - the reader saw a turn with no search in it (ADR-0077). The token is
+ * kept verbatim: the screen has a neutral word for a move it cannot name, and the journal
+ * still holds the exact token for whoever reads it later.
+ */
+function readStepKind(value: unknown): string | null {
+  if (typeof value !== 'string' || value === '') return null
+  return value
 }
 
 /** A hit is a citation or it is not a hit; the rest of it is text this screen prints. */
@@ -71,17 +76,19 @@ function toEvent(raw: RawEvent): AskStreamEvent | null {
   if (!isRecord(payload)) return null
   if (raw.event === 'step') {
     const { step, kind, query } = payload
-    if (typeof step !== 'number' || !isStepKind(kind)) return null
-    return { type: 'step', step, kind, query: typeof query === 'string' ? query : '' }
+    const move = readStepKind(kind)
+    if (typeof step !== 'number' || move === null) return null
+    return { type: 'step', step, kind: move, query: typeof query === 'string' ? query : '' }
   }
   if (raw.event === 'hits') {
     const { step, kind, query, duration_ms: durationMs, hits } = payload
-    if (typeof step !== 'number' || !isStepKind(kind)) return null
+    const move = readStepKind(kind)
+    if (typeof step !== 'number' || move === null) return null
     if (hits !== undefined && (!Array.isArray(hits) || !hits.every(isCitation))) return null
     return {
       type: 'hits',
       step,
-      kind,
+      kind: move,
       query: typeof query === 'string' ? query : '',
       durationMs: typeof durationMs === 'number' ? durationMs : 0,
       hits: hits ?? [],

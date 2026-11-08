@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 
 import type { LiveStep } from '@/api/queries'
-import type { StepKind } from '@/api/stream'
 import { DEEP_PASS } from '@/lib/escalation'
 import { chunksLabel } from '@/lib/format'
 
 import { Button } from './ui'
 
 type Stage = {
-  kind: StepKind
+  kind: string
   label: string
   /** A stage the pipeline reports only sometimes: it is listed when it happened, not before. */
   optional?: boolean
@@ -26,6 +25,16 @@ const STAGES: Stage[] = [
   { kind: 'rerank', label: 'Отбираю фрагменты', optional: true },
   { kind: 'generate', label: 'Пишу ответ' },
 ]
+
+/**
+ * The word for a move this build has no stage for.
+ *
+ * The kind comes from whichever answerer plugin answered, so a plugin whose steps are its
+ * own (`plan`, `verify`, `tool_call`) is a normal case, not a malformed frame. Such a step
+ * is shown after the named stages instead of being dropped: a turn that searched and found
+ * something must not read as a turn that did nothing (ADR-0077).
+ */
+const UNNAMED_STEP = 'Работаю над ответом'
 
 /** A wait shorter than this is not worth a progress list: it would flash and vanish. */
 const SHOW_AFTER_MS = 900
@@ -167,10 +176,17 @@ export function LiveSteps({
     )
   }
 
-  const byKind = new Map<StepKind, LiveStep>()
+  const byKind = new Map<string, LiveStep>()
   for (const step of current) byKind.set(step.kind, step)
 
-  const shown = STAGES.filter((stage) => !stage.optional || byKind.has(stage.kind))
+  // A move the named stages do not cover keeps its own row, after them and in arrival order.
+  const extra: Stage[] = current
+    .map((step) => step.kind)
+    .filter((kind, index, kinds) => kinds.indexOf(kind) === index)
+    .filter((kind) => !STAGES.some((stage) => stage.kind === kind))
+    .map((kind) => ({ kind, label: UNNAMED_STEP, optional: true }))
+
+  const shown = [...STAGES.filter((stage) => !stage.optional || byKind.has(stage.kind)), ...extra]
   let started = -1
   shown.forEach((stage, index) => {
     if (byKind.has(stage.kind)) started = index

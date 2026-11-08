@@ -18,9 +18,23 @@ describe('toEvent', () => {
     })
   })
 
-  it('drops a step whose kind is closed out', () => {
-    // A kind is a closed set: an unknown word is a new stage the screen cannot draw.
-    expect(toEvent(frame('step', { step: 1, kind: 'summarize' }))).toBeNull()
+  it('keeps a step whose kind this build has never met', () => {
+    // The kind belongs to whichever answerer answered, so an unseen one is a plugin this
+    // build predates, not a broken frame. Dropping it lost the step, its query and its
+    // fragments together (ADR-0077); the screen has a neutral word for the move.
+    expect(toEvent(frame('step', { step: 1, kind: 'summarize' }))).toEqual({
+      type: 'step',
+      step: 1,
+      kind: 'summarize',
+      query: '',
+    })
+  })
+
+  it('drops a step with no kind at all', () => {
+    // Without a kind there is no move to show, and no step number to place it by.
+    expect(toEvent(frame('step', { step: 1 }))).toBeNull()
+    expect(toEvent(frame('step', { step: 1, kind: '' }))).toBeNull()
+    expect(toEvent(frame('step', { step: 1, kind: 42 }))).toBeNull()
   })
 
   it('reads the hand-off to the deeper answerer as a step of its own', () => {

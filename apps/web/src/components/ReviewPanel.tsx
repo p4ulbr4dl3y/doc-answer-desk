@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 import type { CorrectionPage } from '@/api/types'
 import { pageLabel, plural } from '@/lib/format'
-import { DOUBT_NOTE, DOUBT_ORDER, DOUBT_WORD, type Doubt } from '@/lib/review'
+import { DOUBT_NOTE, DOUBT_ORDER, doubtWord, type Doubt } from '@/lib/review'
 
 import { Button } from './ui'
 
@@ -111,7 +111,7 @@ export function ReviewPanel({
           {sorted.map((group) => (
             <div key={group.reason} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <p className="rule-label w-24 shrink-0">
-                {DOUBT_WORD[group.reason]} <span className="numeric">{group.pages.length}</span>
+                {doubtWord(group.reason)} <span className="numeric">{group.pages.length}</span>
               </p>
               <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 font-mono text-caption">
                 {group.pages.map((index) => (
@@ -132,7 +132,7 @@ export function ReviewPanel({
           <div className="space-y-0.5 pt-1 text-caption text-ink-faint">
             {sorted.map((group) => (
               <p key={group.reason} className="max-w-measure">
-                <span className="text-ink-soft">{DOUBT_WORD[group.reason]}</span> —{' '}
+                <span className="text-ink-soft">{doubtWord(group.reason)}</span> —{' '}
                 {DOUBT_NOTE[group.reason]}.
               </p>
             ))}
