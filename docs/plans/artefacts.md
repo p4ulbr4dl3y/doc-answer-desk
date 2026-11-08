@@ -98,7 +98,8 @@ error`, а стенд при этом отдаёт закэшированные 
 | `plain-v9` | **2742** | `~/.cache/ocrrag/sft/dataset/plain-v9`, HF `ocrrag-deep-env/plain-v9` | `labs/merge_sets.py` из `plain-v8` + поставки firebat |
 | `plain-v8` | 2576 | `~/.cache/ocrrag/sft/dataset/plain-v8`, HF `ocrrag-deep-env/plain-v8` | `labs/plain_v8.py` + `labs/merge_sets.py`, корпус `:5432` |
 | `plain-v8-raw` | 2576 | рядом, промежуточный | тот же сборщик до мерджа |
-| `search-v9` | 1496 | `~/.cache/ocrrag/sft/dataset/search-v9`, HF `ocrrag-deep-env/search-v9` | `labs/merge_sets.py --shape search` из `ocrrag-searcher/dataset/searcher-v2` |
+| `search-v9` | 1496 | `~/.cache/ocrrag/sft/dataset/search-v9`, HF `ocrrag-deep-env/search-v9` | `labs/merge_sets.py --shape search` из `ocrrag-searcher/dataset/searcher-v2`, пересобран 10 ноября (см. ниже) |
+| `search-v9-truncated` | 1496 | HF `ocrrag-deep-env/search-v9-truncated` | прежняя поставка 9 ноября: кап читал несуществующее поле и вымывал `fact-elsewhere` до 11 %, 85 `stop`-строк без эталона на экране. Хранится как есть - её надо видеть, а не помнить |
 
 Корпус для обоих — v2 `ba85939c`: он единственный, у кого есть сетка клеток (1652 таблицы,
 164 117 клеток). Дамп не нужен и не хранится: `metal_chunks` уже локально на `:5432`, а
@@ -111,6 +112,20 @@ error`, а стенд при этом отдаёт закэшированные 
 python labs/merge_sets.py --shape plain --base ~/.cache/ocrrag/sft/dataset/plain-v8 \
     --extra ~/incoming/plain-batch-2 --allow-world v1 --out ~/.cache/ocrrag/sft/dataset/plain-v9
 ```
+
+Примерка после мерджа - две команды, обе обязательны для `--shape search`:
+
+```
+uv run --with jinja2 --with tokenizers --with transformers \
+    python labs/deep_preflight.py --dir ~/.cache/ocrrag/sft/dataset/search-v9 --shape search --window 27904
+.venv/bin/python labs/search_set_audit.py --dir ~/.cache/ocrrag/sft/dataset/search-v9 \
+    --db postgresql://yegor@127.0.0.1:5432/ocrrag        # PASS 4/4: identity, shape, splits, evidence
+```
+
+Preflight для формы `search` строковые гейты **не выполняет** - он делегирует их сборщику
+(`deep_preflight.py:379`), поэтому `PASS 9/9` сам по себе не значит, что набору можно учить.
+Читает готовый набор `labs/search_set_audit.py`: identity из схемы тула, форма трейса, сплиты и
+доказательства (`stop` показывает свой факт, `give-up` не показывает свой документ).
 
 ## Чего здесь нет и почему
 
