@@ -56,6 +56,7 @@ from .policy import (
     MAX_SEARCH_K,
     MIN_SEARCH_K,
     ORIGIN_TOKENS,
+    PROVENANCE_ATTRS,
     CorpusSort,
 )
 from .principal import Principal
@@ -459,6 +460,7 @@ __all__ = [
     "MAX_SEARCH_K",
     "MIN_SEARCH_K",
     "ORIGIN_TOKENS",
+    "PROVENANCE_ATTRS",
     "AttrFacet",
     "BlockView",
     "CellView",

@@ -57,6 +57,24 @@ describe('LiveSteps', () => {
     expect(screen.getAllByText('Пишу ответ')).toHaveLength(2)
   })
 
+  it('keeps a stage a plugin named that this build does not know', async () => {
+    // A plugin reports its own moves; the reader must still see that the turn did something
+    // and how much it found, rather than a list that silently ends at the first stage.
+    vi.useFakeTimers()
+    render(
+      <LiveSteps
+        steps={[
+          step({ hits: [{ chunk_id: 'a' }] as LiveStep['hits'] }),
+          step({ step: 2, kind: 'summarize', hits: [{ chunk_id: 'b' }] as LiveStep['hits'] }),
+        ]}
+        phase="streaming"
+        startedAt={startedAt}
+      />,
+    )
+    await waitOutDelay()
+    expect(screen.getAllByText('Работаю над ответом').length).toBeGreaterThan(0)
+  })
+
   it('leaves a finished turn to the answer and its citations', () => {
     const { container } = render(<LiveSteps steps={[]} phase="done" startedAt={startedAt} />)
     expect(container).toBeEmptyDOMElement()

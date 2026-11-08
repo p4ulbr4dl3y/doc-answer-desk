@@ -25,7 +25,8 @@ SOURCE = ROOT / "apps" / "web" / "src"
 # list of cases, not a second reason to change.
 LIMIT = 400
 TEST_LIMIT = 600
-GENERATED: Final = ("api/schema.d.ts",)
+# Both are written by `make ui-types`; neither is a reason to change, so neither is counted.
+GENERATED: Final = ("api/schema.d.ts", "lib/wire.ts")
 
 
 def is_test(path: Path) -> bool:

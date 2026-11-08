@@ -8,9 +8,17 @@
  */
 
 import type { AttrFacet, DocumentsResponse } from '@/api/types'
+import { ORIGIN_TOKENS, PROVENANCE_ATTRS as PIPELINE_ATTRS } from './wire'
 
-/** The tokens the wire uses for how bytes entered the index, in display order. */
-export const ORIGINS = ['upload', 'connector', 'path'] as const
+/**
+ * The tokens the wire uses for how bytes entered the index, in display order.
+ *
+ * `ORIGIN_TOKENS` is the server's list (`services.policy`), generated into
+ * `lib/wire.ts`; it already ends with `unknown`, the bucket an origin-less document
+ * falls into (ADR-0065). Restating it here meant a new token reached the server, the
+ * facets and the wire while the filter row stayed silent about it (ADR-0077).
+ */
+export const ORIGINS = ORIGIN_TOKENS
 export type Origin = (typeof ORIGINS)[number]
 
 /**
@@ -48,17 +56,12 @@ export type Tag = {
  * from a row and never counts them into a facet (ADR-0065), so this list exists only to
  * refuse a hand-written link that still names one: the screen must not ask for a chip it
  * would not draw.
+ *
+ * The set is the server's `PROVENANCE_ATTRS`, generated into `lib/wire.ts`: the
+ * plugin that writes a new key would otherwise be able to filter by a chip this screen
+ * hides. `PIPELINE_ATTRS` is a tuple, so the lookup is a `Set` built once.
  */
-const PROVENANCE_ATTRS = new Set([
-  'ocr',
-  'mode',
-  'dpi',
-  'size',
-  'recovered_blocks',
-  'dropped_blocks',
-  'extra_forks',
-  'unknown_labels',
-])
+const PROVENANCE_ATTRS = new Set<string>(PIPELINE_ATTRS)
 
 /** The tags on one row. `attrs` already arrives without provenance, so this is a copy. */
 export function readerTags(attrs: Record<string, string> | undefined): Tag[] {

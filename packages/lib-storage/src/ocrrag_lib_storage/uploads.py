@@ -39,6 +39,11 @@ UPLOAD_URI_PREFIX = "upload:"
 # A phone scan of a long document fits comfortably; anything bigger is a batch job, not
 # an upload over Wi-Fi, and reading it into memory would be an outage waiting to happen.
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+# The formats an upload may be, in the order the docs list them. One tuple, because three
+# consumers need the same answer: the signature check below, the browser's file picker and
+# the `accept` attribute it renders. A client that guessed the list would offer a file the
+# server refuses before OCR sees it.
+UPLOAD_MEDIA_TYPES = ("application/pdf", "image/png", "image/jpeg")
 MAX_NAME_CHARS = 200
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -56,7 +61,9 @@ def sniff_media_type(data: bytes) -> str:
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
-    raise UnsupportedFormat("file must be a PDF, PNG or JPEG: the signature matched none of them")
+    raise UnsupportedFormat(
+        f"file must be one of {', '.join(UPLOAD_MEDIA_TYPES)}: the signature matched none of them"
+    )
 
 
 def safe_name(filename: str) -> str:
@@ -368,6 +375,7 @@ __all__ = [
     "MAX_PAGE_CACHE_BYTES",
     "MAX_UPLOAD_BYTES",
     "PAGE_DPI",
+    "UPLOAD_MEDIA_TYPES",
     "UPLOAD_URI_PREFIX",
     "BlobStorage",
     "BlobStore",

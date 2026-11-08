@@ -1,4 +1,5 @@
 import type { Page, PageBlock, PageLayoutBody, PageView } from '@/api/types'
+import { BLOCK_TYPES as VOCABULARY_BLOCK_TYPES } from './wire'
 
 /**
  * A page being corrected, as an editor holds it.
@@ -12,18 +13,16 @@ import type { Page, PageBlock, PageLayoutBody, PageView } from '@/api/types'
  * refuses the write if someone else has moved it since. That refusal is the feature.
  */
 
-/** Types the OCR emits and the chunker treats differently; anything else keeps its own name. */
-export const BLOCK_TYPES = [
-  'text',
-  'title',
-  'list',
-  'table',
-  'figure',
-  'formula',
-  'header',
-  'footer',
-  'page_number',
-] as const
+/**
+ * Types the OCR emits and the chunker treats differently.
+ *
+ * The set is `BlockType` from the core, generated into `lib/wire.ts`: a list written
+ * by hand here was nine of twelve, so the editor could not give a `caption` or a `footnote`
+ * its own name and the page carried an English token instead (ADR-0077). A type this build
+ * has no word for is still offered under its own name — never dropped, because dropping it
+ * rewrites the block on the next save.
+ */
+export const BLOCK_TYPES = VOCABULARY_BLOCK_TYPES
 
 export type BlockType = (typeof BLOCK_TYPES)[number]
 
@@ -43,6 +42,9 @@ export const BLOCK_TYPE_WORD: Record<string, string> = {
   header: 'шапка',
   footer: 'колонтитул',
   page_number: 'номер страницы',
+  footnote: 'сноска',
+  caption: 'подпись',
+  other: 'прочее',
 }
 
 /** A block as the editor sees it: the reading, plus what the reader must not lose. */

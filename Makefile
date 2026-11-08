@@ -71,13 +71,17 @@ docs-index:
 ui-deps:
 	cd $(UI) && npm ci --no-audit --no-fund
 
+# Two generated files, one of them not from the schema: `schema.d.ts` says what a field is,
+# `lib/wire.ts` says which tokens a free `string` field may hold and where a number stops
+# (ADR-0077). Both drift silently without a gate, so both are written by this target.
 ui-types: deps
 	uv run python scripts/export_openapi.py > $(UI)/openapi.json
 	cd $(UI) && npm run api:types
+	uv run python scripts/export_wire_vocab.py
 
 ui-check: ui-deps ui-types design web-size
-	@git diff --exit-code -- $(UI)/src/api/schema.d.ts || \
-		(echo "ui-check: schema.d.ts is stale, run make ui-types"; exit 1)
+	@git diff --exit-code -- $(UI)/src/api/schema.d.ts $(UI)/src/lib/wire.ts || \
+		(echo "ui-check: the generated api files are stale, run make ui-types"; exit 1)
 	cd $(UI) && npm run format
 	cd $(UI) && npm run lint
 	cd $(UI) && npm run typecheck
