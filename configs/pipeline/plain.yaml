@@ -40,8 +40,14 @@ stages:
       base_url: "http://127.0.0.1:8090"
       model: ru-reranker-edge-150m
       batch: 8
+  # Эскалация на отказ: второй ответчик ниже перефразирует вопрос и ищет заново, один
+  # раз, без цикла тулов (labs/rewrite_rollout_eval.py: 19/19 против 7/19 у SFT-агента).
+  # Включается только по запросу (`escalation: auto`), поэтому обычный вопрос платит
+  # один вызов, как раньше.
   - port: answerer
+    id: plain
     plugin: plain
+    escalate_to: rewrite
     config:
       base_url: "http://127.0.0.1:8081"
       model: LFM3-1.7B
@@ -62,3 +68,21 @@ stages:
       # 25.2 с у 24k; 12k стоит примерно половину разницы и держит качество обучения.
       max_context_chars: 12000
       max_history_tokens: 1500
+
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://127.0.0.1:8081"
+      model: LFM3-1.7B
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      # Окно уже, чем у plain: три запроса приносят больше кандидатов, и каждый лишний
+      # целый чанк вытесняет доказательство из 12k контекста синтеза.
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 1500
+      max_context_chars: 12000
+      max_history_tokens: 1500
+      # Три запроса - это то, что просит промпт; больше парсер не возьмёт, меньше теряет
+      # вторую формулировку, которая и вытаскивает факт из соседней страницы.
+      num_queries: 3
