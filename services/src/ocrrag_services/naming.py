@@ -8,7 +8,18 @@ order it is sorted in came to give one document two names.
 
 from __future__ import annotations
 
-from ocrrag_core import DocumentStat, IngestResult, document_display_name
+from typing import TYPE_CHECKING
+
+from ocrrag_core import (
+    Answer,
+    Citation,
+    DocumentStat,
+    IngestResult,
+    document_display_name,
+)
+
+if TYPE_CHECKING:
+    from .service import PipelineService
 
 
 def corpus_name(stat: DocumentStat) -> str:
@@ -32,3 +43,33 @@ def ingested_name(result: IngestResult) -> str:
         source=document.source,
         document_id=document.id,
     )
+
+
+async def named_citations(service: PipelineService, answer: Answer) -> Answer:
+    """The answer with every citation carrying its document's name and page count.
+
+    A dialogue with twelve sources used to make twelve requests — `GET /documents/{id}/pages`
+    with the window `0..0` — for two values the server already had. The stat is read once
+    per document here, and through the same naming rule every other screen uses.
+
+    A document that no longer exists keeps an empty name rather than failing the answer: a
+    reader opens old dialogues after the file is gone, and the dock already says so.
+    """
+    if not answer.citations:
+        return answer
+    stats: dict[str, DocumentStat | None] = {}
+    for item in answer.citations:
+        if item.document_id not in stats:
+            stats[item.document_id] = await service._pipeline.document_stat(item.document_id)
+    cited: list[Citation] = []
+    for item in answer.citations:
+        stat = stats.get(item.document_id)
+        if stat is None:
+            cited.append(item)
+            continue
+        cited.append(
+            item.model_copy(
+                update={"document_title": corpus_name(stat), "page_count": stat.page_count}
+            )
+        )
+    return answer.model_copy(update={"citations": tuple(cited)})

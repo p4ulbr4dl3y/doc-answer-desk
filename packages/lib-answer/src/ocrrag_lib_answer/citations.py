@@ -78,7 +78,12 @@ def citing_sentence(text: str, marker: str) -> str | None:
 
 
 def citation(hit: Hit, claim: str | None = None) -> Citation:
-    """A citation of `hit`, quoted around the sentence `claim` that cited it."""
+    """A citation of `hit`, quoted around the sentence `claim` that cited it.
+
+    The claim travels with the citation: it is the sentence the reader checks against the
+    passage, and this is the only place it is cut with the rules that decided where the
+    answer's sentences ended.
+    """
     chunk = hit.chunk
     return Citation(
         document_id=chunk.document_id,
@@ -88,6 +93,7 @@ def citation(hit: Hit, claim: str | None = None) -> Citation:
         snippet=citation_snippet(chunk.text, claim=claim, limit=SNIPPET_CHARS),
         source=hit.source,
         block_ids=chunk.block_ids,
+        claim=(claim or "").strip(),
     )
 
 

@@ -40,7 +40,8 @@ export function SessionScreen() {
   // door and the knob are drawn from the deployment, not from the request shape.
   const pipeline = usePipeline()
   const canEscalate = Boolean(pipeline.data?.escalation) && can(me.data, 'ask')
-  // One corpus page is enough to name most citations; the rest are looked up by id below.
+  // The corpus list backs the scope picker. Citations do not read it: they carry their own
+  // names, so a dialogue whose sources are on another page asks for nothing.
   const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
 
@@ -50,7 +51,6 @@ export function SessionScreen() {
     shown: turns.shown,
     fromLive: turns.fromLive,
     live: ask.live,
-    corpus,
   })
   const scope = useDocumentScope({
     sessionId,

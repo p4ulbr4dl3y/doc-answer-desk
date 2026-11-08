@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ocrrag_core import Answer, ProgressSink, StoreFilter, Turn, dedupe_by_document
 
+from ..naming import named_citations
 from ..policy import (
     DEFAULT_SEARCH_K,
     MAX_SEARCH_CANDIDATES,
@@ -83,7 +84,7 @@ async def ask(
     check_window(k, candidates)
     if max_per_document is not None:
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
-    return await service._pipeline.ask(
+    answer = await service._pipeline.ask(
         query,
         flt,
         k=k,
@@ -93,3 +94,6 @@ async def ask(
         escalate=escalate,
         progress=progress,
     )
+    # The name and page count of each cited document, read once here instead of once per
+    # citation on the screen (`GET /pages` with a `0..0` window for a name).
+    return await named_citations(service, answer)

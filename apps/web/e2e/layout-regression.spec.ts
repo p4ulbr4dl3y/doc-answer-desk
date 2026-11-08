@@ -30,6 +30,11 @@ const CITATIONS = Array.from({ length: 20 }, (_, index) => ({
   snippet: `Фрагмент ${index + 1}`,
   source: 'upload:employee-guide.pdf',
   block_ids: [],
+  // The claim and the name travel with the citation now: the dock shows them without
+  // asking for the document, so a fixture without them would draw an empty panel.
+  claim: `Ответ подтверждён источниками [chunk-${String(index + 1).padStart(2, '0')}].`,
+  document_title: 'Памятка сотруднику',
+  page_count: 1,
 }))
 const SESSION = {
   session: {

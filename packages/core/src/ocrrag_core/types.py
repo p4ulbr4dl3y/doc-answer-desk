@@ -329,6 +329,14 @@ class Citation(Spec):
     # from. Empty for records written before the field existed (ADR-0035), or for a
     # plugin that does not fill it; a client shows those citations without a highlight.
     block_ids: tuple[str, ...] = ()
+    # The sentence of the answer that leaned on this chunk, as it stood in the prose. The
+    # server already computes it (`citing_sentence`); a client re-cutting the answer with
+    # its own sentence rules produced a claim that had drifted from the text.
+    claim: str = ""
+    # The name to print and the page count: a dialogue with twelve sources used to ask for
+    # a name twelve times (`GET /pages` per document) for two values the server had.
+    document_title: str = ""
+    page_count: int = 0
 
 
 # What an answerer did, in the vocabulary a reader can follow: retrieval, the agent's own
