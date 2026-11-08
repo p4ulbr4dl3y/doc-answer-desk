@@ -31,6 +31,9 @@ REPO=${REPO:-$HOME/ocrrag}
 BOX=${BOX:-/content}
 TAG=${TAG:-v9}
 SHARDS=${SHARDS:-4}
+# Pinned: b11925 cannot load `lfm3` ("unknown model architecture"), b12192 can. `colabx env`
+# reads it from the environment, and `serve_gguf.py` is told the same tag below.
+LLAMA_TAG=${LLAMA_TAG:-b12192}
 MODE=${MODE:-answer}
 LIMIT=${LIMIT:-0}
 NAME=""
@@ -196,6 +199,14 @@ echo "строки: $BOX_ROWS ($(box "wc -l < $BOX_ROWS" | tr -d ' ') строк
 
 echo "== 3/5 сервер и среда =="
 MODEL="$MODEL_DIR/$TAG/LFM3-1.7B-plain-Q4_K_M.gguf"
+# A fresh box has neither the prelude nor llama.cpp. Without this check `serve_gguf.py` dies in its
+# job log with `ModuleNotFoundError: No module named 'prelude'`, and the run dies forty `box_up`
+# polls later - on a brand new box that is the first thing that happens.
+if ! box "python3 -c 'import prelude' 2>/dev/null && echo have" | grep -q have; then
+    echo "  prelude и llama.cpp $LLAMA_TAG на бокс (~800 МБ, один долгий вызов)"
+    COLABX_LLAMACPP_TAG="$LLAMA_TAG" colab env --llamacpp ||
+        { echo "colabx env не встал: colabx -a $ACC env --llamacpp" >&2; exit 1; }
+fi
 if box_up 8083; then
     echo "модель уже отвечает на :8083"
 else
@@ -212,7 +223,7 @@ else
     # between the slots and a folded row needs ~9.4k tokens of it. A smaller one loses rows as
     # `errors` and the report then reads as a model failure.
     jstart "$(driver serve-$TAG python $BOX/labs/colab/serve_gguf.py \
-        --model "$MODEL" --port 8083 --slots "$SHARDS")" "serve-$TAG" \
+        --model "$MODEL" --port 8083 --slots "$SHARDS" --tag "$LLAMA_TAG")" "serve-$TAG" \
         || { echo "сервер не запустился" >&2; exit 1; }
     for _ in $(seq 1 40); do
         box_up 8083 && break
