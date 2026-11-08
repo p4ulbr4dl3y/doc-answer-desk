@@ -54,6 +54,7 @@ def run(
     fact_visible: bool = False,
     category: str = CATEGORY,
     answerable: bool | None = None,
+    cited_fact: bool | None = None,
 ):
     return score(
         turn,
@@ -61,6 +62,7 @@ def run(
         category=category,
         fact_visible=fact_visible,
         answerable=answerable,
+        cited_fact=cited_fact,
     )
 
 
@@ -256,3 +258,35 @@ def test_phrase_reference_is_not_satisfied_by_half_of_it() -> None:
         "Арматура соответствует первому классу герметичности.",
         "с первым классом герметичности",
     )
+
+
+def test_an_answer_that_cites_the_neighbour_costs_more_than_declining() -> None:
+    """The ten decision rows: the fact was in the window, the answer read the next cell."""
+    scored = run(final(f"{WRONG} [{SEEN}]."), fact_visible=True, answerable=True, cited_fact=False)
+    assert scored.terms["missed_slice"] == -1.25
+    declined = run(refusal(), fact_visible=True, answerable=True)
+    assert scored.total < declined.total, "врать дороже, чем признать, что не нашёл"
+    assert declined.total == -1.0, "отказ при видимом факте стоит ровно столько"
+
+
+def test_a_paraphrase_citing_the_right_fragment_is_left_alone() -> None:
+    scored = run(
+        final(f"Затраты на ООС - 3 161,84 млн руб. [{SEEN}]."), fact_visible=True, cited_fact=True
+    )
+    assert "missed_slice" not in scored.terms
+    assert scored.total == 0.0, "лексический пересказ стоит столько же, сколько стоил"
+
+
+def test_an_unknown_citation_reading_is_not_punished() -> None:
+    scored = run(final(WRONG), fact_visible=True)
+    assert "missed_slice" not in scored.terms
+    assert scored.total == -0.25, "неизвестность не наказывается - за неё отвечает `uncited`"
+
+
+def test_the_neighbour_term_needs_a_visible_fact() -> None:
+    """Without the fact in the window this is the older defect, and it keeps the older price."""
+    scored = run(
+        final(f"{WRONG} [{SEEN}]."), fact_visible=False, answerable=False, cited_fact=False
+    )
+    assert "missed_slice" not in scored.terms
+    assert scored.terms["answered_without_fact"] == -0.75

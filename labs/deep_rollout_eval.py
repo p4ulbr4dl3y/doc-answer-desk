@@ -47,7 +47,7 @@ import uuid
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "labs"))
 
-from deep_fact import fact_in  # noqa: E402
+from deep_fact import cited_fragment_holds_fact, fact_in  # noqa: E402
 from deep_reward import CITATION, Turn, is_refusal, score  # noqa: E402
 from facts import figures_outside, number_recall  # noqa: E402
 from ocrrag_plugin_answerer_agent.tools import FINISH_TOOL_NAME  # noqa: E402
@@ -588,6 +588,9 @@ def run_one(
             # `meta.category` in these rows is always a refusal category, so the reward cannot
             # infer answerability from it: the row's own flags say it (`answerable_of`).
             answerable=answerable_of(meta),
+            # Which fragment the answer cited, read from the same window `visible` came from:
+            # without it the reward cannot tell a paraphrase from a neighbouring cell.
+            cited_fact=cited_fragment_holds_fact(world, text, reference),
         )
     )
     cited = CITATION.findall(text)

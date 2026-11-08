@@ -48,6 +48,10 @@ W_GAVE_UP = -0.5
 # and were scored 0.0 against -0.5 for declining, while the reader cannot tell them from a right
 # answer (docs/experiments/2026-11-09-v2-hybrid-seam.md).
 W_ANSWERED_WITHOUT_FACT = -0.75
+# Worse than declining with the fact in hand (-1.0), and worse than answering with no fact in the
+# window at all (-0.75): the model had the cell it needed and cited a neighbour instead, which the
+# reader cannot tell from a right answer (docs/experiments/2026-11-09-v2-hybrid-seam.md, defect 19).
+W_MISSED_SLICE = -1.25
 
 
 @dataclass(frozen=True)
@@ -104,11 +108,17 @@ def score(
     category: str,
     fact_visible: bool,
     answerable: bool | None = None,
+    cited_fact: bool | None = None,
 ) -> Score:
     """`fact_visible` says whether any observation in this conversation carried the fact.
 
     It is passed in rather than recomputed because the transcript is the record of what the
     model saw; `deep_reward_check.py` derives it from the trace the same way the trainer does.
+
+    `cited_fact` says whether the fragments the answer cited carried the fact - `False` is an
+    answer that read the neighbouring cell while the right one was in the window, `None` is
+    "cannot tell" (no citation, no headers) and must stay unpunished. `deep_fact` computes it
+    from the same text `fact_visible` comes from.
 
     `answerable` says whether the corpus holds the fact for this question at all. It has to be
     said out loud: the only row field that carries it is `meta.fact_elsewhere`, while
@@ -167,6 +177,12 @@ def score(
         # An uncited answer is unverifiable by the reader, so it earns the fact but not the
         # citation half. It is not negative: the number may well be right.
         terms["uncited"] = -0.25
+    if reference and not has_fact and fact_visible and cited_fact is False:
+        # The window held the fact and the answer cited a fragment anyway - a neighbour cell.
+        # Paying 0.0 for that against -1.0 for declining teaches the lie, which is exactly what
+        # the ten decision rows of the v2 fold did. `None` means the caller could not tell
+        # (an uncited answer, no fragment headers) and is left unpunished on purpose.
+        terms["missed_slice"] = W_MISSED_SLICE
     if reference and not has_fact and not fact_visible:
         # Nothing put the answer in front of the model and the answer does not contain it: that is
         # a guess, not a retrieval, and it reads exactly like a citation of the right cell. An

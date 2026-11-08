@@ -38,6 +38,22 @@ INFORMATIVE = (
 )
 
 
+def sample_paths(patterns: list[str], out: str | None = None) -> list[pathlib.Path]:
+    """The files to read, without the one this run is about to write.
+
+    A glob like `v2-rs-*.jsonl` happily picks up the previous best-of-N file, which then counts as
+    one more sample: harmless when the pick is idempotent, silently wrong otherwise.
+    """
+    written = pathlib.Path(out).resolve() if out else None
+    found = {
+        resolved
+        for pattern in patterns
+        for entry in glob.glob(pattern)
+        if (resolved := pathlib.Path(entry).resolve()) != written
+    }
+    return sorted(found)
+
+
 def pick(samples: list[dict], source: dict) -> dict | None:
     """The best sample for one row, with its reward re-read from the tree's `score()`."""
     scored: list[tuple[float, dict]] = []
@@ -61,13 +77,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default=None, help="where to write the best-of-N rows")
     args = parser.parse_args(argv)
 
-    paths: list[pathlib.Path] = []
-    for pattern in args.runs:
-        paths.extend(sorted(pathlib.Path(path) for path in glob.glob(pattern)))
+    paths = sample_paths(args.runs, args.out)
     sources = set_rows(pathlib.Path(args.set))
     sample_rows: list[dict[str, dict]] = [{row["id"]: row for row in load(path)} for path in paths]
     ids = [row_id for row_id in sample_rows[0] if str(row_id) in sources]
     print(f"семплов: {len(paths)}, строк: {len(ids)}")
+    for path in paths:
+        print(f"  {path}")
 
     best: list[dict] = []
     for n in range(1, len(sample_rows) + 1):

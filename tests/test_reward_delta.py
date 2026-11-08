@@ -103,3 +103,12 @@ def test_the_tool_runs_end_to_end_on_files(tmp_path: pathlib.Path, capsys) -> No
     printed = capsys.readouterr().out
     assert "строк с наградой: 1" in printed
     assert "было 0.0 стало -0.75" in printed
+
+
+def test_the_previous_best_of_n_file_is_not_read_back_as_a_sample(tmp_path: pathlib.Path) -> None:
+    for name in ("run-1.jsonl", "run-2.jsonl", "run-1-best.jsonl"):
+        (tmp_path / name).write_text("\n")
+    picked = best_of_n.sample_paths(
+        [str(tmp_path / "run-*.jsonl")], str(tmp_path / "run-1-best.jsonl")
+    )
+    assert [path.name for path in picked] == ["run-1.jsonl", "run-2.jsonl"]

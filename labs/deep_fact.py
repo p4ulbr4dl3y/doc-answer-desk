@@ -161,3 +161,41 @@ def fact_in(haystack: str, needle: str) -> bool:
     # there; with nothing to anchor on, the words are the whole claim.
     share = 0.5 if NUMBERS.search(needle) else 0.8
     return _words_agree(haystack, needle, share=share)
+
+
+# The header the window uses for a fragment it showed: the same 16 hex characters the answer
+# cites back. Both the plain and the deep prompt write fragments this way.
+FRAGMENT = re.compile(r"\[([0-9a-f]{16})\]")
+
+
+def fragments(world: str) -> dict[str, str]:
+    """Chunk id -> the text that follows its header, up to the next header."""
+    found: dict[str, str] = {}
+    matches = list(FRAGMENT.finditer(world or ""))
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(world or "")
+        found[match.group(1)] = (world or "")[match.end() : end]
+    return found
+
+
+def cited_fragment_holds_fact(world: str, answer: str, reference: str) -> bool | None:
+    """Did the fragment the answer cited carry the fact?
+
+    The reward knows whether a fact was *visible*, which cannot tell a paraphrase from an answer
+    that read the neighbouring cell: both leave the reference absent from the answer text. Asking
+    instead which fragment was cited separates them, and it is the only reading that can price the
+    neighbour (`docs/experiments/2026-11-09-v2-hybrid-seam.md`, defect 19).
+
+    `None` means "cannot tell" - the answer cites nothing, or the window has no headers, or every
+    cited id is one the model invented - and the caller must not punish on it. An uncited answer is
+    already paid by `uncited`, and an invented id by `invented_citation`; guessing here would only
+    double-charge.
+    """
+    cited = FRAGMENT.findall(answer or "")
+    if not cited:
+        return None
+    shown = fragments(world)
+    texts = [shown[chunk] for chunk in cited if chunk in shown]
+    if not texts:
+        return None
+    return any(fact_in(text, reference) for text in texts)

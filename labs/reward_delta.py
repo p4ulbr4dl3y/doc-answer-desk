@@ -25,7 +25,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from deep_fact import fact_in
+from deep_fact import cited_fragment_holds_fact, fact_in
 from deep_reward import Turn, score
 
 
@@ -59,8 +59,11 @@ def rescore(row: dict, source: dict) -> tuple[float, float] | None:
         fact_visible=fact_in(world, reference),
         # Older runs carry the row's own `answerable` only sometimes; the set's flags decide.
         answerable=bool(row.get("answerable", meta.get("fact_elsewhere"))),
+        cited_fact=cited_fragment_holds_fact(world, str(row.get("answer") or ""), reference),
     )
-    added = result.terms.get("answered_without_fact", 0.0)
+    # Every term a defect added, so `old` is the reward the stand actually paid: 18 (a confident
+    # answer with no fact in the window) and 19 (a citation of the neighbouring cell).
+    added = sum(result.terms.get(term, 0.0) for term in ("answered_without_fact", "missed_slice"))
     return result.total, result.total - added
 
 

@@ -125,7 +125,7 @@ def main() -> None:
     import torch
     from datasets import Dataset
     from deep_env_client import Env
-    from deep_fact import fact_in
+    from deep_fact import cited_fragment_holds_fact, fact_in
     from deep_reward import CITATION, Turn, is_refusal, score
     from peft import LoraConfig
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -165,6 +165,7 @@ def main() -> None:
         visible: list[bool],
         seen: list[str],
         anchor: list[str],
+        world: list[str],
         **_: object,
     ) -> list[float]:
         """One score per completion, against the row's own reference and the served tool.
@@ -207,6 +208,9 @@ def main() -> None:
                 # left in the budget was paid the full refusal reward - the reward would have
                 # taught the policy to close the loop early, which is the failure being fixed.
                 answerable=bool(answerable[index]),
+                # Only the prompt: a completion's own observation is not in this window, and a
+                # "cannot tell" must stay unpunished rather than guess.
+                cited_fact=cited_fragment_holds_fact(world[index], body, reference[index]),
             )
             scores.append(result.total)
             scored.append({"kind": turn.kind, "total": result.total, "terms": result.terms})
@@ -223,6 +227,9 @@ def main() -> None:
             "visible": [fact_in(row["_text"], str(row["meta"]["reference"])) for row in rows],
             "seen": [",".join(CITATION.findall(row["_text"])) for row in rows],
             "anchor": [str(row["meta"].get("query") or "") for row in rows],
+            # The window as the model received it: the reward needs it to see which fragment an
+            # answer cited, because `visible` alone cannot tell a paraphrase from a neighbour.
+            "world": [row["_text"] for row in rows],
         }
     )
     trainer = GRPOTrainer(
