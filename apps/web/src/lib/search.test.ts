@@ -9,7 +9,6 @@ import {
   documentSearch,
   intValue,
   limitValue,
-  matchKindLabel,
   queueSearch,
   searchSearch,
   splitHits,
@@ -129,6 +128,22 @@ describe('documentSearch', () => {
     expect(documentSearch({ page_from: '5', page_to: '2' })).toEqual({ page_from: 2, page_to: 5 })
   })
 
+  it('reads the cited blocks out of the address, once each', () => {
+    expect(documentSearch({ page_from: '1', page_to: '1', blocks: 'b1,b2' })).toEqual({
+      page_from: 1,
+      page_to: 1,
+      blocks: ['b1', 'b2'],
+    })
+    expect(documentSearch({ blocks: 'b1,b1' })).toEqual({ blocks: ['b1'] })
+  })
+
+  it('leaves the window alone when the link names no blocks', () => {
+    expect(documentSearch({ page_from: '2', page_to: '2', blocks: '' })).toEqual({
+      page_from: 2,
+      page_to: 2,
+    })
+  })
+
   it('ignores a broken bound instead of producing a partial window', () => {
     expect(documentSearch({ page_from: 'abc', page_to: '4' })).toEqual({
       page_from: 4,
@@ -206,15 +221,6 @@ describe('chatSearch', () => {
       strict: false,
     })
     expect(chatSearch({ docs: 'doc-1', strict: '1' })).toEqual({ docs: ['doc-1'] })
-  })
-})
-
-describe('matchKindLabel', () => {
-  it('speaks about the match, not about the ranking formula', () => {
-    expect(matchKindLabel('cosine')).toBe('по смыслу')
-    expect(matchKindLabel('bm25')).toBe('по словам')
-    expect(matchKindLabel('rrf')).toBe('смешанный')
-    expect(matchKindLabel('unknown')).toBe('найденный')
   })
 })
 

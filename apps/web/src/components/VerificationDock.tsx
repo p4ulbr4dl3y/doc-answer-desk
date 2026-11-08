@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 
 import type { Citation } from '@/api/types'
 import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/answer'
-import { citationKey } from '@/lib/citation'
+import { citationKey, citedBlocks } from '@/lib/citation'
 import { highlight } from '@/lib/document'
 import { evidenceOverlap } from '@/lib/evidence'
 import { pageLabel } from '@/lib/format'
@@ -83,6 +83,7 @@ export function VerificationDock({
   const name = documentTitleOf(activeDocument)
   const gone = activeDocument?.missing === true
   const pageRange = active ? pageLabel(active.page_from, active.page_to) : ''
+  const activeBlocks = active ? citedBlocks(active) : []
   const quoted = useMemo(
     () => (active ? stripLeadingName(snippetText(active.snippet), name) : ''),
     [active, name],
@@ -98,7 +99,13 @@ export function VerificationDock({
         void navigate({
           to: '/corpus/$documentId',
           params: { documentId: citation.document_id },
-          search: { page_from: citation.page_from, page_to: citation.page_to },
+          // The blocks travel with the pages: the screen marks the passage the answer
+          // used, not every block of the page (ADR-0035).
+          search: {
+            page_from: citation.page_from,
+            page_to: citation.page_to,
+            ...(citedBlocks(citation).length > 0 ? { blocks: citedBlocks(citation) } : {}),
+          },
         })
         return
       }
@@ -258,7 +265,11 @@ export function VerificationDock({
           <Link
             to="/corpus/$documentId"
             params={{ documentId: active.document_id }}
-            search={{ page_from: active.page_from, page_to: active.page_to }}
+            search={{
+              page_from: active.page_from,
+              page_to: active.page_to,
+              ...(activeBlocks.length > 0 ? { blocks: activeBlocks } : {}),
+            }}
             aria-keyshortcuts="Enter"
             title="Открыть страницу (Enter)"
             className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-ink-soft underline decoration-rule underline-offset-4 transition-colors duration-150 ease-out-quick can-hover:text-ink can-hover:decoration-ink-faint lg:min-h-8"

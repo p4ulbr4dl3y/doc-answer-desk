@@ -30,8 +30,7 @@ const ACTIVE_ROW = 'border-marker bg-marker-soft/60'
 // second box: without it the reader has to compare the number against the panel. The
 // pointer adds no surface either — a hovered row used to take exactly the open row's fill,
 // which made two sources read as open at once.
-const SOURCE_ROW =
-  `flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}` // design-allow: R9 ADR-0064
+const SOURCE_ROW = `flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}` // design-allow: R9 ADR-0064
 
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)

@@ -114,6 +114,10 @@ export function DocumentScreen() {
     rereading: editor.rereading,
     seed: editor.seed,
     query: find.query,
+    // The citation that opened this page named its blocks; a reader who came from the
+    // corpus list named none. Removing the highlight is a scroll away, so it is never
+    // sticky beyond the answer it belongs to.
+    citedBlocks: search.blocks ?? [],
     mode,
     scanAvailable,
     documentId,

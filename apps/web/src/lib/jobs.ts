@@ -21,7 +21,21 @@ export function jobTone(state: JobState) {
     case 'cancelled':
       // Cancelled is a decision, not a failure: it gets no alarm colour.
       return 'neutral' as const
+    default:
+      // `JOB_STATES` is a closed set from the server (`lib/wire.ts`); a state added there
+      // without an answer here arrives at runtime before it reaches this line, and a badge
+      // with no tone is a blank where a status belongs. Say the safest true thing instead.
+      return assertNever(state)
   }
+}
+
+/**
+ * A state this function has no branch for is a compile error, and at runtime a neutral
+ * badge rather than `undefined`: the switch above must be exhaustive by construction.
+ */
+function assertNever(state: never): 'neutral' {
+  void state
+  return 'neutral'
 }
 
 /** "ещё около 2 минут" beats a spinner: the reader knows whether to wait. */

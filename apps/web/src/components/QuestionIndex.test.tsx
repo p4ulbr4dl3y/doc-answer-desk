@@ -159,8 +159,8 @@ describe('QuestionIndex', () => {
     await userEvent.tab()
     await userEvent.tab()
 
-    expect(rows[2]?.className).toContain("has-[:focus-visible]:ring-2")
-    expect(rows[0]?.className).toContain("has-[:focus-visible]:ring-inset")
+    expect(rows[2]?.className).toContain('has-[:focus-visible]:ring-2')
+    expect(rows[0]?.className).toContain('has-[:focus-visible]:ring-inset')
   })
 
   it('takes no surface under the pointer, only ink', () => {

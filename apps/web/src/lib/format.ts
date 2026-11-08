@@ -503,36 +503,6 @@ function jobNames(job: { targets: readonly string[] }): string[] {
 }
 
 /**
- * What a job was asked to do, in words. `kind` and `targets` are data; the sentence is the
- * client's, so the same job can be named differently without a wire change.
- */
-export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] }): string {
-  const names = jobNames(job)
-  switch (job.kind) {
-    case 'upload':
-      // No prefix: this card only ever appears on the "Загрузка документов" screen, so
-      // "Загрузка:" repeated the page's own heading above the file it was about.
-      return names[0] ?? 'Загрузка документа'
-    case 'paths':
-      if (names.length === 1) return `Файлы: ${names[0]}`
-      return names.length === 0
-        ? 'Файлы на устройстве'
-        : `Файлы: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
-    case 'sources':
-      if (names.length === 1) return `Источник: ${names[0]}`
-      return names.length === 0
-        ? 'Источник: все файлы'
-        : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
-    case 'corpus':
-      return 'Все документы'
-    case 'reread':
-      // A re-read is about one document, and the job carries what a person calls it: the
-      // same name the corpus list shows, not the content hash (ADR-0044).
-      return names[0] ? `Распознать заново: ${names[0]}` : 'Распознать заново документ'
-  }
-}
-
-/**
  * The same job where the row already says where it came from: a list of rows all labelled
  * "Загрузка:" leaves the name less room and repeats the section's own title.
  */

@@ -27,6 +27,7 @@ export function PageText({
   rereading,
   seed,
   query,
+  citedBlocks,
   mode,
   scanAvailable,
   documentId,
@@ -49,6 +50,8 @@ export function PageText({
   rereading: boolean
   seed: readonly DraftBlock[] | undefined
   query: string
+  /** Blocks the citation that opened this page named; empty means no highlight. */
+  citedBlocks: readonly string[]
   mode: ViewMode
   scanAvailable: boolean
   documentId: string
@@ -91,7 +94,7 @@ export function PageText({
               ? {
                   documentId,
                   page,
-                  blockIds: [],
+                  blockIds: citedBlocks,
                   defaultMode: 'text',
                   expandable: true,
                   flat: true,

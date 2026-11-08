@@ -11,19 +11,22 @@ import { cleanSnippet } from '@/lib/answer'
 import { ORIGINS, parseTag } from '@/lib/corpus'
 import type { Origin } from '@/lib/corpus'
 import { matchCount, queryPattern } from '@/lib/document'
+import { BOUNDS } from '@/lib/wire'
 
 /**
  * One request, one corpus, in the normal case: a few hundred documents is a page a browser
  * draws without complaint, and a list that is fully loaded can state its size honestly
  * ("100 документов · 4 380 страниц"). Pagination is for the corpus that outgrows this.
+ *
+ * The numbers are the API's own (`services/policy.py`), generated into `lib/wire.ts`: a
+ * client that asks for more than the server allows gets a refusal it could have predicted,
+ * and a client that asks for less silently hides documents (ADR-0077).
  */
-export const CORPUS_PAGE_SIZE = 200
-export const MAX_PAGE_SIZE = 200
-
-/** The same bounds the API enforces (`services/src/ocrrag_services/service.py`). */
-export const DEFAULT_SEARCH_K = 10
-export const MAX_SEARCH_K = 50
-export const MAX_SEARCH_CANDIDATES = 200
+export const CORPUS_PAGE_SIZE = BOUNDS.maxPageSize
+export const MAX_PAGE_SIZE = BOUNDS.maxPageSize
+export const DEFAULT_SEARCH_K = BOUNDS.defaultSearchK
+export const MAX_SEARCH_K = BOUNDS.maxSearchK
+export const MAX_SEARCH_CANDIDATES = BOUNDS.maxSearchCandidates
 
 type Raw = Record<string, unknown>
 
@@ -49,6 +52,8 @@ export type CorpusSearch = {
 export type DocumentSearch = {
   page_from?: number
   page_to?: number
+  /** Block ids the citation named: a passage inside the page window, not the whole page. */
+  blocks?: string[]
 }
 
 export type QueueSearch = {
@@ -148,6 +153,10 @@ export function documentSearch(raw: Raw): DocumentSearch {
     search.page_from = Math.min(start, end)
     search.page_to = Math.max(start, end)
   }
+  // A hand-edited or truncated link may name blocks the page no longer has; the screen
+  // then marks nothing, which is what it would do without them.
+  const blocks = [...new Set(listValue(raw.blocks))]
+  if (blocks.length > 0) search.blocks = blocks
   return search
 }
 
@@ -239,26 +248,6 @@ export function chatSearch(raw: Raw): ChatSearch {
   const tab = cursorValue(raw.tab)
   if (tab) search.tab = tab
   return search
-}
-
-/**
- * How a match was found, in words a reader of documents understands. The kind is data on
- * the wire; `cosine`, `rrf` and `bm25` never reach the screen.
- */
-export function matchKindLabel(kind: string): string {
-  switch (kind) {
-    case 'cosine':
-      return 'по смыслу'
-    case 'rerank':
-      return 'уточнённый'
-    case 'lexical':
-    case 'bm25':
-      return 'по словам'
-    case 'rrf':
-      return 'смешанный'
-    default:
-      return 'найденный'
-  }
 }
 
 /**

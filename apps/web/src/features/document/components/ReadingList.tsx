@@ -21,6 +21,12 @@ export type PageEditing = {
   rereading: boolean
   seed: { index: number; blocks: DraftBlock[] } | null
   query: string
+  /**
+   * The blocks a citation named, so the page that answers it is marked. The server puts
+   * `block_ids` on every citation (ADR-0035); a session recorded before the field existed
+   * carries none, and the page is then simply not highlighted.
+   */
+  citedBlocks: readonly string[]
   mode: ViewMode
   scanAvailable: boolean
   documentId: string
@@ -87,6 +93,7 @@ export function ReadingList({
             rereading={editing.rereading}
             seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
             query={editing.query}
+            citedBlocks={editing.citedBlocks}
             mode={editing.mode}
             scanAvailable={editing.scanAvailable}
             documentId={editing.documentId}
