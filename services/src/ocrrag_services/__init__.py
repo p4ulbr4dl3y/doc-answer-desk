@@ -75,7 +75,6 @@ from .service import (
     RereadPageReport,
     RowView,
     ScanReport,
-    SearchHit,
     SourceChange,
     SourceGone,
     SourceInfo,
@@ -84,6 +83,7 @@ from .service import (
     StageInfo,
     TableView,
 )
+from .search_views import SearchHit
 from .session_views import AgentStepView, SessionMessage
 from .sessions import (
     DEFAULT_PAGE_SIZE,

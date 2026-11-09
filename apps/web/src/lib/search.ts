@@ -7,7 +7,7 @@
  */
 
 import type { SearchHit } from '@/api/types'
-import { cleanSnippet } from '@/lib/snippet'
+import { tidyPassage } from '@/lib/snippet'
 import { ORIGINS, parseTag } from '@/lib/corpus'
 import type { Origin } from '@/lib/corpus'
 import { matchCount, queryPattern } from '@/lib/document'
@@ -293,7 +293,7 @@ export function splitHits(
   // says the same thing twice is one place, not two rows.
   const seen = new Set<string>()
   for (const hit of hits) {
-    const text = cleanSnippet(hit.snippet || hit.text)
+    const text = tidyPassage(hit.snippet_plain || hit.snippet || hit.text_plain || hit.text)
     const key = `${hit.document_id}|${text.toLocaleLowerCase('ru-RU').slice(0, 160)}`
     if (seen.has(key)) continue
     seen.add(key)

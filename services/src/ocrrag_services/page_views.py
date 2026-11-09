@@ -18,6 +18,7 @@ from ocrrag_core import (
     TitleSource,
     document_display_name,
     parse_tables,
+    plain_block,
 )
 from ocrrag_lib_layout import Doubt
 from pydantic import Field
@@ -43,11 +44,17 @@ class TableView(ServiceModel):
 
 
 class BlockView(ServiceModel):
-    """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031)."""
+    """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031).
+
+    `text` stays the stored markup, because the page editor edits it and saves it back
+    (`PageLayoutRequest` is parsed with the same `parse_tables` on the way in); `text_plain`
+    is the same block as a reader reads it.
+    """
 
     block_id: str
     type: BlockType
     text: str
+    text_plain: str = ""
     bbox: tuple[float, float, float, float] | None = None
     tables: tuple[TableView, ...] = ()
 
@@ -58,6 +65,7 @@ class BlockView(ServiceModel):
             block_id=block.id,
             type=block.type,
             text=block.text,
+            text_plain=plain_block(block),
             bbox=((bbox.x0, bbox.y0, bbox.x1, bbox.y1) if bbox is not None else None),
             tables=tuple(
                 TableView(

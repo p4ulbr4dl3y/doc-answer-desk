@@ -31,6 +31,7 @@ function block(type: string, overrides: Partial<Page['blocks'][number]> = {}) {
     block_id: `${type}-1`,
     type,
     text: '',
+    text_plain: '',
     bbox: null,
     tables: [],
     ...overrides,
@@ -105,9 +106,26 @@ describe('pageBlocks', () => {
     ])
   })
 
-  it('strips layout markup but keeps the words', () => {
-    const blocks = pageBlocks(page([block('text', { text: 'Учреждения <MERGE> края' })]))
+  it('prints the plain text the server sent, not the markup', () => {
+    // `text` stays the stored markup because the editor saves it back; `text_plain` is the
+    // block as a reader reads it, and the client does not strip tags of its own.
+    const blocks = pageBlocks(
+      page([
+        block('text', {
+          text: 'Учреждения <MERGE> края',
+          text_plain: 'Учреждения  края',
+        }),
+      ]),
+    )
     expect(blocks).toEqual([{ kind: 'paragraph', text: 'Учреждения  края', id: 'text-1' }])
+  })
+
+  it('falls back to the markup of a page recorded before the field existed', () => {
+    const blocks = pageBlocks(
+      page([block('text', { text: 'Учреждения <MERGE> края', text_plain: '' })]),
+    )
+    // The fallback removes the tag and leaves the gap it stood in: two spaces, not three.
+    expect(blocks).toEqual([{ kind: 'paragraph', text: 'Учреждения   края', id: 'text-1' }])
   })
 
   it('skips running furniture and images', () => {

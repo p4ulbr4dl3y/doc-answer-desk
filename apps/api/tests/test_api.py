@@ -572,6 +572,24 @@ def test_the_title_is_on_the_wire_for_the_list_and_the_reader(tmp_path: Path) ->
     assert pages["title"] == "Договор аренды"
 
 
+def test_a_page_block_carries_its_plain_text(tmp_path: Path) -> None:
+    """A block's `text` is the markup the editor saves back; `text_plain` is what is read.
+
+    A client that rendered `text` printed `<td>` where the numbers were and stripped the
+    tags itself, each screen with its own regex.
+    """
+    markup = "<table><tr><td>Долг</td><td>307</td></tr></table>"
+    with _client(tmp_path, docs={"act.txt": markup.encode()}) as client:
+        _ingest_all(client)
+        document = client.get("/documents").json()["documents"][0]["document_id"]
+        pages = client.get(f"/documents/{document}/pages").json()
+
+    block = next(
+        block for page in pages["pages"] for block in page["blocks"] if "<td>" in block["text"]
+    )
+    assert block["text_plain"] == "Долг\u00a0\u00b7\u00a0307"
+
+
 def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         _ingest_all(client)
@@ -984,6 +1002,10 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
     # The screen prints the window, not the chunk: for a chunk shorter than the window the
     # two are the same, and the point (a window around the match) is `test_search.py`'s.
     assert hit["snippet"] == hit["text"].strip()
+    # No markup in this corpus, so the plain twin of a short chunk is the chunk itself: a
+    # client prints the field that exists instead of stripping tags of its own.
+    assert hit["snippet_plain"] == hit["snippet"]
+    assert hit["text_plain"] == hit["text"].strip()
     assert set(hit) == {
         "chunk_id",
         "document_id",
@@ -994,6 +1016,8 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         "score_kind",
         "source",
         "snippet",
+        "text_plain",
+        "snippet_plain",
     }
 
 

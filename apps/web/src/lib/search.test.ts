@@ -32,6 +32,10 @@ function hit(overrides: Partial<SearchHit> = {}): SearchHit {
     // The server sends a window of the chunk; unless a test says otherwise, this chunk is
     // its own window.
     snippet: text,
+    // The server also sends the same two texts without markup; a test that does not say
+    // otherwise is looking at a fragment with no markup in it.
+    text_plain: text,
+    snippet_plain: text,
     ...overrides,
   }
 }
@@ -248,6 +252,7 @@ describe('splitHits', () => {
           // The server could not place the query and returned the chunk's head: the words
           // are in the chunk, but they are not on the screen.
           snippet: 'Преамбула без отношения к делу.',
+          snippet_plain: 'Преамбула без отношения к делу.',
         }),
       ],
       'сроки оплаты',
@@ -256,9 +261,15 @@ describe('splitHits', () => {
     expect(related).toHaveLength(1)
   })
 
-  it('reads the words out of OCR markup before deciding', () => {
+  it('reads the words out of the plain window the server sent', () => {
     const { exact } = splitHits(
-      [hit({ text: '<table><tr><th>Срок поставки</th></tr></table>' })],
+      [
+        hit({
+          text: '<table><tr><th>Срок поставки</th></tr></table>',
+          snippet: '<table><tr><th>Срок поставки</th></tr></table>',
+          snippet_plain: 'Срок поставки',
+        }),
+      ],
       'срок',
     )
     expect(exact).toHaveLength(1)
