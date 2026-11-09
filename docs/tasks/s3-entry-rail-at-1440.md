@@ -5,7 +5,7 @@ scope:
   - apps/web/src/routes/NewChatScreen.tsx
   - apps/web/src/routes/SessionScreen.tsx
   - apps/web/e2e/screens/scenes.json
-  - docs/adr/0067-one-column-and-a-visible-rule.md
+  - docs/adr/0078-one-column-and-a-visible-rule.md
   - docs/tasks/s3-entry-rail-at-1440.md
 status: done
 dod:
