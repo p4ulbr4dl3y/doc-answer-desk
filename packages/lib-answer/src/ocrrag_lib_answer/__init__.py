@@ -9,6 +9,7 @@ answerer makes the two copies drift, and a plugin may not import another plugin 
 from .citations import (
     CITATION_RE,
     SNIPPET_CHARS,
+    answer_body,
     citation,
     citation_markers,
     citing_sentence,
@@ -48,6 +49,7 @@ __all__ = [
     "REFUSAL_RE",
     "SNIPPET_CHARS",
     "TRUNCATION_MARKER",
+    "answer_body",
     "append_history",
     "citation",
     "citation_markers",

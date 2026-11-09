@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 import type { Citation, EscalationInfo } from '@/api/types'
-import { answerAsText, parseAnswer } from '@/lib/answer'
+import type { AnswerBodyPart } from '@/lib/answer'
+import { answerAsText, layoutAnswer, legacyAnswer } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
 import { deepSearchLabel } from '@/lib/escalation'
 import { citedPageLabel, formatTime } from '@/lib/format'
@@ -9,7 +10,6 @@ import { OPTION_HOVER } from '@/lib/listbox'
 
 import { AnswerText } from './AnswerText'
 import { CopyButton } from './CopyButton'
-import { Button } from './ui'
 import { FirstRefusal, Refusal } from './Refusal'
 
 /** What a citation can say about its document without fetching the document itself. */
@@ -30,8 +30,7 @@ const ACTIVE_ROW = 'border-marker bg-marker-soft/60'
 // second box: without it the reader has to compare the number against the panel. The
 // pointer adds no surface either — a hovered row used to take exactly the open row's fill,
 // which made two sources read as open at once.
-const SOURCE_ROW =
-  `flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}` // design-allow: R9 ADR-0064
+const SOURCE_ROW = `flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}` // design-allow: R9 ADR-0064
 
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)
@@ -125,6 +124,7 @@ function CitationRow({
  */
 export function Answer({
   text,
+  body = [],
   citations,
   ts,
   documents,
@@ -137,7 +137,10 @@ export function Answer({
   onEscalate,
   onRetry,
 }: {
+  /** The log: prose with `[chunk_id]` markers. Read only when no `body` came with it. */
   text: string
+  /** The answer laid out for a reader (ADR-0078): prose around resolved source numbers. */
+  body?: AnswerBodyPart[]
   citations: Citation[]
   ts?: string | null
   documents: Map<string, DocumentRef>
@@ -157,12 +160,15 @@ export function Answer({
   /** Ask the same question again: the exit from a deep pass that did not finish. */
   onRetry?: () => void
 }) {
-  const parsed = useMemo(() => parseAnswer(text, citations), [text, citations])
-  // `null` means "nobody chose": the answer opens its quotes only when it has no summary
-  // to show instead. A choice the reader made survives the stream rerendering the body.
-  const [manual, setManual] = useState<boolean | null>(null)
-  const showEvidence = manual ?? parsed.body.length === 0
-  const cut = truncated ?? parsed.truncated
+  // `body` is the server's layout; `text` is the log, kept for dialogues recorded before it
+  // existed. One compatibility branch, and no marker parsing on the way in.
+  const parsed = useMemo(
+    () => (body.length > 0 ? layoutAnswer(body, citations) : legacyAnswer(text, citations)),
+    [body, text, citations],
+  )
+  // The truncation is a typed flag now: a client that reads `(обрезано)` out of the prose is
+  // guessing at a fact the server already states, and only an old dialogue needs that.
+  const cut = truncated ?? /обрезано/u.test(text)
 
   /** "" for a one-page document: the page number is the whole document there. */
   const pageOf = (citation: Citation) =>
@@ -240,44 +246,6 @@ export function Answer({
             Текст документа был обрезан, поэтому ответ может быть неполным. Откройте источник, чтобы
             прочитать страницу целиком.
           </p>
-        ) : null}
-
-        {parsed.evidence.length > 0 ? (
-          parsed.body.length === 0 ? (
-            // The answerer sometimes sends only the quoted fragment. There is no summary
-            // to fold away, so the fragment is the answer and it stays open.
-            <div className="mt-4">
-              <ul className="space-y-3">
-                {parsed.evidence.map((item, index) => (
-                  <li key={index} className="border-l border-rule pl-3">
-                    <AnswerText pieces={item.pieces} onCite={open} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <div className="mt-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={showEvidence}
-                onClick={() => setManual(!showEvidence)}
-              >
-                {showEvidence
-                  ? 'Скрыть цитаты'
-                  : `На чём основан ответ (${parsed.evidence.length})`}
-              </Button>
-              {showEvidence ? (
-                <ul className="mt-2 space-y-3">
-                  {parsed.evidence.map((item, index) => (
-                    <li key={index} className="border-l border-rule pl-3">
-                      <AnswerText pieces={item.pieces} onCite={open} />
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          )
         ) : null}
 
         {citations.length > 0 ? (

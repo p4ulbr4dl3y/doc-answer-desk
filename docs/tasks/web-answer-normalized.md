@@ -28,7 +28,7 @@ scope:
   - apps/web/src/components/Chat.tsx
   - docs/tasks/web-answer-normalized.md
 depends_on: [web-citation-claim]
-status: planned
+status: doing
 dod:
   - adr-decides-where-markers-live
   - body-arrives-ready-to-print
@@ -112,3 +112,60 @@ dod:
   основной ветке.
 - Тест: ответ с мусорным `[deadbeef12]` не печатает хеш **и** не съедает соседние слова.
 - CLI и eval: `make test` без правок ожиданий (маркеры на месте).
+
+## Результат
+
+**Маркеры больше не разбираются в браузере.** `answer_body(text, citations)` в
+`lib-answer/citations.py` режет текст по тем же `[chunk_id]`, которые только что
+резолвил, и возвращает упорядоченный `tuple[AnswerPart, ...]`: `{"kind":"text"}` или
+`{"kind":"citation","number":N}`. `Answer.body` — новое поле с дефолтом `()`; `text`
+остаётся логом с маркерами, поэтому CLI и eval не меняются (ADR-0078, ADR-0035: дефолт,
+`port@` не бампается). Номер в `body` — уже проверенный: `[deadbeef]`, которого нет в
+цитатах, в `body` не попадает.
+
+**Маркер обрезки ушёл из текста.** Оба ответчика (`plain`, `agent`) больше не клеят
+`TRUNCATION_MARKER` в `text`; факт едет флагом `Answer.truncated` и строкой
+`attrs["truncation"] ∈ {"marker","none"}` для логов. Conformance проверяет `body`:
+последовательность частей должна склеиваться в тот же текст, а номера — попадать в
+диапазон цитат.
+
+**Журнал переживает поле.** `AssistantMessage.body` / `SessionMessage.body` добавлены
+аддитивно (`log.py`, `sessions.py`, `session_views.py`); сессия, записанная до ADR,
+читается с пустым `body`.
+
+**Веб: `lib/answer.ts` 511 → 132 строки.** `layoutAnswer(body, citations)` подставляет
+номера и отбрасывает те, что вне списка (`unresolved`); `legacyAnswer(text, citations)` —
+**одна** ветка совместимости для старых сессий, где `body` пуст. `Answer.tsx` выбирает
+ветку по `body.length`. HTML-половина (`cleanSnippet`, `stripLeadingName`, `snippetText`,
+`flattenMarkup`) вынесена в новый `lib/snippet.ts` (213 строк); `TRUNCATED`-регэксп остался
+только в `legacyAnswer`, `trimAnswer` — единственное место, где режутся края.
+
+## Проверено
+
+- `apps/web`: `tsc --noEmit`, `eslint src --max-warnings=0` — чисто; `prettier --check`
+  по затронутым файлам чисто (`QuestionIndex.test.tsx` был неформатирован до таска и
+  оставлен как есть); `vitest run` — **710 passed / 80 файлов**.
+- `vite build` — собирается.
+- Python (копия с `requires-python = ">=3.11"`; репозиторий остаётся на `>=3.12`):
+  полный прогон — **24 падения, ровно baseline `5e06e00`**, список совпадает построчно.
+  `ruff check` — 57 ошибок, столько же на baseline; `ruff format --check` по затронутым
+  файлам чисто.
+- Плавающий `apps/api/tests/test_api.py::test_a_job_names_its_goal_and_the_file_it_is_reading`
+  (`stage` пуст): падает и на `5e06e00` — 1 прогон из 6, в полном прогоне даёт 25 вместо
+  24. К таску не относится, тест не правился.
+- `web_size_check`: `answer.ts` 511 → 132, запись из baseline удалена (реальное
+  уменьшение). `client.ts` 448 при baseline 445 — предсуществующее на `5e06e00`, файл не
+  тронут.
+- Новое: `citations` (`answer_body`), conformance (части склеиваются в текст; номер вне
+  диапазона краснеет), `session_views`, `test_plain_answerer`/`test_answerer` под флаг
+  вместо маркера, `answer.test.ts` (8 кейсов: `layoutAnswer`, `legacyAnswer`,
+  `answerAsText`), `snippet.test.ts` (переехавшие кейсы `cleanSnippet`).
+
+## Не проверено
+
+- `make ui-e2e` (Chromium в песочнице не скачивается): экран с `body` и экран со старой
+  сессией не сняты браузером; совместимость доказана только `legacyAnswer`-тестами.
+- ADR-0078 остаётся `proposed`: реализация следует его решению, но перевод в `accepted` —
+  решение владельца, не этого таска.
+- `dejargon` («чанк» → «фрагмент») не перенесён в промпт ответчика — вынесен отдельным
+  предложением, иначе таск трогал бы тексты моделей.
