@@ -73,6 +73,8 @@ export type LiveTurn = {
   /** The last moment the stream said anything: a silent stream is a stuck turn. */
   lastEventAt: number
   phase: 'streaming' | 'done'
+  messageSeq: number
+  questionSeq: number
   answer: AskResponse | null
   /** The request that produced this turn, so a retry repeats it instead of guessing it. */
   request: AskStreamBody
@@ -145,6 +147,8 @@ export function useLiveAsk() {
         deep: null,
         lastEventAt: Date.now(),
         phase: 'streaming',
+        messageSeq: 0,
+        questionSeq: 0,
         answer: null,
         request: body,
         startedAt: Date.now(),
@@ -196,6 +200,16 @@ export function useLiveAsk() {
               firstRefusal: event.response.answer.escalation?.first_refusal ?? prev.firstRefusal,
               lastEventAt: Date.now(),
               phase: 'done',
+              messageSeq:
+                Number.isSafeInteger(event.response.message_seq) &&
+                (event.response.message_seq ?? 0) > 0
+                  ? event.response.message_seq!
+                  : 0,
+              questionSeq:
+                Number.isSafeInteger(event.response.question_seq) &&
+                (event.response.question_seq ?? 0) > 0
+                  ? event.response.question_seq!
+                  : 0,
               answer: event.response,
             }))
           }

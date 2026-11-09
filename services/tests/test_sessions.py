@@ -855,3 +855,24 @@ async def test_a_blank_or_oversized_title_is_rejected_before_the_journal(tmp_pat
     with pytest.raises(ConfigError, match="title"):
         await chat.rename_session(WRITER, "s1", "x" * 81)
     assert [item.title for item in await chat.list_sessions(WRITER)] == ["вопрос"]
+
+
+async def test_recorded_sequences_are_the_actual_appended_events(tmp_path: Path) -> None:
+    registry = _registry(SearchingAnswerer())
+    log = MemorySessionStore()
+    async with await PipelineService.open(_spec(tmp_path), registry=registry) as pipeline:
+        chat = ChatService(pipeline, log)
+        pairs: list[tuple[int, int]] = []
+        await chat.ask(
+            LOCAL_PRINCIPAL, "s1", "same question", on_recorded=lambda q, a: pairs.append((q, a))
+        )
+        await chat.ask(
+            LOCAL_PRINCIPAL, "s1", "same question", on_recorded=lambda q, a: pairs.append((q, a))
+        )
+        events = await log.read("s1")
+        assert len(pairs) == 2
+        for q, a in pairs:
+            assert isinstance(events[q], UserMessage)
+            assert isinstance(events[a], AssistantMessage)
+            assert a > q + 1  # tool call/result records intervene
+        assert pairs[0] != pairs[1]

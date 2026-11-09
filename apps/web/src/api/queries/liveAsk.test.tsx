@@ -71,6 +71,8 @@ describe('a deep pass does not glue its answer to the refusal', () => {
             },
           },
           session: 's1',
+          message_seq: 5,
+          question_seq: 2,
         },
       },
     ]
@@ -94,6 +96,8 @@ describe('a deep pass does not glue its answer to the refusal', () => {
     await next()
     expect(result.current.live?.text).toBe('Оплата двумя частями.')
     await next()
+    expect(result.current.live?.messageSeq).toBe(5)
+    expect(result.current.live?.questionSeq).toBe(2)
     expect(result.current.live?.phase).toBe('done')
     expect(result.current.live?.text).toBe('Оплата двумя частями.')
   })

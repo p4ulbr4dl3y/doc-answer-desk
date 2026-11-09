@@ -84,7 +84,12 @@ describe('toEvent', () => {
   })
 
   it('keeps the whole answer, because it is the truth of the turn', () => {
-    const response = { answer: { text: 'Оплата 30 дней', citations: [] }, namespace: 'n' }
+    const response = {
+      answer: { text: 'Оплата 30 дней', citations: [] },
+      namespace: 'n',
+      message_seq: 7,
+      question_seq: 2,
+    }
     expect(toEvent(frame('answer', response))).toEqual({ type: 'answer', response })
   })
 

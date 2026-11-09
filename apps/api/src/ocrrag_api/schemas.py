@@ -105,6 +105,8 @@ class AskResponse(ApiModel):
     namespace: str
     answer: Answer
     session: str | None = None
+    question_seq: int = 0
+    message_seq: int = 0
 
 
 class RenameRequest(ApiModel):
