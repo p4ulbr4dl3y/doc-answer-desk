@@ -44,9 +44,7 @@ TARGET = ROOT / "apps" / "web" / "src" / "lib" / "wire.ts"
 CORE_TYPES = ROOT / "packages" / "core" / "src" / "ocrrag_core" / "types.py"
 CORE_STAGES = ROOT / "packages" / "core" / "src" / "ocrrag_core" / "stage_kinds.py"
 LAYOUT_REVIEW = ROOT / "packages" / "lib-layout" / "src" / "ocrrag_lib_layout" / "review.py"
-STORAGE_UPLOADS = (
-    ROOT / "packages" / "lib-storage" / "src" / "ocrrag_lib_storage" / "uploads.py"
-)
+STORAGE_UPLOADS = ROOT / "packages" / "lib-storage" / "src" / "ocrrag_lib_storage" / "uploads.py"
 SERVICES_POLICY = ROOT / "services" / "src" / "ocrrag_services" / "policy.py"
 JOBS_MODEL = ROOT / "services" / "src" / "ocrrag_services" / "jobs" / "model.py"
 KEYS_MODEL = ROOT / "services" / "src" / "ocrrag_services" / "keys" / "model.py"
@@ -217,7 +215,7 @@ def number(path: Path, name: str) -> int:
 
 # --- the module ---------------------------------------------------------------
 
-HEADER = '''/**
+HEADER = """/**
  * The tokens and bounds the API closes, generated from the Python that owns them.
  *
  * Do not edit: `make ui-types` writes this file from `scripts/export_wire_vocab.py`, and
@@ -234,7 +232,7 @@ HEADER = '''/**
  * Display words are not here. A Russian sentence is the adapter's (`src/lib`); this module
  * answers only "which tokens exist" and "how far may a number go".
  */
-'''
+"""
 
 
 def _array(values: list[str]) -> str:
@@ -328,7 +326,10 @@ def render() -> str:
     )
     emit(
         "PROVENANCE_ATTRS",
-        "`PROVENANCE_ATTRS` (services.policy): `attrs` keys that are the pipeline's, not a reader's.",
+        (
+            "`PROVENANCE_ATTRS` (services.policy): "
+            "`attrs` keys that are the pipeline's, not a reader's."
+        ),
         tokens(SERVICES_POLICY, "PROVENANCE_ATTRS"),
     )
     emit(
@@ -362,7 +363,10 @@ def render() -> str:
     }
     blocks.extend(
         [
-            "/** The bounds every adapter enforces identically: a client prefilters, never guesses. */",
+            (
+                "/** The bounds every adapter enforces identically: "
+                "a client prefilters, never guesses. */"
+            ),
             "export const BOUNDS = {",
         ]
     )

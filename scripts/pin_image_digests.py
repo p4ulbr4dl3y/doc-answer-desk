@@ -223,7 +223,7 @@ def rewrite(paths: Iterable[Path], *, dry_run: bool) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else "")
     parser.add_argument("--check", action="store_true", help="exit 1 when anything is unpinned")
     parser.add_argument("--list", action="store_true", help="print the references and stop")
     parser.add_argument("--dry-run", action="store_true", help="resolve and print, do not write")

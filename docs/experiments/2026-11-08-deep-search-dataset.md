@@ -111,7 +111,7 @@ prior-ids и запросов вопроса. Сообщение плагина 
 проверяет, что строка начинается с `AgentSettings(mode="search").search_prompt`, содержит
 блок восстановления искателя и два инструмента в том же порядке.
 
-ADR: `docs/adr/0070-a-searcher-does-not-answer.md`. Реализация в плагине: `mode: search`,
+ADR: `docs/adr/0081-a-searcher-does-not-answer.md`. Реализация в плагине: `mode: search`,
 `finish_search({"found": bool})`, остановка без лишнего вызова LLM, `Answer` с окном
 (`attrs["window_ids"]`). Режим `answer` не изменился.
 

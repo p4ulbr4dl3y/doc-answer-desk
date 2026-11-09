@@ -43,6 +43,34 @@ A, B, C, D, E = (
     "dddddddddddddddd",
     "eeeeeeeeeeeeeeee",
 )
+
+
+@pytest.fixture(autouse=True)
+def _mock_v11_dataset(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v11 = tmp_path_factory.mktemp("v11")
+    (v11 / "train.jsonl").write_text(
+        json.dumps(
+            {
+                "prompt": [
+                    {
+                        "role": "system",
+                        "content": f"{BASE}\n\n{PRIOR_MARK}\nУже показанные chunk_id (1): {E}",
+                    },
+                    {"role": "user", "content": "q"},
+                ],
+                "completion": [],
+                "tools": [],
+                "chat_template_kwargs": {},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(deep_v2_rows, "V11", v11)
+
+
 TOOL_SCHEMA = [
     {
         "type": "function",

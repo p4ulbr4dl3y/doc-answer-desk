@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib
 import pathlib
 import sys
+import typing
 
 import pytest
 
@@ -28,6 +29,9 @@ export = importlib.import_module("export_wire_vocab")
 def tokens_of(module: str, name: str) -> list[str]:
     """The value as the module itself has it, whatever shape it was declared in."""
     value = getattr(importlib.import_module(module), name)
+    args = typing.get_args(value)
+    if args:
+        return [str(item) for item in args]
     if isinstance(value, type):  # a `StrEnum`: the member values are the tokens
         return [member.value for member in value]
     if isinstance(value, (set, frozenset)):  # no order of its own: the exporter sorts it
