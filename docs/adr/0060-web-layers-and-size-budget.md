@@ -62,7 +62,7 @@
 
 ## Последствия
 
-- `make ui-check` включает `web-size`; `make web-size-baseline` - единственный способ
+- `make ui-check` включает `web-boundary` (WB01–WB08, см. `docs/DESIGN.md`, раздел «Границы») и `web-size`; `make web-size-baseline` - единственный способ
   разрешить рост.
 - Нарушение границы - красный `npm run lint` с именем слоя в сообщении.
 - `lib` больше не содержит хуков: `useUploads`, `useMoreBelow`, `useScrolledPast`,

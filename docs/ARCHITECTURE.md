@@ -52,6 +52,7 @@ would land in `INDEX_PORTS` and make a login method change the index identity.
 | import weight | `packages/core/tests/test_import_hygiene.py` | `torch`/`numpy`/`typer` leaking into core transitively |
 | task scope | `scripts/arch_check.py --scope` ARCH013 | a change outside the active task scope |
 | AST rules | `scripts/arch_check.py` | see ARCH codes below |
+| web semantics | `scripts/web_boundary_check.py` WB01–WB08 (`make web-boundary`) | wire parsing, hard-coded limits, batch loops and unused lib modules |
 | rule self-tests | `packages/core/tests/test_arch_rules.py` | a rule that silently stops firing, a code missing from this table |
 | behaviour | `conformance/` suites | a plugin that satisfies the type but not the contract |
 | typing | `pyright` strict on `packages/core/src`, basic on packages, apps, services and `scripts` | `Any` creep, wrong port signatures |

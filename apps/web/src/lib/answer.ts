@@ -119,7 +119,7 @@ export function legacyAnswer(
   return { body: trimAnswer(pieces), unresolved }
 }
 
-const LEGACY_MARKER = /\[([^[\]\s]{1,90})\]/gu
+const LEGACY_MARKER = /\[([^[\]\s]{1,90})\]/gu // boundary-allow: WB01 ADR-0078; boundary-allow: WB05 ADR-0078
 
 /**
  * The Chinese corner brackets OCR keeps around a role name are the same quote as «», so the
