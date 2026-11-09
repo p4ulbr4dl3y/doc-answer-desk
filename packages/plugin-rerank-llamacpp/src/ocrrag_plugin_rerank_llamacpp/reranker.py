@@ -194,7 +194,7 @@ def _entry(item: Any, expected: int, plugin: str) -> tuple[int, float]:
 
 def _score(item: dict[str, Any], plugin: str) -> float:
     for key in SCORE_KEYS:
-        if key in item:
+        if key in item and item[key] is not None:
             break
     else:
         raise PermanentError(f"{plugin}: rerank result has none of {SCORE_KEYS}")

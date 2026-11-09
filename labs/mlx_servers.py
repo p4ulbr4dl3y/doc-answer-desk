@@ -191,24 +191,27 @@ def _score_documents(
     max_length: int,
     batch_size: int = 8,
 ) -> list[float]:
-    """Score pairs in micro-batches; 4.5x faster than 1-by-1 due to Metal GEMM throughput."""
+    """Score pairs 1-by-1 without padding to avoid ModernBERT fp16 attention mask NaN overflow."""
+    import math
+
     scores: list[float] = []
-    for i in range(0, len(documents), batch_size):
-        chunk = documents[i : i + batch_size]
-        queries = [query] * len(chunk)
+    for doc in documents:
         encoded = tokenizer._tokenizer(
-            queries,
-            chunk,
+            [query],
+            [doc],
             truncation=True,
             max_length=max_length,
-            padding=True,
+            padding=False,
             return_tensors="np",
         )
         ids = mx.array(encoded["input_ids"])
         mask = mx.array(encoded["attention_mask"])
         out = model(ids, attention_mask=mask).pooler_output.reshape(-1)
         mx.eval(out)
-        scores.extend([float(x) for x in out])
+        val = float(out[0])
+        if not math.isfinite(val):
+            val = -999.0
+        scores.append(val)
     return scores
 
 
