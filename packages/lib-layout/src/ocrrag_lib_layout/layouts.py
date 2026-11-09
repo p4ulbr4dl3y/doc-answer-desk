@@ -27,9 +27,8 @@ from pathlib import Path
 from typing import Final, Protocol, runtime_checkable
 
 from ocrrag_core import OcrRagError, Page, PageVersion
-from pydantic import BaseModel, ConfigDict
-
 from ocrrag_lib_fsutil import ensure_private_dir, open_private
+from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
 

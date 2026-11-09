@@ -195,6 +195,7 @@ class FakeChunker:
         step = max(1, opts.max_tokens - opts.overlap)
         for page in doc.pages:
             words = page.text.split()
+            page_block_ids = tuple(b.id for b in page.blocks) or (f"p{page.index}-b0",)
             for start in range(0, len(words), step):
                 window = words[start : start + opts.max_tokens]
                 if len(window) < opts.min_tokens and chunks:
@@ -209,6 +210,7 @@ class FakeChunker:
                         order=len(chunks),
                         page_from=page.index,
                         page_to=page.index,
+                        block_ids=page_block_ids,
                     )
                 )
         return chunks

@@ -43,17 +43,68 @@ def reading_order(
     with the order found for the rest. `fallback_gap_ratio` is a second, narrower attempt
     for pages whose gutter is thinner than `gap_ratio`; zero means one attempt.
     """
-    if len(blocks) < 2 or any(block.bbox is None for block in blocks):
+    if len(blocks) < 2:
         return tuple(blocks)
+    valid_blocks = [b for b in blocks if b.bbox is not None]
+    if len(valid_blocks) < 2:
+        return tuple(blocks)
+
+    if len(valid_blocks) < len(blocks):
+        # Preserve relative positions of blocks without bbox relative to their preceding block
+        ordered_valid = list(
+            _reading_order_valid(
+                valid_blocks,
+                gap_ratio=gap_ratio,
+                keep_out=keep_out,
+                fallback_gap_ratio=fallback_gap_ratio,
+            )
+        )
+        # Group None-bbox blocks by the id of the preceding valid block (or None if leading)
+        attached_after: dict[str, list[Block]] = {}
+        leading: list[Block] = []
+        last_valid_id: str | None = None
+        for block in blocks:
+            if block.bbox is None:
+                if last_valid_id is None:
+                    leading.append(block)
+                else:
+                    attached_after.setdefault(last_valid_id, []).append(block)
+            else:
+                last_valid_id = block.id
+
+        reconstructed: list[Block] = list(leading)
+        for block in ordered_valid:
+            reconstructed.append(block)
+            if block.id in attached_after:
+                reconstructed.extend(attached_after[block.id])
+        return tuple(reconstructed)
+
+    return tuple(
+        _reading_order_valid(
+            valid_blocks,
+            gap_ratio=gap_ratio,
+            keep_out=keep_out,
+            fallback_gap_ratio=fallback_gap_ratio,
+        )
+    )
+
+
+def _reading_order_valid(
+    blocks: list[Block],
+    *,
+    gap_ratio: float,
+    keep_out: frozenset[str],
+    fallback_gap_ratio: float,
+) -> list[Block]:
     source = list(blocks)
     floor = fallback_gap_ratio if fallback_gap_ratio > 0 else 0.0
     if _finds_a_cut(source, gap_ratio, floor):
-        return tuple(_xy_cut(source, gap_ratio, floor))
+        return _xy_cut(source, gap_ratio, floor)
     held = [block for block in source if block.type in keep_out]
     body = [block for block in source if block.type not in keep_out]
     if held and len(body) > 1 and _finds_a_cut(body, gap_ratio, floor):
-        return tuple(_merge_by_position(_xy_cut(body, gap_ratio, floor), held))
-    return tuple(_xy_cut(source, gap_ratio, floor))
+        return _merge_by_position(_xy_cut(body, gap_ratio, floor), held)
+    return _xy_cut(source, gap_ratio, floor)
 
 
 def _finds_a_cut(blocks: list[Block], gap_ratio: float, floor: float = 0.0) -> bool:
@@ -129,15 +180,31 @@ def _xy_cut(blocks: list[Block], gap_ratio: float, floor: float = 0.0) -> list[B
 
 
 def _merge_by_position(body: list[Block], held: list[Block]) -> list[Block]:
-    """Put excluded blocks back by their top edge: before the first block that starts below it."""
+    """Put excluded blocks back into their column or position."""
     merged = list(body)
     for block in sorted(held, key=_position):
-        top = _box(block)[1]
-        index = next(
-            (position for position, other in enumerate(merged) if _box(other)[1] >= top),
-            len(merged),
-        )
-        merged.insert(index, block)
+        bx0, by0, bx1, _ = _box(block)
+        # Find blocks in merged that horizontally overlap with block
+        overlapping_indices: list[int] = []
+        for idx, other in enumerate(merged):
+            ox0, _, ox1, _ = _box(other)
+            overlap = min(bx1, ox1) - max(bx0, ox0)
+            if overlap > 0.05 * min(bx1 - bx0, ox1 - ox0):
+                overlapping_indices.append(idx)
+        if overlapping_indices and len(overlapping_indices) < len(merged):
+            # Block belongs to a specific column subset: insert by y0 within that column
+            target = next(
+                (idx for idx in overlapping_indices if _box(merged[idx])[1] >= by0),
+                overlapping_indices[-1] + 1,
+            )
+            merged.insert(target, block)
+        else:
+            # Full-width or no horizontal overlap: insert by y0 globally
+            target = next(
+                (pos for pos, other in enumerate(merged) if _box(other)[1] >= by0),
+                len(merged),
+            )
+            merged.insert(target, block)
     return merged
 
 

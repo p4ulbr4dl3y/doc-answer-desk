@@ -44,6 +44,7 @@ async def check_chunker(chunker: Chunker, doc: Document, opts: ChunkOptions | No
     for chunk in chunks:
         assert chunk.text.strip(), f"empty chunk text: {chunk.id}"
         assert chunk.document_id == doc.id, f"chunk.document_id != document.id in {chunk.id}"
+        assert chunk.block_ids, f"chunk must reference at least one block_id: {chunk.id}"
         assert 0 <= chunk.page_from <= chunk.page_to, f"bad page span in {chunk.id}"
         assert chunk.page_to < max(1, len(doc.pages)), f"page_to out of range in {chunk.id}"
 
