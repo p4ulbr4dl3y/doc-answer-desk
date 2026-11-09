@@ -11,7 +11,7 @@
 # Kaggle, the local copy of that log, and this file - which lags by at most one checkpoint.
 set -uo pipefail
 
-HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-sft-v2}
+HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-plain-v10-sft}
 STEP_SECONDS=${STEP_SECONDS:-0}
 TOTAL=${TOTAL:-0}
 

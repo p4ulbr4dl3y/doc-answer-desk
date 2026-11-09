@@ -27,8 +27,8 @@ import time
 REPO = os.environ.get("REPO", "p4ulbr4dl3y/ocrrag-deep-env")
 # Which dataset under the repo to train on. The answerer's set and the searcher's set have the
 # same file names and different shapes, so the directory - not a copy of the kernel - chooses.
-DATA = os.environ.get("DATA", "data")
-LENS = int(os.environ.get("LENS", "27904"))
+DATA = os.environ.get("DATA", "plain-v10-trl")
+LENS = int(os.environ.get("LENS", "25856"))
 EPOCHS = os.environ.get("EPOCHS", "1")
 ACCUM = os.environ.get("ACCUM", "4")
 LR = os.environ.get("LR", "2e-4")
@@ -40,7 +40,7 @@ EVAL_STEPS = os.environ.get("EVAL_STEPS", "100")
 # that has two hundred steps can stay at the default.
 LOGGING_STEPS = os.environ.get("LOGGING_STEPS", "1")
 SAVE_STEPS = os.environ.get("SAVE_STEPS", "10")
-HUB = os.environ.get("HUB", "p4ulbr4dl3y/ocrrag-lfm3-deep-sft-v2")
+HUB = os.environ.get("HUB", "p4ulbr4dl3y/ocrrag-lfm3-plain-v10-sft")
 RESUME = os.environ.get("RESUME", "hub")  # a dead session resumes; the first one falls back
 MAX_STEPS = os.environ.get("MAX_STEPS", "-1")
 # A session is capped at 12 h and the step is 216 s, so one epoch does not fit: the run is cut

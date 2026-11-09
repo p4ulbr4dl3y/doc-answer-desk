@@ -14,8 +14,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 cd "$ROOT" || exit 1
 
-LENS=${LENS:-27904}
-DATA=${DATA:-data}
+LENS=${LENS:-25856}
+DATA=${DATA:-plain-v10-trl}
 EPOCHS=${EPOCHS:-1}
 ACCUM=${ACCUM:-4}
 LR=${LR:-2e-4}
@@ -24,12 +24,12 @@ CARDS=${CARDS:-2}
 EVAL_STEPS=${EVAL_STEPS:-100}
 LOGGING_STEPS=${LOGGING_STEPS:-1}
 SAVE_STEPS=${SAVE_STEPS:-10}
-HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-deep-sft-v2}
+HUB=${HUB:-p4ulbr4dl3y/ocrrag-lfm3-plain-v10-sft}
 RESUME=${RESUME:-hub}
 MAX_STEPS=${MAX_STEPS:--1}
 TRAIN_TIMEOUT=${TRAIN_TIMEOUT:-37000}
 EXTRA=${EXTRA:-}
-NAME=${NAME:-sft-v2}
+NAME=${NAME:-plain-v10-sft}
 OUT=${OUT:-/tmp/kx-sft}
 # A Kaggle GPU session is capped at 12 h; 8.6 h leaves room for the fetch, the adapter push, and
 # one checkpoint that has to be written before the wall. The wait is a little longer than the
