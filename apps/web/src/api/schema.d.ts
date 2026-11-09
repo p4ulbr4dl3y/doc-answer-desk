@@ -891,6 +891,8 @@ export interface components {
                 [key: string]: string;
             };
             /** @default [] */
+            body: components["schemas"]["AnswerPart"][];
+            /** @default [] */
             citations: components["schemas"]["Citation"][];
             escalation?: components["schemas"]["EscalationInfo"] | null;
             /**
@@ -904,6 +906,15 @@ export interface components {
             text: string;
             /** @default false */
             truncated: boolean;
+        };
+        /** AnswerPart */
+        AnswerPart: {
+            /** @enum {string} */
+            kind: "text" | "citation";
+            /** @default 0 */
+            number: number;
+            /** @default  */
+            text: string;
         };
         /** AskRequest */
         AskRequest: {
@@ -968,6 +979,18 @@ export interface components {
              */
             type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
         };
+        /** BlockEdit */
+        BlockEdit: {
+            bbox?: number[] | null;
+            /** @default  */
+            block_id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableResponse"][];
+            /** @default  */
+            text: string;
+            /** @default text */
+            type: string;
+        };
         /** BlockResponse */
         BlockResponse: {
             bbox?: number[] | null;
@@ -975,36 +998,12 @@ export interface components {
             /** @default [] */
             tables: components["schemas"]["TableResponse"][];
             text: string;
+            /** @default  */
+            text_plain: string;
             type: string;
-        };
-        /** BlockView */
-        BlockView: {
-            bbox?: [
-                number,
-                number,
-                number,
-                number
-            ] | null;
-            block_id: string;
-            /** @default [] */
-            tables: components["schemas"]["TableView"][];
-            text: string;
-            /** @enum {string} */
-            type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
         };
         /** CellResponse */
         CellResponse: {
-            /** @default 1 */
-            colspan: number;
-            /** @default false */
-            header: boolean;
-            /** @default 1 */
-            rowspan: number;
-            /** @default  */
-            text: string;
-        };
-        /** CellView */
-        CellView: {
             /** @default 1 */
             colspan: number;
             /** @default false */
@@ -1305,6 +1304,16 @@ export interface components {
             count: number;
             origin: string;
         };
+        /** PageEdit */
+        PageEdit: {
+            /** @default [] */
+            blocks: components["schemas"]["BlockEdit"][];
+            /** @default 0 */
+            height: number;
+            index: number;
+            /** @default 0 */
+            width: number;
+        };
         /** PageLayout */
         PageLayout: {
             /** @default  */
@@ -1324,7 +1333,7 @@ export interface components {
         PageLayoutRequest: {
             /** @default 0 */
             expected_revision: number;
-            page: components["schemas"]["PageView"];
+            page: components["schemas"]["PageEdit"];
         };
         /** PageResponse */
         PageResponse: {
@@ -1347,16 +1356,6 @@ export interface components {
             revision: number;
             /** @default  */
             words: string;
-        };
-        /** PageView */
-        PageView: {
-            /** @default [] */
-            blocks: components["schemas"]["BlockView"][];
-            /** @default 0 */
-            height: number;
-            index: number;
-            /** @default 0 */
-            width: number;
         };
         /** PagesResponse */
         PagesResponse: {
@@ -1446,11 +1445,6 @@ export interface components {
             /** @default [] */
             cells: components["schemas"]["CellResponse"][];
         };
-        /** RowView */
-        RowView: {
-            /** @default [] */
-            cells: components["schemas"]["CellView"][];
-        };
         /** ScanReport */
         ScanReport: {
             /** @default [] */
@@ -1477,8 +1471,12 @@ export interface components {
             /** @default  */
             snippet: string;
             /** @default  */
+            snippet_plain: string;
+            /** @default  */
             source: string;
             text: string;
+            /** @default  */
+            text_plain: string;
         };
         /** SearchRequest */
         SearchRequest: {
@@ -1517,6 +1515,8 @@ export interface components {
             attrs?: {
                 [key: string]: string;
             };
+            /** @default [] */
+            body: components["schemas"]["AnswerPart"][];
             /** @default [] */
             citations: components["schemas"]["Citation"][];
             escalation?: components["schemas"]["EscalationInfo"] | null;
@@ -1602,11 +1602,6 @@ export interface components {
         TableRow: {
             /** @default [] */
             cells: components["schemas"]["TableCell"][];
-        };
-        /** TableView */
-        TableView: {
-            /** @default [] */
-            rows: components["schemas"]["RowView"][];
         };
         /** UpdateKeyRequest */
         UpdateKeyRequest: {

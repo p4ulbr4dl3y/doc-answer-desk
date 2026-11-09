@@ -6,7 +6,7 @@ import { can, useChunkSearch, useDocumentNames, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
 import { Button, Card, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
-import { cleanSnippet } from '@/lib/snippet'
+import { tidyPassage } from '@/lib/snippet'
 import { highlight } from '@/lib/document'
 import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
@@ -55,8 +55,10 @@ function Hit({
   // nothing is worse than no highlight, because the row then claims a match it does not
   // show. The window is a row's budget (`SEARCH_SNIPPET_CHARS`), so the row needs no clip
   // of its own: what it prints is what it has, and the passage is one click away.
-  const window = hit.snippet || hit.text
-  const text = useMemo(() => cleanSnippet(window), [window])
+  // The server cut the window from plain text; a hit recorded before it did carries the
+  // markup in `snippet`, and `tidyPassage` only repairs the column wrap either way.
+  const window = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
+  const text = useMemo(() => tidyPassage(window), [window])
 
   return (
     // One place, one target: the name is the link and its `::after` is the rest of the row,

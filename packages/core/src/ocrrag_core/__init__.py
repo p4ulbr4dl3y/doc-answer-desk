@@ -35,6 +35,14 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
+from .plain import (
+    CELL_DIVIDER,
+    plain_block,
+    plain_document,
+    plain_markup,
+    plain_text,
+    table_rows,
+)
 from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn
 from .postgres import PG_CONNECTION_OPTIONS
 from .registry import Registry, registry_with
@@ -112,6 +120,7 @@ from .types import (
 )
 
 __all__ = [
+    "CELL_DIVIDER",
     "ELLIPSIS",
     "LEAD_CHARS",
     "MAX_TITLE_LENGTH",
@@ -230,6 +239,9 @@ __all__ = [
     "pack",
     "page_fingerprint",
     "parse_tables",
+    "plain_block",
+    "plain_document",
+    "plain_markup",
     "reciprocal_rank_fusion",
     "refine_type",
     "refine_types",
@@ -237,6 +249,7 @@ __all__ = [
     "resolve_title",
     "source_name",
     "stale_pages",
+    "table_row",
     "user_attrs",
     "validate_structure",
     "versions_by_page",

@@ -1,4 +1,4 @@
-import type { Page, PageBlock, PageLayoutBody, PageView } from '@/api/types'
+import type { BlockEdit, Page, PageBlock, PageLayoutBody } from '@/api/types'
 import { BLOCK_TYPES as VOCABULARY_BLOCK_TYPES } from './wire'
 
 /**
@@ -64,7 +64,7 @@ export type DraftBlock = {
   type: string
   text: string
   /** Geometry is carried, not edited: this screen corrects the reading, not the page. */
-  bbox: PageView['blocks'][number]['bbox']
+  bbox: BlockEdit['bbox']
   tables: PageBlock['tables']
 }
 
@@ -188,7 +188,7 @@ export function isDirty(draft: PageDraft, page: Page): boolean {
  * absent — while a page sent back for saving must be a rectangle. A length that is not four
  * is not a rectangle, so it is dropped rather than trimmed into a wrong box.
  */
-function toBbox(bbox: number[] | null | undefined): PageView['blocks'][number]['bbox'] {
+function toBbox(bbox: number[] | null | undefined): BlockEdit['bbox'] {
   if (!bbox || bbox.length !== 4) return null
   const [left, top, right, bottom] = bbox as [number, number, number, number]
   return [left, top, right, bottom]
@@ -210,7 +210,9 @@ export function toLayoutBody(draft: PageDraft): PageLayoutBody {
         block_id: block.id,
         // The read endpoint types `type` loosely; the save endpoint names the closed list
         // the editor offers. The cast records that contract instead of guessing a new one.
-        type: block.type as PageView['blocks'][number]['type'],
+        type: block.type as NonNullable<BlockEdit['type']>,
+        // The editor only ever rewrites the markup; the server rebuilds the plain twin from
+        // it, so the save payload does not carry one.
         text: block.text,
         bbox: block.bbox,
         tables: block.tables,

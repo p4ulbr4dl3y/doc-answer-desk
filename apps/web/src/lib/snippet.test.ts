@@ -1,102 +1,86 @@
 import { describe, expect, it } from 'vitest'
 
-import { cleanSnippet, stripLeadingName } from './snippet'
+import { legacySnippet, snippetText, stripLeadingName, tidyPassage } from './snippet'
 
-describe('cleanSnippet', () => {
-  it('drops a line that is only an asterisk', () => {
-    expect(cleanSnippet('Телефон 8 (848) 622-40-51\n*')).toBe('Телефон 8 (848) 622-40-51')
-  })
+/** What the server sends for a fragment: plain text, a row per line, cells divided. */
+const ROW = 'Долг\u00a0·\u00a0307\u00a0·\u00a0269'
 
-  it('removes markdown emphasis but keeps the words', () => {
-    expect(cleanSnippet('**ЗАКЛЮЧЕНИЕ:** рубка')).toBe('ЗАКЛЮЧЕНИЕ: рубка')
-  })
-
-  it('turns table markup into the text it held', () => {
-    expect(cleanSnippet('ЛИЦЕНЗИЯ\n<table><tr><td>№</td><td>2063</td></tr></table>')).toBe(
-      'ЛИЦЕНЗИЯ\n№\u00a0·\u00a02063',
+describe('tidyPassage', () => {
+  it('keeps a line the server sent as a line', () => {
+    expect(tidyPassage(`${ROW}\nРезерв\u00a0·\u00a012\u00a0·\u00a09`)).toBe(
+      `${ROW}\nРезерв\u00a0·\u00a012\u00a0·\u00a09`,
     )
   })
 
-  it('keeps the cells of a row apart instead of welding the numbers together', () => {
-    expect(
-      cleanSnippet('<table><tr><td>Долг</td><td>20417+20418</td><td>458-45818</td></tr></table>'),
-    ).toBe('Долг\u00a0·\u00a020417+20418\u00a0·\u00a0458-45818')
-  })
-
-  it('gives every row of a table its own line', () => {
-    expect(
-      cleanSnippet(
-        '<tr><td>Долг</td><td>307</td><td>269</td></tr><tr><td>Резерв</td><td>12</td><td>9</td></tr>',
-      ),
-    ).toBe('Долг\u00a0·\u00a0307\u00a0·\u00a0269\nРезерв\u00a0·\u00a012\u00a0·\u00a09')
-  })
-
-  it('reads a table that the fragment cut in half', () => {
-    expect(cleanSnippet('10. Задолженность\n<table><tr><td>Долг</td><td>307')).toBe(
-      '10. Задолженность\nДолг\u00a0·\u00a0307',
+  it('does not re-wrap what the server joined: a line is a line', () => {
+    // `plain_text` in the core already joined the column wrap; joining again would weld a
+    // table row to the heading above it.
+    expect(tidyPassage('Срок — бессрочно, оплата — по счёту\nОплата — по счёту')).toBe(
+      'Срок — бессрочно, оплата — по счёту\nОплата — по счёту',
     )
-  })
-
-  it('does not open a row with the separator of an empty cell', () => {
-    expect(cleanSnippet('<tr><th></th><th>31 декабря</th></tr>')).toBe('31 декабря')
-  })
-
-  it('keeps a line break inside a cell on the row it belongs to', () => {
-    expect(cleanSnippet('<tr><td>из них: долг<br/>Из них:</td><td>12</td></tr>')).toBe(
-      'из них: долг Из них:\u00a0·\u00a012',
-    )
-  })
-
-  it('joins the lines a `<br>` broke outside a table', () => {
-    expect(cleanSnippet('Срок — бессрочно<br/>Оплата — по счёту')).toBe(
-      'Срок — бессрочно Оплата — по счёту',
-    )
-  })
-
-  it('puts back together a word the table broke with a hyphen', () => {
-    expect(cleanSnippet('<tr><th>Пояс-<br/>нения</th><th>Код</th></tr>')).toBe(
-      'Пояснения\u00a0·\u00a0Код',
-    )
-  })
-
-  it('reads cells whose closing tags the source dropped', () => {
-    expect(cleanSnippet('<tr><td>Долг<td>307<td>269')).toBe('Долг\u00a0·\u00a0307\u00a0·\u00a0269')
-  })
-
-  it('drops escaped brackets and punctuation-only OCR lines', () => {
-    expect(cleanSnippet('\\(<\\)\nЛИЦЕНЗИЯ\n\\(<\\)')).toBe('ЛИЦЕНЗИЯ')
   })
 
   it('collapses a line OCR read twice in a row', () => {
-    expect(cleanSnippet('antidepressiva\nantidepressiva\nФедеральная служба')).toBe(
-      'antidepressiva Федеральная служба',
+    expect(tidyPassage('antidepressiva\nantidepressiva\nФедеральная служба')).toBe(
+      'antidepressiva\nФедеральная служба',
     )
   })
 
-  it('puts back together a paragraph the column wrapped', () => {
-    expect(cleanSnippet('Срок — бессрочно,\nоплата — по счёту\nкаждый месяц')).toBe(
-      'Срок — бессрочно, оплата — по счёту каждый месяц',
-    )
+  it('drops the marks that are not text', () => {
+    expect(tidyPassage('**ЗАКЛЮЧЕНИЕ:** рубка')).toBe('ЗАКЛЮЧЕНИЕ: рубка')
+    expect(tidyPassage('\\(<\\)\nЛИЦЕНЗИЯ\n\\(<\\)')).toBe('ЛИЦЕНЗИЯ')
   })
 
-  it('rejoins a word the column broke with a hyphen', () => {
-    expect(cleanSnippet('Пояс-\nнения к балансу')).toBe('Пояснения к балансу')
-  })
-
-  it('keeps a table row on its own line inside a paragraph', () => {
-    expect(cleanSnippet('Таблица 1\n<tr><td>Долг</td><td>307</td><td>269</td></tr>\nВсего')).toBe(
-      'Таблица 1\nДолг\u00a0·\u00a0307\u00a0·\u00a0269\nВсего',
-    )
-  })
-
-  it('removes a truncation marker from the quote', () => {
-    expect(cleanSnippet('Срок — бессрочно [обрезано]')).toBe('Срок — бессрочно')
+  it('drops a line that is only punctuation', () => {
+    expect(tidyPassage('Телефон 8 (848) 622-40-51\n*')).toBe('Телефон 8 (848) 622-40-51')
   })
 
   it('renders OCR corner brackets as Russian quotes', () => {
-    expect(cleanSnippet('именуемая в дальнейшем 《Покупатель》, с другой стороны')).toBe(
+    expect(tidyPassage('именуемая в дальнейшем 《Покупатель》, с другой стороны')).toBe(
       'именуемая в дальнейшем «Покупатель», с другой стороны',
     )
+  })
+
+  it('decodes the entities OCR writes', () => {
+    expect(tidyPassage('53.38 &amp; 49.48&nbsp;A')).toBe('53.38 & 49.48 A')
+  })
+
+  it('keeps the cells of a row apart', () => {
+    // The divider is the server's: a client that re-derived it from markup got three
+    // numbers welded into one. Here it only has to survive.
+    expect(tidyPassage(ROW)).toBe(ROW)
+  })
+})
+
+describe('legacySnippet', () => {
+  // Only a fragment recorded before the server sent plain text takes this path. It is the
+  // one place in the client that still knows what `<tr>` means, and it exists to be deleted.
+  it('reads a fragment that still carries table markup', () => {
+    expect(legacySnippet('<table><tr><td>Долг</td><td>307</td></tr></table>')).toBe('Долг 307')
+  })
+
+  it('removes a truncation marker from the quote', () => {
+    expect(legacySnippet('Срок — бессрочно [обрезано]')).toBe('Срок — бессрочно')
+  })
+
+  it('turns a break of the layout into a line', () => {
+    expect(legacySnippet('Срок — бессрочно<br/>Оплата — по счёту')).toBe(
+      'Срок — бессрочно Оплата — по счёту',
+    )
+  })
+})
+
+describe('snippetText', () => {
+  it('prints the plain field the server filled', () => {
+    expect(snippetText('Долг · 307', 'Долг\u00a0·\u00a0307')).toBe('Долг\u00a0·\u00a0307…')
+  })
+
+  it('does not add an ellipsis to a passage that ends a sentence', () => {
+    expect(snippetText('Долг 307.', 'Долг 307.')).toBe('Долг 307.')
+  })
+
+  it('falls back to the markup field for an old dialogue', () => {
+    expect(snippetText('<tr><td>Долг</td></tr>')).toBe('Долг…')
   })
 })
 
