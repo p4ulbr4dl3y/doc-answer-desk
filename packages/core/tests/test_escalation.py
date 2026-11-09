@@ -210,8 +210,7 @@ async def test_escalation_runs_only_when_asked_and_refused() -> None:
     assert PriorAttempt.model_validate(prior.model_dump()) == prior, (
         "prior crosses the port as plain data"
     )
-    assert deep.calls[0].history[-1].role == "assistant"
-    assert deep.calls[0].history[-1].text == "ОТКАЗ: нет данных"
+    assert len(deep.calls[0].history) == 0, "refusal goes into prior, not duplicated in history"
     kinds = [step.kind for step in deep_answer.steps]
     assert "escalate" in kinds
 

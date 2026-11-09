@@ -36,7 +36,10 @@ from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_answer import (
     append_history,
     citation_markers,
+    has_denial,
     history_citations,
+    normalize_citations_in_text,
+    opens_with_denial,
     parse_verdict,
     refusal,
     resolve_citations,
@@ -177,7 +180,7 @@ class PlainAnswerer:
             if repaired.content.strip():
                 reply = repaired
 
-        answer = self._finish(reply, seen, earlier, opts, stats)
+        answer = self._finish(reply, seen, earlier, opts, stats, hits=hits)
         self._trace(query, messages, reply, answer, seen)
         return answer
 
@@ -290,6 +293,7 @@ class PlainAnswerer:
         earlier: Mapping[str, Citation],
         opts: AnswerOptions,
         stats: _Stats,
+        hits: Sequence[Hit] = (),
     ) -> Answer:
         text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
@@ -312,9 +316,22 @@ class PlainAnswerer:
         citations = resolve_citations(markers, seen, earlier, text=denied or text)[
             : opts.max_citations
         ]
-        refused = denied is not None and not citations
         if denied is not None:
-            text = denied or REFUSAL_FALLBACK
+            if has_denial(denied) or not citations:
+                refused = True
+                citations = []
+                text = strip_citation_markers(denied).strip() or REFUSAL_FALLBACK
+            else:
+                refused = False
+                text = normalize_citations_in_text(denied, seen, citations)
+        elif not citations and (opens_with_denial(text) or not hits):
+            refused = True
+            citations = []
+            text = strip_citation_markers(text).strip() or REFUSAL_FALLBACK
+        else:
+            refused = False
+            text = normalize_citations_in_text(text, seen, citations)
+
         if verdict:
             refused = True
             citations = []

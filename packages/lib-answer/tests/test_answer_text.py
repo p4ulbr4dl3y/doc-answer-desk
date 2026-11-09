@@ -11,7 +11,9 @@ from ocrrag_lib_answer import (
     citation_markers,
     cut_at_boundary,
     format_hits,
+    has_denial,
     history_citations,
+    normalize_citations_in_text,
     opens_with_denial,
     refusal,
     resolve_citations,
@@ -281,6 +283,8 @@ def test_a_denial_needs_something_denied() -> None:
     """
     assert opens_with_denial("В документах нет отдельной цифры за 2025 год.")
     assert opens_with_denial("В предоставленных материалах отсутствует информация об объёме.")
+    assert opens_with_denial("К сожалению, в предоставленных материалах нет данных о ставке.")
+    assert opens_with_denial("Увы, исходя из документов, не удалось обнаружить ответ.")
     assert opens_with_denial("Ни один фрагмент не содержит строку «Метка времени».")
     assert opens_with_denial("Не удалось найти подтверждение суммы.")
     assert not opens_with_denial("В найденных фрагментах есть несколько фототаблиц.")
@@ -288,3 +292,75 @@ def test_a_denial_needs_something_denied() -> None:
         "В документах указано, что доля выросла до 12% [5a1f0c2d3e4b5a69]."
     )
     assert not opens_with_denial("В найденных фрагментах указаны номера 1, 5 и 6.")
+
+
+def test_refusal_marker_precision_and_prose_protection():
+    # Colons allowed in any case and with markdown wrappers
+    assert refusal("ОТКАЗ: нет данных") == "нет данных"
+    assert refusal("Отказ: нет данных") == "нет данных"
+    assert refusal("**ОТКАЗ**: нет данных") == "нет данных"
+    assert refusal("**Отказ**: нет данных") == "нет данных"
+
+    # Dash or dot requires all-caps
+    assert refusal("ОТКАЗ — нет данных") == "нет данных"
+    assert refusal("ОТКАЗ. Нет данных") == "Нет данных"
+    assert refusal("**ОТКАЗ** — нет данных") == "нет данных"
+
+    # Ordinary prose must never be treated as refusal marker
+    assert refusal("Отказ — это правовой институт.") is None
+    assert refusal("Отказ. Это юридический термин.") is None
+    assert refusal("Отказ от услуги регулируется законом.") is None
+
+
+def test_has_denial_detects_prose_denials_and_missing_info():
+    assert has_denial("В фрагменте [c1] нет данных о ставке")
+    assert has_denial("В документе не указана ставка арендной платы")
+    assert has_denial("отсутствует информация о штрафах")
+    assert has_denial("невозможно определить размер пени")
+    assert not has_denial("Ставка составляет 10% [c1]")
+
+
+def test_resolve_citations_by_number_and_hamming_distance():
+    hex_id = "3f9c1d2e7b6a4c50"
+    typo_hex = "3f9c1d2e7b6a4c51"  # 1 char diff
+    hits = [hit(hex_id, "ставка 10%"), hit("c2_id", "срок 1 год")]
+    seen = {h.chunk.id: h for h in hits}
+
+    # Positional number [1] maps to first hit
+    res_num = resolve_citations(["1"], seen, hits=hits)
+    assert len(res_num) == 1
+    assert res_num[0].chunk_id == hex_id
+
+    # [c2] maps to second hit
+    res_c2 = resolve_citations(["c2"], seen, hits=hits)
+    assert len(res_c2) == 1
+    assert res_c2[0].chunk_id == "c2_id"
+
+    # Hamming distance 1 maps to hex_id
+    res_typo = resolve_citations([typo_hex], seen, hits=hits)
+    assert len(res_typo) == 1
+    assert res_typo[0].chunk_id == hex_id
+
+
+def test_normalize_citations_in_text_rewrites_and_strips_dangling():
+    hex_id = "3f9c1d2e7b6a4c50"
+    hits = [hit(hex_id, "ставка 10%")]
+    seen = {h.chunk.id: h for h in hits}
+    citations = resolve_citations(["1"], seen, hits=hits)
+
+    raw_text = "Ставка составляет 10% [1], а срок не найден [deadbeef00000000]."
+    normalized = normalize_citations_in_text(raw_text, seen, citations, hits=hits)
+    assert f"[{hex_id}]" in normalized
+    assert "[1]" not in normalized
+    assert "[deadbeef00000000]" not in normalized
+
+    # Preserves years, md links, array indexes, while stripping non-existent 16-hex
+    mixed = "В [2024] году по [ссылке](https://x.ru) массив a[i] равен 5 [deadbeef00000000]"
+    norm_mixed = normalize_citations_in_text(mixed, seen, citations, hits=hits)
+    assert norm_mixed == "В [2024] году по [ссылке](https://x.ru) массив a[i] равен 5"
+
+
+def test_escape_structure_sanitizes_refusal_marker_in_ocr():
+    ocr_text = "ОТКАЗ: это строка из распознанного договора"
+    block = format_hits([hit("a", ocr_text)], max_chars=1000)
+    assert "(в тексте) ОТКАЗ: это строка из распознанного договора" in block

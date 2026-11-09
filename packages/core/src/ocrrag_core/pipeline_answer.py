@@ -49,6 +49,7 @@ log = logging.getLogger(__name__)
 # turn. A plugin can narrow it in a tool call, never widen it; a ContextVar keeps
 # concurrent turns apart without threading the filter through every facade signature.
 _REQUEST_FILTER: ContextVar[StoreFilter | None] = ContextVar("ocrrag_request_filter", default=None)
+_TURN_HITS: ContextVar[dict[str, Hit] | None] = ContextVar("ocrrag_turn_hits", default=None)
 
 
 def request_filter() -> StoreFilter | None:
@@ -102,7 +103,12 @@ def _scoped_search(pipeline: Pipeline) -> SearchFn:
         effective, allowed = _narrow_filter(flt)
         if not allowed:
             return []
-        return await pipeline.retrieve(query, k=k, flt=effective)
+        hits = await pipeline.retrieve(query, k=k, flt=effective)
+        pool = _TURN_HITS.get()
+        if pool is not None:
+            for h in hits:
+                pool.setdefault(h.chunk.id, h)
+        return hits
 
     return search
 
@@ -121,9 +127,14 @@ def _scoped_multi_search(pipeline: Pipeline) -> MultiSearchFn:
         effective, allowed = _narrow_filter(flt)
         if not allowed:
             return []
-        return await pipeline.retrieve_many(
+        hits = await pipeline.retrieve_many(
             queries, k=k, flt=effective, anchor=anchor, exclude=exclude
         )
+        pool = _TURN_HITS.get()
+        if pool is not None:
+            for h in hits:
+                pool.setdefault(h.chunk.id, h)
+        return hits
 
     return search_many
 
@@ -270,6 +281,8 @@ async def ask(
         # runs inside this turn must stay inside the same documents (ADR-0010). The facade
         # reads it from the context, so a plugin that forgets `opts.flt` cannot widen it.
         token = _REQUEST_FILTER.set(answer_opts.flt)
+        hit_pool: dict[str, Hit] = {h.chunk.id: h for h in found}
+        pool_token = _TURN_HITS.set(hit_pool)
         try:
             with pipeline._tracer.span("stage.answerer.answer", {"plugin": answerer.name}):
                 try:
@@ -285,6 +298,7 @@ async def ask(
                     query, answer, found, answer_opts, collect, searched, steps=steps
                 )
         finally:
+            _TURN_HITS.reset(pool_token)
             _REQUEST_FILTER.reset(token)
         collected = tuple(steps[key] for key in sorted(steps))
         if collected:
@@ -329,12 +343,9 @@ async def _escalate(
         chunk_ids=tuple(dict.fromkeys([*(hit.chunk.id for hit in found), *searched])),
         queries=tuple(step.query for step in ordered if step.query),
     )
-    # The refusal enters history as an assistant turn: the deeper plugin builds its
-    # own messages, and a system-side kick in the middle would ignore the dialogue.
-    history = (
-        *answer_opts.history,
-        Turn(role="assistant", text=first.text, citations=first.citations),
-    )
+    # The deeper plugin receives opts.prior with refusal_text, chunk_ids, and queries.
+    # Refusal text is not duplicated as an assistant turn in history.
+    history = answer_opts.history
     offset = max(steps, default=0)
 
     def shifted(event: ProgressEvent) -> None:
@@ -377,7 +388,14 @@ async def _escalate(
             error=reason[:200],
         )
         return first.model_copy(update={"escalation": failed})
-    deep = pipeline._finalize(deep, found)
+    pool = _TURN_HITS.get()
+    if pool is not None:
+        effective_hits = [pool[cid] for cid in searched if cid in pool] + [
+            h for h in found if h.chunk.id not in searched
+        ]
+    else:
+        effective_hits = found
+    deep = pipeline._finalize(deep, effective_hits)
     info = EscalationInfo(
         answerer=name,
         outcome="refused" if deep.refused else "answered",
@@ -389,7 +407,7 @@ async def _escalate(
 
 
 def _finalize(pipeline: Pipeline, answer: Answer, hits: list[Hit]) -> Answer:
-    if answer.citations:
+    if answer.citations or answer.refused:
         return answer
     if not pipeline.spec.options.answer.auto_citations:
         return answer

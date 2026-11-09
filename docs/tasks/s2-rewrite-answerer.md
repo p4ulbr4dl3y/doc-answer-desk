@@ -3,6 +3,9 @@ id: s2-rewrite-answerer
 owner: session-2
 scope:
   - packages/plugin-answerer-rewrite/**
+  - packages/plugin-answerer-plain/**
+  - packages/lib-answer/**
+  - packages/core/**
   - configs/pipeline/**
   - docs/tasks/s2-rewrite-answerer.md
   - docs/experiments/2026-11-10-rewrite-answerer.md

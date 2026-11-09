@@ -100,11 +100,49 @@ def history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
     return citations
 
 
+def _match_chunk(
+    marker: str,
+    seen: Mapping[str, Hit],
+    hits_list: Sequence[Hit],
+) -> tuple[Hit | None, str | None]:
+    """Find Hit for marker and canonical chunk_id, tolerating numbers and single typos."""
+    if marker in seen:
+        return seen[marker], marker
+
+    # Check 1..N or c1..cN (case-insensitive)
+    idx: int | None = None
+    if marker.isdigit():
+        idx = int(marker)
+    elif (marker.startswith("c") or marker.startswith("C")) and marker[1:].isdigit():
+        idx = int(marker[1:])
+    if idx is not None and 1 <= idx <= len(hits_list):
+        h = hits_list[idx - 1]
+        return h, h.chunk.id
+
+    # Check 16-hex with Hamming distance == 1
+    if len(marker) == 16 and all(c in "0123456789abcdefABCDEF" for c in marker):
+        m_lower = marker.lower()
+        candidates: list[str] = []
+        for cid in seen:
+            if (
+                len(cid) == 16
+                and all(c in "0123456789abcdefABCDEF" for c in cid)
+                and sum(c1 != c2 for c1, c2 in zip(m_lower, cid.lower(), strict=True)) == 1
+            ):
+                candidates.append(cid)
+        if len(candidates) == 1:
+            canonical = candidates[0]
+            return seen[canonical], canonical
+
+    return None, None
+
+
 def resolve_citations(
     markers: Sequence[str],
     seen: Mapping[str, Hit],
     history: Mapping[str, Citation] | None = None,
     text: str | None = None,
+    hits: Sequence[Hit] | None = None,
 ) -> list[Citation]:
     """Markers in prose order, deduplicated, only for chunks the model saw.
 
@@ -115,18 +153,65 @@ def resolve_citations(
     history = history or {}
     result: list[Citation] = []
     used: set[str] = set()
-    for chunk_id in markers:
-        if chunk_id in used:
-            continue
-        hit = seen.get(chunk_id)
-        if hit is not None:
-            claim = citing_sentence(text, chunk_id) if text else None
+    hits_list = list(hits) if hits is not None else list(seen.values())
+
+    for marker in markers:
+        hit, canonical_id = _match_chunk(marker, seen, hits_list)
+        if hit is not None and canonical_id is not None:
+            if canonical_id in used:
+                continue
+            claim = citing_sentence(text, marker) if text else None
             result.append(citation(hit, claim))
-            used.add(chunk_id)
-        elif chunk_id in history:
-            result.append(history[chunk_id])
-            used.add(chunk_id)
+            used.add(canonical_id)
+        elif marker in history:
+            if marker in used:
+                continue
+            result.append(history[marker])
+            used.add(marker)
     return result
+
+
+_DANGLING_CHUNK_RE: Final = re.compile(r"^(?:[0-9a-fA-F]{16}|[cC]\d+)$")
+_MD_OR_CITATION_RE: Final = re.compile(r"(\[[^\[\]]*\]\([^)]*\))|\[([^\[\]\s]+)\]")
+
+
+def normalize_citations_in_text(
+    text: str,
+    seen: Mapping[str, Hit],
+    citations: Sequence[Citation],
+    hits: Sequence[Hit] | None = None,
+) -> str:
+    """Replace positional or typo markers with canonical IDs, and strip dangling chunk markers."""
+    valid_ids = {c.chunk_id for c in citations}
+    hits_list = list(hits) if hits is not None else list(seen.values())
+
+    def _replace_token(match: re.Match[str]) -> str:
+        if match.group(1):
+            return match.group(1)
+        m = match.group(2)
+        _hit, canonical = _match_chunk(m, seen, hits_list)
+        if canonical is not None and canonical in valid_ids:
+            return f"[{canonical}]"
+        if m in valid_ids:
+            return f"[{m}]"
+        if _DANGLING_CHUNK_RE.match(m):
+            return ""
+        return match.group(0)
+
+    def _clean_prose(prose: str) -> str:
+        prose = _MD_OR_CITATION_RE.sub(_replace_token, prose)
+        prose = re.sub(r"[ \t]+([.,;:!?»”)\]])", r"\1", prose)
+        prose = re.sub(r"[ \t]+(?=\n|$)", "", prose)
+        return re.sub(r"[ \t]{2,}", " ", prose)
+
+    kept: list[str] = []
+    position = 0
+    for fence in FENCE_RE.finditer(text):
+        kept.append(_clean_prose(text[position : fence.start()]))
+        kept.append(fence.group(0))
+        position = fence.end()
+    kept.append(_clean_prose(text[position:]))
+    return "".join(kept).strip()
 
 
 __all__ = [
@@ -136,6 +221,7 @@ __all__ = [
     "citation_markers",
     "citing_sentence",
     "history_citations",
+    "normalize_citations_in_text",
     "resolve_citations",
     "strip_citation_markers",
 ]

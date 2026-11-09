@@ -250,6 +250,41 @@ async def test_refusal_with_a_resolving_citation_is_an_answer():
     assert [citation.chunk_id for citation in answer.citations] == ["d:1"]
 
 
+async def test_refusal_with_a_resolving_citation_and_denial_phrase_is_a_refusal():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=chat_reply("ОТКАЗ: в фрагменте [d:1] нет данных о ставке"))
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какая ставка", [hit("d:1", "только штрафы")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+    assert "[d:1]" not in answer.text
+
+
+async def test_prose_denial_without_citations_is_a_refusal():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json=chat_reply("В предоставленных материалах нет сведений о ставке.")
+        )
+
+    plugin = await make_plugin(handler)
+    try:
+        answer = await plugin.answer(
+            "какая ставка", [hit("d:1", "только штрафы")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert answer.refused is True
+    assert answer.citations == ()
+
+
 async def test_empty_hits_are_shown_as_empty_and_still_answered():
     bodies: list[dict[str, Any]] = []
 

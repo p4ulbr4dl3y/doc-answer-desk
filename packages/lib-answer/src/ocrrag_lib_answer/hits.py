@@ -32,6 +32,7 @@ _STRUCTURE_LINE: Final = re.compile(
     r"|Новых фрагментов[ \t]*:"
     r"|Фрагмент[ \t]*\d+[ \t]*:"
     r"|Ответ предыдущей попытки"
+    r"|ОТКАЗ\s*[:：]"
     r")"
 )
 QUOTED_PREFIX: Final = "(в тексте) "

@@ -7,7 +7,7 @@ scoring Coverage on the exact same rows evaluated by deep_rollout_eval.py.
 from __future__ import annotations
 
 import argparse
-import collections
+import contextlib
 import json
 import pathlib
 import sys
@@ -20,8 +20,11 @@ sys.path.insert(0, str(REPO / "labs"))
 
 from deep_env_client import Env  # noqa: E402
 from deep_fact import fact_in  # noqa: E402
-from ocrrag_plugin_answerer_rewrite.answerer import parse_rewrite_queries
-from ocrrag_plugin_answerer_rewrite.settings import DEFAULT_REWRITE_FEW_SHOT, DEFAULT_REWRITE_PROMPT
+from ocrrag_plugin_answerer_rewrite.answerer import parse_rewrite_queries  # noqa: E402
+from ocrrag_plugin_answerer_rewrite.settings import (  # noqa: E402
+    DEFAULT_REWRITE_FEW_SHOT,
+    DEFAULT_REWRITE_PROMPT,
+)
 
 
 def call_llm(
@@ -61,8 +64,8 @@ def extract_seen_ids(row: dict[str, Any]) -> list[str]:
         content = msg.get("content") or ""
         if "Уже показанные chunk_id" in content:
             line = content.split("Уже показанные chunk_id")[1].split("\n")[0]
-            parts = [p.strip() for p in line.replace("(", "").replace(")", "").split(":")[-1].split(",") if p.strip()]
-            return parts
+            clean = line.replace("(", "").replace(")", "").split(":")[-1]
+            return [p.strip() for p in clean.split(",") if p.strip()]
     return []
 
 
@@ -85,10 +88,8 @@ def main() -> None:
     if out_path.exists():
         for line in out_path.read_text().splitlines():
             if line.strip():
-                try:
+                with contextlib.suppress(json.JSONDecodeError, KeyError, TypeError):
                     done_ids.add(json.loads(line).get("id"))
-                except Exception:
-                    pass
 
     env = Env.from_file(args.url, args.token_file)
     print(json.dumps({"health": env.health()}, ensure_ascii=False))
