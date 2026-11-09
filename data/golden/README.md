@@ -8,6 +8,7 @@
 | `distill-subset30-v0.jsonl` | 90 | `gs-001`…`gs-090` | silver, ревью ассистента | `docs/experiments/2026-10-30-golden-retrieval.md` |
 | `distill-subset30-v1.jsonl` + `.labels.json` | 250 | `gs1-001`...`gs1-250` | silver, **LLM-draft, человеком не ревьюирован** | `docs/experiments/2026-10-30-golden-v1.md` |
 | `prompt-regression-v1.jsonl` | 5 | `pr-001`...`pr-005` | производный от `v1`, схема шире (см. ниже) | `docs/experiments/2026-11-08-prompt-regression.md` |
+| `plain-corpus-v2.jsonl` + `.labels.json` | 464 | `rv2c-0001`…`rv2c-0464` | silver (corpus-v2), layout 800/120/24 | `docs/experiments/2026-11-09-retrieval-v2-corpus-v2.md` |
 
 Общее для обоих:
 
@@ -145,6 +146,22 @@
   перегенерировать (`labs/golden_rank.py`).
 - Черновик (пакеты и part-файлы) жил в `/tmp` и не коммитится: воспроизводимы финальный файл,
   sidecar и скрипты, но не промежуточные файлы драфтеров.
+
+## plain-corpus-v2: golden set на 464 строки
+
+Собран на корпусе `plain-corpus-v2` (60 документов, дедуплицированные страницы) под layout-чанкер
+(`max_tokens 800`, `overlap 120`, `min_tokens 24`). Вопросы отобраны из HF-набора
+`p4ulbr4dl3y/ocrrag-plain-corpus-v2/questions-v2`, перепривязаны к новым чанкам и дополнены
+100 верифицированными near-miss отказами.
+
+- `plain-corpus-v2.jsonl` — 464 строки: 364 отвечаемых (`table`: 217, `fact`: 147) + 100 отказов (`refusal`: 100), `id` = `rv2c-0001`…`rv2c-0464`.
+- `plain-corpus-v2.labels.json` — sidecar по `id`: `split`, `kind`, `type`, `hard`, `lexical_only`, `dense_bucket`, `lexical_bucket`.
+- Разбиение `dev` / `heldout` строго не пересекается по страницам (page-disjoint):
+  - `dev`: 336 строк (236 отвечаемых, 100 отказов).
+  - `heldout`: 128 строк (128 отвечаемых, 0 отказов).
+- Документов в evidence: 55.
+- Сложность: 31 строка `hard` (8.5% отвечаемых, gold вне dense top-40); 27 строк `lexical_only`.
+- Подробности замера, метрики по 4 конфигурациям и анализ — в `docs/experiments/2026-11-09-retrieval-v2-corpus-v2.md`.
 
 ## Состав v0
 

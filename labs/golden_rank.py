@@ -20,11 +20,10 @@ from collections import Counter
 from pathlib import Path
 
 import anyio
-from ocrrag_core import Pipeline
+from ocrrag_core import Pipeline, RawDoc
 from ocrrag_eval import (
     CachingRegistry,
     build_registry,
-    ingest_corpus,
     load_corpus,
     load_dataset,
     resolve_evidence,
@@ -49,12 +48,23 @@ def bucket(rank: int | None) -> str:
 
 async def main(args: argparse.Namespace) -> int:
     registry = build_registry(smoke=False)
-    if args.embed_cache:
-        registry = CachingRegistry(registry, args.embed_cache)
+    if args.embed_cache or args.rerank_cache:
+        registry = CachingRegistry(registry, args.embed_cache or None, args.rerank_cache or None)
     spec = load_spec_with_overrides(args.spec, tokenizer=args.tokenizer)
     pipeline = await Pipeline.build(spec, registry)
     try:
-        documents, chunks = await ingest_corpus(pipeline, load_corpus(args.corpus))
+        corpus = load_corpus(args.corpus)
+        documents = []
+        chunks = []
+        for number, item in enumerate(corpus, start=1):
+            raw = RawDoc(uri=item.uri, data=item.data, media_type=item.media_type)
+            result = await pipeline.ingest_document(raw)
+            documents.append(result.document)
+            chunks.extend(result.chunks)
+            print(
+                f"ingest {number}/{len(corpus)} {item.doc_id} chunks={len(result.chunks)}",
+                flush=True,
+            )
         rows = resolve_evidence(load_dataset(args.rows), chunks, documents)
         store = pipeline.part("store")
         embedder = pipeline.part("embedder")
@@ -62,7 +72,8 @@ async def main(args: argparse.Namespace) -> int:
         print(f"namespace {namespace}, documents {len(documents)}, chunks {len(chunks)}")
 
         labelled = []
-        for question in rows.questions:
+        total = len(rows.questions)
+        for number, question in enumerate(rows.questions, start=1):
             gold = set(question.relevant_chunk_ids)
             record = {
                 "id": question.id,
@@ -90,6 +101,8 @@ async def main(args: argparse.Namespace) -> int:
                     }
                 )
                 labelled.append(record)
+                if number % 25 == 0 or number == total:
+                    print(f"rank {number}/{total}", flush=True)
                 continue
             vector = (await embedder.embed([question.query], spec.options.embed, kind="query"))[0]
             dense = await store.query(namespace, vector, DENSE_K, None)
@@ -114,6 +127,8 @@ async def main(args: argparse.Namespace) -> int:
                 }
             )
             labelled.append(record)
+            if number % 25 == 0 or number == total:
+                print(f"rank {number}/{total}", flush=True)
 
         answerable = [row for row in labelled if not row["must_refuse"]]
         refusals = [row for row in labelled if row["must_refuse"]]
@@ -185,5 +200,6 @@ if __name__ == "__main__":
     parser.add_argument("--rows", default="/tmp/opencode/golden-v1/accepted.jsonl")
     parser.add_argument("--tokenizer", default=str(Path.home() / "models/gguf/tokenizer-giga.json"))
     parser.add_argument("--embed-cache", default="/tmp/opencode/embed-cache-golden-v1.sqlite")
+    parser.add_argument("--rerank-cache", default="/tmp/opencode/rerank-cache-golden-v1.sqlite")
     parser.add_argument("--out", default="/tmp/opencode/golden-v1/ranks.json")
     raise SystemExit(anyio.run(main, parser.parse_args()))
