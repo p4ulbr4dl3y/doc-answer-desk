@@ -29,6 +29,15 @@ def isolated_test_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("XDG_DATA_HOME", str(home / ".local" / "share"))
     monkeypatch.setenv("OCRAG_KEYS_FILE", str(data / "keys.json"))
     monkeypatch.setenv("OCRAG_LAYOUTS_FILE", str(data / "layouts.json"))
+    for var in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.chdir(tmp_path)
 
 
