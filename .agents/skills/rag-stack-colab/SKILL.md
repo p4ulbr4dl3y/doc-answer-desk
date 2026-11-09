@@ -116,15 +116,36 @@ LLAMA_TAG=b12211              # пин бинаря llama.cpp
 * `-ub` у эмбеддера — единственный флаг с 10-кратным эффектом (дефолт 512 = 392 ток/с).
 * `--reasoning on` + `chat_template_kwargs: {enable_thinking: false}` в запросе: без второго модель кладёт ответ в `reasoning_content`, `content` остаётся пустым.
 
-## 7. Чего стенд не делает
+## 7. OCR-VLM стенд (`uocr2` на порту 8099)
+
+Для выноса распознавания сканов и PDF документов на Colab GPU доступен отдельный пресет **`uocr2`** (алиасы: `ocr`, `uocr`, `unlimited-ocr`).
+
+```bash
+# Поймать T4 через пул аккаунтов и развернуть Unlimited-OCR 2
+colab claim --gpu T4 -s ocr --preset uocr2
+
+# Либо поднять на текущем аккаунте
+colab new -s ocr --gpu T4 --preset uocr2 --keepalive
+
+# Пробросить на локальный порт 8099
+colab forward -s ocr 8099
+```
+
+Пресет автоматически:
+1. Скачивает и распаковывает патченный бинарник `llama-server` с CUDA sm_75:
+   `https://huggingface.co/p4ulbr4dl3y/unlimited-ocr-2-ru-gguf/resolve/main/binaries/uocr2-llama-cpp-cuda75.tar.gz`.
+2. Скачивает веса `uocr2-Q4_K_M.gguf` и мультимодальный проектор `mmproj-uocr2-f16.gguf`.
+3. Запускает `llama-server` с флагами `--special --jinja --no-repeat-ngram-size 24 --no-repeat-ngram-window 1024 -c 16384 -ngl 99` на порту **8099**.
+4. Плагин `packages/plugin-ocr-unlimited` по умолчанию стучится в `http://127.0.0.1:8099/v1/chat/completions`. После `colab forward -s ocr 8099` весь инференс VLM прозрачно переносится на Colab T4 GPU без локальной нагрузки на Mac.
+
+## 8. Чего стенд не делает
 
 * Postgres + pgvector (`store {dim: 1024}`) — корпус и индекс остаются снаружи.
 * Дообученная v9 — по умолчанию базовая `LiquidAI/LFM3-1.7B-GGUF`; retrieval-метрики
   сравнимы, answer-метрики нет.
 * Агентский ответчик: `agent.yaml` ждёт `Qwen2.5-7B-Instruct` на `:8091` и окно 32768.
-* OCR-VLM `:8099` — OCR-стадии идут на Mac.
 
-## 8. Грабли
+## 9. Грабли
 
 | симптом | причина | что делать |
 |---|---|---|
@@ -137,7 +158,7 @@ LLAMA_TAG=b12211              # пин бинаря llama.cpp
 | эмбеддер `500` | вход длиннее слота (4096) | кормить чанками ≤800 токенов, не гигантскими документами |
 | VRAM упирается | слишком много слотов/окон | уменьшить `LLM_NP`/`LLM_CTX` |
 
-## 9. Уборка
+## 10. Уборка
 
 ```bash
 colab stop -s <сессия>                 # гасит сессию и её keepalive-демон
