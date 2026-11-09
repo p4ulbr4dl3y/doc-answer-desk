@@ -78,9 +78,9 @@ stages:
     escalate_to: rewrite
     config:
       base_url: "http://127.0.0.1:8081"
-      model: "/tmp/mlxrr/mlx-lfm3-4bit"
+      model: "/Users/yegor/.cache/ocrrag/lfm3/v10-clean-gguf/LFM3-1.7B-plain-Q4_K_M.gguf"
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
-      max_tokens: 400
+      max_tokens: 800
       max_hits: 8
       max_hit_chars: 3200
       max_context_chars: 12000
@@ -91,9 +91,9 @@ stages:
     plugin: rewrite
     config:
       base_url: "http://127.0.0.1:8081"
-      model: "/tmp/mlxrr/mlx-lfm3-4bit"
+      model: "/Users/yegor/.cache/ocrrag/lfm3/v10-clean-gguf/LFM3-1.7B-plain-Q4_K_M.gguf"
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
-      max_tokens: 400
+      max_tokens: 800
       max_hits: 8
       max_hit_chars: 1500
       max_context_chars: 12000
