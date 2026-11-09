@@ -739,6 +739,8 @@ def main() -> int:
     )
 
     resume = args.resume
+    if resume in ("none", "null", "false", "", "fresh"):
+        resume = None
     if push is not None:
         # Exercise the upload path on the first minute, not at step ten: a push bug that only
         # surfaces at the first checkpoint costs a session, a push bug that surfaces now costs
@@ -815,6 +817,8 @@ def main() -> int:
             (out / "lora").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1])
         )
         resume = str(checkpoints[-1]) if checkpoints else None
+    if resume in ("none", "null", "false", "", "fresh"):
+        resume = None
     print(f"resume: {resume or 'fresh start'}", flush=True)
     trainer.train(resume_from_checkpoint=resume or None)
     trainer.save_model(str(out / "lora"))

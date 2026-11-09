@@ -41,7 +41,7 @@ EVAL_STEPS = os.environ.get("EVAL_STEPS", "60")
 LOGGING_STEPS = os.environ.get("LOGGING_STEPS", "5")
 SAVE_STEPS = os.environ.get("SAVE_STEPS", "60")
 HUB = os.environ.get("HUB", "p4ulbr4dl3y/ocrrag-lfm3-plain-v10-sft")
-RESUME = os.environ.get("RESUME", "none")  # a dead session resumes; the first one falls back
+RESUME = os.environ.get("RESUME", "hub")  # a dead session resumes; the first one falls back
 MAX_STEPS = os.environ.get("MAX_STEPS", "-1")
 # A session is capped at 12 h and the step is 216 s, so one epoch does not fit: the run is cut
 # into sessions that each end by themselves (`MAX_STEPS`) and continue from the checkpoint the
