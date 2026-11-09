@@ -1524,6 +1524,8 @@ export interface components {
         SearchHit: {
             chunk_id: string;
             document_id: string;
+            /** @default true */
+            matched: boolean;
             page_from: number;
             page_to: number;
             score: number;

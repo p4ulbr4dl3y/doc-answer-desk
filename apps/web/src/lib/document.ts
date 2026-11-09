@@ -238,7 +238,7 @@ export type Segment = { text: string; hit: boolean }
  * оплаты" must mark "Срок ... оплата", or a search marks nothing on the very pages it
  * found. The stem is the word with the inflection cut off, not a dictionary lemma.
  */
-function stem(token: string): string {
+export function stem(token: string): string {
   if (token.length >= 7) return token.slice(0, -2)
   if (token.length >= 5) return token.slice(0, -1)
   return token

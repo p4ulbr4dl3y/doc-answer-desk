@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Self
 
 from ocrrag_core import Hit, ScoreKind, match_window, plain_text
+from ocrrag_core.snippet import has_match
 
 from .models import ServiceModel
 from .policy import SEARCH_SNIPPET_CHARS
@@ -33,6 +34,7 @@ class SearchHit(ServiceModel):
     snippet: str = ""
     text_plain: str = ""
     snippet_plain: str = ""
+    matched: bool = True
     """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
 
     The window is a row's budget, not a passage's: a list is scanned, so the row prints the
@@ -73,6 +75,7 @@ class SearchHit(ServiceModel):
             # ordinary ones, which is the one thing the divider is for.
             text_plain=plain_text(hit.chunk.text),
             snippet_plain=snippet,
+            matched=has_match(snippet, claim) if claim else True,
         )
 
 

@@ -1018,6 +1018,7 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         "snippet",
         "text_plain",
         "snippet_plain",
+        "matched",
     }
 
 
