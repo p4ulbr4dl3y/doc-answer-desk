@@ -56,9 +56,8 @@ export function DocumentRow({
 
   const tags = readerTags(document.attrs)
   const file = fileName(document.source_name || document.source)
-  // A one-page document has no page range to choose from: the number is the whole document.
-  const pages =
-    document.page_to > document.page_from ? pagesLabel(document.page_from, document.page_to) : ''
+  const count = document.page_to - document.page_from + 1
+  const pages = count > 1 ? pagesLabel(document.page_from, document.page_to) : '1 страница'
   // The name is the identity and the file is the provenance: both at once under a row that
   // is already labelled is one line of a key the reader did not ask for. The file appears
   // only where it does work - when the name cannot tell two rows apart.
@@ -157,8 +156,8 @@ export function DocumentRow({
             // A row whose name is the stored file has no title of its own: its name is a
             // key, so it is set as one - mono, a step smaller - instead of dressing a
             // machine string up as the document's own words.
-            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 ${
-              fromFile ? 'font-mono text-caption' : 'text-body font-medium tracking-[-0.005em]' // design-allow: R3 ADR-0038
+            className={`min-w-0 line-clamp-2 underline-offset-4 text-ink after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 text-body font-medium ${
+              fromFile ? 'font-mono' : 'tracking-[-0.005em]' // design-allow: R3 ADR-0038
             }`}
             title={name}
           >
