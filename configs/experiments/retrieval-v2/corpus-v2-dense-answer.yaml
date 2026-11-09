@@ -1,0 +1,30 @@
+# Answerer experiment: dense retrieval + plain LFM3-1.7B answerer
+version: "2"
+corpus: ocrrag-plain-corpus-v2
+corpus_version: uocr2-q4km-ru-v2-20261106
+options:
+  budget: {deadline_s: 7200, stage_deadline_s: 3600}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24}
+  embed: {batch: 16}
+  retrieve: {k: 40, mode: dense}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    auto_citations: false
+    context: {max_per_document: 3, reorder: true}
+stages:
+  - {port: ocr, plugin: replay, config: {require_stop: false, skip_broken: true, strict_parse: false}}
+  - {port: chunker, plugin: layout, config: {tokenizer_path: ""}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://[::1]:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024, table: rv2_chunks}}
+  - port: answerer
+    plugin: plain
+    config:
+      base_url: "http://127.0.0.1:8000/v1"
+      model: LFM3-1.7B
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 24000
+      max_history_tokens: 1500

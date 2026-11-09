@@ -8,7 +8,7 @@ scope:
   - .github/workflows/ci.yml
   - Makefile
   - .gitignore
-  - docs/adr/0079-picture-stand.md
+  - docs/adr/0084-picture-stand.md
   - docs/tasks/s3-picture-stand.md
   - docs/tasks/README.md
 status: doing

@@ -50,9 +50,7 @@ JOBS_MODEL = ROOT / "services" / "src" / "ocrrag_services" / "jobs" / "model.py"
 KEYS_MODEL = ROOT / "services" / "src" / "ocrrag_services" / "keys" / "model.py"
 SERVICES_JOURNAL = ROOT / "services" / "src" / "ocrrag_services" / "journal.py"
 CORE_TITLES = ROOT / "packages" / "core" / "src" / "ocrrag_core" / "titles.py"
-SESSION_LOG = (
-    ROOT / "packages" / "session-jsonl" / "src" / "ocrrag_session_jsonl" / "log.py"
-)
+SESSION_LOG = ROOT / "packages" / "session-jsonl" / "src" / "ocrrag_session_jsonl" / "log.py"
 
 
 # --- a reader for module-level constants, without importing the module --------

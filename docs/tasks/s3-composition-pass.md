@@ -3,7 +3,7 @@ id: s3-composition-pass
 owner: session-3
 scope:
   - apps/web/**
-  - docs/adr/0078-one-column-and-a-visible-rule.md
+  - docs/adr/0083-one-column-and-a-visible-rule.md
   - docs/DESIGN.md
   - docs/tasks/s3-composition-pass.md
   - docs/tasks/README.md

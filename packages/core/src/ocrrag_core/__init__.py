@@ -47,7 +47,14 @@ from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn
 from .postgres import PG_CONNECTION_OPTIONS
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
-from .snippet import ELLIPSIS, LEAD_CHARS, SNIPPET_CHARS, citation_snippet, match_window
+from .snippet import (
+    ELLIPSIS,
+    LEAD_CHARS,
+    SNIPPET_CHARS,
+    citation_snippet,
+    has_match,
+    match_window,
+)
 from .spec import PipelineSpec, StageRef, load_spec
 from .stage_kinds import STAGE_KINDS, StageKind, validate_structure
 from .tables import attach_tables, parse_tables
@@ -228,6 +235,7 @@ __all__ = [
     "document_title",
     "estimate_tokens",
     "file_label",
+    "has_match",
     "hash_spec",
     "index_hash",
     "keep_corrected_pages",
@@ -242,6 +250,7 @@ __all__ = [
     "plain_block",
     "plain_document",
     "plain_markup",
+    "plain_text",
     "reciprocal_rank_fusion",
     "refine_type",
     "refine_types",
@@ -249,7 +258,7 @@ __all__ = [
     "resolve_title",
     "source_name",
     "stale_pages",
-    "table_row",
+    "table_rows",
     "user_attrs",
     "validate_structure",
     "versions_by_page",

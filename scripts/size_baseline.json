@@ -1,12 +1,14 @@
 {
+  "apps/api/src/ocrrag_api/schemas.py": 550,
   "packages/core/src/ocrrag_core/pipeline.py": 503,
   "packages/core/src/ocrrag_core/testing/__init__.py": 755,
-  "packages/core/src/ocrrag_core/types.py": 581,
+  "packages/core/src/ocrrag_core/types.py": 612,
   "packages/lib-llm/src/ocrrag_lib_llm/client.py": 590,
   "packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py": 867,
   "scripts/arch_check.py": 1889,
   "scripts/colab_eval_remote.py": 658,
   "scripts/eval_colab.py": 686,
   "scripts/eval_colab_suite.py": 659,
-  "services/src/ocrrag_services/service.py": 504
+  "scripts/export_wire_vocab.py": 544,
+  "services/src/ocrrag_services/service.py": 509
 }

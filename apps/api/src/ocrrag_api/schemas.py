@@ -340,11 +340,16 @@ class BlockEdit(ApiModel):
     tables: tuple[TableResponse, ...] = ()
 
     def to_view(self) -> BlockView:
+        bbox = (
+            (self.bbox[0], self.bbox[1], self.bbox[2], self.bbox[3])
+            if self.bbox is not None and len(self.bbox) == 4
+            else None
+        )
         return BlockView(
             block_id=self.block_id,
             type=self.type,  # type: ignore[arg-type]
             text=self.text,
-            bbox=list(self.bbox) if self.bbox is not None else None,
+            bbox=bbox,
             tables=tuple(
                 TableView(
                     rows=tuple(

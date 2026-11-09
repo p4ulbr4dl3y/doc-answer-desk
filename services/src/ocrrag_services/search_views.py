@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from typing import Self
 
-from ocrrag_core import Hit, ScoreKind, match_window, plain_text
-from ocrrag_core.snippet import has_match
+from ocrrag_core import Hit, ScoreKind, has_match, match_window, plain_text
 
 from .models import ServiceModel
 from .policy import SEARCH_SNIPPET_CHARS

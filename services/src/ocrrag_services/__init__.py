@@ -33,6 +33,7 @@ from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
 from .journal import delete_session, page_sessions, read_session, rename_session
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
+from .search_views import SearchHit
 from .service import (
     DEFAULT_PAGE_MAX_SIDE,
     DEFAULT_SEARCH_K,
@@ -83,7 +84,6 @@ from .service import (
     StageInfo,
     TableView,
 )
-from .search_views import SearchHit
 from .session_views import AgentStepView, SessionMessage
 from .sessions import (
     DEFAULT_PAGE_SIZE,

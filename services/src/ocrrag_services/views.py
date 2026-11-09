@@ -14,20 +14,15 @@ from ocrrag_core import (
     Block,
     Chunk,
     DocumentStat,
-    Hit,
     IngestResult,
-    ScoreKind,
     SourceKind,
     TitleSource,
-    match_window,
-    plain_text,
 )
 from pydantic import Field
 
 from .keys.model import DEFAULT_KEY_TTL_DAYS, DEFAULT_MAX_KEY_TTL_DAYS
 from .models import ServiceModel
 from .naming import corpus_name, ingested_name
-from .search_views import SearchHit
 from .page_views import (
     BlockView,
     CellView,
@@ -41,6 +36,7 @@ from .page_views import (
 )
 from .policy import PROVENANCE_ATTRS
 from .regions import page_rect
+from .search_views import SearchHit
 
 
 class StageInfo(ServiceModel):

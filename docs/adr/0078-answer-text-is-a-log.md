@@ -50,8 +50,8 @@
    ```python
    class AnswerPart(Spec):
        kind: Literal["text", "citation"]
-       text: str = ""     # для kind="text"
-       number: int = 0    # для kind="citation": номер в Answer.citations (с 1)
+       text: str = ""  # для kind="text"
+       number: int = 0  # для kind="citation": номер в Answer.citations (с 1)
    ```
 
    Позиции расставляет тот, кто резолвит цитаты: он уже идёт по тексту маркер-за-маркером

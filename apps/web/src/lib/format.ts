@@ -531,6 +531,8 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
   const names = jobNames(job)
   const only = names[0]
   const many = (count: number) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`
+  const manyDocs = (count: number) =>
+    `${count} ${plural(count, 'документ', 'документа', 'документов')}`
   switch (job.kind) {
     case 'upload':
       return names.length > 1 ? many(names.length) : (only ?? 'Документ с устройства')
@@ -543,7 +545,7 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
     case 'corpus':
       return 'Все документы'
     case 'batch':
-      return names.length === 1 ? (only ?? 'Документ') : `${names.length} документов`
+      return names.length > 1 ? manyDocs(names.length) : (only ?? 'Документ')
     case 'reread':
       // The row's own title already says what is happening; here the name is enough.
       return only ?? 'Документ'

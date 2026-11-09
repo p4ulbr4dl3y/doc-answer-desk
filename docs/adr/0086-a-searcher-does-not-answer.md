@@ -1,4 +1,4 @@
-# ADR-0081: искатель не отвечает - `finish_search` и режим `mode: search`
+# ADR-0086: искатель не отвечает - `finish_search` и режим `mode: search`
 
 - Статус: accepted
 - Дата: 2026-11-08
