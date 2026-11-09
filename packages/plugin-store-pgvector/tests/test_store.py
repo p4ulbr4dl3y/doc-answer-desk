@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import random
+import uuid
 from types import MappingProxyType
 from typing import Any
 
+import psycopg
 import pytest
-from conftest import DSN, TABLE
+from conftest import DSN, TABLE, drop_tables
 from ocrrag_core.conformance.store import check_store, seed_document, seed_items
 from ocrrag_core.errors import StoreUnavailable
 from ocrrag_core.types import ChunkVec, StoreFilter
@@ -57,14 +59,6 @@ async def test_upsert_is_idempotent_per_chunk_id(store: PgVectorStore, ns: str) 
 
 async def test_stats_counters_migrate_from_old_schema() -> None:
     """Rows written before this change still list, with counters backfilled."""
-    import uuid
-    from types import MappingProxyType
-
-    import psycopg
-    from conftest import DSN, drop_tables
-    from ocrrag_plugin_store_pgvector.settings import PgVectorSettings
-    from ocrrag_plugin_store_pgvector.store import PgVectorStore
-
     table = f"mig_{uuid.uuid4().hex[:12]}"
     docs = f"{table}_documents"
     dim = 8

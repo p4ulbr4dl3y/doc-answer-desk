@@ -8,6 +8,7 @@ never appear here (ARCH030). Routes live in `routes/`, one module per resource.
 from __future__ import annotations
 
 import secrets
+import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -133,6 +134,7 @@ def public_paths(*, auth_off: bool) -> frozenset[str]:
 # than MAX_UPLOAD_BYTES after parsing, so this is only the backstop that keeps a runaway
 # body out of memory; the two megabytes of slack carry the multipart envelope.
 MAX_BODY_BYTES: Final[int] = MAX_UPLOAD_BYTES + 2 * 1024 * 1024
+_LITESTAR_INIT_LOCK: Final[threading.Lock] = threading.Lock()
 
 
 def create_app(
@@ -221,45 +223,46 @@ def create_app(
     # route added to a group is documented the moment it is registered (ADR-0070). Every
     # path is versioned (ADR-0071); the pre-version spelling is an alias of the same
     # handler, not a second implementation.
-    return Litestar(
-        route_handlers=routers(),
-        openapi_config=openapi_config(),
-        before_request=_guard(
-            authenticator,
-            keys,
-            limiter,
-            public_paths=public_paths(auth_off=settings.mode is AuthMode.off),
-        ),
-        after_response=_count_usage(keys),
-        before_send=[_stamp_headers],
-        middleware=[edge_middleware(edge_settings), request_id_middleware],
-        dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
-        lifespan=[lifespan],
-        request_max_body_size=MAX_BODY_BYTES,
-        exception_handlers={
-            OcrRagError: _ocrrag_error,
-            HTTPException: _http_error,
-            ClientException: _client_error,
-            NotFoundException: _not_found,
-            ValidationException: _validation_error,
-            ModelValidationError: _model_validation_error,
-            SessionNotFound: _session_not_found,
-            DocumentNotFound: _document_not_found,
-            SourceGone: _source_gone,
-            JobNotCancellable: _job_conflict,
-            JobNotRetryable: _job_conflict,
-            JobRetryActive: _job_conflict,
-            JobQueueFull: _job_queue_full,
-            Unauthenticated: _unauthorized,
-            Forbidden: _forbidden,
-            KeyNotFound: _key_not_found,
-            KeyConflict: _key_conflict,
-            KeyInvalid: _key_invalid,
-            LayoutConflict: _layout_conflict,
-            LayoutNotFound: _layout_not_found,
-            LayoutInvalid: _layout_invalid,
-        },
-    )
+    with _LITESTAR_INIT_LOCK:
+        return Litestar(
+            route_handlers=routers(),
+            openapi_config=openapi_config(),
+            before_request=_guard(
+                authenticator,
+                keys,
+                limiter,
+                public_paths=public_paths(auth_off=settings.mode is AuthMode.off),
+            ),
+            after_response=_count_usage(keys),
+            before_send=[_stamp_headers],
+            middleware=[edge_middleware(edge_settings), request_id_middleware],
+            dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
+            lifespan=[lifespan],
+            request_max_body_size=MAX_BODY_BYTES,
+            exception_handlers={
+                OcrRagError: _ocrrag_error,
+                HTTPException: _http_error,
+                ClientException: _client_error,
+                NotFoundException: _not_found,
+                ValidationException: _validation_error,
+                ModelValidationError: _model_validation_error,
+                SessionNotFound: _session_not_found,
+                DocumentNotFound: _document_not_found,
+                SourceGone: _source_gone,
+                JobNotCancellable: _job_conflict,
+                JobNotRetryable: _job_conflict,
+                JobRetryActive: _job_conflict,
+                JobQueueFull: _job_queue_full,
+                Unauthenticated: _unauthorized,
+                Forbidden: _forbidden,
+                KeyNotFound: _key_not_found,
+                KeyConflict: _key_conflict,
+                KeyInvalid: _key_invalid,
+                LayoutConflict: _layout_conflict,
+                LayoutNotFound: _layout_not_found,
+                LayoutInvalid: _layout_invalid,
+            },
+        )
 
 
 def request_id_middleware(app: ASGIApp) -> ASGIApp:

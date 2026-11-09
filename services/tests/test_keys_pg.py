@@ -93,7 +93,7 @@ def _clear_run_admins() -> None:
     """
     with psycopg.connect(DSN, connect_timeout=2) as conn:
         conn.execute(
-            "DELETE FROM key_audit WHERE key_id IN ("
+            "DELETE FROM audit.key_audit WHERE key_id IN ("
             " SELECT id FROM keys"
             " WHERE created_by LIKE %s AND scopes @> '[\"keys:admin\"]'::jsonb)",
             (ACTOR + "%",),
