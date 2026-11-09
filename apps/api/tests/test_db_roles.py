@@ -29,9 +29,7 @@ def test_keys_role_cannot_read_store_chunks() -> None:
     """
     try:
         with psycopg.connect(ADMIN_DSN, connect_timeout=2) as conn:
-            role = conn.execute(
-                "SELECT 1 FROM pg_roles WHERE rolname = 'ocrrag_keys'"
-            ).fetchone()
+            role = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'ocrrag_keys'").fetchone()
             schema = conn.execute(
                 "SELECT 1 FROM information_schema.schemata WHERE schema_name = 'store'"
             ).fetchone()

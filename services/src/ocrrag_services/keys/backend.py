@@ -19,7 +19,7 @@ import os
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Final, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
 
 from ocrrag_core import ConfigError
 from ocrrag_lib_pgstate import sync_probe
@@ -94,7 +94,7 @@ def open_keys_store(path: str | Path | None = None) -> KeyStoreLike:
     from .pg import PgKeysStore
     from .pg_schema import _DDL, import_keys_json
 
-    def _assert_audit_schema(conn: object) -> None:
+    def _assert_audit_schema(conn: Any) -> None:
         if conn.execute("SELECT to_regclass('audit.key_audit')").fetchone()[0] is None:
             raise KeyInvalid(
                 "postgres keys audit schema is not initialized; run scripts/db_roles.sql"

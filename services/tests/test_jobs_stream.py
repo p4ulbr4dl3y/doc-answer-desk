@@ -7,10 +7,10 @@ from typing import cast
 import anyio
 import pytest
 from litestar.response import ServerSentEventMessage
-from ocrrag_services.jobs import Job, JobRegistry, JobState
 from ocrrag_api.routes import jobs as jobs_routes
 from ocrrag_api.routes.jobs import JOB_STREAM_MIN_POLL_S, _stream_jobs
 from ocrrag_services import LOCAL_PRINCIPAL
+from ocrrag_services.jobs import Job, JobRegistry, JobState
 
 
 class _CountingRegistry:

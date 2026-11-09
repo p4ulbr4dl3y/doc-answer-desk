@@ -26,9 +26,9 @@ from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
 import anyio
-
 from ocrrag_lib_fsutil import ensure_private_dir, write_private_text
 
+from .journal import _dump, _load
 from .model import (
     TERMINAL_STATES,
     Job,
@@ -40,7 +40,6 @@ from .model import (
     _outcome,
     _refresh_progress,
 )
-from .journal import _dump, _load
 
 log = logging.getLogger(__name__)
 DEFAULT_JOBS_ROOT: Final[Path] = Path("data/jobs")
@@ -140,9 +139,10 @@ class FileLedger:
     async def load_one(self, job_id: str) -> Job | None:
         if self._root is None:
             return None
+        root = self._root
 
         def read() -> dict[str, Any] | None:
-            path = self._root / f"{job_id}.json"
+            path = root / f"{job_id}.json"
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
@@ -174,10 +174,11 @@ class FileLedger:
     async def remove(self, job_ids: Sequence[str]) -> None:
         if self._root is None:
             return
+        root = self._root
 
         def forget() -> None:
             for job_id in job_ids:
-                (self._root / f"{job_id}.json").unlink(missing_ok=True)
+                (root / f"{job_id}.json").unlink(missing_ok=True)
 
         await anyio.to_thread.run_sync(forget)
 

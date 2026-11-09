@@ -57,7 +57,6 @@ KeyStatus = Literal["active", "expired", "revoked"]
 AuditAction = Literal["create", "update", "rotate", "revoke"]
 
 
-
 class KeyFailure(Exception):
     """Base for the three ways a key operation can be refused."""
 
@@ -157,6 +156,8 @@ def hint_of(secret: str) -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
 def _clean_name(name: str) -> str:
     clean = " ".join(name.split())
     if not clean:

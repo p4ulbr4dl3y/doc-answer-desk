@@ -13,8 +13,8 @@ from litestar.exceptions import NotFoundException
 from litestar.params import FromPath, JSONBody, Parameter
 from litestar.response import ServerSentEvent, ServerSentEventMessage
 from ocrrag_services import Principal
-
 from ocrrag_services.jobs import Job, JobRegistry
+
 from ..openapi import INGEST_ERRORS, JOB_ERRORS, JOB_LIST_ERRORS, event_stream
 from ..schemas import (
     IngestAccepted,

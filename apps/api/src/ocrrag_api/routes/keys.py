@@ -10,8 +10,8 @@ from litestar.datastructures import State
 from litestar.di import NamedDependency
 from litestar.params import FromPath, JSONBody, Parameter
 from ocrrag_services import Principal
-
 from ocrrag_services.keys import ADMIN_SCOPE, KeyInvalid, KeyRecord
+
 from ..openapi import KEY_ERRORS, KEY_WRITE_ERRORS
 from ..schemas import (
     AuditEventResponse,

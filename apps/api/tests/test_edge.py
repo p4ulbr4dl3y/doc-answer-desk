@@ -62,7 +62,7 @@ def test_untrusted_peer_cannot_choose_client_address() -> None:
 
 
 def test_trusted_peer_can_set_client_and_scheme() -> None:
-    edge = _edge("172.16.0.0/12")
+    edge = _edge("10.0.0.0/8", "172.16.0.0/12")
     scope = {
         "type": "http",
         "client": ("172.16.5.4", 1234),

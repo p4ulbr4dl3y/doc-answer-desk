@@ -16,8 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any, Final
 
-from ocrrag_core import ConfigError
-from ocrrag_core import PG_CONNECTION_OPTIONS
+from ocrrag_core import PG_CONNECTION_OPTIONS, ConfigError
 
 CONNECT_TIMEOUT: Final[int] = 5
 
@@ -32,9 +31,10 @@ def sync_probe(
     """Apply `ddl` synchronously or raise `ConfigError` with `unavailable` as the reason.
 
     `unavailable` is the caller's complete first clause, e.g.
-    `"postgres jobs backend is unavailable; check OCRAG_JOBS_DSN"`; only the failing exception class is
-    appended in parentheses; driver messages can quote the DSN and are never propagated. A broken database must stop the process the same way a broken
-    file always has — this is the fail-closed boundary, not a best-effort warmup.
+    `"postgres jobs backend is unavailable; check OCRAG_JOBS_DSN"`; only the failing exception
+    class is appended in parentheses; driver messages can quote the DSN and are never propagated.
+    A broken database must stop the process the same way a broken file always has — this is the
+    fail-closed boundary, not a best-effort warmup.
     """
     try:
         import psycopg
@@ -44,7 +44,7 @@ def sync_probe(
             dsn, connect_timeout=CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS
         ) as conn:
             for statement in ddl:
-                conn.execute(SQL(statement))
+                conn.execute(SQL(statement))  # pyright: ignore[reportArgumentType]
             if check is not None:
                 check(conn)
     except Exception as exc:

@@ -9,12 +9,11 @@ the losers of the race succeed because `IF NOT EXISTS` does not fail on the winn
 
 from __future__ import annotations
 
-from ocrrag_core import PG_CONNECTION_OPTIONS
-
 from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import psycopg
+from ocrrag_core import PG_CONNECTION_OPTIONS
 from ocrrag_lib_pgstate import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
@@ -26,7 +25,6 @@ from .model import (
     KeyUsage,
 )
 from .store import KeyStore
-
 
 _DDL: Final[tuple[LiteralString, ...]] = (
     """
@@ -127,7 +125,9 @@ def import_keys_json(dsn: str, path: str | Path) -> tuple[int, int]:
 
     inserted = skipped = 0
     try:
-        with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
+        with psycopg.connect(
+            dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS
+        ) as conn:
             for statement in _DDL:
                 conn.execute(SQL(statement))
             for record in records:

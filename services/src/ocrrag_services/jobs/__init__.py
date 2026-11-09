@@ -23,14 +23,13 @@ from .model import (
     JobUnit,
     UnitState,
 )
-from .store import DEFAULT_JOBS_ROOT
 from .registry import (
     MAX_ATTEMPTS,
     MAX_JOBS,
     MAX_PENDING_JOBS,
     JobRegistry,
 )
-from .store import FileLedger, JobLedger, LeaseLost
+from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost
 
 __all__ = [
     "DEFAULT_JOBS_ROOT",

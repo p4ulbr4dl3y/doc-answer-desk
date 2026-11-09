@@ -14,8 +14,6 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import _stream_jobs, _stream_turn, readyz
-from ocrrag_services.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
-from ocrrag_services.jobs.journal import _load
 from ocrrag_core import (
     Answer,
     AnswerDelta,
@@ -41,6 +39,8 @@ from ocrrag_core.testing import (
     FakeStore,
 )
 from ocrrag_services import LOCAL_PRINCIPAL
+from ocrrag_services.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
+from ocrrag_services.jobs.journal import _load
 from PIL import Image
 
 SPEC = """

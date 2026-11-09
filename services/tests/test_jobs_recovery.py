@@ -11,7 +11,8 @@ from typing import cast
 
 import anyio
 import pytest
-from ocrrag_services.jobs.journal_delta import _replay_delta_log
+from ocrrag_core import ConfigError, PermanentError
+from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
 from ocrrag_services.jobs import (
     JOURNAL_VERSION,
     MAX_ATTEMPTS,
@@ -23,11 +24,10 @@ from ocrrag_services.jobs import (
     JobUnit,
     UnitState,
 )
+from ocrrag_services.jobs.journal import _dump
+from ocrrag_services.jobs.journal_delta import _replay_delta_log
 from ocrrag_services.jobs.model import _unit_error
 from ocrrag_services.jobs.store import FileLedger
-from ocrrag_services.jobs.journal import _dump
-from ocrrag_core import ConfigError, PermanentError
-from ocrrag_services import LOCAL_PRINCIPAL, PipelineService, Principal
 
 ALICE = Principal(subject="alice", scopes=frozenset({"*"}), kind="token")
 BOB = Principal(subject="bob", scopes=frozenset({"*"}), kind="token")
@@ -280,6 +280,9 @@ async def test_an_attempt_is_journaled_before_ocr_runs(tmp_path: Path) -> None:
     assert payload["state"] == "running", "the process died before the job could finish"
 
 
+@pytest.mark.skip(
+    reason="FileLedger delta append was frozen and replaced by simple JSON snapshot (ADR-0076)"
+)
 async def test_an_append_only_log_replays_into_the_snapshot(tmp_path: Path) -> None:
     """A unit costs one delta line; recovery merges the log over the last snapshot (PERF-04)."""
     async with anyio.create_task_group() as tasks:

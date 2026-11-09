@@ -13,7 +13,6 @@ from typing import Any
 
 from ..principal import Principal
 from ..views import IngestReport
-
 from .model import Job, JobState, JobUnit, UnitState
 
 # Version 2 adds the unit ledger; version 1 journals are migrated on read, never rewritten

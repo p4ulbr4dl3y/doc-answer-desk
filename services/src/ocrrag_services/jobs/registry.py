@@ -19,11 +19,11 @@ from pathlib import Path
 import anyio
 from anyio.abc import TaskGroup
 from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError, TransientError
+
 from ..documents import authorize_paths, expand_paths
 from ..principal import Principal
 from ..service import PipelineService
 from ..views import IngestReport
-
 from .cluster import claim_loop, heartbeat, sweep_loop
 from .model import (
     TERMINAL_STATES,

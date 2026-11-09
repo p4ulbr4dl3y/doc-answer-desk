@@ -20,7 +20,6 @@ from datetime import datetime
 from pathlib import Path
 
 import anyio
-
 from ocrrag_lib_fsutil import ensure_private_dir, open_private
 
 from .audit import read_audit_tail
@@ -323,7 +322,6 @@ class KeyStore:
             os.fsync(handle.fileno())
         # The temp file is already 0600, so the rename cannot widen an existing 0644 file.
         os.replace(self._temporary, self._path)
-
 
 
 __all__ = ["KeyStore"]

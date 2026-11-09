@@ -23,9 +23,14 @@ from typing import Final, Protocol
 from litestar import Request
 from ocrrag_core import ConfigError
 from ocrrag_services import LOCAL_PRINCIPAL, Principal, Unauthenticated
+from ocrrag_services.keys import (
+    KEYS_FILE_ENV,
+    KNOWN_SCOPES,
+    KeyStoreLike,
+    default_keys_path,
+    digest_of,
+)
 from pydantic import BaseModel, ConfigDict, Field
-
-from ocrrag_services.keys import KEYS_FILE_ENV, KNOWN_SCOPES, KeyStoreLike, default_keys_path, digest_of
 
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"

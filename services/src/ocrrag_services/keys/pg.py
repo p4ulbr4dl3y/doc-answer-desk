@@ -27,8 +27,6 @@ would) and lazily on first pool use.
 
 from __future__ import annotations
 
-from ocrrag_core import PG_CONNECTION_OPTIONS
-
 import logging
 import secrets
 import threading
@@ -38,6 +36,7 @@ from datetime import datetime
 from typing import Any, Final, LiteralString
 
 import anyio
+from ocrrag_core import PG_CONNECTION_OPTIONS
 from psycopg import AsyncConnection, Connection
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
@@ -120,7 +119,11 @@ class PgKeysStore:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
+                kwargs={
+                    "connect_timeout": _CONNECT_TIMEOUT,
+                    "options": PG_CONNECTION_OPTIONS,
+                    "row_factory": dict_row,
+                },
             )
             try:
                 await pool.open()

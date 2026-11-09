@@ -22,9 +22,9 @@ from typing import Final
 from ocrrag_core import ConfigError
 from ocrrag_lib_pgstate import sync_probe
 
-from .registry import MAX_ATTEMPTS
 from .pg import PgJobsLedger
 from .pg_schema import _DDL, import_jobs_jsonl
+from .registry import MAX_ATTEMPTS
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger
 
 logger = logging.getLogger(__name__)

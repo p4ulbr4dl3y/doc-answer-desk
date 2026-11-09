@@ -12,8 +12,8 @@ from litestar import Request, Response, get
 from litestar.datastructures import State
 from litestar.di import NamedDependency
 from ocrrag_services import LOCAL_PRINCIPAL, PipelineInfo, Principal
-
 from ocrrag_services.keys import KeyNotFound
+
 from ..openapi import ME_ERRORS
 from ..schemas import MeResponse as MeResponseModel
 

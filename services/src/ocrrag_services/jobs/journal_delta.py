@@ -150,9 +150,7 @@ def _dump(job: Job) -> dict[str, Any]:
 def _load(payload: dict[str, Any]) -> Job:
     from ..principal import Principal
     from ..views import IngestReport
-
     from .journal import JOURNAL_VERSION
-
     from .model import Job, JobState
 
     version = payload.get("version")

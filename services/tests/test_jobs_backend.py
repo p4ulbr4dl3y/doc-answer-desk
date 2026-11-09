@@ -6,12 +6,12 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from ocrrag_core import ConfigError
 from ocrrag_services.jobs import backend as jobs_backend
-from ocrrag_services.jobs.registry import MAX_ATTEMPTS
 from ocrrag_services.jobs import open_jobs_ledger
 from ocrrag_services.jobs.pg import PgJobsLedger
+from ocrrag_services.jobs.registry import MAX_ATTEMPTS
 from ocrrag_services.jobs.store import FileLedger
-from ocrrag_core import ConfigError
 
 
 def test_file_is_the_default_and_needs_no_database(

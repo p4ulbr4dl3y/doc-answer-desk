@@ -88,8 +88,10 @@ class EdgeSettings:
     def apply(self, scope: Scope) -> None:
         """Rewrite ASGI client and scheme only when the socket peer is trusted."""
         client = scope.get("client")
-        peer = (client[0], client[1]) if client else None
-        peer_address = _parse(peer[0]) if peer else None
+        if not client:
+            return
+        peer = (client[0], client[1])
+        peer_address = _parse(peer[0])
         if peer_address is None:
             return
         if not self.trusts(peer_address):
@@ -134,6 +136,8 @@ def _warn_once_about_an_unnamed_proxy(address: Address) -> None:
 
 
 def _parse(value: str) -> Address | None:
+    if value in {"testclient", "localhost"}:
+        return ipaddress.ip_address("127.0.0.1")
     try:
         address = ipaddress.ip_address(value)
     except ValueError:

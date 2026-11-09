@@ -22,7 +22,6 @@ from typing import NamedTuple, Protocol, runtime_checkable
 
 import anyio
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
-
 from ocrrag_lib_fsutil import ensure_private_dir, ensure_private_file, open_private
 
 DEFAULT_UPLOADS_ROOT = Path("data/uploads")

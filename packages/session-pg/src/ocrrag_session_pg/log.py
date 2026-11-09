@@ -24,8 +24,8 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 import anyio
-from ocrrag_lib_pgstate import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
 from ocrrag_core import PG_CONNECTION_OPTIONS, Turn
+from ocrrag_lib_pgstate import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
 from ocrrag_session_jsonl import (
     FALLBACK_TITLE_CHARS,
     FORMAT_VERSION,
@@ -140,7 +140,11 @@ class PgSessionLog:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
+                kwargs={
+                    "connect_timeout": _CONNECT_TIMEOUT,
+                    "options": PG_CONNECTION_OPTIONS,
+                    "row_factory": dict_row,
+                },
             )
             try:
                 await pool.open()

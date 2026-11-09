@@ -16,11 +16,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from ocrrag_services.principal import Principal
-from ocrrag_services.views import IngestReport
-
 from ocrrag_services.jobs.model import Job, JobQueueFull, JobState, JobUnit, UnitState
 from ocrrag_services.jobs.store import JobLedger
+from ocrrag_services.principal import Principal
+from ocrrag_services.views import IngestReport
 
 
 def _job(

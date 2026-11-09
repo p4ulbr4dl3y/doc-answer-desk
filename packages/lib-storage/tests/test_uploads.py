@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
 from ocrrag_core.conformance import check_blob_store, check_page_cache
+from ocrrag_lib_fsutil import open_private
 from ocrrag_lib_storage import BlobStore, PageCache, UploadStore, safe_name, sniff_media_type
 from ocrrag_lib_storage import uploads as uploads_module
-from ocrrag_lib_fsutil import open_private
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
@@ -46,7 +46,7 @@ def test_the_media_type_comes_from_the_signature(data: bytes, expected: str) -> 
 
 
 def test_a_zip_named_pdf_is_rejected() -> None:
-    with pytest.raises(UnsupportedFormat, match="PDF, PNG or JPEG"):
+    with pytest.raises(UnsupportedFormat, match="application/pdf"):
         sniff_media_type(b"PK\x03\x04not a pdf")
 
 

@@ -14,7 +14,6 @@ from pathlib import Path
 
 from litestar.testing import TestClient
 from ocrrag_api import create_app
-from ocrrag_services.keys import KeyStore
 from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -24,6 +23,7 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_services.keys import KeyStore
 
 SPEC = """
 version: "2"

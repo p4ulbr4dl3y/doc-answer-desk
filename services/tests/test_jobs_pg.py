@@ -25,8 +25,9 @@ from typing import Any, cast
 import anyio
 import psycopg
 import pytest
-from ocrrag_services.jobs.registry import JobRegistry
 from jobs_conformance import check_job_ledger
+from ocrrag_services import LOCAL_PRINCIPAL, IngestReport, PipelineService, Principal
+from ocrrag_services.jobs.journal import _dump
 from ocrrag_services.jobs.model import (
     TERMINAL_STATES,
     Job,
@@ -37,8 +38,7 @@ from ocrrag_services.jobs.model import (
 )
 from ocrrag_services.jobs.pg import PgJobsLedger
 from ocrrag_services.jobs.pg_schema import import_jobs_jsonl
-from ocrrag_services.jobs.journal import _dump
-from ocrrag_services import LOCAL_PRINCIPAL, IngestReport, PipelineService, Principal
+from ocrrag_services.jobs.registry import JobRegistry
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 

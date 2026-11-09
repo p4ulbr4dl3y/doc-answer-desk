@@ -13,6 +13,7 @@ False and the registry never starts them.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import anyio
 
@@ -24,10 +25,10 @@ SWEEP_SECONDS = 5.0
 CLAIM_POLL_SECONDS = 2.0
 
 
-async def claim_loop(registry: object, *, poll_seconds: float = CLAIM_POLL_SECONDS) -> None:
+async def claim_loop(registry: Any, *, poll_seconds: float = CLAIM_POLL_SECONDS) -> None:
     """Claim and run queued work, one job at a time.
 
-    `registry` is the `JobRegistry` being served; it is typed as `object` only to keep
+    `registry` is the `JobRegistry` being served; it is typed as `Any` to keep
     this module free of an import cycle with `job_registry`.
     """
     while True:
@@ -49,7 +50,7 @@ async def claim_loop(registry: object, *, poll_seconds: float = CLAIM_POLL_SECON
             await registry._wake.wait()
 
 
-async def sweep_loop(registry: object, max_attempts: int) -> None:
+async def sweep_loop(registry: Any, max_attempts: int) -> None:
     """Requeue expired leases; give up queues that crashed enough, on every replica."""
     while True:
         await anyio.sleep(SWEEP_SECONDS)
@@ -62,7 +63,7 @@ async def sweep_loop(registry: object, max_attempts: int) -> None:
             log.info("requeued or failed %d interrupted ingest job(s)", reclaimed)
 
 
-async def heartbeat(registry: object, job: object, scope: anyio.CancelScope) -> None:
+async def heartbeat(registry: Any, job: Any, scope: anyio.CancelScope) -> None:
     """Refresh the lease; stop the job when a peer asked to cancel or the lease is gone."""
     while True:
         await anyio.sleep(HEARTBEAT_SECONDS)

@@ -27,16 +27,17 @@ from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import anyio
-from ocrrag_core import ConfigError, PermanentError, PG_CONNECTION_OPTIONS, TransientError
+from ocrrag_core import PG_CONNECTION_OPTIONS, ConfigError, PermanentError, TransientError
+from ocrrag_lib_pgstate import CONNECT_TIMEOUT, sync_probe
 from ocrrag_lib_storage import (
     DEFAULT_UPLOADS_ROOT,
     MAX_UPLOAD_BYTES,
     BlobStorage,
     BlobStore,
 )
-from ocrrag_lib_pgstate import CONNECT_TIMEOUT, sync_probe
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
+from psycopg.sql import SQL
 from psycopg_pool import AsyncConnectionPool
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -95,7 +96,11 @@ class BlobStorePg:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
+                kwargs={
+                    "connect_timeout": CONNECT_TIMEOUT,
+                    "options": PG_CONNECTION_OPTIONS,
+                    "row_factory": dict_row,
+                },
             )
             try:
                 await pool.open()
@@ -182,7 +187,9 @@ def default_blobs(uploads_root: str | Path = DEFAULT_UPLOADS_ROOT) -> BlobStorag
     dsn = os.environ.get(BLOBS_DSN_ENV, "").strip() or DEFAULT_BLOBS_DSN
     # Sync probe: selection happens inside the async service build, so the refusal
     # must not depend on a running loop and a broken database must stop the service.
-    sync_probe(dsn, _DDL, unavailable="postgres blobs backend is unavailable; check OCRAG_BLOBS_DSN")
+    sync_probe(
+        dsn, _DDL, unavailable="postgres blobs backend is unavailable; check OCRAG_BLOBS_DSN"
+    )
     return BlobStorePg(dsn)
 
 

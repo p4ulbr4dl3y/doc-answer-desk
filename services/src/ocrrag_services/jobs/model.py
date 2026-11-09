@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Final
 
 from ocrrag_core import PermanentError
+
 from ..principal import Principal
 from ..views import IngestReport
 

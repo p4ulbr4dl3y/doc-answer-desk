@@ -24,9 +24,8 @@ from typing import Annotated, Final, Literal
 
 import anyio
 from ocrrag_core import Citation, EscalationInfo, OcrRagError, Spec, Turn
-from pydantic import Field, TypeAdapter, ValidationError
-
 from ocrrag_lib_fsutil import ensure_private_dir, open_private_fd
+from pydantic import Field, TypeAdapter, ValidationError
 
 # A session id is minted by whoever starts the dialogue, so the rule is a wire contract,
 # not a filesystem detail: a browser must be able to generate one that the server accepts.

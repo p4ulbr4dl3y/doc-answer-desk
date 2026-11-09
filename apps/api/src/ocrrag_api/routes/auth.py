@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import secrets
 from datetime import UTC, datetime
+from typing import Any
 
 from litestar import Request, Response, get, post
 from litestar.datastructures import State
@@ -65,7 +66,7 @@ async def csrf(request: Request) -> Response[dict[str, str]]:
 
 
 @post("/auth/refresh", status_code=200, responses=errors(401))
-async def refresh(request: Request, state: State) -> Response[dict[str, str]]:
+async def refresh(request: Request, state: State) -> Response[Any]:
     """Validate a bearer (initial login) or refresh cookie and return it to tab memory."""
     csrf_cookie = request.cookies.get(CSRF_COOKIE, "")
     csrf_header = request.headers.get(CSRF_HEADER, "")
@@ -100,7 +101,7 @@ async def refresh(request: Request, state: State) -> Response[dict[str, str]]:
     return response
 
 
-def _unauthorized(request: Request) -> Response[dict[str, str]]:
+def _unauthorized(request: Request) -> Response[Any]:
     response = Response(
         {"error": {"code": "Unauthenticated", "message": "a valid key is required"}},
         status_code=401,

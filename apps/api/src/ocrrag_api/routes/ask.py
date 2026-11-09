@@ -20,7 +20,7 @@ from ocrrag_core import (
     StepStarted,
     StoreFilter,
 )
-from ocrrag_services import TITLE_CHARS, ChatService, Principal
+from ocrrag_services import TITLE_CHARS, ChatService, PipelineService, Principal
 from ocrrag_services.sessions import AssistantMessage, UserMessage
 from ocrrag_services.use_cases.checks import check_query
 
@@ -60,7 +60,11 @@ async def ask(
 
 
 async def _check_preconditions(
-    chat: ChatService, principal: Principal, session: str, query: str
+    chat: ChatService,
+    principal: Principal,
+    session: str,
+    query: str,
+    pipeline: PipelineService,
 ) -> None:
     """Run the use case's own session checks before the response starts.
 
@@ -71,7 +75,7 @@ async def _check_preconditions(
     """
     started = await chat._ensure_session(principal, session, query.strip()[:TITLE_CHARS])
     chat._check_owner(session, started, principal)
-    chat._check_identity(session, started)
+    chat._check_identity(session, started, pipeline)
 
 
 async def _finalize_failed_turn(chat: ChatService, session: str, exc: OcrRagError) -> None:
@@ -125,7 +129,7 @@ async def ask_stream(
     session = data.session
 
     if session:
-        await _check_preconditions(state.chat, principal, session, data.query)
+        await _check_preconditions(state.chat, principal, session, data.query, state.service)
 
     escalate = data.escalation == "auto"
 

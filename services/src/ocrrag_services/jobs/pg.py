@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from typing import Any, Final
 
 import anyio
-from ocrrag_core import ConfigError, PG_CONNECTION_OPTIONS, TransientError
+from ocrrag_core import PG_CONNECTION_OPTIONS, ConfigError, TransientError
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.sql import SQL
@@ -87,7 +87,11 @@ class PgJobsLedger:
                 min_size=0,
                 max_size=self._pool_maxsize,
                 open=False,
-                kwargs={"connect_timeout": _CONNECT_TIMEOUT, "options": PG_CONNECTION_OPTIONS, "row_factory": dict_row},
+                kwargs={
+                    "connect_timeout": _CONNECT_TIMEOUT,
+                    "options": PG_CONNECTION_OPTIONS,
+                    "row_factory": dict_row,
+                },
             )
             try:
                 await pool.open()

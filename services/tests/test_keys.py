@@ -18,9 +18,7 @@ import anyio
 import pytest
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
-from ocrrag_services.keys.audit import AUDIT_TAIL_BYTES, read_audit_tail
 from ocrrag_api.auth import KeyAuthenticator
-from ocrrag_services.keys import AuditEvent, Bucket, KeyConflict, KeyInvalid, KeyStore
 from ocrrag_core import Registry
 from ocrrag_core.testing import (
     FakeAnswerer,
@@ -30,6 +28,8 @@ from ocrrag_core.testing import (
     FakeOcr,
     FakeStore,
 )
+from ocrrag_services.keys import AuditEvent, Bucket, KeyConflict, KeyInvalid, KeyStore
+from ocrrag_services.keys.audit import AUDIT_TAIL_BYTES, read_audit_tail
 
 SPEC = """
 version: "2"

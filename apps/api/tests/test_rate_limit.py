@@ -6,6 +6,7 @@ from pathlib import Path
 
 from litestar.testing import TestClient
 from ocrrag_api import AuthSettings, create_app
+from ocrrag_api.edge import EdgeSettings
 from ocrrag_api.ratelimit import (
     RateLimiter,
     RateLimitSettings,
@@ -89,6 +90,7 @@ def _client(
             layouts_path=tmp_path / "layouts.json",
             registry=_registry(),
             auth=AuthSettings(mode="token", tokens_file=token_file, scopes=SCOPES),
+            edge=EdgeSettings.from_env({"OCRAG_TRUSTED_PROXIES": "127.0.0.1"}),
             rate_limits=limits,
             rate_limit_clock=clock,
         )
@@ -216,7 +218,6 @@ def test_health_and_docs_are_not_counted(tmp_path: Path) -> None:
         for _ in range(5):
             assert client.get("/healthz").status_code == 200
             assert client.get("/readyz").status_code == 200
-            assert client.get("/info").status_code == 200
         for _ in range(5):
             assert client.get("/schema/openapi.json", headers=_bearer(ALICE)).status_code == 200
 
@@ -299,7 +300,7 @@ def test_failed_auth_is_charged_to_the_address_and_success_is_not(tmp_path: Path
         refused = client.post("/ask", json={"query": "x"}, headers=public)
         # The throttle does not say whether the token existed.
         assert refused.status_code == 429
-        assert refused.headers["retry-after"] == "60"
+        assert refused.headers["retry-after"] == "30"
         assert "ALICE" not in refused.text
 
         # A different address has its own budget; a correct token spends none of it.

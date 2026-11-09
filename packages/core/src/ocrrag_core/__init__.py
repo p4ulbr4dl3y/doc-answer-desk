@@ -35,8 +35,8 @@ from .errors import (
 from .fusion import reciprocal_rank_fusion
 from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
-from .postgres import PG_CONNECTION_OPTIONS
 from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn
+from .postgres import PG_CONNECTION_OPTIONS
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
 from .snippet import ELLIPSIS, LEAD_CHARS, SNIPPET_CHARS, citation_snippet, match_window
