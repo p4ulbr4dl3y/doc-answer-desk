@@ -17,6 +17,10 @@ from ocrrag_lib_storage import uploads as uploads_module
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF"
+WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 "
+TIFF_LE = b"II*\x00\x08\x00\x00\x00"
+TIFF_BE = b"MM\x00*\x00\x00\x00\x08"
+BMP = b"BM\x36\x00\x00\x00"
 
 
 @pytest.fixture
@@ -39,6 +43,10 @@ def _mode(path: Path) -> int:
         (PDF, "application/pdf"),
         (PNG, "image/png"),
         (JPEG, "image/jpeg"),
+        (WEBP, "image/webp"),
+        (TIFF_LE, "image/tiff"),
+        (TIFF_BE, "image/tiff"),
+        (BMP, "image/bmp"),
     ],
 )
 def test_the_media_type_comes_from_the_signature(data: bytes, expected: str) -> None:

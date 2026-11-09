@@ -16,7 +16,7 @@ from typing import cast
 
 import pypdfium2 as pdfium
 from ocrrag_core import OcrFailed, UnsupportedFormat
-from ocrrag_lib_storage import open_image
+from ocrrag_lib_storage import image_frames, open_image
 from PIL import Image
 
 PDF_MAGIC = b"%PDF-"
@@ -68,12 +68,15 @@ def iter_pages(
     dpi: int,
     max_side: int,
 ) -> Iterator[RenderedPage]:
-    """Rasterise each page of a PDF, or the single page of an image."""
+    """Rasterise each page of a PDF, or each page/frame of an image."""
     if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
         yield from _iter_pdf(data, dpi=dpi, max_side=max_side)
         return
     if media_type.startswith("image/"):
-        yield _render_image(data, max_side=max_side)
+        count = image_frames(data)
+        _check_page_limit(count)
+        for index in range(count):
+            yield _render_image_page(data, index=index, max_side=max_side)
         return
     raise UnsupportedFormat(f"cannot rasterise {media_type!r} (pdf or image only)")
 
@@ -95,9 +98,11 @@ def render_page(
     if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
         return _render_pdf_page(data, index=index, dpi=dpi, max_side=max_side)
     if media_type.startswith("image/"):
-        if index != 0:
-            raise IndexError(f"an image has no page {index}")
-        return _render_image(data, max_side=max_side)
+        count = image_frames(data)
+        _check_page_limit(count)
+        if index < 0 or index >= count:
+            raise IndexError(f"the document has {count} pages, not {index + 1}")
+        return _render_image_page(data, index=index, max_side=max_side)
     raise UnsupportedFormat(f"cannot rasterise {media_type!r} (pdf or image only)")
 
 
@@ -117,7 +122,7 @@ def page_count(data: bytes, media_type: str) -> int:
             finally:
                 document.close()
     if media_type.startswith("image/"):
-        return 1
+        return image_frames(data)
     raise UnsupportedFormat(f"cannot rasterise {media_type!r} (pdf or image only)")
 
 
@@ -210,9 +215,11 @@ def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]
 
 
 def _render_image(data: bytes, *, max_side: int) -> RenderedPage:
-    # `open_image` owns the raster budget and the decode errors (F-10): a picture that
-    # claims more pixels than the limit is refused on its header, before it is allocated.
-    return _fit(open_image(data), index=0, max_side=max_side)
+    return _render_image_page(data, index=0, max_side=max_side)
+
+
+def _render_image_page(data: bytes, *, index: int, max_side: int) -> RenderedPage:
+    return _fit(open_image(data, frame=index), index=index, max_side=max_side)
 
 
 def _fit(image: Image.Image, *, index: int, max_side: int) -> RenderedPage:
@@ -288,9 +295,7 @@ def page_size(data: bytes, *, index: int = 0) -> tuple[int, int]:
             with _engine():
                 document.close()
     try:
-        image = open_image(data)
+        image = open_image(data, frame=index)
     except Exception as exc:
         raise UnsupportedFormat("cannot determine page size: unsupported format") from exc
-    if index != 0:
-        raise IndexError(f"an image has no page {index}")
     return image.size

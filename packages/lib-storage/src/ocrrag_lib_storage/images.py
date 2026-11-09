@@ -42,8 +42,17 @@ class ImageTooLarge(OcrFailed):
     """
 
 
+def image_frames(data: bytes) -> int:
+    """Number of pages/frames in an image (1 for PNG/JPEG/WEBP/BMP, >=1 for TIFF)."""
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            return getattr(opened, "n_frames", 1)
+    except Exception as exc:
+        raise OcrFailed(f"cannot decode image: {exc}") from exc
+
+
 def open_image(
-    data: bytes, *, mode: str = "RGB", max_pixels: int = MAX_IMAGE_PIXELS
+    data: bytes, *, frame: int = 0, mode: str = "RGB", max_pixels: int = MAX_IMAGE_PIXELS
 ) -> Image.Image:
     """Decode one picture, or refuse it with a typed error.
 
@@ -57,6 +66,11 @@ def open_image(
     budget = min(max_pixels, MAX_IMAGE_PIXELS)
     try:
         with Image.open(io.BytesIO(data)) as opened:
+            n_frames = getattr(opened, "n_frames", 1)
+            if frame < 0 or frame >= n_frames:
+                raise IndexError(f"an image has no page {frame}")
+            if frame > 0:
+                opened.seek(frame)
             width, height = opened.size
             if width * height > budget:
                 raise ImageTooLarge(
@@ -66,11 +80,11 @@ def open_image(
             # than in the header pass above.
             opened.load()
             return opened.convert(mode)
-    except OcrFailed:
+    except (OcrFailed, IndexError):
         # The budget refusal is already the right type; what follows is a decoder's error.
         raise
     except Exception as exc:
         raise OcrFailed(f"cannot decode image: {exc}") from exc
 
 
-__all__ = ["MAX_IMAGE_PIXELS", "ImageTooLarge", "open_image"]
+__all__ = ["MAX_IMAGE_PIXELS", "ImageTooLarge", "image_frames", "open_image"]

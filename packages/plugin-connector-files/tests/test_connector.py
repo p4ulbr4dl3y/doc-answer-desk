@@ -105,6 +105,19 @@ async def test_fetch_media_type_and_hash(tmp_path: Path) -> None:
         assert raw.data == (tmp_path / uri).read_bytes()
 
 
+async def test_discovers_webp_tiff_bmp(tmp_path: Path) -> None:
+    (tmp_path / "scan.webp").write_bytes(b"webp")
+    (tmp_path / "contract.tiff").write_bytes(b"tiff")
+    (tmp_path / "fax.tif").write_bytes(b"tif")
+    (tmp_path / "photo.bmp").write_bytes(b"bmp")
+    connector = await _connector(tmp_path)
+    refs = {ref.uri: ref for ref in await _refs(connector)}
+    assert (await connector.fetch(refs["scan.webp"])).media_type == "image/webp"
+    assert (await connector.fetch(refs["contract.tiff"])).media_type == "image/tiff"
+    assert (await connector.fetch(refs["fax.tif"])).media_type == "image/tiff"
+    assert (await connector.fetch(refs["photo.bmp"])).media_type == "image/bmp"
+
+
 async def test_path_traversal_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()

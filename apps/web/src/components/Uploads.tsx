@@ -14,6 +14,9 @@ const EXTENSIONS: Record<(typeof UPLOAD_MEDIA_TYPES)[number], string> = {
   'application/pdf': '.pdf',
   'image/png': '.png',
   'image/jpeg': '.jpg,.jpeg',
+  'image/webp': '.webp',
+  'image/tiff': '.tif,.tiff',
+  'image/bmp': '.bmp',
 }
 const ACCEPTED = UPLOAD_MEDIA_TYPES.flatMap((type) => [type, EXTENSIONS[type]]).join(',')
 

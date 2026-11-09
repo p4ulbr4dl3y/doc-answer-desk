@@ -11,6 +11,9 @@ describe('isAllowedUpload', () => {
     expect(isAllowedUpload(file('a.pdf'))).toBe(true)
     expect(isAllowedUpload(file('b.png', 'image/png'))).toBe(true)
     expect(isAllowedUpload(file('c.jpg', 'image/jpeg'))).toBe(true)
+    expect(isAllowedUpload(file('d.webp', 'image/webp'))).toBe(true)
+    expect(isAllowedUpload(file('e.tiff', 'image/tiff'))).toBe(true)
+    expect(isAllowedUpload(file('f.bmp', 'image/bmp'))).toBe(true)
   })
 
   it('rejects anything else before it is sent', () => {

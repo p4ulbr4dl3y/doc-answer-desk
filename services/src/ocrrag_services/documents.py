@@ -24,6 +24,10 @@ MEDIA_TYPES: Mapping[str, str] = MappingProxyType(
         ".png": "image/png",
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".tiff": "image/tiff",
+        ".tif": "image/tiff",
+        ".bmp": "image/bmp",
         ".txt": "text/plain",
         ".md": "text/plain",
     }

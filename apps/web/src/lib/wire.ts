@@ -179,6 +179,9 @@ export const UPLOAD_MEDIA_TYPES = [
   'application/pdf',
   'image/png',
   'image/jpeg',
+  'image/webp',
+  'image/tiff',
+  'image/bmp',
 ] as const
 
 /** The bounds every adapter enforces identically: a client prefilters, never guesses. */

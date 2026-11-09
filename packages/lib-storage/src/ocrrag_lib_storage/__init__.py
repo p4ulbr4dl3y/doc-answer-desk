@@ -5,6 +5,7 @@ from __future__ import annotations
 from .images import (
     MAX_IMAGE_PIXELS,
     ImageTooLarge,
+    image_frames,
     open_image,
 )
 from .uploads import (
@@ -41,6 +42,7 @@ __all__ = [
     "PageCache",
     "PageCacheStore",
     "UploadStore",
+    "image_frames",
     "open_image",
     "safe_name",
     "sniff_media_type",

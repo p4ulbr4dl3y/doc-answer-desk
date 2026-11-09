@@ -42,7 +42,14 @@ MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 # consumers need the same answer: the signature check below, the browser's file picker and
 # the `accept` attribute it renders. A client that guessed the list would offer a file the
 # server refuses before OCR sees it.
-UPLOAD_MEDIA_TYPES = ("application/pdf", "image/png", "image/jpeg")
+UPLOAD_MEDIA_TYPES = (
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/tiff",
+    "image/bmp",
+)
 MAX_NAME_CHARS = 200
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -60,6 +67,12 @@ def sniff_media_type(data: bytes) -> str:
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
+    if data.startswith(b"RIFF") and len(data) >= 12 and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"II*\x00") or data.startswith(b"MM\x00*"):
+        return "image/tiff"
+    if data.startswith(b"BM"):
+        return "image/bmp"
     raise UnsupportedFormat(
         f"file must be one of {', '.join(UPLOAD_MEDIA_TYPES)}: the signature matched none of them"
     )

@@ -119,6 +119,38 @@ def test_an_image_is_one_page():
     assert (page.index, page.width, page.height) == (0, 300, 400)
 
 
+def test_webp_image_rendering():
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 100), color="blue").save(buf, format="WEBP")
+    data = buf.getvalue()
+    (page,) = render(data, media_type="image/webp")
+    assert (page.index, page.width, page.height) == (0, 200, 100)
+    assert page_count(data, "image/webp") == 1
+
+
+def test_multipage_tiff_rendering():
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    p1 = Image.new("RGB", (100, 150), color="red")
+    p2 = Image.new("RGB", (120, 180), color="green")
+    p1.save(buf, format="TIFF", save_all=True, append_images=[p2])
+    data = buf.getvalue()
+    assert page_count(data, "image/tiff") == 2
+    pages = list(render(data, media_type="image/tiff"))
+    assert len(pages) == 2
+    assert (pages[0].index, pages[0].width, pages[0].height) == (0, 100, 150)
+    assert (pages[1].index, pages[1].width, pages[1].height) == (1, 120, 180)
+    p_page1 = render_page(data, media_type="image/tiff", index=1, dpi=72, max_side=1000)
+    assert p_page1.index == 1
+
+
 def test_the_long_side_is_capped_without_changing_the_ratio():
     (page,) = render(png_bytes(), media_type="image/png", max_side=100)
     assert (page.width, page.height) == (75, 100)
