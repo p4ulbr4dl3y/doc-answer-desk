@@ -45,7 +45,7 @@ make eval     # качество на golden-set
 ## Mac MLX стек
 ```bash
 bash labs/mlx_rig.sh up                                              # :8098 embed, :8090 rerank, :8081 llm, :8099 ocr
-uv run ocrrag-api --spec configs/pipeline/mac-mlx.yaml --port 8000   # backend API
+uv run ocrrag-api --spec configs/pipeline/mac-mlx.yaml --port 8000   # backend API (или с OCRAG_AUTH=token)
 npm run dev --prefix apps/web                                        # web UI (:5173 -> :8000)
 uv run ocrrag ask "<вопрос>" --spec configs/pipeline/mac-mlx.yaml    # CLI ask
 ```
