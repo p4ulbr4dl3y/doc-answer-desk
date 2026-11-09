@@ -36,8 +36,10 @@ from .dataset import (
     Dataset,
     Prediction,
     Question,
+    append_prediction,
     build_span_dataset,
     load_dataset,
+    load_predictions,
     resolve_evidence,
     select_split,
 )
@@ -106,20 +108,48 @@ def _prediction(question: Question, hits: Sequence[Hit]) -> Prediction:
 
 
 async def predict_retrieval(
-    pipeline: Pipeline, dataset: Dataset, *, k: int
+    pipeline: Pipeline,
+    dataset: Dataset,
+    *,
+    k: int,
+    predictions_out: str | Path | None = None,
+    resume: bool = False,
 ) -> tuple[Prediction, ...]:
     """Top-`k` chunk ids per question, in dataset order."""
     if k < 1:
         raise ConfigError(f"k must be >= 1, got {k}")
+    sink = Path(predictions_out) if predictions_out else None
+    seen: dict[str, Prediction] = {}
+    if sink is not None:
+        sink.parent.mkdir(parents=True, exist_ok=True)
+        if resume and sink.exists():
+            for pred in load_predictions(sink):
+                seen[pred.id] = pred
+            log.info("resumed %d predictions from %s", len(seen), sink)
+        else:
+            sink.unlink(missing_ok=True)
+
     predictions: list[Prediction] = []
     for question in dataset.questions:
+        if question.id in seen:
+            predictions.append(seen[question.id])
+            continue
         hits = await pipeline.retrieve(question.query, k=k)
-        predictions.append(_prediction(question, hits))
+        pred = _prediction(question, hits)
+        predictions.append(pred)
+        if sink is not None:
+            append_prediction(sink, pred)
     return tuple(predictions)
 
 
 async def predict_answers(
-    pipeline: Pipeline, dataset: Dataset, *, k: int, escalate: bool = False
+    pipeline: Pipeline,
+    dataset: Dataset,
+    *,
+    k: int,
+    escalate: bool = False,
+    predictions_out: str | Path | None = None,
+    resume: bool = False,
 ) -> tuple[Prediction, ...]:
     """Retrieval ids plus the answerer's answer, so one run feeds both metric families.
 
@@ -130,8 +160,22 @@ async def predict_answers(
     """
     if k < 1:
         raise ConfigError(f"k must be >= 1, got {k}")
+    sink = Path(predictions_out) if predictions_out else None
+    seen: dict[str, Prediction] = {}
+    if sink is not None:
+        sink.parent.mkdir(parents=True, exist_ok=True)
+        if resume and sink.exists():
+            for pred in load_predictions(sink):
+                seen[pred.id] = pred
+            log.info("resumed %d predictions from %s", len(seen), sink)
+        else:
+            sink.unlink(missing_ok=True)
+
     answered: list[Prediction] = []
     for question in dataset.questions:
+        if question.id in seen:
+            answered.append(seen[question.id])
+            continue
         hits = await pipeline.retrieve(question.query, k=k)
         try:
             ask_kwargs: dict[str, Any] = {"hits": hits}
@@ -143,24 +187,26 @@ async def predict_answers(
             # recorded with an empty answer, which the metrics count as a miss, and the
             # warning names it. Permanent errors still abort - those are plugin bugs.
             log.warning("answerer failed on %s: %s", question.id, exc)
-            answered.append(
-                _prediction(question, hits).model_copy(
-                    update={"answer": AnswerRecord(text="", citations=(), refused=None)}
-                )
+            pred = _prediction(question, hits).model_copy(
+                update={"answer": AnswerRecord(text="", citations=(), refused=None)}
             )
+            answered.append(pred)
+            if sink is not None:
+                append_prediction(sink, pred)
             continue
-        answered.append(
-            _prediction(question, hits).model_copy(
-                update={
-                    "answer": AnswerRecord(
-                        text=answer.text,
-                        citations=tuple(citation.chunk_id for citation in answer.citations),
-                        refused=_refused(answer),
-                        escalation=answer.escalation,
-                    )
-                }
-            )
+        pred = _prediction(question, hits).model_copy(
+            update={
+                "answer": AnswerRecord(
+                    text=answer.text,
+                    citations=tuple(citation.chunk_id for citation in answer.citations),
+                    refused=_refused(answer),
+                    escalation=answer.escalation,
+                )
+            }
         )
+        answered.append(pred)
+        if sink is not None:
+            append_prediction(sink, pred)
     return tuple(answered)
 
 
@@ -192,6 +238,8 @@ async def run_eval(
     split: str = "",
     answers: bool = False,
     escalate: bool = False,
+    predictions_out: str | Path | None = None,
+    resume: bool = False,
     trace_out: str | Path | None = None,
     corpus_pattern: str = RECORDING_PATTERN,
 ) -> EvalRun:
@@ -239,9 +287,22 @@ async def run_eval(
         dataset = resolve_evidence(dataset, chunks, documents)
         top_k = k or spec.options.retrieve.k
         if answers:
-            predictions = await predict_answers(pipeline, dataset, k=top_k, escalate=escalate)
+            predictions = await predict_answers(
+                pipeline,
+                dataset,
+                k=top_k,
+                escalate=escalate,
+                predictions_out=predictions_out,
+                resume=resume,
+            )
         else:
-            predictions = await predict_retrieval(pipeline, dataset, k=top_k)
+            predictions = await predict_retrieval(
+                pipeline,
+                dataset,
+                k=top_k,
+                predictions_out=predictions_out,
+                resume=resume,
+            )
         metrics = evaluate(predictions, dataset.questions)
         per_question = per_question_scores(predictions, dataset.questions)
         answer_metrics: dict[str, float] | None = None

@@ -224,6 +224,16 @@ def write_predictions(path: str | Path, predictions: Sequence[Prediction]) -> No
     Path(path).write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
+def append_prediction(path: str | Path, prediction: Prediction) -> None:
+    """Append one prediction to JSONL, flushing immediately."""
+    row = json.dumps(prediction.model_dump(mode="json", exclude_none=True), ensure_ascii=False)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as file:
+        file.write(row + "\n")
+        file.flush()
+
+
 def resolve_evidence(
     dataset: Dataset,
     chunks: Sequence[Chunk],

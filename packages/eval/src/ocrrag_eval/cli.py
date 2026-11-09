@@ -125,6 +125,12 @@ def _parser() -> argparse.ArgumentParser:
         help="JSONL recording of predictions (with answers when --answers is set)",
     )
     run.add_argument(
+        "--resume",
+        action="store_true",
+        default=False,
+        help="resume an interrupted run from existing --predictions-out file",
+    )
+    run.add_argument(
         "--answer-scores-out",
         default="",
         help="JSONL of per-question answer metric values, for a paired bootstrap",
@@ -201,6 +207,8 @@ async def _run(args: argparse.Namespace) -> int:
         split=args.split,
         answers=args.answers,
         escalate=args.escalate,
+        predictions_out=args.predictions_out,
+        resume=args.resume,
         trace_out=args.trace_out,
         corpus_pattern=args.corpus_pattern,
     )

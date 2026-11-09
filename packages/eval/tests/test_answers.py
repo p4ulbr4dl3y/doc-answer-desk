@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ocrrag_core import Answer, Chunk, Citation, Hit, LlmFailed
-from ocrrag_eval import AnswerRecord, Dataset, Question, predict_answers
+from ocrrag_eval import AnswerRecord, Dataset, Question, load_predictions, predict_answers
 
 
 class _StubPipeline:
@@ -149,3 +151,39 @@ async def test_predict_answers_passes_escalate_and_records_escalation_info() -> 
     assert predictions[0].answer.escalation.answerer == "rewrite"
     assert predictions[0].answer.escalation.outcome == "answered"
     assert predictions[0].answer.escalation.seconds == 1.23
+
+
+async def test_predict_answers_streams_and_resumes(tmp_path: Path) -> None:
+    sink = tmp_path / "preds.jsonl"
+    pipeline = _StubPipeline()
+
+    # Step 1: run with streaming to sink
+    preds1 = await predict_answers(pipeline, DATASET, k=5, predictions_out=sink)
+    assert len(preds1) == 2
+    assert sink.exists()
+    loaded = load_predictions(sink)
+    assert len(loaded) == 2
+    assert [p.id for p in loaded] == ["q1", "r1"]
+
+    # Step 2: create tracking pipeline to verify resume skips q1
+    class _TrackPipeline(_StubPipeline):
+        def __init__(self) -> None:
+            super().__init__()
+            self.queries_asked: list[str] = []
+
+        async def ask(self, query: str, *, hits: tuple[Hit, ...] | None = None) -> Answer:
+            self.queries_asked.append(query)
+            return await super().ask(query, hits=hits)
+
+    # Keep only q1 in sink to simulate interruption after 1st question
+    sink.write_text(sink.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+    assert len(load_predictions(sink)) == 1
+
+    tracker = _TrackPipeline()
+    preds2 = await predict_answers(tracker, DATASET, k=5, predictions_out=sink, resume=True)
+    assert len(preds2) == 2
+    assert [p.id for p in preds2] == ["q1", "r1"]
+    # Only r1 was asked: q1 was resumed from disk!
+    assert tracker.queries_asked == ["вопрос вне корпуса"]
+    # Sink now has both questions
+    assert len(load_predictions(sink)) == 2
