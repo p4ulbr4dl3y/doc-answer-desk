@@ -27,6 +27,7 @@ stages:
       base_url: "http://127.0.0.1:8000/v1"
       model: LFM3-1.7B
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      temperature: 0.2
       max_tokens: 400
       max_hits: 8
       max_hit_chars: 3200
