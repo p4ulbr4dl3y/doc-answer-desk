@@ -386,9 +386,32 @@ class EscalationInfo(Spec):
         return self.outcome != "failed"
 
 
+class AnswerPart(Spec):
+    """One piece of the answer as a reader sees it: prose, or a source marker.
+
+    `text` is what to print for `kind="text"`; `number` is the position of the citation in
+    `Answer.citations`, starting at 1, for `kind="citation"`. The order is the order of the
+    answer, so a client renders the tuple and decides nothing.
+    """
+
+    kind: Literal["text", "citation"]
+    text: str = ""
+    number: int = 0
+
+
 class Answer(Spec):
+    """An answer as the pipeline produced it.
+
+    `text` is the log: it is what `apps/cli` prints and what `packages/eval` scores, and its
+    `[chunk_id]` markers are addresses rather than decoration. `body` is the same answer laid
+    out for a person — prose split around resolved source numbers — so a screen shows a
+    number where the model wrote a hash and never parses one itself (ADR-0078). A client
+    that has no `body` (a dialogue recorded before the field existed) falls back to `text`.
+    """
+
     text: str
     citations: tuple[Citation, ...] = ()
+    body: tuple[AnswerPart, ...] = ()
     grounding: Literal["answerer", "auto"] = "answerer"
     # Explicit assertions from the answerer, not something a client guesses from wording:
     # a refusal is a claim about the corpus, a truncation is the model hitting its token

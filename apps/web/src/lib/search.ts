@@ -7,7 +7,7 @@
  */
 
 import type { SearchHit } from '@/api/types'
-import { cleanSnippet } from '@/lib/answer'
+import { cleanSnippet } from '@/lib/snippet'
 import { ORIGINS, parseTag } from '@/lib/corpus'
 import type { Origin } from '@/lib/corpus'
 import { matchCount, queryPattern } from '@/lib/document'

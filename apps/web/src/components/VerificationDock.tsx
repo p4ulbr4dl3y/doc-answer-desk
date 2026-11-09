@@ -2,7 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef } from 'react'
 
 import type { Citation } from '@/api/types'
-import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/answer'
+import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/snippet'
 import { citationKey } from '@/lib/citation'
 import { highlight } from '@/lib/document'
 import { evidenceOverlap } from '@/lib/evidence'

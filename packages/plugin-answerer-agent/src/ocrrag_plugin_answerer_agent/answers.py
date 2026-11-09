@@ -19,6 +19,7 @@ from typing import Any
 
 from ocrrag_core import Answer, AnswerOptions, Citation, Hit
 from ocrrag_lib_answer import (
+    answer_body,
     citation,
     citation_markers,
     opens_with_denial,
@@ -39,7 +40,6 @@ REFUSAL_FALLBACK = "В найденных фрагментах нет ответ
 # `lib-answer`: it is this plugin's failure text, and a shared constant would tie two products'
 # wording together.
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
-TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
 # A searcher stops because the window is ready, and says only that. The text below is the
 # handoff marker, not an answer: whoever owns the answer rewrites it from the window.
 HANDOFF_TEXT = "Найдены фрагменты, отвечающие на вопрос."
@@ -94,12 +94,13 @@ def shape_answer(
 
     if not text:
         text = EMPTY_ANSWER
-    elif truncated:
-        text += TRUNCATED_MARKER
 
+    # `text` is the log; the reader gets the laid-out body (ADR-0078). Truncation is the
+    # typed flag below, not a bracket inside the sentence.
     return Answer(
         text=text,
         citations=tuple(citations),
+        body=answer_body(text, citations),
         grounding="answerer",
         refused=refused,
         truncated=truncated,
@@ -221,7 +222,6 @@ __all__ = [
     "FINISH_ARGS_PROMPT",
     "HANDOFF_TEXT",
     "REFUSAL_FALLBACK",
-    "TRUNCATED_MARKER",
     "attrs",
     "handoff_answer",
     "parse_finish",

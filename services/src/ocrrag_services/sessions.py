@@ -188,6 +188,7 @@ class ChatService:
             AssistantMessage(
                 text=answer.text,
                 citations=answer.citations,
+                body=answer.body,
                 attrs=answer.attrs,
                 grounding=answer.grounding,
                 refused=answer.refused,

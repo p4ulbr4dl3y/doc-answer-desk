@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal
 
 import anyio
-from ocrrag_core import Citation, EscalationInfo, OcrRagError, Spec, Turn
+from ocrrag_core import AnswerPart, Citation, EscalationInfo, OcrRagError, Spec, Turn
 from pydantic import Field, TypeAdapter, ValidationError
 
 from ocrrag_lib_fsutil import ensure_private_dir, open_private_fd
@@ -155,6 +155,10 @@ class AssistantMessage(EventBase):
     text: str
     citations: tuple[Citation, ...] = ()
     attrs: dict[str, str] = Field(default_factory=dict)
+    # The answer laid out for a reader (ADR-0078). `text` stays the log with its chunk
+    # markers; a reloaded dialogue prints `body`, and a record written before the field
+    # existed reads with an empty one and falls back to `text`.
+    body: tuple[AnswerPart, ...] = ()
     # The answer's own verdicts, not something a reader re-guesses from its wording.
     # Additive and optional: a journal written before these fields existed reads with the
     # same defaults `Answer` uses, so no migration is needed and the format stays v2.
