@@ -114,6 +114,12 @@ def _parser() -> argparse.ArgumentParser:
         help="ask the answerer too; the run then needs an answerer stage in the spec",
     )
     run.add_argument(
+        "--escalate",
+        action="store_true",
+        default=False,
+        help="allow primary answerer to escalate on refusal (ADR-0035)",
+    )
+    run.add_argument(
         "--predictions-out",
         default="",
         help="JSONL recording of predictions (with answers when --answers is set)",
@@ -194,6 +200,7 @@ async def _run(args: argparse.Namespace) -> int:
         rerank_cache=args.rerank_cache or None,
         split=args.split,
         answers=args.answers,
+        escalate=args.escalate,
         trace_out=args.trace_out,
         corpus_pattern=args.corpus_pattern,
     )

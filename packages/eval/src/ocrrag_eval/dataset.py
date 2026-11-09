@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from ocrrag_core import Chunk, ConfigError, Document, Spec
+from ocrrag_core import Chunk, ConfigError, Document, EscalationInfo, Spec
 from pydantic import ValidationError, model_validator
 
 # A span is a prefix of a block, not a sentence: no sentence-boundary guesses, and a span
@@ -112,6 +112,7 @@ class AnswerRecord(Spec):
     text: str
     citations: tuple[str, ...] = ()
     refused: bool | None = None
+    escalation: EscalationInfo | None = None
 
     @model_validator(mode="after")
     def _check_citations(self) -> AnswerRecord:

@@ -102,3 +102,50 @@ async def test_predict_answers_records_a_transport_failure_and_keeps_going() -> 
     assert predictions[0].chunk_ids == ("c1",), "retrieval still describes the retrieval stage"
     assert predictions[0].answer == AnswerRecord(text="", citations=(), refused=None)
     assert predictions[1].answer == AnswerRecord(text="ОТКАЗ", citations=(), refused=True)
+
+
+async def test_predict_answers_passes_escalate_and_records_escalation_info() -> None:
+    from ocrrag_core import EscalationInfo
+
+    class _EscalatingPipeline(_StubPipeline):
+        def __init__(self) -> None:
+            super().__init__()
+            self.escalate_called: bool = False
+
+        async def ask(
+            self,
+            query: str,
+            *,
+            hits: tuple[Hit, ...] | None = None,
+            escalate: bool = False,
+        ) -> Answer:
+            self.escalate_called = escalate
+            return Answer(
+                text="30 дней [c1]",
+                citations=(
+                    Citation(
+                        document_id="d1",
+                        chunk_id="c1",
+                        page_from=1,
+                        page_to=1,
+                        snippet="30 дней",
+                    ),
+                ),
+                escalation=EscalationInfo(
+                    answerer="rewrite",
+                    outcome="answered",
+                    first_refusal="нет данных",
+                    prior_chunks=1,
+                    seconds=1.23,
+                ),
+            )
+
+    pipeline = _EscalatingPipeline()
+    predictions = await predict_answers(pipeline, DATASET, k=5, escalate=True)
+
+    assert pipeline.escalate_called is True
+    assert predictions[0].answer is not None
+    assert predictions[0].answer.escalation is not None
+    assert predictions[0].answer.escalation.answerer == "rewrite"
+    assert predictions[0].answer.escalation.outcome == "answered"
+    assert predictions[0].answer.escalation.seconds == 1.23

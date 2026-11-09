@@ -119,7 +119,7 @@ async def predict_retrieval(
 
 
 async def predict_answers(
-    pipeline: Pipeline, dataset: Dataset, *, k: int
+    pipeline: Pipeline, dataset: Dataset, *, k: int, escalate: bool = False
 ) -> tuple[Prediction, ...]:
     """Retrieval ids plus the answerer's answer, so one run feeds both metric families.
 
@@ -134,7 +134,10 @@ async def predict_answers(
     for question in dataset.questions:
         hits = await pipeline.retrieve(question.query, k=k)
         try:
-            answer = await pipeline.ask(question.query, hits=hits)
+            ask_kwargs: dict[str, Any] = {"hits": hits}
+            if escalate:
+                ask_kwargs["escalate"] = True
+            answer = await pipeline.ask(question.query, **ask_kwargs)
         except LlmFailed as exc:
             # A slow or flaky provider must not throw away a run of hours: the question is
             # recorded with an empty answer, which the metrics count as a miss, and the
@@ -153,6 +156,7 @@ async def predict_answers(
                         text=answer.text,
                         citations=tuple(citation.chunk_id for citation in answer.citations),
                         refused=_refused(answer),
+                        escalation=answer.escalation,
                     )
                 }
             )
@@ -187,6 +191,7 @@ async def run_eval(
     rerank_cache: str | Path | None = None,
     split: str = "",
     answers: bool = False,
+    escalate: bool = False,
     trace_out: str | Path | None = None,
     corpus_pattern: str = RECORDING_PATTERN,
 ) -> EvalRun:
@@ -234,7 +239,7 @@ async def run_eval(
         dataset = resolve_evidence(dataset, chunks, documents)
         top_k = k or spec.options.retrieve.k
         if answers:
-            predictions = await predict_answers(pipeline, dataset, k=top_k)
+            predictions = await predict_answers(pipeline, dataset, k=top_k, escalate=escalate)
         else:
             predictions = await predict_retrieval(pipeline, dataset, k=top_k)
         metrics = evaluate(predictions, dataset.questions)
