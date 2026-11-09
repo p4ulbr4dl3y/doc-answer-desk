@@ -1,4 +1,4 @@
-.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline
+.PHONY: check deps lint arch arch-scope size size-baseline design fmt test e2e typecheck docs-check docs-index test-all bench test-integration eval eval-baseline clean ui-deps ui-types ui-check ui-e2e ui-screens web-size web-size-baseline web-boundary
 
 # ARCH013 checks staged files plus everything committed since BASE. CI passes the PR base.
 BASE ?= main
@@ -79,7 +79,7 @@ ui-types: deps
 	cd $(UI) && npm run api:types
 	uv run python scripts/export_wire_vocab.py
 
-ui-check: ui-deps ui-types design web-size
+ui-check: ui-deps ui-types design web-size web-boundary
 	@git diff --exit-code -- $(UI)/src/api/schema.d.ts $(UI)/src/lib/wire.ts || \
 		(echo "ui-check: the generated api files are stale, run make ui-types"; exit 1)
 	cd $(UI) && npm run format
@@ -88,6 +88,11 @@ ui-check: ui-deps ui-types design web-size
 	cd $(UI) && npm test
 	cd $(UI) && npm run build
 	@echo "ui-check: ok"
+
+# Semantic boundary has no baseline: legacy exceptions name their ADR on the source line.
+web-boundary:
+	uv run python scripts/web_boundary_check.py
+	uv run pytest -q tests/test_web_boundary_check.py
 
 # The web equivalent of `make size` (ADR-0060): a screen or a data module that keeps
 # several reasons to change may not grow, and no new one may appear.

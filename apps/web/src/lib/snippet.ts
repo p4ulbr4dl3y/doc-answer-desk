@@ -38,7 +38,7 @@ const HAS_CONTENT = /[\p{L}\p{N}]/u
 /** A word broken across two lines by the PDF layout, not a word that ends in a dash. */
 const SOFT_HYPHEN = /[\p{L}]-$/u
 /** A snippet is evidence, not a log: a legacy `(обрезано)` there is a marker, not a word. */
-const TRUNCATED = /(?:\(|\[)\s*обрезано\s*(?:\)|\])/giu
+const TRUNCATED = /(?:\(|\[)\s*обрезано\s*(?:\)|\])/giu // boundary-allow: WB02 ADR-0078
 
 function decodeEntities(text: string): string {
   return text.replace(ENTITY, (whole, name: string) => {
@@ -104,7 +104,9 @@ export function legacySnippet(text: string): string {
   for (const line of tidyPassage(flat).split('\n')) {
     const last = lines.at(-1)
     if (last !== undefined && isWrapped(last)) {
-      lines[lines.length - 1] = SOFT_HYPHEN.test(last) ? `${last.slice(0, -1)}${line}` : `${last} ${line}`
+      lines[lines.length - 1] = SOFT_HYPHEN.test(last)
+        ? `${last.slice(0, -1)}${line}`
+        : `${last} ${line}`
       continue
     }
     lines.push(line)

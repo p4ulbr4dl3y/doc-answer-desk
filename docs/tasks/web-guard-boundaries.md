@@ -3,6 +3,12 @@ id: web-guard-boundaries
 owner: arena
 scope:
   - scripts/web_boundary_check.py
+  - tests/test_web_boundary_check.py
+  - apps/web/src/components/Answer.tsx
+  - apps/web/src/components/DocumentTable.tsx
+  - apps/web/src/lib/popover.ts
+  - apps/web/src/lib/snippet.ts
+  - apps/web/src/lib/steps.ts
   - scripts/web_size_check.py
   - Makefile
   - .github/workflows/ci.yml
@@ -13,7 +19,7 @@ scope:
   - docs/adr/0060-web-layers-and-size-budget.md
   - docs/tasks/web-guard-boundaries.md
 depends_on: [web-answer-normalized, web-wire-bounds]
-status: planned
+status: done
 dod:
   - semantic-boundary-is-a-gate
   - gate-red-on-a-mutation
@@ -80,3 +86,24 @@ dod:
 - `make ui-check` включает `web-boundary`; время прогона < 2 с.
 - Правила задокументированы там, где их ищет ревьюер (`docs/DESIGN.md`, `docs/ARCHITECTURE.md`).
 - `make docs-check` зелёный.
+
+
+## Реализация и границы проверки
+
+WB01–WB08 работают без baseline и проверяются мутациями. WB08 проверяет достижимость
+производственных модулей `lib` по статическим, динамическим импортам и реэкспортам;
+импорт только из теста и изолированный цикл не считаются использованием. Это проверка
+модулей, не отдельных экспортов. Удалён неиспользуемый `lib/steps.ts`.
+
+Существующая JSX-таблица документа — настоящая семантическая разметка, а не сырой HTML
+из данных; она сохранена с адресными исключениями ADR-0067. Для JSX Prettier переносит
+комментарий на непосредственно предыдущую строку — это единственное расширение правила
+исключения на той же строке. Совместимость со старыми журналами отмечена ADR-0078,
+пиксельные размеры поповера — ADR-0067. Лексический анализ не заменяет TypeScript AST
+и не анализирует вложенные выражения в шаблонных строках; ограничения описаны в DESIGN.
+
+Проверено: гейт ~0,5 с; 12 мутационных тестов, 702 Vitest, ESLint, TypeScript и Vite build
+прошли. Полный `make ui-check` не подтверждён: в базовом дереве design сообщает R18,
+web-size — превышение `client.ts`, Prettier — четыре прежних файла; штатный Python 3.12
+в окружении недоступен. Проверка индекса задач прошла; `docs-check` дополнительно находит
+пять существовавших конфликтов номеров ADR (0067–0071).

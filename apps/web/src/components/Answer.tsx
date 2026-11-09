@@ -168,7 +168,7 @@ export function Answer({
   )
   // The truncation is a typed flag now: a client that reads `(обрезано)` out of the prose is
   // guessing at a fact the server already states, and only an old dialogue needs that.
-  const cut = truncated ?? /обрезано/u.test(text)
+  const cut = truncated ?? /обрезано/u.test(text) // boundary-allow: WB02 ADR-0078
 
   /** "" for a one-page document: the page number is the whole document there. */
   const pageOf = (citation: Citation) =>
