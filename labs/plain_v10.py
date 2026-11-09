@@ -1,4 +1,4 @@
-"""plain-v10 dataset builder: 0% dev leakage, 6-8 hits, HTML+MD tables."""
+"""plain-v10 dataset builder: 0% dev/heldout leakage, 6-8 hits, HTML+MD."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import corpus_v2 as cv2
 import merge_sets as ms
 import plain_v8 as pv8
+import sft_refusal_audit as refusal_audit
 import table_cells as tc
 from ocrrag_core import Chunk, Hit, PriorAttempt
 from ocrrag_lib_answer.hits import select_hits
@@ -46,6 +47,8 @@ TEMPLATES = (
     "Укажите величину «{label}» по колонке {quoted}.",
     "Каков объём или показатель «{label}» за период/раздел {quoted}?",
 )
+MAX_CELL_PER_DOC = 16
+MAX_NEAR_MISS_PER_DOC = 10
 
 
 def fold(s: str) -> str:
@@ -59,7 +62,11 @@ def extract_numbers(s: str) -> set[str]:
 
 def split_of(did: str) -> str:
     h = int(hashlib.sha1(did.encode()).hexdigest()[:8], 16) % 100
-    return "train" if h < 76 else ("val" if h < 88 else "test")
+    if 77 <= h < 85:
+        return "val"
+    if h >= 91:
+        return "test"
+    return "train"
 
 
 class Corpus:
@@ -79,7 +86,7 @@ class Corpus:
         s, q = set(), set()
         if lp.is_file():
             for v in json.loads(lp.read_text()).values():
-                if v.get("split") == "dev":
+                if v.get("split") in ("dev", "heldout"):
                     s.update(d.split("-")[-1].lower() for d in v.get("documents", []))
         if gp.is_file():
             for line in gp.read_text().splitlines():
@@ -250,7 +257,7 @@ def collect_cell_rows(corp: Corpus, caps: dict[str, int]) -> list[dict[str, Any]
                 sp = split_of(did)
                 if (
                     by_sp[sp] >= caps.get(sp, 0)
-                    or by_doc_c[did] >= 14
+                    or by_doc_c[did] >= MAX_CELL_PER_DOC
                     or did[:8].lower() in corp.banned_slugs
                     or not (cid := corp.by_block.get(bid))
                     or not nr
@@ -268,7 +275,7 @@ def collect_cell_rows(corp: Corpus, caps: dict[str, int]) -> list[dict[str, Any]
                 if not c_rows:
                     continue
                 for item in tc.unique_label_rows(c_rows, nr, nc):
-                    if by_sp[sp] >= caps.get(sp, 0) or by_doc_c[did] >= 14:
+                    if by_sp[sp] >= caps.get(sp, 0) or by_doc_c[did] >= MAX_CELL_PER_DOC:
                         break
                     if (
                         not (3 <= len(item.label) <= 90)
@@ -456,7 +463,7 @@ def collect_near_miss_refusals(corp: Corpus, caps: dict[str, int]) -> list[dict[
     for c in tbl_chunks:
         did = c.document_id
         sp = split_of(did)
-        if by_sp[sp] >= caps.get(sp, 0) or by_doc_nm[did] >= 8:
+        if by_sp[sp] >= caps.get(sp, 0) or by_doc_nm[did] >= MAX_NEAR_MISS_PER_DOC:
             continue
         labels = re.findall(r"<td>([А-Яа-яЁё\s]{4,35})</td>", c.text)
         if not labels or len(label := fold(labels[0])) < 4:
@@ -586,7 +593,12 @@ def collect_cross_doc_refusals(corp: Corpus, caps: dict[str, int]) -> list[dict[
         shown, selected = select_hits(
             hits, max_hits=win_hits, max_hit_chars=max_hit_chars, max_chars=24000
         )
-        if ms.fact_readable(shown, ref):
+        norm_ref = refusal_audit.normalise(ref)
+        if (
+            ms.fact_readable(shown, ref)
+            or (len(norm_ref.split()) >= 4 and norm_ref in refusal_audit.normalise(q))
+            or (len(norm_ref.split()) >= 4 and norm_ref in refusal_audit.normalise(shown))
+        ):
             continue
         h_idx = int(hashlib.sha1(qid.encode()).hexdigest()[:4], 16) % len(pv8.REFUSALS)
         rows.append(
@@ -611,10 +623,10 @@ def collect_cross_doc_refusals(corp: Corpus, caps: dict[str, int]) -> list[dict[
 
 def build_dataset(out_dir: pathlib.Path, trl_dir: pathlib.Path | None = None) -> dict[str, Any]:
     corp = Corpus()
-    cells = collect_cell_rows(corp, caps={"train": 650, "val": 80, "test": 80})
+    cells = collect_cell_rows(corp, caps={"train": 800, "val": 80, "test": 80})
     prose = collect_prose_rows(corp)
-    near_miss = collect_near_miss_refusals(corp, caps={"train": 350, "val": 65, "test": 65})
-    cross_doc = collect_cross_doc_refusals(corp, caps={"train": 350, "val": 65, "test": 65})
+    near_miss = collect_near_miss_refusals(corp, caps={"train": 450, "val": 40, "test": 65})
+    cross_doc = collect_cross_doc_refusals(corp, caps={"train": 550, "val": 40, "test": 65})
     all_rows = cells + prose + near_miss + cross_doc
 
     by_s: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
