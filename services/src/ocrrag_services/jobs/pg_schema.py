@@ -2,8 +2,7 @@
 
 Split from `jobs_pg` so each module has one reason to change: this one knows the DDL and
 the `jobs.json` import; `jobs_pg` knows the operations. The payload column is the journal
-v2 document (`journal._dump`/`_load`), the same format the file backend writes, so an
-from ocrrag_core import PG_CONNECTION_OPTIONS
+document (`journal._dump`/`_load`), the same format the file backend writes, so an
 import is a file-read and an insert — there is no second mapping to keep honest. The
 table is applied idempotently everywhere it is needed, which is what lets several
 replicas race to create it without coordination.
@@ -17,13 +16,14 @@ from pathlib import Path
 from typing import Any, Final, LiteralString
 
 import psycopg
+from ocrrag_core import PG_CONNECTION_OPTIONS
 from ocrrag_lib_pgstate import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
+from .journal import _dump, _load
 from .model import Job, JobState
 from .store import reset_interrupted
-from .journal import _dump, _load
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ def row_to_job(row: dict[str, Any]) -> Job:
 
 
 def jsonb(job: Job) -> Jsonb:
-    """The payload parameter: the journal v2 document, JSON-encoded for jsonb."""
+    """The payload parameter: the versioned journal document, JSON-encoded for jsonb."""
     return Jsonb(_dump(job))
 
 
@@ -72,7 +72,9 @@ def import_jobs_jsonl(dsn: str, path: str | Path, *, max_attempts: int) -> tuple
     skipped = 0
     if not root.is_dir():
         raise FileNotFoundError(f"jobs import path is not a directory: {root}")
-    with psycopg.connect(dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS) as conn:
+    with psycopg.connect(
+        dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS
+    ) as conn:
         for statement in _DDL:
             conn.execute(SQL(statement))
         for file in sorted(root.glob("*.json")):

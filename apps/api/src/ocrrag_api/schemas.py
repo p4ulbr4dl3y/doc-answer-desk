@@ -333,7 +333,7 @@ class BlockEdit(ApiModel):
     block_id: str = ""
     type: str = "text"
     text: str = ""
-    text_plain: str = ""
+    text_plain: str | None = None
     bbox: list[float] | None = None
     tables: tuple[TableResponse, ...] = ()
 

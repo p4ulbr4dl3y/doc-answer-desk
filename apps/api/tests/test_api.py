@@ -14,8 +14,6 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
 from ocrrag_api.app import _stream_jobs, _stream_turn, readyz
-from ocrrag_services.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
-from ocrrag_services.jobs.journal import _load
 from ocrrag_core import (
     Answer,
     AnswerDelta,
@@ -41,6 +39,8 @@ from ocrrag_core.testing import (
     FakeStore,
 )
 from ocrrag_services import LOCAL_PRINCIPAL
+from ocrrag_services.jobs import JOURNAL_VERSION, Job, JobRegistry, JobState
+from ocrrag_services.jobs.journal import _load
 from PIL import Image
 
 SPEC = """
@@ -2243,3 +2243,88 @@ def test_a_re_read_job_survives_a_restart_with_its_document(tmp_path: Path) -> N
     assert journal["reread_label"] == "Мой договор"
     rereads = [job for job in jobs if job["kind"] == "reread"]
     assert [job["targets"] for job in rereads] == [["Мой договор"]]
+
+
+def test_batch_tag_reports_missing_document_and_keeps_success(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, _ = _first_document(client)
+        response = client.post(
+            "/v1/documents/batch",
+            json={
+                "action": "tag",
+                "document_ids": [document_id, "missing"],
+                "attrs": {"year": "2026"},
+            },
+        )
+        assert response.status_code == 202, response.text
+        job = _wait_for_job(client, response.json()["job_id"])
+        assert job["state"] == "partial"
+        assert job["processed"] == 2
+        assert [failure["target"] for failure in job["failures"]] == ["missing"]
+        documents = client.get("/documents").json()["documents"]
+        assert (
+            next(row for row in documents if row["document_id"] == document_id)["attrs"]["year"]
+            == "2026"
+        )
+
+
+def test_multiple_uploads_are_one_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/v1/documents/uploads",
+            data={"titles": '["First", "Second"]'},
+            files=[
+                ("files", ("first.pdf", PDF, "application/pdf")),
+                ("files", ("second.pdf", PDF + b" second", "application/pdf")),
+            ],
+        )
+        assert response.status_code == 202, response.text
+        job = _wait_for_job(client, response.json()["job_id"])
+        assert job["state"] == "done", job
+        assert job["total"] == 2
+        assert job["targets"] == ["first.pdf", "second.pdf"]
+
+
+def test_batch_refuses_oversize_and_duplicate_without_creating_a_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        for ids in (["a", "a"], [f"doc-{i}" for i in range(201)]):
+            response = client.post(
+                "/v1/documents/batch", json={"action": "delete", "document_ids": ids}
+            )
+            assert response.status_code == 400, response.text
+        assert client.get("/jobs").json()["jobs"] == []
+
+
+def test_batch_upload_refuses_a_bad_file_without_creating_a_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/v1/documents/uploads",
+            data={"titles": '["ok", "bad"]'},
+            files=[
+                ("files", ("ok.pdf", PDF, "application/pdf")),
+                ("files", ("bad.pdf", b"not a pdf", "application/pdf")),
+            ],
+        )
+        assert response.status_code == 422, response.text
+        assert client.get("/jobs").json()["jobs"] == []
+
+
+def test_batch_untag_and_delete(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, _ = _first_document(client)
+        client.patch(f"/documents/{document_id}", json={"attrs": {"year": "2026"}})
+        for action, attrs in (("untag", {"year": ""}), ("delete", {})):
+            response = client.post(
+                "/v1/documents/batch",
+                json={"action": action, "document_ids": [document_id], "attrs": attrs},
+            )
+            assert response.status_code == 202, response.text
+            assert _wait_for_job(client, response.json()["job_id"])["state"] == "done"
+            documents = client.get("/documents").json()["documents"]
+            if action == "untag":
+                assert (
+                    "year"
+                    not in next(d for d in documents if d["document_id"] == document_id)["attrs"]
+                )
+            else:
+                assert all(d["document_id"] != document_id for d in documents)

@@ -8,7 +8,7 @@ import { CorpusScreen } from '@/routes/CorpusScreen'
 const hooks = vi.hoisted(() => ({
   useMe: vi.fn(),
   useCorpusIndex: vi.fn(),
-  useDeleteDocument: vi.fn(),
+  useBatchDocuments: vi.fn(),
   useUpdateDocumentMeta: vi.fn(),
 }))
 
@@ -19,7 +19,7 @@ vi.mock('@/api/queries', () => ({
     data?.pages.flatMap((page) => page.documents) ?? [],
   useMe: hooks.useMe,
   useCorpusIndex: hooks.useCorpusIndex,
-  useDeleteDocument: hooks.useDeleteDocument,
+  useBatchDocuments: hooks.useBatchDocuments,
   useUpdateDocumentMeta: hooks.useUpdateDocumentMeta,
 }))
 
@@ -74,7 +74,7 @@ function given(
     isFetchingNextPage: false,
     hasNextPage,
   })
-  hooks.useDeleteDocument.mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn() })
+  hooks.useBatchDocuments.mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn() })
   hooks.useUpdateDocumentMeta.mockReturnValue({ mutate: vi.fn(), mutateAsync: vi.fn() })
 }
 

@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Final
 
 from ocrrag_core import PermanentError
+
 from ..principal import Principal
 from ..views import IngestReport
 
@@ -49,6 +50,7 @@ class JobKind(StrEnum):
     # One stored document read again: not an ingest, and the client says so differently —
     # it replaced a machine reading instead of adding documents to the index (ADR-0044).
     reread = "reread"
+    batch = "batch"
 
 
 class JobNotCancellable(Exception):
@@ -115,12 +117,16 @@ class Job:
     upload_id: str = ""
     upload_name: str = ""
     upload_title: str = ""
+    upload_items: tuple[tuple[str, str, str], ...] = ()
     # A re-read names a document that is already in the index, and the label it was shown
     # under: the card must say "Парадигма победы", not a content hash.
     reread_id: str = ""
     reread_label: str = ""
     # A retry is a new job: the failed parent stays honest history and every job id names
     # the work that was actually attempted (ADR-0037).
+    batch_action: str = ""
+    batch_ids: tuple[str, ...] = ()
+    batch_attrs: dict[str, str] = field(default_factory=dict)
     retry_of: str = ""
     state: JobState = JobState.queued
     total: int | None = None
@@ -148,9 +154,11 @@ class Job:
 
     @property
     def kind(self) -> JobKind:
+        if self.batch_action:
+            return JobKind.batch
         if self.reread_id:
             return JobKind.reread
-        if self.upload_id:
+        if self.upload_id or self.upload_items:
             return JobKind.upload
         if self.sources:
             return JobKind.sources
@@ -161,8 +169,12 @@ class Job:
     @property
     def targets(self) -> tuple[str, ...]:
         """The entries the job names, in the vocabulary of its kind."""
+        if self.batch_action:
+            return self.batch_ids
         if self.reread_id:
             return (self.reread_label or self.reread_id,)
+        if self.upload_items:
+            return tuple(name or upload_id for upload_id, name, _ in self.upload_items)
         if self.upload_id:
             return (self.upload_name,) if self.upload_name else ()
         if self.sources:

@@ -29,7 +29,6 @@ export function SelectionBar({
   onTagValue,
   onAssignTag,
   assignable,
-  progress,
   error,
 }: {
   count: number
@@ -41,7 +40,7 @@ export function SelectionBar({
   onTagsOpen: (open: boolean) => void
   confirm: boolean
   onConfirmDelete: (open: boolean) => void
-  /** The route's loop over the selected ids: one request per document. */
+  /** Enqueue the selected documents as one job. */
   onDelete: () => void
   onAsk: () => void
   onClear: () => void
@@ -51,7 +50,6 @@ export function SelectionBar({
   onTagValue: (value: string) => void
   onAssignTag: () => void
   assignable: boolean
-  progress: { done: number; total: number } | null
   error: string | null
 }) {
   return (
@@ -181,11 +179,6 @@ export function SelectionBar({
         </form>
       ) : null}
 
-      {progress ? (
-        <p role="status" className="numeric font-mono text-caption text-ink-faint">
-          Обработка {progress.done} из {progress.total}
-        </p>
-      ) : null}
       {error ? (
         <p role="alert" className="text-caption text-rust">
           {error}

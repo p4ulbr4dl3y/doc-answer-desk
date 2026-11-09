@@ -503,9 +503,7 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
   const names = jobNames(job)
   switch (job.kind) {
     case 'upload':
-      // No prefix: this card only ever appears on the "Загрузка документов" screen, so
-      // "Загрузка:" repeated the page's own heading above the file it was about.
-      return names[0] ?? 'Загрузка документа'
+      return names.length > 1 ? `${names.length} файлов` : (names[0] ?? 'Загрузка документа')
     case 'paths':
       if (names.length === 1) return `Файлы: ${names[0]}`
       return names.length === 0
@@ -518,9 +516,9 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
         : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
     case 'corpus':
       return 'Все документы'
+    case 'batch':
+      return `Операция с документами: ${names.length}`
     case 'reread':
-      // A re-read is about one document, and the job carries what a person calls it: the
-      // same name the corpus list shows, not the content hash (ADR-0044).
       return names[0] ? `Распознать заново: ${names[0]}` : 'Распознать заново документ'
   }
 }
@@ -535,7 +533,7 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
   const many = (count: number) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`
   switch (job.kind) {
     case 'upload':
-      return only ?? 'Документ с устройства'
+      return names.length > 1 ? many(names.length) : (only ?? 'Документ с устройства')
     case 'paths':
       if (only) return names.length === 1 ? only : many(names.length)
       return 'Файлы на устройстве'
@@ -544,6 +542,8 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
       return 'Все файлы из папки'
     case 'corpus':
       return 'Все документы'
+    case 'batch':
+      return names.length === 1 ? (only ?? 'Документ') : `${names.length} документов`
     case 'reread':
       // The row's own title already says what is happening; here the name is enough.
       return only ?? 'Документ'

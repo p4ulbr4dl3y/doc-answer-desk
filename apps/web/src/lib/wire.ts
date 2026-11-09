@@ -117,6 +117,7 @@ export const JOB_KINDS = [
   'paths',
   'corpus',
   'reread',
+  'batch',
 ] as const
 
 /** `JobState` (services): the states a job moves through. */

@@ -13,12 +13,11 @@ from typing import Any
 
 from ..principal import Principal
 from ..views import IngestReport
-
 from .model import Job, JobState, JobUnit, UnitState
 
-# Version 2 adds the unit ledger; version 1 journals are migrated on read, never rewritten
-# in place until the next state change (ADR-0037).
-JOURNAL_VERSION = 2
+# Version 3 adds batch intent. Older workers must reject it, not mistake a batch for a
+# whole-corpus ingest. Versions 1 and 2 remain readable (ADR-0037).
+JOURNAL_VERSION = 3
 
 
 def _dump(job: Job) -> dict[str, Any]:
@@ -31,8 +30,12 @@ def _dump(job: Job) -> dict[str, Any]:
         "upload_id": job.upload_id,
         "upload_name": job.upload_name,
         "upload_title": job.upload_title,
+        "upload_items": [list(item) for item in job.upload_items],
         "reread_id": job.reread_id,
         "reread_label": job.reread_label,
+        "batch_action": job.batch_action,
+        "batch_ids": list(job.batch_ids),
+        "batch_attrs": dict(job.batch_attrs),
         "retry_of": job.retry_of,
         "state": job.state.value,
         "total": job.total,
@@ -62,12 +65,12 @@ def _dump(job: Job) -> dict[str, Any]:
 
 def _load(payload: dict[str, Any]) -> Job:
     version = payload.get("version")
-    if version not in (1, JOURNAL_VERSION):
+    if version not in (1, 2, JOURNAL_VERSION):
         raise ValueError(f"unsupported journal version {version!r}")
     state = JobState(payload["state"])
     units = (
         [_load_unit(item) for item in payload.get("units", [])]
-        if version == JOURNAL_VERSION
+        if version in (2, JOURNAL_VERSION)
         else _legacy_units(payload, state)
     )
     return Job(
@@ -78,8 +81,12 @@ def _load(payload: dict[str, Any]) -> Job:
         upload_id=str(payload.get("upload_id") or ""),
         upload_name=str(payload.get("upload_name") or ""),
         upload_title=str(payload.get("upload_title") or ""),
+        upload_items=tuple((str(a), str(b), str(c)) for a, b, c in payload.get("upload_items", [])),
         reread_id=str(payload.get("reread_id") or ""),
         reread_label=str(payload.get("reread_label") or ""),
+        batch_action=str(payload.get("batch_action") or ""),
+        batch_ids=tuple(str(item) for item in payload.get("batch_ids", [])),
+        batch_attrs={str(k): str(v) for k, v in payload.get("batch_attrs", {}).items()},
         retry_of=str(payload.get("retry_of") or ""),
         state=state,
         total=None if payload.get("total") is None else int(payload["total"]),

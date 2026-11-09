@@ -19,6 +19,7 @@ from .openapi import BEARER
 from .routes.ask import ask, ask_stream
 from .routes.auth import csrf, refresh
 from .routes.documents import (
+    batch_documents,
     delete_document,
     document_chunks,
     documents,
@@ -26,6 +27,7 @@ from .routes.documents import (
     reread_document,
     update_document_meta,
     upload_document,
+    upload_documents,
 )
 from .routes.health import healthz, info, me, readyz
 from .routes.jobs import cancel_job, ingest, job_status, jobs, jobs_stream, retry_job
@@ -76,6 +78,8 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
         (
             documents,
             upload_document,
+            upload_documents,
+            batch_documents,
             update_document_meta,
             delete_document,
             document_chunks,
