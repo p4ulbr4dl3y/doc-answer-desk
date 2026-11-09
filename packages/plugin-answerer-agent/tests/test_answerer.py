@@ -640,8 +640,12 @@ async def test_unrepaired_truncated_answer_is_marked():
     finally:
         await plugin.aclose()
 
-    assert "обрезан" in answer.text
+    # The marker is out of the sentence a person reads (ADR-0078): the fact is the flag,
+    # and the text ends where the model stopped.
+    assert "обрезан" not in answer.text
     assert answer.truncated is True
+    assert answer.body, "a truncated answer still has a reader's body"
+    assert "[d:2]" not in "".join(part.text for part in answer.body)
 
 
 async def test_per_step_tool_call_cap_rejects_extra_calls():

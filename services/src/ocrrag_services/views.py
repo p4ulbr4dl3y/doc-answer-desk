@@ -20,10 +20,14 @@ from ocrrag_core import (
     SourceKind,
     TitleSource,
     match_window,
+    plain_text,
 )
 from pydantic import Field
 
+from .keys.model import DEFAULT_KEY_TTL_DAYS, DEFAULT_MAX_KEY_TTL_DAYS
 from .models import ServiceModel
+from .naming import corpus_name, ingested_name
+from .search_views import SearchHit
 from .page_views import (
     BlockView,
     CellView,
@@ -35,7 +39,7 @@ from .page_views import (
     RowView,
     TableView,
 )
-from .policy import PROVENANCE_ATTRS, SEARCH_SNIPPET_CHARS
+from .policy import PROVENANCE_ATTRS
 from .regions import page_rect
 
 
@@ -78,6 +82,18 @@ class SourcesView(ServiceModel):
     location: str = ""
 
 
+class KeyTtlDays(ServiceModel):
+    """How long a newly issued key lives, and the longest a deployment allows.
+
+    The default is the documented `DEFAULT_KEY_TTL_DAYS`, but a deployment may lower the
+    ceiling (`OCRAG_KEYS_MAX_TTL_DAYS`), and the server then issues the shorter of the two.
+    A form that offered the constant instead would propose a lifetime the server refuses.
+    """
+
+    default: int
+    max: int
+
+
 class PipelineInfo(ServiceModel):
     corpus: str
     corpus_version: str
@@ -89,6 +105,16 @@ class PipelineInfo(ServiceModel):
     # A screen offers the deeper search on what the pipeline holds, not on what the API
     # accepts: `escalation=auto` is legal against a one-answerer build and does nothing.
     escalation: str = ""
+    # What a key form may offer. A build with no keyring still answers: the lifetime is a
+    # constant of the service, and a screen that asked for it would otherwise have to guess
+    # that this build has no keys.
+    key_ttl: KeyTtlDays = Field(
+        # A factory, not a value: a shared instance would be one object printed into the
+        # OpenAPI schema as a bare class name, and the schema export would fail on it.
+        default_factory=lambda: KeyTtlDays(
+            default=DEFAULT_KEY_TTL_DAYS, max=DEFAULT_MAX_KEY_TTL_DAYS
+        )
+    )
 
 
 class DocumentNotFound(Exception):
@@ -125,6 +151,7 @@ class IngestReport(ServiceModel):
     heading: str = ""
     origin: SourceKind = ""
     kept: int = 0
+    display_name: str = ""
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
@@ -139,6 +166,7 @@ class IngestReport(ServiceModel):
             title=document.title,
             title_source=document.title_source,
             heading=document.heading,
+            display_name=ingested_name(result),
             origin=document.origin,
             kept=len(result.kept_pages),
         )
@@ -261,54 +289,6 @@ class ScanReport(ServiceModel):
     scanned_at: datetime
 
 
-class SearchHit(ServiceModel):
-    """One ranked chunk on the wire: no index internals, only what a caller can use.
-
-    `score_kind` travels with the score because dense, lexical, RRF and rerank scores are
-    not comparable with each other (ADR-0012).
-    """
-
-    chunk_id: str
-    document_id: str
-    page_from: int
-    page_to: int
-    text: str
-    score: float
-    score_kind: ScoreKind
-    source: str = ""
-    snippet: str = ""
-    """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
-
-    The window is a row's budget, not a passage's: a list is scanned, so the row prints the
-    match and what follows it, and the whole fragment is one click away on its page. The
-    panel's citation window (600) is read, not scanned, which is why it is longer.
-
-    The chunk is what the index holds; the window is what the reader came for. A chunk runs
-    to `max_hit_chars` (3200), and its head is where the previous chunk ended, so a client
-    that prints `text` shows ten percent of the passage and usually not the part that
-    matched the query - the same defect ADR-0045 fixed for citations. Client-side clipping
-    cannot repair it: the words are past the clip.
-    """
-
-    @classmethod
-    def from_hit(cls, hit: Hit, *, claim: str = "") -> Self:
-        return cls(
-            chunk_id=hit.chunk.id,
-            document_id=hit.chunk.document_id,
-            page_from=hit.chunk.page_from,
-            page_to=hit.chunk.page_to,
-            text=hit.chunk.text,
-            score=hit.score,
-            score_kind=hit.score_kind,
-            source=hit.source,
-            snippet=match_window(
-                hit.chunk.text,
-                claim=claim or None,
-                limit=SEARCH_SNIPPET_CHARS,
-            ),
-        )
-
-
 class DocumentInfo(ServiceModel):
     """One indexed document as the store sees it: the values `document_ids` accepts.
 
@@ -336,6 +316,10 @@ class DocumentInfo(ServiceModel):
     heading: str = ""
     origin: SourceKind = ""
     attrs: dict[str, str] = Field(default_factory=dict)
+    # The name to print, from the one rule (`naming`). A client shows this instead of
+    # re-deriving a precedence: three copies of that rule is how a list and the sort that
+    # orders it came to disagree.
+    display_name: str = ""
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -352,6 +336,7 @@ class DocumentInfo(ServiceModel):
             heading=stat.heading,
             origin=stat.origin,
             attrs={key: value for key, value in stat.attrs.items() if key not in PROVENANCE_ATTRS},
+            display_name=corpus_name(stat),
         )
 
 
@@ -395,21 +380,6 @@ class DocumentPage(ServiceModel):
     total: int = 0
     next_after: str | None = None
     facets: DocumentFacets = DocumentFacets()
-
-
-def _corpus_name(stat: DocumentStat) -> str:
-    """The name a reader sees, for filtering and title order.
-
-    The same precedence as the client: the document's own title, then the file name from
-    the source, then the bare id. No slug is prettified.
-    """
-    if stat.title.strip():
-        return stat.title.strip()
-    for value in (stat.source_name, stat.source):
-        name = value.replace("\\", "/").rsplit("/", 1)[-1].strip()
-        if name:
-            return name
-    return stat.document_id
 
 
 class DocumentChunk(ServiceModel):
@@ -478,5 +448,4 @@ __all__ = [
     "TableView",
     "_box",
     "_box_tuple",
-    "_corpus_name",
 ]

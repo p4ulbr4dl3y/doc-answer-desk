@@ -6,6 +6,7 @@ import { Button, Checkbox } from '@/components/ui'
 import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
+import { BOUNDS } from '@/lib/wire'
 
 import { HOVER_STEP } from './button'
 
@@ -45,8 +46,9 @@ export function DocumentRow({
   sourceLabel,
 }: Props) {
   const name = documentName(document)
-  // The document's own words, or ours: `documentName` falls back to the stored file name.
-  const fromFile = !document.title?.trim() && !document.heading?.trim()
+  // The document's own words, or ours: `documentName` prints the server's `display_name`,
+  // and the row sets it in mono exactly when that name is the stored file.
+  const fromFile = name === fileLabel(document.source_name || document.source)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const [busy, setBusy] = useState(false)
@@ -129,7 +131,7 @@ export function DocumentRow({
               <input
                 autoFocus
                 value={draft}
-                maxLength={300}
+                maxLength={BOUNDS.maxDocumentTitleChars}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') cancelEditing()

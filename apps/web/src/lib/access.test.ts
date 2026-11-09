@@ -6,6 +6,7 @@ import {
   ALL_SCOPES,
   DEFAULT_SCOPES,
   expiryFrom,
+  expiryPresets,
   createdLabel,
   lastUsedLabel,
   rightsLabel,
@@ -109,9 +110,35 @@ describe('staleLine', () => {
 })
 
 describe('expiryFrom', () => {
+  const TTL = { default: 90, max: 365 }
+
   it('turns bounded presets into expiry instants', () => {
-    expect(expiryFrom('30d', NOW)).toBe(new Date(NOW.getTime() + 30 * 86_400_000).toISOString())
-    expect(expiryFrom('90d', NOW)).toBe(new Date(NOW.getTime() + 90 * 86_400_000).toISOString())
+    expect(expiryFrom('short', TTL, NOW)).toBe(
+      new Date(NOW.getTime() + 30 * 86_400_000).toISOString(),
+    )
+    expect(expiryFrom('default', TTL, NOW)).toBe(
+      new Date(NOW.getTime() + 90 * 86_400_000).toISOString(),
+    )
+  })
+
+  /**
+   * The ceiling is the deployment's (`OCRAG_KEYS_MAX_TTL_DAYS`), and the server issues
+   * `min(default, max)`. A form that offered the constant proposed a lifetime the server
+   * refuses with `KeyInvalid` — which is exactly what a deployment configured for 30 saw.
+   */
+  it('never offers a lifetime the deployment would refuse', () => {
+    const clipped = { default: 90, max: 30 }
+    expect(expiryPresets(clipped)).toEqual([{ choice: 'default', days: 30 }])
+    expect(expiryFrom('default', clipped, NOW)).toBe(
+      new Date(NOW.getTime() + 30 * 86_400_000).toISOString(),
+    )
+  })
+
+  it('offers both presets when the ceiling leaves room for both', () => {
+    expect(expiryPresets(TTL)).toEqual([
+      { choice: 'default', days: 90 },
+      { choice: 'short', days: 30 },
+    ])
   })
 })
 

@@ -17,11 +17,7 @@ from ocrrag_plugin_answerer_plain import (
     default_system_prompt,
     served_system_prompt,
 )
-from ocrrag_plugin_answerer_plain.answerer import (
-    EMPTY_ANSWER,
-    REPAIR_PROMPT,
-    TRUNCATED_MARKER,
-)
+from ocrrag_plugin_answerer_plain.answerer import EMPTY_ANSWER, REPAIR_PROMPT
 from ocrrag_plugin_answerer_plain.settings import _JSON_SWAPS, _require_swaps
 
 
@@ -340,8 +336,11 @@ async def test_truncated_answer_without_repair_is_marked():
     finally:
         await plugin.aclose()
 
-    assert answer.text.endswith(TRUNCATED_MARKER)
+    # The marker left the sentence a person reads (ADR-0078): the fact is the typed flag,
+    # the trace is `attrs`, and the text ends where the model stopped.
+    assert "обрезан" not in answer.text
     assert answer.truncated is True
+    assert answer.attrs["truncation"] == "marker"
     assert answer.attrs["llm_calls"] == "1"
 
 

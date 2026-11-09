@@ -572,6 +572,24 @@ def test_the_title_is_on_the_wire_for_the_list_and_the_reader(tmp_path: Path) ->
     assert pages["title"] == "Договор аренды"
 
 
+def test_a_page_block_carries_its_plain_text(tmp_path: Path) -> None:
+    """A block's `text` is the markup the editor saves back; `text_plain` is what is read.
+
+    A client that rendered `text` printed `<td>` where the numbers were and stripped the
+    tags itself, each screen with its own regex.
+    """
+    markup = "<table><tr><td>Долг</td><td>307</td></tr></table>"
+    with _client(tmp_path, docs={"act.txt": markup.encode()}) as client:
+        _ingest_all(client)
+        document = client.get("/documents").json()["documents"][0]["document_id"]
+        pages = client.get(f"/documents/{document}/pages").json()
+
+    block = next(
+        block for page in pages["pages"] for block in page["blocks"] if "<td>" in block["text"]
+    )
+    assert block["text_plain"] == "Долг\u00a0\u00b7\u00a0307"
+
+
 def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
     with _client(tmp_path) as client:
         _ingest_all(client)
@@ -984,6 +1002,10 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
     # The screen prints the window, not the chunk: for a chunk shorter than the window the
     # two are the same, and the point (a window around the match) is `test_search.py`'s.
     assert hit["snippet"] == hit["text"].strip()
+    # No markup in this corpus, so the plain twin of a short chunk is the chunk itself: a
+    # client prints the field that exists instead of stripping tags of its own.
+    assert hit["snippet_plain"] == hit["snippet"]
+    assert hit["text_plain"] == hit["text"].strip()
     assert set(hit) == {
         "chunk_id",
         "document_id",
@@ -994,6 +1016,9 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         "score_kind",
         "source",
         "snippet",
+        "text_plain",
+        "snippet_plain",
+        "matched",
     }
 
 
@@ -2219,3 +2244,88 @@ def test_a_re_read_job_survives_a_restart_with_its_document(tmp_path: Path) -> N
     assert journal["reread_label"] == "Мой договор"
     rereads = [job for job in jobs if job["kind"] == "reread"]
     assert [job["targets"] for job in rereads] == [["Мой договор"]]
+
+
+def test_batch_tag_reports_missing_document_and_keeps_success(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, _ = _first_document(client)
+        response = client.post(
+            "/v1/documents/batch",
+            json={
+                "action": "tag",
+                "document_ids": [document_id, "missing"],
+                "attrs": {"year": "2026"},
+            },
+        )
+        assert response.status_code == 202, response.text
+        job = _wait_for_job(client, response.json()["job_id"])
+        assert job["state"] == "partial"
+        assert job["processed"] == 2
+        assert [failure["target"] for failure in job["failures"]] == ["missing"]
+        documents = client.get("/documents").json()["documents"]
+        assert (
+            next(row for row in documents if row["document_id"] == document_id)["attrs"]["year"]
+            == "2026"
+        )
+
+
+def test_multiple_uploads_are_one_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/v1/documents/uploads",
+            data={"titles": '["First", "Second"]'},
+            files=[
+                ("files", ("first.pdf", PDF, "application/pdf")),
+                ("files", ("second.pdf", PDF + b" second", "application/pdf")),
+            ],
+        )
+        assert response.status_code == 202, response.text
+        job = _wait_for_job(client, response.json()["job_id"])
+        assert job["state"] == "done", job
+        assert job["total"] == 2
+        assert job["targets"] == ["first.pdf", "second.pdf"]
+
+
+def test_batch_refuses_oversize_and_duplicate_without_creating_a_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        for ids in (["a", "a"], [f"doc-{i}" for i in range(201)]):
+            response = client.post(
+                "/v1/documents/batch", json={"action": "delete", "document_ids": ids}
+            )
+            assert response.status_code == 400, response.text
+        assert client.get("/jobs").json()["jobs"] == []
+
+
+def test_batch_upload_refuses_a_bad_file_without_creating_a_job(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post(
+            "/v1/documents/uploads",
+            data={"titles": '["ok", "bad"]'},
+            files=[
+                ("files", ("ok.pdf", PDF, "application/pdf")),
+                ("files", ("bad.pdf", b"not a pdf", "application/pdf")),
+            ],
+        )
+        assert response.status_code == 422, response.text
+        assert client.get("/jobs").json()["jobs"] == []
+
+
+def test_batch_untag_and_delete(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, _ = _first_document(client)
+        client.patch(f"/documents/{document_id}", json={"attrs": {"year": "2026"}})
+        for action, attrs in (("untag", {"year": ""}), ("delete", {})):
+            response = client.post(
+                "/v1/documents/batch",
+                json={"action": action, "document_ids": [document_id], "attrs": attrs},
+            )
+            assert response.status_code == 202, response.text
+            assert _wait_for_job(client, response.json()["job_id"])["state"] == "done"
+            documents = client.get("/documents").json()["documents"]
+            if action == "untag":
+                assert (
+                    "year"
+                    not in next(d for d in documents if d["document_id"] == document_id)["attrs"]
+                )
+            else:
+                assert all(d["document_id"] != document_id for d in documents)

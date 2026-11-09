@@ -5,6 +5,7 @@ import type { useDocuments } from '@/api/queries'
 import { documentOption } from '@/lib/format'
 import { KEEP_PLACE } from '@/lib/nav'
 import type { ChatSearch } from '@/lib/search'
+import { BOUNDS } from '@/lib/wire'
 
 /**
  * The documents a dialogue is asked about, kept in the address bar.
@@ -56,7 +57,15 @@ export function useDocumentScope({
     })
   }
 
+  /**
+   * The scope is a list on the wire, so it is bounded like every other list on the wire:
+   * the server refuses a longer one, and a picker that let the reader build it built a
+   * request that could only fail. `full` says so before the refusal, in the composer.
+   */
+  const full = docs.length >= BOUNDS.maxFilterDocuments
+
   function addDocument(id: string) {
+    if (full || docs.includes(id)) return
     narrow({ docs: [...docs, id] })
   }
 
@@ -65,5 +74,5 @@ export function useDocumentScope({
     narrow({ docs: rest.length > 0 ? rest : undefined })
   }
 
-  return { docs, options, chosen, strict, narrow, addDocument, removeDocument }
+  return { docs, options, chosen, strict, full, narrow, addDocument, removeDocument }
 }

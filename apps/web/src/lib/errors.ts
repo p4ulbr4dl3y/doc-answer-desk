@@ -6,10 +6,17 @@
  */
 export type ApiErrorFields = Record<string, string>
 
+/**
+ * One rejected value, in the shape the service writes it: a list of `{key, message}`, not a
+ * map. `routes/errors.py` builds it from Litestar's own validation errors, so the key is a
+ * field path (`query`, `body.title`) and there may be more than one message for it.
+ */
+type EnvelopeField = { key: string; message: string }
+
 type Envelope = {
   code: string
   message: string
-  fields?: Record<string, unknown>
+  fields?: unknown
 }
 
 export class ApiError extends Error {
@@ -44,16 +51,34 @@ function readEnvelope(body: unknown): Envelope | null {
   const { code, message, fields } = error as { code?: unknown; message?: unknown; fields?: unknown }
   if (typeof code !== 'string' || typeof message !== 'string') return null
   const parsed: Envelope = { code, message }
-  if (typeof fields === 'object' && fields !== null) {
-    parsed.fields = fields as Record<string, unknown>
-  }
+  if (typeof fields === 'object' && fields !== null) parsed.fields = fields
   return parsed
 }
 
-function readFields(fields: Record<string, unknown> | undefined): ApiErrorFields {
+/**
+ * The refusals a form can act on, flattened to one sentence per field.
+ *
+ * The service sends a list (`[{key, message}]`); a map is accepted too, because that is the
+ * shape a hand-written refusal tends to take and reading it costs one branch. Both become
+ * the same `fields`, and two complaints about one field are joined rather than overwritten.
+ */
+function readFields(fields: unknown): ApiErrorFields {
   const result: ApiErrorFields = {}
-  for (const [name, value] of Object.entries(fields ?? {})) {
-    result[name] = Array.isArray(value) ? value.join('; ') : String(value)
+  const add = (name: string, message: string) => {
+    const previous = result[name]
+    result[name] = previous ? `${previous}; ${message}` : message
+  }
+  if (Array.isArray(fields)) {
+    for (const field of fields as readonly Partial<EnvelopeField>[]) {
+      if (typeof field?.key !== 'string') continue
+      add(field.key, typeof field.message === 'string' ? field.message : '')
+    }
+    return result
+  }
+  if (typeof fields === 'object' && fields !== null) {
+    for (const [name, value] of Object.entries(fields as Record<string, unknown>)) {
+      add(name, Array.isArray(value) ? value.join('; ') : String(value))
+    }
   }
   return result
 }

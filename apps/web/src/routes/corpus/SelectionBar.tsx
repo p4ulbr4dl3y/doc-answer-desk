@@ -1,6 +1,7 @@
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
 import { documentsLabel } from '@/lib/format'
+import { BOUNDS } from '@/lib/wire'
 
 /**
  * The bar that appears when rows are selected: what is picked on the left, what can be
@@ -28,7 +29,6 @@ export function SelectionBar({
   onTagValue,
   onAssignTag,
   assignable,
-  progress,
   error,
 }: {
   count: number
@@ -40,7 +40,7 @@ export function SelectionBar({
   onTagsOpen: (open: boolean) => void
   confirm: boolean
   onConfirmDelete: (open: boolean) => void
-  /** The route's loop over the selected ids: one request per document. */
+  /** Enqueue the selected documents as one job. */
   onDelete: () => void
   onAsk: () => void
   onClear: () => void
@@ -50,7 +50,6 @@ export function SelectionBar({
   onTagValue: (value: string) => void
   onAssignTag: () => void
   assignable: boolean
-  progress: { done: number; total: number } | null
   error: string | null
 }) {
   return (
@@ -154,7 +153,7 @@ export function SelectionBar({
               value={tagKey}
               onChange={(event) => onTagKey(event.target.value)}
               placeholder="коллекция"
-              maxLength={64}
+              maxLength={BOUNDS.maxDocumentAttrChars}
               className="field mt-1 block w-full"
             />
           </label>
@@ -164,7 +163,7 @@ export function SelectionBar({
               value={tagValue}
               onChange={(event) => onTagValue(event.target.value)}
               placeholder="2026"
-              maxLength={64}
+              maxLength={BOUNDS.maxDocumentAttrChars}
               className="field mt-1 block w-full"
             />
           </label>
@@ -180,11 +179,6 @@ export function SelectionBar({
         </form>
       ) : null}
 
-      {progress ? (
-        <p role="status" className="numeric font-mono text-caption text-ink-faint">
-          Обработка {progress.done} из {progress.total}
-        </p>
-      ) : null}
       {error ? (
         <p role="alert" className="text-caption text-rust">
           {error}

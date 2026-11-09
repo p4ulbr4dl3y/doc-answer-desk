@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from ocrrag_core import estimate_tokens, reciprocal_rank_fusion
+from ocrrag_core import document_display_name, estimate_tokens, reciprocal_rank_fusion
 from ocrrag_core.eval import (
     citation_precision,
     mean_reciprocal_rank,
@@ -130,3 +130,34 @@ def test_ndcg_rewards_higher_grades():
 def test_citation_precision():
     assert citation_precision(["a", "b"], {"a"}) == 0.5
     assert citation_precision([], {"a"}) == 0.0
+
+
+class TestOneNamePerDocument:
+    """The precedence the browser, the corpus cursor and the CLI each used to spell out.
+
+    They disagreed: the browser read the OCR heading second, the cursor sorted without it,
+    so a document named only by its heading was listed under the heading and ordered as if
+    it had no name at all.
+    """
+
+    def test_a_typed_title_wins_over_what_the_ocr_read(self):
+        assert document_display_name("Акт приёма", "АКТ", "scan.pdf") == "Акт приёма"
+
+    def test_the_heading_is_second_and_the_file_only_third(self):
+        assert document_display_name("", "АКТ", "scan.pdf") == "АКТ"
+        assert document_display_name("", "", "scan.pdf") == "scan.pdf"
+
+    def test_a_file_name_is_its_last_segment_on_either_platform(self):
+        assert document_display_name(source_name="a/b/scan.pdf") == "scan.pdf"
+        assert document_display_name(source="a\\b\\scan.pdf") == "scan.pdf"
+
+    def test_the_id_is_the_last_honest_answer(self):
+        assert document_display_name(document_id="3f2c") == "3f2c"
+
+    def test_a_slug_is_not_prettified_into_a_name(self):
+        assert document_display_name(source_name="   ") == ""
+
+    def test_a_connector_key_is_reduced_to_its_file(self):
+        assert (
+            document_display_name(source="s3://bucket/pipeline__host__act-41.pdf") == "act-41.pdf"
+        )

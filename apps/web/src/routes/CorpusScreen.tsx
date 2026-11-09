@@ -5,7 +5,7 @@ import {
   can,
   documentsOf,
   useCorpusIndex,
-  useDeleteDocument,
+  useBatchDocuments,
   useMe,
   useUpdateDocumentMeta,
 } from '@/api/queries'
@@ -35,6 +35,7 @@ import {
   fileLabel,
 } from '@/lib/format'
 import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
+import { BOUNDS } from '@/lib/wire'
 import type { CorpusSortOption } from '@/lib/search'
 import { useChromeInset } from '@/hooks/useChromeInset'
 import { usePageTitle } from '@/hooks/usePageTitle'
@@ -44,16 +45,13 @@ const SORTS: Record<CorpusSortOption, string> = {
   pages: 'По числу страниц',
 }
 
-/** What a bulk action is doing, so a loop of requests is not a frozen screen. */
-type Progress = { done: number; total: number }
-
 export function CorpusScreen() {
   usePageTitle('Документы')
   const me = useMe()
   const navigate = useNavigate()
   const search = useSearch({ from: '/corpus' })
   const meta = useUpdateDocumentMeta()
-  const remove = useDeleteDocument()
+  const batch = useBatchDocuments()
 
   const [query, setQuery] = useState('')
   // Ordering lives in the URL with the filters: a link that names a corpus page has to
@@ -64,7 +62,6 @@ export function CorpusScreen() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [tagKey, setTagKey] = useState('')
   const [tagValue, setTagValue] = useState('')
-  const [progress, setProgress] = useState<Progress | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -94,17 +91,12 @@ export function CorpusScreen() {
   const total = page?.total ?? 0
   // The server applied the chips before the cursor: what arrived is what the filters leave.
   const shown = documents
-  // Six documents in this corpus are titled "ПРИКАЗЫВАЮ:" and three "ПУБЛИЧНАЯ ОФЕРТА";
-  // there the file name is the only thing that tells one row from another. Everywhere else
-  // it is the ingest's key printed under a name that already said it. The picker obeys the
-  // same rule, so both surfaces name a document the same way.
+  // A file name distinguishes rows whose titles collide, as in the picker.
   const colliding = useMemo(
     () => collidingNames(shown.map((document) => documentName(document))),
     [shown],
   )
-  // The file name is the difference between twins, and the part they share is printed — and
-  // cut — once per twin. The list is the only place that sees both, so it hands each row the
-  // part that differs and nothing else.
+  // Show only the distinguishing part of colliding file names.
   const sourceLabels = useMemo(
     () =>
       elideUnderNames(
@@ -156,7 +148,7 @@ export function CorpusScreen() {
         : documentsLabel(total)
 
   const canEdit = can(me.data, 'ingest')
-  const busy = progress !== null
+  const busy = batch.isPending
 
   function narrow(patch: { origins?: string[]; tags?: string[] }) {
     void navigate({
@@ -225,39 +217,48 @@ export function CorpusScreen() {
     const value = tagValue.trim()
     if (!key || selectedIds.length === 0 || busy) return
     setActionError(null)
-    setProgress({ done: 0, total: selectedIds.length })
+    if (selectedIds.length > BOUNDS.maxFilterDocuments) {
+      setActionError(
+        `За один раз можно обработать не более ${BOUNDS.maxFilterDocuments} документов.`,
+      )
+      return
+    }
     try {
-      // One request per document: the API edits one row, and a loop shows real progress
-      // instead of a batch endpoint nobody else needs yet.
-      for (const [done, documentId] of selectedIds.entries()) {
-        await meta.mutateAsync({ documentId, attrs: { [key]: value } })
-        setProgress({ done: done + 1, total: selectedIds.length })
-      }
+      const job = await batch.mutateAsync({
+        action: value ? 'tag' : 'untag',
+        document_ids: selectedIds,
+        attrs: { [key]: value },
+      })
       setTagKey('')
       setTagValue('')
       setSelected(new Set())
       setTagsOpen(false)
+      void navigate({ to: '/queue', search: { job: job.job_id } })
     } catch {
       setActionError('Тег не назначился. Попробуйте ещё раз.')
-    } finally {
-      setProgress(null)
     }
   }
 
   async function deleteSelected() {
     if (selectedIds.length === 0 || busy) return
     setActionError(null)
-    setProgress({ done: 0, total: selectedIds.length })
+    if (selectedIds.length > BOUNDS.maxFilterDocuments) {
+      setActionError(
+        `За один раз можно обработать не более ${BOUNDS.maxFilterDocuments} документов.`,
+      )
+      return
+    }
     try {
-      for (const [done, documentId] of selectedIds.entries()) {
-        await remove.mutateAsync(documentId)
-        setProgress({ done: done + 1, total: selectedIds.length })
-      }
+      const job = await batch.mutateAsync({
+        action: 'delete',
+        document_ids: selectedIds,
+        attrs: {},
+      })
       setSelected(new Set())
+      void navigate({ to: '/queue', search: { job: job.job_id } })
     } catch {
-      setActionError('Не всё удалилось. Попробуйте ещё раз.')
+      setActionError('Не удалось создать задание. Попробуйте ещё раз.')
     } finally {
-      setProgress(null)
       setConfirmDelete(false)
     }
   }
@@ -338,7 +339,6 @@ export function CorpusScreen() {
           onTagValue={setTagValue}
           onAssignTag={() => void assignTag()}
           assignable={!busy && tagKey.trim().length > 0}
-          progress={progress}
           error={actionError}
         />
       ) : null}

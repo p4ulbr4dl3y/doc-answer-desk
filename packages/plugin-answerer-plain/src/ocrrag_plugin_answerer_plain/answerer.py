@@ -34,6 +34,7 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_answer import (
+    answer_body,
     append_history,
     citation_markers,
     has_denial,
@@ -61,7 +62,6 @@ _TRACE_LOCK = threading.Lock()
 
 REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
-TRUNCATED_MARKER = "\n\n[ответ обрезан по лимиту токенов]"
 REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
 
 
@@ -342,12 +342,13 @@ class PlainAnswerer:
 
         if not text:
             text = EMPTY_ANSWER
-        elif truncated:
-            text += TRUNCATED_MARKER
 
+        # The reader's copy is laid out where the markers were resolved (ADR-0078): a number
+        # instead of a hash, invented markers dropped. `text` stays the log.
         return Answer(
             text=text,
             citations=tuple(citations),
+            body=answer_body(text, citations),
             grounding="answerer",
             refused=refused,
             truncated=truncated,
@@ -355,6 +356,9 @@ class PlainAnswerer:
                 "llm_calls": str(stats.llm_calls),
                 "history_citations": str(len(earlier)),
                 "citations": "model" if citations else "none",
+                # Truncation is the typed flag; the fact is recorded for the log, not glued
+                # into the sentence a person is reading.
+                "truncation": "marker" if truncated else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "context_overflow": "true" if stats.context_overflow else "false",
                 "verdict": (

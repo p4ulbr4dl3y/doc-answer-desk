@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { envelope, refuse } from '../../e2e/fixtures/errors'
+import type { ErrorCode } from '../../e2e/fixtures/errors'
 import {
   ApiError,
   describeError,
@@ -114,5 +116,60 @@ describe('describeError', () => {
       'Не удалось выполнить действие. Попробуйте ещё раз.',
     )
     expect(describeError('plain')).toBe('Не удалось выполнить действие. Попробуйте ещё раз.')
+  })
+})
+
+/**
+ * The fixture and the client read one envelope.
+ *
+ * Every imagined refusal in the picture stand and the flows travels through
+ * `e2e/fixtures/errors.ts`; the app reads it through `toApiError`. Two copies of the shape
+ * would drift silently: the fixtures would keep answering a `detail`, the client would keep
+ * falling back to `HTTP<status>`, and every e2e would stay green while checking a sentence
+ * no real refusal ever produces.
+ */
+describe('the e2e fixture speaks the envelope the client parses', () => {
+  const CODES: ErrorCode[] = [
+    'ConfigError',
+    'Forbidden',
+    'JobConflict',
+    'JobQueueFull',
+    'LayoutConflict',
+    'NotFound',
+    'SourceGone',
+    'Unauthenticated',
+    'ValidationError',
+  ]
+
+  it.each(CODES)('keeps the code %s on the way in', (code) => {
+    const error = toApiError(409, envelope(code, 'служебный текст'), null)
+    expect(error.code).toBe(code)
+    expect(error.message).toBe('служебный текст')
+  })
+
+  it('carries a field list without losing it', () => {
+    const error = toApiError(
+      400,
+      envelope('ValidationError', 'invalid request', [{ key: 'query', message: 'too long' }]),
+      null,
+    )
+    expect(error.code).toBe('ValidationError')
+    expect(error.fields).toEqual({ query: 'too long' })
+  })
+
+  it('is what `refuse` puts on the wire', async () => {
+    // The handler is the other half of the fixture: a body assembled here must be the body
+    // the routes answer with, so the check reads the handler's own JSON.
+    let body = ''
+    const route = {
+      fulfill: ({ body: sent }: { body?: string }) => {
+        body = sent ?? ''
+        return Promise.resolve()
+      },
+    }
+    await refuse(409, 'LayoutConflict', 'revision 3 is stale')(route as never)
+    const error = toApiError(409, JSON.parse(body), null)
+    expect(error.code).toBe('LayoutConflict')
+    expect(error.message).toBe('revision 3 is stale')
   })
 })

@@ -21,6 +21,7 @@ const PAGE: Page = {
       block_id: 'b1',
       type: 'text',
       text: 'Оплата в течение 30 дней',
+      text_plain: 'Оплата в течение 30 дней',
       bbox: [100, 200, 300, 500],
       tables: [],
     },
@@ -28,10 +29,17 @@ const PAGE: Page = {
       block_id: 'b2',
       type: 'text',
       text: 'Подписи сторон',
+      text_plain: 'Подписи сторон',
       bbox: [400, 800, 900, 900],
       tables: [],
     },
-    { block_id: 'b0', type: 'text', text: 'Без координат', tables: [] },
+    {
+      block_id: 'b0',
+      type: 'text',
+      text: 'Без координат',
+      text_plain: 'Без координат',
+      tables: [],
+    },
   ],
 }
 

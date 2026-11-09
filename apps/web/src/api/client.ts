@@ -159,7 +159,10 @@ export function search(body: {
     client.POST('/v1/search', {
       body: {
         query: body.query,
-        k: body.k ?? 10,
+        // Omitted, not filled in: the default window is the server's `DEFAULT_SEARCH_K`,
+        // and a client that sent its own copy would keep answering with the old number
+        // after the server changed it.
+        k: body.k ?? null,
         candidates: body.candidates ?? null,
         max_per_document: body.maxPerDocument ?? null,
         document_ids: body.documentIds ?? [],

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 
+import { refuse } from './fixtures/errors'
+
 /**
  * The live turn, proved without a backend.
  *
@@ -259,4 +261,138 @@ test('a refused rename is an error, not a silent rename', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Название диалога' })).toHaveValue('Другое имя')
   await page.getByRole('button', { name: 'Отмена' }).click()
   await expect(page.getByRole('heading', { name: 'Акт' })).toBeVisible()
+})
+
+/** One page with one block: enough to open the editor and write it. */
+const PAGE_LAYOUT = {
+  namespace: 'default',
+  document_id: 'doc-1',
+  source: 'upload:akt.pdf',
+  source_name: 'akt.pdf',
+  content_hash: 'a'.repeat(64),
+  media_type: 'application/pdf',
+  title: 'Акт приёма',
+  title_source: 'ocr',
+  heading: '',
+  origin: 'upload',
+  page_count: 1,
+  pages: [
+    {
+      index: 0,
+      width: 1000,
+      height: 1400,
+      blocks: [
+        {
+          block_id: 'b1',
+          type: 'text',
+          text: 'Акт подписан сторонами.',
+          bbox: [100, 200, 900, 300],
+          tables: [],
+        },
+      ],
+    },
+  ],
+}
+
+const REVIEW = {
+  namespace: 'default',
+  document_id: 'doc-1',
+  checked: 1,
+  corrected: 0,
+  pages: [{ index: 0, revision: 3, words: '', note: '', reasons: ['order'] }],
+}
+
+/**
+ * Two people on one page: the second save is refused, and the draft stays.
+ *
+ * «Правка» is the one screen that writes a human reading over the machine's, so its refusal
+ * is the one the reader must be able to act on: `LayoutConflict` is not a failure to retry —
+ * the page moved on — and the editor keeps the typed text instead of closing on it.
+ */
+test('a stale page is a conflict the editor keeps open, not a failed save', async ({ page }) => {
+  await page.route('**/me', (route) => route.fulfill({ json: ME }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
+  await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  // The page window and the page list: one document, so the screen opens the text column.
+  await page.route('**/documents/doc-1/pages?*', (route) => route.fulfill({ json: PAGE_LAYOUT }))
+  await page.route('**/documents/doc-1/review*', (route) => route.fulfill({ json: REVIEW }))
+  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route(
+    '**/documents/doc-1/pages/*/layout',
+    refuse(409, 'LayoutConflict', 'revision 3 is stale'),
+  )
+
+  await page.goto('/corpus/doc-1?page_from=0&page_to=0')
+
+  await page.getByRole('button', { name: /Правка/ }).click()
+  await page.getByRole('textbox', { name: 'Текст блока 1' }).fill('Акт подписан обеими сторонами.')
+  await page.getByRole('button', { name: 'Сохранить' }).click()
+
+  // The typed reading is still there: a conflict is not a reason to lose the correction.
+  await expect(page.getByRole('textbox', { name: 'Текст блока 1' })).toHaveValue(
+    'Акт подписан обеими сторонами.',
+  )
+  const conflict = page.locator('[data-layout-conflict]')
+  await expect(conflict).toBeVisible()
+  await expect(conflict).toContainText('Страницу уже поправили')
+  // The transport text belongs to the log.
+  await expect(page.getByText('revision 3 is stale')).toHaveCount(0)
+  // And the way out is offered: re-reading the page is the only move that can succeed.
+  await expect(page.getByRole('button', { name: 'Перечитать страницу' })).toBeVisible()
+})
+
+test('renaming after an answer does not duplicate the live pair', async ({ page }) => {
+  let answered = false
+  let title = 'Акт'
+  await fixtures(page)
+  await page.route('**/sessions/*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      title = (route.request().postDataJSON() as { title: string }).title
+      return route.fulfill({ json: { ...SESSION_DETAIL.session, title } })
+    }
+    return route.fulfill({
+      json: {
+        ...SESSION_DETAIL,
+        session: { ...SESSION_DETAIL.session, title },
+        messages: answered
+          ? [
+              ...SESSION_DETAIL.messages,
+              {
+                seq: 3,
+                role: 'user',
+                text: 'что написано в акте',
+                ts: '2026-11-01T08:01:00Z',
+                citations: [],
+              },
+              {
+                seq: 6,
+                role: 'assistant',
+                text: 'Новый ответ.',
+                ts: '2026-11-01T08:01:01Z',
+                citations: [],
+                steps: [],
+              },
+            ]
+          : SESSION_DETAIL.messages,
+      },
+    })
+  })
+  await page.route('**/ask/stream', async (route) => {
+    answered = true
+    const body =
+      `event: answer\n` +
+      `data: ${JSON.stringify({ namespace: 'default', session: 'session-1', question_seq: 3, message_seq: 6, answer: { text: 'Новый ответ.', citations: [], grounding: 'answerer', attrs: {} } })}\n\n`
+    await route.fulfill({ status: 200, contentType: 'text/event-stream', body })
+  })
+  await page.goto('/chat/session-1')
+  await page.getByRole('textbox', { name: 'Вопрос' }).fill('что написано в акте')
+  await page.getByRole('button', { name: 'Спросить', exact: true }).click()
+  await expect(page.getByText('Новый ответ.', { exact: true })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Действия с диалогом' }).click()
+  await page.getByRole('menuitem', { name: 'Переименовать' }).click()
+  await page.getByRole('textbox', { name: 'Название диалога' }).fill('Новое название')
+  await page.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(page.getByRole('heading', { name: 'Новое название' })).toBeVisible()
+  await expect(page.getByText('Новый ответ.', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('что написано в акте', { exact: true })).toHaveCount(1)
 })

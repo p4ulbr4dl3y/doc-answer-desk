@@ -6,24 +6,31 @@
  * not `NaN` deep inside a request.
  */
 
-import type { SearchHit } from '@/api/types'
-import { cleanSnippet } from '@/lib/answer'
 import { ORIGINS, parseTag } from '@/lib/corpus'
 import type { Origin } from '@/lib/corpus'
-import { matchCount, queryPattern } from '@/lib/document'
+import { BOUNDS } from '@/lib/wire'
+import { listValue } from './search-params'
+export { stringifySearch } from './search-params'
 
 /**
  * One request, one corpus, in the normal case: a few hundred documents is a page a browser
  * draws without complaint, and a list that is fully loaded can state its size honestly
  * ("100 документов · 4 380 страниц"). Pagination is for the corpus that outgrows this.
  */
-export const CORPUS_PAGE_SIZE = 200
-export const MAX_PAGE_SIZE = 200
+export const CORPUS_PAGE_SIZE = BOUNDS.maxPageSize
+export const MAX_PAGE_SIZE = BOUNDS.maxPageSize
 
-/** The same bounds the API enforces (`services/src/ocrrag_services/service.py`). */
-export const DEFAULT_SEARCH_K = 10
-export const MAX_SEARCH_K = 50
-export const MAX_SEARCH_CANDIDATES = 200
+/**
+ * The bounds the API enforces, read from the module generated off `services.policy`.
+ *
+ * These were five hand-written numbers above a comment saying they matched the API — which
+ * is a copy with a promise attached, and a promise is not a gate. A change on the server now
+ * changes `wire.ts`, and `make ui-check` fails until this file is regenerated.
+ */
+export const DEFAULT_SEARCH_K = BOUNDS.defaultSearchK
+export const MIN_SEARCH_K = BOUNDS.minSearchK
+export const MAX_SEARCH_K = BOUNDS.maxSearchK
+export const MAX_SEARCH_CANDIDATES = BOUNDS.maxSearchCandidates
 
 type Raw = Record<string, unknown>
 
@@ -156,51 +163,6 @@ export function queueSearch(raw: Raw): QueueSearch {
   return job ? { job } : {}
 }
 
-/**
- * Document ids may arrive as `?docs=a,b` (a readable link) or as `?docs=a&docs=b`
- * (a library default). Both mean the same set, and neither may produce an empty token.
- */
-function listValue(value: unknown): string[] {
-  const values = Array.isArray(value) ? value : [value]
-  return values
-    .flatMap((item) => {
-      if (typeof item !== 'string') return []
-      // A library default encodes arrays as JSON; a hand-written link uses commas. Both
-      // mean the same list, and neither may leak brackets into a document id.
-      const text = item.trim()
-      if (text.startsWith('[')) {
-        try {
-          const parsed: unknown = JSON.parse(text)
-          if (Array.isArray(parsed)) return parsed.filter((one) => typeof one === 'string')
-        } catch {
-          return [text]
-        }
-      }
-      return text.split(',')
-    })
-    .map((item) => item.trim())
-    .filter(Boolean)
-}
-
-/**
- * Readable links: `?docs=doc-1,doc-2`, not `?docs=["doc-1","doc-2"]`. The router uses this
- * for every screen, so no route has to remember how arrays are spelled in a URL.
- */
-export function stringifySearch(search: Record<string, unknown>): string {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(search)) {
-    if (value === undefined || value === null || value === '') continue
-    if (Array.isArray(value)) {
-      const items = value.filter((item) => typeof item === 'string' && item.trim())
-      if (items.length > 0) params.set(key, items.join(','))
-      continue
-    }
-    params.set(key, String(value))
-  }
-  const text = params.toString()
-  return text ? `?${text}` : ''
-}
-
 export function searchSearch(raw: Raw): SearchSearch {
   const search: SearchSearch = {}
   const q = cursorValue(raw.q)
@@ -239,60 +201,4 @@ export function chatSearch(raw: Raw): ChatSearch {
   const tab = cursorValue(raw.tab)
   if (tab) search.tab = tab
   return search
-}
-
-/**
- * How a match was found, in words a reader of documents understands. The kind is data on
- * the wire; `cosine`, `rrf` and `bm25` never reach the screen.
- */
-export function matchKindLabel(kind: string): string {
-  switch (kind) {
-    case 'cosine':
-      return 'по смыслу'
-    case 'rerank':
-      return 'уточнённый'
-    case 'lexical':
-    case 'bm25':
-      return 'по словам'
-    case 'rrf':
-      return 'смешанный'
-    default:
-      return 'найденный'
-  }
-}
-
-/**
- * Retrieval always answers with `k` nearest fragments, however far away they are: a typo
- * comes back as ten confident-looking places. The screen may not invent a relevance
- * floor, but it can state what it can see - whether the words are in the text at all.
- *
- * `exact` holds the fragments where a word from the query actually appears; `related`
- * holds what the reranker thought was close. Order inside each is the server's.
- *
- * Presence is judged on the window the row prints (`snippet`), not on the whole chunk: the
- * row marks the words it shows, so a chunk whose match lies past the window would claim a
- * match it does not display. A window the server could not choose by stem is the head of
- * the chunk - which is exactly the case where the words are somewhere else.
- */
-export function splitHits(
-  hits: readonly SearchHit[],
-  query: string,
-): { exact: SearchHit[]; related: SearchHit[] } {
-  const pattern = queryPattern(query)
-  const exact: SearchHit[] = []
-  const related: SearchHit[] = []
-  // Overlapping chunk windows repeat the same paragraph inside one document; a place that
-  // says the same thing twice is one place, not two rows.
-  const seen = new Set<string>()
-  for (const hit of hits) {
-    const text = cleanSnippet(hit.snippet || hit.text)
-    const key = `${hit.document_id}|${text.toLocaleLowerCase('ru-RU').slice(0, 160)}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    // A query of one letter has no words to look for, so nothing can be claimed about
-    // whether they are present: the list is shown as it came.
-    const marked = pattern ? matchCount(text, pattern) > 0 : true
-    ;(marked ? exact : related).push(hit)
-  }
-  return { exact, related }
 }

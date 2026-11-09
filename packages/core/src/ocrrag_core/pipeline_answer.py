@@ -420,6 +420,9 @@ def _finalize(pipeline: Pipeline, answer: Answer, hits: list[Hit]) -> Answer:
             snippet=citation_snippet(hit.chunk.text, claim=answer.text),
             source=hit.source,
             block_ids=hit.chunk.block_ids,
+            # An auto-citation exists because the answer marked no evidence of its own, so
+            # there is no sentence to quote: the claim stays empty and the dock shows the
+            # snippet alone, as it did before.
         )
         for hit in hits[: pipeline.spec.options.answer.max_citations]
     )

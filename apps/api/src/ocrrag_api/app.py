@@ -326,7 +326,7 @@ def _key_id_of(principal: Principal) -> str | None:
 def _usage_bucket(request: Request) -> Bucket | None:
     """Count a call under the same name whichever spelling it used."""
     path = unversioned_path(request.url.path)
-    if request.method == "POST" and path == "/documents":
+    if request.method == "POST" and path in ("/documents", "/documents/uploads"):
         return "uploads"
     return _USAGE_BUCKETS.get(path)
 

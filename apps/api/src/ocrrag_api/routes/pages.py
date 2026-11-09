@@ -117,7 +117,7 @@ async def put_page_layout(
         principal,
         document_id,
         index,
-        data.page,
+        data.page.to_view(),
         expected_revision=data.expected_revision,
     )
 
@@ -268,6 +268,7 @@ def _pages_response(view: DocumentPages) -> PagesResponse:
         origin=view.origin,
         page_count=view.page_count,
         pages=tuple(_page_response(page) for page in view.pages),
+        display_name=view.display_name,
     )
 
 
@@ -285,6 +286,7 @@ def _block_response(block: BlockView) -> BlockResponse:
         block_id=block.block_id,
         type=block.type,
         text=block.text,
+        text_plain=block.text_plain,
         bbox=list(block.bbox) if block.bbox is not None else None,
         tables=tuple(_table_response(table) for table in block.tables),
     )

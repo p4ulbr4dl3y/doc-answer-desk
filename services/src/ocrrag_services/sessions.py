@@ -12,7 +12,7 @@ that needs one - asking.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Self
 
@@ -140,6 +140,7 @@ class ChatService:
         title: str = "",
         escalate: bool = False,
         progress: ProgressSink | None = None,
+        on_recorded: Callable[[int, int], None] | None = None,
     ) -> Answer:
         """Read history, journal the question, ask, journal the answer.
 
@@ -163,7 +164,7 @@ class ChatService:
         self._check_owner(session_id, started, principal)
         self._check_identity(session_id, started, pipeline)
         history = await self._log.history(session_id, limit=self._history_limit)
-        await self._log.append(session_id, UserMessage(text=query))
+        question = await self._log.append(session_id, UserMessage(text=query))
         events: list[ProgressEvent] = []
 
         def report(event: ProgressEvent) -> None:
@@ -183,11 +184,12 @@ class ChatService:
             progress=report,
         )
         await self._journal_steps(session_id, events)
-        await self._log.append(
+        recorded = await self._log.append(
             session_id,
             AssistantMessage(
                 text=answer.text,
                 citations=answer.citations,
+                body=answer.body,
                 attrs=answer.attrs,
                 grounding=answer.grounding,
                 refused=answer.refused,
@@ -195,6 +197,8 @@ class ChatService:
                 escalation=answer.escalation,
             ),
         )
+        if on_recorded is not None:
+            on_recorded(question.seq, recorded.seq)
         return answer
 
     async def _journal_steps(self, session_id: str, events: Sequence[ProgressEvent]) -> None:

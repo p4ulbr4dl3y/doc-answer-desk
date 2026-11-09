@@ -211,24 +211,17 @@ export function fileLabel(source: string): string {
 }
 
 /**
- * How a document is named on screen: its own title when the OCR found one, else the source
- * name the ingest recorded, else an honest "Документ без названия". A client must not
- * invent a name from a slug, a hash or the first line of text (ADR-0032).
+ * The name a document is printed under: the one the server decided.
+ *
+ * The precedence used to be written here, and the corpus cursor and the CLI each carried a
+ * copy that disagreed, so one document had two names. The rule is now
+ * `ocrrag_core.titles.document_display_name`, and it travels as `display_name`. This
+ * function prints that value and nothing else: a payload without one gets the honest
+ * "Документ без названия" rather than a name the browser invented from a slug or a hash
+ * (ADR-0032).
  */
-export function documentName(doc: {
-  document_id: string
-  title?: string | undefined
-  heading?: string | undefined
-  source_name?: string | undefined
-  source?: string | undefined
-}): string {
-  return (
-    doc.title ||
-    doc.heading ||
-    fileLabel(doc.source_name ?? '') ||
-    fileLabel(doc.source ?? '') ||
-    'Документ без названия'
-  )
+export function documentName(doc: { display_name?: string | undefined }): string {
+  return doc.display_name?.trim() || 'Документ без названия'
 }
 
 /**
@@ -344,8 +337,7 @@ export type DocumentOption = {
  */
 export function documentOption(doc: {
   document_id: string
-  title?: string | undefined
-  heading?: string | undefined
+  display_name?: string | undefined
   source_name?: string | undefined
   source?: string | undefined
 }): DocumentOption {
@@ -359,6 +351,7 @@ export function documentOption(doc: {
 export function documentNames(
   documents: readonly {
     document_id: string
+    display_name?: string | undefined
     title?: string | undefined
     source_name?: string | undefined
     source?: string | undefined
@@ -510,9 +503,7 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
   const names = jobNames(job)
   switch (job.kind) {
     case 'upload':
-      // No prefix: this card only ever appears on the "Загрузка документов" screen, so
-      // "Загрузка:" repeated the page's own heading above the file it was about.
-      return names[0] ?? 'Загрузка документа'
+      return names.length > 1 ? `${names.length} файлов` : (names[0] ?? 'Загрузка документа')
     case 'paths':
       if (names.length === 1) return `Файлы: ${names[0]}`
       return names.length === 0
@@ -525,9 +516,9 @@ export function jobGoalLabel(job: { kind: JobKind; targets: readonly string[] })
         : `Источник: ${names.length} ${plural(names.length, 'файл', 'файла', 'файлов')}`
     case 'corpus':
       return 'Все документы'
+    case 'batch':
+      return `Операция с документами: ${names.length}`
     case 'reread':
-      // A re-read is about one document, and the job carries what a person calls it: the
-      // same name the corpus list shows, not the content hash (ADR-0044).
       return names[0] ? `Распознать заново: ${names[0]}` : 'Распознать заново документ'
   }
 }
@@ -542,7 +533,7 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
   const many = (count: number) => `${count} ${plural(count, 'файл', 'файла', 'файлов')}`
   switch (job.kind) {
     case 'upload':
-      return only ?? 'Документ с устройства'
+      return names.length > 1 ? many(names.length) : (only ?? 'Документ с устройства')
     case 'paths':
       if (only) return names.length === 1 ? only : many(names.length)
       return 'Файлы на устройстве'
@@ -551,6 +542,8 @@ export function jobNameLabel(job: { kind: JobKind; targets: readonly string[] })
       return 'Все файлы из папки'
     case 'corpus':
       return 'Все документы'
+    case 'batch':
+      return names.length === 1 ? (only ?? 'Документ') : `${names.length} документов`
     case 'reread':
       // The row's own title already says what is happening; here the name is enough.
       return only ?? 'Документ'

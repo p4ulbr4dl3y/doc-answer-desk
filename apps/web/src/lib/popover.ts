@@ -6,7 +6,7 @@ export type Panel = { side: PanelSide; size: number }
 const PANEL_IDEAL = 416
 
 /** Field, a hint and a row or two: under this a chooser is not a chooser. */
-const PANEL_USABLE = 200
+const PANEL_USABLE = 200 // boundary-allow: WB05 ADR-0067
 
 /**
  * Which way a panel leaves the box it measures against, and how tall it may be there. The
@@ -92,7 +92,7 @@ export function panelAnchor(
   viewportWidth: number,
   ideal = 352,
 ): { offset: number; width: number } {
-  const width = Math.round(Math.min(ideal, viewportWidth - 32, Math.max(200, row.width - 16)))
+  const width = Math.round(Math.min(ideal, viewportWidth - 32, Math.max(200, row.width - 16))) // boundary-allow: WB05 ADR-0067
   const hang = Math.max(0, Math.round(row.right - trigger.right))
   return { offset: Math.max(0, Math.min(hang, Math.round(row.width - width - 8))), width }
 }

@@ -14,7 +14,7 @@ import {
 } from './corrections'
 
 function block(id: string, text: string, type = 'text'): PageBlock {
-  return { block_id: id, type, text, bbox: [0, 0, 100, 20], tables: [] }
+  return { block_id: id, type, text, text_plain: text, bbox: [0, 0, 100, 20], tables: [] }
 }
 
 function page(blocks: PageBlock[] = [block('a', 'первый'), block('b', 'второй')]): Page {

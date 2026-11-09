@@ -22,7 +22,8 @@ async def search(
     hits = await state.service.search(
         principal,
         data.query,
-        k=data.k,
+        # Omitted means "the service's default", which is where the number lives.
+        **({} if data.k is None else {"k": data.k}),
         candidates=data.candidates,
         max_per_document=data.max_per_document,
         flt=flt,

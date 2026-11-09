@@ -14,6 +14,7 @@ const hooks = vi.hoisted(() => ({
   useUpdateKey: vi.fn(),
   useRotateKey: vi.fn(),
   useRevokeKey: vi.fn(),
+  usePipeline: vi.fn(),
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/api/queries', () => ({
   useUpdateKey: hooks.useUpdateKey,
   useRotateKey: hooks.useRotateKey,
   useRevokeKey: hooks.useRevokeKey,
+  usePipeline: hooks.usePipeline,
 }))
 
 const ADMIN = { kind: 'token', scopes: ['ask', 'keys:admin'] } as MeResponse
@@ -76,6 +78,9 @@ function given(options: {
   hooks.useUpdateKey.mockReturnValue(mutation(options.update))
   hooks.useRotateKey.mockReturnValue(mutation(options.rotate))
   hooks.useRevokeKey.mockReturnValue(mutation(options.revoke))
+  // The lifetime presets come from `/v1/info`; a test that does not name a ceiling gets the
+  // documented one, which is what the screen shows before the answer arrives.
+  hooks.usePipeline.mockReturnValue({ data: undefined, isError: false })
 }
 
 beforeEach(() => {

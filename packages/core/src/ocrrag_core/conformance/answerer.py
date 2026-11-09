@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from ..ports import Answerer
@@ -59,6 +60,29 @@ async def check_answerer(
                 f"citation {item.chunk_id} lost its blocks: "
                 f"{item.block_ids!r} != {chunk.block_ids!r}"
             )
+        # A claim is the sentence of the answer that leaned on this chunk, so it has to be
+        # in the answer. An empty claim is legal: an auto-citation quotes no sentence, and a
+        # citation carried over from an earlier turn keeps what it had. One the text does
+        # not contain is an answerer inventing its own evidence.
+        if item.claim:
+            assert _flatten(item.claim) in _flatten(answer.text), (
+                f"citation {item.chunk_id} claims a sentence the answer never said: {item.claim!r}"
+            )
+
+    # The reader's body: every number it points at exists, and the prose holds no marker —
+    # a hash a reader cannot open is exactly what `body` exists to remove (ADR-0078). An
+    # empty body is legal: an answerer that lays nothing out leaves the client on `text`.
+    if answer.body:
+        prose = "".join(part.text for part in answer.body if part.kind == "text")
+        assert not _MARKER.search(prose), (
+            "an answer body must not carry chunk markers: they belong in the log"
+        )
+        for part in answer.body:
+            if part.kind == "citation":
+                assert 1 <= part.number <= len(answer.citations), (
+                    f"answer body points at citation {part.number}, "
+                    f"and the answer has {len(answer.citations)}"
+                )
 
     empty = await answerer.answer(query, [], opts or AnswerOptions())
     assert isinstance(empty, Answer), "answerer must handle an empty hit list"
@@ -82,3 +106,11 @@ async def check_answerer(
     # fragments the first pass never saw. Only the return shape is the contract.
     assert again.refused in (None, True, False), "refused must be a bool or None"
     assert again.escalation is None, "an answerer never reports an escalation it did not run"
+
+
+_MARKER = re.compile(r"\[[^\[\]\s]+\]")
+
+
+def _flatten(text: str) -> str:
+    """Text with its whitespace collapsed: a claim is a sentence, not a line break."""
+    return re.sub(r"\s+", " ", text).strip()

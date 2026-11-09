@@ -34,51 +34,15 @@ export type Block = (
   size?: number
 }
 
-const BR = /<br\s*\/?>/gi
-const TAG = /<[^>]+>/g
-
-const ENTITIES: Record<string, string> = {
-  nbsp: ' ',
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  laquo: '«',
-  raquo: '»',
-  mdash: '—',
-  ndash: '–',
-  deg: '°',
-  times: '×',
-  hellip: '…',
-}
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name: string) => {
-    if (name.startsWith('#')) {
-      const code =
-        name[1]?.toLowerCase() === 'x'
-          ? Number.parseInt(name.slice(2), 16)
-          : Number.parseInt(name.slice(1), 10)
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : whole
-    }
-    return ENTITIES[name.toLowerCase()] ?? whole
-  })
-}
-
 /**
- * A block's text is OCR output, not HTML: it may carry inline tags such as `<br/>` or the
- * layout marker `<MERGE>`. Removing markup is presentation, not interpretation; entities
- * are decoded because OCR writes them.
+ * A block's text arrives as the reader reads it: the server sends `text_plain` next to the
+ * stored markup (`plain_text`, ADR-0031), so nothing here removes tags or decodes entities.
+ *
+ * What is left is the layout: a heading sometimes arrives with its markdown marker still
+ * attached, and a space before a comma is the column boundary, not the language.
  */
 function blockText(text: string): string {
-  const flat = decodeEntities(text.replace(BR, '\n').replace(TAG, '')).replaceAll('\u00a0', ' ')
-  // A heading sometimes arrives with its markdown marker still attached — `## Обращение к
-  // акционерам`. The page shows words, not notation, so the marker goes before layout.
-  // A space before a comma is an artefact of the layout, not of the language.
-  return flat
+  return text
     .replace(/(^|\n)#{1,6}\s+/g, '$1')
     .replace(/[ \t\n]+([,.;:!?])/g, '$1')
     .trim()
@@ -182,7 +146,10 @@ export function pageBlocks(page: Page): Block[] {
       }
       continue
     }
-    const text = blockText(block.text)
+    // `text_plain` is the field the server fills. A server that does not send it yet is the
+    // only reason to fall back, and then a tag is still not a word: the fallback drops tags
+    // and everything else (a row's cells, an entity) waits for the field.
+    const text = blockText(block.text_plain || block.text.replace(/<[^>]*>/g, ' '))
     if (!text) continue
     const kind =
       block.type === 'title' ? 'heading' : block.type === 'footnote' ? 'note' : 'paragraph'
@@ -271,7 +238,7 @@ export type Segment = { text: string; hit: boolean }
  * оплаты" must mark "Срок ... оплата", or a search marks nothing on the very pages it
  * found. The stem is the word with the inflection cut off, not a dictionary lemma.
  */
-function stem(token: string): string {
+export function stem(token: string): string {
   if (token.length >= 7) return token.slice(0, -2)
   if (token.length >= 5) return token.slice(0, -1)
   return token

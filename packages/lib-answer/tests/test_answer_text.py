@@ -159,6 +159,25 @@ def test_a_citation_carries_the_blocks_of_its_chunk():
     assert resolve_citations(["a1"], seen)[0].block_ids == ("b1", "b2")
 
 
+def test_a_citation_carries_the_sentence_that_cited_it():
+    """The claim is the sentence the reader checks against the passage, and it is cut here.
+
+    The browser used to cut it again with its own sentence rules — after `parseAnswer` had
+    removed the markers, so it was reconstructing a boundary it could no longer see.
+    """
+    seen = {"a1": hit("a1", "аренда 100")}
+    text = "Первое утверждение. Аренда стоит сто рублей [a1] и это в договоре."
+    resolved = resolve_citations(["a1"], seen, text=text)
+    assert resolved[0].claim == "Аренда стоит сто рублей и это в договоре."
+
+
+def test_a_citation_without_prose_has_no_claim():
+    """An auto-citation quotes no sentence: the field is empty, not guessed."""
+    seen = {"a1": hit("a1", "текст")}
+    assert resolve_citations(["a1"], seen)[0].claim == ""
+    assert resolve_citations(["a1"], seen, text="")[0].claim == ""
+
+
 def test_citations_fall_back_to_earlier_turns():
     earlier = Citation(document_id="d", chunk_id="old", page_from=0, page_to=0, snippet="s")
     turns = (Turn(role="assistant", text="[old]", citations=(earlier,)),)

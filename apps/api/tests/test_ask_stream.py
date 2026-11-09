@@ -193,3 +193,13 @@ def test_an_answerer_failure_ends_the_stream_with_an_error_and_closes_the_turn(
     assert [event["type"] for event in events] == ["session", "user", "assistant"]
     assert events[-1]["attrs"]["error"] == "TransientError"
     assert events[-1]["attrs"]["message"] == "model is unavailable"
+
+
+def test_stream_identity_is_the_recorded_message(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/ask/stream", json={"query": "same question", "session": "s1"})
+    assert response.status_code == 200
+    answer = next(payload for event, payload in _sse_frames(response.content) if event == "answer")
+    events = _journal(tmp_path / "sessions" / "s1.jsonl")
+    assert any(e["seq"] == answer["question_seq"] and e["type"] == "user" for e in events)
+    assert any(e["seq"] == answer["message_seq"] and e["type"] == "assistant" for e in events)

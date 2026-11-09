@@ -5,6 +5,7 @@ import {
   useCreateKey,
   useKeys,
   useMe,
+  usePipeline,
   useRevokeKey,
   useRotateKey,
   useUpdateKey,
@@ -20,10 +21,11 @@ import {
   Skeleton,
 } from '@/components/ui'
 import {
+  DEFAULT_KEY_TTL,
   DEFAULT_SCOPES,
-  EXPIRY_HORIZON_DAYS,
   SCOPE_CHOICES,
   expiryFrom,
+  expiryPresets,
   sortKeys,
   summaryLine,
 } from '@/lib/access'
@@ -57,6 +59,11 @@ export function AccessScreen() {
   const me = useMe()
   const admin = can(me.data, 'keys:admin')
   const keys = useKeys(admin)
+  // The lifetime ceiling belongs to the deployment (`OCRAG_KEYS_MAX_TTL_DAYS`), so the
+  // presets come from `/v1/info`; before it answers, the generated constants stand in.
+  const pipeline = usePipeline()
+  const ttl = pipeline.data?.key_ttl ?? DEFAULT_KEY_TTL
+  const presets = expiryPresets(ttl)
   const create = useCreateKey()
   const update = useUpdateKey()
   const rotate = useRotateKey()
@@ -65,7 +72,7 @@ export function AccessScreen() {
   const nameId = useId()
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<readonly Scope[]>(DEFAULT_SCOPES)
-  const [expiry, setExpiry] = useState<ExpiryChoice>('90d')
+  const [expiry, setExpiry] = useState<ExpiryChoice>('default')
   const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
   const { state: copyState, copy } = useCopy()
   const [creating, setCreating] = useState(false)
@@ -106,14 +113,14 @@ export function AccessScreen() {
     if (!trimmed || scopes.length === 0) return
     resetErrors()
     create.mutate(
-      { name: trimmed, scopes: [...scopes], expires_at: expiryFrom(expiry) },
+      { name: trimmed, scopes: [...scopes], expires_at: expiryFrom(expiry, ttl) },
       {
         onSuccess: (created) => {
           // The form empties and the secret takes its place: one thing to read at a time,
           // and the key cannot be made twice by an impatient second click.
           setName('')
           setScopes(DEFAULT_SCOPES)
-          setExpiry('90d')
+          setExpiry('default')
           setSecret({ name: created.key.name, value: created.secret })
         },
       },
@@ -229,19 +236,19 @@ export function AccessScreen() {
               <fieldset className="space-y-1.5">
                 <legend className="pb-1.5 text-small text-ink-soft">Срок</legend>
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
-                  {(
-                    [
-                      ['30d', '30 дней'],
-                      ['90d', `${EXPIRY_HORIZON_DAYS} дней`],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <label key={value} className="flex items-center gap-2 text-small text-ink-soft">
+                  {presets.map(({ choice, days }) => (
+                    <label
+                      key={choice}
+                      className="flex items-center gap-2 text-small text-ink-soft"
+                    >
                       <Radio
                         name="expiry"
-                        checked={expiry === value}
-                        onChange={() => setExpiry(value)}
+                        checked={expiry === choice}
+                        onChange={() => setExpiry(choice)}
                       />
-                      {label}
+                      {/* The unit belongs to the row: two lines of «дней» under one «Срок»
+                          say it twice. A preset is the number and the one word. */}
+                      <span className="numeric">{days}</span> дней
                     </label>
                   ))}
                 </div>
@@ -298,7 +305,7 @@ export function AccessScreen() {
                   setCreating(false)
                   setName('')
                   setScopes(DEFAULT_SCOPES)
-                  setExpiry('90d')
+                  setExpiry('default')
                 }}
               >
                 Отмена

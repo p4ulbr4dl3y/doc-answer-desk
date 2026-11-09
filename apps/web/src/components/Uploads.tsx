@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { UPLOAD_MEDIA_TYPES } from '@/lib/wire'
+import { BOUNDS, UPLOAD_MEDIA_TYPES } from '@/lib/wire'
 import { fileName, formatBytes, plural } from '@/lib/format'
 import type { Uploads } from '@/hooks/uploads'
 
@@ -78,7 +78,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
               >
                 {fileName(draft.file.name)}
               </span>
-              {uploads.sendingId === draft.id ? (
+              {uploads.busy ? (
                 <span className="shrink-0 font-mono text-caption text-ink-faint">отправляю…</span>
               ) : (
                 <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
@@ -98,7 +98,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
               <input
                 type="text"
                 value={draft.title}
-                maxLength={300}
+                maxLength={BOUNDS.maxTitleLength}
                 disabled={uploads.busy}
                 title={uploads.busy ? 'Идёт отправка файлов' : undefined}
                 onChange={(event) => uploads.retitle(draft.id, event.target.value)}
@@ -122,11 +122,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
           disabled={uploads.busy}
           className="max-md:w-full"
         >
-          {uploads.sent
-            ? uploads.sent.total > 1
-              ? `Загружаю ${uploads.sent.done} из ${uploads.sent.total}`
-              : 'Загружаю…'
-            : `Загрузить ${countLabel}`}
+          {uploads.busy ? 'Загружаю…' : `Загрузить ${countLabel}`}
         </Button>
         {/* With one file the row already prints its size, and a total of one is the same
             number in the same unit twice. */}
@@ -138,9 +134,6 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
         <Button variant="ghost" size="sm" disabled={uploads.busy} onClick={uploads.clear}>
           Очистить
         </Button>
-        <p role="status" className="sr-only">
-          {uploads.sent ? `Загружено ${uploads.sent.done} из ${uploads.sent.total}` : ''}
-        </p>
       </footer>
 
       {uploads.isError ? (

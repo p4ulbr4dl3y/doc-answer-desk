@@ -171,7 +171,12 @@ describe('DocumentPicker over the index', () => {
   it('finds a document the loaded page never held', async () => {
     const user = userEvent.setup()
     searchState.current = {
-      data: { documents: [{ document_id: 'far', title: 'ДАЛЁКИЙ ДОКУМЕНТ' }], total: 1 },
+      data: {
+        documents: [
+          { document_id: 'far', title: 'ДАЛЁКИЙ ДОКУМЕНТ', display_name: 'ДАЛЁКИЙ ДОКУМЕНТ' },
+        ],
+        total: 1,
+      },
       isPending: false,
       isFetching: false,
     }

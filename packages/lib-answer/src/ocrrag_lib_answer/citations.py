@@ -11,7 +11,14 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from ocrrag_core import SNIPPET_CHARS, Citation, Hit, Turn, citation_snippet
+from ocrrag_core import (
+    SNIPPET_CHARS,
+    AnswerPart,
+    Citation,
+    Hit,
+    Turn,
+    citation_snippet,
+)
 
 CITATION_RE: Final = re.compile(r"\[([^\[\]\s]+)\]")
 # Where a sentence ends. A claim is the sentence that carries the marker, not the answer:
@@ -78,7 +85,12 @@ def citing_sentence(text: str, marker: str) -> str | None:
 
 
 def citation(hit: Hit, claim: str | None = None) -> Citation:
-    """A citation of `hit`, quoted around the sentence `claim` that cited it."""
+    """A citation of `hit`, quoted around the sentence `claim` that cited it.
+
+    The claim travels with the citation: it is the sentence the reader checks against the
+    passage, and this is the only place it is cut with the rules that decided where the
+    answer's sentences ended.
+    """
     chunk = hit.chunk
     return Citation(
         document_id=chunk.document_id,
@@ -88,7 +100,55 @@ def citation(hit: Hit, claim: str | None = None) -> Citation:
         snippet=citation_snippet(chunk.text, claim=claim, limit=SNIPPET_CHARS),
         source=hit.source,
         block_ids=chunk.block_ids,
+        claim=(claim or "").strip(),
     )
+
+
+def answer_body(text: str, citations: Sequence[Citation]) -> tuple[AnswerPart, ...]:
+    """The answer laid out for a reader: prose, a number, prose.
+
+    A marker that resolved to a citation becomes `kind="citation"` carrying its position in
+    `citations`; every other marker — an id the model invented, a hash of a chunk it was
+    never shown — disappears. That is why this happens on the server: only the side that
+    resolved the markers knows which ones were real, and a screen left to decide printed
+    hashes and then repaired the gaps they left.
+
+    Returns `()` for text without markers, which is how a client tells an answer that needs
+    no layout from one that has a `body`.
+    """
+    numbers = {item.chunk_id: index for index, item in enumerate(citations, start=1)}
+    parts: list[AnswerPart] = []
+    prose: list[str] = []
+    position = 0
+    for match in CITATION_RE.finditer(text):
+        number = numbers.get(match.group(1).strip())
+        if number is None:
+            continue
+        # The prose keeps everything before the marker, marker excluded; parts are appended
+        # in one go so two adjacent citations do not produce an empty text part.
+        prose.append(text[position : match.start()])
+        parts.append(AnswerPart(kind="text", text="".join(prose)))
+        parts.append(AnswerPart(kind="citation", number=number))
+        prose = []
+        position = match.end()
+    prose.append(text[position:])
+    if not parts:
+        return ()
+    parts.append(AnswerPart(kind="text", text=_unmark("".join(prose))))
+    return tuple(parts)
+
+
+def _unmark(text: str) -> str:
+    """Prose with the markers that resolved to nothing removed, and the spacing repaired.
+
+    A hash the model invented addresses nothing a reader can open, so it does not survive
+    into the readable body. Removing it leaves the space that separated it, and a marker at
+    the end of a sentence leaves a full stop behind a space — the kind of damage a screen
+    used to repair for the server.
+    """
+    stripped = CITATION_RE.sub("", text)
+    stripped = re.sub(r"[ \t]+([.,;:!?»”)\]])(?!\w)", r"\1", stripped)
+    return re.sub(r"[ \t]{2,}", " ", stripped)
 
 
 def history_citations(history: Sequence[Turn]) -> dict[str, Citation]:
@@ -217,6 +277,7 @@ def normalize_citations_in_text(
 __all__ = [
     "CITATION_RE",
     "SNIPPET_CHARS",
+    "answer_body",
     "citation",
     "citation_markers",
     "citing_sentence",

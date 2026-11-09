@@ -4,6 +4,7 @@ import * as api from '@/api/client'
 import { documentKeys, searchKeys } from '@/api/keys'
 import type { PageLayoutBody } from '@/api/types'
 import { ApiError } from '@/lib/errors'
+import { BOUNDS } from '@/lib/wire'
 
 /** The canonical pages: the document the OCR produced (ADR-0031). */
 export function usePages(documentId: string, from?: number, to?: number) {
@@ -161,7 +162,11 @@ export function mayRetryRaster(attempt: number, error: unknown): boolean {
 }
 
 /** One page as a raster, cached by document, index and long side. */
-export function usePageImage(documentId: string, index: number, maxSide = 1600) {
+export function usePageImage(
+  documentId: string,
+  index: number,
+  maxSide: number = BOUNDS.defaultPageMaxSide,
+) {
   return useQuery({
     queryKey: documentKeys.pageImage(documentId, index, maxSide),
     queryFn: () => api.pageImage(documentId, index, maxSide),

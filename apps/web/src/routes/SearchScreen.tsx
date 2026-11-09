@@ -6,11 +6,11 @@ import { can, useChunkSearch, useDocumentNames, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/api/queries'
 import type { SearchHit } from '@/api/types'
 import { Button, Card, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
-import { cleanSnippet } from '@/lib/answer'
+import { tidyPassage } from '@/lib/snippet'
 import { highlight } from '@/lib/document'
 import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
-import { DEFAULT_SEARCH_K, MAX_SEARCH_K, splitHits } from '@/lib/search'
+import { DEFAULT_SEARCH_K, MAX_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
@@ -55,8 +55,10 @@ function Hit({
   // nothing is worse than no highlight, because the row then claims a match it does not
   // show. The window is a row's budget (`SEARCH_SNIPPET_CHARS`), so the row needs no clip
   // of its own: what it prints is what it has, and the passage is one click away.
-  const window = hit.snippet || hit.text
-  const text = useMemo(() => cleanSnippet(window), [window])
+  // The server cut the window from plain text; a hit recorded before it did carries the
+  // markup in `snippet`, and `tidyPassage` only repairs the column wrap either way.
+  const window = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
+  const text = useMemo(() => tidyPassage(window), [window])
 
   return (
     // One place, one target: the name is the link and its `::after` is the rest of the row,
@@ -161,7 +163,8 @@ export function SearchScreen() {
   // `Hit.source` is the pipeline that produced the hit, not a document name; the name
   // comes from the corpus by id, the same lookup citations already use.
   const names = useDocumentNames(useMemo(() => hits.map((hit) => hit.document_id), [hits]))
-  const { exact, related } = useMemo(() => splitHits(hits, q), [hits, q])
+  const exact = useMemo(() => hits.filter((hit) => hit.matched !== false), [hits])
+  const related = useMemo(() => hits.filter((hit) => hit.matched === false), [hits])
   const shown = useMemo(() => [...exact, ...related], [exact, related])
   const documents = new Set(shown.map((hit) => hit.document_id)).size
   // Three offers in the corpus can be titled "ПУБЛИЧНАЯ ОФЕРТА" three times over; when

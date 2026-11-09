@@ -2,7 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef } from 'react'
 
 import type { Citation } from '@/api/types'
-import { cleanSnippet, snippetText, stripLeadingName } from '@/lib/answer'
+import { snippetText, stripLeadingName, tidyPassage } from '@/lib/snippet'
 import { citationKey } from '@/lib/citation'
 import { highlight } from '@/lib/document'
 import { evidenceOverlap } from '@/lib/evidence'
@@ -84,7 +84,12 @@ export function VerificationDock({
   const gone = activeDocument?.missing === true
   const pageRange = active ? pageLabel(active.page_from, active.page_to) : ''
   const quoted = useMemo(
-    () => (active ? stripLeadingName(snippetText(active.snippet), name) : ''),
+    () =>
+      // `citation.snippet` is already cut from plain text on the server; a citation written
+      // before that only has the markup, and `snippetText` takes the compatibility path.
+      active
+        ? stripLeadingName(snippetText(active.snippet), name)
+        : '',
     [active, name],
   )
   useEffect(() => {
@@ -310,7 +315,7 @@ function CitationPanel({
   // `snippetText` finishes every such quote with `…`, so the test is on what the server kept.
   // A snippet cut around a sentence carries the ellipsis on the side it was cut: an ellipsis
   // anywhere is the fragment admitting it is one, even when the sentence it ends on is whole.
-  const stored = cleanSnippet(citation.snippet)
+  const stored = tidyPassage(citation.snippet)
   const trimmed = stored.trim()
   const cut = trimmed.length > 0 && (/^(…|\.\.\.)/u.test(trimmed) || !/[.!?…»)]$/u.test(trimmed))
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ocrrag_core import Chunk, Hit
+from ocrrag_core import CELL_DIVIDER, Chunk, Hit
 from ocrrag_core.snippet import LEAD_CHARS, SNIPPET_CHARS
 from ocrrag_services.service import SearchHit
 
@@ -90,3 +90,43 @@ def test_the_window_opens_near_the_words_when_they_are_deep() -> None:
 
     assert made.snippet.startswith("…Сроки оплаты")
     assert made.snippet.find("Сроки оплаты") <= LEAD_CHARS + 2
+
+
+def test_the_window_never_shows_the_markup_of_a_table() -> None:
+    # A chunk that holds a table is `<table><tr><td>` markup: a 220-character window spent on
+    # tags shows the reader none of the numbers the row claims to have found.
+    text = "<table><tr><td>Долг</td><td>20417</td><td>458</td></tr></table>" * 8
+
+    made = SearchHit.from_hit(_hit(text), claim="долг")
+
+    assert "<td" not in made.snippet
+    assert "<td" not in made.snippet_plain
+    assert "<td" not in made.text_plain
+    assert "20417" in made.snippet
+    assert made.snippet_plain == made.snippet, "the window is cut from plain text already"
+
+
+def test_a_plain_window_keeps_the_cells_of_a_row_apart() -> None:
+    text = "Таблица 1\n<table><tr><td>Долг</td><td>307</td><td>269</td></tr></table>"
+
+    made = SearchHit.from_hit(_hit(text))
+
+    assert f"307{CELL_DIVIDER}269" in made.snippet_plain
+    assert made.snippet_plain.startswith("Таблица 1")
+
+
+def test_match_is_decided_from_the_displayed_window(monkeypatch) -> None:
+    # The chunk contains the query but the displayed window does not; the server must not
+    # send a positive flag for words the reader cannot see.
+    monkeypatch.setattr(
+        "ocrrag_services.search_views.match_window", lambda *args, **kwargs: "Начало."
+    )
+    made = SearchHit.from_hit(_hit("Начало. Оплата находится в другом месте."), claim="оплата")
+    assert made.matched is False
+
+
+def test_matching_uses_the_window_selector_stems() -> None:
+    made = SearchHit.from_hit(_hit("Сроки оплаты и поставки."), claim="поставку")
+    assert made.matched is True
+    assert SearchHit.from_hit(_hit("Сроки оплаты."), claim="экология").matched is False
+    assert SearchHit.from_hit(_hit("Сроки оплаты.")).matched is True

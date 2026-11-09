@@ -9,6 +9,11 @@ the chunk, so the quote always contains what it is quoted for.
 
 The cut stays bounded: the answerer's window is what the model saw, this is what the reader
 checks, and a citation has to survive a session log, an API response and a scroll box.
+
+Both windows are cut from plain text (`plain_text`), never from the stored markup: a chunk
+of a table is `<td>` soup, and a 220-character window spent on tags shows the reader none of
+the words it claims to have found. A table stays rows in that text, so a window over one
+still says which number stood under which heading.
 """
 
 from __future__ import annotations
@@ -16,6 +21,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from typing import Final
+
+from .plain import plain_text
 
 SNIPPET_CHARS: Final = 600
 # Punctuation, not a translated string; escaped so the core stays ASCII-only (ARCH033).
@@ -77,6 +84,11 @@ def _match_offset(piece: str, claim: str) -> int | None:
     return None
 
 
+def has_match(text: str, claim: str) -> bool:
+    """Whether the displayed plain-text window shares a word stem with the query."""
+    return _match_offset(text, claim) is not None
+
+
 def _around(piece: str, claim: str, limit: int) -> str:
     """A unit larger than the budget, cut around the words that matched it.
 
@@ -118,7 +130,7 @@ def citation_snippet(
     Without a claim - the core's auto-citations, where no sentence asked for the chunk -
     the head of the chunk is the window, cut at a word rather than mid-word.
     """
-    body = text.strip()
+    body = plain_text(text)
     if not body:
         return ""
     if len(body) <= limit:
@@ -176,7 +188,7 @@ def match_window(
     the window is the head of the chunk, which is the honest thing to show: nothing matched
     and the row belongs under "ближайшее по смыслу".
     """
-    body = text.strip()
+    body = plain_text(text)
     if not body:
         return ""
     if len(body) <= limit:
@@ -209,5 +221,6 @@ __all__ = [
     "LEAD_CHARS",
     "SNIPPET_CHARS",
     "citation_snippet",
+    "has_match",
     "match_window",
 ]

@@ -612,3 +612,19 @@ def test_expiry_cannot_exceed_configured_maximum(
         )
     assert response.status_code == 400
     assert "maximum key lifetime" in response.json()["error"]["message"]
+
+
+def test_info_reports_the_lifetime_a_deployment_can_actually_issue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A form reads `/info` before offering a lifetime, so the ceiling has to travel.
+
+    Without it the browser offers the documented 90 days on a deployment configured for 30,
+    and the create is refused with `KeyInvalid` — a form proposing a value the server will
+    not take is the bug this answers.
+    """
+    monkeypatch.setenv("OCRAG_KEYS_MAX_TTL_DAYS", "30")
+    with _client(tmp_path) as client:
+        info = client.get("/info", headers=_bearer(ROOT)).json()
+
+    assert info["key_ttl"] == {"default": 30, "max": 30}

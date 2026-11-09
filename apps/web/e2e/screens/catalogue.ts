@@ -36,7 +36,7 @@ export type Scene = {
   viewport: SceneViewport
   theme?: 'light' | 'dark'
   /** Set when the screen needs a server that refuses rather than answers. */
-  fail?: 'info' | 'documents' | 'session' | 'jobs' | 'keys'
+  fail?: 'info' | 'documents' | 'session' | 'jobs' | 'keys' | 'forbidden'
   /** Set when a question was asked and the answer has not arrived yet. */
   pending?: boolean
   /**

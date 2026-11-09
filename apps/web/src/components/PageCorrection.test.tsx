@@ -11,7 +11,9 @@ const PAGE: Page = {
   index: 2,
   width: 1000,
   height: 1400,
-  blocks: [{ block_id: 'a', type: 'text', text: 'строка', bbox: [0, 0, 900, 40], tables: [] }],
+  blocks: [
+    { block_id: 'a', type: 'text', text: 'строка', text_plain: 'строка', bbox: [0, 0, 900, 40], tables: [] },
+  ],
 }
 
 function row(revision = 0): CorrectionPage {

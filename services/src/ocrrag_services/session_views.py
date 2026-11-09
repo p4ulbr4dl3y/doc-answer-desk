@@ -11,7 +11,7 @@ import json
 from collections.abc import Sequence
 from typing import Literal
 
-from ocrrag_core import Citation, EscalationInfo
+from ocrrag_core import AnswerPart, Citation, EscalationInfo
 from ocrrag_session_jsonl import (
     AssistantMessage,
     Event,
@@ -53,6 +53,9 @@ class SessionMessage(ServiceModel):
     text: str
     ts: str
     citations: tuple[Citation, ...] = ()
+    # The answer laid out for a reader; empty for a dialogue recorded before ADR-0078, which
+    # the client renders from `text` through one compatibility branch.
+    body: tuple[AnswerPart, ...] = ()
     steps: tuple[AgentStepView, ...] = ()
     grounding: Literal["answerer", "auto"] = "answerer"
     refused: bool | None = None
@@ -116,6 +119,7 @@ def to_message(
             text=event.text,
             ts=event.ts,
             citations=event.citations,
+            body=event.body,
             steps=steps,
             grounding=event.grounding,
             refused=event.refused,

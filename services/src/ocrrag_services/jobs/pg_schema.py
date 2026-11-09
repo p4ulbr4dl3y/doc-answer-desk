@@ -2,7 +2,7 @@
 
 Split from `jobs_pg` so each module has one reason to change: this one knows the DDL and
 the `jobs.json` import; `jobs_pg` knows the operations. The payload column is the journal
-v2 document (`journal._dump`/`_load`), the same format the file backend writes, so an
+document (`journal._dump`/`_load`), the same format the file backend writes, so an
 import is a file-read and an insert — there is no second mapping to keep honest.
 
 `CREATE TABLE IF NOT EXISTS` alone is not concurrency-safe (see `keys_pg_schema`); the
@@ -74,7 +74,7 @@ def row_to_job(row: dict[str, Any]) -> Job:
 
 
 def jsonb(job: Job) -> Jsonb:
-    """The payload parameter: the journal v2 document, JSON-encoded for jsonb."""
+    """The payload parameter: the versioned journal document, JSON-encoded for jsonb."""
     return Jsonb(_dump(job))
 
 

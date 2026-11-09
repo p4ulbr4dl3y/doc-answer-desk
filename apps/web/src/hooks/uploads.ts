@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useUpload } from '@/api/queries'
 import { formatBytes } from '@/lib/format'
+import { BOUNDS } from '@/lib/wire'
 import type { UploadDraft as Draft } from '@/lib/upload'
 import { addUploads, MAX_UPLOAD_BYTES } from '@/lib/upload'
 
@@ -18,9 +19,6 @@ export function useUploads({ onAccepted }: { onAccepted: (jobId: string) => void
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [rejected, setRejected] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // A batch is sent one file at a time; the count is the only honest progress there is.
-  const [sent, setSent] = useState<{ done: number; total: number } | null>(null)
-  const [sendingId, setSendingId] = useState<string | null>(null)
 
   // Stable, so the paste listener is registered once; the queue itself is updated through
   // a functional setter, which always sees the current drafts rather than a stale render.
@@ -59,30 +57,27 @@ export function useUploads({ onAccepted }: { onAccepted: (jobId: string) => void
 
   async function submit() {
     if (drafts.length === 0 || busy) return
-    setBusy(true)
-    setSent({ done: 0, total: drafts.length })
-    let firstJob: string | null = null
-    for (const [index, draft] of drafts.entries()) {
-      setSendingId(draft.id)
-      try {
-        const accepted = await upload.mutateAsync({ file: draft.file, title: draft.title })
-        firstJob ??= accepted.job_id
-        setDrafts((current) => current.filter((item) => item.id !== draft.id))
-      } catch {
-        setDrafts((current) =>
-          current.map((item) =>
-            item.id === draft.id
-              ? { ...item, error: 'Файл не загрузился. Попробуйте ещё раз.' }
-              : item,
-          ),
-        )
-      }
-      setSendingId(null)
-      setSent({ done: index + 1, total: drafts.length })
+    if (
+      drafts.length > BOUNDS.maxFilterDocuments ||
+      drafts.reduce((sum, draft) => sum + draft.file.size, 0) > MAX_UPLOAD_BYTES
+    ) {
+      setRejected(
+        `В одной загрузке — не более ${BOUNDS.maxFilterDocuments} файлов общим размером до ${formatBytes(MAX_UPLOAD_BYTES)}. Разделите файлы на несколько загрузок.`,
+      )
+      return
     }
-    setSent(null)
-    setBusy(false)
-    if (firstJob) onAccepted(firstJob)
+    setRejected(null)
+    setBusy(true)
+    const submitted = new Set(drafts.map(({ id }) => id))
+    try {
+      const accepted = await upload.mutateAsync(drafts.map(({ file, title }) => ({ file, title })))
+      setDrafts((current) => current.filter(({ id }) => !submitted.has(id)))
+      onAccepted(accepted.job_id)
+    } catch {
+      // Keep every draft: a rejected request admitted no job.
+    } finally {
+      setBusy(false)
+    }
   }
 
   return {
@@ -96,8 +91,6 @@ export function useUploads({ onAccepted }: { onAccepted: (jobId: string) => void
     },
     submit,
     busy,
-    sent,
-    sendingId,
     rejected,
     error: upload.error,
     isError: upload.isError,

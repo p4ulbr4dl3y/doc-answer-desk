@@ -78,6 +78,14 @@ def test_the_reader_sees_the_same_tokens_the_module_has(
         (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_PAGE_SIZE"),
         (export.SERVICES_POLICY, "ocrrag_services.policy", "DEFAULT_PAGE_MAX_SIDE"),
         (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_PAGE_MAX_SIDE"),
+        (export.CORE_TITLES, "ocrrag_core.titles", "MAX_TITLE_LENGTH"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_DOCUMENT_TITLE_CHARS"),
+        (export.SERVICES_JOURNAL, "ocrrag_services.journal", "TITLE_CHARS"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_DOCUMENT_ATTRS"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_DOCUMENT_ATTR_CHARS"),
+        (export.SERVICES_POLICY, "ocrrag_services.policy", "MAX_FILTER_DOCUMENTS"),
+        (export.KEYS_MODEL, "ocrrag_services.keys", "DEFAULT_KEY_TTL_DAYS"),
+        (export.KEYS_MODEL, "ocrrag_services.keys", "DEFAULT_MAX_KEY_TTL_DAYS"),
     ],
 )
 def test_the_reader_sees_the_same_numbers_the_module_has(
@@ -97,3 +105,25 @@ def test_a_constant_the_reader_cannot_read_is_an_error_not_a_guess() -> None:
         export.tokens(export.SERVICES_POLICY, "NOT_A_CONSTANT")
     with pytest.raises(export.Unreadable):
         export.number(export.SERVICES_POLICY, "CorpusSort")  # a Literal, not a bound
+
+
+def test_a_pattern_reaches_the_client_as_the_string_the_server_compiles() -> None:
+    """`PATTERNS.sessionId` is the server's `SESSION_ID_PATTERN`, not a second spelling.
+
+    The client mints session ids, so it needs the rule; a regular expression written out in
+    TypeScript and kept honest by a test is a copy that can be skipped. This one is compiled
+    from the same string, and this reads that string back out of the generated file.
+    """
+    rendered = export.render()
+    pattern = importlib.import_module("ocrrag_session_jsonl").SESSION_ID_PATTERN
+    assert f"sessionId: '{pattern}'," in rendered
+
+
+def test_a_reexported_constant_is_read_where_it_is_written() -> None:
+    """`from ocrrag_core import MAX_TITLE_LENGTH` lands on `titles.py`, not on the re-export.
+
+    The exporter used to follow a re-export into the package `__init__` and then lose the
+    trail; following it wrongly is how a bound silently stops being exported at all.
+    """
+    assert export.number(export.SERVICES_POLICY, "MAX_DOCUMENT_TITLE_CHARS") == 300
+    assert export.number(export.CORE_TITLES, "MAX_TITLE_LENGTH") == 300

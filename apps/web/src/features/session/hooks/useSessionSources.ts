@@ -1,85 +1,49 @@
 import { useMemo } from 'react'
 
-import type { LiveTurn, useDocuments } from '@/api/queries'
-import { useDocumentLookup } from '@/api/queries'
+import type { LiveTurn } from '@/api/queries'
 import type { Citation, SessionMessage } from '@/api/types'
 import type { DocumentRef } from '@/components/Answer'
 import type { SourceMeta } from '@/components/VerificationDock'
-import { claimsOf, parseAnswer } from '@/lib/answer'
 import { citationKey } from '@/lib/citation'
-import { documentName } from '@/lib/format'
 
 /**
- * The names and numbers a citation is drawn with — and the only page of the corpus that is
- * fetched to know them.
+ * The names and numbers a citation is drawn with, from the citation itself.
  *
- * A citation stores an id, not a name. A document on the loaded corpus page is named from
- * there; one outside it is looked up once, and an empty answer is the honest «removed or
- * reindexed». Names and page counts arrive together: a citation to a one-page document must
- * not print «стр. 1», and the answer does not fetch the document to find that out.
+ * A citation used to store an id and nothing else, so this hook named documents from the
+ * loaded corpus page and looked the rest up one request at a time. The server now sends
+ * `document_title` and `page_count` with the citation; an empty name is the honest
+ * «removed or reindexed». Names and page counts arrive together: a citation to a one-page
+ * document must not print «стр. 1».
  */
 export function useSessionSources({
   shown,
   fromLive,
   live,
-  corpus,
 }: {
   shown: SessionMessage[]
   fromLive: Citation[]
   live: LiveTurn | null
-  corpus: ReturnType<typeof useDocuments>
 }) {
-  const known = useMemo(() => {
-    const refs = new Map<string, { title: string; pages: number }>()
-    for (const document of corpus.data?.documents ?? []) {
-      refs.set(document.document_id, {
-        // The document screen names a page by the heading the OCR read; a citation tab
-        // that used the upload's file name instead would look like another document.
-        title: document.heading?.trim() || documentName(document),
-        pages: document.page_to - document.page_from + 1,
-      })
-    }
-    return refs
-  }, [corpus.data?.documents])
-
-  const unknown = useMemo(() => {
-    // Wait for the corpus page: otherwise every citation is "unknown" for one render and a
-    // long dialogue fires a request per document before the names arrive.
-    if (corpus.isPending) return []
-    const ids = new Set<string>()
-    for (const message of shown) {
-      for (const citation of message.citations) {
-        if (!known.has(citation.document_id)) ids.add(citation.document_id)
-      }
-    }
-    for (const citation of fromLive) {
-      if (!known.has(citation.document_id)) ids.add(citation.document_id)
-    }
-    return [...ids]
-  }, [shown, fromLive, known, corpus.isPending])
-
-  const lookups = useDocumentLookup(unknown)
+  // Every citation carries its document's name, its page count and the sentence it was
+  // cited for, so this screen asks the server nothing. It used to fire one `GET /pages`
+  // per document outside the loaded corpus page: a dialogue with twelve sources made
+  // twelve requests for two values the answer had already been given.
   const documents = useMemo(() => {
     const refs = new Map<string, DocumentRef>()
-    for (const [documentId, ref] of known) {
-      refs.set(documentId, { title: ref.title, missing: false, pages: ref.pages })
+    const add = (citation: Citation) => {
+      if (refs.has(citation.document_id)) return
+      // A citation whose document was deleted arrives without a name; the dock says so
+      // instead of showing an id no reader can open.
+      refs.set(citation.document_id, {
+        title: citation.document_title || null,
+        missing: !citation.document_title,
+        pages: citation.page_count,
+      })
     }
-    unknown.forEach((documentId, index) => {
-      const data = lookups[index]?.data
-      if (!data) {
-        refs.set(documentId, { title: null, missing: false })
-      } else if (data.page_count === 0) {
-        refs.set(documentId, { title: null, missing: true })
-      } else {
-        refs.set(documentId, {
-          title: data.heading?.trim() || documentName(data),
-          missing: false,
-          pages: data.page_count,
-        })
-      }
-    })
+    for (const message of shown) for (const citation of message.citations) add(citation)
+    for (const citation of fromLive) add(citation)
     return refs
-  }, [known, unknown, lookups])
+  }, [shown, fromLive])
 
   // Tabs are links: the same dialogue can be reopened with both sources on screen.
   const byKey = useMemo(() => {
@@ -97,13 +61,17 @@ export function useSessionSources({
   // it matches the sources below the answer even when several answers are open.
   const sourceMeta = useMemo(() => {
     const meta = new Map<string, SourceMeta>()
-    const number = (citations: readonly Citation[], question: string, text: string) => {
-      const claims = claimsOf(parseAnswer(text, citations))
+    // The claim comes with the citation: the server cut that sentence with the same rules
+    // that decided where the answer's sentences ended. Re-cutting it here produced a
+    // second, slightly different sentence — `parseAnswer` had already removed the markers,
+    // so the boundary was being reconstructed from text that no longer showed it.
+    const number = (citations: readonly Citation[], question: string) => {
       citations.forEach((citation, index) => {
-        const claim = claims.get(index + 1)
         meta.set(
           citationKey(citation),
-          claim ? { number: index + 1, question, claim } : { number: index + 1, question },
+          citation.claim
+            ? { number: index + 1, question, claim: citation.claim }
+            : { number: index + 1, question },
         )
       })
     }
@@ -113,7 +81,7 @@ export function useSessionSources({
         question = message.text
         continue
       }
-      number(message.citations, question, message.text)
+      number(message.citations, question)
     }
     // Hits a live turn showed but its answer did not cite have no number in the answer:
     // they are still readable, and the panel says only what it knows.
@@ -126,13 +94,13 @@ export function useSessionSources({
     const meta = new Map<string, SourceMeta>()
     const answer = live?.answer?.answer
     if (!answer) return meta
-    const claims = claimsOf(parseAnswer(answer.text, answer.citations))
+    const question = live?.query ?? ''
     answer.citations.forEach((citation, index) => {
-      const claim = claims.get(index + 1)
-      const question = live?.query ?? ''
       meta.set(
         citationKey(citation),
-        claim ? { number: index + 1, question, claim } : { number: index + 1, question },
+        citation.claim
+          ? { number: index + 1, question, claim: citation.claim }
+          : { number: index + 1, question },
       )
     })
     return meta

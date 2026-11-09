@@ -48,6 +48,11 @@ STORAGE_UPLOADS = ROOT / "packages" / "lib-storage" / "src" / "ocrrag_lib_storag
 SERVICES_POLICY = ROOT / "services" / "src" / "ocrrag_services" / "policy.py"
 JOBS_MODEL = ROOT / "services" / "src" / "ocrrag_services" / "jobs" / "model.py"
 KEYS_MODEL = ROOT / "services" / "src" / "ocrrag_services" / "keys" / "model.py"
+SERVICES_JOURNAL = ROOT / "services" / "src" / "ocrrag_services" / "journal.py"
+CORE_TITLES = ROOT / "packages" / "core" / "src" / "ocrrag_core" / "titles.py"
+SESSION_LOG = (
+    ROOT / "packages" / "session-jsonl" / "src" / "ocrrag_session_jsonl" / "log.py"
+)
 
 
 # --- a reader for module-level constants, without importing the module --------
@@ -76,7 +81,10 @@ class Module:
         imported = self.imports.get(name)
         if imported is not None:
             origin, local = imported
-            return load(origin).resolve(local, (*_seen, name))
+            # The cycle guard is per module: names are not unique across files, and carrying
+            # the path over made `MAX_DOCUMENT_TITLE_CHARS = MAX_TITLE_LENGTH` look like
+            # `MAX_TITLE_LENGTH` importing itself.
+            return load(origin).resolve(local)
         raise Unreadable(f"{self.path.relative_to(ROOT)}: no module-level {name!r}")
 
 
@@ -104,8 +112,75 @@ def load(path: Path) -> Module:
             origin = _relative(path, node.level, node.module)
             for alias in node.names:
                 module.imports[alias.asname or alias.name] = (origin, alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            # `from ocrrag_core import MAX_TITLE_LENGTH`: a policy constant standing on a
+            # core one. Without this the export would refuse a value the repository can
+            # read, and the client would be back to copying it.
+            for alias in node.names:
+                origin = _installed(node.module, alias.name)
+                if origin is not None:
+                    module.imports[alias.asname or alias.name] = (origin, alias.name)
     _CACHE[path] = module
     return module
+
+
+def _search_roots() -> list[Path]:
+    return [
+        *sorted(ROOT.glob("packages/*/src")),
+        ROOT / "services" / "src",
+        ROOT / "apps" / "api" / "src",
+    ]
+
+
+def _installed(module: str, name: str) -> Path | None:
+    """The file that *declares* `name` behind `module`, or `None` outside this tree.
+
+    A package's `__init__` re-exports, and reading it would make the file that renames a
+    value look like the file that holds it: `from ocrrag_core import MAX_TITLE_LENGTH` must
+    land on `titles.py`, where the number is written, not on the re-export that names it.
+    A package is therefore searched for the module that defines the name; a module is
+    itself.
+    """
+    relative = module.replace(".", "/")
+    for root in _search_roots():
+        candidate = root / f"{relative}.py"
+        if candidate.exists():
+            return candidate
+        package = root / relative
+        if not (package / "__init__.py").exists():
+            continue
+        for child in sorted(package.rglob("*.py")):
+            if child.name == "__init__.py":
+                continue
+            # A file this interpreter cannot parse cannot be the one that declares the
+            # name: the export runs on the oldest Python the repository supports.
+            try:
+                tree = ast.parse(child.read_text(encoding="utf-8"), filename=str(child))
+            except SyntaxError:
+                continue
+            if any(_declares(statement, name) for statement in tree.body):
+                return child
+    return None
+
+
+def _declares(statement: ast.stmt, name: str) -> bool:
+    """Whether one module-level *value* statement is where `name` gets its value.
+
+    A `Final` annotation with no value is a promise about a name, not the name's definition:
+    `MAX_DOCUMENT_TITLE_CHARS: Final[int]` is written in one module and assigned from
+    another, and reading the promise as the definition made the export chase its own tail.
+    """
+    if isinstance(statement, ast.Assign):
+        return any(
+            isinstance(target, ast.Name) and target.id == name for target in statement.targets
+        )
+    if isinstance(statement, ast.AnnAssign):
+        return (
+            isinstance(statement.target, ast.Name)
+            and statement.target.id == name
+            and statement.value is not None
+        )
+    return isinstance(statement, ast.ClassDef) and statement.name == name
 
 
 def _relative(path: Path, level: int, module: str) -> Path:
@@ -204,6 +279,14 @@ def tokens(path: Path, name: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise Unreadable(f"{path.name}: {name} is not a list of strings: {value!r}")
     return [str(item) for item in value]
+
+
+def text(path: Path, name: str) -> str:
+    """A module-level string constant: a pattern a client compiles, not restates."""
+    value = load(path).resolve(name)
+    if not isinstance(value, str):
+        raise Unreadable(f"{path.name}: {name} is not a string: {value!r}")
+    return value
 
 
 def number(path: Path, name: str) -> int:
@@ -360,6 +443,46 @@ def render() -> str:
             "MAX_PAGE_MAX_SIDE",
             "services.policy: largest raster long side.",
         ),
+        "maxTitleLength": (
+            CORE_TITLES,
+            "MAX_TITLE_LENGTH",
+            "core.titles: characters in a document name the server accepts.",
+        ),
+        "maxDocumentTitleChars": (
+            SERVICES_POLICY,
+            "MAX_DOCUMENT_TITLE_CHARS",
+            "services.policy: characters in a rename the server accepts.",
+        ),
+        "sessionTitleChars": (
+            SERVICES_JOURNAL,
+            "TITLE_CHARS",
+            "services.journal: characters in a dialogue name.",
+        ),
+        "maxDocumentAttrs": (
+            SERVICES_POLICY,
+            "MAX_DOCUMENT_ATTRS",
+            "services.policy: tags one document may carry.",
+        ),
+        "maxDocumentAttrChars": (
+            SERVICES_POLICY,
+            "MAX_DOCUMENT_ATTR_CHARS",
+            "services.policy: characters in one tag.",
+        ),
+        "maxFilterDocuments": (
+            SERVICES_POLICY,
+            "MAX_FILTER_DOCUMENTS",
+            "services.policy: documents one filter may name.",
+        ),
+        "defaultKeyTtlDays": (
+            KEYS_MODEL,
+            "DEFAULT_KEY_TTL_DAYS",
+            "services.keys: lifetime of a key issued without one.",
+        ),
+        "maxKeyTtlDays": (
+            KEYS_MODEL,
+            "DEFAULT_MAX_KEY_TTL_DAYS",
+            "services.keys: the ceiling a deployment may lower; `/info` has the real one.",
+        ),
     }
     blocks.extend(
         [
@@ -373,6 +496,20 @@ def render() -> str:
     for key, (path, name, doc) in bounds.items():
         blocks.extend([f"  /** {doc} */", f"  {key}: {number(path, name)},"])
     blocks.extend(["}", ""])
+
+    # A pattern is exported as a string, not as a regular expression: the client compiles
+    # it, so a change on the server reaches the browser as a change here and never as two
+    # spellings of one rule that disagree about a hyphen.
+    blocks.extend(
+        [
+            "/** Server-side patterns a client compiles instead of restating. */",
+            "export const PATTERNS = {",
+            "  /** packages/session-jsonl: what a session id may be; the client mints some. */",
+            f"  sessionId: '{text(SESSION_LOG, 'SESSION_ID_PATTERN')}',",
+            "}",
+            "",
+        ]
+    )
     return "\n".join(blocks)
 
 

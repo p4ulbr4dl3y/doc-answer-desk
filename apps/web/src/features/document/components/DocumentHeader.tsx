@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { ConfirmInline } from '@/components/ConfirmInline'
 import { Button } from '@/components/ui'
 import { scrollBehavior } from '@/lib/scroll'
+import { BOUNDS } from '@/lib/wire'
 
 import type { useDocumentActions } from '../hooks/useDocumentActions'
 
@@ -97,7 +98,7 @@ export function DocumentHeader({
             <input
               autoFocus
               value={draft}
-              maxLength={300}
+              maxLength={BOUNDS.maxDocumentTitleChars}
               onChange={(event) => onDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Escape') onCancelRename()

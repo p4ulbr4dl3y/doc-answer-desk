@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-/** Two scans in one gesture: two uploads, two jobs, one visible queue. */
+/** Two scans in one gesture: one upload request and one visible job. */
 const ME = { kind: 'local', scopes: ['*'] }
 const EMPTY_DOCUMENTS = { namespace: 'default', documents: [], total: 0, next_after: null }
 const SESSIONS = { sessions: [] }
@@ -34,7 +34,7 @@ const JOBS = {
   ],
 }
 
-test('two files become two uploads and a visible queue', async ({ page }) => {
+test('two files become one upload and one visible job', async ({ page }) => {
   let uploads = 0
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/documents**', (route) => route.fulfill({ json: EMPTY_DOCUMENTS }))
@@ -59,7 +59,7 @@ test('two files become two uploads and a visible queue', async ({ page }) => {
       },
     }),
   )
-  await page.route('**/documents', async (route) => {
+  await page.route('**/documents/uploads', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
     uploads += 1
     await route.fulfill({
@@ -86,7 +86,7 @@ test('two files become two uploads and a visible queue', async ({ page }) => {
   await page.getByRole('button', { name: 'Загрузить 2 файла' }).click()
 
   await expect(page).toHaveURL(/job-1/)
-  expect(uploads).toBe(2)
+  expect(uploads).toBe(1)
 })
 
 test('a running job is visible from every screen', async ({ page }) => {

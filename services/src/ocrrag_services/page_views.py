@@ -16,7 +16,9 @@ from ocrrag_core import (
     Page,
     SourceKind,
     TitleSource,
+    document_display_name,
     parse_tables,
+    plain_block,
 )
 from ocrrag_lib_layout import Doubt
 from pydantic import Field
@@ -42,11 +44,17 @@ class TableView(ServiceModel):
 
 
 class BlockView(ServiceModel):
-    """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031)."""
+    """A typed OCR block. `tables` is data, so a client never parses markup (ADR-0031).
+
+    `text` stays the stored markup, because the page editor edits it and saves it back
+    (`PageLayoutRequest` is parsed with the same `parse_tables` on the way in); `text_plain`
+    is the same block as a reader reads it.
+    """
 
     block_id: str
     type: BlockType
     text: str
+    text_plain: str = ""
     bbox: tuple[float, float, float, float] | None = None
     tables: tuple[TableView, ...] = ()
 
@@ -57,6 +65,7 @@ class BlockView(ServiceModel):
             block_id=block.id,
             type=block.type,
             text=block.text,
+            text_plain=plain_block(block),
             bbox=((bbox.x0, bbox.y0, bbox.x1, bbox.y1) if bbox is not None else None),
             tables=tuple(
                 TableView(
@@ -127,7 +136,9 @@ class DocumentPages(ServiceModel):
     """The canonical document: pages, blocks and its own title, untouched by chunking.
 
     `pages` is empty for an unknown id (or a chunk-only document): an empty reader, not
-    invented text. `title` is what a client shows; `heading` is always the OCR heading.
+    invented text. `display_name` is what a client shows — the one rule
+    (`ocrrag_core.titles`); `heading` is always the OCR heading, which is not always the
+    name, because an uploader may have named the document themselves.
     """
 
     namespace: str
@@ -142,6 +153,7 @@ class DocumentPages(ServiceModel):
     origin: SourceKind = ""
     page_count: int = 0
     pages: tuple[PageView, ...] = ()
+    display_name: str = ""
 
     @classmethod
     def from_document(cls, namespace: str, document: Document) -> Self:
@@ -155,6 +167,9 @@ class DocumentPages(ServiceModel):
             title=document.title,
             title_source=document.title_source,
             heading=document.heading,
+            display_name=document_display_name(
+                document.title, document.heading, document.source_name, document.source, document.id
+            ),
             origin=document.origin,
             page_count=len(document.pages),
             pages=tuple(PageView.from_page(page) for page in document.pages),

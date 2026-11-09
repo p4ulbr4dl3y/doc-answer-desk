@@ -9,7 +9,6 @@ from typing import Annotated, Literal, Self
 from litestar.datastructures import UploadFile
 from ocrrag_core import Answer, SourceKind, TitleSource
 from ocrrag_services import (
-    DEFAULT_SEARCH_K,
     MAX_DOCUMENT_ATTR_CHARS,
     MAX_DOCUMENT_ATTRS,
     MAX_DOCUMENT_TITLE_CHARS,
@@ -21,14 +20,18 @@ from ocrrag_services import (
     MIN_SEARCH_K,
     SESSION_ID_PATTERN,
     TITLE_CHARS,
+    BlockView,
+    CellView,
     DocumentChunk,
     DocumentFacets,
     DocumentInfo,
     IngestReport,
     PageView,
+    RowView,
     SearchHit,
     SessionInfo,
     SourceInfo,
+    TableView,
 )
 from ocrrag_services.jobs import JobKind, JobState
 from ocrrag_services.keys import MAX_KEY_NAME
@@ -102,6 +105,8 @@ class AskResponse(ApiModel):
     namespace: str
     answer: Answer
     session: str | None = None
+    question_seq: int = 0
+    message_seq: int = 0
 
 
 class RenameRequest(ApiModel):
@@ -133,7 +138,9 @@ class SearchRequest(ApiModel):
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
-    k: int = Field(default=DEFAULT_SEARCH_K, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
+    # Omitted rather than filled in by a client: the default window is this constant, and a
+    # copy in the browser would keep sending the old one after it changed here.
+    k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
     candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
     max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
 
@@ -269,6 +276,7 @@ class BlockResponse(ApiModel):
     block_id: str
     type: str
     text: str
+    text_plain: str = ""
     bbox: list[float] | None = None
     tables: tuple[TableResponse, ...] = ()
 
@@ -283,9 +291,11 @@ class PageResponse(ApiModel):
 class PagesResponse(ApiModel):
     """The canonical document: what OCR saw, before chunking touched it.
 
-    `title` is what a client shows; `title_source` says whether the uploader or the OCR
-    chose it; `heading` is always the OCR heading. `pages` is empty for an unknown id,
-    which a reader shows as "not found" rather than falling back to chunks.
+    `display_name` is what a client shows — the one rule, decided on the server
+    (`ocrrag_core.titles`); `title_source` says whether the uploader or the OCR chose the
+    title and `heading` is always the OCR heading, which is not always the name. `pages` is
+    empty for an unknown id, which a reader shows as "not found" rather than falling back
+    to chunks.
     """
 
     namespace: str
@@ -300,6 +310,7 @@ class PagesResponse(ApiModel):
     origin: SourceKind = ""
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
+    display_name: str = ""
 
 
 class RegionRequest(ApiModel):
@@ -312,16 +323,75 @@ class RegionRequest(ApiModel):
     box: tuple[float, float, float, float]
 
 
+class BlockEdit(ApiModel):
+    """One block of a corrected page: what the editor rewrites, and only that.
+
+    `text` is the markup the editor edits and saves back. `text_plain` is accepted and
+    ignored: a client may echo the block it read, and the server derives the plain twin with
+    the same `plain_text` the read side uses - so the two sides cannot drift and a caller
+    cannot send a plain twin that disagrees with its own markup.
+    """
+
+    block_id: str = ""
+    type: str = "text"
+    text: str = ""
+    text_plain: str | None = None
+    bbox: list[float] | None = None
+    tables: tuple[TableResponse, ...] = ()
+
+    def to_view(self) -> BlockView:
+        return BlockView(
+            block_id=self.block_id,
+            type=self.type,  # type: ignore[arg-type]
+            text=self.text,
+            bbox=list(self.bbox) if self.bbox is not None else None,
+            tables=tuple(
+                TableView(
+                    rows=tuple(
+                        RowView(
+                            cells=tuple(
+                                CellView(
+                                    text=cell.text,
+                                    rowspan=cell.rowspan,
+                                    colspan=cell.colspan,
+                                    header=cell.header,
+                                )
+                                for cell in row.cells
+                            )
+                        )
+                        for row in table.rows
+                    )
+                )
+                for table in self.tables
+            ),
+        )
+
+
+class PageEdit(ApiModel):
+    index: int = Field(ge=0)
+    width: int = Field(default=0, ge=0)
+    height: int = Field(default=0, ge=0)
+    blocks: tuple[BlockEdit, ...] = ()
+
+    def to_view(self) -> PageView:
+        return PageView(
+            index=self.index,
+            width=self.width,
+            height=self.height,
+            blocks=tuple(block.to_view() for block in self.blocks),
+        )
+
+
 class PageLayoutRequest(ApiModel):
     """A corrected page and the revision the writer saw.
 
-    The page travels in the shape a reader already received (`PageResponse`), so an editor
-    has nothing to translate and a version is read, not diffed. The machine page a version
-    replaces is fingerprinted by the server, from the page it already holds: a client cannot
-    be the witness of what it is overwriting.
+    The page travels in the shape a reader received, minus the fields the server derives
+    (`text_plain`): a version is read, not diffed, and the machine page it replaces is
+    fingerprinted by the server from the page it already holds - a client cannot be the
+    witness of what it is overwriting.
     """
 
-    page: PageView
+    page: PageEdit
     expected_revision: int = Field(default=0, ge=0)
 
 

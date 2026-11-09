@@ -131,6 +131,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * BatchDocuments
+         * @description Queue best-effort, non-transactional work; failures are recorded per document.
+         *
+         *     Successful items are not rolled back when another fails. The job is durable before 202
+         *     and can be cancelled or retried through the usual jobs API.
+         */
+        post: operations["batchDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * UploadDocuments
+         * @description Stage a bounded multipart batch before admitting one durable OCR job.
+         *
+         *     Each file has the normal per-file limit; the existing aggregate request-body limit also
+         *     applies. The title array is parallel to the file parts, including empty titles.
+         */
+        post: operations["uploadDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{document_id}": {
         parameters: {
             query?: never;
@@ -891,6 +937,8 @@ export interface components {
                 [key: string]: string;
             };
             /** @default [] */
+            body: components["schemas"]["AnswerPart"][];
+            /** @default [] */
             citations: components["schemas"]["Citation"][];
             escalation?: components["schemas"]["EscalationInfo"] | null;
             /**
@@ -904,6 +952,15 @@ export interface components {
             text: string;
             /** @default false */
             truncated: boolean;
+        };
+        /** AnswerPart */
+        AnswerPart: {
+            /** @enum {string} */
+            kind: "text" | "citation";
+            /** @default 0 */
+            number: number;
+            /** @default  */
+            text: string;
         };
         /** AskRequest */
         AskRequest: {
@@ -925,7 +982,11 @@ export interface components {
         /** AskResponse */
         AskResponse: {
             answer: components["schemas"]["Answer"];
+            /** @default 0 */
+            message_seq: number;
             namespace: string;
+            /** @default 0 */
+            question_seq: number;
             session?: string | null;
         };
         /** AttrFacet */
@@ -953,6 +1014,20 @@ export interface components {
             y0: number;
             y1: number;
         };
+        /** BatchRequest */
+        BatchRequest: {
+            /** @enum {string} */
+            action: "tag" | "untag" | "delete";
+            attrs?: {
+                [key: string]: string;
+            };
+            document_ids: (string | unknown)[];
+        };
+        /** BatchUploadForm */
+        BatchUploadForm: {
+            files: string[];
+            titles: string;
+        };
         /** Block */
         Block: {
             bbox?: components["schemas"]["BBox"] | null;
@@ -968,6 +1043,19 @@ export interface components {
              */
             type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
         };
+        /** BlockEdit */
+        BlockEdit: {
+            bbox?: number[] | null;
+            /** @default  */
+            block_id: string;
+            /** @default [] */
+            tables: components["schemas"]["TableResponse"][];
+            /** @default  */
+            text: string;
+            text_plain?: string | null;
+            /** @default text */
+            type: string;
+        };
         /** BlockResponse */
         BlockResponse: {
             bbox?: number[] | null;
@@ -975,36 +1063,12 @@ export interface components {
             /** @default [] */
             tables: components["schemas"]["TableResponse"][];
             text: string;
+            /** @default  */
+            text_plain: string;
             type: string;
-        };
-        /** BlockView */
-        BlockView: {
-            bbox?: [
-                number,
-                number,
-                number,
-                number
-            ] | null;
-            block_id: string;
-            /** @default [] */
-            tables: components["schemas"]["TableView"][];
-            text: string;
-            /** @enum {string} */
-            type: "text" | "title" | "table" | "figure" | "formula" | "list" | "header" | "footer" | "page_number" | "footnote" | "caption" | "other";
         };
         /** CellResponse */
         CellResponse: {
-            /** @default 1 */
-            colspan: number;
-            /** @default false */
-            header: boolean;
-            /** @default 1 */
-            rowspan: number;
-            /** @default  */
-            text: string;
-        };
-        /** CellView */
-        CellView: {
             /** @default 1 */
             colspan: number;
             /** @default false */
@@ -1028,7 +1092,13 @@ export interface components {
             /** @default [] */
             block_ids: string[];
             chunk_id: string;
+            /** @default  */
+            claim: string;
             document_id: string;
+            /** @default  */
+            document_title: string;
+            /** @default 0 */
+            page_count: number;
             page_from: number;
             page_to: number;
             snippet: string;
@@ -1075,6 +1145,8 @@ export interface components {
             chunks: number;
             /** @default  */
             content_hash: string;
+            /** @default  */
+            display_name: string;
             document_id: string;
             /** @default  */
             heading: string;
@@ -1164,6 +1236,8 @@ export interface components {
         /** IngestReport */
         IngestReport: {
             chunks: number;
+            /** @default  */
+            display_name: string;
             document_id: string;
             /** @default  */
             heading: string;
@@ -1204,7 +1278,7 @@ export interface components {
          * @description What a job was asked to ingest; the client supplies the words for each kind.
          * @enum {string}
          */
-        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread";
+        JobKind: "upload" | "sources" | "paths" | "corpus" | "reread" | "batch";
         /**
          * JobState
          * @enum {string}
@@ -1242,6 +1316,11 @@ export interface components {
         /** KeyAuditResponse */
         KeyAuditResponse: {
             events: components["schemas"]["AuditEventResponse"][];
+        };
+        /** KeyTtlDays */
+        KeyTtlDays: {
+            default: number;
+            max: number;
         };
         /** KeyUsageResponse */
         KeyUsageResponse: {
@@ -1290,6 +1369,16 @@ export interface components {
             count: number;
             origin: string;
         };
+        /** PageEdit */
+        PageEdit: {
+            /** @default [] */
+            blocks: components["schemas"]["BlockEdit"][];
+            /** @default 0 */
+            height: number;
+            index: number;
+            /** @default 0 */
+            width: number;
+        };
         /** PageLayout */
         PageLayout: {
             /** @default  */
@@ -1309,7 +1398,7 @@ export interface components {
         PageLayoutRequest: {
             /** @default 0 */
             expected_revision: number;
-            page: components["schemas"]["PageView"];
+            page: components["schemas"]["PageEdit"];
         };
         /** PageResponse */
         PageResponse: {
@@ -1333,20 +1422,12 @@ export interface components {
             /** @default  */
             words: string;
         };
-        /** PageView */
-        PageView: {
-            /** @default [] */
-            blocks: components["schemas"]["BlockView"][];
-            /** @default 0 */
-            height: number;
-            index: number;
-            /** @default 0 */
-            width: number;
-        };
         /** PagesResponse */
         PagesResponse: {
             /** @default  */
             content_hash: string;
+            /** @default  */
+            display_name: string;
             document_id: string;
             /** @default  */
             heading: string;
@@ -1381,6 +1462,7 @@ export interface components {
             /** @default  */
             escalation: string;
             index_hash: string;
+            key_ttl?: components["schemas"]["KeyTtlDays"];
             namespace: string;
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
@@ -1428,11 +1510,6 @@ export interface components {
             /** @default [] */
             cells: components["schemas"]["CellResponse"][];
         };
-        /** RowView */
-        RowView: {
-            /** @default [] */
-            cells: components["schemas"]["CellView"][];
-        };
         /** ScanReport */
         ScanReport: {
             /** @default [] */
@@ -1451,6 +1528,8 @@ export interface components {
         SearchHit: {
             chunk_id: string;
             document_id: string;
+            /** @default true */
+            matched: boolean;
             page_from: number;
             page_to: number;
             score: number;
@@ -1459,16 +1538,19 @@ export interface components {
             /** @default  */
             snippet: string;
             /** @default  */
+            snippet_plain: string;
+            /** @default  */
             source: string;
             text: string;
+            /** @default  */
+            text_plain: string;
         };
         /** SearchRequest */
         SearchRequest: {
             candidates?: number | null;
             /** @default [] */
             document_ids: (string | unknown)[];
-            /** @default 10 */
-            k: number;
+            k?: number | null;
             max_per_document?: number | null;
             query: string;
         };
@@ -1500,6 +1582,8 @@ export interface components {
             attrs?: {
                 [key: string]: string;
             };
+            /** @default [] */
+            body: components["schemas"]["AnswerPart"][];
             /** @default [] */
             citations: components["schemas"]["Citation"][];
             escalation?: components["schemas"]["EscalationInfo"] | null;
@@ -1585,11 +1669,6 @@ export interface components {
         TableRow: {
             /** @default [] */
             cells: components["schemas"]["TableCell"][];
-        };
-        /** TableView */
-        TableView: {
-            /** @default [] */
-            rows: components["schemas"]["RowView"][];
         };
         /** UpdateKeyRequest */
         UpdateKeyRequest: {
@@ -1906,6 +1985,192 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["UploadForm"];
+            };
+        };
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestAccepted"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request body is larger than this deployment accepts */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a permanent failure, for example an unsupported upload format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    batchDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestAccepted"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["BatchUploadForm"];
             };
         };
         responses: {

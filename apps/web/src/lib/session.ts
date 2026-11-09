@@ -93,22 +93,30 @@ export function startSessionMonitor(): () => void {
   return () => window.clearInterval(timer)
 }
 
-/**
- * While a finished turn is still on screen, the server copy of the same pair is hidden.
- *
- * The stream is invalidated into the session immediately after the last event, so the
- * refetch carries the question and the answer that `LiveAnswer` already shows. The tail is
- * matched by text, not by position: an older refetch cannot hide an unrelated pair.
- */
+/** Hide only the journal messages belonging to the completed live turn. */
 export function withoutLivePair(
   messages: SessionMessage[],
   live: LiveTurn | null,
 ): SessionMessage[] {
   if (!live || live.phase !== 'done') return messages
+  if (live.messageSeq > 0) {
+    const index = messages.findIndex(
+      (message) => message.seq === live.messageSeq && message.role === 'assistant',
+    )
+    if (index < 0) return messages
+    // New servers identify both records, even when concurrent turns interleave. For a
+    // server that supplies only the assistant ID, use the preceding dialogue question.
+    const preceding = messages[index - 1]
+    const questionSeq = live.questionSeq || (preceding?.role === 'user' ? preceding.seq : 0)
+    return messages.filter(
+      (message) => message.seq !== live.messageSeq && message.seq !== questionSeq,
+    )
+  }
+  // Compatibility with servers predating message_seq.
   const answer = messages.at(-1)
   const question = messages.at(-2)
   if (answer?.role !== 'assistant' || question?.role !== 'user') return messages
-  if (question.text !== live.query) return messages
+  if (live.query !== question.text) return messages
   return messages.slice(0, -2)
 }
 

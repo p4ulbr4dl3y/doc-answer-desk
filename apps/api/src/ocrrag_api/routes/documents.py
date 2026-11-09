@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Annotated, Literal
 
 from litestar import delete, get, patch, post
@@ -13,6 +14,8 @@ from ocrrag_core import PermanentError
 from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     MAX_CORPUS_QUERY_CHARS,
+    MAX_DOCUMENT_TITLE_CHARS,
+    MAX_FILTER_DOCUMENTS,
     MAX_PAGE_SIZE,
     MAX_UPLOAD_BYTES,
     ORIGIN_TOKENS,
@@ -23,6 +26,7 @@ from ocrrag_services import (
     parse_attr_pair,
 )
 
+from ..batch_schemas import BatchRequest, BatchUploadForm
 from ..openapi import DOCUMENT_ERRORS, DOCUMENT_LIST_ERRORS, INGEST_ERRORS, UPLOAD_ERRORS
 from ..schemas import (
     ChunksResponse,
@@ -112,6 +116,58 @@ async def upload_document(
         upload_title=data.title,
     )
     return IngestAccepted(job_id=job.id, state=job.state)
+
+
+@post("/documents/batch", status_code=202, responses=DOCUMENT_ERRORS)
+async def batch_documents(
+    data: JSONBody[BatchRequest], principal: NamedDependency[Principal], state: State
+) -> IngestAccepted:
+    """Queue best-effort, non-transactional work; failures are recorded per document.
+
+    Successful items are not rolled back when another fails. The job is durable before 202
+    and can be cancelled or retried through the usual jobs API.
+    """
+    job = await state.jobs.submit(
+        principal, batch_action=data.action, batch_ids=data.document_ids, batch_attrs=data.attrs
+    )
+    return IngestAccepted(job_id=job.id, state=job.state)
+
+
+@post("/documents/uploads", status_code=202, responses=UPLOAD_ERRORS)
+async def upload_documents(
+    data: Annotated[BatchUploadForm, Body(media_type=RequestEncodingType.MULTI_PART)],
+    principal: NamedDependency[Principal],
+    state: State,
+) -> IngestAccepted:
+    """Stage a bounded multipart batch before admitting one durable OCR job.
+
+    Each file has the normal per-file limit; the existing aggregate request-body limit also
+    applies. The title array is parallel to the file parts, including empty titles.
+    """
+    principal.require("ingest")
+    try:
+        try:
+            titles = json.loads(data.titles)
+        except (TypeError, ValueError) as exc:
+            raise PermanentError("titles must be a JSON array of strings") from exc
+        if not isinstance(titles, list) or any(not isinstance(title, str) for title in titles):
+            raise PermanentError("titles must be a JSON array of strings")
+        if not 1 <= len(data.files) <= MAX_FILTER_DOCUMENTS or len(titles) != len(data.files):
+            raise PermanentError("files and titles must be equally sized nonempty arrays")
+        if any(len(title) > MAX_DOCUMENT_TITLE_CHARS for title in titles):
+            raise PermanentError(f"a title must be at most {MAX_DOCUMENT_TITLE_CHARS} characters")
+        items = []
+        for file, title in zip(data.files, titles, strict=True):
+            body = await file.read(MAX_UPLOAD_BYTES + 1)
+            if len(body) > MAX_UPLOAD_BYTES:
+                raise PermanentError(f"upload is larger than {MAX_UPLOAD_BYTES} bytes")
+            staged = await state.service.stage_upload(principal, name=file.filename, data=body)
+            items.append((staged.upload_id, staged.name, title))
+        job = await state.jobs.submit(principal, upload_items=items)
+        return IngestAccepted(job_id=job.id, state=job.state)
+    finally:
+        for file in data.files:
+            await file.close()
 
 
 @patch("/documents/{document_id:str}", status_code=200, responses=DOCUMENT_ERRORS)
