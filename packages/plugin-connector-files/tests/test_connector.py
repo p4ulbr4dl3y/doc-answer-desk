@@ -95,7 +95,7 @@ async def test_fetch_media_type_and_hash(tmp_path: Path) -> None:
         "scan.png": "image/png",
         "photo.jpeg": "image/jpeg",
         "notes.txt": "text/plain",
-        "readme.md": "text/plain",
+        "readme.md": "text/markdown",
     }
     for uri, media_type in expected.items():
         raw = await connector.fetch(by_uri[uri])
@@ -110,9 +110,19 @@ async def test_discovers_webp_tiff_bmp(tmp_path: Path) -> None:
     (tmp_path / "contract.tiff").write_bytes(b"tiff")
     (tmp_path / "fax.tif").write_bytes(b"tif")
     (tmp_path / "photo.bmp").write_bytes(b"bmp")
+    (tmp_path / "doc.docx").write_bytes(b"docx")
+    (tmp_path / "sheet.xlsx").write_bytes(b"xlsx")
+    (tmp_path / "data.csv").write_bytes(b"csv")
     connector = await _connector(tmp_path)
     refs = {ref.uri: ref for ref in await _refs(connector)}
     assert (await connector.fetch(refs["scan.webp"])).media_type == "image/webp"
+    assert (
+        await connector.fetch(refs["doc.docx"])
+    ).media_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert (
+        await connector.fetch(refs["sheet.xlsx"])
+    ).media_type == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert (await connector.fetch(refs["data.csv"])).media_type == "text/csv"
     assert (await connector.fetch(refs["contract.tiff"])).media_type == "image/tiff"
     assert (await connector.fetch(refs["fax.tif"])).media_type == "image/tiff"
     assert (await connector.fetch(refs["photo.bmp"])).media_type == "image/bmp"

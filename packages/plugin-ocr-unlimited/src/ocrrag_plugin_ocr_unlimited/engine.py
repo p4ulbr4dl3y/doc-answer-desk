@@ -28,6 +28,7 @@ from ocrrag_core import (
     RawDoc,
 )
 from ocrrag_core.ports import PluginDeps
+from ocrrag_lib_office import extract_office_document, is_office_or_text
 from ocrrag_lib_pdf import RenderedPage, iter_pages
 from ocrrag_lib_uocr_format import attach_tables, parser
 from pydantic import BaseModel, ValidationError
@@ -107,6 +108,8 @@ class UnlimitedOcr:
             raise
 
     async def to_document(self, raw: RawDoc) -> Document:
+        if is_office_or_text(raw.media_type):
+            return extract_office_document(raw)
         settings = self._require_settings()
         cache = self._require_cache()
         sha = raw.content_hash or hashlib.sha256(raw.data).hexdigest()

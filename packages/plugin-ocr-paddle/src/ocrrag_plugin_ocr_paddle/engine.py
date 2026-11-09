@@ -28,6 +28,7 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import BlockType
+from ocrrag_lib_office import extract_office_document, is_office_or_text
 from ocrrag_lib_pdf import RenderedPage, iter_pages
 from ocrrag_lib_uocr_format import parse_tables
 from PIL import Image
@@ -188,6 +189,8 @@ class PaddleOcr:
             raise
 
     async def to_document(self, raw: RawDoc) -> Document:
+        if is_office_or_text(raw.media_type):
+            return extract_office_document(raw)
         settings = self._require_settings()
         recognizer = self._require_recognizer()
         sha = raw.content_hash or hashlib.sha256(raw.data).hexdigest()

@@ -392,7 +392,11 @@ async def _source_bytes(service: PipelineService, document_id: str) -> tuple[byt
         except PermanentError:
             data = None
         else:
-            return data, sniff_media_type(data), stat.content_hash
+            return (
+                data,
+                sniff_media_type(data, hint=stat.source_name or stat.source),
+                stat.content_hash,
+            )
     if stat.origin == "upload" or stat.source.startswith(UPLOAD_URI_PREFIX):
         raise SourceGone(f"the stored bytes of document {document_id!r} are gone")
     if not stat.source:
@@ -405,4 +409,8 @@ async def _source_bytes(service: PipelineService, document_id: str) -> tuple[byt
     if stat.content_hash and digest != stat.content_hash:
         raise SourceGone(f"the source of document {document_id!r} changed after indexing")
     await service._blobs.put(raw.data)
-    return raw.data, sniff_media_type(raw.data), digest
+    return (
+        raw.data,
+        sniff_media_type(raw.data, hint=stat.source_name or stat.source or raw.uri),
+        digest,
+    )

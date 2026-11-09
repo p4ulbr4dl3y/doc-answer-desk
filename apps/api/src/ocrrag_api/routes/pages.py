@@ -231,6 +231,15 @@ async def document_raw(
     """
     try:
         raw = await state.service.document_raw(principal, document_id)
+        if raw.media_type not in (
+            "application/pdf",
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/tiff",
+            "image/bmp",
+        ):
+            raise UnsupportedFormat(f"the original bytes are {raw.media_type}, not a scan")
     except UnsupportedFormat as exc:
         raise HTTPException(
             status_code=415,

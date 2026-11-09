@@ -26,6 +26,7 @@ ocrrag-lib-uocr-format = { workspace = true }
 ocrrag-lib-llm = { workspace = true }
 ocrrag-lib-layout = { workspace = true }
 ocrrag-lib-pdf = { workspace = true }
+ocrrag-lib-office = { workspace = true }
 ocrrag-lib-storage = { workspace = true }
 ocrrag-lib-fsutil = { workspace = true }
 ocrrag-lib-pgstate = { workspace = true }

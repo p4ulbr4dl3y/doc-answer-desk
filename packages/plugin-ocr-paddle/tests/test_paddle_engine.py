@@ -116,6 +116,19 @@ async def test_unsupported_media_type_is_permanent() -> None:
         await engine.to_document(RawDoc(uri="a.zip", data=b"PK\x03\x04", media_type="app/zip"))
 
 
+async def test_office_document_bypass() -> None:
+    rec = FakeRecognizer()
+    engine = await _engine(rec)
+    raw = RawDoc(
+        uri="test.csv",
+        data=b"a,b\n1,2\n",
+        media_type="text/csv",
+    )
+    doc = await engine.to_document(raw)
+    assert not rec.calls, "recognizer should not be called for office/text document"
+    assert len(doc.pages) == 1
+
+
 async def test_recognizer_failure_is_not_swallowed() -> None:
     engine = await _engine(FakeRecognizer(error=OcrFailed("paddle inference failed: boom")))
     with pytest.raises(OcrFailed, match="boom"):

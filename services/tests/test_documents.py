@@ -22,7 +22,14 @@ from ocrrag_services.use_cases.documents import (
         ("scan.PDF", "application/pdf"),
         ("photo.png", "image/png"),
         ("photo.jpeg", "image/jpeg"),
-        ("notes.md", "text/plain"),
+        ("notes.md", "text/markdown"),
+        ("notes.txt", "text/plain"),
+        ("table.csv", "text/csv"),
+        (
+            "doc.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        ("sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ],
 )
 def test_media_type_for_known_suffixes(name: str, expected: str) -> None:

@@ -14,10 +14,24 @@ describe('isAllowedUpload', () => {
     expect(isAllowedUpload(file('d.webp', 'image/webp'))).toBe(true)
     expect(isAllowedUpload(file('e.tiff', 'image/tiff'))).toBe(true)
     expect(isAllowedUpload(file('f.bmp', 'image/bmp'))).toBe(true)
+    expect(
+      isAllowedUpload(
+        file('g.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+      ),
+    ).toBe(true)
+    expect(
+      isAllowedUpload(
+        file('h.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+      ),
+    ).toBe(true)
+    expect(isAllowedUpload(file('i.csv', 'text/csv'))).toBe(true)
+    expect(isAllowedUpload(file('j.md', 'text/markdown'))).toBe(true)
+    expect(isAllowedUpload(file('notes.txt', 'text/plain'))).toBe(true)
   })
 
   it('rejects anything else before it is sent', () => {
-    expect(isAllowedUpload(file('notes.txt', 'text/plain'))).toBe(false)
+    expect(isAllowedUpload(file('archive.zip', 'application/zip'))).toBe(false)
+    expect(isAllowedUpload(file('song.mp3', 'audio/mp3'))).toBe(false)
   })
 })
 
@@ -33,10 +47,15 @@ describe('addUploads', () => {
   it('queues every accepted file and names the rest', () => {
     const { drafts, rejected } = addUploads(
       [],
-      [file('one.pdf'), file('two.png', 'image/png'), file('notes.txt', 'text/plain')],
+      [
+        file('one.pdf'),
+        file('two.png', 'image/png'),
+        file('notes.txt', 'text/plain'),
+        file('archive.zip', 'application/zip'),
+      ],
     )
-    expect(drafts.map((draft) => draft.file.name)).toEqual(['one.pdf', 'two.png'])
-    expect(rejected).toEqual(['notes.txt'])
+    expect(drafts.map((draft) => draft.file.name)).toEqual(['one.pdf', 'two.png', 'notes.txt'])
+    expect(rejected).toEqual(['archive.zip'])
   })
 
   it('does not queue the same file twice', () => {

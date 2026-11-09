@@ -17,6 +17,7 @@ from ocrrag_core import (
     RawDoc,
 )
 from ocrrag_core.ports import PluginDeps
+from ocrrag_lib_office import extract_office_document, is_office_or_text
 from ocrrag_lib_pdf import extract_page_text, page_count, page_size, render_page
 from ocrrag_lib_uocr_format import attach_tables
 from pydantic import BaseModel, ValidationError
@@ -137,6 +138,9 @@ class HybridOcr:
 
     async def to_document(self, raw: RawDoc) -> Document:
         """Route raw document to native digital extraction, fast engine or VLM."""
+        if is_office_or_text(raw.media_type):
+            return extract_office_document(raw)
+
         if self._settings is None:
             raise ConfigError("hybrid OCR setup() was not called")
 

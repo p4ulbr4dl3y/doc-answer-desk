@@ -17,6 +17,11 @@ const EXTENSIONS: Record<(typeof UPLOAD_MEDIA_TYPES)[number], string> = {
   'image/webp': '.webp',
   'image/tiff': '.tif,.tiff',
   'image/bmp': '.bmp',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'text/csv': '.csv',
+  'text/markdown': '.md',
+  'text/plain': '.txt',
 }
 const ACCEPTED = UPLOAD_MEDIA_TYPES.flatMap((type) => [type, EXTENSIONS[type]]).join(',')
 

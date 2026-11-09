@@ -184,10 +184,24 @@ async def test_page_count_mismatch_is_an_ocr_failure() -> None:
 
 async def test_unsupported_media_type() -> None:
     engine = await _engine(FakeClient())
-    raw = RawDoc(uri="письмо.txt", data=b"hello", media_type="text/plain")
+    raw = RawDoc(uri="archive.zip", data=b"PK\x03\x04", media_type="application/zip")
 
     with pytest.raises(UnsupportedFormat):
         await engine.to_document(raw)
+
+
+async def test_office_document_bypass() -> None:
+    client = FakeClient()
+    engine = await _engine(client)
+    raw = RawDoc(
+        uri="doc.docx",
+        data=b"not docx zip",
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    with pytest.raises(UnsupportedFormat):
+        # Dispatched to extract_office_document; raises UnsupportedFormat on invalid zip
+        await engine.to_document(raw)
+    assert not client.calls, "client should not be invoked for office document"
 
 
 async def test_setup_is_required() -> None:

@@ -39,6 +39,29 @@ async def test_digital_pdf_bypasses_ocr():
 
 
 @pytest.mark.asyncio
+async def test_office_document_bypasses_ocr():
+    fast = FakeEngine()
+    vlm = FakeEngine()
+    engine = HybridOcr(fast_engine=fast, vlm_engine=vlm)
+    await engine.setup(HybridSettings(), PluginDeps())
+
+    raw = RawDoc(
+        uri="notes.md",
+        data=b"# Heading\n\nSome text content.",
+        media_type="text/markdown",
+    )
+    doc = await engine.to_document(raw)
+
+    assert len(fast.calls) == 0, "office/text document must bypass fast engine"
+    assert len(vlm.calls) == 0, "office/text document must bypass VLM engine"
+    assert doc.title == "Heading"
+    assert len(doc.pages) == 1
+    assert doc.pages[0].blocks[0].type == "title"
+
+    await engine.aclose()
+
+
+@pytest.mark.asyncio
 async def test_simple_scan_calls_fast_engine():
     fast = FakeEngine()
     vlm = FakeEngine()

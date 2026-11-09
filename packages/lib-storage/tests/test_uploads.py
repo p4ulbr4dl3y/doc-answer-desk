@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -56,6 +58,39 @@ def test_the_media_type_comes_from_the_signature(data: bytes, expected: str) -> 
 def test_a_zip_named_pdf_is_rejected() -> None:
     with pytest.raises(UnsupportedFormat, match="application/pdf"):
         sniff_media_type(b"PK\x03\x04not a pdf")
+
+
+def test_office_and_text_sniffing() -> None:
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr("word/document.xml", "<xml/>")
+    docx_bytes = docx_buf.getvalue()
+    assert (
+        sniff_media_type(docx_bytes)
+        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+
+    xlsx_buf = io.BytesIO()
+    with zipfile.ZipFile(xlsx_buf, "w") as zf:
+        zf.writestr("xl/workbook.xml", "<xml/>")
+    xlsx_bytes = xlsx_buf.getvalue()
+    assert (
+        sniff_media_type(xlsx_bytes)
+        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+    other_zip_buf = io.BytesIO()
+    with zipfile.ZipFile(other_zip_buf, "w") as zf:
+        zf.writestr("data/file.bin", "content")
+    with pytest.raises(UnsupportedFormat):
+        sniff_media_type(other_zip_buf.getvalue())
+
+    assert sniff_media_type(b"col1,col2\n1,2", hint="table.csv") == "text/csv"
+    assert sniff_media_type(b"# Header\nText", hint="doc.md") == "text/markdown"
+    assert sniff_media_type(b"Just plain text", hint="file.txt") == "text/plain"
+    assert sniff_media_type(b"Just plain text") == "text/plain"
+    with pytest.raises(UnsupportedFormat):
+        sniff_media_type(b"\x00\x01\x02binary")
 
 
 def test_safe_name_keeps_one_component() -> None:

@@ -22,8 +22,11 @@ DEFAULT_PATTERNS: tuple[str, ...] = (
     "**/*.tiff",
     "**/*.tif",
     "**/*.bmp",
-    "**/*.txt",
+    "**/*.docx",
+    "**/*.xlsx",
+    "**/*.csv",
     "**/*.md",
+    "**/*.txt",
 )
 
 MEDIA_TYPES: Mapping[str, str] = MappingProxyType(
@@ -36,8 +39,11 @@ MEDIA_TYPES: Mapping[str, str] = MappingProxyType(
         ".tiff": "image/tiff",
         ".tif": "image/tiff",
         ".bmp": "image/bmp",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".csv": "text/csv",
+        ".md": "text/markdown",
         ".txt": "text/plain",
-        ".md": "text/plain",
     }
 )
 

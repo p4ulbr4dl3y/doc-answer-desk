@@ -182,6 +182,11 @@ export const UPLOAD_MEDIA_TYPES = [
   'image/webp',
   'image/tiff',
   'image/bmp',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'text/markdown',
+  'text/plain',
 ] as const
 
 /** The bounds every adapter enforces identically: a client prefilters, never guesses. */

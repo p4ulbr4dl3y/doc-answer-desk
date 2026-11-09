@@ -13,10 +13,12 @@ tens of megabytes and would be re-read on every backup of the vector table (ADR-
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import re
 import threading
 import unicodedata
+import zipfile
 from pathlib import Path
 from typing import NamedTuple, Protocol, runtime_checkable
 
@@ -49,13 +51,18 @@ UPLOAD_MEDIA_TYPES = (
     "image/webp",
     "image/tiff",
     "image/bmp",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/csv",
+    "text/markdown",
+    "text/plain",
 )
 MAX_NAME_CHARS = 200
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
-def sniff_media_type(data: bytes) -> str:
+def sniff_media_type(data: bytes, hint: str = "") -> str:
     """The media type the bytes actually are, never the suffix a caller claims.
 
     Only formats the OCR engine accepts without a text layer are uploadable. A PDF with a
@@ -73,6 +80,41 @@ def sniff_media_type(data: bytes) -> str:
         return "image/tiff"
     if data.startswith(b"BM"):
         return "image/bmp"
+    if data.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                names = zf.namelist()
+                if any(name.startswith("word/") for name in names):
+                    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                if any(name.startswith("xl/") for name in names):
+                    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        except (zipfile.BadZipFile, OSError, KeyError):
+            names = ()
+        raise UnsupportedFormat(
+            f"file must be one of {', '.join(UPLOAD_MEDIA_TYPES)}: "
+            "zip archive contains neither word/ nor xl/"
+        )
+    if b"\x00" not in data:
+        is_text = False
+        if not data and hint:
+            is_text = True
+        elif data:
+            try:
+                data.decode("utf-8")
+                is_text = True
+            except UnicodeDecodeError:
+                is_text = False
+        if is_text:
+            hint_lower = hint.lower().strip()
+            if hint_lower.endswith(".csv") or hint_lower in ("text/csv", "csv"):
+                return "text/csv"
+            if hint_lower.endswith((".md", ".markdown")) or hint_lower in (
+                "text/markdown",
+                "markdown",
+            ):
+                return "text/markdown"
+            if hint_lower.endswith(".txt") or hint_lower in ("text/plain", "txt") or not hint:
+                return "text/plain"
     raise UnsupportedFormat(
         f"file must be one of {', '.join(UPLOAD_MEDIA_TYPES)}: the signature matched none of them"
     )

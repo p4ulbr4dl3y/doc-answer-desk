@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-pdf",
+    "ocrrag-lib-office",
     "ocrrag-lib-storage",
     "ocrrag-lib-uocr-format",
     "anyio>=4,<5",
@@ -36,5 +37,7 @@ packages = ["src/ocrrag_plugin_ocr_paddle"]
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-office = { workspace = true }
 ocrrag-lib-pdf = { workspace = true }
+ocrrag-lib-storage = { workspace = true }
 ocrrag-lib-uocr-format = { workspace = true }

@@ -77,7 +77,7 @@ async def stage_upload(
     (ADR-0033).
     """
     principal.require("ingest")
-    media_type = sniff_media_type(data)
+    media_type = sniff_media_type(data, hint=name)
     upload_id = await service._blobs.put(data)
     return StagedUpload(
         upload_id=upload_id,
@@ -113,7 +113,7 @@ async def ingest_upload(
         data=data,
         # The bytes were checked at staging; sniffing again keeps a hand-made id honest
         # without trusting anything the caller wrote down earlier.
-        media_type=sniff_media_type(data),
+        media_type=sniff_media_type(data, hint=name),
         content_hash=upload_id,
     )
     result = await service._pipeline.ingest_document(
