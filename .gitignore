@@ -61,3 +61,4 @@ apps/web/playwright.sandbox.config.ts
 
 # Kaggle pilot artefacts (`labs/kaggle/run.sh` writes kernels, logs and outputs here)
 kaggle-out/
+data/corpora/

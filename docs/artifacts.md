@@ -37,6 +37,7 @@ bash labs/metal_rig.sh up      # эмбеддер :8098 + реранкер :8090
 | адаптер v9 (264 шага, eval 0.1258) | `p4ulbr4dl3y/ocrrag-lfm3-plain-v9-sft` | `lora/` + чекпоинты 10…264 |
 | кванти v9 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v9` | Q4_K_M, Q8_0, F16 |
 | стендовый риг (модели + корпус + спек) | `p4ulbr4dl3y/ocrrag-deep-stand` (dataset) | `gguf/LFM3-1.7B-{,-v2-,-v11-}Q4_K_M.gguf`, `env/spec-stand.yaml`, `env/eval_chunks.{sql,csv.gz}`, `data/val-*.jsonl` |
+| корпус v2 и его индекс (namespace dump + eval sqlite + 60 PDF) | `p4ulbr4dl3y/ocrrag-plain-corpus-v2` (dataset) | `artifacts/namespace_plain_corpus_v2.dump` (56 MiB, `rv2_chunks*` 7200 чанков), `artifacts/{embed,rerank}.sqlite` (30 MiB кэши eval), `raw/pdf/*.pdf` (60 исходных PDF, 103 MiB) |
 | среда стенда и его окна | `p4ulbr4dl3y/ocrrag-deep-env` (dataset) | `gguf/edge150m-Q8_0.gguf`, `gguf/parts/emb-part-00…08`, `stand/hybrid-trained.jsonl`, `plain-v9-trl/*` (SFT-экспорт: 2118/346/227), `plain-v9/val-trl.jsonl` (стендовый val, 362 строки → 351 вопрос, sha `5f8ae5a3294614de`), `search-v9/*`, `pg/eval_chunks.*` |
 | адаптер v6 (`checkpoint-280`, eval 0.19410) | `p4ulbr4dl3y/ocrrag-lfm3-plain-lora-v6` | адаптер в корне + карточка + чекпоинты |
 | кванти v6 | `p4ulbr4dl3y/ocrrag-lfm3-plain-gguf-v6` | Q8_0, Q4_K_M |
@@ -195,3 +196,38 @@ uv run hf download p4ulbr4dl3y/ocrrag-plain-data-source --repo-type dataset \
 Сверено после восстановления: `test.jsonl` md5 `dffb16d312bfd56b67299a06978f879a` совпадает с
 независимой копией в `ocrrag-lfm3-plain-data-v7`. Компактный экспорт `plain-v2-trl-v7` — другой
 файл (`fd15154e…`), и путать их нельзя: это разница в 24% окна и в 9 процентных пунктах отказа.
+
+## Корпус v2, индекс и eval-кэши (2026-11-09)
+
+Корпус `ocrrag-plain-corpus-v2` (60 документов, 2251 страница, 464 вопроса) полностью выгружен в датасет `p4ulbr4dl3y/ocrrag-plain-corpus-v2`:
+- `artifacts/namespace_plain_corpus_v2.dump` (56 MiB) — полный срез таблиц `rv2_chunks*` из PostgreSQL для namespace `ocrrag-plain-corpus-v2_uocr2-q4km-ru-v2-20261106_giga_1024_ee02cd22` (7 200 чанков с векторами, 60 318 блоков, 4 820 страниц, 3 104 таблицы).
+- `artifacts/embed.sqlite` (24 MiB) — SQLite-кэш эмбеддингов золотого корпуса.
+- `artifacts/rerank.sqlite` (5.8 MiB) — SQLite-кэш реранкера `ru-reranker-edge-150m`.
+- `raw/pdf/*.pdf` (103 MiB) — 60 оригинальных PDF-файлов корпуса v2.
+
+### Восстановление на новой ноде (Firebat CPU, Colab T4, чистый сервер)
+
+1. Восстановить проиндексированный неймспейс в Postgres (3 секунды, без затрат GPU на ингест):
+```bash
+uv run hf download p4ulbr4dl3y/ocrrag-plain-corpus-v2 --repo-type dataset \
+  --include 'artifacts/namespace_plain_corpus_v2.dump' --local-dir data/cache
+pg_restore -d ocrrag -O -x data/cache/artifacts/namespace_plain_corpus_v2.dump
+```
+
+2. Восстановить кэши для мгновенных евалов (без сетевых задержек к эмбеддеру/реранкеру):
+```bash
+uv run hf download p4ulbr4dl3y/ocrrag-plain-corpus-v2 --repo-type dataset \
+  --include 'artifacts/*.sqlite' --local-dir data/cache/retrieval-v2
+```
+
+3. Восстановить исходные PDF корпуса:
+```bash
+uv run hf download p4ulbr4dl3y/ocrrag-plain-corpus-v2 --repo-type dataset \
+  --include 'raw/pdf/*' --local-dir data/corpora/plain-corpus-v2
+```
+
+### Локальные бенчмарки в репозитории
+
+- `data/bench/ocr_corpus/` (552 КБ, закоммичен в git): 9 канонических страниц (`contract_table_ru`, `invoice_amounts_ru`, `twocol_reglament_ru`, `rotated_contract_ru`, `photo_warped_ru`, `scan_noise_ru`) + `ground_truth.jsonl`.
+- `data/golden/plain-corpus-v2.jsonl`: 464 размеченных вопроса к корпусу v2.
+

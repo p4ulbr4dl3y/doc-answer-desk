@@ -2,7 +2,8 @@
 
 **Дата**: 2026-11-09  
 **Артефакты**: [2026-11-09-ocr-eval-paddle-vs-uocr2.json](file:///Users/yegor/ocrrag/docs/experiments/2026-11-09-ocr-eval-paddle-vs-uocr2.json)  
-**Тестовый корпус**: `eval/ocr_corpus/` (9 канонических страниц со строгим `ground_truth.jsonl`) + выборка табличных страниц `plain-corpus-v2`.
+**Тестовый корпус**: [ocr_corpus](file:///Users/yegor/ocrrag/data/bench/ocr_corpus/) (`data/bench/ocr_corpus/`, 9 канонических страниц со строгим `ground_truth.jsonl`) + выборка табличных страниц `plain-corpus-v2`.  
+**Резервные копии и индексы**: [docs/artifacts.md](file:///Users/yegor/ocrrag/docs/artifacts.md), датасет Hugging Face `p4ulbr4dl3y/ocrrag-plain-corpus-v2`.
 
 ---
 
@@ -11,7 +12,7 @@
 В продакшене встал выбор между двумя семействами OCR:
 1. **Unlimited OCR 2 (`uocr2`)**: VLM-модель (~2.1 GB GGUF, mmproj-f16) на `llama-server`. Выдаёт семантическую разметку `<PAGE><BLOCK>type[box]<FORK>text` и чистые HTML-таблицы `<table>`.
 2. **PaddleOCR**: классический модульный пайплайн (`PP-OCRv6` детектор + кириллическая модель распознавания `PP-OCRv6_tiny_rec_cyrillic` + `PP-DocLayoutV3` + `SLANeXt`/`RT-DETR` для ячеек таблиц).
-3. **Hybrid Router**: каскадная маршрутизация (PyMuPDF векторный текст -> PaddleOCR простой скан -> UOCR2 сложные таблицы/сканы).
+3. **Hybrid Router**: каскадная маршрутизация (`pypdfium2` MIT векторный текст -> PaddleOCR простой скан -> UOCR2 сложные таблицы/сканы).
 
 **Ключевой фактор бизнеса**:
 Компания использует CPU-сервера класса **Firebat** (AMD Ryzen 5 7430U, 6C/12T, 11 GB RAM). Ингест документов планируется проводить в **ночное окно (8 часов)**. Требуется определить:
