@@ -35,6 +35,12 @@ async def ask(
 ) -> AskResponse:
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
     escalate = data.escalation == "auto"
+    question_seq = message_seq = 0
+
+    def recorded(question: int, message: int) -> None:
+        nonlocal question_seq, message_seq
+        question_seq, message_seq = question, message
+
     if data.session:
         answer = await state.chat.ask(
             principal,
@@ -45,6 +51,7 @@ async def ask(
             max_per_document=data.max_per_document,
             flt=flt,
             escalate=escalate,
+            on_recorded=recorded,
         )
     else:
         answer = await state.service.ask(
@@ -56,7 +63,13 @@ async def ask(
             flt=flt,
             escalate=escalate,
         )
-    return AskResponse(namespace=state.service.namespace, answer=answer, session=data.session)
+    return AskResponse(
+        namespace=state.service.namespace,
+        answer=answer,
+        session=data.session,
+        question_seq=question_seq,
+        message_seq=message_seq,
+    )
 
 
 async def _check_preconditions(
@@ -128,6 +141,11 @@ async def ask_stream(
         await _check_preconditions(state.chat, principal, session, data.query)
 
     escalate = data.escalation == "auto"
+    question_seq = message_seq = 0
+
+    def recorded(question: int, message: int) -> None:
+        nonlocal question_seq, message_seq
+        question_seq, message_seq = question, message
 
     async def run(sink: ProgressSink) -> None:
         try:
@@ -142,6 +160,7 @@ async def ask_stream(
                     flt=flt,
                     escalate=escalate,
                     progress=sink,
+                    on_recorded=recorded,
                 )
             else:
                 await state.service.ask(
@@ -176,7 +195,11 @@ async def ask_stream(
             return "delta", _json({"text": event.text})
         if isinstance(event, AnswerCompleted):
             return "answer", AskResponse(
-                namespace=namespace, answer=event.answer, session=session
+                namespace=namespace,
+                answer=event.answer,
+                session=session,
+                question_seq=question_seq,
+                message_seq=message_seq,
             ).model_dump_json()
         raise PermanentError(f"unsupported progress event: {type(event).__name__}")
 

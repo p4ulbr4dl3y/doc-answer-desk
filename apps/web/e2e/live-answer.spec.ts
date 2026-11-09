@@ -340,3 +340,59 @@ test('a stale page is a conflict the editor keeps open, not a failed save', asyn
   // And the way out is offered: re-reading the page is the only move that can succeed.
   await expect(page.getByRole('button', { name: 'Перечитать страницу' })).toBeVisible()
 })
+
+test('renaming after an answer does not duplicate the live pair', async ({ page }) => {
+  let answered = false
+  let title = 'Акт'
+  await fixtures(page)
+  await page.route('**/sessions/*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      title = (route.request().postDataJSON() as { title: string }).title
+      return route.fulfill({ json: { ...SESSION_DETAIL.session, title } })
+    }
+    return route.fulfill({
+      json: {
+        ...SESSION_DETAIL,
+        session: { ...SESSION_DETAIL.session, title },
+        messages: answered
+          ? [
+              ...SESSION_DETAIL.messages,
+              {
+                seq: 3,
+                role: 'user',
+                text: 'что написано в акте',
+                ts: '2026-11-01T08:01:00Z',
+                citations: [],
+              },
+              {
+                seq: 6,
+                role: 'assistant',
+                text: 'Новый ответ.',
+                ts: '2026-11-01T08:01:01Z',
+                citations: [],
+                steps: [],
+              },
+            ]
+          : SESSION_DETAIL.messages,
+      },
+    })
+  })
+  await page.route('**/ask/stream', async (route) => {
+    answered = true
+    const body =
+      `event: answer\n` +
+      `data: ${JSON.stringify({ namespace: 'default', session: 'session-1', question_seq: 3, message_seq: 6, answer: { text: 'Новый ответ.', citations: [], grounding: 'answerer', attrs: {} } })}\n\n`
+    await route.fulfill({ status: 200, contentType: 'text/event-stream', body })
+  })
+  await page.goto('/chat/session-1')
+  await page.getByRole('textbox', { name: 'Вопрос' }).fill('что написано в акте')
+  await page.getByRole('button', { name: 'Спросить', exact: true }).click()
+  await expect(page.getByText('Новый ответ.', { exact: true })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Действия с диалогом' }).click()
+  await page.getByRole('menuitem', { name: 'Переименовать' }).click()
+  await page.getByRole('textbox', { name: 'Название диалога' }).fill('Новое название')
+  await page.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(page.getByRole('heading', { name: 'Новое название' })).toBeVisible()
+  await expect(page.getByText('Новый ответ.', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('что написано в акте', { exact: true })).toHaveCount(1)
+})

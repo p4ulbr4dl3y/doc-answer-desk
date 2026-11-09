@@ -133,7 +133,9 @@ async def _stream_turn(
             # an answer running for nobody. Returning keeps the close a normal one.
             tasks.cancel_scope.cancel()
             return
-        for event in terminal:
+        # A model may emit its final answer before the journal write fails. Never publish
+        # that answer as committed if the producer subsequently reported an error.
+        for event in terminal if not failure else ():
             name, data = encode(event)
             yield {"event": name, "data": data}
         for exc in failure:

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { restoreSession } from './session'
+import type { LiveTurn } from '@/api/queries'
+import type { SessionMessage } from '@/api/types'
+
+import { restoreSession, withoutLivePair } from './session'
 import { getToken, setToken } from './token'
 
 afterEach(() => {
@@ -34,5 +37,37 @@ describe('browser session recovery', () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     await restoreSession()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('live turn identity', () => {
+  it('hides the identified pair despite normalized whitespace and intervening turns', () => {
+    const messages = [
+      { seq: 1, role: 'user', text: 'Один вопрос' },
+      { seq: 4, role: 'assistant', text: 'Первый ответ' },
+      { seq: 5, role: 'user', text: 'Один вопрос' },
+      { seq: 8, role: 'assistant', text: 'Второй ответ' },
+    ] as SessionMessage[]
+    const live = {
+      phase: 'done',
+      query: '  Один   вопрос ',
+      messageSeq: 8,
+      questionSeq: 5,
+    } as LiveTurn
+    expect(withoutLivePair(messages, live)).toEqual(messages.slice(0, 2))
+    expect(withoutLivePair(messages.slice(0, 2), live)).toEqual(messages.slice(0, 2))
+    // Concurrent writes need not put the matching question immediately before the answer.
+    const interleaved = [messages[0]!, messages[2]!, messages[1]!, messages[3]!]
+    expect(withoutLivePair(interleaved, live)).toEqual([messages[0], messages[1]])
+  })
+
+  it('uses the old tail text rule only when no identity is available', () => {
+    const messages = [
+      { seq: 1, role: 'user', text: 'Вопрос' },
+      { seq: 2, role: 'assistant', text: 'Ответ' },
+    ] as SessionMessage[]
+    const live = { phase: 'done', query: 'Вопрос', messageSeq: 0, questionSeq: 0 } as LiveTurn
+    expect(withoutLivePair(messages, live)).toEqual([])
+    expect(withoutLivePair(messages, { ...live, query: 'Другой' })).toEqual(messages)
   })
 })

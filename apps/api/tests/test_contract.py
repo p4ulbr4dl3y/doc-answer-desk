@@ -273,3 +273,14 @@ def test_the_old_spelling_answers_with_a_sunset_date(tmp_path: Path) -> None:
     assert versioned_probe.status_code == 200
     assert "deprecation" not in probe.headers, "a probe is infrastructure, not an API call"
     assert "deprecation" not in schema.headers, "the schema is not versioned either"
+
+
+async def test_stream_does_not_publish_answer_when_recording_fails() -> None:
+    from ocrrag_core import Answer, AnswerCompleted, PermanentError
+
+    async def run(sink) -> None:
+        sink(AnswerCompleted(answer=Answer(text="uncommitted")))
+        raise PermanentError("journal failed")
+
+    frames = [frame async for frame in common._stream_turn(run, lambda event: ("answer", "{}"))]
+    assert [frame["event"] for frame in frames if isinstance(frame, dict)] == ["error"]

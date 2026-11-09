@@ -982,7 +982,11 @@ export interface components {
         /** AskResponse */
         AskResponse: {
             answer: components["schemas"]["Answer"];
+            /** @default 0 */
+            message_seq: number;
             namespace: string;
+            /** @default 0 */
+            question_seq: number;
             session?: string | null;
         };
         /** AttrFacet */

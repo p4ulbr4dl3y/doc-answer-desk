@@ -19,7 +19,7 @@ export type StreamedAnswer = {
 /** Deltas that rebuild the answer, then the whole answer, exactly as the server orders them. */
 export function answerStream(
   answer: StreamedAnswer,
-  { namespace = 'default', session = null as string | null } = {},
+  { namespace = 'default', session = null as string | null, messageSeq = 0, questionSeq = 0 } = {},
 ): string {
   const words = answer.text.match(/\S+\s*/g) ?? []
   return [
@@ -27,6 +27,8 @@ export function answerStream(
     sse('answer', {
       namespace,
       session,
+      message_seq: messageSeq,
+      question_seq: questionSeq,
       answer: { grounding: 'answerer', attrs: {}, ...answer },
     }),
   ].join('')
