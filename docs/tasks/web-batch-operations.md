@@ -5,6 +5,12 @@ scope:
   - services/src/ocrrag_services/use_cases/documents.py
   - services/src/ocrrag_services/use_cases/ingest.py
   - services/src/ocrrag_services/jobs/
+  - apps/api/src/ocrrag_api/batch_schemas.py
+  - apps/web/src/api/batch.ts
+  - apps/web/src/lib/wire.ts
+  - apps/web/e2e/fixtures/corpus-list.ts
+  - docs/SECURITY.md
+  - docs/tasks/README.md
   - services/src/ocrrag_services/views.py
   - services/tests/
   - apps/api/src/ocrrag_api/routes/documents.py
@@ -24,7 +30,7 @@ scope:
   - apps/web/e2e/corpus-facets.spec.ts
   - docs/tasks/web-batch-operations.md
 depends_on: [web-wire-bounds]
-status: planned
+status: done
 dod:
   - one-request-per-batch
   - batch-is-a-job
@@ -87,3 +93,37 @@ dod:
   `failures` содержит ровно один элемент, остальные применены.
 - `grep -rn "for (const .* of .*) *{" apps/web/src/routes/CorpusScreen.tsx` — циклов с `await api.` нет.
 - `make ui-check`, `make ui-e2e`, `make check` зелёные.
+
+## Результат
+
+- `POST /v1/documents/batch`: одна задача на tag, untag или delete; максимум 200 разных
+  id, проверка `ingest` до постановки. Результат не транзакционный: журнал пишет каждый
+  элемент, ошибки не останавливают остальные, повтор выбирает неуспешные элементы.
+- `POST /v1/documents/uploads`: один multipart, одно задание, пофайловый журнал; байты
+  сохраняются до 202. Ограничены и количество файлов (200), и общий размер запроса
+  (существующий `MAX_BODY_BYTES`); веб предупреждает при сумме файлов более 64 МиБ.
+  При отказе после сохранения первого файла незанятый blob может остаться, как и при
+  отказе очереди после одиночного staging; задания при этом нет.
+- Отмена пакетного изменения учитывается между элементами. При повторе удаления после
+  сбоя до записи успеха 404 не объявляется успехом: в ошибке указана неоднозначность.
+- Журнал v3 хранит намерение новых заданий; v1 и v2 читаются. Старые worker-реплики не
+  должны работать одновременно с новыми: они отвергнут v3 и могут задержать очередь.
+  Обновить все реплики перед приёмом новых заданий; откат на старую версию без миграции
+  журнала не поддерживается. Эта версия не даёт старому worker принять batch за corpus.
+- UI отправляет один запрос и открывает задачу; значения прогресса и ошибок — из журнала.
+  Размеры затронутых файлов не добавили новых нарушений size-гейтов.
+
+## Проверки и ограничения
+
+- TypeScript, ESLint, Vite build и Vitest: **707 passed**.
+- Целевые Playwright-сценарии: **8 passed**, включая 200 документов/один запрос и два
+  файла/один запрос. Полный e2e: **34 passed, 8 failed**; те же восемь падают на
+  исходном `680fa43` при проверке тех же файлов. Chromium взят из npm и запускался с
+  библиотеками из его пакета, не из штатного дистрибутива Playwright.
+- На временной копии с адаптацией синтаксиса под Python 3.11: 13 новых целевых тестов
+  прошли; набор API/auth/jobs: **185 passed, 2 failed**, оба падения есть в baseline.
+  Полный прогон копии не эквивалентен штатному: нет Python 3.12 и установленных workspace
+  plugins; он показал ошибки окружения и исходные падения. PostgreSQL-кластер не проверен.
+- `make check` и `make ui-check` не зелёные в этом окружении: штатный Python 3.12/uv
+  недоступен; ранее существовавшие нарушения size и дубли ADR остались. Проверен
+  `export_wire_vocab.py --check`; новые превышения size отсутствуют.

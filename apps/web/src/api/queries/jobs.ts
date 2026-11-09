@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
+import { batchDocuments, uploadDocuments } from '@/api/batch'
 import { jobKeys } from '@/api/keys'
 
 export function useJobs(enabled = true) {
@@ -43,7 +44,7 @@ export function useIngest() {
 export function useUpload() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ file, title }: { file: File; title: string }) => api.uploadDocument(file, title),
+    mutationFn: uploadDocuments,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: jobKeys.all })
     },
@@ -77,6 +78,17 @@ export function useRetryJob() {
     mutationFn: api.retryJob,
     onSuccess: (job) => {
       client.setQueryData(jobKeys.one(job.job_id), job)
+      void client.invalidateQueries({ queryKey: jobKeys.all })
+    },
+  })
+}
+
+/** Submit one durable job for a selection. */
+export function useBatchDocuments() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: batchDocuments,
+    onSuccess: () => {
       void client.invalidateQueries({ queryKey: jobKeys.all })
     },
   })

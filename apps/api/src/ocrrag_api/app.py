@@ -24,6 +24,7 @@ from litestar.exceptions import (
 )
 from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from ocrrag_core import OcrRagError, Registry
+from ocrrag_lib_pgstate import assert_databases_are_not_public_secrets
 from ocrrag_services import (
     DEFAULT_PAGE_CACHE_ROOT,
     DEFAULT_SESSIONS_ROOT,
@@ -42,11 +43,6 @@ from ocrrag_services import (
     Unauthenticated,
     default_layouts_path,
 )
-from pydantic import ValidationError as ModelValidationError
-
-from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
-from ocrrag_lib_pgstate import assert_databases_are_not_public_secrets
-from .edge import EdgeSettings, edge_middleware
 from ocrrag_services.jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
@@ -54,8 +50,8 @@ from ocrrag_services.jobs import (
     JobQueueFull,
     JobRegistry,
     JobRetryActive,
+    open_jobs_ledger,
 )
-from ocrrag_services.jobs import open_jobs_ledger
 from ocrrag_services.keys import (
     Bucket,
     KeyConflict,
@@ -65,6 +61,10 @@ from ocrrag_services.keys import (
     open_keys_store,
     validate_key_ttl_configuration,
 )
+from pydantic import ValidationError as ModelValidationError
+
+from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
+from .edge import EdgeSettings, edge_middleware
 from .openapi import openapi_config
 from .ratelimit import (
     RateLimiter,
@@ -326,7 +326,7 @@ def _key_id_of(principal: Principal) -> str | None:
 def _usage_bucket(request: Request) -> Bucket | None:
     """Count a call under the same name whichever spelling it used."""
     path = unversioned_path(request.url.path)
-    if request.method == "POST" and path == "/documents":
+    if request.method == "POST" and path in ("/documents", "/documents/uploads"):
         return "uploads"
     return _USAGE_BUCKETS.get(path)
 

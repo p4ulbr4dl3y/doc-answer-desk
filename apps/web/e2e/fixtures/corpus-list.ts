@@ -113,7 +113,7 @@ export function listResponse(
 
   return {
     namespace,
-    documents: window,
+    documents: window.map((row) => ({ ...row, display_name: row.title })),
     total: ordered.length,
     next_after: start + limit < ordered.length ? (window.at(-1)?.document_id ?? null) : null,
     facets: {

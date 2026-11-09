@@ -13,18 +13,20 @@ from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import anyio
 from anyio.abc import TaskGroup
 from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError, TransientError
+
 from ..documents import authorize_paths, expand_paths
+from ..policy import MAX_FILTER_DOCUMENTS
 from ..principal import Principal
 from ..service import PipelineService
-from ..views import IngestReport
-
+from .batch import apply_unit, validate_batch
 from .cluster import claim_loop, heartbeat, sweep_loop
+from .job_units import ingest_unit
 from .model import (
     TERMINAL_STATES,
     Job,
@@ -110,16 +112,30 @@ class JobRegistry:
         upload_id: str = "",
         upload_name: str = "",
         upload_title: str = "",
+        upload_items: Sequence[tuple[str, str, str]] = (),
         reread_id: str = "",
         reread_label: str = "",
+        batch_action: str = "",
+        batch_ids: Sequence[str] = (),
+        batch_attrs: dict[str, str] | None = None,
     ) -> Job:
         """Authorize at submission and make the job durable before answering 202."""
         principal.require("ingest")
         authorize_paths(principal, paths)
+        if upload_items and (paths or sources or upload_id or reread_id or batch_action):
+            raise ConfigError("an upload batch cannot name other work")
+        if len(upload_items) > MAX_FILTER_DOCUMENTS:
+            raise ConfigError(f"at most {MAX_FILTER_DOCUMENTS} uploads per batch")
         if upload_id and (paths or sources):
             raise ConfigError("an upload job cannot also name paths or sources")
         if reread_id and (paths or sources or upload_id):
             raise ConfigError("a re-read job names one document and nothing else")
+        validate_batch(
+            batch_action,
+            batch_ids,
+            batch_attrs or {},
+            other=bool(paths or sources or upload_id or upload_items or reread_id),
+        )
         job = Job(
             id=secrets.token_hex(6),
             principal=principal,
@@ -128,8 +144,12 @@ class JobRegistry:
             upload_id=upload_id,
             upload_name=upload_name,
             upload_title=upload_title,
+            upload_items=tuple(upload_items),
             reread_id=reread_id,
             reread_label=reread_label,
+            batch_action=batch_action,
+            batch_ids=tuple(batch_ids),
+            batch_attrs=dict(batch_attrs or {}),
         )
         # Admission is one decision against the durable store: file mode counts this
         # process, Postgres counts the cluster (advisory lock + count + insert).
@@ -236,8 +256,12 @@ class JobRegistry:
             upload_id=parent.upload_id,
             upload_name=parent.upload_name,
             upload_title=parent.upload_title,
+            upload_items=parent.upload_items,
             reread_id=parent.reread_id,
             reread_label=parent.reread_label,
+            batch_action=parent.batch_action,
+            batch_ids=parent.batch_ids,
+            batch_attrs=dict(parent.batch_attrs),
             retry_of=parent.id,
             total=len(units) if units else None,
             units=units,
@@ -341,11 +365,18 @@ class JobRegistry:
         if job.units:
             _refresh_progress(job)
             return
-        if job.reread_id:
+        if job.batch_action:
+            job.units = [JobUnit(key=item, label=item) for item in job.batch_ids]
+        elif job.reread_id:
             # One unit, because a re-read is one document: the ledger exists so a restart
             # redoes the whole document instead of half of it — a document write is atomic.
             job.units = [
                 JobUnit(key=job.reread_id, label=job.reread_label or job.reread_id),
+            ]
+        elif job.upload_items:
+            job.units = [
+                JobUnit(key=str(index), label=name or upload_id)
+                for index, (upload_id, name, _) in enumerate(job.upload_items)
             ]
         elif job.upload_id:
             job.units = [
@@ -385,8 +416,17 @@ class JobRegistry:
             unit.state = UnitState.running
             unit.attempts += 1
             await self._journal(job)
+            if job.batch_action:
+                # Finish and journal the current write before observing a cancel. A lease
+                # loss still fences the journal and stops this worker at the next checkpoint.
+                with anyio.CancelScope(shield=True):
+                    await apply_unit(self._service, job, unit)
+                    _refresh_progress(job)
+                    await self._journal(job)
+                await anyio.lowlevel.checkpoint()
+                continue
             try:
-                report = await self._ingest_unit(job, unit, progress)
+                report = await ingest_unit(self._service, job, unit, progress)
             except PermanentError as exc:
                 # One damaged file is not a broken pipeline: record it and keep going.
                 unit.state = UnitState.failed
@@ -400,28 +440,6 @@ class JobRegistry:
             job.documents.append(report)
             _refresh_progress(job)
             await self._journal(job)
-
-    async def _ingest_unit(
-        self,
-        job: Job,
-        unit: JobUnit,
-        progress: Callable[[IngestEvent], None],
-    ) -> IngestReport:
-        if job.reread_id:
-            return await self._service.reread_document(
-                job.principal, job.reread_id, progress=progress
-            )
-        if job.upload_id:
-            return await self._service.ingest_upload(
-                job.principal,
-                job.upload_id,
-                title=job.upload_title,
-                name=job.upload_name,
-                progress=progress,
-            )
-        if job.paths:
-            return await self._service.ingest_file(job.principal, Path(unit.key), progress=progress)
-        return await self._service.ingest_source(job.principal, unit.key, progress=progress)
 
     # --- journal -------------------------------------------------------------
 

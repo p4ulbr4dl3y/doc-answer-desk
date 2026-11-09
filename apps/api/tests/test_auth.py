@@ -462,3 +462,22 @@ def test_browser_refresh_requires_csrf_and_sets_http_only_cookie(tmp_path: Path)
     )
     assert restored.status_code == 200
     assert restored.json()["access_token"] == ALICE
+
+
+def test_batch_routes_require_ingest_scope(tmp_path: Path) -> None:
+    with _client(tmp_path, scopes=("search",)) as client:
+        headers = _bearer(ALICE)
+        batch = client.post(
+            "/v1/documents/batch",
+            headers=headers,
+            json={"action": "delete", "document_ids": ["x"]},
+        )
+        upload = client.post(
+            "/v1/documents/uploads",
+            headers=headers,
+            data={"titles": '[""]'},
+            files=[("files", ("x.pdf", b"%PDF-1 fake", "application/pdf"))],
+        )
+        assert batch.status_code == 403
+        assert upload.status_code == 403
+        assert not list((tmp_path / "uploads").rglob("*.pdf"))
