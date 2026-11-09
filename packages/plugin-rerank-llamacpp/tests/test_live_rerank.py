@@ -92,6 +92,13 @@ def _wait_ready(url: str, proc: subprocess.Popen[bytes], log: Path) -> None:
 
 @pytest.fixture(scope="module")
 def server_url() -> Iterator[str]:
+    # `OCRRAG_RERANK_URL` points the suite at a server that is already up (Metal via
+    # `labs/mlx_rig.sh`, a remote fleet) instead of starting one over a local GGUF.
+    external = os.environ.get("OCRRAG_RERANK_URL")
+    if external:
+        yield external
+        return
+
     for path in (BINARY, MODEL):
         if not path.exists():
             pytest.skip(f"missing {path}")

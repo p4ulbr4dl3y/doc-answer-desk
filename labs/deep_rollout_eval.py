@@ -450,9 +450,7 @@ def run_one(
     reference = str(meta.get("reference") or "")
     tools = row.get("tools")
     kwargs = row.get("chat_template_kwargs") or {}
-    messages = [
-        dict(message) for message in row["prompt"] if message.get("role") in (SYSTEM, "user")
-    ]
+    messages = [dict(message) for message in row["prompt"]]
     if len(messages) < 2:
         messages = [dict(message) for message in row["prompt"][:2]]
 

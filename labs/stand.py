@@ -15,6 +15,7 @@ production (`served_system_prompt`), `json_verdict: true` and `enable_thinking: 
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,13 @@ sys.path.insert(0, str(HERE))
 import sft_rig  # noqa: E402
 
 OUT = Path("~/.cache/ocrrag/stack").expanduser()
-LFM3 = {"base_url": "http://127.0.0.1:8081", "model": "LFM3-1.7B"}
+# The answerer may be llama.cpp or an MLX server, and the second one takes its served name
+# from the model path: a name it cannot match is a 400 that tries to fetch it from the Hub.
+# Both halves are environment knobs for the same reason every other rig path is.
+LFM3 = {
+    "base_url": os.environ.get("MLX_ANSWER_URL", "http://127.0.0.1:8081"),
+    "model": os.environ.get("MLX_ANSWER_MODEL", "LFM3-1.7B"),
+}
 # The window is a knob, not a constant (`lfm3_window.py`): the same two stands are written a
 # second time with the window the customer's CPU can afford, so both can be measured.
 NARROW = {"max_hits": 8, "max_hit_chars": 3200, "max_context_chars": 6000}
