@@ -51,6 +51,13 @@ test('login stores no bearer and reload restores through the refresh cookie', as
   await expect(page.getByRole('textbox')).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('ocrrag.token'))).toBeNull()
 
+  await expect
+    .poll(async () => {
+      const cookies = await page.context().cookies()
+      return cookies.some((c) => c.name === 'ocrrag.refresh')
+    })
+    .toBe(true)
+
   await page.reload()
   await expect(page.getByRole('textbox')).toBeVisible()
   expect(

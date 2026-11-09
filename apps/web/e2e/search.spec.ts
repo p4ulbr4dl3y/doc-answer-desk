@@ -9,6 +9,7 @@ const DOCUMENTS = {
   documents: [
     {
       document_id: 'doc-1',
+      display_name: 'Договор поставки',
       title: 'Договор поставки',
       source_name: 'dogovor.pdf',
       page_from: 0,
@@ -20,6 +21,7 @@ const DOCUMENTS = {
     },
     {
       document_id: 'doc-2',
+      display_name: 'Акт приёма',
       title: 'Акт приёма',
       source_name: 'akt.pdf',
       page_from: 0,
@@ -93,7 +95,31 @@ const SESSION_DETAIL = {
 test('a search reaches the chat with its question and document filter', async ({ page }) => {
   let asked: unknown
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
-  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route(/\/v1\/documents(\?.*)?$/, (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route('**/documents/*/pages*', (route) => {
+    const id = route
+      .request()
+      .url()
+      .match(/\/documents\/([^/?]+)\/pages/)?.[1]
+    const doc = DOCUMENTS.documents.find((d) => d.document_id === id)
+    return route.fulfill({
+      json: {
+        namespace: 'default',
+        document_id: id,
+        source: doc?.source_name ? `upload:${doc.source_name}` : '',
+        source_name: doc?.source_name ?? '',
+        content_hash: 'a'.repeat(64),
+        media_type: 'application/pdf',
+        display_name: doc?.display_name ?? doc?.title ?? '',
+        title: doc?.title ?? '',
+        title_source: 'ocr',
+        heading: '',
+        origin: 'upload',
+        page_count: 1,
+        pages: [],
+      },
+    })
+  })
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
   await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
   await page.route('**/search', (route) => route.fulfill({ json: HITS }))

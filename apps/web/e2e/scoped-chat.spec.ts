@@ -10,6 +10,7 @@ const DOCUMENTS = {
   documents: [
     {
       document_id: 'doc-1',
+      display_name: 'Договор аренды',
       title: 'Договор аренды',
       source_name: 'dogovor.pdf',
       page_from: 0,
@@ -20,6 +21,7 @@ const DOCUMENTS = {
     },
     {
       document_id: 'doc-2',
+      display_name: 'Акт приёма',
       title: 'Акт приёма',
       source_name: 'akt.pdf',
       page_from: 0,

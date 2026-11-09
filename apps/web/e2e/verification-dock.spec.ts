@@ -40,6 +40,8 @@ const SESSION = {
           page_to: 0,
           snippet: 'Оплата в течение 30 дней.',
           source: 'upload:dogovor.pdf',
+          document_title: 'Договор аренды',
+          page_count: 1,
         },
         {
           chunk_id: 'chunk-2',
@@ -48,6 +50,8 @@ const SESSION = {
           page_to: 0,
           snippet: 'Акт подписан сторонами.',
           source: 'upload:akt.pdf',
+          document_title: 'Акт приёма',
+          page_count: 1,
         },
       ],
     },
@@ -58,6 +62,7 @@ const SESSION = {
 function done(documentId: string, title: string, sourceName: string) {
   return {
     document_id: documentId,
+    display_name: title,
     title,
     source_name: sourceName,
     page_from: 0,

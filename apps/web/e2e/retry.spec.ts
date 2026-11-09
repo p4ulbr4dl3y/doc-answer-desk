@@ -133,11 +133,13 @@ test('a job that finished before the retry says so, instead of offering the retr
   const done = { ...FAILED, state: 'done', failures: [], error: null }
   await mockQueue(page, () => {})
   // A running row, so the screen draws the retry the reader is about to press.
-  await page.route('**/jobs', (route) => route.fulfill({ json: { jobs: [FAILED] } }))
+  let call = 0
+  await page.route('**/jobs', (route) => {
+    call++
+    return route.fulfill({ json: { jobs: [call === 1 ? FAILED : done] } })
+  })
   await page.route('**/jobs/job-1', (route) => route.fulfill({ json: FAILED }))
   await page.route('**/jobs/job-1/retry', refuse(409, 'JobConflict', 'job job-1 is done'))
-  // The refetch that follows the refusal finds the settled row.
-  await page.route('**/jobs', (route) => route.fulfill({ json: { jobs: [done] } }))
   await page.goto('/queue?job=job-1')
 
   await page.getByRole('button', { name: 'Повторить' }).click()

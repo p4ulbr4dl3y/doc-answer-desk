@@ -119,7 +119,9 @@ export function QueueScreen() {
   }
 
   const retryError =
-    retryJob.error instanceof ApiError && retryJob.error.status === 409
+    retryJob.error instanceof ApiError &&
+    retryJob.error.status === 409 &&
+    retryJob.error.code !== 'JobConflict'
       ? 'Повтор уже запущен. Обновите очередь.'
       : retryJob.error
 

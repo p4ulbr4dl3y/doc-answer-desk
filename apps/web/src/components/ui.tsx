@@ -333,7 +333,9 @@ export function ErrorNotice({
       className="rounded-control border border-rust/30 bg-rust-soft px-4 py-3 text-small"
     >
       <p className="font-medium text-rust">{title}</p>
-      <p className="mt-1 break-words text-ink-soft">{describeError(error)}</p>
+      <p className="mt-1 break-words text-ink-soft">
+        {typeof error === 'string' ? error : describeError(error)}
+      </p>
       {onRetry ? (
         <div className="mt-3">
           <Button variant="secondary" size="sm" onClick={onRetry}>

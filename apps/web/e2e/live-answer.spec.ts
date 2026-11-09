@@ -16,6 +16,7 @@ const DOCUMENTS = {
   documents: [
     {
       document_id: 'doc-1',
+      display_name: 'Акт приёма',
       title: 'Акт приёма',
       source_name: 'akt.pdf',
       page_from: 0,
@@ -67,6 +68,9 @@ const CITATION = {
   snippet: 'Акт подписан сторонами.',
   source: 'upload:akt.pdf',
   block_ids: [],
+  claim: 'Акт подписан сторонами.',
+  document_title: 'Акт приёма',
+  page_count: 1,
 }
 
 const STEP = `event: step\r\ndata: ${JSON.stringify({ step: 1, kind: 'retrieve', query: 'акт' })}\r\n\r\n`
@@ -271,6 +275,7 @@ const PAGE_LAYOUT = {
   source_name: 'akt.pdf',
   content_hash: 'a'.repeat(64),
   media_type: 'application/pdf',
+  display_name: 'Акт приёма',
   title: 'Акт приёма',
   title_source: 'ocr',
   heading: '',
@@ -313,10 +318,10 @@ test('a stale page is a conflict the editor keeps open, not a failed save', asyn
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   // The page window and the page list: one document, so the screen opens the text column.
   await page.route('**/documents/doc-1/pages?*', (route) => route.fulfill({ json: PAGE_LAYOUT }))
   await page.route('**/documents/doc-1/review*', (route) => route.fulfill({ json: REVIEW }))
-  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route(
     '**/documents/doc-1/pages/*/layout',
     refuse(409, 'LayoutConflict', 'revision 3 is stale'),

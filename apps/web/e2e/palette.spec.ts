@@ -10,6 +10,7 @@ const DOCUMENTS = {
   documents: [
     {
       document_id: 'doc-1',
+      display_name: 'Договор аренды',
       title: 'Договор аренды',
       source_name: 'dogovor.pdf',
       page_from: 0,
@@ -43,6 +44,7 @@ const PAGES = {
   source_name: 'dogovor.pdf',
   content_hash: 'a'.repeat(64),
   media_type: 'application/pdf',
+  display_name: 'Договор аренды',
   title: 'Договор аренды',
   title_source: 'ocr',
   heading: '',
