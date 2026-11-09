@@ -53,6 +53,33 @@ describe('SearchScreen', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Ищу в документах')
   })
 
+  it('uses the server verdict, not words in the printed fragment', async () => {
+    params.q = 'оплата'
+    search.isPending = false
+    search.data = {
+      hits: [
+        {
+          chunk_id: 'c1',
+          document_id: 'doc1',
+          page_from: 0,
+          page_to: 0,
+          score: 1,
+          score_kind: 'cosine',
+          source: '',
+          text: 'Оплата',
+          text_plain: 'Оплата',
+          snippet: 'Оплата',
+          snippet_plain: 'Оплата',
+          matched: false,
+        },
+      ],
+    }
+    render(<SearchScreen />)
+    expect(screen.getByRole('status')).toHaveTextContent('В найденных местах нет слов запроса')
+    await userEvent.click(screen.getByRole('button', { name: 'Показать ближайшее по смыслу (1)' }))
+    expect(screen.getByText('Оплата')).toBeInTheDocument()
+  })
+
   it('does not ask the server for a question the reader has not sent', async () => {
     render(<SearchScreen />)
 

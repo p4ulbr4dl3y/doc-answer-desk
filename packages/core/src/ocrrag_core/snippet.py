@@ -84,6 +84,11 @@ def _match_offset(piece: str, claim: str) -> int | None:
     return None
 
 
+def has_match(text: str, claim: str) -> bool:
+    """Whether the displayed plain-text window shares a word stem with the query."""
+    return _match_offset(text, claim) is not None
+
+
 def _around(piece: str, claim: str, limit: int) -> str:
     """A unit larger than the budget, cut around the words that matched it.
 
@@ -216,5 +221,6 @@ __all__ = [
     "LEAD_CHARS",
     "SNIPPET_CHARS",
     "citation_snippet",
+    "has_match",
     "match_window",
 ]

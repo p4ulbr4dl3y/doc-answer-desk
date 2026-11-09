@@ -1,3 +1,4 @@
+import { stem } from './document'
 import type { Segment } from './document'
 
 /**
@@ -62,17 +63,6 @@ const TRIVIAL_SHARE = 0.5
 const MIN_TOKEN = 3
 
 const WORD = /[\p{L}\p{N}]/u
-
-/**
- * Russian inflects the end of a word, so a claim and a page meet at the stem: "законы" has
- * to find "законом", or the panel reports no overlap between two texts that say the same
- * thing. The stem is the word with its ending cut, not a dictionary lemma.
- */
-function stem(token: string): string {
-  if (token.length >= 7) return token.slice(0, -2)
-  if (token.length >= 5) return token.slice(0, -1)
-  return token
-}
 
 /**
  * The claim's own words, as stems. Unlike the search highlighter this keeps them apart: the

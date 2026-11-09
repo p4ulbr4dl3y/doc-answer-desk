@@ -44,6 +44,7 @@ const HITS = {
       page_from: 1,
       page_to: 1,
       score: 0.71234,
+      matched: true,
       score_kind: 'cosine',
       source: 'upload:dogovor.pdf',
       text: 'Оплата в течение 30 календарных дней.',
@@ -54,6 +55,7 @@ const HITS = {
       page_from: 0,
       page_to: 0,
       score: 0.0412,
+      matched: false,
       score_kind: 'rrf',
       source: 'upload:akt.pdf',
       text: 'Акт подписан сторонами.',
@@ -129,4 +131,32 @@ test('a search reaches the chat with its question and document filter', async ({
     document_ids: ['doc-1', 'doc-2'],
     k: 10,
   })
+})
+
+test('the server match flag decides the result group', async ({ page }) => {
+  await page.route('**/me', (route) => route.fulfill({ json: ME }))
+  await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
+  await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
+  await page.route('**/search', (route) =>
+    route.fulfill({
+      json: {
+        namespace: 'default',
+        hits: [
+          {
+            ...HITS.hits[0],
+            text: 'Оплата',
+            text_plain: 'Оплата',
+            snippet: 'Оплата',
+            snippet_plain: 'Оплата',
+            matched: false,
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/search?q=оплата')
+  await expect(page.getByText('В найденных местах нет слов запроса').last()).toBeVisible()
+  await page.getByRole('button', { name: 'Показать ближайшее по смыслу (1)' }).click()
+  await expect(page.locator('mark').filter({ hasText: 'Оплата' })).toBeVisible()
 })

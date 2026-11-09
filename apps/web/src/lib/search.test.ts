@@ -9,36 +9,10 @@ import {
   documentSearch,
   intValue,
   limitValue,
-  matchKindLabel,
   queueSearch,
   searchSearch,
-  splitHits,
   stringifySearch,
 } from './search'
-
-import type { SearchHit } from '@/api/types'
-
-function hit(overrides: Partial<SearchHit> = {}): SearchHit {
-  const text = overrides.text ?? 'Срок действия договора'
-  return {
-    chunk_id: 'c1',
-    document_id: 'doc-1',
-    page_from: 1,
-    page_to: 1,
-    score: -1,
-    score_kind: 'rerank',
-    source: 'llamacpp:reranker',
-    text,
-    // The server sends a window of the chunk; unless a test says otherwise, this chunk is
-    // its own window.
-    snippet: text,
-    // The server also sends the same two texts without markup; a test that does not say
-    // otherwise is looking at a fragment with no markup in it.
-    text_plain: text,
-    snippet_plain: text,
-    ...overrides,
-  }
-}
 
 describe('cursorValue', () => {
   it('trims a non-empty string', () => {
@@ -213,15 +187,6 @@ describe('chatSearch', () => {
   })
 })
 
-describe('matchKindLabel', () => {
-  it('speaks about the match, not about the ranking formula', () => {
-    expect(matchKindLabel('cosine')).toBe('по смыслу')
-    expect(matchKindLabel('bm25')).toBe('по словам')
-    expect(matchKindLabel('rrf')).toBe('смешанный')
-    expect(matchKindLabel('unknown')).toBe('найденный')
-  })
-})
-
 describe('stringifySearch', () => {
   it('writes a document list as a readable comma list', () => {
     expect(stringifySearch({ q: 'оплата', docs: ['doc-1', 'doc-2'] })).toBe(
@@ -231,81 +196,5 @@ describe('stringifySearch', () => {
 
   it('drops empty values instead of writing them into the link', () => {
     expect(stringifySearch({ q: '', docs: [], k: undefined })).toBe('')
-  })
-})
-
-describe('splitHits', () => {
-  it('tells apart a fragment that holds the words from one that only looks close', () => {
-    const { exact, related } = splitHits(
-      [hit(), hit({ chunk_id: 'c2', document_id: 'doc-2', text: 'Порядок расчётов' })],
-      'срок договора',
-    )
-    expect(exact.map((item) => item.chunk_id)).toEqual(['c1'])
-    expect(related.map((item) => item.chunk_id)).toEqual(['c2'])
-  })
-
-  it('judges a fragment by the window it prints, not by the chunk behind it', () => {
-    const { exact, related } = splitHits(
-      [
-        hit({
-          text: 'Преамбула без отношения к делу. Сроки оплаты — тридцать дней.',
-          // The server could not place the query and returned the chunk's head: the words
-          // are in the chunk, but they are not on the screen.
-          snippet: 'Преамбула без отношения к делу.',
-          snippet_plain: 'Преамбула без отношения к делу.',
-        }),
-      ],
-      'сроки оплаты',
-    )
-    expect(exact).toHaveLength(0)
-    expect(related).toHaveLength(1)
-  })
-
-  it('reads the words out of the plain window the server sent', () => {
-    const { exact } = splitHits(
-      [
-        hit({
-          text: '<table><tr><th>Срок поставки</th></tr></table>',
-          snippet: '<table><tr><th>Срок поставки</th></tr></table>',
-          snippet_plain: 'Срок поставки',
-        }),
-      ],
-      'срок',
-    )
-    expect(exact).toHaveLength(1)
-  })
-
-  it('collapses an overlapping window that repeats the same paragraph', () => {
-    const { exact } = splitHits(
-      [
-        hit({ chunk_id: 'c1', page_to: 2 }),
-        hit({ chunk_id: 'c2', page_from: 2, page_to: 3, score: -2 }),
-      ],
-      'срок',
-    )
-    expect(exact.map((item) => item.chunk_id)).toEqual(['c1'])
-  })
-
-  it('keeps the same paragraph from another document: it is another place', () => {
-    const { exact } = splitHits(
-      [
-        hit({ chunk_id: 'c1', document_id: 'doc-1' }),
-        hit({ chunk_id: 'c2', document_id: 'doc-2' }),
-      ],
-      'срок',
-    )
-    expect(exact).toHaveLength(2)
-  })
-
-  it('claims nothing about a query with no words in it', () => {
-    const { exact, related } = splitHits([hit({ text: 'Порядок расчётов' })], 'я')
-    expect(exact).toHaveLength(1)
-    expect(related).toHaveLength(0)
-  })
-
-  it('puts everything in related when the words never appear', () => {
-    const { exact, related } = splitHits([hit({ text: 'Порядок расчётов' })], 'zzzqqqxxx')
-    expect(exact).toHaveLength(0)
-    expect(related).toHaveLength(1)
   })
 })

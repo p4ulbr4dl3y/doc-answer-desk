@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from ocrrag_core import Answer, ProgressSink, StoreFilter, Turn, dedupe_by_document
+from ocrrag_core import Answer, ProgressSink, StoreFilter, Turn
 
 from ..naming import named_citations
 from ..policy import (
@@ -18,6 +18,7 @@ from ..policy import (
     MIN_SEARCH_K,
 )
 from ..principal import Principal
+from ..search_windows import distinct_windows
 from ..views import SearchHit
 from .checks import _check_range, check_filter, check_query, check_window
 
@@ -49,13 +50,15 @@ async def search(
     check_query(query)
     check_filter(flt)
     _check_range("k", k, MIN_SEARCH_K, MAX_SEARCH_K)
-    pool = k if candidates is None else max(k, candidates)
-    _check_range("candidates", pool, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
+    if candidates is not None:
+        _check_range("candidates", candidates, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
+    # A bounded reserve replaces duplicate windows before the final k. An explicit
+    # candidate budget remains authoritative (apart from the existing k floor).
+    pool = max(k, candidates) if candidates is not None else min(k * 2, MAX_SEARCH_CANDIDATES)
     if max_per_document is not None:
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
     hits = await service._pipeline.retrieve(query, k=pool, candidates=candidates, flt=flt)
-    kept = dedupe_by_document(hits, max_per_document) if max_per_document else list(hits)
-    return tuple(SearchHit.from_hit(hit, claim=query) for hit in kept[:k])
+    return distinct_windows(hits, query, limit=k, max_per_document=max_per_document)
 
 
 async def ask(

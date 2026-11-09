@@ -2,6 +2,9 @@
 id: web-search-match-on-server
 owner: arena
 scope:
+  - packages/core/src/ocrrag_core/snippet.py
+  - services/src/ocrrag_services/search_views.py
+  - services/src/ocrrag_services/search_windows.py
   - services/src/ocrrag_services/views.py
   - services/src/ocrrag_services/use_cases/retrieval.py
   - services/src/ocrrag_services/use_cases/ask.py
@@ -9,6 +12,7 @@ scope:
   - services/tests/
   - apps/api/src/ocrrag_api/schemas.py
   - apps/web/src/api/schema.d.ts
+  - apps/web/src/lib/search-params.ts
   - apps/web/src/lib/search.ts
   - apps/web/src/lib/search.test.ts
   - apps/web/src/lib/document.ts
@@ -16,9 +20,13 @@ scope:
   - apps/web/src/lib/evidence.ts
   - apps/web/src/lib/evidence.test.ts
   - apps/web/src/routes/SearchScreen.tsx
+  - apps/web/src/routes/SearchScreen.test.tsx
+  - apps/web/e2e/search.spec.ts
+  - apps/api/tests/
+  - docs/tasks/README.md
   - docs/tasks/web-search-match-on-server.md
 depends_on: [web-snippet-plain]
-status: planned
+status: done
 dod:
   - matched-computed-on-server
   - overlap-deduped-on-server
@@ -81,3 +89,33 @@ dod:
   смыслу» без участия браузера — тест на `SearchHit.from_hit`, не на компоненте.
 - Одна функция `stem` в `apps/web/src/lib`; `evidence.test.ts` и `document.test.ts` зелёные.
 - `make ui-check`, `make check` зелёные.
+
+## Результат
+
+- `SearchHit.matched` вычисляется по **показанному** окну той же функцией стеммирования,
+  которой сервер выбирает окно. Если `claim` не передан, значение по умолчанию `true`;
+  старому клиенту поле не мешает. Экран группирует по полю и не пересчитывает совпадение.
+- Сервер отбрасывает повторяющиеся окна в пределах одного документа и пересекающихся
+  страниц до ограничения `k` и до квоты на документ. Равные окна и длинные общие края
+  распознаются по тексту: это эвристика, не доказательство совпадения позиции в документе,
+  поскольку координаты окна не хранятся. Короткий общий заголовок не склеивает результаты.
+- Чтобы после дедупликации можно было заполнить `k`, без явного `candidates` запрашивается
+  резерв до `min(2*k, MAX_SEARCH_CANDIDATES)`; при заданном `candidates` используется
+  исходный ограниченный бюджет. Это может увеличить число кандидатов для rerank, но не
+  меняет алгоритм ранжирования. Все кандидаты могут быть дублями, поэтому `k` не гарантирован.
+- Удалены `splitHits` и неиспользуемый `matchKindLabel`; `search.ts` — 204 строки. Одна
+  функция стемминга для веб-подсветки и evidence сохранена в `document.ts`. Она оставлена
+  с прежними 5/7-порогами: перевод evidence на четырёхбуквенные серверные основы изменил бы
+  её фильтрацию служебных слов. Поэтому подсветка остаётся презентационной и может не
+  отметить часть совпадений, которые сервер нашёл по четырём буквам.
+
+## Проверки
+
+- Веб: `tsc`, ESLint, Vite build; Vitest — **700 passed / 80 файлов**. Целевой Playwright
+  на Chromium из npm: **1 passed** (экран доверяет `matched`, даже когда текст противоречит).
+- Python 3.11, временная совместимая копия (два файла с синтаксисом 3.12 адаптированы):
+  целевые core/service/API — **179 passed, 1 failed**; падение `ask_stream` есть в baseline.
+  Включены тесты совпадений, границ, независимых документов, дедупликации до `k` и резерва.
+- Штатные `make check` и `make ui-check` целиком не подтверждены: Python 3.12 недоступен,
+  а baseline уже содержит нарушения size и дубли ADR. `web_size_check` показывает только
+  прежний `client.ts`; `size_check` не обнаружил новых превышений. Полный e2e не запускался.

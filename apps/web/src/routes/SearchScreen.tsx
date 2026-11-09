@@ -10,7 +10,7 @@ import { tidyPassage } from '@/lib/snippet'
 import { highlight } from '@/lib/document'
 import { documentsLabel, pageLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
-import { DEFAULT_SEARCH_K, MAX_SEARCH_K, splitHits } from '@/lib/search'
+import { DEFAULT_SEARCH_K, MAX_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
 /** The matched words, marked the way the product marks text: a highlighter sweep. */
@@ -163,7 +163,8 @@ export function SearchScreen() {
   // `Hit.source` is the pipeline that produced the hit, not a document name; the name
   // comes from the corpus by id, the same lookup citations already use.
   const names = useDocumentNames(useMemo(() => hits.map((hit) => hit.document_id), [hits]))
-  const { exact, related } = useMemo(() => splitHits(hits, q), [hits, q])
+  const exact = useMemo(() => hits.filter((hit) => hit.matched !== false), [hits])
+  const related = useMemo(() => hits.filter((hit) => hit.matched === false), [hits])
   const shown = useMemo(() => [...exact, ...related], [exact, related])
   const documents = new Set(shown.map((hit) => hit.document_id)).size
   // Three offers in the corpus can be titled "ПУБЛИЧНАЯ ОФЕРТА" three times over; when

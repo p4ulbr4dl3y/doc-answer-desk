@@ -113,3 +113,20 @@ def test_a_plain_window_keeps_the_cells_of_a_row_apart() -> None:
 
     assert f"307{CELL_DIVIDER}269" in made.snippet_plain
     assert made.snippet_plain.startswith("Таблица 1")
+
+
+def test_match_is_decided_from_the_displayed_window(monkeypatch) -> None:
+    # The chunk contains the query but the displayed window does not; the server must not
+    # send a positive flag for words the reader cannot see.
+    monkeypatch.setattr(
+        "ocrrag_services.search_views.match_window", lambda *args, **kwargs: "Начало."
+    )
+    made = SearchHit.from_hit(_hit("Начало. Оплата находится в другом месте."), claim="оплата")
+    assert made.matched is False
+
+
+def test_matching_uses_the_window_selector_stems() -> None:
+    made = SearchHit.from_hit(_hit("Сроки оплаты и поставки."), claim="поставку")
+    assert made.matched is True
+    assert SearchHit.from_hit(_hit("Сроки оплаты."), claim="экология").matched is False
+    assert SearchHit.from_hit(_hit("Сроки оплаты.")).matched is True
