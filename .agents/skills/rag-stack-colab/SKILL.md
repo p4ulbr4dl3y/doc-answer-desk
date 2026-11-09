@@ -135,7 +135,7 @@ colab forward -s ocr 8099
 1. Скачивает и распаковывает патченный бинарник `llama-server` с CUDA sm_75:
    `https://huggingface.co/p4ulbr4dl3y/unlimited-ocr-2-ru-gguf/resolve/main/binaries/uocr2-llama-cpp-cuda75.tar.gz`.
 2. Скачивает веса `uocr2-Q4_K_M.gguf` и мультимодальный проектор `mmproj-uocr2-f16.gguf`.
-3. Запускает `llama-server` с флагами `--special --jinja --no-repeat-ngram-size 24 --no-repeat-ngram-window 1024 -c 16384 -ngl 99` на порту **8099**.
+3. Запускает `llama-server` с флагами `-c 16384 -np 1 -b 2048 -ub 1024 -ngl 99 -fa off --special --jinja --no-repeat-ngram-size 24 --no-repeat-ngram-window 1024` на порту **8099**. Скорость: ~124 tok/s декодинг, ~480 tok/s визуальный prefill (~0.76с на страницу). `-fa off` критичен для T4, чтобы vision encoder не падал на CPU.
 4. Плагин `packages/plugin-ocr-unlimited` по умолчанию стучится в `http://127.0.0.1:8099/v1/chat/completions`. После `colab forward -s ocr 8099` весь инференс VLM прозрачно переносится на Colab T4 GPU без локальной нагрузки на Mac.
 
 ## 8. Чего стенд не делает
