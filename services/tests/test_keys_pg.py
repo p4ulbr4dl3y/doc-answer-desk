@@ -84,8 +84,29 @@ def _foreign_live_admins() -> int:
     return int(row[0])
 
 
+def _clear_run_admins() -> None:
+    """Drop this run's live admins so one exclusivity test cannot leak into the next.
+
+    The last-admin rule is global by design, so an admin left behind by an earlier test
+    is a real survivor: the next test would see three admins and both revokes would
+    succeed. Every exclusivity test therefore starts from zero of its own admins.
+    """
+    with psycopg.connect(DSN, connect_timeout=2) as conn:
+        conn.execute(
+            "DELETE FROM key_audit WHERE key_id IN ("
+            " SELECT id FROM keys"
+            " WHERE created_by LIKE %s AND scopes @> '[\"keys:admin\"]'::jsonb)",
+            (ACTOR + "%",),
+        )
+        conn.execute(
+            "DELETE FROM keys WHERE created_by LIKE %s AND scopes @> '[\"keys:admin\"]'::jsonb",
+            (ACTOR + "%",),
+        )
+
+
 def _require_exclusive_admins() -> None:
     _require_postgres()
+    _clear_run_admins()
     foreign = _foreign_live_admins()
     if foreign:
         pytest.skip(

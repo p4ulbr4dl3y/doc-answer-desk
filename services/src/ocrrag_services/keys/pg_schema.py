@@ -1,10 +1,13 @@
 """Postgres schema and one-shot migration for the keys table and JSON import.
 
 Split from `pg` so each module has one reason to change: this one knows the DDL,
-the column contract and the `keys.json` import; `pg` knows the operations. The DDL
-is applied idempotently everywhere it is needed (startup probe, first pool use, import),
-which is what lets several replicas race to create the schema without coordination —
-the losers of the race succeed because `IF NOT EXISTS` does not fail on the winner's rows.
+the column contract and the `keys.json` import; `pg` knows the operations.
+
+`CREATE TABLE IF NOT EXISTS` is **not** safe when replicas cold-start together: both
+transactions can pass the catalog check, and the loser dies on
+`UniqueViolation: pg_type_typname_nsp_index`. Every schema application therefore takes a
+transaction-scoped advisory lock first, so the losers wait and then see the winner's rows.
+The lock is held for the DDL only, not for serving requests.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from typing import Any, Final, LiteralString
 import psycopg
 from ocrrag_core import PG_CONNECTION_OPTIONS
 from ocrrag_lib_pgstate import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
+from psycopg import AsyncConnection
 from psycopg.sql import SQL
 from psycopg.types.json import Jsonb
 
@@ -47,6 +51,23 @@ _DDL: Final[tuple[LiteralString, ...]] = (
     )
     """,
 )
+
+SCHEMA_LOCK_SQL: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:schema'))"
+
+
+def apply_keys_schema(conn: psycopg.Connection[Any]) -> None:
+    """Apply the keys DDL under the cluster-wide schema lock."""
+    conn.execute(SCHEMA_LOCK_SQL)
+    for statement in _DDL:
+        conn.execute(SQL(statement))
+
+
+async def apply_keys_schema_async(conn: AsyncConnection[Any]) -> None:
+    """The pool-side twin: same lock, same statements, one transaction."""
+    await conn.execute(SCHEMA_LOCK_SQL)
+    for statement in _DDL:
+        await conn.execute(SQL(statement))
+
 
 _COLUMNS: Final[LiteralString] = (
     "id, name, hint, digest, scopes, created_at, created_by, expires_at, revoked_at,"
@@ -128,8 +149,7 @@ def import_keys_json(dsn: str, path: str | Path) -> tuple[int, int]:
         with psycopg.connect(
             dsn, connect_timeout=_CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS
         ) as conn:
-            for statement in _DDL:
-                conn.execute(SQL(statement))
+            apply_keys_schema(conn)
             for record in records:
                 cur = conn.execute(
                     "INSERT INTO keys"

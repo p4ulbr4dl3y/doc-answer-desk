@@ -23,7 +23,7 @@ from ocrrag_core import ConfigError
 from ocrrag_lib_pgstate import sync_probe
 
 from .pg import PgJobsLedger
-from .pg_schema import _DDL, import_jobs_jsonl
+from .pg_schema import _DDL, SCHEMA_LOCK_SQL, import_jobs_jsonl
 from .registry import MAX_ATTEMPTS
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger
 
@@ -51,7 +51,12 @@ def open_jobs_ledger(root: str | Path | None = DEFAULT_JOBS_ROOT) -> JobLedger:
     import_path = os.environ.get(JOBS_IMPORT_ENV, "").strip()
     # Sync probe: startup must not depend on an event loop, and a broken database
     # must stop the API, like a broken journal directory always has.
-    sync_probe(dsn, _DDL, unavailable="postgres jobs backend is unavailable; check OCRAG_JOBS_DSN")
+    sync_probe(
+        dsn,
+        _DDL,
+        lock=SCHEMA_LOCK_SQL,
+        unavailable="postgres jobs backend is unavailable; check OCRAG_JOBS_DSN",
+    )
 
     if import_path:
         inserted, skipped = import_jobs_jsonl(dsn, Path(import_path), max_attempts=MAX_ATTEMPTS)

@@ -15,7 +15,9 @@ node (ADR-0073 §5).
 
 Schema is applied idempotently (`CREATE TABLE IF NOT EXISTS`) both at selection time (a
 sync probe in `default_blobs`, so a broken database stops the service the way a broken
-uploads root would) and lazily on first pool use.
+uploads root would) and lazily on first pool use. `IF NOT EXISTS` is not safe when
+replicas cold-start together, so the DDL is taken under the shared `ocrrag:schema`
+transaction-scoped advisory lock; the loser waits and then sees the winner's table.
 """
 
 from __future__ import annotations
@@ -47,6 +49,8 @@ BLOBS_DSN_ENV: Final[str] = "OCRAG_BLOBS_DSN"
 # The loopback compose Postgres: the same default the sessions and keys backends use.
 DEFAULT_BLOBS_DSN: Final[str] = "postgresql://ocrrag_state:ocrrag@127.0.0.1:55432/ocrrag"
 
+_SCHEMA_LOCK_SQL: Final[LiteralString] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:schema'))"
+
 _DDL: Final[tuple[LiteralString, ...]] = (
     """
     CREATE TABLE IF NOT EXISTS blobs (
@@ -57,6 +61,12 @@ _DDL: Final[tuple[LiteralString, ...]] = (
     )
     """,
 )
+
+
+async def _apply_schema_async(conn: AsyncConnection[Any]) -> None:
+    await conn.execute(_SCHEMA_LOCK_SQL)
+    for statement in _DDL:
+        await conn.execute(SQL(statement))
 
 
 def _check_digest(digest: str) -> str:
@@ -105,8 +115,7 @@ class BlobStorePg:
             try:
                 await pool.open()
                 async with pool.connection() as conn:
-                    for statement in _DDL:
-                        await conn.execute(SQL(statement))
+                    await _apply_schema_async(conn)
             except Exception as exc:
                 await pool.close()
                 raise ConfigError(f"postgres blobs backend is unavailable ({exc})") from exc
@@ -188,7 +197,10 @@ def default_blobs(uploads_root: str | Path = DEFAULT_UPLOADS_ROOT) -> BlobStorag
     # Sync probe: selection happens inside the async service build, so the refusal
     # must not depend on a running loop and a broken database must stop the service.
     sync_probe(
-        dsn, _DDL, unavailable="postgres blobs backend is unavailable; check OCRAG_BLOBS_DSN"
+        dsn,
+        _DDL,
+        lock=_SCHEMA_LOCK_SQL,
+        unavailable="postgres blobs backend is unavailable; check OCRAG_BLOBS_DSN",
     )
     return BlobStorePg(dsn)
 

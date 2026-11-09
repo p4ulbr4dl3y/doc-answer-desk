@@ -3,7 +3,8 @@
 `CREATE TABLE IF NOT EXISTS` DDL applied the same way in the jobs, keys, sessions and
 blobs backends: a sync connect with a short timeout, the DDL in order, an optional check,
 and a fail-closed error that names the backend and the variable to fix. Several replicas
-may race this at startup; `IF NOT EXISTS` makes the race a no-op. Async apply paths stay
+may race this at startup; `IF NOT EXISTS` alone is not enough, so callers pass a
+`pg_advisory_xact_lock` as `lock` and the race becomes a queue. Async apply paths stay
 at their call sites (they run inside pools that own their error semantics); this module is
 the shared part.
 
@@ -27,6 +28,7 @@ def sync_probe(
     *,
     unavailable: str,
     check: Callable[[Any], None] | None = None,
+    lock: str | None = None,
 ) -> None:
     """Apply `ddl` synchronously or raise `ConfigError` with `unavailable` as the reason.
 
@@ -34,7 +36,9 @@ def sync_probe(
     `"postgres jobs backend is unavailable; check OCRAG_JOBS_DSN"`; only the failing exception
     class is appended in parentheses; driver messages can quote the DSN and are never propagated.
     A broken database must stop the process the same way a broken file always has — this is the
-    fail-closed boundary, not a best-effort warmup.
+    fail-closed boundary, not a best-effort warmup. `lock` runs before the DDL in the same
+    transaction: `CREATE ... IF NOT EXISTS` is not race-free across replicas (see
+    `keys/pg_schema.py`).
     """
     try:
         import psycopg
@@ -43,6 +47,8 @@ def sync_probe(
         with psycopg.connect(
             dsn, connect_timeout=CONNECT_TIMEOUT, options=PG_CONNECTION_OPTIONS
         ) as conn:
+            if lock is not None:
+                conn.execute(SQL(lock))  # pyright: ignore[reportArgumentType]
             for statement in ddl:
                 conn.execute(SQL(statement))  # pyright: ignore[reportArgumentType]
             if check is not None:

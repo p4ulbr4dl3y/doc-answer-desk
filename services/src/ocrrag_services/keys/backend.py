@@ -92,7 +92,7 @@ def open_keys_store(path: str | Path | None = None) -> KeyStoreLike:
     # Sync probe: startup must not depend on an event loop, and a broken database
     # must stop the API, like a broken keys file always has.
     from .pg import PgKeysStore
-    from .pg_schema import _DDL, import_keys_json
+    from .pg_schema import _DDL, SCHEMA_LOCK_SQL, import_keys_json
 
     def _assert_audit_schema(conn: Any) -> None:
         if conn.execute("SELECT to_regclass('audit.key_audit')").fetchone()[0] is None:
@@ -104,6 +104,7 @@ def open_keys_store(path: str | Path | None = None) -> KeyStoreLike:
         sync_probe(
             dsn,
             _DDL,
+            lock=SCHEMA_LOCK_SQL,
             unavailable="postgres keys backend is unavailable; check OCRAG_KEYS_DSN",
             check=_assert_audit_schema,
         )
