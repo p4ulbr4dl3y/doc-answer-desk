@@ -13,8 +13,22 @@ const PAGE: Page = {
   width: 1000,
   height: 1400,
   blocks: [
-    { block_id: 'a', type: 'header', text: 'шапка', text_plain: 'шапка', bbox: [0, 0, 900, 40], tables: [] },
-    { block_id: 'b', type: 'text', text: 'первая строка', text_plain: 'первая строка', bbox: [0, 60, 900, 80], tables: [] },
+    {
+      block_id: 'a',
+      type: 'header',
+      text: 'шапка',
+      text_plain: 'шапка',
+      bbox: [0, 0, 900, 40],
+      tables: [],
+    },
+    {
+      block_id: 'b',
+      type: 'text',
+      text: 'первая строка',
+      text_plain: 'первая строка',
+      bbox: [0, 60, 900, 80],
+      tables: [],
+    },
   ],
 }
 

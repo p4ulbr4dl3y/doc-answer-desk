@@ -12,7 +12,14 @@ const PAGE: Page = {
   width: 1000,
   height: 1400,
   blocks: [
-    { block_id: 'a', type: 'text', text: 'строка', text_plain: 'строка', bbox: [0, 0, 900, 40], tables: [] },
+    {
+      block_id: 'a',
+      type: 'text',
+      text: 'строка',
+      text_plain: 'строка',
+      bbox: [0, 0, 900, 40],
+      tables: [],
+    },
   ],
 }
 

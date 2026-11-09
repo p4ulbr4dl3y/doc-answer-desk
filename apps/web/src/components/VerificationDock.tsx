@@ -87,9 +87,7 @@ export function VerificationDock({
     () =>
       // `citation.snippet` is already cut from plain text on the server; a citation written
       // before that only has the markup, and `snippetText` takes the compatibility path.
-      active
-        ? stripLeadingName(snippetText(active.snippet), name)
-        : '',
+      active ? stripLeadingName(snippetText(active.snippet), name) : '',
     [active, name],
   )
   useEffect(() => {
