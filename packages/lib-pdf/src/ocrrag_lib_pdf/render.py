@@ -225,3 +225,72 @@ def _fit(image: Image.Image, *, index: int, max_side: int) -> RenderedPage:
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=False)
     return RenderedPage(index=index, png=buffer.getvalue(), width=width, height=height)
+
+
+def extract_page_text(
+    pdf_bytes: bytes,
+    page_index: int,
+) -> tuple[str, list[tuple[str, tuple[float, float, float, float]]]]:
+    """Extract digital text and bounding rectangles from a PDF page if present.
+
+    Thread-safe under `_PDFIUM_LOCK`. Coordinates are top-down (origin top-left):
+    (x0, y0, x1, y1) where x0 <= x1 and y0 <= y1 in PDF canvas points.
+    """
+    if pdf_bytes[:5] != PDF_MAGIC:
+        raise UnsupportedFormat("cannot extract text from non-PDF data")
+    if page_index < 0:
+        raise IndexError(f"a document has no page {page_index}")
+    with _engine():
+        document = _open_pdf(pdf_bytes)
+    try:
+        with _engine():
+            count = len(document)
+        _check_page_limit(count)
+        if page_index >= count:
+            raise IndexError(f"the document has {count} pages, not {page_index + 1}")
+        with _engine():
+            page = document[page_index]
+            _, height = page.get_size()
+            textpage = page.get_textpage()
+            try:
+                full_text = textpage.get_text_range()
+                n_rects = textpage.count_rects()
+                rects: list[tuple[str, tuple[float, float, float, float]]] = []
+                for i in range(n_rects):
+                    left, bottom, right, top = textpage.get_rect(i)
+                    rect_text = textpage.get_text_bounded(left, bottom, right, top)
+                    x0, x1 = sorted((float(left), float(right)))
+                    y0, y1 = sorted((float(height - top), float(height - bottom)))
+                    rects.append((rect_text, (x0, y0, x1, y1)))
+                return full_text, rects
+            finally:
+                textpage.close()
+                page.close()
+    finally:
+        with _engine():
+            document.close()
+
+
+def page_size(data: bytes, *, index: int = 0) -> tuple[int, int]:
+    """Width and height of page `index` in PDF canvas points, or image pixels."""
+    if data[:5] == PDF_MAGIC:
+        with _engine():
+            document = _open_pdf(data)
+        try:
+            with _engine():
+                count = len(document)
+            if index < 0 or index >= count:
+                raise IndexError(f"the document has {count} pages, not {index + 1}")
+            with _engine():
+                w, h = document[index].get_size()
+                return round(w), round(h)
+        finally:
+            with _engine():
+                document.close()
+    try:
+        image = open_image(data)
+    except Exception as exc:
+        raise UnsupportedFormat("cannot determine page size: unsupported format") from exc
+    if index != 0:
+        raise IndexError(f"an image has no page {index}")
+    return image.size

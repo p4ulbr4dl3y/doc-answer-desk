@@ -36,6 +36,7 @@ members = [
     "ocrrag-plugin-connector-files",
     "ocrrag-plugin-contextualizer-llm",
     "ocrrag-plugin-embed-llamacpp",
+    "ocrrag-plugin-ocr-hybrid",
     "ocrrag-plugin-ocr-paddle",
     "ocrrag-plugin-ocr-unlimited",
     "ocrrag-plugin-rerank-llamacpp",
@@ -1682,6 +1683,27 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[[package]]
+name = "ocrrag-plugin-ocr-hybrid"
+version = "0.0.1"
+source = { editable = "packages/plugin-ocr-hybrid" }
+dependencies = [
+    { name = "ocrrag-core" },
+    { name = "ocrrag-lib-pdf" },
+    { name = "ocrrag-lib-storage" },
+    { name = "ocrrag-lib-uocr-format" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-pdf", editable = "packages/lib-pdf" },
+    { name = "ocrrag-lib-storage", editable = "packages/lib-storage" },
+    { name = "ocrrag-lib-uocr-format", editable = "packages/lib-uocr-format" },
+    { name = "pydantic", specifier = ">=2,<3" },
 ]
 
 [[package]]

@@ -10,8 +10,10 @@ from .render import (
     MIN_RENDER_SIDE,
     PdfPageLimitExceeded,
     RenderedPage,
+    extract_page_text,
     iter_pages,
     page_count,
+    page_size,
     render_page,
 )
 
@@ -20,7 +22,9 @@ __all__ = [
     "MIN_RENDER_SIDE",
     "PdfPageLimitExceeded",
     "RenderedPage",
+    "extract_page_text",
     "iter_pages",
     "page_count",
+    "page_size",
     "render_page",
 ]

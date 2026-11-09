@@ -25,8 +25,10 @@ from ocrrag_lib_pdf import (
     MIN_RENDER_SIDE,
     PdfPageLimitExceeded,
     RenderedPage,
+    extract_page_text,
     iter_pages,
     page_count,
+    page_size,
     render_page,
 )
 from ocrrag_lib_pdf import render as render_module
@@ -346,3 +348,90 @@ def test_render_page_accepts_the_last_page_at_the_limit(monkeypatch):
 
     assert page.index == MAX_PDF_PAGES - 1
     assert document.indexes == [MAX_PDF_PAGES - 1], "only the requested page is opened"
+
+
+DIGITAL_PDF = (
+    b"%PDF-1.4\n"
+    b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+    b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+    b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+    b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
+    b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+    b"5 0 obj << /Length 44 >> stream\n"
+    b"BT /F1 12 Tf 100 700 Td (Hello World) Tj ET\n"
+    b"endstream\n"
+    b"endobj\n"
+    b"xref\n"
+    b"0 6\n"
+    b"0000000000 65535 f \n"
+    b"0000000009 00000 n \n"
+    b"0000000058 00000 n \n"
+    b"0000000115 00000 n \n"
+    b"0000000244 00000 n \n"
+    b"0000000323 00000 n \n"
+    b"trailer << /Size 6 /Root 1 0 R >>\n"
+    b"startxref\n"
+    b"417\n"
+    b"%%EOF\n"
+)
+
+
+def test_extract_page_text_from_digital_pdf():
+    full_text, rects = extract_page_text(DIGITAL_PDF, 0)
+    assert "Hello World" in full_text
+    assert len(rects) == 1
+    text, (x0, y0, x1, y1) = rects[0]
+    assert text == "Hello World"
+    assert x1 >= x0
+    assert y1 >= y0
+    assert 0.0 <= x0 <= 612.0
+    assert 0.0 <= y0 <= 792.0
+
+
+def test_extract_page_text_from_raster_pdf():
+    full_text, rects = extract_page_text(fixture("single.pdf"), 0)
+    assert full_text == ""
+    assert rects == []
+
+
+def test_extract_page_text_validation():
+    with pytest.raises(UnsupportedFormat):
+        extract_page_text(b"not-a-pdf", 0)
+
+    with pytest.raises(IndexError):
+        extract_page_text(DIGITAL_PDF, -1)
+
+    with pytest.raises(IndexError):
+        extract_page_text(DIGITAL_PDF, 5)
+
+
+def test_extract_page_text_survives_concurrent_threads():
+    results = []
+    errors = []
+
+    def run_extract() -> None:
+        try:
+            txt, rects = extract_page_text(DIGITAL_PDF, 0)
+            results.append((txt.strip(), len(rects)))
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run_extract) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert errors == []
+    assert results == [("Hello World", 1)] * 8
+
+
+def test_page_size_pdf_and_image():
+    assert page_size(DIGITAL_PDF, index=0) == (612, 792)
+    assert page_size(png_bytes((120, 240)), index=0) == (120, 240)
+
+    with pytest.raises(IndexError):
+        page_size(DIGITAL_PDF, index=10)
+
+    with pytest.raises(UnsupportedFormat):
+        page_size(b"bad-data")
