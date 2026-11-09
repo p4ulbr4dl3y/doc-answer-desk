@@ -11,6 +11,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 6. Правишь `apps/web` — `docs/DESIGN.md`: законы интерфейса и чек-лист (`make design`).
 7. Правишь auth, роуты, загрузку, стор или compose — `docs/SECURITY.md`: границы доверия, контроли и реестр находок.
 8. Гоняешь стенд/обучение на арендованном GPU (Colab T4) — `docs/colab-evals.md`: сеанс и аккаунт, бинарь `llama.cpp`, модели и строки с HF, туннель к Mac, среда внутри бокса, грабли.
+9. Локальный стек на Mac (Metal/MLX) — `labs/mlx_rig.sh` + `configs/pipeline/mac-mlx.yaml`.
 
 ## Карта
 ```
@@ -39,4 +40,12 @@ make size     # scripts/size_check.py (файлы >500 строк не раст�
 make test-all # + integration + e2e
 make bench    # необязательные bench-тесты (тайминги не PR-гейт)
 make eval     # качество на golden-set
+```
+
+## Mac MLX стек
+```bash
+bash labs/mlx_rig.sh up                                              # :8098 embed, :8090 rerank, :8081 llm, :8099 ocr
+uv run ocrrag-api --spec configs/pipeline/mac-mlx.yaml --port 8000   # backend API
+npm run dev --prefix apps/web                                        # web UI (:5173 -> :8000)
+uv run ocrrag ask "<вопрос>" --spec configs/pipeline/mac-mlx.yaml    # CLI ask
 ```
