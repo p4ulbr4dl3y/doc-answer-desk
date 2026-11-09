@@ -72,6 +72,12 @@ class HybridOcr:
         else:
             self._settings = config
 
+        fast_settings = dict(self._settings.fast_settings)
+        vlm_settings = dict(self._settings.vlm_settings)
+        if self._settings.api_key:
+            fast_settings.setdefault("api_key", self._settings.api_key)
+            vlm_settings.setdefault("api_key", self._settings.api_key)
+
         entry_points = {ep.name: ep for ep in importlib.metadata.entry_points(group="ocrrag.ocr")}
 
         if self._fast_engine is None:
@@ -84,18 +90,30 @@ class HybridOcr:
             cls = ep.load()
             self._fast_engine = cls()
 
-        if hasattr(self._fast_engine, "setup"):
+        if self._fast_engine is not None and hasattr(self._fast_engine, "setup"):
             if hasattr(self._fast_engine, "settings_model") and self._fast_engine.settings_model:
                 fast_cfg = (
-                    self._fast_engine.settings_model(**self._settings.fast_settings)
-                    if self._settings.fast_settings
+                    self._fast_engine.settings_model(**fast_settings)
+                    if fast_settings
                     else self._fast_engine.settings_model()
                 )
             else:
                 fast_cfg = BaseModel()
-            await self._fast_engine.setup(fast_cfg, deps)
+            try:
+                await self._fast_engine.setup(fast_cfg, deps)
+            except ConfigError as exc:
+                if self._settings.vlm_engine_name:
+                    log.warning(
+                        "fast engine '%s' setup failed (%s); falling back to VLM '%s' as primary",
+                        self._settings.fast_engine_name,
+                        exc,
+                        self._settings.vlm_engine_name,
+                    )
+                    self._fast_engine = None
+                else:
+                    raise
 
-        if self._settings.vlm_for_tables:
+        if self._settings.vlm_for_tables or self._fast_engine is None:
             if self._vlm_engine is None and self._settings.vlm_engine_name:
                 ep = entry_points.get(self._settings.vlm_engine_name)
                 if ep is not None:
@@ -109,8 +127,8 @@ class HybridOcr:
             if self._vlm_engine is not None and hasattr(self._vlm_engine, "setup"):
                 if hasattr(self._vlm_engine, "settings_model") and self._vlm_engine.settings_model:
                     vlm_cfg = (
-                        self._vlm_engine.settings_model(**self._settings.vlm_settings)
-                        if self._settings.vlm_settings
+                        self._vlm_engine.settings_model(**vlm_settings)
+                        if vlm_settings
                         else self._vlm_engine.settings_model()
                     )
                 else:
@@ -246,8 +264,13 @@ class HybridOcr:
                                 )
                             )
                         else:
-                            if self._fast_engine is None:
-                                raise ConfigError("hybrid OCR fast engine is not available")
+                            fallback_engine = (
+                                self._fast_engine
+                                if self._fast_engine is not None
+                                else self._vlm_engine
+                            )
+                            if fallback_engine is None:
+                                raise ConfigError("hybrid OCR engine is not available")
                             rendered = render_page(
                                 raw.data,
                                 media_type="application/pdf",
@@ -260,9 +283,10 @@ class HybridOcr:
                                 data=rendered.png,
                                 media_type="image/png",
                             )
-                            p_doc = await self._fast_engine.to_document(page_raw)
+                            p_doc = await fallback_engine.to_document(page_raw)
                             if (
-                                self._settings.vlm_for_tables
+                                fallback_engine is self._fast_engine
+                                and self._settings.vlm_for_tables
                                 and self._vlm_engine is not None
                                 and should_route_to_vlm(p_doc)
                             ):
@@ -289,12 +313,14 @@ class HybridOcr:
                     doc = attach_tables(doc)
                     return _ensure_deterministic_blocks(doc, raw.uri, sha)
 
-        if self._fast_engine is None:
-            raise ConfigError("hybrid OCR fast engine is not available")
+        fallback_engine = self._fast_engine if self._fast_engine is not None else self._vlm_engine
+        if fallback_engine is None:
+            raise ConfigError("hybrid OCR engine is not available")
 
-        doc = await self._fast_engine.to_document(raw)
+        doc = await fallback_engine.to_document(raw)
         if (
-            self._settings.vlm_for_tables
+            fallback_engine is self._fast_engine
+            and self._settings.vlm_for_tables
             and self._vlm_engine is not None
             and should_route_to_vlm(doc)
         ):

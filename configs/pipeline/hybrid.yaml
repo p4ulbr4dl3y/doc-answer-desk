@@ -1,0 +1,45 @@
+# Пайплайн ингеста с гибридным OCR (ADR-0005, docs/tasks/s1-ocr-hybrid.md):
+# 1. Digital PDF extraction (pypdfium2) для векторных PDF (0 ошибок, доли секунды).
+# 2. Fast OCR (PaddleOCR на CPU) для простого текста/сканов.
+# 3. VLM OCR (Unlimited-OCR-2 на :8099) для таблиц и сложной верстки.
+version: "2"
+corpus: docs
+corpus_version: v1
+
+options:
+  budget: {deadline_s: 120}
+  ocr: {languages: [ru, en], bbox: true, tables: true}
+  chunk: {max_tokens: 800, overlap: 120, min_tokens: 24, respect_layout: true}
+  embed: {batch: 32}
+  retrieve: {k: 40, mode: dense}
+  rerank: {top_n: 8}
+  answer:
+    max_citations: 5
+    prompt: cite_v1
+    context: {max_per_document: 3, reorder: true}
+
+stages:
+  - {port: connector, plugin: files, config: {root: data/corpus}}
+  - port: ocr
+    plugin: hybrid
+    config:
+      digital_extraction: true
+      min_digital_chars: 50
+      vlm_for_tables: true
+      fast_engine_name: paddle
+      vlm_engine_name: unlimited
+      vlm_settings:
+        base_url: "http://127.0.0.1:8099"
+        dpi: 200
+        max_side: 2600
+        no_repeat_ngram_size: 24
+        no_repeat_ngram_window: 1024
+  - {port: chunker, plugin: layout, config: {reading_order: geometry, drop_once_only: true, cut_without_boilerplate: true}}
+  - {port: embedder, plugin: giga, config: {base_url: "http://127.0.0.1:8098", dim: 1024}}
+  - {port: store, plugin: pgvector, config: {dim: 1024}}
+  - port: reranker
+    plugin: llamacpp
+    config:
+      base_url: "http://127.0.0.1:8090"
+      model: ru-reranker-edge-150m
+      batch: 8

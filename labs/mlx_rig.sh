@@ -19,10 +19,12 @@ MLX_PY=${MLX_PY:-/tmp/mlxrr/.venv/bin/python}
 MLX_MODELS=${MLX_MODELS:-/tmp/mlxrr}
 EMBED_MODEL=${EMBED_MODEL:-$MLX_MODELS/mlx-giga-bf16}
 RERANK_MODEL=${RERANK_MODEL:-$MLX_MODELS/mlx-rerank-fp16}
-CHAT_MODEL=${CHAT_MODEL:-$MLX_MODELS/mlx-lfm3-8bit}
+CHAT_MODEL=${CHAT_MODEL:-$MLX_MODELS/mlx-lfm3-4bit}
+OCR_MODEL=${OCR_MODEL:-mlx-community/Unlimited-OCR-2-4bit}
 EMBED_PORT=${EMBED_PORT:-8098}
 RERANK_PORT=${RERANK_PORT:-8090}
 CHAT_PORT=${CHAT_PORT:-8081}
+OCR_PORT=${OCR_PORT:-8099}
 LOG_DIR=${LOG_DIR:-$MLX_MODELS/logs}
 RUN_DIR=${RUN_DIR:-$MLX_MODELS/run}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -55,14 +57,22 @@ start() { # name, port, command...
     wait_for "$name" "http://127.0.0.1:$port/health" 90
 }
 
-stop() { # name
-    local name=$1 pid
+stop() { # name, port
+    local name=$1 port=${2:-} pid live_pid
     pid=$(cat "$RUN_DIR/$name.pid" 2>/dev/null) || true
     if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
         # The servers spawn no children of their own; one signal is enough for the group.
         pkill -TERM -P "$pid" 2>/dev/null
         kill -TERM "$pid" 2>/dev/null
         echo "$name stopped (pid $pid)"
+    elif [ -n "$port" ] && [ "$(code "http://127.0.0.1:$port/health")" = "200" ]; then
+        live_pid=$(lsof -ti :"$port" 2>/dev/null | head -n 1)
+        if [ -n "$live_pid" ]; then
+            kill -TERM "$live_pid" 2>/dev/null
+            echo "$name stopped on :$port (pid $live_pid)"
+        else
+            echo "$name not running"
+        fi
     else
         echo "$name not running"
     fi
@@ -79,12 +89,14 @@ up() {
     # and would spend the whole `max_tokens` on `reasoning_content`.
     start answerer "$CHAT_PORT" "$MLX_PY" -m mlx_vlm.server \
         --model "$CHAT_MODEL" --host 127.0.0.1 --port "$CHAT_PORT" || status=1
+    start ocr "$OCR_PORT" "$MLX_PY" labs/mlx_servers.py ocr \
+        --model "$OCR_MODEL" --port "$OCR_PORT" || status=1
     return $status
 }
 
 check() {
     local status=0 layer
-    for layer in "embed $EMBED_PORT" "rerank $RERANK_PORT" "answerer $CHAT_PORT"; do
+    for layer in "embed $EMBED_PORT" "rerank $RERANK_PORT" "answerer $CHAT_PORT" "ocr $OCR_PORT"; do
         # shellcheck disable=SC2086  # the pair is a name and a port, split on purpose
         set -- $layer
         if [ "$(code "http://127.0.0.1:$2/health")" = "200" ]; then
@@ -100,7 +112,7 @@ check() {
 
 case "$mode" in
     up) up ;;
-    down) stop answerer; stop rerank; stop embed ;;
+    down) stop ocr "$OCR_PORT"; stop answerer "$CHAT_PORT"; stop rerank "$RERANK_PORT"; stop embed "$EMBED_PORT" ;;
     check) check ;;
     *) echo "usage: $0 {up|down|check}" >&2; exit 2 ;;
 esac
