@@ -117,7 +117,46 @@ colab exec -s orpo-qwen3 "ls -lh /content/models/exported-orpo/"
 
 ---
 
-## 5. Параметры обучения (Гиперпараметры)
+## 5. Чистый мерж и экспорт GGUF
+
+Для гарантии воспроизводимости и исключения внутренних дефектов экспорта Unsloth:
+1. LoRA-адаптер сохраняется в `safetensors` (`/content/outputs/qwen3-dpo-lora/`) и выгружается на HF Hub:
+   [`p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA).
+2. Выполняется чистый FP16 мерж весов через официальный PEFT:
+   ```bash
+   uv run python labs/orpo/merge_lora.py \
+       --base Qwen/Qwen3-1.7B \
+       --adapter /content/outputs/qwen3-dpo-lora \
+       --out /content/models/merged/Qwen3-1.7B-DPO
+   ```
+3. Конвертация в GGUF через официальный скрипт llama.cpp:
+   ```bash
+   python /content/llama_src/convert_hf_to_gguf.py /content/models/merged/Qwen3-1.7B-DPO \
+       --outfile /content/models/exported-orpo/Qwen3-1.7B-DPO-F16.gguf --outtype f16
+   /content/llama/bin/llama-quantize \
+       /content/models/exported-orpo/Qwen3-1.7B-DPO-F16.gguf \
+       /content/models/exported-orpo/Qwen3-1.7B-DPO-Q4_K_M.gguf Q4_K_M
+   ```
+4. Финальный квантованный GGUF выгружается на HF Hub:
+   [`p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF).
+
+---
+
+## 6. Результаты валидации (Held-out сплит, 128 вопросов)
+
+Подробный отчёт: `docs/experiments/2026-11-10-dpo-evaluation.md`.
+
+| Метрика | Baseline Qwen3 (`plain`) | Production Final (Base + Rewrite) | **DPO-aligned Qwen3 (Auto + Rewrite)** |
+| :--- | :---: | :---: | :---: |
+| **Refusal Correct** | 67.97% | 84.38% | **100.0%** (128/128, +15.62 п.п.) |
+| **Citation Recall** | 16.41% | 35.16% | **36.33%** (2.2x рост vs plain) |
+| **Citation Precision** | 28.50% | 45.25% | **35.00%** |
+| **Retrieval Recall@10** | 88.67% | 88.67% | **88.67%** |
+| **Doc Recall@10** | 100.0% | 100.0% | **100.0%** |
+
+---
+
+## 7. Параметры обучения (Гиперпараметры)
 
 | Параметр | Значение | Обоснование |
 |---|---|---|
