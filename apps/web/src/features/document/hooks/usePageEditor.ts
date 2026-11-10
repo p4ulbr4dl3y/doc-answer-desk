@@ -10,6 +10,7 @@ import type { PageLayoutBody } from '@/api/types'
 import type { RegionBox } from '@/lib/region'
 import { regionDraft } from '@/lib/region'
 import type { DraftBlock } from '@/lib/corrections'
+import { scrollBehavior } from '@/lib/scroll'
 
 /**
  * One page at a time is what a person corrects (ADR-0044), so the editor has one page's
@@ -34,6 +35,8 @@ export function usePageEditor({
 
   /** One page at a time: a page is the unit a person corrects (ADR-0044). */
   const [editing, setEditing] = useState<number | null>(null)
+  /** The specific block to focus upon entering the editor, keeping the reader in place. */
+  const [targetBlockId, setTargetBlockId] = useState<string | null>(null)
   /** The rectangle a person drew on the scan and the read that answers it, one page's. */
   const [region, setRegion] = useState<{ index: number; box: RegionBox } | null>(null)
   /** Lines waiting for the editor: they are not on the page until it saves. */
@@ -73,13 +76,27 @@ export function usePageEditor({
   }
 
   function closeEditor() {
+    const pageIndex = editing
+    const blockId = targetBlockId
     setEditing(null)
     setSeed(null)
+    setTargetBlockId(null)
+    if (pageIndex !== null) {
+      requestAnimationFrame(() => {
+        const target =
+          (blockId ? (document.getElementById(`block-${blockId}`) ?? document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)) : null) ??
+          document.getElementById(`page-${pageIndex}`) ??
+          document.getElementById(`text-page-${pageIndex}`) ??
+          document.getElementById(`scan-page-${pageIndex}`)
+        target?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
+      })
+    }
   }
 
-  /** Open the editor on one page, with no lines borrowed from a region read. */
-  function openEditor(index: number) {
+  /** Open the editor on one page, optionally jumping to a specific block. */
+  function openEditor(index: number, blockId?: string) {
     setSeed(null)
+    setTargetBlockId(blockId ?? null)
     setEditing(index)
   }
 
@@ -117,6 +134,7 @@ export function usePageEditor({
 
   return {
     editing,
+    targetBlockId,
     seed,
     region,
     openEditor,

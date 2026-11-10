@@ -50,7 +50,7 @@ function OutlineRow({
         current
           ? panel
             ? 'bg-marker-soft/60 font-medium text-ink'
-            : 'border-ink font-medium text-ink'
+            : 'border-marker font-medium text-ink'
           : OUTLINE_ROW_IDLE
       } ${gap ? OUTLINE_GAP : ''}`}
     >
@@ -199,7 +199,7 @@ export function OutlineRail({
               onClick={() => onJump(item.id)}
               aria-current={item.id === current ? 'true' : undefined}
               className={`${OUTLINE_ROW} ${OUTLINE_ROW_RAIL} border-transparent ${
-                item.id === current ? 'border-ink font-medium text-ink' : OUTLINE_ROW_IDLE
+                item.id === current ? 'border-marker font-medium text-ink' : OUTLINE_ROW_IDLE
               } ${breakSize > 0 && item.size >= breakSize ? OUTLINE_GAP : ''}`}
             >
               <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>

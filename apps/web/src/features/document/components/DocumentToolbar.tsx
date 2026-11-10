@@ -9,6 +9,7 @@ import type { Panel } from '@/lib/popover'
 import { OutlinePanel } from './Outline'
 import { PageJumpForm } from './parts'
 import type { OutlineItem } from '../hooks/useOutline'
+import type { PageEditing } from './ReadingList'
 
 type Anchor = { offset: number; width: number; panel: Panel }
 
@@ -53,6 +54,7 @@ export function DocumentToolbar({
   onReread,
   onDelete,
   source,
+  editing,
 }: {
   comparing: boolean
   searchOpen: boolean
@@ -88,6 +90,7 @@ export function DocumentToolbar({
   onDelete: () => void
   /** The stored source line: its last segment is the file name copied from the menu. */
   source: string
+  editing?: PageEditing
 }) {
   const { state: copyState, copy } = useCopy()
   const file = fileName(source)
@@ -184,6 +187,31 @@ export function DocumentToolbar({
             >
               <path d="M1 1.5 6 6.5l5-5" />
             </svg>
+          </Button>
+        ) : null}
+        {editing && editing.editing !== null ? (
+          <div className="flex items-center gap-1.5 rounded-control bg-rule/50 px-2 py-0.5">
+            <span className="rule-label text-ink">
+              Стр. <span className="numeric">{editing.editing + 1}</span>
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={editing.onCancel}
+              disabled={editing.saving}
+              title="Закрыть режим правки"
+            >
+              Закрыть
+            </Button>
+          </div>
+        ) : allowed && editing ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => editing.onOpenEditor(currentPage)}
+            title={`Правка страницы ${currentPage + 1}`}
+          >
+            Правка
           </Button>
         ) : null}
         <ActionsMenu

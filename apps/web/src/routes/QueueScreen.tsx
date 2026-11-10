@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import {
   can,
@@ -74,11 +74,27 @@ export function QueueScreen() {
   const retryJob = useRetryJob()
   const ingest = useIngest()
 
+  const [dismissedIds, setDismissedIds] = useState<string[]>([])
   const openJob = (jobId: string) => {
     void navigate({ to: '/queue', search: { job: jobId } })
   }
   const uploads = useUploads({ onAccepted: openJob })
   const dragging = usePageDrop(uploads.add)
+
+  const visibleList = useMemo(
+    () => list.filter((job) => !dismissedIds.includes(job.job_id)),
+    [list, dismissedIds],
+  )
+
+  async function retryAllFailed() {
+    const failed = list.filter((job) => job.state === 'failed')
+    await Promise.allSettled(failed.map((job) => retryJob.mutateAsync(job.job_id)))
+  }
+
+  function clearFinished() {
+    const finished = list.filter((job) => job.state === 'done' || job.state === 'cancelled')
+    setDismissedIds((prev: string[]) => [...new Set([...prev, ...finished.map((j) => j.job_id)])])
+  }
 
   const open = list.find((job) => job.job_id === openId)
   // An old `?job=` link that the server has forgotten is not a transient failure: retrying
@@ -194,7 +210,7 @@ export function QueueScreen() {
 
       {showQueue ? (
         <JobList
-          jobs={list}
+          jobs={visibleList}
           isPending={jobs.isPending}
           isError={jobs.isError}
           error={jobs.error}
@@ -205,6 +221,10 @@ export function QueueScreen() {
           }
           onCancel={(job) => void stopJob(job)}
           onRetry={(job) => void retryFailed(job)}
+          onRetryAllFailed={() => void retryAllFailed()}
+          onClearFinished={clearFinished}
+          hasDismissed={dismissedIds.length > 0}
+          onResetDismissed={() => setDismissedIds([])}
           cancelling={cancelJob.isPending}
           retrying={retryJob.isPending}
           notice={

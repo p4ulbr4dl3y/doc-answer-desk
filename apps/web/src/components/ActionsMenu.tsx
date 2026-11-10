@@ -46,7 +46,7 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
           if (rect) setAlign(rect.left + rect.width / 2 < window.innerWidth / 2 ? 'left' : 'right')
           setOpen((value) => !value)
         }}
-        className="inline-flex size-11 items-center justify-center rounded-control text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink md:size-8"
+        className="inline-flex size-11 items-center justify-center rounded-control text-ink-faint transition-colors can-hover:bg-rule/60 can-hover:text-ink aria-expanded:bg-rule aria-expanded:text-ink md:size-8"
       >
         <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden="true">
           <circle cx="5" cy="12" r="1.5" />
@@ -112,10 +112,10 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 // follows `:focus-visible`, which a click does not set and an Enter does.
                 // That fill and its marker stroke are the whole focus mark; the app's ink
                 // ring would draw a second frame around them (DESIGN §5, §7).
-                className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control border-l-2 border-transparent px-2.5 py-2 text-left text-small transition-colors md:min-h-0 ${
+                className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control px-2.5 py-1.5 text-left text-small transition-colors md:min-h-0 ${
                   item.danger
-                    ? `text-rust ${OPTION_HOVER} focus-visible:border-rust focus-visible:bg-rust-soft focus-visible:outline-none`
-                    : `text-ink ${OPTION_HOVER} focus-visible:border-marker focus-visible:bg-marker-soft/60 focus-visible:outline-none`
+                    ? `text-rust ${OPTION_HOVER} focus-visible:bg-rust-soft focus-visible:outline-none`
+                    : `text-ink ${OPTION_HOVER} focus-visible:bg-marker-soft/60 focus-visible:outline-none`
                 }`}
               >
                 {item.label}

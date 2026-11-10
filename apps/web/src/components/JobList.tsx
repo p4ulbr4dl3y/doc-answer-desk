@@ -7,6 +7,7 @@ import { etaLabel, isRetryable, isRunning, jobTone } from '@/lib/jobs'
 import {
   JOB_FAILURE,
   documentName,
+  fileLabel,
   formatDate,
   formatDuration,
   formatMoment,
@@ -93,6 +94,15 @@ export function JobRow({
             >
               {jobNameLabel(job)}
             </span>
+            {job.targets.length > 1 ? (
+              <span
+                className="mt-0.5 block truncate font-sans text-caption text-ink-soft"
+                title={job.targets.map(fileLabel).join(', ')}
+              >
+                {job.targets.map(fileLabel).slice(0, 3).join(', ')}
+                {job.targets.length > 3 ? ` и ещё ${job.targets.length - 3}` : ''}
+              </span>
+            ) : null}
             <span
               className="numeric block truncate font-mono text-caption text-ink-faint"
               title={formatWhen(job.created_at)}
@@ -196,6 +206,17 @@ function JobDetail({ job }: { job: JobStatus }) {
             )
           })}
         </ul>
+      ) : job.targets.length > 0 && job.failures.length === 0 ? (
+        <div className="space-y-1.5 border border-rule p-3">
+          <p className="rule-label">Документы ({job.targets.length})</p>
+          <ul className="space-y-1">
+            {job.targets.map((target) => (
+              <li key={target} className="truncate font-mono text-small text-ink" title={target}>
+                {fileLabel(target)}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {/* No second disclosure here: the row already opened, and a chevron inside an
@@ -286,6 +307,10 @@ export function JobList({
   onToggle,
   onCancel,
   onRetry,
+  onRetryAllFailed,
+  onClearFinished,
+  hasDismissed,
+  onResetDismissed,
   cancelling,
   retrying,
   notice,
@@ -299,18 +324,46 @@ export function JobList({
   onToggle: (jobId: string) => void
   onCancel: (job: JobStatus) => void
   onRetry: (job: JobStatus) => void
+  onRetryAllFailed?: () => void
+  onClearFinished?: () => void
+  hasDismissed?: boolean
+  onResetDismissed?: () => void
   cancelling: boolean
   retrying: boolean
   /** A failure of the list's own actions — stopping, retrying — belongs under the list. */
   notice?: ReactNode
 }) {
   const running = jobs.filter(isRunning).length
+  const failedJobs = jobs.filter((job) => job.state === 'failed')
+  const finishedJobs = jobs.filter((job) => job.state === 'done' || job.state === 'cancelled')
   // One entry needs no census, and a finished one needs no running count: «завершено: N»
   // counted a list the reader can count, and it is not the question the screen answers.
   const scope = jobs.length < 2 || running === 0 ? null : `в работе: ${running}`
 
   return (
-    <Card title="Очередь" subtitle={scope ? <span className="numeric">{scope}</span> : null}>
+    <Card
+      title="Очередь"
+      subtitle={scope ? <span className="numeric">{scope}</span> : null}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {failedJobs.length > 0 && onRetryAllFailed ? (
+            <Button variant="secondary" size="sm" onClick={onRetryAllFailed} disabled={retrying}>
+              Повторить ошибки ({failedJobs.length})
+            </Button>
+          ) : null}
+          {finishedJobs.length > 0 && onClearFinished ? (
+            <Button variant="ghost" size="sm" onClick={onClearFinished} title="Скрыть завершённые задания">
+              Очистить завершённые
+            </Button>
+          ) : null}
+          {hasDismissed && onResetDismissed ? (
+            <Button variant="ghost" size="sm" onClick={onResetDismissed}>
+              Показать все
+            </Button>
+          ) : null}
+        </div>
+      }
+    >
       {isPending ? (
         <div className="px-4 py-4">
           <Skeleton rows={3} />

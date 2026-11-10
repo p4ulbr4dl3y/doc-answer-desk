@@ -36,7 +36,7 @@ export const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     'bg-ink text-sheet enabled:can-hover:bg-ink-soft active:translate-y-px disabled:border disabled:border-rule-strong disabled:bg-transparent disabled:text-ink-faint disabled:active:translate-y-0',
   secondary: `border border-rule-strong bg-sheet text-ink enabled:can-hover:border-ink-faint enabled:can-hover:${HOVER_STEP} disabled:text-ink-soft disabled:border-rule-strong disabled:bg-sheet`,
-  ghost: `text-ink-soft enabled:can-hover:${HOVER_STEP} enabled:can-hover:text-ink disabled:text-ink-faint`,
+  ghost: `text-ink-soft enabled:can-hover:${HOVER_STEP} enabled:can-hover:text-ink aria-expanded:bg-rule aria-expanded:text-ink disabled:text-ink-faint`,
   // A rare destructive action stays reachable without competing with reading actions.
   quietDanger: 'text-rust enabled:can-hover:bg-rust-soft disabled:text-rust/40',
   danger: 'bg-rust-fill text-on-danger enabled:can-hover:bg-rust-fill/90 disabled:bg-rust-fill/40',

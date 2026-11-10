@@ -289,7 +289,7 @@ export function AppLayout() {
               onClick={openPalette}
               aria-keyshortcuts="Meta+K Control+K"
               title={`Перейти… (${chord('K')})`}
-              className="group relative flex min-h-8 items-center gap-1.5 rounded-control border border-rule-strong bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
+              className="group relative flex min-h-8 items-center gap-1.5 rounded-control border border-rule bg-sheet px-2 text-caption text-ink-soft transition-colors duration-150 ease-out-quick can-hover:border-ink-faint can-hover:text-ink"
             >
               <span>Перейти…</span>
               <span

@@ -36,7 +36,6 @@ export function DocumentErrors({
  * may exist and the server simply could not render it, and silence would read as absence.
  */
 export function ScanBar({
-  comparing: _comparing,
   scanAvailable,
   rasterBroken,
   mode,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { CorrectionPage, Page, PageLayoutBody } from '@/api/types'
 import {
@@ -17,6 +17,7 @@ import {
 } from '@/lib/corrections'
 import { ApiError, describeError } from '@/lib/errors'
 import { plural } from '@/lib/format'
+import { scrollBehavior } from '@/lib/scroll'
 
 import { ConfirmInline } from './ConfirmInline'
 import { Select } from './select'
@@ -41,6 +42,7 @@ export function PageEditor({
   page,
   doubt,
   saving,
+  targetBlockId,
   onSave,
   onCancel,
   onRestore,
@@ -54,6 +56,8 @@ export function PageEditor({
   /** The server's row for this page: its revision is what the save must echo back. */
   doubt: CorrectionPage | undefined
   saving: boolean
+  /** Focus and scroll directly to this block on opening. */
+  targetBlockId?: string | null
   /** Writes the page and says which revision it became, so a second save is not a conflict. */
   onSave: (body: PageLayoutBody) => Promise<CorrectionResult>
   onCancel: () => void
@@ -100,7 +104,7 @@ export function PageEditor({
     return [...known, ...extra.map((type) => ({ value: type, label: word(type) }))]
   }, [draft.blocks])
 
-  async function save() {
+  const save = useCallback(async () => {
     setConflict(false)
     setFailure(null)
     const result = await onSave(toLayoutBody(draft))
@@ -118,7 +122,28 @@ export function PageEditor({
     // revision a second save echoes back are the same page, not one behind each other.
     setDraft((current) => ({ ...current, revision: result.revision }))
     setSaved(result.revision)
-  }
+  }, [draft, onSave])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        event.preventDefault()
+        if (dirty && !saving && !conflict) void save()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dirty, saving, conflict, save])
+
+  useEffect(() => {
+    if (!targetBlockId) return
+    const el = document.getElementById(`edit-block-${targetBlockId}`)
+    if (el) {
+      el.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
+      const textarea = el.querySelector('textarea')
+      textarea?.focus()
+    }
+  }, [targetBlockId])
 
   return (
     <div data-page-editor className="space-y-3">
@@ -143,6 +168,7 @@ export function PageEditor({
         {draft.blocks.map((block, position) => (
           <li
             key={block.id}
+            id={`edit-block-${block.id}`}
             data-block-id={block.id}
             className="space-y-1.5 border-l border-rule pl-3"
           >
@@ -222,13 +248,15 @@ export function PageEditor({
       ) : null}
 
       {conflict ? (
-        <div className="max-w-measure space-y-2" data-layout-conflict role="alert">
-          <p className="space-y-1">
-            <span className="rule-label block">Не сохранено</span>
-            <span className="block text-caption text-ink">
-              Страницу уже поправили — этот вариант не отправлен, чтобы не затереть чужой. Перечитав
-              страницу, вы увидите её нынешний вид; написанное здесь будет потеряно.
-            </span>
+        <div
+          className="max-w-measure space-y-2 rounded-control border border-rust/30 bg-rust-soft p-3 text-small"
+          data-layout-conflict
+          role="alert"
+        >
+          <p className="font-medium text-rust">Не сохранено</p>
+          <p className="text-caption text-ink-soft">
+            Страницу уже поправили — этот вариант не отправлен, чтобы не затереть чужой. Перечитав
+            страницу, вы увидите её нынешний вид; написанное здесь будет потеряно.
           </p>
           {onReload ? (
             <Button variant="secondary" size="sm" onClick={onReload} data-layout-reload>
@@ -239,10 +267,14 @@ export function PageEditor({
       ) : null}
 
       {failure ? (
-        <p className="max-w-measure space-y-1" data-layout-failure role="alert">
-          <span className="rule-label block">{failure.label}</span>
-          <span className="block text-caption text-ink">{failure.text}</span>
-        </p>
+        <div
+          className="max-w-measure rounded-control border border-rust/30 bg-rust-soft p-3 text-small"
+          data-layout-failure
+          role="alert"
+        >
+          <p className="font-medium text-rust">{failure.label}</p>
+          <p className="mt-1 text-caption text-ink-soft">{failure.text}</p>
+        </div>
       ) : null}
 
       {saved !== null && !dirty ? (

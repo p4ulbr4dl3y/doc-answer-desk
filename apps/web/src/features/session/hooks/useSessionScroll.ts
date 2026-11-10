@@ -163,7 +163,10 @@ export function useSessionScroll({
     // A link to a question asks for that question, not for the end of the dialogue; the
     // index writes these links, so they have to survive the page that writes them.
     if (/^#turn-\d+$/.test(window.location.hash)) return
-    endRef.current?.scrollIntoView({ block: 'nearest' })
+    const frame = requestAnimationFrame(() => {
+      endRef.current?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
   }, [lastSeq, live?.text.length, live?.steps.length])
 
   /** Older messages arrive above the reader: the handler records the height they land on. */
@@ -179,6 +182,10 @@ export function useSessionScroll({
   /** Sending is a deliberate jump to the answer that is about to arrive. */
   function follow() {
     stick.current = true
+    if (/^#turn-\d+$/.test(window.location.hash)) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    endRef.current?.scrollIntoView({ block: 'nearest' })
   }
 
   return {

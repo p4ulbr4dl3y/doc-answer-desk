@@ -61,7 +61,7 @@ export function AccountMenu() {
         aria-label="Ещё"
         title="Ещё"
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex size-8 items-center justify-center rounded-control text-ink-faint transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink"
+        className="inline-flex size-8 items-center justify-center rounded-control text-ink-faint transition-colors duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink aria-expanded:bg-rule aria-expanded:text-ink"
       >
         <IconMore />
       </button>

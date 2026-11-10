@@ -15,6 +15,7 @@ export type PageEditing = {
   /** `ingest` on this token — without it there is nothing to offer. */
   allowed: boolean
   editing: number | null
+  targetBlockId?: string | null
   correctionsByPage: Map<number, CorrectionPage>
   saving: boolean
   restoring: boolean
@@ -25,7 +26,7 @@ export type PageEditing = {
   scanAvailable: boolean
   documentId: string
   onModeChange: (mode: ViewMode) => void
-  onOpenEditor: (index: number) => void
+  onOpenEditor: (index: number, blockId?: string) => void
   onSave: (index: number, body: PageLayoutBody) => Promise<CorrectionResult>
   onCancel: () => void
   onReload: () => void
@@ -82,6 +83,7 @@ export function ReadingList({
             row={editing.correctionsByPage.get(page.index)}
             allowed={editing.allowed}
             editing={editing.editing === page.index}
+            targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
             saving={editing.saving}
             restoring={editing.restoring}
             rereading={editing.rereading}
@@ -93,6 +95,7 @@ export function ReadingList({
             line={multiPage}
             onModeChange={editing.onModeChange}
             onEdit={() => editing.onOpenEditor(page.index)}
+            onEditBlock={(blockId) => editing.onOpenEditor(page.index, blockId)}
             onSave={(body) => editing.onSave(page.index, body)}
             onCancel={editing.onCancel}
             onReload={editing.onReload}

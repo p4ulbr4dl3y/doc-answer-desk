@@ -36,7 +36,7 @@ export function FirstRefusal({ text }: { text: string }) {
       <p
         id={id}
         hidden={!open}
-        className="mt-1 border-l-2 border-rule pl-3 text-small leading-5 text-ink-soft"
+        className="mt-1 pl-3 text-small leading-5 text-ink-soft"
       >
         {text}
       </p>

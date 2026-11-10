@@ -90,7 +90,7 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
       <div
         ref={scrollerRef}
         className={`scroll-x overflow-x-auto border border-rule ${
-          cut ? 'max-h-80 overflow-y-hidden' : ''
+          cut ? 'max-h-80 overflow-y-auto' : ''
         } ${cut && more ? 'scroll-shade' : ''}`}
       >
         {/* boundary-allow: WB03 ADR-0067 */}
@@ -126,7 +126,7 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
                     key={cellIndex}
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className={`numeric border-r border-rule/70 px-3 py-2 last:border-r-0 ${
+                    className={`numeric px-3 py-2 ${
                       numericCell(cell.text) ? 'text-right' : ''
                     }`}
                   >

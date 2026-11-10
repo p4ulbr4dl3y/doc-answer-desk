@@ -22,6 +22,7 @@ export function PageText({
   row,
   allowed,
   editing,
+  targetBlockId,
   saving,
   restoring,
   rereading,
@@ -33,6 +34,7 @@ export function PageText({
   line,
   onModeChange,
   onEdit,
+  onEditBlock,
   onSave,
   onCancel,
   onReload,
@@ -44,6 +46,7 @@ export function PageText({
   row: CorrectionPage | undefined
   allowed: boolean
   editing: boolean
+  targetBlockId?: string | null
   saving: boolean
   restoring: boolean
   rereading: boolean
@@ -55,6 +58,7 @@ export function PageText({
   line: boolean
   onModeChange: (mode: ViewMode) => void
   onEdit: () => void
+  onEditBlock?: (blockId: string) => void
   onSave: (body: PageLayoutBody) => Promise<CorrectionResult>
   onCancel: () => void
   onReload: () => void
@@ -67,6 +71,7 @@ export function PageText({
       row={row}
       allowed={allowed}
       editing={editing}
+      targetBlockId={targetBlockId}
       canEditWithoutRow={blocks.length === 0}
       line={line}
       saving={saving}
@@ -86,6 +91,7 @@ export function PageText({
           query={query}
           mode={mode}
           onModeChange={onModeChange}
+          onEditBlock={allowed ? onEditBlock : undefined}
           scan={
             scanAvailable
               ? {

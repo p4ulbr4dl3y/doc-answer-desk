@@ -79,7 +79,7 @@ function Hit({
             params={{ documentId: hit.document_id }}
             search={{ page_from: hit.page_from, page_to: hit.page_to }}
             title={name}
-            className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] hoverable:group-hover:underline hoverable:group-hover:decoration-marker hoverable:group-hover:decoration-2"
+            className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 hoverable:group-hover:underline hoverable:group-hover:decoration-marker hoverable:group-hover:decoration-2"
           >
             {name}
           </Link>

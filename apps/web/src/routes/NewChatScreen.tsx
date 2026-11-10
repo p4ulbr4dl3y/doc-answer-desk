@@ -173,7 +173,7 @@ export function NewChatScreen() {
               // trade with, so `70dvh` there was a rectangle of nothing under the composer —
               // the dock is `fixed` on a phone and `sticky` on a desktop, and neither needs
               // the height invented for it.
-              'flex w-full flex-col gap-6 self-stretch lg:min-h-[70dvh]'
+              'flex w-full flex-col gap-6 self-stretch'
             : 'space-y-7'
         }`}
       >

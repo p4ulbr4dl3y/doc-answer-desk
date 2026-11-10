@@ -68,6 +68,7 @@ export function PageCorrection({
   row,
   allowed,
   editing,
+  targetBlockId,
   saving,
   restoring,
   onEdit,
@@ -88,6 +89,7 @@ export function PageCorrection({
   /** `ingest` on this token — without it there is nothing to offer. */
   allowed: boolean
   editing: boolean
+  targetBlockId?: string | null
   saving: boolean
   restoring: boolean
   onEdit: () => void
@@ -127,6 +129,7 @@ export function PageCorrection({
         page={page}
         doubt={row}
         saving={saving}
+        targetBlockId={targetBlockId}
         restoring={restoring}
         onSave={onSave}
         onCancel={onCancel}

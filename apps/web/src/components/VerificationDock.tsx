@@ -95,7 +95,8 @@ export function VerificationDock({
     const citation = { ...active }
     function onKey(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (document.activeElement !== panelRef.current) return
+      if (!panelRef.current?.contains(document.activeElement)) return
+      if (isTypingTarget(event.target)) return
       if (event.key === 'Enter') {
         event.preventDefault()
         void navigate({
@@ -324,8 +325,8 @@ function CitationPanel({
             one is the answer's own sentence, the marker one is the document. A reader
             compares them here instead of scrolling up to find the claim again. */}
         {claim ? (
-          <blockquote className="mb-3 border-l-2 border-rule pl-3">
-            <p className="text-small leading-5 text-ink-soft">{claim}</p>
+          <blockquote className="mb-3 border-l-2 border-rule pl-3 text-small leading-5 text-ink-soft">
+            {claim}
           </blockquote>
         ) : null}
 

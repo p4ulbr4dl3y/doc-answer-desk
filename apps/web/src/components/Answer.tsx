@@ -23,14 +23,9 @@ export type DocumentRef = {
 const GONE = 'Документ больше недоступен'
 
 /** The one way this app says "this is the one you are looking at". */
-const ACTIVE_ROW = 'border-marker bg-marker-soft/60'
+const ACTIVE_ROW = 'bg-marker-soft/60 font-medium'
 
-// The marker stroke of the open source sits on the row's own edge, so the number, the name
-// and the "open now" state share one line and one hit area. The stroke is the state, not a
-// second box: without it the reader has to compare the number against the panel. The
-// pointer adds no surface either — a hovered row used to take exactly the open row's fill,
-// which made two sources read as open at once.
-const SOURCE_ROW = `flex min-h-11 w-full items-center gap-3 rounded-control border-l-2 px-1 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}` // design-allow: R9 ADR-0064
+const SOURCE_ROW = `flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}`
 
 function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)
@@ -105,7 +100,7 @@ function CitationRow({
         data-citation-key={citationKey(citation)}
         aria-current={active ? 'true' : undefined}
         onClick={() => onSelect(citation)}
-        className={`${SOURCE_ROW} ${active ? ACTIVE_ROW : 'border-transparent'}`}
+        className={`${SOURCE_ROW} ${active ? ACTIVE_ROW : ''}`}
         title={label}
       >
         {body}

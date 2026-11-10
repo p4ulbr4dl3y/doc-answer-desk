@@ -14,8 +14,8 @@ import { EmptyState } from './ui'
  */
 function Question({ text }: { text: string }) {
   return (
-    <div className="border-l-2 border-ink pl-3">
-      <p className="wrap-anywhere whitespace-pre-wrap font-serif text-read text-ink">{text}</p>
+    <div className="py-0.5">
+      <p className="wrap-anywhere whitespace-pre-wrap font-serif text-read font-medium text-ink">{text}</p>
     </div>
   )
 }

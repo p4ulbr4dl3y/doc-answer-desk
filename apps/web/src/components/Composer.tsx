@@ -134,6 +134,10 @@ export function Composer({
   useLayoutEffect(() => {
     const node = inputRef.current
     if (!node) return
+    if (!value) {
+      node.style.height = ''
+      return
+    }
     node.style.height = 'auto'
     node.style.height = `${node.scrollHeight}px`
   }, [value])
@@ -219,7 +223,7 @@ export function Composer({
     // The composer is the one surface that lifts off the paper: it is where the reader
     // acts, and it stays legible while the keyboard is open.
     <form
-      className="relative rounded-panel border border-rule-strong bg-sheet shadow-sheet transition-colors duration-150 ease-out-quick focus-within:border-ink"
+      className="relative rounded-panel border border-rule-strong bg-sheet shadow-sheet transition-colors duration-150 ease-out-quick has-[textarea:focus]:border-ink"
       onSubmit={(event) => {
         event.preventDefault()
         send()

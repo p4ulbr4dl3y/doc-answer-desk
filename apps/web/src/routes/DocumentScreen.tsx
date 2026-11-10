@@ -212,6 +212,7 @@ export function DocumentScreen() {
         onReread={() => actions.setConfirmReread(true)}
         onDelete={() => actions.setConfirmDelete(true)}
         source={source}
+        editing={editing}
       />
 
       {/* The head sits on the sheet's axis, not on the column's: the title, the page count
@@ -229,11 +230,13 @@ export function DocumentScreen() {
         />
       </div>
 
-      <DocumentErrors
-        renameError={actions.renameError}
-        deleteError={actions.deleteError}
-        rereadError={actions.rereadError}
-      />
+      <div className="mx-auto w-full max-w-sheet">
+        <DocumentErrors
+          renameError={actions.renameError}
+          deleteError={actions.deleteError}
+          rereadError={actions.rereadError}
+        />
+      </div>
 
       {find.searchOpen ? (
         <FindBar
