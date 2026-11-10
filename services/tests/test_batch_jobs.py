@@ -28,11 +28,12 @@ def test_batch_intent_survives_journal_roundtrip():
         principal=LOCAL_PRINCIPAL,
         batch_action="tag",
         batch_ids=("one", "two"),
+        batch_labels=("Документ 1", "Документ 2"),
         batch_attrs={"year": "2026"},
     )
     restored = _load(_dump(job))
     assert restored.kind == JobKind.batch
-    assert restored.targets == ("one", "two")
+    assert restored.targets == ("Документ 1", "Документ 2")
     assert restored.batch_attrs == {"year": "2026"}
 
 

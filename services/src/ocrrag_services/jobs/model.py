@@ -126,6 +126,7 @@ class Job:
     # the work that was actually attempted (ADR-0037).
     batch_action: str = ""
     batch_ids: tuple[str, ...] = ()
+    batch_labels: tuple[str, ...] = ()
     batch_attrs: dict[str, str] = field(default_factory=dict)
     retry_of: str = ""
     state: JobState = JobState.queued
@@ -170,6 +171,8 @@ class Job:
     def targets(self) -> tuple[str, ...]:
         """The entries the job names, in the vocabulary of its kind."""
         if self.batch_action:
+            if self.batch_labels and len(self.batch_labels) == len(self.batch_ids):
+                return self.batch_labels
             return self.batch_ids
         if self.reread_id:
             return (self.reread_label or self.reread_id,)

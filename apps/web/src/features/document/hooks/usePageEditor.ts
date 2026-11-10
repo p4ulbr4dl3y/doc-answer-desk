@@ -89,21 +89,26 @@ export function usePageEditor({
   }
 
   function closeEditor() {
-    const pageIndex = editing
     const blockId = targetBlockId
     setEditing(null)
     setSeed(null)
     setTargetBlockId(null)
     setIsDirty(false)
     saveRef.current = null
-    if (pageIndex !== null) {
+    // If a specific block was targeted and fell out of view, keep it visible;
+    // never force-scroll the whole page card.
+    if (blockId) {
       requestAnimationFrame(() => {
         const target =
-          (blockId ? (document.getElementById(`block-${blockId}`) ?? document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)) : null) ??
-          document.getElementById(`page-${pageIndex}`) ??
-          document.getElementById(`text-page-${pageIndex}`) ??
-          document.getElementById(`scan-page-${pageIndex}`)
-        target?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
+          document.getElementById(`block-${blockId}`) ??
+          document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)
+        if (target) {
+          const rect = target.getBoundingClientRect()
+          const inView = rect.top >= 0 && rect.bottom <= window.innerHeight
+          if (!inView) {
+            target.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
+          }
+        }
       })
     }
   }

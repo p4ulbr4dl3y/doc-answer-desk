@@ -1,5 +1,5 @@
 {
-  "apps/api/src/ocrrag_api/schemas.py": 550,
+  "apps/api/src/ocrrag_api/schemas.py": 553,
   "packages/core/src/ocrrag_core/pipeline.py": 503,
   "packages/core/src/ocrrag_core/testing/__init__.py": 755,
   "packages/core/src/ocrrag_core/types.py": 612,

@@ -108,6 +108,9 @@ def _job_status(job: Job) -> JobStatus:
         started_at=job.started_at,
         finished_at=job.finished_at,
         documents=tuple(job.documents),
+        batch_action=job.batch_action,
+        batch_ids=job.batch_ids,
+        reread_id=job.reread_id,
     )
 
 

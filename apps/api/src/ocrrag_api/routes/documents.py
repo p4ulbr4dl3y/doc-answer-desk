@@ -127,8 +127,18 @@ async def batch_documents(
     Successful items are not rolled back when another fails. The job is durable before 202
     and can be cancelled or retried through the usual jobs API.
     """
+    labels: list[str] = []
+    for doc_id in data.document_ids:
+        try:
+            labels.append(await state.service.document_label(doc_id))
+        except Exception:
+            labels.append(doc_id)
     job = await state.jobs.submit(
-        principal, batch_action=data.action, batch_ids=data.document_ids, batch_attrs=data.attrs
+        principal,
+        batch_action=data.action,
+        batch_ids=data.document_ids,
+        batch_labels=labels,
+        batch_attrs=data.attrs,
     )
     return IngestAccepted(job_id=job.id, state=job.state)
 

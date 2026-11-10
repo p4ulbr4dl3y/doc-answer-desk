@@ -35,6 +35,7 @@ ocrrag-lib-pgstate = { workspace = true }
 line-length = 100
 target-version = "py312"
 src = ["packages", "apps", "services"]
+extend-exclude = ["labs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "ASYNC", "PT", "SIM", "T20", "ERA"]

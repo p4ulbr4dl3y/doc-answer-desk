@@ -205,9 +205,9 @@ function withoutHash(name: string): string {
  * segment, and only that segment tells one document from another when titles collide.
  */
 export function fileLabel(source: string): string {
-  const segments = fileName(source).split('__')
-  const file = segments.at(-1)?.trim()
-  return file ? withoutHash(file) : source
+  const raw = withoutHash(fileName(source).split('__').at(-1)?.trim() || source)
+  const doc = /^([a-f0-9]{8,})-doc$/i.exec(raw)
+  return doc && doc[1] ? `Документ ${doc[1].slice(0, 8)}` : raw
 }
 
 /**

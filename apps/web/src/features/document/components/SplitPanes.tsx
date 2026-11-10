@@ -10,7 +10,14 @@ import { PageDoubt } from '@/components/PageDoubt'
 import { ScanPage } from '@/components/ScanPage'
 import { trapTab } from '@/lib/dom'
 import type { RegionBox } from '@/lib/region'
-import { toDraft, toLayoutBody, setText, setType, removeBlock, insertRegionBlock } from '@/lib/corrections'
+import {
+  toDraft,
+  toLayoutBody,
+  setText,
+  setType,
+  removeBlock,
+  insertRegionBlock,
+} from '@/lib/corrections'
 
 import { PageMark } from './parts'
 import { PageText } from './PageText'
@@ -148,30 +155,30 @@ export function SplitPanes({
                 page={page}
                 blocks={blocks}
                 row={row}
-              allowed={editing.allowed}
-              editing={editing.editing === page.index}
-              targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
-              saving={editing.saving}
-              restoring={editing.restoring}
-              rereading={editing.rereading}
-              seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
-              query={editing.query}
-              mode="text"
-              scanAvailable={false}
-              documentId={documentId}
-              line={true}
-              onModeChange={editing.onModeChange}
-              onEdit={() => editing.onOpenEditor(page.index)}
-              onSave={(body) => editing.onSave(page.index, body)}
-              onCancel={editing.onCancel}
-              onReload={editing.onReload}
-              onRestore={editing.onRestore(page.index)}
-              onReread={editing.onReread(page.index)}
-              onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
-              onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
-              hideBottomActions={true}
-            />
-          </section>
+                allowed={editing.allowed}
+                editing={editing.editing === page.index}
+                targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
+                saving={editing.saving}
+                restoring={editing.restoring}
+                rereading={editing.rereading}
+                seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
+                query={editing.query}
+                mode="text"
+                scanAvailable={false}
+                documentId={documentId}
+                line={true}
+                onModeChange={editing.onModeChange}
+                onEdit={() => editing.onOpenEditor(page.index)}
+                onSave={(body) => editing.onSave(page.index, body)}
+                onCancel={editing.onCancel}
+                onReload={editing.onReload}
+                onRestore={editing.onRestore(page.index)}
+                onReread={editing.onReread(page.index)}
+                onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
+                onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
+                hideBottomActions={true}
+              />
+            </section>
           )
         })}
       </div>
@@ -189,7 +196,7 @@ export function SplitPanes({
         onPointerCancel={onResizeEnd}
         onKeyDown={onResizeKey}
         onDoubleClick={onResetSplit}
-        className="group flex h-5 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper lg:hidden"
+        className="group flex h-7 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper lg:hidden"
       >
         <span
           aria-hidden="true"
@@ -214,11 +221,13 @@ export function SplitPanes({
               key={page.index}
               id={`scan-page-${page.index}`}
               data-page-index={page.index}
-              className="group/page page-sheet page-sheet-tight scroll-mt-16"
+              className="group/page page-sheet page-sheet-scan scroll-mt-16"
             >
               {showMark ? (
                 <PageMark
                   index={page.index}
+                  bleed
+                  tight
                   action={
                     hasDoubtOrRevision ? (
                       <PageDoubt reasons={reasons} revision={revision} className="mb-0" />

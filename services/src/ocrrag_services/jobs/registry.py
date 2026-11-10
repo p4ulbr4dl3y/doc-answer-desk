@@ -117,6 +117,7 @@ class JobRegistry:
         reread_label: str = "",
         batch_action: str = "",
         batch_ids: Sequence[str] = (),
+        batch_labels: Sequence[str] = (),
         batch_attrs: dict[str, str] | None = None,
     ) -> Job:
         """Authorize at submission and make the job durable before answering 202."""
@@ -149,6 +150,7 @@ class JobRegistry:
             reread_label=reread_label,
             batch_action=batch_action,
             batch_ids=tuple(batch_ids),
+            batch_labels=tuple(batch_labels),
             batch_attrs=dict(batch_attrs or {}),
         )
         # Admission is one decision against the durable store: file mode counts this
@@ -261,6 +263,7 @@ class JobRegistry:
             reread_label=parent.reread_label,
             batch_action=parent.batch_action,
             batch_ids=parent.batch_ids,
+            batch_labels=parent.batch_labels,
             batch_attrs=dict(parent.batch_attrs),
             retry_of=parent.id,
             total=len(units) if units else None,
@@ -366,7 +369,10 @@ class JobRegistry:
             _refresh_progress(job)
             return
         if job.batch_action:
-            job.units = [JobUnit(key=item, label=item) for item in job.batch_ids]
+            labels = dict(zip(job.batch_ids, job.batch_labels, strict=False))
+            job.units = [
+                JobUnit(key=item, label=labels.get(item) or item) for item in job.batch_ids
+            ]
         elif job.reread_id:
             # One unit, because a re-read is one document: the ledger exists so a restart
             # redoes the whole document instead of half of it — a document write is atomic.

@@ -210,6 +210,9 @@ class JobStatus(ApiModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     documents: tuple[IngestReport, ...] = ()
+    batch_action: str = ""
+    batch_ids: tuple[str, ...] = ()
+    reread_id: str = ""
 
 
 class JobsResponse(ApiModel):
@@ -523,7 +526,7 @@ class ErrorResponse(ApiModel):
     error: ErrorDetail
 
 
-__all__ = [
+__all__ = (
     "AskRequest",
     "AskResponse",
     "AuditEventResponse",
@@ -547,4 +550,4 @@ __all__ = [
     "SearchResponse",
     "SessionsResponse",
     "SourcesResponse",
-]
+)

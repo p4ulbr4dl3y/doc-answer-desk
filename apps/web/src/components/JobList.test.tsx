@@ -121,6 +121,40 @@ describe('JobRow', () => {
     row({ failures: [{ target: 'scan-24.pdf', error: 'TransientError: x' }] }, true)
     expect(screen.queryByText('не обработано')).toBeNull()
   })
+
+  it('links batch documents when present and not deleted', () => {
+    row(
+      {
+        kind: 'batch',
+        batch_action: 'tag',
+        targets: ['e8a9e5c1-doc', '1712845c-doc'],
+        batch_ids: ['e8a9e5c1-doc', '1712845c-doc'],
+        state: 'done',
+        error: null,
+      },
+      true,
+    )
+    const links = screen.getAllByRole('link')
+    expect(links.length).toBe(2)
+    expect(links[0]?.textContent).toBe('Документ e8a9e5c1')
+    expect(links[1]?.textContent).toBe('Документ 1712845c')
+  })
+
+  it('renders plain text without links for deleted batch documents', () => {
+    row(
+      {
+        kind: 'batch',
+        batch_action: 'delete',
+        targets: ['e8a9e5c1-doc'],
+        batch_ids: ['e8a9e5c1-doc'],
+        state: 'done',
+        error: null,
+      },
+      true,
+    )
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getAllByText('Документ e8a9e5c1')).toHaveLength(2)
+  })
 })
 
 describe('JobList', () => {

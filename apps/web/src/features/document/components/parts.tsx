@@ -109,9 +109,29 @@ export function PageJumpForm({
  * its first paragraph pushed the text down by its own height on every page that had no
  * doubt to report.
  */
-export function PageMark({ index, action }: { index: number; action?: ReactNode }) {
+export function PageMark({
+  index,
+  action,
+  bleed = false,
+  tight = false,
+}: {
+  index: number
+  action?: ReactNode
+  bleed?: boolean
+  tight?: boolean
+}) {
+  const bleedPadding = tight
+    ? 'px-5 pt-6 pb-2 md:pt-10'
+    : 'px-6 pt-6 pb-2 md:px-[var(--pad-sheet)] md:pt-10'
+
   return (
-    <div className="mx-auto mb-4 flex w-full max-w-measure items-baseline justify-between gap-2 border-b border-rule pb-2">
+    <div
+      className={`page-mark flex w-full items-baseline justify-between gap-2 ${
+        bleed
+          ? `max-w-none ${bleedPadding}`
+          : 'mx-auto mb-4 max-w-measure border-b border-rule pb-2'
+      }`}
+    >
       <p className="numeric rule-label">{pageLabel(index, index)}</p>
       {action}
     </div>

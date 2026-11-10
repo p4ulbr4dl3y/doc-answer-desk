@@ -1286,6 +1286,10 @@ export interface components {
         JobState: "queued" | "running" | "done" | "partial" | "failed" | "cancelled";
         /** JobStatus */
         JobStatus: {
+            /** @default  */
+            batch_action: string;
+            /** @default [] */
+            batch_ids: string[];
             /** Format: date-time */
             created_at: string;
             /** @default  */
@@ -1299,6 +1303,8 @@ export interface components {
             job_id: string;
             kind: components["schemas"]["JobKind"];
             processed: number;
+            /** @default  */
+            reread_id: string;
             /** @default  */
             retry_of: string;
             /** @default  */
