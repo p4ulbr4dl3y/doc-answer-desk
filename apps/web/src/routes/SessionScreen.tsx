@@ -89,11 +89,10 @@ export function SessionScreen() {
   // question is the question printed twice, and two are decided by whether they fit.
   const showIndex = useIndexWorthIt(turns.outline.length, messagesRef)
 
-  // Whether the right margin has a resident. It holds the index or the source sheet, and
-  // the sheet is what a citation opens — so a dialogue without a single citation (a
-  // refusal, say) can never open anything there. Reserving it anyway left the answer
-  // column 190px off centre beside 350px of paper that nothing could ever occupy.
-  const rail = showIndex || turns.citationsPresent
+  // The margin has a resident only when the index or the source dock is actually visible.
+  // When neither is active, the dialogue centers itself cleanly on the paper.
+  const hasDock = tabs.openCitations.length > 0
+  const rail = showIndex || hasDock
 
   usePageTitle(turns.session?.title ?? 'Диалог')
 
@@ -154,14 +153,15 @@ export function SessionScreen() {
 
   return (
     <div
-      // The rail is reserved whether or not it has anything in it: a column that appears
-      // with the first question and widens when sources open moves the text the reader is
-      // in the middle of reading.
+      // A rail column is created only when there is something to show (an outline or an open
+      // verification dock). Otherwise, the dialogue stays centered on the screen.
       // `md:flex-1` lets the column take the rest of the window, so the composer can rest on
       // the bottom edge instead of guessing that edge from the header's height.
       className={`grid gap-8 md:flex-1 lg:justify-center lg:gap-14 2xl:gap-12 ${
         rail
-          ? 'lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem]'
+          ? showIndex && hasDock
+            ? 'lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem] 2xl:grid-cols-[15rem_minmax(0,var(--container-measure))_20rem]'
+            : 'lg:grid-cols-[minmax(0,var(--container-measure))_20rem] xl:grid-cols-[minmax(0,var(--container-measure))_22rem]'
           : 'lg:grid-cols-[minmax(0,var(--container-measure))]'
       }`}
     >
@@ -342,21 +342,21 @@ export function SessionScreen() {
       {/* The index stays on the left once there is room for two margins, and holding it
           there is what keeps the two side columns from trading places when a source
           opens: the text never moves, only the right margin changes its content. */}
-      <aside
-        className={
-          tabs.openCitations.length === 0
-            ? 'hidden lg:block 2xl:order-1'
-            : 'hidden 2xl:order-1 2xl:block'
-        }
-      >
-        {showIndex ? (
+      {showIndex ? (
+        <aside
+          className={
+            hasDock
+              ? 'hidden 2xl:order-1 2xl:block'
+              : 'hidden lg:block'
+          }
+        >
           <QuestionIndex
             items={turns.outline}
             title={turns.session?.title ?? 'Диалог'}
             showTitle={titleGone}
           />
-        ) : null}
-      </aside>
+        </aside>
+      ) : null}
 
       {tabs.openCitations.length > 0 ? (
         <VerificationDock
