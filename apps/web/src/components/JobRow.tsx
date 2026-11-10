@@ -285,21 +285,24 @@ function JobDetail({ job }: { job: JobStatus }) {
                 {job.failures.length} из {job.targets.length}
               </p>
               <ul className="space-y-0.5">
-                {job.failures.map((failure) => (
-                  <li
-                    key={failure.target}
-                    className="truncate text-ink-soft"
-                    title={failure.target}
-                  >
-                    <span className="font-mono text-rust">{fileLabel(failure.target)}</span>
-                    {failure.error ? (
-                      <span className="text-caption font-sans text-rust">
-                        {' '}
-                        · {jobFailure(failure.error)}
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
+                {job.failures.map((failure) => {
+                  const specific =
+                    failure.error && jobFailure(failure.error) !== jobFailure(job.error || '')
+                      ? jobFailure(failure.error)
+                      : null
+                  return (
+                    <li
+                      key={failure.target}
+                      className="truncate text-ink-soft"
+                      title={failure.target}
+                    >
+                      <span className="font-mono text-rust">{fileLabel(failure.target)}</span>
+                      {specific ? (
+                        <span className="text-caption font-sans text-rust"> · {specific}</span>
+                      ) : null}
+                    </li>
+                  )
+                })}
               </ul>
             </dd>
           </>

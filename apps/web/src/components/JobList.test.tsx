@@ -122,6 +122,21 @@ describe('JobRow', () => {
     expect(screen.queryByText('не обработано')).toBeNull()
   })
 
+  it('omits failure error text when it duplicates the main job cause', () => {
+    row(
+      {
+        targets: ['a.pdf', 'b.pdf'],
+        error: 'TransientError: timeout',
+        failures: [{ target: 'b.pdf', error: 'TransientError: timeout' }],
+      },
+      true,
+    )
+    expect(screen.getByText('не обработано')).toBeTruthy()
+    expect(screen.getByText('b.pdf')).toBeTruthy()
+    // Cause is printed once under "причина", not repeated on the file line
+    expect(screen.getAllByText('Сервис распознавания не ответил. Повторите позже.')).toHaveLength(1)
+  })
+
   it('links batch documents when present and not deleted', () => {
     row(
       {
