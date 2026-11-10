@@ -15,16 +15,17 @@ import { doubtWords } from '@/lib/review'
 export function PageDoubt({
   reasons,
   revision = 0,
+  className = 'mb-2',
 }: {
   reasons: readonly Doubt[]
   /** 0 while the page is the machine's reading; the server's number once it is a person's. */
   revision?: number
+  className?: string
 }) {
   const words = doubtWords(reasons)
   if (words === '' && revision === 0) return null
   return (
-    <p className="mb-2 flex flex-wrap items-baseline gap-x-2 text-caption text-ink-faint">
-      <span className="rule-label">Разметка</span>
+    <p className={`flex flex-wrap items-baseline gap-x-2 text-caption text-ink-faint ${className}`}>
       {words === '' ? null : <span>{words}</span>}
       {revision > 0 ? (
         <span data-page-corrected>

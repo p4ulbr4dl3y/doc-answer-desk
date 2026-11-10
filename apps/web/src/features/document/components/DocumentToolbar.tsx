@@ -190,19 +190,54 @@ export function DocumentToolbar({
           </Button>
         ) : null}
         {editing && editing.editing !== null ? (
-          <div className="flex items-center gap-1.5 rounded-control bg-rule/50 px-2 py-0.5">
-            <span className="rule-label text-ink">
-              Стр. <span className="numeric">{editing.editing + 1}</span>
-            </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              onClick={editing.onSaveCurrent}
+              disabled={!editing.isDirty || editing.saving}
+              title="Сохранить страницу (⌘Enter)"
+              data-layout-save
+            >
+              {editing.saving ? 'Сохраняю…' : 'Сохранить'}
+            </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={editing.onCancel}
               disabled={editing.saving}
               title="Закрыть режим правки"
+              data-layout-cancel
             >
               Закрыть
             </Button>
+            {(editing.correctionsByPage.get(editing.editing)?.revision ?? 0) > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  await editing.onRestore(editing.editing!)?.()
+                }}
+                disabled={editing.restoring}
+                title="Вернуть машинную разметку"
+                className="hidden md:inline-flex text-caption text-ink-soft"
+              >
+                Вернуть разметку
+              </Button>
+            ) : !editing.isDirty ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  await editing.onReread(editing.editing!)()
+                  editing.onCancel()
+                }}
+                disabled={editing.rereading}
+                title="Распознать эту страницу заново с помощью OCR"
+                className="hidden md:inline-flex text-caption text-ink-soft"
+              >
+                {editing.rereading ? 'Читаю…' : 'Распознать заново'}
+              </Button>
+            ) : null}
           </div>
         ) : allowed && editing ? (
           <Button
@@ -217,6 +252,30 @@ export function DocumentToolbar({
         <ActionsMenu
           label="Действия с документом"
           items={[
+            ...(editing && editing.editing !== null
+              ? [
+                  ...((editing.correctionsByPage.get(editing.editing)?.revision ?? 0) > 0
+                    ? [
+                        {
+                          label: 'Вернуть машинную разметку страницы',
+                          onSelect: async () => {
+                            await editing.onRestore(editing.editing!)?.()
+                          },
+                        },
+                      ]
+                    : !editing.isDirty && !editing.rereading
+                      ? [
+                          {
+                            label: 'Распознать страницу заново (OCR)',
+                            onSelect: async () => {
+                              await editing.onReread(editing.editing!)()
+                              editing.onCancel()
+                            },
+                          },
+                        ]
+                      : []),
+                ]
+              : []),
             { label: 'Печать', onSelect: () => window.print() },
             ...(file ? [{ label: copyLabel, onSelect: () => void copy(file) }] : []),
             ...(allowed

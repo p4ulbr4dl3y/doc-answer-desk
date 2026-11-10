@@ -122,20 +122,34 @@ export function SplitPanes({
         style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
         className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
       >
-        {pages.map(({ page, blocks }) => (
-          <section
-            key={page.index}
-            id={`text-page-${page.index}`}
-            data-page-index={page.index}
-            className="group/page page-sheet page-sheet-tight scroll-mt-16"
-          >
-            {multiPage && editing.editing !== page.index ? (
-              <PageMark index={page.index} />
-            ) : null}
-            <PageText
-              page={page}
-              blocks={blocks}
-              row={editing.correctionsByPage.get(page.index)}
+        {pages.map(({ page, blocks }) => {
+          const row = editing.correctionsByPage.get(page.index)
+          const revision = row?.revision ?? 0
+          const reasons = row?.reasons ?? []
+          const hasDoubtOrRevision = revision > 0 || reasons.length > 0
+          const showMark = (multiPage || hasDoubtOrRevision) && editing.editing !== page.index
+
+          return (
+            <section
+              key={page.index}
+              id={`text-page-${page.index}`}
+              data-page-index={page.index}
+              className="group/page page-sheet page-sheet-tight scroll-mt-16"
+            >
+              {showMark ? (
+                <PageMark
+                  index={page.index}
+                  action={
+                    hasDoubtOrRevision ? (
+                      <PageDoubt reasons={reasons} revision={revision} className="mb-0" />
+                    ) : undefined
+                  }
+                />
+              ) : null}
+              <PageText
+                page={page}
+                blocks={blocks}
+                row={row}
               allowed={editing.allowed}
               editing={editing.editing === page.index}
               targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
@@ -147,7 +161,7 @@ export function SplitPanes({
               mode="text"
               scanAvailable={false}
               documentId={documentId}
-              line={multiPage}
+              line={true}
               onModeChange={editing.onModeChange}
               onEdit={() => editing.onOpenEditor(page.index)}
               onSave={(body) => editing.onSave(page.index, body)}
@@ -155,9 +169,13 @@ export function SplitPanes({
               onReload={editing.onReload}
               onRestore={editing.onRestore(page.index)}
               onReread={editing.onReread(page.index)}
+              onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
+              onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
+              hideBottomActions={true}
             />
           </section>
-        ))}
+          )
+        })}
       </div>
       <div
         role="separator"
@@ -186,26 +204,31 @@ export function SplitPanes({
         style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
         className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 ${scanMore ? 'scroll-shade' : ''}`}
       >
-        {pages.map(({ page }) => (
-          <section
-            key={page.index}
-            id={`scan-page-${page.index}`}
-            data-page-index={page.index}
-            className="group/page page-sheet page-sheet-tight scroll-mt-16"
-          >
-            {multiPage && editing.editing !== page.index ? (
-              <PageMark index={page.index} />
-            ) : null}
-            {/* The scan is not edited here, but the page it shows is: the note steps aside
-                while the text is open, and the editor carries the reason instead of
-                stacking a second row of capitals. */}
-            {editing.editing === page.index ? null : (
-              <PageDoubt
-                reasons={editing.correctionsByPage.get(page.index)?.reasons ?? []}
-                revision={editing.correctionsByPage.get(page.index)?.revision ?? 0}
-              />
-            )}
-            <ScanPage
+        {pages.map(({ page }) => {
+          const row = editing.correctionsByPage.get(page.index)
+          const revision = row?.revision ?? 0
+          const reasons = row?.reasons ?? []
+          const hasDoubtOrRevision = revision > 0 || reasons.length > 0
+          const showMark = (multiPage || hasDoubtOrRevision) && editing.editing !== page.index
+
+          return (
+            <section
+              key={page.index}
+              id={`scan-page-${page.index}`}
+              data-page-index={page.index}
+              className="group/page page-sheet page-sheet-tight scroll-mt-16"
+            >
+              {showMark ? (
+                <PageMark
+                  index={page.index}
+                  action={
+                    hasDoubtOrRevision ? (
+                      <PageDoubt reasons={reasons} revision={revision} className="mb-0" />
+                    ) : undefined
+                  }
+                />
+              ) : null}
+              <ScanPage
               documentId={documentId}
               page={page}
               expandable
@@ -233,7 +256,8 @@ export function SplitPanes({
               />
             ) : null}
           </section>
-        ))}
+          )
+        })}
       </div>
     </div>
   )

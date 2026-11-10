@@ -48,6 +48,9 @@ export function PageEditor({
   onRestore,
   onReload,
   onReread,
+  onDirtyChange,
+  onRegisterSave,
+  hideBottomActions = false,
   restoring = false,
   rereading = false,
   seed,
@@ -72,6 +75,12 @@ export function PageEditor({
    * refused by the server, and the way through it is «Вернуть машинную разметку» above.
    */
   onReread?: () => Promise<void> | void
+  /** Inform the parent toolbar whether edits exist. */
+  onDirtyChange?: (dirty: boolean) => void
+  /** Register the save method with the parent toolbar. */
+  onRegisterSave?: (fn: (() => Promise<void>) | null) => void
+  /** Hide the bottom action buttons when placed in a sticky toolbar. */
+  hideBottomActions?: boolean
   restoring?: boolean
   rereading?: boolean
   /** Lines read from a region of the scan, appended to the page on the way in. */
@@ -134,6 +143,15 @@ export function PageEditor({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [dirty, saving, conflict, save])
+
+  useEffect(() => {
+    onRegisterSave?.(save)
+    return () => onRegisterSave?.(null)
+  }, [save, onRegisterSave])
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
 
   useEffect(() => {
     if (!targetBlockId) return
@@ -283,81 +301,83 @@ export function PageEditor({
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          onClick={() => void save()}
-          // A stale page stays stale until it is reopened: a retry would fail the same way.
-          disabled={!dirty || saving || conflict}
-          data-layout-save
-        >
-          {saving ? 'Сохраняю…' : 'Сохранить'}
-        </Button>
-        <Button variant="ghost" onClick={onCancel} disabled={saving} data-layout-cancel>
-          {dirty ? 'Отменить правку' : 'Закрыть'}
-        </Button>
-        {revision > 0 && onRestore && !confirming ? (
+      {hideBottomActions ? null : (
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="ghost"
-            onClick={() => setConfirming(true)}
-            disabled={restoring}
-            data-layout-restore
-            // Away from the primary: undoing a person's page is not the neighbour of «Сохранить».
-            className="ml-auto"
+            onClick={() => void save()}
+            // A stale page stays stale until it is reopened: a retry would fail the same way.
+            disabled={!dirty || saving || conflict}
+            data-layout-save
           >
-            Вернуть машинную разметку
+            {saving ? 'Сохраняю…' : 'Сохранить'}
           </Button>
-        ) : null}
-        {/* A mangled page is repaired by reading it again, and the engine is the only one who
-            can: a draft with unsaved edits would be lost, so the offer waits for the draft to
-            be saved or dropped. */}
-        {revision === 0 && onReread && !dirty && !confirming ? (
-          <Button
-            variant="ghost"
-            onClick={async () => {
-              setFailure(null)
-              try {
-                await onReread()
-                onCancel()
-              } catch (error) {
-                setFailure({ label: 'Не прочитано', text: describeError(error) })
-              }
-            }}
-            disabled={rereading}
-            data-layout-reread
-            className="ml-auto"
-          >
-            {rereading ? 'Читаю…' : 'Распознать заново'}
+          <Button variant="ghost" onClick={onCancel} disabled={saving} data-layout-cancel>
+            {dirty ? 'Отменить правку' : 'Закрыть'}
           </Button>
-        ) : null}
-        {confirming ? (
-          // Two taps for an irreversible thing, in place: no dialog, no undo stack — the
-          // sentence says what is lost, and the second button is the one that does it.
-          <div
-            className="ml-auto flex flex-wrap items-baseline gap-x-2 gap-y-1"
-            data-layout-restore-confirm
-          >
-            <span className="text-caption text-ink">Правка страницы исчезнет.</span>
-            <ConfirmInline
-              cancelLabel="Оставить"
-              actionLabel="Вернуть"
-              busyLabel="Возвращаю…"
-              busy={restoring}
-              onCancel={() => setConfirming(false)}
-              onConfirm={async () => {
+          {revision > 0 && onRestore && !confirming ? (
+            <Button
+              variant="ghost"
+              onClick={() => setConfirming(true)}
+              disabled={restoring}
+              data-layout-restore
+              // Away from the primary: undoing a person's page is not the neighbour of «Сохранить».
+              className="ml-auto"
+            >
+              Вернуть машинную разметку
+            </Button>
+          ) : null}
+          {/* A mangled page is repaired by reading it again, and the engine is the only one who
+              can: a draft with unsaved edits would be lost, so the offer waits for the draft to
+              be saved or dropped. */}
+          {revision === 0 && onReread && !dirty && !confirming ? (
+            <Button
+              variant="ghost"
+              onClick={async () => {
                 setFailure(null)
                 try {
-                  await onRestore?.()
-                  setConfirming(false)
+                  await onReread()
                   onCancel()
                 } catch (error) {
-                  setConfirming(false)
-                  setFailure({ label: 'Не сохранено', text: describeError(error) })
+                  setFailure({ label: 'Не прочитано', text: describeError(error) })
                 }
               }}
-            />
-          </div>
-        ) : null}
-      </div>
+              disabled={rereading}
+              data-layout-reread
+              className="ml-auto"
+            >
+              {rereading ? 'Читаю…' : 'Распознать заново'}
+            </Button>
+          ) : null}
+          {confirming ? (
+            // Two taps for an irreversible thing, in place: no dialog, no undo stack — the
+            // sentence says what is lost, and the second button is the one that does it.
+            <div
+              className="ml-auto flex flex-wrap items-baseline gap-x-2 gap-y-1"
+              data-layout-restore-confirm
+            >
+              <span className="text-caption text-ink">Правка страницы исчезнет.</span>
+              <ConfirmInline
+                cancelLabel="Оставить"
+                actionLabel="Вернуть"
+                busyLabel="Возвращаю…"
+                busy={restoring}
+                onCancel={() => setConfirming(false)}
+                onConfirm={async () => {
+                  setFailure(null)
+                  try {
+                    await onRestore?.()
+                    setConfirming(false)
+                    onCancel()
+                  } catch (error) {
+                    setConfirming(false)
+                    setFailure({ label: 'Не сохранено', text: describeError(error) })
+                  }
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }

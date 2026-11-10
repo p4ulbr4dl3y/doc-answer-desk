@@ -94,15 +94,17 @@ export function ReviewPanel({
               фрагментов: <span className="numeric">{reindexed}</span>
             </span>
           ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={open}
-            aria-controls="review-list"
-            onClick={() => setOpen((current) => !current)}
-          >
-            {open ? 'Скрыть' : 'Показать'}
-          </Button>
+          {doubtful.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={open}
+              aria-controls="review-list"
+              onClick={() => setOpen((current) => !current)}
+            >
+              {open ? 'Скрыть' : 'Показать'}
+            </Button>
+          ) : null}
         </div>
       </div>
 

@@ -77,6 +77,9 @@ export function PageCorrection({
   onReload,
   onRestore,
   onReread,
+  onDirtyChange,
+  onRegisterSave,
+  hideBottomActions,
   rereading = false,
   canEditWithoutRow = false,
   line = false,
@@ -99,6 +102,9 @@ export function PageCorrection({
   onRestore: (() => Promise<void>) | undefined
   /** Read this page again with the OCR engine; the editor closes on the new reading. */
   onReread?: () => Promise<void>
+  onDirtyChange?: (dirty: boolean) => void
+  onRegisterSave?: (fn: (() => Promise<void>) | null) => void
+  hideBottomActions?: boolean
   rereading?: boolean
   /** The report cannot mention a page with no text at all, but it can still be typed. */
   canEditWithoutRow?: boolean
@@ -116,8 +122,7 @@ export function PageCorrection({
   // wrong word had no door at all. A page with a doubt wears the button; a clean page keeps
   // it quiet until the reader aims at the page (see `PageEditAction`).
   const flagged = doubted(row, canEditWithoutRow)
-  const inOwnLine = line && !flagged
-  const offer = allowed && !editing && (flagged || !inOwnLine)
+  const offer = allowed && !editing && !line
 
   if (editing) {
     return (
@@ -138,18 +143,23 @@ export function PageCorrection({
         onReread={onReread}
         rereading={rereading}
         seed={seed}
+        onDirtyChange={onDirtyChange}
+        onRegisterSave={onRegisterSave}
+        hideBottomActions={hideBottomActions}
       />
     )
   }
 
   return (
     <>
-      <div
-        className={`flex flex-wrap items-baseline justify-between gap-2 ${offer || flagged ? 'mb-3' : ''}`}
-      >
-        <PageDoubt reasons={row?.reasons ?? []} revision={revision} />
-        {offer ? <PageEditAction index={page.index} onClick={onEdit} quiet={!flagged} /> : null}
-      </div>
+      {line ? null : (
+        <div
+          className={`flex flex-wrap items-baseline justify-between gap-2 ${offer || flagged ? 'mb-3' : ''}`}
+        >
+          <PageDoubt reasons={row?.reasons ?? []} revision={revision} />
+          {offer ? <PageEditAction index={page.index} onClick={onEdit} quiet={!flagged} /> : null}
+        </div>
+      )}
       {children}
     </>
   )

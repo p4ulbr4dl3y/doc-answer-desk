@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 import {
   useDeletePageLayout,
@@ -35,6 +35,19 @@ export function usePageEditor({
 
   /** One page at a time: a page is the unit a person corrects (ADR-0044). */
   const [editing, setEditing] = useState<number | null>(null)
+  /** Whether the active page draft has unsaved changes. */
+  const [isDirty, setIsDirty] = useState(false)
+  const saveRef = useRef<(() => Promise<void>) | null>(null)
+
+  const registerSave = useCallback((fn: (() => Promise<void>) | null) => {
+    saveRef.current = fn
+  }, [])
+
+  const saveCurrent = useCallback(async () => {
+    if (saveRef.current) {
+      await saveRef.current()
+    }
+  }, [])
   /** The specific block to focus upon entering the editor, keeping the reader in place. */
   const [targetBlockId, setTargetBlockId] = useState<string | null>(null)
   /** The rectangle a person drew on the scan and the read that answers it, one page's. */
@@ -81,6 +94,8 @@ export function usePageEditor({
     setEditing(null)
     setSeed(null)
     setTargetBlockId(null)
+    setIsDirty(false)
+    saveRef.current = null
     if (pageIndex !== null) {
       requestAnimationFrame(() => {
         const target =
@@ -137,6 +152,10 @@ export function usePageEditor({
     targetBlockId,
     seed,
     region,
+    isDirty,
+    setIsDirty,
+    registerSave,
+    saveCurrent,
     openEditor,
     closeEditor,
     reloadPage,

@@ -39,6 +39,9 @@ export function PageText({
   onReload,
   onRestore,
   onReread,
+  onDirtyChange,
+  onRegisterSave,
+  hideBottomActions,
 }: {
   page: Page
   blocks: Block[]
@@ -62,6 +65,9 @@ export function PageText({
   onReload: () => void
   onRestore: (() => Promise<void>) | undefined
   onReread: () => Promise<void>
+  onDirtyChange?: (dirty: boolean) => void
+  onRegisterSave?: (fn: (() => Promise<void>) | null) => void
+  hideBottomActions?: boolean
 }) {
   return (
     <PageCorrection
@@ -82,6 +88,9 @@ export function PageText({
       onReread={onReread}
       rereading={rereading}
       seed={seed}
+      onDirtyChange={onDirtyChange}
+      onRegisterSave={onRegisterSave}
+      hideBottomActions={hideBottomActions}
     >
       {blocks.length > 0 ? (
         <DocumentView

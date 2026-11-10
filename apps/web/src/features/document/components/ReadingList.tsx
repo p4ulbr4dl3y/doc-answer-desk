@@ -6,7 +6,9 @@ import type { ViewMode } from '@/components/DocumentView'
 import type { DraftBlock } from '@/lib/corrections'
 import type { Block } from '@/lib/document'
 
-import { PageEdit, PageMark } from './parts'
+import { PageDoubt } from '@/components/PageDoubt'
+
+import { PageMark } from './parts'
 import { PageText } from './PageText'
 
 export type PageRow = { page: Page; blocks: Block[] }
@@ -32,6 +34,10 @@ export type PageEditing = {
   onReload: () => void
   onRestore: (index: number) => (() => Promise<void>) | undefined
   onReread: (index: number) => () => Promise<void>
+  isDirty?: boolean
+  onDirtyChange?: (dirty: boolean) => void
+  onRegisterSave?: (fn: (() => Promise<void>) | null) => void
+  onSaveCurrent?: () => Promise<void>
 }
 
 /**
@@ -54,33 +60,37 @@ export function ReadingList({
 }) {
   return (
     <ol ref={listRef} id="doc-start" tabIndex={-1} className="w-full space-y-5">
-      {pages.map(({ page, blocks }) => (
-        <li
-          key={page.index}
-          id={`page-${page.index}`}
-          data-page-index={page.index}
-          /* A page range is not a reading surface for a side rail: nothing to tab into,
-             but a skip link can land here. */
-          tabIndex={-1}
-          className="group/page page-sheet scroll-mt-16 md:scroll-mt-28"
-        >
-          {multiPage && editing.editing !== page.index ? (
-            <PageMark
-              index={page.index}
-              action={
-                <PageEdit
-                  editing={editing}
-                  multiPage={multiPage}
-                  index={page.index}
-                  empty={blocks.length === 0}
-                />
-              }
-            />
-          ) : null}
-          <PageText
-            page={page}
-            blocks={blocks}
-            row={editing.correctionsByPage.get(page.index)}
+      {pages.map(({ page, blocks }) => {
+        const row = editing.correctionsByPage.get(page.index)
+        const revision = row?.revision ?? 0
+        const reasons = row?.reasons ?? []
+        const hasDoubtOrRevision = revision > 0 || reasons.length > 0
+        const showMark = (multiPage || hasDoubtOrRevision) && editing.editing !== page.index
+
+        return (
+          <li
+            key={page.index}
+            id={`page-${page.index}`}
+            data-page-index={page.index}
+            /* A page range is not a reading surface for a side rail: nothing to tab into,
+               but a skip link can land here. */
+            tabIndex={-1}
+            className="group/page page-sheet scroll-mt-16 md:scroll-mt-28"
+          >
+            {showMark ? (
+              <PageMark
+                index={page.index}
+                action={
+                  hasDoubtOrRevision ? (
+                    <PageDoubt reasons={reasons} revision={revision} className="mb-0" />
+                  ) : undefined
+                }
+              />
+            ) : null}
+            <PageText
+              page={page}
+              blocks={blocks}
+              row={row}
             allowed={editing.allowed}
             editing={editing.editing === page.index}
             targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
@@ -92,7 +102,7 @@ export function ReadingList({
             mode={editing.mode}
             scanAvailable={editing.scanAvailable}
             documentId={editing.documentId}
-            line={multiPage}
+            line={true}
             onModeChange={editing.onModeChange}
             onEdit={() => editing.onOpenEditor(page.index)}
             onSave={(body) => editing.onSave(page.index, body)}
@@ -100,9 +110,13 @@ export function ReadingList({
             onReload={editing.onReload}
             onRestore={editing.onRestore(page.index)}
             onReread={editing.onReread(page.index)}
+            onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
+            onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
+            hideBottomActions={true}
           />
         </li>
-      ))}
+        )
+      })}
     </ol>
   )
 }

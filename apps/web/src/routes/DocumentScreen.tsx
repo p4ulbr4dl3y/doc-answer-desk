@@ -124,6 +124,10 @@ export function DocumentScreen() {
     onReload: editor.reloadPage,
     onRestore: editor.restorePage,
     onReread: editor.readAgain,
+    isDirty: editor.isDirty,
+    onDirtyChange: editor.setIsDirty,
+    onRegisterSave: editor.registerSave,
+    onSaveCurrent: editor.saveCurrent,
   }
 
   // A document that is not there is a verdict, not a screen. It used to render the whole

@@ -12,7 +12,6 @@ describe('PageDoubt', () => {
 
   it('names the reason in the words the report uses', () => {
     render(<PageDoubt reasons={['order']} />)
-    expect(screen.getByText('Разметка')).toBeInTheDocument()
     expect(screen.getByText('порядок')).toBeInTheDocument()
   })
 
