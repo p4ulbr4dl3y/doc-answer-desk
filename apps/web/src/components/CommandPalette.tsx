@@ -341,7 +341,7 @@ export function PaletteDialog({
                     {item.subtitle ? (
                       <span
                         title={subtitles.get(item.id) ?? item.subtitle}
-                        className="numeric max-w-40 shrink-0 truncate font-mono text-caption text-ink-faint"
+                        className="numeric max-w-[60%] shrink-0 truncate font-mono text-caption text-ink-faint"
                       >
                         {subtitles.get(item.id) ?? item.subtitle}
                       </span>
