@@ -241,11 +241,6 @@ export function SplitPanes({
                   ? (box) => onReadRegion(page.index, box)
                   : undefined
               }
-              onEditBlock={
-                editing.allowed
-                  ? (blockId) => editing.onOpenEditor(page.index, blockId)
-                  : undefined
-              }
             />
             {/* The read belongs under the scan it came from: it is addressed to this
                 rectangle, and putting it in a dialog would hide the figure a person is

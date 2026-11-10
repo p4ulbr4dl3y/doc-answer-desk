@@ -6,7 +6,6 @@ import { bboxFraction, type FractionRect } from '@/lib/bbox'
 import { useBlobUrl } from '@/hooks/useBlobUrl'
 import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
-import { BLOCK_TYPE_WORD } from '@/lib/corrections'
 import { regionBox, type RegionBox } from '@/lib/region'
 
 import { ScanViewer } from './ScanViewer'
@@ -45,7 +44,6 @@ export function ScanPage({
   scrollToActive = true,
   region = null,
   onSelectRegion,
-  onEditBlock,
 }: {
   documentId: string
   page: Page
@@ -60,48 +58,17 @@ export function ScanPage({
   region?: RegionBox | null
   /** Offered only where a page can be corrected: reading a region exists to fix a page. */
   onSelectRegion?: (box: RegionBox) => void
-  /** Quick entry into the layout editor focused on a specific block. */
-  onEditBlock?: (blockId: string) => void
 }) {
   const image = usePageImage(documentId, page.index)
   const url = useBlobUrl(image.data)
-  const [hovered, setHovered] = useState<{ id: string; type: string; rect: FractionRect } | null>(
-    null,
-  )
+  const [hovered, setHovered] = useState<{ id: string; text: string } | null>(null)
   const [expanded, setExpanded] = useState(false)
   /** The drag in progress, in page fractions; `null` between drags. */
   const [drag, setDrag] = useState<{ from: FractionRect; to: FractionRect } | null>(null)
   /* The same drag in a ref: pointer events of one gesture can arrive before React has
      re-rendered, and reading the drag from state would then be reading `null`. */
   const dragRef = useRef<{ from: FractionRect; to: FractionRect } | null>(null)
-  const downPosRef = useRef<{
-    clientX: number
-    clientY: number
-    at: FractionRect
-    pointerId: number
-  } | null>(null)
-  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const expandRef = useRef<HTMLButtonElement | null>(null)
-
-  function clearHoverTimeout() {
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current)
-      hoverTimeoutRef.current = null
-    }
-  }
-
-  function scheduleClearHover() {
-    clearHoverTimeout()
-    hoverTimeoutRef.current = setTimeout(() => {
-      setHovered(null)
-    }, 180)
-  }
-
-  useEffect(() => {
-    return () => {
-      clearHoverTimeout()
-    }
-  }, [])
 
   const boxes = useMemo(
     () =>
@@ -178,32 +145,20 @@ export function ScanPage({
           onPointerDown={
             onSelectRegion
               ? (event) => {
+                  capturePointer(event.currentTarget, event.pointerId)
                   const at = point(event)
-                  downPosRef.current = {
-                    clientX: event.clientX,
-                    clientY: event.clientY,
-                    at,
-                    pointerId: event.pointerId,
-                  }
-                  dragRef.current = null
+                  dragRef.current = { from: at, to: at }
+                  setHovered(null)
+                  setDrag(dragRef.current)
                 }
               : undefined
           }
           onPointerMove={
             onSelectRegion
               ? (event) => {
-                  if (!downPosRef.current) return
-                  const dx = event.clientX - downPosRef.current.clientX
-                  const dy = event.clientY - downPosRef.current.clientY
-                  if (Math.hypot(dx, dy) > 6) {
-                    if (!dragRef.current) {
-                      capturePointer(event.currentTarget, downPosRef.current.pointerId)
-                      clearHoverTimeout()
-                      setHovered(null)
-                    }
-                    dragRef.current = { from: downPosRef.current.at, to: point(event) }
-                    setDrag(dragRef.current)
-                  }
+                  if (!dragRef.current) return
+                  dragRef.current = { from: dragRef.current.from, to: point(event) }
+                  setDrag(dragRef.current)
                 }
               : undefined
           }
@@ -211,17 +166,15 @@ export function ScanPage({
             onSelectRegion
               ? (event) => {
                   const started = dragRef.current
-                  const down = downPosRef.current
-                  downPosRef.current = null
                   dragRef.current = null
                   setDrag(null)
-                  if (!started || !down) return
+                  if (!started) return
                   const box = regionBox(page, started.from, point(event))
                   if (box) onSelectRegion(box)
                 }
               : undefined
           }
-          className={`group relative ${
+          className={`group relative overflow-hidden ${
             flat ? '' : 'border border-rule bg-paper'
           } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
@@ -233,38 +186,40 @@ export function ScanPage({
             className="block w-full"
             data-scan-image="true"
           />
+          {/* The control sits on the pixels it enlarges, not in a row above them: a row of
+              its own pushed the scan 44px below the text beside it, and two panes that
+              promise to show the same page started on different lines. */}
           {expandable ? (
-            <div className="sticky bottom-4 z-10 -mt-12 flex justify-end pr-3 pb-2 pointer-events-none">
-              <button
-                ref={expandRef}
-                type="button"
-                /* The figure below starts a region drag from a pointer down; the button is
-                   a control, so the drag must not begin under it. */
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setExpanded(true)
-                }}
-                /* Sticky to the bottom of the scan viewport: stays accessible while
-                   scrolling without covering headers or contract titles at the top. */
-                className="pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-control border border-rule bg-sheet px-2.5 py-1 text-caption text-ink shadow-pop transition-[opacity,color,background-color,transform] duration-150 ease-out-quick can-hover:text-ink-strong hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100 active:scale-95 md:min-h-8"
-                title="Развернуть скан на весь экран"
+            <button
+              ref={expandRef}
+              type="button"
+              /* The figure below starts a region drag from a pointer down; the button is
+                 a control, so the drag must not begin under it. */
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                setExpanded(true)
+              }}
+              /* On a desktop the pill stays out of the way until the pointer or the
+                 keyboard arrives: the scan is evidence, and a badge sitting on the page's
+                 own ink is furniture on top of the thing being read. A touch screen has no
+                 hover to reveal it, so there it is simply there. */
+              className="absolute right-2 top-2 z-10 inline-flex min-h-11 items-center gap-1 rounded-control border border-rule bg-sheet px-2 text-caption text-ink-soft transition-[opacity,color] duration-150 ease-out-quick can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100 md:min-h-8"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-3.5"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="size-3.5"
-                  aria-hidden="true"
-                >
-                  <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
-                </svg>
-                <span>Развернуть</span>
-              </button>
-            </div>
+                <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
+              </svg>
+              Развернуть
+            </button>
           ) : null}
           {boxes.length > 0 || onSelectRegion || selected ? (
             <svg
@@ -278,7 +233,7 @@ export function ScanPage({
                 const highlighted = active.has(block.block_id)
                 // A stale hover survives the switch into selecting (the pointer is still
                 // over the same line), so the guard is on the mode, not on the state.
-                const underCursor = !drag && hovered?.id === block.block_id
+                const underCursor = !onSelectRegion && hovered?.id === block.block_id
                 return (
                   <rect
                     key={block.block_id}
@@ -288,7 +243,6 @@ export function ScanPage({
                     y={rect.y}
                     width={rect.width}
                     height={rect.height}
-                    aria-label={block.text}
                     data-block-id={block.block_id}
                     data-active={highlighted ? 'true' : undefined}
                     fill={
@@ -307,39 +261,19 @@ export function ScanPage({
                     }
                     strokeWidth={highlighted ? 2 : 1}
                     vectorEffect="non-scaling-stroke"
-                    style={{ pointerEvents: 'all' }}
-                    className={
-                      drag ? undefined : onEditBlock ? 'cursor-pointer' : 'cursor-help'
+                    className={onSelectRegion ? undefined : 'cursor-help'}
+                    /* A person drawing a rectangle is asking a different question than a
+                       person pointing at a line: two highlights at once would answer both
+                       and make the rectangle they are drawing the harder one to see. */
+                    onMouseEnter={
+                      onSelectRegion
+                        ? undefined
+                        : () => setHovered({ id: block.block_id, text: block.text })
                     }
-                    onClick={
-                      !drag && onEditBlock
-                        ? (event) => {
-                            event.stopPropagation()
-                            clearHoverTimeout()
-                            setHovered(null)
-                            onEditBlock(block.block_id)
-                          }
-                        : undefined
-                    }
-                    onPointerEnter={() => {
-                      if (dragRef.current) return
-                      clearHoverTimeout()
-                      setHovered({ id: block.block_id, type: block.type, rect })
-                    }}
-                    onPointerLeave={() => {
-                      if (dragRef.current) return
-                      scheduleClearHover()
-                    }}
-                    onMouseEnter={() => {
-                      if (dragRef.current) return
-                      clearHoverTimeout()
-                      setHovered({ id: block.block_id, type: block.type, rect })
-                    }}
-                    onMouseLeave={() => {
-                      if (dragRef.current) return
-                      scheduleClearHover()
-                    }}
-                  />
+                    onMouseLeave={onSelectRegion ? undefined : () => setHovered(null)}
+                  >
+                    <title>{block.text}</title>
+                  </rect>
                 )
               })}
               {dragged && dragged.width > 0 && dragged.height > 0 ? (
@@ -374,37 +308,13 @@ export function ScanPage({
               ) : null}
             </svg>
           ) : null}
-          {hovered && onEditBlock && !drag ? (
-            <div
-              style={{
-                left: `${Math.min(75, Math.max(2, hovered.rect.x * 100))}%`,
-                top: `${Math.max(2, (hovered.rect.y - 0.045) * 100)}%`,
-              }}
-              className="pointer-events-auto absolute z-20 inline-flex items-center gap-1.5 rounded-control border border-rule bg-sheet px-2 py-0.5 text-micro text-ink shadow-pop transition-all animate-fade-in"
-              onPointerDown={(event) => event.stopPropagation()}
-              onPointerEnter={clearHoverTimeout}
-              onPointerLeave={scheduleClearHover}
+          {hovered ? (
+            <p
+              data-hover-text="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-caption text-sheet"
             >
-              <span className="text-ink-soft">
-                {BLOCK_TYPE_WORD[hovered.type] ?? hovered.type}
-              </span>
-              <span className="text-rule-strong" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  clearHoverTimeout()
-                  setHovered(null)
-                  onEditBlock(hovered.id)
-                }}
-                className="font-medium text-ink hoverable:can-hover:underline focus-visible:underline"
-                title="Открыть блок в редакторе"
-              >
-                Правка ✎
-              </button>
-            </div>
+              {hovered.text}
+            </p>
           ) : null}
         </figure>
       ) : null}

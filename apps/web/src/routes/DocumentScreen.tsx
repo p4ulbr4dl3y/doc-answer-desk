@@ -108,7 +108,6 @@ export function DocumentScreen() {
   const editing: PageEditing = {
     allowed,
     editing: editor.editing,
-    targetBlockId: editor.targetBlockId,
     correctionsByPage,
     saving: editor.saving,
     restoring: editor.restoring,
