@@ -250,6 +250,9 @@ def main() -> None:
             train_dataset=dataset,
             processing_class=tokenizer,
         )
+        # Fix transformers 5.x compatibility: log() positional args mismatch in Unsloth
+        _orig_log = trainer.log
+        trainer.log = lambda logs, *args, **kwargs: _orig_log(logs)
     else:
         print("\n[4/5] Initializing ORPOTrainer...")
         orpo_config = ORPOConfig(
@@ -284,79 +287,34 @@ def main() -> None:
     trainer_stats = trainer.train()
     print("Training finished! Training statistics:", trainer_stats)
 
-    # Save trained LoRA adapter
+    # 5. Save trained LoRA adapter and push to HuggingFace Hub
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Saving LoRA adapter to {out_dir}...")
+    print(f"\n[5/5] Saving LoRA adapter to {out_dir}...")
     model.save_pretrained(str(out_dir))
     tokenizer.save_pretrained(str(out_dir))
+    print("LoRA adapter and tokenizer saved successfully!")
 
-    # 5. Merge LoRA and Export to GGUF
-    print(f"\n[5/5] Merging LoRA and exporting GGUF model to {args.export_dir}...")
-    export_dir = pathlib.Path(args.export_dir)
-    export_dir.mkdir(parents=True, exist_ok=True)
-    target_gguf = export_dir / args.export_name
-
-    try:
-        model.save_pretrained_gguf(
-            str(export_dir),
-            tokenizer,
-            quantization_method="q4_k_m",
-        )
-        # Verify and link/copy to expected filename
-        gguf_candidates = list(export_dir.glob("*.gguf"))
-        if gguf_candidates:
-            matched = False
-            for gf in gguf_candidates:
-                if gf.name == args.export_name:
-                    matched = True
-                    break
-            if not matched:
-                # Rename the exported quantization file to target name
-                for gf in gguf_candidates:
-                    if "q4_k_m" in gf.name.lower():
-                        shutil.copy(gf, target_gguf)
-                        print(f"Copied {gf.name} -> {target_gguf.name}")
-                        matched = True
-                        break
-            if target_gguf.exists():
-                size_mb = target_gguf.stat().st_size / (1024 * 1024)
-                print(f"Successfully exported: {target_gguf} ({size_mb:.1f} MB)")
-            else:
-                print(f"GGUF files in {export_dir}: {[f.name for f in gguf_candidates]}")
-    except Exception as exc:
-        print(f"Warning: save_pretrained_gguf encountered error: {exc}")
-        print("Saving merged 16-bit model as fallback...")
-        merged_16bit_dir = export_dir / "merged_16bit"
-        model.save_pretrained_merged(str(merged_16bit_dir), tokenizer, save_method="merged_16bit")
-        print(f"Merged 16-bit model saved to {merged_16bit_dir}")
-
-    # Optional Push to HuggingFace Hub
+    # Push LoRA adapter to HuggingFace Hub (for clean local merging)
     if args.hub_repo:
         hf_token = args.hf_token or os.environ.get("HF_TOKEN")
-        print(f"\nPushing exported GGUF to Hugging Face Hub: {args.hub_repo}...")
+        print(f"\nPushing LoRA adapter to Hugging Face Hub: {args.hub_repo}...")
         try:
-            model.push_to_hub_gguf(
-                args.hub_repo,
-                tokenizer,
-                quantization_method="q4_k_m",
-                token=hf_token,
-            )
-            print(f"Successfully pushed to HF: https://huggingface.co/{args.hub_repo}")
+            model.push_to_hub(args.hub_repo, token=hf_token)
+            tokenizer.push_to_hub(args.hub_repo, token=hf_token)
+            print(f"Successfully pushed LoRA adapter to HF: https://huggingface.co/{args.hub_repo}")
         except Exception as exc:
-            print(f"Warning: push_to_hub_gguf failed ({exc}). Trying huggingface_hub HfApi...")
+            print(f"Warning: push_to_hub failed ({exc}). Trying huggingface_hub HfApi...")
             try:
                 from huggingface_hub import HfApi
                 api = HfApi(token=hf_token)
                 api.create_repo(repo_id=args.hub_repo, repo_type="model", exist_ok=True)
-                if target_gguf.exists():
-                    api.upload_file(
-                        path_or_fileobj=str(target_gguf),
-                        path_in_repo=target_gguf.name,
-                        repo_id=args.hub_repo,
-                        repo_type="model",
-                    )
-                    print(f"Uploaded {target_gguf.name} via HfApi to https://huggingface.co/{args.hub_repo}")
+                api.upload_folder(
+                    folder_path=str(out_dir),
+                    repo_id=args.hub_repo,
+                    repo_type="model",
+                )
+                print(f"Uploaded LoRA adapter via HfApi to https://huggingface.co/{args.hub_repo}")
             except Exception as hf_exc:
                 print(f"Failed HfApi fallback upload: {hf_exc}")
 
