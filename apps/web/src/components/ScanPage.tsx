@@ -64,7 +64,6 @@ export function ScanPage({
   onSaveBlock,
   onDeleteBlock,
   onAddRegionBlock,
-  onInsertRegion,
   onDismissRegion,
 }: {
   documentId: string
@@ -89,8 +88,6 @@ export function ScanPage({
   onDeleteBlock?: (blockId: string) => Promise<boolean>
   /** Save a newly recognized region directly to the page layout. */
   onAddRegionBlock?: (text: string, type: string, box: RegionBox) => Promise<boolean>
-  /** Hand recognized lines to full page editor. */
-  onInsertRegion?: () => void
   /** Dismiss the current region selection. */
   onDismissRegion?: () => void
 }) {
@@ -538,8 +535,8 @@ export function ScanPage({
                     onChange={(event) => setPinnedText(event.target.value)}
                     rows={3}
                     aria-label="Текст блока"
-                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small py-1.5"
-                    placeholder="Текст блока..."
+                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small leading-5 py-1.5"
+                    placeholder="Текст блока…"
                   />
                   {confirmDelete ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2">
@@ -603,7 +600,7 @@ export function ScanPage({
                 </form>
               ) : (
                 <div className="space-y-2">
-                  <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-small text-ink select-text">
+                  <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-serif text-small leading-5 text-ink select-text">
                     {pinned.text}
                   </p>
                   <div className="flex justify-end pt-1">
@@ -638,7 +635,7 @@ export function ScanPage({
             >
               <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-2">
                 {regionBusy ? (
-                  <span className="text-caption font-medium text-ink-soft">Читаю область…</span>
+                  <span className="text-caption font-medium text-ink-soft">Новый блок</span>
                 ) : regionError ? (
                   <span className="text-caption font-medium text-rust">Область не прочитана</span>
                 ) : (
@@ -656,9 +653,8 @@ export function ScanPage({
               </div>
 
               {regionBusy ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-4">
+                <div className="flex items-center justify-center py-6">
                   <Spinner label="Читаю область…" />
-                  <p className="text-caption text-ink-soft">Читаю область…</p>
                 </div>
               ) : regionError ? (
                 <div className="space-y-3 py-1">
@@ -693,8 +689,8 @@ export function ScanPage({
                     onChange={(event) => setRegionDraftText(event.target.value)}
                     rows={3}
                     aria-label="Текст блока"
-                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small py-1.5"
-                    placeholder="Текст блока..."
+                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small leading-5 py-1.5"
+                    placeholder="Текст блока…"
                   />
                   {!regionDraftText.trim() ? (
                     <p className="text-caption text-ink-faint">
@@ -714,29 +710,16 @@ export function ScanPage({
                     ) : (
                       <span />
                     )}
-                    <div className="flex items-center gap-2">
-                      {onInsertRegion ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={onInsertRegion}
-                          title="Открыть в полном редакторе страницы"
-                        >
-                          В редактор
-                        </Button>
-                      ) : null}
-                      {onAddRegionBlock ? (
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          size="sm"
-                          disabled={regionSaving || !regionDraftText.trim()}
-                        >
-                          {regionSaving ? 'Сохранение…' : 'Добавить блок'}
-                        </Button>
-                      ) : null}
-                    </div>
+                    {onAddRegionBlock ? (
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        disabled={regionSaving || !regionDraftText.trim()}
+                      >
+                        {regionSaving ? 'Сохранение…' : 'Добавить блок'}
+                      </Button>
+                    ) : null}
                   </div>
                 </form>
               )}
@@ -780,7 +763,9 @@ export function ScanPage({
               <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-rule pb-1">
                 <Badge tone="neutral">{BLOCK_TYPE_WORD[hovered.type] ?? hovered.type}</Badge>
               </div>
-              <p className="whitespace-pre-wrap break-words leading-5">{hovered.text}</p>
+              <p className="whitespace-pre-wrap break-words font-serif text-small leading-5 text-ink">
+                {hovered.text}
+              </p>
             </div>,
             document.body,
           )

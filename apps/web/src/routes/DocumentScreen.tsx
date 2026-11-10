@@ -135,7 +135,6 @@ export function DocumentScreen() {
       ? []
       : (editor.recognizeData?.blocks ?? []).map((block) => block.text),
     onReadRegion: editor.readRegion,
-    onInsertRegion: editor.insertRegion,
     onDismissRegion: editor.dismissRegion,
   }
 
@@ -354,7 +353,6 @@ export function DocumentScreen() {
                 maxSplit={panes.MAX_SPLIT}
                 onExit={() => panes.setViewMode('text')}
                 onReadRegion={editor.readRegion}
-                onInsertRegion={editor.insertRegion}
                 onDismissRegion={editor.dismissRegion}
                 onResizeStart={panes.resizeStart}
                 onResizeMove={panes.resizeMove}

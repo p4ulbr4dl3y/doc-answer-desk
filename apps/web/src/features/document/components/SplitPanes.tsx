@@ -47,7 +47,6 @@ export function SplitPanes({
   maxSplit,
   onExit,
   onReadRegion,
-  onInsertRegion,
   onDismissRegion,
   onResizeStart,
   onResizeMove,
@@ -77,7 +76,6 @@ export function SplitPanes({
   maxSplit: number
   onExit: () => void
   onReadRegion: (index: number, box: RegionBox) => void
-  onInsertRegion: (index: number) => void
   onDismissRegion: () => void
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void
   onResizeMove: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -244,7 +242,6 @@ export function SplitPanes({
                     ? (box) => onReadRegion(page.index, box)
                     : undefined
                 }
-                onInsertRegion={() => onInsertRegion(page.index)}
                 onDismissRegion={onDismissRegion}
                 onAddRegionBlock={
                   editing.allowed

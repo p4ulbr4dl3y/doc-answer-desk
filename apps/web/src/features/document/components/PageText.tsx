@@ -56,7 +56,6 @@ export function PageText({
   regionError,
   regionTexts,
   onSelectRegion,
-  onInsertRegion,
   onDismissRegion,
 }: {
   page: Page
@@ -89,7 +88,6 @@ export function PageText({
   regionError?: unknown
   regionTexts?: readonly string[]
   onSelectRegion?: (box: RegionBox) => void
-  onInsertRegion?: () => void
   onDismissRegion?: () => void
 }) {
   return (
@@ -155,7 +153,6 @@ export function PageText({
                   regionError,
                   regionTexts,
                   onSelectRegion,
-                  onInsertRegion,
                   onDismissRegion,
                   onAddRegionBlock: allowed
                     ? async (text: string, type: string, box: RegionBox) => {

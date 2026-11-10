@@ -44,7 +44,6 @@ export type PageEditing = {
   regionError?: unknown
   regionTexts?: readonly string[]
   onReadRegion?: (index: number, box: RegionBox) => void
-  onInsertRegion?: (index: number) => void
   onDismissRegion?: () => void
 }
 
@@ -129,9 +128,6 @@ export function ReadingList({
               editing.allowed && editing.editing === null && editing.onReadRegion
                 ? (box) => editing.onReadRegion?.(page.index, box)
                 : undefined
-            }
-            onInsertRegion={
-              editing.onInsertRegion ? () => editing.onInsertRegion?.(page.index) : undefined
             }
             onDismissRegion={editing.onDismissRegion}
           />

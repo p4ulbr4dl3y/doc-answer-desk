@@ -227,7 +227,7 @@ describe('ScanPage', () => {
     const popover = document.querySelector('[data-pinned-block-popover="true"]')
     expect(popover).toBeInTheDocument()
 
-    const textarea = screen.getByPlaceholderText('Текст блока...') as HTMLTextAreaElement
+    const textarea = screen.getByPlaceholderText('Текст блока…') as HTMLTextAreaElement
     expect(textarea.value).toBe('Оплата в течение 30 дней')
 
     // Edit text
@@ -298,7 +298,8 @@ describe('ScanPage', () => {
 
     const popover = document.querySelector('[data-region-popover="true"]')
     expect(popover).toBeInTheDocument()
-    expect(screen.getAllByText('Читаю область…').length).toBeGreaterThan(0)
+    expect(screen.getByText('Новый блок')).toBeInTheDocument()
+    expect(screen.getAllByText('Читаю область…')).toHaveLength(1)
   })
 
   it('renders region popover with recognized text and adds block', async () => {
@@ -322,7 +323,7 @@ describe('ScanPage', () => {
     const popover = document.querySelector('[data-region-popover="true"]')
     expect(popover).toBeInTheDocument()
 
-    const textarea = screen.getByPlaceholderText('Текст блока...') as HTMLTextAreaElement
+    const textarea = screen.getByPlaceholderText('Текст блока…') as HTMLTextAreaElement
     expect(textarea.value).toBe('Распознанный заголовок')
 
     const addBtn = screen.getByRole('button', { name: 'Добавить блок' })

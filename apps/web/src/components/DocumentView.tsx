@@ -29,7 +29,6 @@ export type PageScan = {
   regionError?: unknown
   regionTexts?: readonly string[]
   onSelectRegion?: (box: RegionBox) => void
-  onInsertRegion?: () => void
   onAddRegionBlock?: (text: string, type: string, box: RegionBox) => Promise<boolean>
   onDismissRegion?: () => void
 }
@@ -150,7 +149,6 @@ function PagedText({
           regionError={scan.regionError}
           regionTexts={scan.regionTexts}
           onSelectRegion={scan.onSelectRegion}
-          onInsertRegion={scan.onInsertRegion}
           onAddRegionBlock={scan.onAddRegionBlock}
           onDismissRegion={scan.onDismissRegion}
         />
@@ -172,7 +170,6 @@ function PagedText({
               regionError={scan.regionError}
               regionTexts={scan.regionTexts}
               onSelectRegion={scan.onSelectRegion}
-              onInsertRegion={scan.onInsertRegion}
               onAddRegionBlock={scan.onAddRegionBlock}
               onDismissRegion={scan.onDismissRegion}
             />
