@@ -316,15 +316,20 @@ export function ScanPage({
                 }
               : undefined
           }
-          className={`group relative ${
+          className={`group group/scan relative inline-block w-full max-w-full select-none ${
             flat ? '' : 'border border-rule bg-paper'
           } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
           }`}
         >
+          <img
+            src={url}
+            alt={`Скан, ${pageLabel(page.index, page.index)}`}
+            className="block w-full"
+            data-scan-image="true"
+          />
           {/* The expand icon floats in the top-right corner of the scan itself.
-              Absolute positioning ensures it sits on the bitmap without pushing the scan
-              down or detaching into margins/headers when scrolling. */}
+              Sits after the raster so the scan image always starts at y=0 of the figure. */}
           {expandable ? (
             <button
               ref={expandRef}
@@ -340,7 +345,7 @@ export function ScanPage({
               }}
               /* On a desktop the button stays hidden until the pointer or keyboard arrives.
                  On touch screens without hover it remains visible. */
-              className="pointer-events-auto absolute right-2 top-2 z-10 flex size-11 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink md:size-8"
+              className="pointer-events-auto absolute right-2 top-2 z-10 flex size-11 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink md:size-8"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -356,12 +361,6 @@ export function ScanPage({
               </svg>
             </button>
           ) : null}
-          <img
-            src={url}
-            alt={`Скан, ${pageLabel(page.index, page.index)}`}
-            className="block w-full"
-            data-scan-image="true"
-          />
           {boxes.length > 0 || onSelectRegion || selected ? (
             <svg
               viewBox="0 0 1 1"
