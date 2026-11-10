@@ -5,6 +5,7 @@ No multi-turn tool loops, no JSON tool markup, deterministic 2-stage execution.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -61,8 +62,48 @@ def parse_rewrite_queries(text: str, max_queries: int) -> list[str]:
     """Parse raw LLM output into clean search query lines."""
     # Strip any thinking tags or residual reasoning
     cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    cleaned = re.sub(r"</?think>", "", cleaned)
-    queries: list[str] = []
+    cleaned = re.sub(r"</?think>", "", cleaned).strip()
+
+    data: Any = None
+    try:
+        data = json.loads(cleaned)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        candidate = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        candidate = re.sub(r"\s*```$", "", candidate).strip()
+        try:
+            data = json.loads(candidate)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            m = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+            if m:
+                try:
+                    data = json.loads(m.group(0))
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    data = None
+
+    if isinstance(data, dict):
+        candidates: list[str] = []
+        if "focus" in data and isinstance(data["focus"], str) and data["focus"].strip():
+            candidates.append(data["focus"].strip())
+        if "hyde" in data and isinstance(data["hyde"], str) and data["hyde"].strip():
+            candidates.append(data["hyde"].strip())
+        if "queries" in data:
+            q_val = data["queries"]
+            if isinstance(q_val, list):
+                candidates.extend(
+                    item.strip() for item in q_val if isinstance(item, str) and item.strip()
+                )
+            elif isinstance(q_val, str) and q_val.strip():
+                candidates.append(q_val.strip())
+        if candidates:
+            queries: list[str] = []
+            for c in candidates:
+                if c not in queries:
+                    queries.append(c)
+                if len(queries) >= max_queries:
+                    break
+            return queries
+
+    queries = []
     for line in cleaned.splitlines():
         line = line.strip()
         if not line:
@@ -149,7 +190,7 @@ class RewriteAnswerer:
 
         rewrite_base_url = self._settings.rewrite_base_url or self._settings.base_url
         rewrite_model = self._settings.rewrite_model or self._settings.model
-        rewrite_body = dict(self._settings.extra_body)
+        rewrite_body = {**self._settings.extra_body, **self._settings.rewrite_response_format}
         if "chat_template_kwargs" not in rewrite_body:
             rewrite_body["chat_template_kwargs"] = {"enable_thinking": False}
         self._rewrite_client = ChatClient(

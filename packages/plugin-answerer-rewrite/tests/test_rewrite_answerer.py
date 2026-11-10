@@ -43,6 +43,61 @@ def test_parse_rewrite_queries_deduplicates():
     assert parse_rewrite_queries(raw, max_queries=3) == ["запрос один", "запрос два"]
 
 
+def test_parse_rewrite_queries_json_dual_aspect():
+    raw = json.dumps(
+        {
+            "focus": "план 2014 код строки 29 телекоммуникации",
+            "hyde": "На эксплуатацию средств телекоммуникаций код строки 29 предусмотрено",
+        }
+    )
+    queries = parse_rewrite_queries(raw, max_queries=3)
+    assert queries == [
+        "план 2014 код строки 29 телекоммуникации",
+        "На эксплуатацию средств телекоммуникаций код строки 29 предусмотрено",
+    ]
+
+
+def test_parse_rewrite_queries_json_respects_max_queries():
+    raw = json.dumps(
+        {
+            "focus": "план 2014 код строки 29",
+            "hyde": "На эксплуатацию средств предусмотрено",
+        }
+    )
+    assert parse_rewrite_queries(raw, max_queries=1) == ["план 2014 код строки 29"]
+
+
+def test_parse_rewrite_queries_json_markdown_wrapped():
+    raw = (
+        "<think>размышления</think>\n"
+        "```json\n"
+        '{"focus": "штраф размер", "hyde": "Размер штрафа составляет 500 рублей"}\n'
+        "```"
+    )
+    assert parse_rewrite_queries(raw, max_queries=2) == [
+        "штраф размер",
+        "Размер штрафа составляет 500 рублей",
+    ]
+
+
+def test_parse_rewrite_queries_json_queries_field():
+    raw = json.dumps({"queries": ["запрос один", "запрос два"]})
+    assert parse_rewrite_queries(raw, max_queries=2) == ["запрос один", "запрос два"]
+
+
+def test_parse_rewrite_queries_fallback_on_non_json_plain_lines():
+    raw = "1. обычный запрос один\n2. обычный запрос два\n3. обычный запрос три"
+    assert parse_rewrite_queries(raw, max_queries=2) == [
+        "обычный запрос один",
+        "обычный запрос два",
+    ]
+
+
+def test_parse_rewrite_queries_fallback_on_plain_lines_with_preamble():
+    raw = "Вот поисковые запросы:\n- запрос один\n- запрос два"
+    assert parse_rewrite_queries(raw, max_queries=2) == ["запрос один", "запрос два"]
+
+
 async def test_rewrite_triggered_on_escalation_prior():
     tool_hit = hit("tool1", "штраф составляет 500 рублей")
     search_queries_received: list[list[str]] = []
@@ -282,10 +337,28 @@ def test_rewrite_messages_list_previous_queries_when_a_stepped_answerer_had_them
     assert "Предыдущие запросы (не повторяй): штраф, неустойка" in user
 
 
-def test_rewrite_prompt_asks_for_the_configured_number_of_queries():
-    user_system = rewrite_messages_of(RewriteSettings(num_queries=2), "вопрос", None)[0]["content"]
+def test_rewrite_prompt_formats_num_queries_when_custom_template():
+    custom = "Сделай {num_queries} разных запроса."
+    user_system = rewrite_messages_of(
+        RewriteSettings(rewrite_prompt=custom, num_queries=2), "вопрос", None
+    )[0]["content"]
     assert "2 разных запроса" in user_system
     assert "{num_queries}" not in user_system
+
+
+def test_default_rewrite_prompt_and_few_shot():
+    from ocrrag_plugin_answerer_rewrite.settings import (
+        DEFAULT_REWRITE_FEW_SHOT,
+        DEFAULT_REWRITE_PROMPT,
+    )
+
+    assert "focus" in DEFAULT_REWRITE_PROMPT
+    assert "hyde" in DEFAULT_REWRITE_PROMPT
+    assert "поисковые запросы" in DEFAULT_REWRITE_PROMPT
+    for _q, ans in DEFAULT_REWRITE_FEW_SHOT:
+        parsed = json.loads(ans)
+        assert "focus" in parsed
+        assert "hyde" in parsed
 
 
 def test_few_shot_is_settings_data_not_a_constant():
@@ -417,5 +490,88 @@ async def test_non_refusal_with_legal_term_otkaz():
         assert answer.refused is False
         assert len(answer.citations) == 1
         assert answer.citations[0].chunk_id == "c1"
+    finally:
+        await plugin.aclose()
+
+
+async def test_rewrite_client_receives_response_format_by_default():
+    from ocrrag_plugin_answerer_rewrite.settings import DUAL_REWRITE_SCHEMA
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), PluginDeps())
+    try:
+        assert plugin._rewrite_client is not None
+        assert "response_format" in plugin._rewrite_client._extra_body
+        assert plugin._rewrite_client._extra_body["response_format"] == DUAL_REWRITE_SCHEMA
+    finally:
+        await plugin.aclose()
+
+
+async def test_rewrite_client_response_format_can_be_disabled():
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    await plugin.setup(
+        RewriteSettings(base_url="http://test", model="m", rewrite_json_schema=False),
+        PluginDeps(),
+    )
+    try:
+        assert plugin._rewrite_client is not None
+        assert "response_format" not in plugin._rewrite_client._extra_body
+    finally:
+        await plugin.aclose()
+
+
+async def test_rewrite_with_json_response_format_over_wire():
+    from ocrrag_plugin_answerer_rewrite.settings import DUAL_REWRITE_SCHEMA
+
+    captured_requests: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        captured_requests.append(body)
+        messages = body.get("messages", [])
+        system = messages[0]["content"] if messages else ""
+        if "поисковые запросы" in system:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "focus": "размер пени",
+                                        "hyde": "Пеня составляет 500 рублей",
+                                    }
+                                )
+                            },
+                            "finish_reason": "stop",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "Пеня 500 рублей [t1]"}, "finish_reason": "stop"}
+                ]
+            },
+        )
+
+    search_queries: list[str] = []
+
+    async def fake_search_many(queries, k=None, flt=None, *, anchor=None, exclude=()):
+        search_queries.extend(queries)
+        return [hit("t1", "пеня 500 рублей")]
+
+    plugin = RewriteAnswerer(transport=httpx.MockTransport(handler))
+    deps = PluginDeps(search_many=fake_search_many)
+    await plugin.setup(RewriteSettings(base_url="http://test", model="m"), deps)
+    try:
+        ans = await plugin.answer("размер пени?", [], AnswerOptions())
+        assert ans.refused is False
+        assert ans.text == "Пеня 500 рублей [t1]"
+        assert captured_requests[0]["response_format"] == DUAL_REWRITE_SCHEMA
+        assert search_queries == ["размер пени", "Пеня составляет 500 рублей"]
     finally:
         await plugin.aclose()
