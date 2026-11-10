@@ -52,24 +52,28 @@ describe('readingLine', () => {
 })
 
 describe('indexWorthIt', () => {
-  it('never draws an index for a dialogue with one question', () => {
-    // One question is the question printed twice, with «вы здесь» on the only row there is.
+  it('never draws an index for dialogues with fewer than three questions', () => {
+    // One or two questions is trivial; the map repeats the territory.
     expect(indexWorthIt(1, 10, 900)).toBe(false)
     expect(indexWorthIt(1, 5000, 900)).toBe(false)
+    expect(indexWorthIt(2, 620, 900)).toBe(false)
+    expect(indexWorthIt(2, 5000, 900)).toBe(false)
     expect(indexWorthIt(0, 0, 900)).toBe(false)
   })
 
-  it('lets the window decide for two', () => {
-    // Two short exchanges are both on screen: the map repeats the territory.
-    expect(indexWorthIt(2, 620, 900)).toBe(false)
-    // Two answers that run past the window are exactly what an index is for.
-    expect(indexWorthIt(2, 1400, 900)).toBe(true)
+  it('lets the window decide for three and four', () => {
+    // Three short exchanges are on screen: the map repeats the territory.
+    expect(indexWorthIt(3, 620, 900)).toBe(false)
+    // Three answers that run past the window are what an index is for.
+    expect(indexWorthIt(3, 1400, 900)).toBe(true)
     // The edge belongs to the territory: a dialogue exactly a window tall still fits.
-    expect(indexWorthIt(2, 900, 900)).toBe(false)
+    expect(indexWorthIt(3, 900, 900)).toBe(false)
+    expect(indexWorthIt(4, 800, 900)).toBe(false)
+    expect(indexWorthIt(4, 1200, 900)).toBe(true)
   })
 
-  it('always indexes three, which do not fit', () => {
-    expect(indexWorthIt(3, 400, 900)).toBe(true)
+  it('always indexes five or more', () => {
+    expect(indexWorthIt(5, 400, 900)).toBe(true)
     expect(indexWorthIt(25, 100, 4000)).toBe(true)
   })
 })

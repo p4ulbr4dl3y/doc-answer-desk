@@ -39,17 +39,17 @@ export function pickActive(anchors: readonly Anchor[], line: number = ACTIVE_LIN
 
 /**
  * An index is a map, and a map is worth its margin only when the territory is bigger than
- * the window. One question is not a map: it is the question, printed a second time, with
- * «вы здесь» pointing at the only place there is.
+ * the window. One or two questions is not a map: jumping between two questions is trivial,
+ * and the index repeats what is already visible.
  *
- * Three turns never fit — in this design a turn is an answer plus its sources, and three of
- * them run past a laptop window. Two is where counting proves nothing: two short exchanges
- * fit on one screen and the index repeats what is already visible, while two long answers
- * do not, and then jumping between them is the whole point. So the second question is
- * decided by the window, not by the arithmetic.
+ * Five turns never fit — in this design a turn is an answer plus its sources, and five of
+ * them run past any screen. Three and four is where counting proves nothing: short exchanges
+ * fit on one screen and the index repeats what is already visible, while long answers
+ * do not, and then jumping between them is the whole point. So the third and fourth question
+ * are decided by the window, not by the arithmetic.
  */
-export const INDEX_MIN = 2
-export const INDEX_MANY = 3
+export const INDEX_MIN = 3
+export const INDEX_MANY = 5
 
 /** Whether a dialogue of `count` questions, `height` tall, earns its index. */
 export function indexWorthIt(count: number, height: number, windowHeight: number): boolean {

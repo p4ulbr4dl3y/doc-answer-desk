@@ -37,18 +37,13 @@ function jumpTo(seq: number) {
 export function QuestionIndex({
   items,
   title,
-  showTitle = false,
   variant = 'rail',
   onJump,
 }: {
   items: readonly QuestionItem[]
   /** The dialogue the map belongs to — the one line of chrome the map is allowed. */
   title?: string
-  /**
-   * Whether the page's own title has left the window. The rail has one line for its
-   * chrome: while the dialogue still names itself at the top of the column, that line says
-   * what the list is; once the title is gone, it says whose list it is.
-   */
+  /** Kept for interface compatibility with the session scroller. */
   showTitle?: boolean
   /**
    * `rail` stands in the margin beside the text and scrolls by itself; `sheet` fills the
@@ -84,18 +79,11 @@ export function QuestionIndex({
       aria-label="Вопросы диалога"
       className={rail ? 'sticky top-20' : 'flex min-h-0 flex-1 flex-col'}
     >
-      {/* One line, and it never carries the same words twice: the label while the title is
-          above it, the title once the title is not. Both are 12/16, so the swap cannot
-          move the questions under it. In a sheet the sheet's own header names the map, and
-          a label there would be the same words twice. */}
+      {/* The rail has one stable structural label: «Вопросы». It never swaps for the
+          dialogue title, which avoids stuttering when the title matches question 1. */}
       {rail ? (
-        <p
-          title={title}
-          className={
-            showTitle && title ? 'truncate text-caption leading-4 text-ink-soft' : 'rule-label'
-          }
-        >
-          {showTitle && title ? title : 'Вопросы'}
+        <p title={title} className="rule-label">
+          Вопросы
         </p>
       ) : null}
       {/* The label stays outside the scroll area, so a long index does not lose its name. */}
@@ -123,7 +111,7 @@ export function QuestionIndex({
                  drawn inside the row because the list scrolls, and a scroll box clips an
                  outline off its sides — in the light theme that left two floating rules. */
               className={`${QUESTION_ROW} group ${
-                here ? 'border-marker bg-marker-soft/60' : 'border-transparent'
+                here ? 'border-marker' : 'border-transparent'
               } has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink has-[:focus-visible]:ring-inset`}
             >
               <div className="flex items-baseline gap-2">
@@ -133,7 +121,7 @@ export function QuestionIndex({
                 <span
                   className={`numeric min-w-4 shrink-0 text-right font-mono text-micro transition-colors duration-150 ease-out-quick ${
                     here
-                      ? 'text-ink'
+                      ? 'font-medium text-ink'
                       : 'text-ink-faint can-hover:group-hover:text-ink group-has-[:focus-visible]:text-ink'
                   }`}
                 >
@@ -156,7 +144,7 @@ export function QuestionIndex({
                      the gutter in two. The marker is 11.5:1 against the paper — the ring
                      was never what made the row visible (ADR-0064). */
                   className={`flex min-h-11 min-w-0 flex-1 items-center rounded-control text-caption leading-4 transition-colors duration-150 ease-out-quick focus-visible:outline-none md:min-h-7 ${
-                    here ? 'text-ink' : `text-ink-soft ${OPTION_HOVER}`
+                    here ? 'font-medium text-ink' : `text-ink-soft ${OPTION_HOVER}`
                   }`}
                 >
                   <span className="line-clamp-2" title={item.text}>

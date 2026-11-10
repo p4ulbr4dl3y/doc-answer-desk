@@ -188,21 +188,18 @@ describe('QuestionIndex', () => {
     vi.restoreAllMocks()
   })
 
-  it('names the dialogue with the one line it has, only once the title is gone', () => {
+  it('keeps the index label stable as Вопросы with rule-label', () => {
     placeTurns({})
     const { container, rerender } = render(
       <QuestionIndex items={ITEMS} title="Кто подписал приказ о премии" />,
     )
-    // The column still prints the dialogue's name at the top: the rail says what it is.
     expect(container.querySelector('nav > p')?.textContent).toBe('Вопросы')
+    expect(container.querySelector('nav > p')).toHaveClass('rule-label')
 
     rerender(<QuestionIndex items={ITEMS} title="Кто подписал приказ о премии" showTitle />)
     const line = container.querySelector('nav > p')
-    expect(line?.textContent).toBe('Кто подписал приказ о премии')
-    // One line of chrome either way: the swap cannot move the questions under it.
-    expect(line).toHaveClass('truncate')
-    expect(line).toHaveClass('leading-4')
-    expect(container.querySelector('.rule-label')).toBeNull()
+    expect(line?.textContent).toBe('Вопросы')
+    expect(line).toHaveClass('rule-label')
   })
 
   it('scrolls inside itself so it can stay beside the text it indexes', () => {
