@@ -316,58 +316,59 @@ export function ScanPage({
                 }
               : undefined
           }
-          className={`group group/scan relative inline-block w-full max-w-full select-none ${
+          className={`group group/scan relative block w-full max-w-full select-none ${
             flat ? '' : 'border border-rule bg-paper'
           } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
           }`}
         >
-          <img
-            src={url}
-            alt={`Скан, ${pageLabel(page.index, page.index)}`}
-            className="block w-full"
-            data-scan-image="true"
-          />
-          {/* The expand icon floats in the top-right corner of the scan itself.
-              Sits after the raster so the scan image always starts at y=0 of the figure. */}
-          {expandable ? (
-            <button
-              ref={expandRef}
-              type="button"
-              aria-label="Развернуть скан"
-              title="Развернуть скан"
-              /* The figure below starts a region drag from a pointer down; the button is
-                 a control, so the drag must not begin under it. */
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation()
-                setExpanded(true)
-              }}
-              /* On a desktop the button stays hidden until the pointer or keyboard arrives.
-                 On touch screens without hover it remains visible. */
-              className="pointer-events-auto absolute right-2 top-2 z-10 flex size-11 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink md:size-8"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-4 md:size-3.5"
-                aria-hidden="true"
+          <div className="relative block w-full leading-none">
+            <img
+              src={url}
+              alt={`Скан, ${pageLabel(page.index, page.index)}`}
+              className="block w-full"
+              data-scan-image="true"
+            />
+            {/* The expand icon floats in the top-right corner of the scan itself.
+                Enclosed in a relative block leading-none wrapper to prevent baseline gap. */}
+            {expandable ? (
+              <button
+                ref={expandRef}
+                type="button"
+                aria-label="Развернуть скан"
+                title="Развернуть скан"
+                /* The figure below starts a region drag from a pointer down; the button is
+                   a control, so the drag must not begin under it. */
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setExpanded(true)
+                }}
+                /* On a desktop the button stays hidden until the pointer or keyboard arrives.
+                   On touch screens without hover it remains visible. */
+                className="pointer-events-auto absolute right-2 top-2 z-10 flex size-8 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink"
               >
-                <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
-              </svg>
-            </button>
-          ) : null}
-          {boxes.length > 0 || onSelectRegion || selected ? (
-            <svg
-              viewBox="0 0 1 1"
-              preserveAspectRatio="none"
-              role="group"
-              aria-label="Распознанный текст на странице"
-              className="absolute inset-0 h-full w-full"
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="size-3.5"
+                  aria-hidden="true"
+                >
+                  <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
+                </svg>
+              </button>
+            ) : null}
+            {boxes.length > 0 || onSelectRegion || selected ? (
+              <svg
+                viewBox="0 0 1 1"
+                preserveAspectRatio="none"
+                role="group"
+                aria-label="Распознанный текст на странице"
+                className="absolute inset-0 h-full w-full"
             >
               {boxes.map(({ block, rect }) => {
                 const highlighted = active.has(block.block_id)
@@ -481,7 +482,8 @@ export function ScanPage({
               ) : null}
             </svg>
           ) : null}
-          {pinned ? (
+        </div>
+        {pinned ? (
             <div
               ref={pinnedRef}
               data-pinned-block-popover="true"
