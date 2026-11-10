@@ -140,6 +140,10 @@ def main() -> None:
         import unsloth
         from unsloth import FastLanguageModel, is_bfloat16_supported
         try:
+            import trl.trainer.dpo_trainer
+            if not hasattr(trl.trainer.dpo_trainer, "DataCollatorForPreference"):
+                if hasattr(trl.trainer.dpo_trainer, "PreferenceCollator"):
+                    trl.trainer.dpo_trainer.DataCollatorForPreference = trl.trainer.dpo_trainer.PreferenceCollator
             from unsloth import PatchDPOTrainer
             from trl import DPOTrainer, DPOConfig
             PatchDPOTrainer()
