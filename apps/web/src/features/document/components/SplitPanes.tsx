@@ -150,7 +150,6 @@ export function SplitPanes({
               line={multiPage}
               onModeChange={editing.onModeChange}
               onEdit={() => editing.onOpenEditor(page.index)}
-              onEditBlock={(blockId) => editing.onOpenEditor(page.index, blockId)}
               onSave={(body) => editing.onSave(page.index, body)}
               onCancel={editing.onCancel}
               onReload={editing.onReload}

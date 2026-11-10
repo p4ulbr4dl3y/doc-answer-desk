@@ -34,7 +34,6 @@ export function PageText({
   line,
   onModeChange,
   onEdit,
-  onEditBlock,
   onSave,
   onCancel,
   onReload,
@@ -58,7 +57,6 @@ export function PageText({
   line: boolean
   onModeChange: (mode: ViewMode) => void
   onEdit: () => void
-  onEditBlock?: (blockId: string) => void
   onSave: (body: PageLayoutBody) => Promise<CorrectionResult>
   onCancel: () => void
   onReload: () => void
@@ -91,7 +89,6 @@ export function PageText({
           query={query}
           mode={mode}
           onModeChange={onModeChange}
-          onEditBlock={allowed ? onEditBlock : undefined}
           scan={
             scanAvailable
               ? {

@@ -77,16 +77,14 @@ export function DocumentView({
   scan,
   mode,
   onModeChange,
-  onEditBlock,
 }: {
   blocks: Block[]
   query: string
   scan?: PageScan | undefined
   mode?: ViewMode
   onModeChange?: (mode: ViewMode) => void
-  onEditBlock?: (blockId: string) => void
 }) {
-  const text = <TextBlocks blocks={blocks} query={query} onEditBlock={onEditBlock} />
+  const text = <TextBlocks blocks={blocks} query={query} />
   // A page with nothing to switch to does not mount the switch's machinery: the text
   // path stays hook-free, so a screen that shows fifty pages asks one question about one
   // of them, not fifty.
