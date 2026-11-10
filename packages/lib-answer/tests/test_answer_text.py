@@ -266,6 +266,19 @@ def test_verdict_parses_with_thinking_field() -> None:
     assert json_schema_body(thinking=True)["json_schema"]["schema"] == JSON_SCHEMA_THINKING
 
 
+def test_verdict_parses_with_native_think_tags() -> None:
+    from ocrrag_lib_answer import parse_verdict
+
+    raw = (
+        "<think>\n"
+        "Вопрос про 2019 год. Смотрю фрагмент: там {таблица} за 2024 год.\n"
+        "Следовательно, данные отсутствуют.\n"
+        "</think>\n"
+        '{"refusal": true, "answer": "В документах нет сведений за 2019 год."}'
+    )
+    assert parse_verdict(raw) == ("В документах нет сведений за 2019 год.", True)
+
+
 # --- the fragment a citation is quoted around -----------------------------
 
 FILLER = "Вводная часть договора перечисляет стороны и их реквизиты. "

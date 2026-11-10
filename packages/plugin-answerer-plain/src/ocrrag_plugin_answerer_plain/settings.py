@@ -5,7 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from ocrrag_core import ConfigError, Spec
-from ocrrag_lib_answer import JSON_INSTRUCTION, JSON_INSTRUCTION_THINKING, json_schema_body
+from ocrrag_lib_answer import (
+    JSON_INSTRUCTION,
+    JSON_INSTRUCTION_THINKING,
+    NATIVE_THINKING_INSTRUCTION,
+    json_schema_body,
+)
 from pydantic import Field, model_validator
 
 DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по документам. Отвечай на языке вопроса.
@@ -147,8 +152,10 @@ def served_system_prompt(settings: PlainSettings) -> str:
     needs the prompt asks for it with the same settings the answerer uses.
     """
     prompt = settings.system_prompt or default_system_prompt(
-        settings.json_verdict or settings.json_thinking
+        settings.json_verdict or settings.json_thinking or settings.native_thinking
     )
+    if settings.native_thinking:
+        return prompt + NATIVE_THINKING_INSTRUCTION
     if settings.json_thinking:
         return prompt + JSON_INSTRUCTION_THINKING
     if settings.json_verdict:
@@ -177,6 +184,8 @@ class PlainSettings(Spec):
     json_verdict: bool = False
     # Chain-of-thought thinking inside structured verdict schema: `{"thinking": ..., "refusal": ..., "answer": ...}`
     json_thinking: bool = False
+    # Native model thinking in <think>...</think> tags followed by verdict JSON: `{"refusal": ..., "answer": ...}`
+    native_thinking: bool = False
     # Hold the decoder to the verdict schema instead of asking for it. Measured on the
     # adapter that was trained on prose targets: 0 of 12 replies were a verdict without
     # this, 11 of 12 with it - the shape stops depending on what the model learned. What it

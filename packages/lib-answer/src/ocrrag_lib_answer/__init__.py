@@ -45,6 +45,7 @@ from .verdict import (
     JSON_INSTRUCTION_THINKING,
     JSON_SCHEMA,
     JSON_SCHEMA_THINKING,
+    NATIVE_THINKING_INSTRUCTION,
     json_schema_body,
     parse_verdict,
 )
@@ -58,6 +59,7 @@ __all__ = [
     "JSON_INSTRUCTION_THINKING",
     "JSON_SCHEMA",
     "JSON_SCHEMA_THINKING",
+    "NATIVE_THINKING_INSTRUCTION",
     "MISSING_INFO_RE",
     "QUOTED_PREFIX",
     "REFUSAL_RE",

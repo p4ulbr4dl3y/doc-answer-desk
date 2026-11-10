@@ -32,6 +32,15 @@ JSON_INSTRUCTION_THINKING: Final = (
     "\nЕсли точного ответа на запрошенный год/условие нет — ставь refusal: true."
 )
 
+NATIVE_THINKING_INSTRUCTION: Final = (
+    "\n\nФормат ответа:"
+    "\n1. Проанализируй вопрос и фрагменты внутри тегов <think>...</think>."
+    "\n   Проверь совпадение года, даты и периода. Если данных нет или период смежный — зафиксируй отказ."
+    "\n2. После тега </think> выведи ровно один JSON-объект без markdown:"
+    '\n{{"refusal": <true или false>, "answer": "<ответ с цитатами [id] или краткая причина отказа>"}}'
+    "\nПорядок ключей в JSON: refusal, затем answer."
+)
+
 
 # The schema the decoder is held to when the server can do grammars. It lives next to the parser
 # on purpose: the keys a provider is forced to emit and the keys a parser reads are one decision,
@@ -76,6 +85,8 @@ def parse_verdict(text: str) -> tuple[str, bool] | None:
     returns None so the caller falls back to the `ОТКАЗ:` marker instead of an empty answer.
     """
     body = text.strip()
+    if "</think>" in body:
+        body = body.split("</think>", 1)[-1].strip()
     if body.startswith("```"):
         body = body.split("\n", 1)[-1]
         if body.rstrip().endswith("```"):
