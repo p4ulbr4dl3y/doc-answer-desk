@@ -61,9 +61,19 @@ Few-shot промпты и структурные чек-листы ухудша
 
 ---
 
-## 5. Результаты валидации (Held-out сплит, 128 вопросов)
+## 5. Результаты валидации
+
+### 5.1. Held-out сплит (128 вопросов, новые документы)
 
 - **Refusal Correct**: **100.0%** (было 84.38% на production baseline и 67.97% на plain Qwen3) — ликвидированы все ложные ответы и галлюцинации дат.
 - **Citation Recall**: **36.33%** (было 35.16% на baseline и 16.41% на plain) — рост в 2.2 раза по сравнению с базовой моделью.
 - **Table Questions (79 вопр.)**: Refusal 100.0%, Citation Recall 34.18%, Citation Precision 30.52%.
 - **Fact Questions (49 вопр.)**: Refusal 100.0%, Citation Recall 39.80%, Citation Precision 43.02%, Token F1 36.51%.
+
+### 5.2. Dev сплит (336 вопросов)
+
+- **Citation Recall**: **35.17%** (было 32.27% на baseline и 17.23% на plain) — устойчивый рост полноты цитат на +2.90 п.п.
+- **Table Questions (138 вопр.)**: Refusal 100.0%, Citation Recall 28.50%, Citation Precision 29.17%.
+- **Fact Questions (98 вопр.)**: Refusal 97.96%, Citation Recall 44.56%, Citation Precision 44.70%, Token F1 39.46%.
+- **Refusal Correct**: 71.13% (было 82.14%).
+
