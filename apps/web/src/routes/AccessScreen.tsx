@@ -337,7 +337,7 @@ export function AccessScreen() {
               {/* Sentence case, not tracked caps: a column heading is a word to glance at,
                   and the five of them set in mono caps out-shouted the keys under them. */}
               <div
-                className={`hidden gap-3 border-b border-rule pb-1.5 text-caption text-ink-faint md:grid ${COLUMNS}`}
+                className={`hidden gap-x-3 border-b border-rule pb-1.5 text-caption text-ink-faint md:grid ${COLUMNS}`}
               >
                 <span>Имя</span>
                 <span>Права</span>

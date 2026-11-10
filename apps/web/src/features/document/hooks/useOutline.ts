@@ -204,9 +204,21 @@ export function useOutlineReadingLine({
     // The outline closes in the same click; scrolling after that commit lands on the heading
     // instead of where the open panel used to push it.
     requestAnimationFrame(() => {
-      document
-        .getElementById(`block-${id}`)
-        ?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+      const target =
+        document.getElementById(`block-${id}`) ??
+        document.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
+      if (target) {
+        target.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+      } else {
+        const item = outline.find((entry) => entry.id === id)
+        if (item) {
+          const pageTarget =
+            document.getElementById(`page-${item.page}`) ??
+            document.getElementById(`scan-page-${item.page}`) ??
+            document.getElementById(`text-page-${item.page}`)
+          pageTarget?.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+        }
+      }
     })
   }
 

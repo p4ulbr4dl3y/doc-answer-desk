@@ -237,6 +237,7 @@ export function ScanPage({
                 return (
                   <rect
                     key={block.block_id}
+                    id={`block-${block.block_id}`}
                     ref={block.block_id === firstActive ? activeRef : undefined}
                     x={rect.x}
                     y={rect.y}

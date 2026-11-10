@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useMoreBelow } from '@/hooks/useMoreBelow'
-import { Kbd, PanelHead, SearchField } from './panel'
+import { PanelHead, SearchField } from './panel'
 import { Sheet } from './Sheet'
 import { Badge, Button, Checkbox } from './ui'
 
@@ -133,10 +133,6 @@ export function SourcePicker({
           >
             {allShownChosen ? 'Снять выбор' : 'Выбрать все'}
           </Button>
-          {/* The same voice as the quick switcher's foot: what the keys do, quietly. */}
-          <span className="ml-auto hidden items-center gap-1 text-caption text-ink-faint sm:flex">
-            <Kbd>Esc</Kbd> закрыть
-          </span>
         </div>
       </div>
     </Sheet>

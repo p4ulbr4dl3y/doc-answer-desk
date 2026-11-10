@@ -60,7 +60,7 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
             ref={menuRef}
             role="menu"
             aria-label={label}
-            className={`absolute top-full z-20 mt-1 w-max min-w-44 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop ${
+            className={`absolute top-full z-30 mt-1 w-max min-w-44 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet p-1 shadow-pop ${
               align === 'left' ? 'left-0' : 'right-0'
             }`}
             onKeyDown={(event) => {

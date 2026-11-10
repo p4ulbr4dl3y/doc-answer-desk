@@ -36,14 +36,14 @@ export function DocumentErrors({
  * may exist and the server simply could not render it, and silence would read as absence.
  */
 export function ScanBar({
-  comparing,
+  comparing: _comparing,
   scanAvailable,
   rasterBroken,
   mode,
   onModeChange,
   onRetry,
 }: {
-  comparing: boolean
+  comparing?: boolean
   scanAvailable: boolean
   rasterBroken: boolean
   mode: ViewMode
@@ -53,18 +53,14 @@ export function ScanBar({
   return (
     <>
       {scanAvailable ? (
-        <div
-          className={`${comparing ? 'w-full' : 'mx-auto w-full max-w-sheet'} flex items-start justify-between gap-2`}
-        >
+        <div className="mx-auto flex w-full max-w-sheet items-start justify-between gap-2">
           <ViewSwitch mode={mode} onChange={onModeChange} />
           {mode === 'text' ? null : <ScanLampToggle />}
         </div>
       ) : null}
 
       {rasterBroken ? (
-        <div
-          className={`${comparing ? 'w-full' : 'mx-auto w-full max-w-sheet'} flex items-center justify-between gap-3`}
-        >
+        <div className="mx-auto flex w-full max-w-sheet items-center justify-between gap-3">
           <p className="text-caption text-ink-soft">
             Скан не открылся: страницу не удалось отрисовать. Текст читается как обычно.
           </p>

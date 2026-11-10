@@ -69,7 +69,7 @@ export function AccountMenu() {
         <>
           <div
             ref={panelRef}
-            className="absolute right-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet py-1 shadow-pop"
+            className="absolute right-0 top-full z-30 mt-1 w-64 max-w-[calc(100vw-1.5rem)] rounded-panel border border-rule-strong bg-sheet py-1 shadow-pop"
           >
             <AccountPanel
               me={me.data}

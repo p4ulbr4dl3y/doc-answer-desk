@@ -141,7 +141,9 @@ export function PageCorrection({
 
   return (
     <>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div
+        className={`flex flex-wrap items-baseline justify-between gap-2 ${offer || flagged ? 'mb-3' : ''}`}
+      >
         <PageDoubt reasons={row?.reasons ?? []} revision={revision} />
         {offer ? <PageEditAction index={page.index} onClick={onEdit} quiet={!flagged} /> : null}
       </div>

@@ -12,7 +12,7 @@ import { ScanPage } from '@/components/ScanPage'
 import { trapTab } from '@/lib/dom'
 import type { RegionBox } from '@/lib/region'
 
-import { PageEdit, PageMark } from './parts'
+import { PageMark } from './parts'
 import { PageText } from './PageText'
 import type { PageEditing, PageRow } from './ReadingList'
 
@@ -120,7 +120,7 @@ export function SplitPanes({
         ref={textPaneRef}
         data-pane="text"
         style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
-        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:h-[70dvh] lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
+        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
       >
         {pages.map(({ page, blocks }) => (
           <section
@@ -130,17 +130,7 @@ export function SplitPanes({
             className="group/page page-sheet page-sheet-tight scroll-mt-16"
           >
             {multiPage && editing.editing !== page.index ? (
-              <PageMark
-                index={page.index}
-                action={
-                  <PageEdit
-                    editing={editing}
-                    multiPage={multiPage}
-                    index={page.index}
-                    empty={blocks.length === 0}
-                  />
-                }
-              />
+              <PageMark index={page.index} />
             ) : null}
             <PageText
               page={page}
@@ -195,7 +185,7 @@ export function SplitPanes({
         style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
         className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 ${scanMore ? 'scroll-shade' : ''}`}
       >
-        {pages.map(({ page, blocks }) => (
+        {pages.map(({ page }) => (
           <section
             key={page.index}
             id={`scan-page-${page.index}`}
@@ -203,17 +193,7 @@ export function SplitPanes({
             className="group/page page-sheet page-sheet-tight scroll-mt-16"
           >
             {multiPage && editing.editing !== page.index ? (
-              <PageMark
-                index={page.index}
-                action={
-                  <PageEdit
-                    editing={editing}
-                    multiPage={multiPage}
-                    index={page.index}
-                    empty={blocks.length === 0}
-                  />
-                }
-              />
+              <PageMark index={page.index} />
             ) : null}
             {/* The scan is not edited here, but the page it shows is: the note steps aside
                 while the text is open, and the editor carries the reason instead of
