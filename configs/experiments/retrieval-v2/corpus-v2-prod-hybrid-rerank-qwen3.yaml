@@ -27,6 +27,8 @@ stages:
       base_url: "http://127.0.0.1:8085/v1"
       model: Qwen3-1.7B
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      json_verdict: true
+      json_schema: true
       temperature: 0.2
       max_tokens: 400
       max_hits: 8
