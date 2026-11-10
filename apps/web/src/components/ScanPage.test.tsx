@@ -79,6 +79,35 @@ describe('ScanPage', () => {
     )
   })
 
+  it('shows floating tooltip near cursor when a block is hovered in both scan and split modes', () => {
+    mockImage()
+    // Test 1: Plain scan mode without onSelectRegion
+    const { unmount } = render(<ScanPage documentId="doc-1" page={PAGE} activeBlockIds={[]} />)
+
+    const block = document.querySelector('[data-block-id="b1"]') as HTMLElement
+    expect(block).toBeInTheDocument()
+
+    fireEvent.pointerEnter(block, { clientX: 250, clientY: 180 })
+    let tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toBeInTheDocument()
+    expect(tooltip).toHaveTextContent('Оплата в течение 30 дней')
+    expect(tooltip).toHaveTextContent('текст')
+
+    fireEvent.pointerLeave(block)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    unmount()
+
+    // Test 2: Split mode with onSelectRegion present
+    const onSelectRegion = vi.fn()
+    render(<ScanPage documentId="doc-1" page={PAGE} onSelectRegion={onSelectRegion} />)
+
+    const blockSplit = document.querySelector('[data-block-id="b1"]') as HTMLElement
+    fireEvent.pointerEnter(blockSplit, { clientX: 250, clientY: 180 })
+    tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toBeInTheDocument()
+    expect(tooltip).toHaveTextContent('Оплата в течение 30 дней')
+  })
+
   it('says so when the citation cannot be placed on this page', () => {
     mockImage()
     render(<ScanPage documentId="doc-1" page={PAGE} activeBlockIds={['gone']} />)
@@ -185,5 +214,74 @@ describe('ScanPage', () => {
     fireEvent.pointerUp(figure, { clientX: 150, clientY: 300, pointerId: 1 })
 
     expect(onSelectRegion).toHaveBeenCalledWith({ x0: 100, y0: 200, x1: 300, y1: 600 })
+  })
+
+  it('pins the block popover on click and saves inline corrections', async () => {
+    mockImage()
+    const onSaveBlock = vi.fn().mockResolvedValue(true)
+    render(<ScanPage documentId="doc-1" page={PAGE} onSaveBlock={onSaveBlock} />)
+
+    const block = document.querySelector('[data-block-id="b1"]') as HTMLElement
+    fireEvent.click(block)
+
+    const popover = document.querySelector('[data-pinned-block-popover="true"]')
+    expect(popover).toBeInTheDocument()
+
+    const textarea = screen.getByPlaceholderText('Текст блока...') as HTMLTextAreaElement
+    expect(textarea.value).toBe('Оплата в течение 30 дней')
+
+    // Edit text
+    fireEvent.change(textarea, { target: { value: 'Оплата в течение 45 дней' } })
+
+    // Save
+    const saveBtn = screen.getByRole('button', { name: 'Сохранить' })
+    fireEvent.click(saveBtn)
+
+    expect(onSaveBlock).toHaveBeenCalledWith('b1', 'Оплата в течение 45 дней', 'text')
+  })
+
+  it('closes pinned popover on Escape', () => {
+    mockImage()
+    render(<ScanPage documentId="doc-1" page={PAGE} />)
+
+    const block = document.querySelector('[data-block-id="b1"]') as HTMLElement
+    fireEvent.click(block)
+
+    expect(document.querySelector('[data-pinned-block-popover="true"]')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.querySelector('[data-pinned-block-popover="true"]')).toBeNull()
+  })
+
+  it('deletes block with confirmation inline', async () => {
+    mockImage()
+    const onDeleteBlock = vi.fn().mockResolvedValue(true)
+    const onSaveBlock = vi.fn().mockResolvedValue(true)
+    render(
+      <ScanPage
+        documentId="doc-1"
+        page={PAGE}
+        onSaveBlock={onSaveBlock}
+        onDeleteBlock={onDeleteBlock}
+      />,
+    )
+
+    const block = document.querySelector('[data-block-id="b1"]') as HTMLElement
+    fireEvent.click(block)
+
+    expect(document.querySelector('[data-pinned-block-popover="true"]')).toBeInTheDocument()
+
+    // Click "Удалить" button to trigger confirmation
+    const deleteBtn = screen.getByRole('button', { name: 'Удалить' })
+    fireEvent.click(deleteBtn)
+
+    // Confirmation text and ConfirmInline should appear
+    expect(screen.getByText('Удалить блок?')).toBeInTheDocument()
+
+    // Confirm deletion
+    const confirmBtn = screen.getByRole('button', { name: 'Удалить' })
+    fireEvent.click(confirmBtn)
+
+    expect(onDeleteBlock).toHaveBeenCalledWith('b1')
   })
 })

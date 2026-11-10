@@ -3,7 +3,7 @@ import { DocumentView } from '@/components/DocumentView'
 import type { ViewMode } from '@/components/DocumentView'
 import { PageCorrection } from '@/components/PageCorrection'
 import type { CorrectionResult } from '@/components/PageEditor'
-import type { DraftBlock } from '@/lib/corrections'
+import { toDraft, toLayoutBody, setText, setType, removeBlock, type DraftBlock } from '@/lib/corrections'
 import type { Block } from '@/lib/document'
 
 import { EmptyPageText } from './parts'
@@ -107,6 +107,26 @@ export function PageText({
                   defaultMode: 'text',
                   expandable: true,
                   flat: true,
+                  onSaveBlock: allowed
+                    ? async (blockId: string, text: string, type: string) => {
+                        const revision = row?.revision ?? 0
+                        const draft = setType(
+                          setText(toDraft(page, revision), blockId, text),
+                          blockId,
+                          type,
+                        )
+                        const res = await onSave(toLayoutBody(draft))
+                        return res.saved
+                      }
+                    : undefined,
+                  onDeleteBlock: allowed
+                    ? async (blockId: string) => {
+                        const revision = row?.revision ?? 0
+                        const draft = removeBlock(toDraft(page, revision), blockId)
+                        const res = await onSave(toLayoutBody(draft))
+                        return res.saved
+                      }
+                    : undefined,
                 }
               : undefined
           }

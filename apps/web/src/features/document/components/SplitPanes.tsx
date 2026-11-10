@@ -11,6 +11,7 @@ import { RegionRead } from '@/components/RegionRead'
 import { ScanPage } from '@/components/ScanPage'
 import { trapTab } from '@/lib/dom'
 import type { RegionBox } from '@/lib/region'
+import { toDraft, toLayoutBody, setText, setType, removeBlock } from '@/lib/corrections'
 
 import { PageMark } from './parts'
 import { PageText } from './PageText'
@@ -229,19 +230,43 @@ export function SplitPanes({
                 />
               ) : null}
               <ScanPage
-              documentId={documentId}
-              page={page}
-              expandable
-              flat
-              activeBlockIds={activeBlockIds}
-              scrollToActive={false}
-              region={region?.index === page.index ? region.box : null}
-              onSelectRegion={
-                editing.allowed && editing.editing === null
-                  ? (box) => onReadRegion(page.index, box)
-                  : undefined
-              }
-            />
+                documentId={documentId}
+                page={page}
+                expandable
+                flat
+                activeBlockIds={activeBlockIds}
+                scrollToActive={false}
+                region={region?.index === page.index ? region.box : null}
+                onSelectRegion={
+                  editing.allowed && editing.editing === null
+                    ? (box) => onReadRegion(page.index, box)
+                    : undefined
+                }
+                onSaveBlock={
+                  editing.allowed
+                    ? async (blockId, text, type) => {
+                        const revision = editing.correctionsByPage.get(page.index)?.revision ?? 0
+                        const draft = setType(
+                          setText(toDraft(page, revision), blockId, text),
+                          blockId,
+                          type,
+                        )
+                        const res = await editing.onSave(page.index, toLayoutBody(draft))
+                        return res.saved
+                      }
+                    : undefined
+                }
+                onDeleteBlock={
+                  editing.allowed
+                    ? async (blockId) => {
+                        const revision = editing.correctionsByPage.get(page.index)?.revision ?? 0
+                        const draft = removeBlock(toDraft(page, revision), blockId)
+                        const res = await editing.onSave(page.index, toLayoutBody(draft))
+                        return res.saved
+                      }
+                    : undefined
+                }
+              />
             {/* The read belongs under the scan it came from: it is addressed to this
                 rectangle, and putting it in a dialog would hide the figure a person is
                 trying to read. */}

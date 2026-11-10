@@ -21,6 +21,8 @@ export type PageScan = {
   expandable?: boolean
   /** Inside a page sheet the scan needs no frame of its own. */
   flat?: boolean
+  onSaveBlock?: (blockId: string, text: string, type: string) => Promise<boolean>
+  onDeleteBlock?: (blockId: string) => Promise<boolean>
 }
 
 const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
@@ -132,6 +134,8 @@ function PagedText({
           activeBlockIds={scan.blockIds ?? []}
           expandable={scan.expandable}
           flat={scan.flat}
+          onSaveBlock={scan.onSaveBlock}
+          onDeleteBlock={scan.onDeleteBlock}
         />
       ) : null}
       {shown === 'split' ? (
@@ -144,6 +148,8 @@ function PagedText({
               activeBlockIds={scan.blockIds ?? []}
               expandable={scan.expandable}
               flat={scan.flat}
+              onSaveBlock={scan.onSaveBlock}
+              onDeleteBlock={scan.onDeleteBlock}
             />
           </div>
         </div>

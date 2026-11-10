@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { usePageImage } from '@/api/queries'
 import type { Page } from '@/api/types'
@@ -6,10 +7,13 @@ import { bboxFraction, type FractionRect } from '@/lib/bbox'
 import { useBlobUrl } from '@/hooks/useBlobUrl'
 import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
+import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
 import { regionBox, type RegionBox } from '@/lib/region'
 
 import { ScanViewer } from './ScanViewer'
-import { ErrorNotice, Spinner } from './ui'
+import { Badge, Button, CloseButton, ErrorNotice, Spinner } from './ui'
+import { Select } from './select'
+import { ConfirmInline } from './ConfirmInline'
 
 /**
  * Take the pointer even when it leaves the scan.
@@ -44,6 +48,8 @@ export function ScanPage({
   scrollToActive = true,
   region = null,
   onSelectRegion,
+  onSaveBlock,
+  onDeleteBlock,
 }: {
   documentId: string
   page: Page
@@ -58,10 +64,27 @@ export function ScanPage({
   region?: RegionBox | null
   /** Offered only where a page can be corrected: reading a region exists to fix a page. */
   onSelectRegion?: (box: RegionBox) => void
+  /** Save an inline correction of a single block. */
+  onSaveBlock?: (blockId: string, text: string, type: string) => Promise<boolean>
+  /** Delete a single block inline. */
+  onDeleteBlock?: (blockId: string) => Promise<boolean>
 }) {
   const image = usePageImage(documentId, page.index)
   const url = useBlobUrl(image.data)
-  const [hovered, setHovered] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<{ id: string; text: string; type: string } | null>(null)
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  const [pinned, setPinned] = useState<{
+    id: string
+    text: string
+    type: string
+    rect: FractionRect
+  } | null>(null)
+  const [pinnedText, setPinnedText] = useState('')
+  const [pinnedType, setPinnedType] = useState('')
+  const [pinnedSaving, setPinnedSaving] = useState(false)
+  const [pinnedDeleting, setPinnedDeleting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [expanded, setExpanded] = useState(false)
   /** The drag in progress, in page fractions; `null` between drags. */
   const [drag, setDrag] = useState<{ from: FractionRect; to: FractionRect } | null>(null)
@@ -69,6 +92,42 @@ export function ScanPage({
      re-rendered, and reading the drag from state would then be reading `null`. */
   const dragRef = useRef<{ from: FractionRect; to: FractionRect } | null>(null)
   const expandRef = useRef<HTMLButtonElement | null>(null)
+
+  const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024
+  const windowHeight = typeof window !== 'undefined' ? window.innerHeight : 768
+  const isRight = cursor ? cursor.x > windowWidth * 0.65 : false
+  const isBottom = cursor ? cursor.y > windowHeight * 0.7 : false
+
+  useEffect(() => {
+    if (!pinned) {
+      setConfirmDelete(false)
+      return
+    }
+    setConfirmDelete(false)
+    const frame = requestAnimationFrame(() => {
+      textareaRef.current?.focus()
+      textareaRef.current?.select()
+    })
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setPinned(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [pinned])
+
+  const typeOptions = useMemo(() => {
+    const word = (type: string) => BLOCK_TYPE_WORD[type] ?? type
+    const known = BLOCK_TYPES.map((type) => ({ value: type, label: word(type) }))
+    if (pinned && !(BLOCK_TYPES as readonly string[]).includes(pinned.type)) {
+      return [...known, { value: pinned.type, label: word(pinned.type) }]
+    }
+    return known
+  }, [pinned])
 
   const boxes = useMemo(
     () =>
@@ -140,7 +199,13 @@ export function ScanPage({
 
       {url ? (
         <figure
-          onClick={expandable && !onSelectRegion ? () => setExpanded(true) : undefined}
+          onClick={() => {
+            if (pinned) {
+              setPinned(null)
+              return
+            }
+            if (expandable && !onSelectRegion) setExpanded(true)
+          }}
           data-region-select={onSelectRegion ? 'true' : undefined}
           onPointerDown={
             onSelectRegion
@@ -149,6 +214,8 @@ export function ScanPage({
                   const at = point(event)
                   dragRef.current = { from: at, to: at }
                   setHovered(null)
+                  setCursor(null)
+                  setPinned(null)
                   setDrag(dragRef.current)
                 }
               : undefined
@@ -174,7 +241,7 @@ export function ScanPage({
                 }
               : undefined
           }
-          className={`group relative overflow-hidden ${
+          className={`group relative ${
             flat ? '' : 'border border-rule bg-paper'
           } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
@@ -231,9 +298,10 @@ export function ScanPage({
             >
               {boxes.map(({ block, rect }) => {
                 const highlighted = active.has(block.block_id)
+                const isPinned = pinned?.id === block.block_id
                 // A stale hover survives the switch into selecting (the pointer is still
                 // over the same line), so the guard is on the mode, not on the state.
-                const underCursor = !onSelectRegion && hovered === block.block_id
+                const underCursor = !drag && (hovered?.id === block.block_id || isPinned)
                 return (
                   <rect
                     key={block.block_id}
@@ -247,31 +315,64 @@ export function ScanPage({
                     data-block-id={block.block_id}
                     data-active={highlighted ? 'true' : undefined}
                     fill={
-                      highlighted
+                      highlighted || isPinned
                         ? 'var(--color-scan-active)'
                         : underCursor
                           ? 'var(--color-scan-hover)'
                           : 'transparent'
                     }
                     stroke={
-                      highlighted
+                      highlighted || isPinned
                         ? 'var(--color-scan-edge)'
                         : underCursor
                           ? 'var(--color-scan-hint)'
                           : 'transparent'
                     }
-                    strokeWidth={highlighted ? 2 : 1}
+                    strokeWidth={highlighted || isPinned ? 2 : 1}
                     vectorEffect="non-scaling-stroke"
-                    className={onSelectRegion ? undefined : 'cursor-help'}
-                    /* A person drawing a rectangle is asking a different question than a
-                       person pointing at a line: two highlights at once would answer both
-                       and make the rectangle they are drawing the harder one to see. */
-                    onMouseEnter={
-                      onSelectRegion
-                        ? undefined
-                        : () => setHovered(block.block_id)
-                    }
-                    onMouseLeave={onSelectRegion ? undefined : () => setHovered(null)}
+                    style={{ pointerEvents: 'all' }}
+                    className={drag ? undefined : 'cursor-pointer'}
+                    onClick={(event) => {
+                      if (drag) return
+                      event.stopPropagation()
+                      setHovered(null)
+                      setCursor(null)
+                      setPinned({
+                        id: block.block_id,
+                        text: block.text,
+                        type: block.type,
+                        rect,
+                      })
+                      setPinnedText(block.text)
+                      setPinnedType(block.type)
+                    }}
+                    /* When drawing a region, tooltips and hover highlights stay out of the way. */
+                    onPointerEnter={(event) => {
+                      if (drag) return
+                      setHovered({ id: block.block_id, text: block.text, type: block.type })
+                      setCursor({ x: event.clientX, y: event.clientY })
+                    }}
+                    onPointerMove={(event) => {
+                      if (drag) return
+                      setCursor({ x: event.clientX, y: event.clientY })
+                    }}
+                    onPointerLeave={() => {
+                      setHovered(null)
+                      setCursor(null)
+                    }}
+                    onMouseEnter={(event) => {
+                      if (drag) return
+                      setHovered({ id: block.block_id, text: block.text, type: block.type })
+                      setCursor({ x: event.clientX, y: event.clientY })
+                    }}
+                    onMouseMove={(event) => {
+                      if (drag) return
+                      setCursor({ x: event.clientX, y: event.clientY })
+                    }}
+                    onMouseLeave={() => {
+                      setHovered(null)
+                      setCursor(null)
+                    }}
                   />
                 )
               })}
@@ -307,6 +408,139 @@ export function ScanPage({
               ) : null}
             </svg>
           ) : null}
+          {pinned ? (
+            <div
+              data-pinned-block-popover="true"
+              onClick={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              style={{
+                left: `${Math.min(62, Math.max(2, pinned.rect.x * 100))}%`,
+                top: `${
+                  pinned.rect.y > 0.62
+                    ? Math.max(2, (pinned.rect.y - 0.28) * 100)
+                    : Math.min(84, (pinned.rect.y + pinned.rect.height) * 100 + 1)
+                }%`,
+              }}
+              className="absolute z-30 w-80 max-w-[calc(100%-1rem)] rounded-panel border border-rule-strong bg-sheet p-3 text-ink shadow-pop transition-all animate-fade-in"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2 border-b border-rule pb-2">
+                {onSaveBlock ? (
+                  <Select
+                    value={pinnedType}
+                    options={typeOptions}
+                    onChange={setPinnedType}
+                    label="Тип блока"
+                    className="w-36 shrink-0"
+                  />
+                ) : (
+                  <Badge tone="neutral">{BLOCK_TYPE_WORD[pinned.type] ?? pinned.type}</Badge>
+                )}
+                <CloseButton label="Закрыть" onClick={() => setPinned(null)} />
+              </div>
+
+              {onSaveBlock ? (
+                <form
+                  onSubmit={async (event) => {
+                    event.preventDefault()
+                    if (pinnedSaving || pinnedDeleting) return
+                    setPinnedSaving(true)
+                    try {
+                      const ok = await onSaveBlock(pinned.id, pinnedText, pinnedType)
+                      if (ok) setPinned(null)
+                    } finally {
+                      setPinnedSaving(false)
+                    }
+                  }}
+                  className="space-y-2"
+                >
+                  <textarea
+                    ref={textareaRef}
+                    value={pinnedText}
+                    onChange={(event) => setPinnedText(event.target.value)}
+                    rows={3}
+                    aria-label="Текст блока"
+                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small py-1.5"
+                    placeholder="Текст блока..."
+                  />
+                  {confirmDelete ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2">
+                      <span className="text-caption text-rust">Удалить блок?</span>
+                      <ConfirmInline
+                        actionLabel="Удалить"
+                        busyLabel="Удаление…"
+                        busy={pinnedDeleting}
+                        onCancel={() => setConfirmDelete(false)}
+                        onConfirm={async () => {
+                          if (!onDeleteBlock || pinnedDeleting) return
+                          setPinnedDeleting(true)
+                          try {
+                            const ok = await onDeleteBlock(pinned.id)
+                            if (ok) setPinned(null)
+                          } finally {
+                            setPinnedDeleting(false)
+                          }
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      {onDeleteBlock ? (
+                        <Button
+                          type="button"
+                          variant="quietDanger"
+                          size="sm"
+                          disabled={pinnedSaving}
+                          onClick={() => setConfirmDelete(true)}
+                        >
+                          Удалить
+                        </Button>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setPinned(null)}
+                        >
+                          Отмена
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          disabled={
+                            pinnedSaving ||
+                            pinnedDeleting ||
+                            (pinnedText === pinned.text && pinnedType === pinned.type)
+                          }
+                        >
+                          {pinnedSaving ? 'Сохранение…' : 'Сохранить'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <div className="space-y-2">
+                  <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-small text-ink select-text">
+                    {pinned.text}
+                  </p>
+                  <div className="flex justify-end pt-1">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setPinned(null)}
+                    >
+                      Закрыть
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
         </figure>
       ) : null}
 
@@ -328,6 +562,28 @@ export function ScanPage({
           Фрагмент, из которого взята цитата, не удалось отметить на этой странице.
         </p>
       ) : null}
+
+      {hovered && cursor && !pinned && hovered.text.trim().length > 0 && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              role="tooltip"
+              data-block-tooltip="true"
+              className="pointer-events-none fixed z-50 max-w-sm rounded-control border border-rule-strong bg-sheet p-2.5 text-caption text-ink shadow-pop transition-opacity duration-75 animate-fade-in"
+              style={{
+                left: isRight ? undefined : `${cursor.x + 14}px`,
+                right: isRight ? `${windowWidth - cursor.x + 14}px` : undefined,
+                top: isBottom ? undefined : `${cursor.y + 14}px`,
+                bottom: isBottom ? `${windowHeight - cursor.y + 14}px` : undefined,
+              }}
+            >
+              <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-rule pb-1">
+                <Badge tone="neutral">{BLOCK_TYPE_WORD[hovered.type] ?? hovered.type}</Badge>
+              </div>
+              <p className="whitespace-pre-wrap break-words leading-5">{hovered.text}</p>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
