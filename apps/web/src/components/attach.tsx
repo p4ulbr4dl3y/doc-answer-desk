@@ -71,7 +71,7 @@ export function AttachPanel({
   attached: readonly DocumentOption[]
   onPick: (id: string) => void
   onClose: () => void
-  /** The trigger's distance from the card's right edge, measured when it opens. */
+  /** The trigger's distance from the card's left edge, measured when it opens. */
   anchor: number
   room: Panel
 }) {
@@ -79,7 +79,7 @@ export function AttachPanel({
   return (
     <div
       ref={panelRef}
-      style={{ right: anchor, maxHeight: room.size || undefined }}
+      style={{ left: anchor, maxHeight: room.size || undefined }}
       className={`flex min-h-0 flex-col border-b border-rule p-2 md:absolute md:w-80 md:border-0 md:p-0 ${PANEL_PLACE[room.side]}`}
     >
       <DocumentPicker

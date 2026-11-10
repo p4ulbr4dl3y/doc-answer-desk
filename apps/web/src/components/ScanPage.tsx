@@ -11,7 +11,7 @@ import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
 import { regionBox, type RegionBox } from '@/lib/region'
 
 import { ScanViewer } from './ScanViewer'
-import { Badge, Button, CloseButton, ErrorNotice, Spinner } from './ui'
+import { Button, CloseButton, ErrorNotice, Spinner } from './ui'
 import { Select } from './select'
 import { ConfirmInline } from './ConfirmInline'
 
@@ -131,11 +131,11 @@ export function ScanPage({
   const isBottom = cursor ? cursor.y > windowHeight * 0.7 : false
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setConfirmDelete(false)
     if (!pinned) {
-      setConfirmDelete(false)
       return
     }
-    setConfirmDelete(false)
     const frame = requestAnimationFrame(() => {
       pinnedRef.current?.scrollIntoView({ block: 'nearest' })
       textareaRef.current?.focus()
@@ -155,6 +155,7 @@ export function ScanPage({
 
   useEffect(() => {
     if (region) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRegionDraftText(regionTexts && regionTexts.length > 0 ? regionTexts.join('\n') : '')
       setRegionDraftType('text')
       const frame = requestAnimationFrame(() => {
@@ -518,7 +519,7 @@ export function ScanPage({
                     className="w-36 shrink-0"
                   />
                 ) : (
-                  <Badge tone="neutral">{BLOCK_TYPE_WORD[pinned.type] ?? pinned.type}</Badge>
+                  <span className="rule-label">{BLOCK_TYPE_WORD[pinned.type] ?? pinned.type}</span>
                 )}
                 <CloseButton label="Закрыть" onClick={() => setPinned(null)} />
               </div>
@@ -770,7 +771,7 @@ export function ScanPage({
               }}
             >
               <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-rule pb-1">
-                <Badge tone="neutral">{BLOCK_TYPE_WORD[hovered.type] ?? hovered.type}</Badge>
+                <span className="rule-label">{BLOCK_TYPE_WORD[hovered.type] ?? hovered.type}</span>
               </div>
               <p className="whitespace-pre-wrap break-words font-serif text-small leading-5 text-ink">
                 {hovered.text}

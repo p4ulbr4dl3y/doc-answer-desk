@@ -65,4 +65,78 @@ describe('Composer', () => {
     // The next question starts where the reader left off, without scrolling the page.
     expect(field).toHaveFocus()
   })
+
+  it('renders Variant 1 toolbar layout with attach and thinking mode toggle on the left', () => {
+    const docs = [{ id: 'doc-1', name: 'Устав' }]
+    render(
+      <Composer
+        {...idle}
+        documents={docs}
+        settings={<div data-testid="settings-content">Настройки поиска</div>}
+      />,
+    )
+
+    // Left block items: Attach button and Thinking mode toggle
+    const attachButton = screen.getByRole('button', { name: 'Прикрепить' })
+    expect(attachButton).toBeInTheDocument()
+
+    const thinkingButton = screen.getByRole('button', { name: /Мышление:\s*авто/i })
+    expect(thinkingButton).toBeInTheDocument()
+    expect(thinkingButton).toHaveAttribute('aria-haspopup', 'menu')
+    expect(thinkingButton).toHaveAttribute('aria-expanded', 'false')
+
+    // Right block items: Settings and Submit
+    expect(screen.getByRole('button', { name: 'Настройки' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
+  })
+
+  it('opens thinking mode popover and allows selecting a mode', () => {
+    const onThinkingChange = vi.fn()
+    render(<Composer {...idle} onThinkingChange={onThinkingChange} />)
+
+    const toggle = screen.getByRole('button', { name: /Мышление:\s*авто/i })
+    fireEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const menu = screen.getByRole('menu', { name: 'Режим мышления' })
+    expect(menu).toBeInTheDocument()
+
+    // 3 options with labels and descriptions
+    const radios = screen.getAllByRole('menuitemradio')
+    expect(radios).toHaveLength(3)
+
+    expect(radios[0]).toHaveTextContent('авто (рекомендуется)')
+    expect(radios[0]).toHaveTextContent('быстрый ответ, рассуждения при сомнениях')
+    expect(radios[0]).toHaveAttribute('aria-checked', 'true')
+
+    expect(radios[1]).toHaveTextContent('включено')
+    expect(radios[1]).toHaveTextContent('глубокий анализ каждого вопроса')
+    expect(radios[1]).toHaveAttribute('aria-checked', 'false')
+
+    expect(radios[2]).toHaveTextContent('выключено')
+    expect(radios[2]).toHaveTextContent('быстрый ответ без рассуждений')
+    expect(radios[2]).toHaveAttribute('aria-checked', 'false')
+
+    // Select "включено" ('on')
+    fireEvent.click(radios[1])
+    expect(onThinkingChange).toHaveBeenCalledWith('on')
+    expect(screen.queryByRole('menu', { name: 'Режим мышления' })).not.toBeInTheDocument()
+  })
+
+  it('respects controlled thinking prop and closes popover on Escape', () => {
+    render(<Composer {...idle} thinking="off" />)
+
+    const toggle = screen.getByRole('button', { name: /Мышление:\s*выкл/i })
+    expect(toggle).toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    const menu = screen.getByRole('menu', { name: 'Режим мышления' })
+    expect(menu).toBeInTheDocument()
+
+    const offRadio = screen.getByRole('menuitemradio', { name: /выключено/i })
+    expect(offRadio).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: 'Режим мышления' })).not.toBeInTheDocument()
+  })
 })

@@ -185,6 +185,14 @@ describe('chatSearch', () => {
     })
     expect(chatSearch({ docs: 'doc-1', strict: '1' })).toEqual({ docs: ['doc-1'] })
   })
+
+  it('validates thinking mode options', () => {
+    expect(chatSearch({ thinking: 'auto' })).toEqual({ thinking: 'auto' })
+    expect(chatSearch({ thinking: 'on' })).toEqual({ thinking: 'on' })
+    expect(chatSearch({ thinking: 'off' })).toEqual({ thinking: 'off' })
+    expect(chatSearch({ thinking: 'invalid' })).toEqual({})
+    expect(chatSearch({ thinking: ['on', 'off'] })).toEqual({ thinking: 'on' })
+  })
 })
 
 describe('stringifySearch', () => {

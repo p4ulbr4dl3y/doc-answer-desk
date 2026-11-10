@@ -342,6 +342,10 @@ export function SessionScreen() {
                 onAddDocument={scope.addDocument}
                 scopeFull={scope.full}
                 onRemoveDocument={scope.removeDocument}
+                thinking={params.thinking ?? 'auto'}
+                onThinkingChange={(mode) =>
+                  scope.narrow({ thinking: mode === 'auto' ? undefined : mode })
+                }
                 settings={
                   <RequestSettings
                     value={params}

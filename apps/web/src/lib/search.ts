@@ -87,6 +87,8 @@ export type ChatSearch = {
    * reloads the page is still in the turn they chose.
    */
   escalation?: 'auto'
+  /** Reasoning / thinking mode for the answerer. */
+  thinking?: 'auto' | 'on' | 'off'
   /** Citations opened in the verification dock, in tab order. */
   open?: string[]
   /** Which of the open citations is on screen. */
@@ -194,6 +196,10 @@ export function chatSearch(raw: Raw): ChatSearch {
   // Only the one value the API accepts: a hand-edited `?escalation=yes` is "not asked",
   // not a truthy surprise that spends a second model loop.
   if (first(raw.escalation) === 'auto') search.escalation = 'auto'
+  const thinking = first(raw.thinking)
+  if (thinking === 'auto' || thinking === 'on' || thinking === 'off') {
+    search.thinking = thinking
+  }
   const strict = first(raw.strict)
   if (strict === '0' || strict === 'false') search.strict = false
   const open = listValue(raw.open)

@@ -97,6 +97,7 @@ export function NewChatScreen() {
         candidates: params.candidates,
         max_per_document: params.max_per_document,
         escalation: params.escalation,
+        thinking: params.thinking,
       },
     })
   }
@@ -125,6 +126,8 @@ export function NewChatScreen() {
       onAddDocument={addDocument}
       scopeFull={scopeFull}
       onRemoveDocument={removeDocument}
+      thinking={params.thinking ?? 'auto'}
+      onThinkingChange={(mode) => narrow({ thinking: mode === 'auto' ? undefined : mode })}
       settings={
         <RequestSettings
           value={params}

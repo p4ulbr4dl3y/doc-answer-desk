@@ -8,6 +8,7 @@ import { anchorOffset, coverOwnCard, roomAround, stickyTopInset } from '@/lib/po
 import { AttachPanel, AttachedDocuments } from './attach'
 import { PANEL_PLACE } from './panelPlace'
 import type { DocumentOption } from './DocumentPicker'
+import { ThinkingToggle, type ThinkingMode } from './ThinkingToggle'
 import { Button } from './ui'
 
 /**
@@ -17,6 +18,16 @@ import { Button } from './ui'
 function offsetOf(node: HTMLButtonElement | null): number {
   const form = node?.closest('form')
   return anchorOffset(node, form ?? null)
+}
+
+/**
+ * The distance from the composer's left edge to the trigger, so a left-aligned popover
+ * lines up with the control that opened it.
+ */
+function leftOffsetOf(node: HTMLButtonElement | null): number {
+  const form = node?.closest('form')
+  if (!node || !form) return 0
+  return Math.max(0, Math.round(node.getBoundingClientRect().left - form.getBoundingClientRect().left))
 }
 
 /** Which way a popover leaves the composer, and how much room it has there. */
@@ -48,6 +59,10 @@ type ComposerProps = {
   onRemoveDocument?: (id: string) => void
   /** Extra request controls, rendered inside the settings popover. */
   settings?: ReactNode
+  /** Reasoning / thinking mode of the answerer. */
+  thinking?: ThinkingMode
+  /** Called when the reader changes thinking mode. */
+  onThinkingChange?: (mode: ThinkingMode) => void
 }
 
 /**
@@ -73,7 +88,15 @@ export function Composer({
   scopeFull = false,
   onRemoveDocument,
   settings,
+  thinking = 'auto',
+  onThinkingChange,
 }: ComposerProps) {
+  const [internalThinking, setInternalThinking] = useState<ThinkingMode>('auto')
+  const currentThinking = thinking ?? internalThinking
+  function handleThinkingChange(mode: ThinkingMode) {
+    setInternalThinking(mode)
+    onThinkingChange?.(mode)
+  }
   const blocked = pending || disabled || value.trim().length === 0
   // A phone that opens the keyboard before the reader has chosen a question hides the
   // corpus behind it; a device without a touch screen can take the focus immediately.
@@ -187,7 +210,7 @@ export function Composer({
   }
 
   function openPicker(node: HTMLButtonElement | null) {
-    setAnchor((prev) => ({ ...prev, picker: offsetOf(node) }))
+    setAnchor((prev) => ({ ...prev, picker: leftOffsetOf(node) }))
     setRoom((prev) => ({ ...prev, picker: roomAt(node) }))
   }
 
@@ -277,66 +300,65 @@ export function Composer({
       ) : null}
 
       <div className="flex items-center gap-2 px-2 pb-1.5">
-        {/* The left side keeps the row's growth, so the action stays on the right edge.
-            `min-h-9` holds the row's height either way: the buttons are 36px, and the one
-            sentence the wait needs is shorter than that but must not shorten the panel.
-            The wait itself is described by `LiveSteps`, above the answer: a second clock
-            in the composer counted the same seconds and read as a second process. */}
+        {/* The left block of modifiers: attach button, thinking mode popover trigger,
+            or the wait notice while answering. `mr-auto` pushes the action controls to the right. */}
         <div className="mr-auto flex min-h-9 min-w-0 flex-wrap items-center gap-2">
           {pending ? (
             <span className="px-1.5 text-caption leading-5 text-ink-faint">
               Следующий вопрос — после ответа.
             </span>
-          ) : null}
+          ) : (
+            <>
+              {offered.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="md"
+                  ref={triggerRef}
+                  aria-expanded={picker}
+                  aria-label="Прикрепить"
+                  title="Прикрепить документ"
+                  onClick={() => {
+                    setSettingsOpen(false)
+                    openPicker(triggerRef.current)
+                    setPicker((open) => !open)
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    className="size-4"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  {/* A 320px phone cannot hold three labels in the row: the icon stands in,
+                      and `aria-label` above keeps the name. */}
+                  <span className="hidden min-[390px]:inline">Прикрепить</span>
+                </Button>
+              ) : null}
+
+              <ThinkingToggle value={currentThinking} onChange={handleThinkingChange} />
+
+              {scopeFull ? (
+                /* A button that would do nothing is a bug on screen; the sentence is the reason. */
+                <span className="text-caption text-ink-faint" data-scope-full>
+                  Документов в вопросе уже максимум
+                </span>
+              ) : null}
+            </>
+          )}
         </div>
 
-        {scopeFull ? (
-          /* A button that would do nothing is a bug on screen; the sentence is the reason. */
-          <span className="text-caption text-ink-faint" data-scope-full>
-            Документов в вопросе уже максимум
-          </span>
-        ) : null}
-
-        {offered.length > 0 && !pending ? (
+        {settings && !pending ? (
           <Button
             variant="ghost"
             size="md"
-            ref={triggerRef}
-            aria-expanded={picker}
-            /* The name is the words on the button: a voice user who says what they see
-               has to be understood, so the visible «Прикрепить» is the name and the
-               tooltip is the sentence that completes it. */
-            aria-label="Прикрепить"
-            title="Прикрепить документ"
-            onClick={() => {
-              setSettingsOpen(false)
-              openPicker(triggerRef.current)
-              setPicker((open) => !open)
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              className="size-4"
-              aria-hidden="true"
-            >
-              <path
-                d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            {/* A 320px phone cannot hold three labels in the row: the icon stands in,
-                and `aria-label` above keeps the name. */}
-            <span className="hidden min-[390px]:inline">Прикрепить</span>
-          </Button>
-        ) : null}
-
-        {settings && !pending ? (
-          <button
-            type="button"
             ref={settingsTriggerRef}
             aria-expanded={settingsOpen}
             onClick={() => {
@@ -345,9 +367,8 @@ export function Composer({
               setRoom((prev) => ({ ...prev, settings: roomAt(settingsTriggerRef.current) }))
               setSettingsOpen((open) => !open)
             }}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-2 text-small font-medium text-ink-soft transition-colors can-hover:bg-rule/50 can-hover:text-ink md:min-h-9"
           >
-            Настройки
+            <span>Настройки</span>
             <svg
               viewBox="0 0 12 8"
               fill="none"
@@ -366,7 +387,7 @@ export function Composer({
             >
               <path d="M1 1.5 6 6.5l5-5" />
             </svg>
-          </button>
+          </Button>
         ) : null}
 
         {/* Both controls stay mounted, and only `hidden` moves between them. React swaps a
