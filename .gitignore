@@ -21,6 +21,7 @@ data/corpus/
 data/corpus-v2/
 data/doc2seek/
 data/models/
+models/
 data/sessions/
 data/uploads/
 data/cache/
