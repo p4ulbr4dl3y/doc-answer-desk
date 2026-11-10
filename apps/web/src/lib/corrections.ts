@@ -165,6 +165,33 @@ export function removeBlock(draft: PageDraft, id: string): PageDraft {
   return { ...draft, blocks: draft.blocks.filter((block) => block.id !== id) }
 }
 
+/** Insert a recognized region block into draft in reading order by vertical coordinate (y0). */
+export function insertRegionBlock(
+  draft: PageDraft,
+  id: string,
+  type: string,
+  text: string,
+  box: { x0: number; y0: number; x1: number; y1: number },
+): PageDraft {
+  const newBlock = draftBlock({
+    id,
+    type,
+    text,
+    bbox: [box.x0, box.y0, box.x1, box.y1],
+  })
+  const insertIndex = draft.blocks.findIndex((b) => {
+    if (!b.bbox || b.bbox[1] === undefined) return false
+    return b.bbox[1] > box.y0
+  })
+  const updatedBlocks = [...draft.blocks]
+  if (insertIndex === -1) {
+    updatedBlocks.push(newBlock)
+  } else {
+    updatedBlocks.splice(insertIndex, 0, newBlock)
+  }
+  return { ...draft, blocks: updatedBlocks }
+}
+
 /**
  * Whether the draft would change the page.
  *

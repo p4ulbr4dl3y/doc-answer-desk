@@ -5,6 +5,7 @@ import type { CorrectionResult } from '@/components/PageEditor'
 import type { ViewMode } from '@/components/DocumentView'
 import type { DraftBlock } from '@/lib/corrections'
 import type { Block } from '@/lib/document'
+import type { RegionBox } from '@/lib/region'
 
 import { PageDoubt } from '@/components/PageDoubt'
 
@@ -38,6 +39,13 @@ export type PageEditing = {
   onDirtyChange?: (dirty: boolean) => void
   onRegisterSave?: (fn: (() => Promise<void>) | null) => void
   onSaveCurrent?: () => Promise<void>
+  region?: { index: number; box: RegionBox } | null
+  regionBusy?: boolean
+  regionError?: unknown
+  regionTexts?: readonly string[]
+  onReadRegion?: (index: number, box: RegionBox) => void
+  onInsertRegion?: (index: number) => void
+  onDismissRegion?: () => void
 }
 
 /**
@@ -113,6 +121,19 @@ export function ReadingList({
             onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
             onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
             hideBottomActions={true}
+            region={editing.region?.index === page.index ? editing.region.box : null}
+            regionBusy={editing.region?.index === page.index ? editing.regionBusy : false}
+            regionError={editing.region?.index === page.index ? editing.regionError : null}
+            regionTexts={editing.region?.index === page.index ? editing.regionTexts : []}
+            onSelectRegion={
+              editing.allowed && editing.editing === null && editing.onReadRegion
+                ? (box) => editing.onReadRegion?.(page.index, box)
+                : undefined
+            }
+            onInsertRegion={
+              editing.onInsertRegion ? () => editing.onInsertRegion?.(page.index) : undefined
+            }
+            onDismissRegion={editing.onDismissRegion}
           />
         </li>
         )

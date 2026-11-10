@@ -4,6 +4,7 @@ import type { Page, PageBlock } from '@/api/types'
 
 import {
   addBlock,
+  insertRegionBlock,
   isDirty,
   moveBlock,
   removeBlock,
@@ -75,5 +76,24 @@ describe('page drafts', () => {
       ['b', 'text', 'второй'],
       ['new-1', 'text', 'вернули'],
     ])
+  })
+
+  it('inserts region block in vertical reading order by y0', () => {
+    const b1 = { block_id: 'b1', type: 'text', text: 'верх', text_plain: 'верх', bbox: [0, 50, 100, 100], tables: [] }
+    const b2 = { block_id: 'b2', type: 'text', text: 'низ', text_plain: 'низ', bbox: [0, 300, 100, 350], tables: [] }
+    const p = page([b1, b2])
+    const draft = toDraft(p, 0)
+
+    const updated = insertRegionBlock(draft, 'mid', 'title', 'середина', {
+      x0: 10,
+      y0: 150,
+      x1: 90,
+      y1: 200,
+    })
+
+    expect(updated.blocks.map((b) => b.id)).toEqual(['b1', 'mid', 'b2'])
+    expect(updated.blocks[1]?.text).toBe('середина')
+    expect(updated.blocks[1]?.type).toBe('title')
+    expect(updated.blocks[1]?.bbox).toEqual([10, 150, 90, 200])
   })
 })

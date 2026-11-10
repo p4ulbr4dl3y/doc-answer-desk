@@ -128,6 +128,15 @@ export function DocumentScreen() {
     onDirtyChange: editor.setIsDirty,
     onRegisterSave: editor.registerSave,
     onSaveCurrent: editor.saveCurrent,
+    region: editor.region,
+    regionBusy: editor.recognizing,
+    regionError: editor.recognizeError,
+    regionTexts: editor.recognizing
+      ? []
+      : (editor.recognizeData?.blocks ?? []).map((block) => block.text),
+    onReadRegion: editor.readRegion,
+    onInsertRegion: editor.insertRegion,
+    onDismissRegion: editor.dismissRegion,
   }
 
   // A document that is not there is a verdict, not a screen. It used to render the whole

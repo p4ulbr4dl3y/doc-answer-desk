@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { pageHasNoRaster, usePageRaster } from '@/api/queries'
 import type { Page } from '@/api/types'
 import type { Block } from '@/lib/document'
+import type { RegionBox } from '@/lib/region'
 
 import { TextBlocks } from './blocks'
 import { ScanPage } from './ScanPage'
@@ -23,6 +24,14 @@ export type PageScan = {
   flat?: boolean
   onSaveBlock?: (blockId: string, text: string, type: string) => Promise<boolean>
   onDeleteBlock?: (blockId: string) => Promise<boolean>
+  region?: RegionBox | null
+  regionBusy?: boolean
+  regionError?: unknown
+  regionTexts?: readonly string[]
+  onSelectRegion?: (box: RegionBox) => void
+  onInsertRegion?: () => void
+  onAddRegionBlock?: (text: string, type: string, box: RegionBox) => Promise<boolean>
+  onDismissRegion?: () => void
 }
 
 const VIEW_MODES: readonly { value: ViewMode; label: string }[] = [
@@ -136,6 +145,14 @@ function PagedText({
           flat={scan.flat}
           onSaveBlock={scan.onSaveBlock}
           onDeleteBlock={scan.onDeleteBlock}
+          region={scan.region}
+          regionBusy={scan.regionBusy}
+          regionError={scan.regionError}
+          regionTexts={scan.regionTexts}
+          onSelectRegion={scan.onSelectRegion}
+          onInsertRegion={scan.onInsertRegion}
+          onAddRegionBlock={scan.onAddRegionBlock}
+          onDismissRegion={scan.onDismissRegion}
         />
       ) : null}
       {shown === 'split' ? (
@@ -150,6 +167,14 @@ function PagedText({
               flat={scan.flat}
               onSaveBlock={scan.onSaveBlock}
               onDeleteBlock={scan.onDeleteBlock}
+              region={scan.region}
+              regionBusy={scan.regionBusy}
+              regionError={scan.regionError}
+              regionTexts={scan.regionTexts}
+              onSelectRegion={scan.onSelectRegion}
+              onInsertRegion={scan.onInsertRegion}
+              onAddRegionBlock={scan.onAddRegionBlock}
+              onDismissRegion={scan.onDismissRegion}
             />
           </div>
         </div>

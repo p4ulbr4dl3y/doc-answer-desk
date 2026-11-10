@@ -284,4 +284,70 @@ describe('ScanPage', () => {
 
     expect(onDeleteBlock).toHaveBeenCalledWith('b1')
   })
+
+  it('renders region popover with spinner when region is busy', () => {
+    mockImage()
+    render(
+      <ScanPage
+        documentId="doc-1"
+        page={PAGE}
+        region={{ x0: 100, y0: 200, x1: 300, y1: 400 }}
+        regionBusy={true}
+      />,
+    )
+
+    const popover = document.querySelector('[data-region-popover="true"]')
+    expect(popover).toBeInTheDocument()
+    expect(screen.getAllByText('Читаю область…').length).toBeGreaterThan(0)
+  })
+
+  it('renders region popover with recognized text and adds block', async () => {
+    mockImage()
+    const onAddRegionBlock = vi.fn().mockResolvedValue(true)
+    const onDismissRegion = vi.fn()
+    const region = { x0: 100, y0: 200, x1: 300, y1: 400 }
+
+    render(
+      <ScanPage
+        documentId="doc-1"
+        page={PAGE}
+        region={region}
+        regionBusy={false}
+        regionTexts={['Распознанный заголовок']}
+        onAddRegionBlock={onAddRegionBlock}
+        onDismissRegion={onDismissRegion}
+      />,
+    )
+
+    const popover = document.querySelector('[data-region-popover="true"]')
+    expect(popover).toBeInTheDocument()
+
+    const textarea = screen.getByPlaceholderText('Текст блока...') as HTMLTextAreaElement
+    expect(textarea.value).toBe('Распознанный заголовок')
+
+    const addBtn = screen.getByRole('button', { name: 'Добавить блок' })
+    fireEvent.click(addBtn)
+
+    expect(onAddRegionBlock).toHaveBeenCalledWith(
+      'Распознанный заголовок',
+      'text',
+      region,
+    )
+  })
+
+  it('dismisses region on Escape', () => {
+    mockImage()
+    const onDismissRegion = vi.fn()
+    render(
+      <ScanPage
+        documentId="doc-1"
+        page={PAGE}
+        region={{ x0: 100, y0: 200, x1: 300, y1: 400 }}
+        onDismissRegion={onDismissRegion}
+      />,
+    )
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onDismissRegion).toHaveBeenCalled()
+  })
 })

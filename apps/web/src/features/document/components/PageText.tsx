@@ -3,8 +3,17 @@ import { DocumentView } from '@/components/DocumentView'
 import type { ViewMode } from '@/components/DocumentView'
 import { PageCorrection } from '@/components/PageCorrection'
 import type { CorrectionResult } from '@/components/PageEditor'
-import { toDraft, toLayoutBody, setText, setType, removeBlock, type DraftBlock } from '@/lib/corrections'
+import {
+  toDraft,
+  toLayoutBody,
+  setText,
+  setType,
+  removeBlock,
+  insertRegionBlock,
+  type DraftBlock,
+} from '@/lib/corrections'
 import type { Block } from '@/lib/document'
+import type { RegionBox } from '@/lib/region'
 
 import { EmptyPageText } from './parts'
 
@@ -42,6 +51,13 @@ export function PageText({
   onDirtyChange,
   onRegisterSave,
   hideBottomActions,
+  region,
+  regionBusy,
+  regionError,
+  regionTexts,
+  onSelectRegion,
+  onInsertRegion,
+  onDismissRegion,
 }: {
   page: Page
   blocks: Block[]
@@ -68,6 +84,13 @@ export function PageText({
   onDirtyChange?: (dirty: boolean) => void
   onRegisterSave?: (fn: (() => Promise<void>) | null) => void
   hideBottomActions?: boolean
+  region?: RegionBox | null
+  regionBusy?: boolean
+  regionError?: unknown
+  regionTexts?: readonly string[]
+  onSelectRegion?: (box: RegionBox) => void
+  onInsertRegion?: () => void
+  onDismissRegion?: () => void
 }) {
   return (
     <PageCorrection
@@ -123,6 +146,27 @@ export function PageText({
                     ? async (blockId: string) => {
                         const revision = row?.revision ?? 0
                         const draft = removeBlock(toDraft(page, revision), blockId)
+                        const res = await onSave(toLayoutBody(draft))
+                        return res.saved
+                      }
+                    : undefined,
+                  region,
+                  regionBusy,
+                  regionError,
+                  regionTexts,
+                  onSelectRegion,
+                  onInsertRegion,
+                  onDismissRegion,
+                  onAddRegionBlock: allowed
+                    ? async (text: string, type: string, box: RegionBox) => {
+                        const revision = row?.revision ?? 0
+                        const draft = insertRegionBlock(
+                          toDraft(page, revision),
+                          `${page.index}:${box.y0}:${Date.now()}`,
+                          type,
+                          text,
+                          box,
+                        )
                         const res = await onSave(toLayoutBody(draft))
                         return res.saved
                       }
