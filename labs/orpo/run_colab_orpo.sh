@@ -2,13 +2,16 @@
 # run_colab_orpo.sh — One-command ORPO training for Qwen3-1.7B on Google Colab T4 GPU
 set -euo pipefail
 
-SESSION="${1:-orpo-qwen3}"
+SESSION="${1:-rag}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DATASET="${REPO_ROOT}/labs/orpo/data/orpo_pairs.jsonl"
 SCRIPT="${REPO_ROOT}/labs/orpo/train_orpo_qwen3.py"
+HF_TOKEN="${HF_TOKEN:-$(grep -E '^export HF_TOKEN=' ~/.zshrc 2>/dev/null | head -n1 | cut -d'=' -f2 | tr -d '\"'\'')}"
+HUB_REPO="p4ulbr4dl3y/Qwen3-1.7B-ORPO-GGUF"
 
 echo "=== ORPO Qwen3-1.7B Colab Automation ==="
 echo "Session: ${SESSION}"
+echo "HuggingFace Hub Repo: ${HUB_REPO}"
 
 # 1. Verify dataset exists
 if [[ ! -f "${DATASET}" ]]; then
@@ -35,7 +38,7 @@ colab upload -s "${SESSION}" "${DATASET}" /content/labs/orpo/data/orpo_pairs.jso
 
 # 5. Run training and GGUF export (with extended timeout)
 echo "Starting ORPO training on remote T4 GPU (estimated: 12-15 minutes)..."
-echo '!python /content/train_orpo_qwen3.py --data /content/labs/orpo/data/orpo_pairs.jsonl --export-dir /content/models/exported-orpo' | colab exec -s "${SESSION}" --timeout 1800
+echo "!python /content/train_orpo_qwen3.py --data /content/labs/orpo/data/orpo_pairs.jsonl --export-dir /content/models/exported-orpo --hub-repo ${HUB_REPO}" | colab exec -s "${SESSION}" --env "HF_TOKEN=${HF_TOKEN}" --timeout 1800
 
 # 6. Download the resulting GGUF model
 echo "Downloading exported GGUF model to local repo..."

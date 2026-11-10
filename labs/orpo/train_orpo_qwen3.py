@@ -79,6 +79,16 @@ def parse_args() -> argparse.Namespace:
         help="Target filename for exported GGUF model",
     )
     parser.add_argument(
+        "--hub-repo",
+        default="",
+        help="Optional HuggingFace Hub repo to push exported GGUF (e.g. p4ulbr4dl3y/Qwen3-1.7B-ORPO-GGUF)",
+    )
+    parser.add_argument(
+        "--hf-token",
+        default="",
+        help="HuggingFace API token (falls back to HF_TOKEN env var)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Validate dataset formatting without loading weights or training (for CPU/CI check)",
@@ -280,6 +290,35 @@ def main() -> None:
         merged_16bit_dir = export_dir / "merged_16bit"
         model.save_pretrained_merged(str(merged_16bit_dir), tokenizer, save_method="merged_16bit")
         print(f"Merged 16-bit model saved to {merged_16bit_dir}")
+
+    # Optional Push to HuggingFace Hub
+    if args.hub_repo:
+        hf_token = args.hf_token or os.environ.get("HF_TOKEN")
+        print(f"\nPushing exported GGUF to Hugging Face Hub: {args.hub_repo}...")
+        try:
+            model.push_to_hub_gguf(
+                args.hub_repo,
+                tokenizer,
+                quantization_method="q4_k_m",
+                token=hf_token,
+            )
+            print(f"Successfully pushed to HF: https://huggingface.co/{args.hub_repo}")
+        except Exception as exc:
+            print(f"Warning: push_to_hub_gguf failed ({exc}). Trying huggingface_hub HfApi...")
+            try:
+                from huggingface_hub import HfApi
+                api = HfApi(token=hf_token)
+                api.create_repo(repo_id=args.hub_repo, repo_type="model", exist_ok=True)
+                if target_gguf.exists():
+                    api.upload_file(
+                        path_or_fileobj=str(target_gguf),
+                        path_in_repo=target_gguf.name,
+                        repo_id=args.hub_repo,
+                        repo_type="model",
+                    )
+                    print(f"Uploaded {target_gguf.name} via HfApi to https://huggingface.co/{args.hub_repo}")
+            except Exception as hf_exc:
+                print(f"Failed HfApi fallback upload: {hf_exc}")
 
     print("\n=== PIPELINE RUN COMPLETE ===")
 
