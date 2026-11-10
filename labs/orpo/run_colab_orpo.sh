@@ -28,31 +28,18 @@ echo "Installing Unsloth and TRL on remote runtime..."
 echo '!pip install -q unsloth "trl>=0.8.6" peft accelerate bitsandbytes' | colab exec -s "${SESSION}"
 
 # 4. Upload dataset and training script
-echo "Uploading training scripts and dataset to /content/labs/orpo..."
+echo "Uploading training script and dataset..."
+colab upload -s "${SESSION}" "${SCRIPT}" /content/train_orpo_qwen3.py
 echo '!mkdir -p /content/labs/orpo/data /content/models/exported-orpo' | colab exec -s "${SESSION}"
-colab exec -s "${SESSION}" -f "${SCRIPT}" < /dev/null || true
+colab upload -s "${SESSION}" "${DATASET}" /content/labs/orpo/data/orpo_pairs.jsonl
 
-# Direct upload via python snippet in colab exec
-python3 -c "
-import subprocess, sys
-session = '${SESSION}'
-data_file = '${DATASET}'
-print('Streaming dataset to Colab session...')
-with open(data_file, 'rb') as f:
-    content = f.read().decode('utf-8')
-# Write remote file
-code = f'''with open('/content/labs/orpo/data/orpo_pairs.jsonl', 'w', encoding='utf-8') as f:
-    f.write({repr(content)})
-print('Dataset uploaded successfully to /content/labs/orpo/data/orpo_pairs.jsonl')
-'''
-proc = subprocess.run(['colab', 'exec', '-s', session], input=code.encode('utf-8'), capture_output=True, text=True)
-print(proc.stdout)
-if proc.returncode != 0:
-    print(proc.stderr, file=sys.stderr)
-"
+# 5. Run training and GGUF export (with extended timeout)
+echo "Starting ORPO training on remote T4 GPU (estimated: 12-15 minutes)..."
+echo '!python /content/train_orpo_qwen3.py --data /content/labs/orpo/data/orpo_pairs.jsonl --export-dir /content/models/exported-orpo' | colab exec -s "${SESSION}" --timeout 1800
 
-# 5. Run training and GGUF export
-echo "Starting ORPO training on remote T4 GPU..."
-echo '!python /content/train_orpo_qwen3.py --data /content/labs/orpo/data/orpo_pairs.jsonl --export-dir /content/models/exported-orpo' | colab exec -s "${SESSION}"
+# 6. Download the resulting GGUF model
+echo "Downloading exported GGUF model to local repo..."
+mkdir -p "${REPO_ROOT}/models/gguf"
+colab download -s "${SESSION}" /content/models/exported-orpo/Qwen3-1.7B-ORPO-Q4_K_M.gguf "${REPO_ROOT}/models/gguf/Qwen3-1.7B-ORPO-Q4_K_M.gguf" || true
 
 echo "=== Training and GGUF export finished! ==="
