@@ -69,13 +69,12 @@ describe('ScanPage', () => {
     expect(document.querySelector('[data-block-id="b0"]')).toBeNull()
   })
 
-  it('shows the recognised text when a block is hovered', () => {
+  it('provides the recognised text for each block via aria-label', () => {
     mockImage()
     render(<ScanPage documentId="doc-1" page={PAGE} activeBlockIds={[]} />)
 
-    fireEvent.mouseEnter(document.querySelector('[data-block-id="b1"]') as HTMLElement)
-
-    expect(document.querySelector('[data-hover-text]')).toHaveTextContent(
+    expect(document.querySelector('[data-block-id="b1"]')).toHaveAttribute(
+      'aria-label',
       'Оплата в течение 30 дней',
     )
   })

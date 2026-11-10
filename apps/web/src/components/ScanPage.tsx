@@ -61,7 +61,7 @@ export function ScanPage({
 }) {
   const image = usePageImage(documentId, page.index)
   const url = useBlobUrl(image.data)
-  const [hovered, setHovered] = useState<{ id: string; text: string } | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
   /** The drag in progress, in page fractions; `null` between drags. */
   const [drag, setDrag] = useState<{ from: FractionRect; to: FractionRect } | null>(null)
@@ -233,7 +233,7 @@ export function ScanPage({
                 const highlighted = active.has(block.block_id)
                 // A stale hover survives the switch into selecting (the pointer is still
                 // over the same line), so the guard is on the mode, not on the state.
-                const underCursor = !onSelectRegion && hovered?.id === block.block_id
+                const underCursor = !onSelectRegion && hovered === block.block_id
                 return (
                   <rect
                     key={block.block_id}
@@ -243,6 +243,7 @@ export function ScanPage({
                     y={rect.y}
                     width={rect.width}
                     height={rect.height}
+                    aria-label={block.text}
                     data-block-id={block.block_id}
                     data-active={highlighted ? 'true' : undefined}
                     fill={
@@ -268,12 +269,10 @@ export function ScanPage({
                     onMouseEnter={
                       onSelectRegion
                         ? undefined
-                        : () => setHovered({ id: block.block_id, text: block.text })
+                        : () => setHovered(block.block_id)
                     }
                     onMouseLeave={onSelectRegion ? undefined : () => setHovered(null)}
-                  >
-                    <title>{block.text}</title>
-                  </rect>
+                  />
                 )
               })}
               {dragged && dragged.width > 0 && dragged.height > 0 ? (
@@ -307,14 +306,6 @@ export function ScanPage({
                 />
               ) : null}
             </svg>
-          ) : null}
-          {hovered ? (
-            <p
-              data-hover-text="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 max-h-24 overflow-hidden bg-ink/90 px-2 py-1 text-caption text-sheet"
-            >
-              {hovered.text}
-            </p>
           ) : null}
         </figure>
       ) : null}
