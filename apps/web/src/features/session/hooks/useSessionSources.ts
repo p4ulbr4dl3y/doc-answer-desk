@@ -48,10 +48,15 @@ export function useSessionSources({
   // Tabs are links: the same dialogue can be reopened with both sources on screen.
   const byKey = useMemo(() => {
     const map = new Map<string, Citation>()
-    for (const message of shown) {
-      for (const citation of message.citations) map.set(citationKey(citation), citation)
+    const register = (citation: Citation) => {
+      map.set(citationKey(citation), citation)
+      const legacyKey = `${citation.document_id}:${citation.page_from}:${citation.page_to}`
+      if (!map.has(legacyKey)) map.set(legacyKey, citation)
     }
-    for (const citation of fromLive) map.set(citationKey(citation), citation)
+    for (const message of shown) {
+      for (const citation of message.citations) register(citation)
+    }
+    for (const citation of fromLive) register(citation)
     return map
   }, [shown, fromLive])
 
@@ -67,12 +72,12 @@ export function useSessionSources({
     // so the boundary was being reconstructed from text that no longer showed it.
     const number = (citations: readonly Citation[], question: string) => {
       citations.forEach((citation, index) => {
-        meta.set(
-          citationKey(citation),
-          citation.claim
-            ? { number: index + 1, question, claim: citation.claim }
-            : { number: index + 1, question },
-        )
+        const item: SourceMeta = citation.claim
+          ? { number: index + 1, question, claim: citation.claim }
+          : { number: index + 1, question }
+        meta.set(citationKey(citation), item)
+        const legacyKey = `${citation.document_id}:${citation.page_from}:${citation.page_to}`
+        if (!meta.has(legacyKey)) meta.set(legacyKey, item)
       })
     }
     let question = ''
@@ -96,12 +101,12 @@ export function useSessionSources({
     if (!answer) return meta
     const question = live?.query ?? ''
     answer.citations.forEach((citation, index) => {
-      meta.set(
-        citationKey(citation),
-        citation.claim
-          ? { number: index + 1, question, claim: citation.claim }
-          : { number: index + 1, question },
-      )
+      const item: SourceMeta = citation.claim
+        ? { number: index + 1, question, claim: citation.claim }
+        : { number: index + 1, question }
+      meta.set(citationKey(citation), item)
+      const legacyKey = `${citation.document_id}:${citation.page_from}:${citation.page_to}`
+      if (!meta.has(legacyKey)) meta.set(legacyKey, item)
     })
     return meta
   }, [live?.answer?.answer, live?.query])

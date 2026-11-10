@@ -258,7 +258,13 @@ export function Answer({
                     label={ref?.title ?? (missing ? GONE : 'Документ')}
                     page={pageOf(citation)}
                     missing={missing}
-                    active={activeKeys?.has(citationKey(citation)) ?? false}
+                    active={
+                      (activeKeys?.has(citationKey(citation)) ||
+                        activeKeys?.has(
+                          `${citation.document_id}:${citation.page_from}:${citation.page_to}`,
+                        )) ??
+                      false
+                    }
                     onSelect={onSelect}
                   />
                 )

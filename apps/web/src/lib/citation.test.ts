@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Citation } from '@/api/types'
 
-import { citationPath, citationUrl } from './citation'
+import { citationKey, citationPath, citationUrl } from './citation'
 
 const citation: Citation = {
   block_ids: [],
@@ -34,5 +34,23 @@ describe('citationUrl', () => {
     expect(citationUrl(citation, 'http://127.0.0.1:5173')).toBe(
       'http://127.0.0.1:5173/corpus/doc-1?page_from=0&page_to=2',
     )
+  })
+})
+
+describe('citationKey', () => {
+  it('includes document id, page range, and chunk id', () => {
+    expect(citationKey(citation)).toBe('doc-1:0:2:chunk-1')
+  })
+
+  it('distinguishes two citations on the same page of the same document', () => {
+    const first = { ...citation, page_from: 1, page_to: 1, chunk_id: 'chunk-a' }
+    const second = { ...citation, page_from: 1, page_to: 1, chunk_id: 'chunk-b' }
+    expect(citationKey(first)).toBe('doc-1:1:1:chunk-a')
+    expect(citationKey(second)).toBe('doc-1:1:1:chunk-b')
+    expect(citationKey(first)).not.toBe(citationKey(second))
+  })
+
+  it('falls back to page range when chunk id is empty', () => {
+    expect(citationKey({ ...citation, chunk_id: '' })).toBe('doc-1:0:2')
   })
 })

@@ -33,11 +33,24 @@ export function useCitationTabs({
   const openKeys = Array.isArray(open) ? open : []
   // The list below each answer marks the rows the panel is showing: the panel counts from
   // the answer, and the list has to agree with it without the reader counting.
-  const openKeySet = useMemo(() => new Set(Array.isArray(open) ? open : []), [open])
+  const openKeySet = useMemo(() => {
+    const set = new Set<string>()
+    for (const key of Array.isArray(open) ? open : []) {
+      set.add(key)
+      const citation = byKey.get(key)
+      if (citation) set.add(citationKey(citation))
+    }
+    return set
+  }, [open, byKey])
   const openCitations = openKeys
     .map((key) => byKey.get(key))
     .filter((citation): citation is Citation => citation !== undefined)
-  const activeKey = openCitations.some((citation) => citationKey(citation) === tab)
+  const activeKey = openCitations.some((citation) => {
+    const key = citationKey(citation)
+    return (
+      key === tab || `${citation.document_id}:${citation.page_from}:${citation.page_to}` === tab
+    )
+  })
     ? (tab ?? null)
     : openCitations.length > 0
       ? citationKey(openCitations[openCitations.length - 1]!)

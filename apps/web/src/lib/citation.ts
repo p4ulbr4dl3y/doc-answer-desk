@@ -1,11 +1,12 @@
 import type { Citation } from '@/api/types'
 
 /**
- * A citation's address in a link and in a tab. The page window is part of it: the same
- * document opened at two passages is two tabs, and reopening one must not create a third.
+ * A citation's address in a link and in a tab. The chunk id is part of it: two passages
+ * on the same page are two tabs, and reopening one must not overwrite the other.
  */
 export function citationKey(citation: Citation): string {
-  return `${citation.document_id}:${citation.page_from}:${citation.page_to}`
+  const chunk = citation.chunk_id ? `:${citation.chunk_id}` : ''
+  return `${citation.document_id}:${citation.page_from}:${citation.page_to}${chunk}`
 }
 
 /**

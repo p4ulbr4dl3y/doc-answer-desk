@@ -64,7 +64,14 @@ export function VerificationDock({
   onCloseAll: () => void
   className?: string
 }) {
-  const active = open.find((citation) => citationKey(citation) === activeKey) ?? open.at(-1)
+  const active =
+    open.find((citation) => {
+      const key = citationKey(citation)
+      return (
+        key === activeKey ||
+        `${citation.document_id}:${citation.page_from}:${citation.page_to}` === activeKey
+      )
+    }) ?? open.at(-1)
   const activeTab = active ? citationKey(active) : null
 
   // Enter and C are what a reader reaches for once they have read: the page, and the text.
