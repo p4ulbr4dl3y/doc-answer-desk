@@ -59,13 +59,35 @@ stages:
       batch: 8
   - port: answerer
     plugin: plain
+    escalate_to: rewrite
     config:
       base_url: "http://answerer:8081"
       api_key: "replace-this-with-a-random-key"
-      model: LFM3-1.7B
+      model: Qwen3-1.7B-DPO
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      json_verdict: true
+      json_schema: true
+      thinking: auto
+      temperature: 0.2
       max_tokens: 400
       max_hits: 8
       max_hit_chars: 3200
-      max_context_chars: 12000
+      max_context_chars: 24000
+      max_history_tokens: 1500
+  - port: answerer
+    id: rewrite
+    plugin: rewrite
+    config:
+      base_url: "http://answerer:8081"
+      api_key: "replace-this-with-a-random-key"
+      model: Qwen3-1.7B-DPO
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      json_verdict: true
+      json_schema: true
+      num_queries: 2
+      temperature: 0.2
+      max_tokens: 400
+      max_hits: 8
+      max_hit_chars: 3200
+      max_context_chars: 24000
       max_history_tokens: 1500
