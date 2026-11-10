@@ -322,41 +322,39 @@ export function ScanPage({
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
           }`}
         >
-          {/* The expand icon floats in the corner and stays sticky when scrolling the scan.
-              Negative margin ensures it takes zero height in normal flow so the scan bitmap
-              starts at y=0, exactly level with the text pane beside it. */}
+          {/* The expand icon floats in the top-right corner of the scan itself.
+              Absolute positioning ensures it sits on the bitmap without pushing the scan
+              down or detaching into margins/headers when scrolling. */}
           {expandable ? (
-            <div className="pointer-events-none sticky top-2 z-10 -mb-11 flex justify-end pr-2 md:-mb-8">
-              <button
-                ref={expandRef}
-                type="button"
-                aria-label="Развернуть скан"
-                title="Развернуть скан"
-                /* The figure below starts a region drag from a pointer down; the button is
-                   a control, so the drag must not begin under it. */
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setExpanded(true)
-                }}
-                /* On a desktop the button stays hidden until the pointer or keyboard arrives.
-                   On touch screens without hover it remains visible. */
-                className="pointer-events-auto flex size-11 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink md:size-8"
+            <button
+              ref={expandRef}
+              type="button"
+              aria-label="Развернуть скан"
+              title="Развернуть скан"
+              /* The figure below starts a region drag from a pointer down; the button is
+                 a control, so the drag must not begin under it. */
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                setExpanded(true)
+              }}
+              /* On a desktop the button stays hidden until the pointer or keyboard arrives.
+                 On touch screens without hover it remains visible. */
+              className="pointer-events-auto absolute right-2 top-2 z-10 flex size-11 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink md:size-8"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-4 md:size-3.5"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="size-4 md:size-3.5"
-                  aria-hidden="true"
-                >
-                  <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
-                </svg>
-              </button>
-            </div>
+                <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
+              </svg>
+            </button>
           ) : null}
           <img
             src={url}
