@@ -271,14 +271,8 @@ export function ScanPage({
             onSelectRegion
               ? (event) => {
                   didDragRef.current = false
-                  capturePointer(event.currentTarget, event.pointerId)
                   const at = point(event)
                   dragRef.current = { from: at, to: at }
-                  setHovered(null)
-                  setCursor(null)
-                  setPinned(null)
-                  if (region && onDismissRegion) onDismissRegion()
-                  setDrag(dragRef.current)
                 }
               : undefined
           }
@@ -287,14 +281,21 @@ export function ScanPage({
               ? (event) => {
                   if (!dragRef.current) return
                   const at = point(event)
-                  if (
+                  const moved =
                     Math.abs(dragRef.current.from.x - at.x) > 0.01 ||
                     Math.abs(dragRef.current.from.y - at.y) > 0.01
-                  ) {
+                  if (moved) {
+                    if (!didDragRef.current) {
+                      capturePointer(event.currentTarget, event.pointerId)
+                      setHovered(null)
+                      setCursor(null)
+                      setPinned(null)
+                      if (region && onDismissRegion) onDismissRegion()
+                    }
                     didDragRef.current = true
+                    dragRef.current = { from: dragRef.current.from, to: at }
+                    setDrag(dragRef.current)
                   }
-                  dragRef.current = { from: dragRef.current.from, to: at }
-                  setDrag(dragRef.current)
                 }
               : undefined
           }
@@ -308,12 +309,13 @@ export function ScanPage({
                     setTimeout(() => {
                       didDragRef.current = false
                     }, 100)
+                    if (started) {
+                      const box = regionBox(page, started.from, point(event))
+                      if (box) onSelectRegion(box)
+                    }
                   }
                   setHovered(null)
                   setCursor(null)
-                  if (!started) return
-                  const box = regionBox(page, started.from, point(event))
-                  if (box) onSelectRegion(box)
                 }
               : undefined
           }
