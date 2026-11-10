@@ -8,6 +8,7 @@ export type MenuItem = {
   onSelect: () => void
   /** Destructive actions read in rust and never sit first in the list. */
   danger?: boolean
+  disabled?: boolean
 }
 
 /**
@@ -102,8 +103,10 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 key={item.label}
                 type="button"
                 role="menuitem"
+                disabled={item.disabled}
                 autoFocus={index === 0}
                 onClick={() => {
+                  if (item.disabled) return
                   setOpen(false)
                   item.onSelect()
                 }}
@@ -113,9 +116,11 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                 // That fill and its marker stroke are the whole focus mark; the app's ink
                 // ring would draw a second frame around them (DESIGN §5, §7).
                 className={`flex min-h-11 w-full items-center whitespace-nowrap rounded-control px-2.5 py-1.5 text-left text-small transition-colors md:min-h-0 ${
-                  item.danger
-                    ? `text-rust ${OPTION_HOVER} focus-visible:bg-rust-soft focus-visible:outline-none`
-                    : `text-ink ${OPTION_HOVER} focus-visible:bg-marker-soft/60 focus-visible:outline-none`
+                  item.disabled
+                    ? 'cursor-not-allowed text-ink-faint'
+                    : item.danger
+                      ? `text-rust ${OPTION_HOVER} focus-visible:bg-rust-soft focus-visible:outline-none`
+                      : `text-ink ${OPTION_HOVER} focus-visible:bg-marker-soft/60 focus-visible:outline-none`
                 }`}
               >
                 {item.label}

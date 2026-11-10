@@ -77,6 +77,17 @@ describe('stickyTopInset', () => {
     expect(stickyTopInset()).toBe(57)
   })
 
+  it('measures stacked sticky chrome under the masthead', () => {
+    header('sticky', 56)
+    const toolbar = document.createElement('div')
+    toolbar.setAttribute('data-sticky-chrome', 'true')
+    toolbar.style.position = 'sticky'
+    toolbar.getBoundingClientRect = () =>
+      ({ top: 56, bottom: 104, left: 0, right: 0, width: 0, height: 48 }) as DOMRect
+    document.body.append(toolbar)
+    expect(stickyTopInset()).toBe(104)
+  })
+
   afterEach(() => document.body.replaceChildren())
 
   it('ignores headers that do not pin to the window top', () => {

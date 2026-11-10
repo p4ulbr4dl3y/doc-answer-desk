@@ -55,6 +55,7 @@ export function ScanPage({
   activeBlockIds = [],
   expandable = false,
   flat = false,
+  stickyOffset = 'window',
   scrollToActive = true,
   region = null,
   regionBusy = false,
@@ -73,6 +74,8 @@ export function ScanPage({
   expandable?: boolean
   /** Inside a page sheet the scan needs no frame of its own. */
   flat?: boolean
+  /** Whether sticky offset tracks the window chrome or an internal pane container. */
+  stickyOffset?: 'pane' | 'window'
   /** A split follows the text itself; scrolling to the active box would fight that. */
   scrollToActive?: boolean
   /** The rectangle this page already had read, in page units, so it stays on the scan. */
@@ -316,22 +319,20 @@ export function ScanPage({
                 }
               : undefined
           }
-          className={`group group/scan relative block w-full max-w-full select-none ${
+          className={`group group/scan isolate relative block w-full max-w-full select-none ${
             flat ? '' : 'border border-rule bg-paper'
           } ${expandable && !onSelectRegion ? 'cursor-zoom-in' : ''} ${
             onSelectRegion ? 'cursor-crosshair touch-none' : ''
           }`}
         >
-          <div className="relative block w-full leading-none">
-            <img
-              src={url}
-              alt={`Скан, ${pageLabel(page.index, page.index)}`}
-              className="block w-full"
-              data-scan-image="true"
-            />
-            {/* The expand icon floats in the top-right corner of the scan itself.
-                Enclosed in a relative block leading-none wrapper to prevent baseline gap. */}
-            {expandable ? (
+          {expandable ? (
+            <div
+              className={`pointer-events-none sticky z-10 -mb-10 flex justify-end pr-2 pt-2 ${
+                stickyOffset === 'pane'
+                  ? 'top-0'
+                  : 'top-[calc(env(safe-area-inset-top)+3rem)] md:top-[6.5rem]'
+              }`}
+            >
               <button
                 ref={expandRef}
                 type="button"
@@ -346,7 +347,7 @@ export function ScanPage({
                 }}
                 /* On a desktop the button stays hidden until the pointer or keyboard arrives.
                    On touch screens without hover it remains visible. */
-                className="pointer-events-auto absolute right-2 top-2 z-10 flex size-8 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink"
+                className="pointer-events-auto flex size-8 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -361,7 +362,15 @@ export function ScanPage({
                   <path d="M9 3H3v6M15 21h6v-6M21 9V3h-6M3 15v6h6" />
                 </svg>
               </button>
-            ) : null}
+            </div>
+          ) : null}
+          <div className="relative block w-full leading-none">
+            <img
+              src={url}
+              alt={`Скан, ${pageLabel(page.index, page.index)}`}
+              className="block w-full"
+              data-scan-image="true"
+            />
             {boxes.length > 0 || onSelectRegion || selected ? (
               <svg
                 viewBox="0 0 1 1"

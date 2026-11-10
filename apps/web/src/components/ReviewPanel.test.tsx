@@ -63,11 +63,27 @@ describe('ReviewPanel', () => {
     expect(screen.queryByText(/страниц стоит проверить/)).not.toBeInTheDocument()
   })
 
-  it('says «правок нет» instead of vanishing when every doubtful page is done', () => {
+  it('says «замечаний нет» instead of vanishing when every doubtful page is done', () => {
     render(<ReviewPanel pages={[correction(7, [], 1)]} corrected={1} onGoToPage={() => {}} />)
 
-    expect(screen.getByText(/правок нет/)).toBeInTheDocument()
+    expect(screen.getByText(/замечаний нет/)).toBeInTheDocument()
     expect(screen.getByText('исправлено', { exact: false })).toBeInTheDocument()
+  })
+
+  it('shows in-flight state and disables the button while rebuilding fragments', () => {
+    render(
+      <ReviewPanel
+        pages={[correction(4, [])]}
+        corrected={1}
+        onGoToPage={() => {}}
+        onReindex={() => {}}
+        reindexing
+      />,
+    )
+
+    const button = screen.getByRole('button', { name: 'Пересобираю…' })
+    expect(button).toBeInTheDocument()
+    expect(button).toBeDisabled()
   })
 
   it('offers to rebuild the fragments of a corrected document, and says what it wrote', async () => {

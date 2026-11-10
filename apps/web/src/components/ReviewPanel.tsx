@@ -31,6 +31,7 @@ export function ReviewPanel({
   onGoToPage,
   onReindex,
   reindexed,
+  reindexing,
 }: {
   /** The server's report: one row per page that needs a reader. */
   pages: readonly CorrectionPage[]
@@ -42,6 +43,8 @@ export function ReviewPanel({
   onReindex?: () => void
   /** How many chunks the last rebuild wrote; absent until one ran. */
   reindexed?: number | null
+  /** Rebuild is in flight: disable the button and say what is happening. */
+  reindexing?: boolean
 }) {
   const [open, setOpen] = useState(false)
 
@@ -64,7 +67,7 @@ export function ReviewPanel({
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p id="review-heading" className="text-caption text-ink-soft">
           {doubtful.length === 0 ? (
-            'Разметка: правок нет, все страницы прочитаны человеком'
+            'Разметка: замечаний нет'
           ) : (
             <>
               Разметка: <span className="numeric">{doubtful.length}</span>{' '}
@@ -85,8 +88,14 @@ export function ReviewPanel({
               until they are written again, and this is the only place that says so — next to
               the number of pages it would rebuild from. */}
           {corrected > 0 && onReindex ? (
-            <Button variant="ghost" size="sm" onClick={onReindex} data-review-reindex>
-              Пересобрать фрагменты
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onReindex}
+              disabled={reindexing}
+              data-review-reindex
+            >
+              {reindexing ? 'Пересобираю…' : 'Пересобрать фрагменты'}
             </Button>
           ) : null}
           {reindexed != null ? (

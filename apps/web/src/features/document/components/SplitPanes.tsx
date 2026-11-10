@@ -231,6 +231,7 @@ export function SplitPanes({
                 page={page}
                 expandable
                 flat
+                stickyOffset="pane"
                 activeBlockIds={activeBlockIds}
                 scrollToActive={false}
                 region={region?.index === page.index ? region.box : null}

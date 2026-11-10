@@ -25,7 +25,10 @@ export function FindBar({
   onClose: () => void
 }) {
   return (
-    <div className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper px-1 py-2 md:top-14">
+    <div
+      data-sticky-chrome="true"
+      className="sticky top-[env(safe-area-inset-top)] z-10 -mx-1 bg-paper px-1 py-2 md:top-14"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Найти в тексте документа</span>

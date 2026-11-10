@@ -447,6 +447,7 @@
    */
   .page-sheet {
     position: relative;
+    isolation: isolate;
     width: 100%;
     max-width: var(--container-sheet);
     margin-inline: auto;

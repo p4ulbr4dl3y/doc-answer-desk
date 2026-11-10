@@ -223,6 +223,8 @@ export function DocumentScreen() {
         onRename={actions.startRename}
         onReread={() => actions.setConfirmReread(true)}
         onDelete={() => actions.setConfirmDelete(true)}
+        onReindex={correctedCount > 0 ? () => actions.reindex.mutate() : undefined}
+        reindexing={actions.reindex.isPending}
         source={source}
         editing={editing}
       />
@@ -294,6 +296,7 @@ export function DocumentScreen() {
           onGoToPage={nav.goToPage}
           onReindex={() => actions.reindex.mutate()}
           reindexed={actions.reindex.data?.chunks ?? null}
+          reindexing={actions.reindex.isPending}
         />
       ) : null}
 

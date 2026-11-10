@@ -62,11 +62,11 @@ export function coverOwnCard(box: DOMRect, room: Panel, ideal = PANEL_IDEAL, ins
 export function stickyTopInset(): number {
   if (typeof document === 'undefined') return 0
   let inset = 0
-  for (const node of document.querySelectorAll('header')) {
+  for (const node of document.querySelectorAll('header, [data-sticky-chrome="true"]')) {
     const position = window.getComputedStyle(node).position
     if (position !== 'sticky' && position !== 'fixed') continue
     const rect = node.getBoundingClientRect()
-    if (rect.top > 8) continue
+    if (rect.top > inset + 8) continue
     inset = Math.max(inset, Math.round(rect.bottom))
   }
   return inset

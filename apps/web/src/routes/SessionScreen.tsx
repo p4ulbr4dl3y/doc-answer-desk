@@ -107,7 +107,6 @@ export function SessionScreen() {
         delete next.q
         return next
       },
-      replace: true,
       ...KEEP_PLACE,
     })
     follow()

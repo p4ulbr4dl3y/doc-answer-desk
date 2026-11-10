@@ -84,12 +84,14 @@ export function ReviewCard({
   onGoToPage,
   onReindex,
   reindexed,
+  reindexing,
 }: {
   pages: CorrectionPage[]
   corrected: number
   onGoToPage: (index: number) => void
   onReindex: () => void
   reindexed: number | null
+  reindexing?: boolean
 }) {
   return (
     <div className="mx-auto w-full max-w-sheet">
@@ -99,6 +101,7 @@ export function ReviewCard({
         onGoToPage={onGoToPage}
         onReindex={onReindex}
         reindexed={reindexed}
+        reindexing={reindexing}
       />
     </div>
   )

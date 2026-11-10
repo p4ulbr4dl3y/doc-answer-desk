@@ -22,6 +22,7 @@ export type PageScan = {
   expandable?: boolean
   /** Inside a page sheet the scan needs no frame of its own. */
   flat?: boolean
+  stickyOffset?: 'pane' | 'window'
   onSaveBlock?: (blockId: string, text: string, type: string) => Promise<boolean>
   onDeleteBlock?: (blockId: string) => Promise<boolean>
   region?: RegionBox | null
@@ -142,6 +143,7 @@ function PagedText({
           activeBlockIds={scan.blockIds ?? []}
           expandable={scan.expandable}
           flat={scan.flat}
+          stickyOffset={scan.stickyOffset}
           onSaveBlock={scan.onSaveBlock}
           onDeleteBlock={scan.onDeleteBlock}
           region={scan.region}
@@ -163,6 +165,7 @@ function PagedText({
               activeBlockIds={scan.blockIds ?? []}
               expandable={scan.expandable}
               flat={scan.flat}
+              stickyOffset={scan.stickyOffset}
               onSaveBlock={scan.onSaveBlock}
               onDeleteBlock={scan.onDeleteBlock}
               region={scan.region}

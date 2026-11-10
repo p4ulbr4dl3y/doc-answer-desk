@@ -53,6 +53,8 @@ export function DocumentToolbar({
   onRename,
   onReread,
   onDelete,
+  onReindex,
+  reindexing,
   source,
   editing,
 }: {
@@ -88,6 +90,10 @@ export function DocumentToolbar({
   onRename: () => void
   onReread: () => void
   onDelete: () => void
+  /** Rebuild chunks from corrected pages (ADR-0044); only provided when corrections exist. */
+  onReindex?: () => void
+  /** Rebuild is in flight: disable menu item and show progress. */
+  reindexing?: boolean
   /** The stored source line: its last segment is the file name copied from the menu. */
   source: string
   editing?: PageEditing
@@ -103,6 +109,7 @@ export function DocumentToolbar({
 
   return (
     <div
+      data-sticky-chrome="true"
       className={`flex flex-wrap items-center justify-between gap-2 ${
         searchOpen
           ? ''
@@ -288,6 +295,15 @@ export function DocumentToolbar({
                     label: 'Распознать заново',
                     onSelect: onReread,
                   },
+                  ...(onReindex
+                    ? [
+                        {
+                          label: reindexing ? 'Пересобираю фрагменты…' : 'Пересобрать фрагменты',
+                          disabled: reindexing,
+                          onSelect: onReindex,
+                        },
+                      ]
+                    : []),
                   { label: 'Удалить документ', danger: true, onSelect: onDelete },
                 ]
               : []),
