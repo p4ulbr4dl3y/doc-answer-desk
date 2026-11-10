@@ -84,7 +84,7 @@ stages:
       max_hits: 8
       max_hit_chars: 3200
       max_context_chars: 12000
-      max_history_tokens: 1500
+      max_history_tokens: 0
 
   - port: answerer
     id: rewrite
@@ -97,5 +97,5 @@ stages:
       max_hits: 8
       max_hit_chars: 1500
       max_context_chars: 12000
-      max_history_tokens: 1500
+      max_history_tokens: 0
       num_queries: 3

@@ -67,7 +67,7 @@ stages:
       # слабая, а потому что доказательства не доехали. На стенде 6k дало p50 13.6 с против
       # 25.2 с у 24k; 12k стоит примерно половину разницы и держит качество обучения.
       max_context_chars: 12000
-      max_history_tokens: 1500
+      max_history_tokens: 0
 
   - port: answerer
     id: rewrite
@@ -82,7 +82,7 @@ stages:
       max_hits: 8
       max_hit_chars: 1500
       max_context_chars: 12000
-      max_history_tokens: 1500
+      max_history_tokens: 0
       # Три запроса - это то, что просит промпт; больше парсер не возьмёт, меньше теряет
       # вторую формулировку, которая и вытаскивает факт из соседней страницы.
       num_queries: 3
