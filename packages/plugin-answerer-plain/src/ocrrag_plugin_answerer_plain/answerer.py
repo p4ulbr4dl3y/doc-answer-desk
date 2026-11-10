@@ -300,7 +300,7 @@ class PlainAnswerer:
             log.warning("%s: dropped a textual tool call from the answer", self.name)
         truncated = reply.finish_reason == "length"
         verdict: bool | None = None
-        if self._settings.json_verdict:
+        if self._settings.json_verdict or self._settings.json_thinking:
             parsed = parse_verdict(text)
             if parsed is None:
                 # A provider can ignore `response_format`; the marker path still works.

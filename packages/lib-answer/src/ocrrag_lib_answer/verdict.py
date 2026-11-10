@@ -22,6 +22,16 @@ JSON_INSTRUCTION: Final = (
     "\nЕсли в фрагментах нет точного ответа на запрошенный год/условие — сразу ставь refusal: true."
 )
 
+JSON_INSTRUCTION_THINKING: Final = (
+    "\n\nФормат ответа: один JSON-объект без markdown и без пояснений вне JSON:\n"
+    '{{"thinking": "<краткий анализ: проверка года, дат, субъектов и колонок таблицы>",'
+    ' "refusal": <true, если точных данных нет или условия не совпадают, иначе false>,'
+    ' "answer": "<ответ по правилам выше со ссылками [id], либо краткая причина отказа>"}}'
+    "\nПорядок ключей: сначала thinking, затем refusal (true или false), затем answer."
+    "\nВ thinking обязательно проверь: если в вопросе один год, а в фрагментах другой — зафиксируй несовпадение."
+    "\nЕсли точного ответа на запрошенный год/условие нет — ставь refusal: true."
+)
+
 
 # The schema the decoder is held to when the server can do grammars. It lives next to the parser
 # on purpose: the keys a provider is forced to emit and the keys a parser reads are one decision,
@@ -37,12 +47,24 @@ JSON_SCHEMA: Final[dict[str, Any]] = {
     "required": ["refusal", "answer"],
 }
 
+JSON_SCHEMA_THINKING: Final[dict[str, Any]] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "thinking": {"type": "string"},
+        "refusal": {"type": "boolean"},
+        "answer": {"type": "string"},
+    },
+    "required": ["thinking", "refusal", "answer"],
+}
 
-def json_schema_body() -> dict[str, Any]:
+
+def json_schema_body(*, thinking: bool = False) -> dict[str, Any]:
     """The `response_format` that makes a structured verdict structural rather than hoped for."""
+    schema = JSON_SCHEMA_THINKING if thinking else JSON_SCHEMA
     return {
         "type": "json_schema",
-        "json_schema": {"name": "verdict", "strict": True, "schema": JSON_SCHEMA},
+        "json_schema": {"name": "verdict", "strict": True, "schema": schema},
     }
 
 

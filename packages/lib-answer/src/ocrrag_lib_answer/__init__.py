@@ -40,7 +40,14 @@ from .text import (
     strip_tool_markup,
     truncate_chars,
 )
-from .verdict import JSON_INSTRUCTION, JSON_SCHEMA, json_schema_body, parse_verdict
+from .verdict import (
+    JSON_INSTRUCTION,
+    JSON_INSTRUCTION_THINKING,
+    JSON_SCHEMA,
+    JSON_SCHEMA_THINKING,
+    json_schema_body,
+    parse_verdict,
+)
 
 __all__ = [
     "CITATION_RE",
@@ -48,7 +55,9 @@ __all__ = [
     "EMPTY_ANSWER",
     "EMPTY_RESULT",
     "JSON_INSTRUCTION",
+    "JSON_INSTRUCTION_THINKING",
     "JSON_SCHEMA",
+    "JSON_SCHEMA_THINKING",
     "MISSING_INFO_RE",
     "QUOTED_PREFIX",
     "REFUSAL_RE",

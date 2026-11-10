@@ -600,6 +600,36 @@ async def test_the_grammar_asks_for_exactly_the_keys_the_parser_reads():
     assert answer.refused is False
 
 
+async def test_json_thinking_sends_thinking_schema():
+    from ocrrag_lib_answer import JSON_SCHEMA_THINKING
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {
+            "thinking": "В документе есть факт",
+            "refusal": False,
+            "answer": "Штраф 500 [d:2]",
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, json_thinking=True, json_schema=True)
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:2", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    sent = bodies[0]["response_format"]
+    assert sent["type"] == "json_schema"
+    assert sent["json_schema"]["schema"] == JSON_SCHEMA_THINKING
+    assert list(JSON_SCHEMA_THINKING["properties"].keys()) == ["thinking", "refusal", "answer"]
+    assert answer.refused is False
+    assert answer.text == "Штраф 500 [d:2]"
+
+
 async def test_the_grammar_is_off_unless_asked_for():
     # A provider that cannot speak grammars must not be sent one: the deepseek stand reads the
     # verdict from the text, and a 400 from the provider is not a refusal.
