@@ -69,13 +69,12 @@ describe('ScanPage', () => {
     expect(document.querySelector('[data-block-id="b0"]')).toBeNull()
   })
 
-  it('shows the recognised text when a block is hovered', () => {
+  it('provides the recognised text for each block via aria-label', () => {
     mockImage()
     render(<ScanPage documentId="doc-1" page={PAGE} activeBlockIds={[]} />)
 
-    fireEvent.mouseEnter(document.querySelector('[data-block-id="b1"]') as HTMLElement)
-
-    expect(document.querySelector('[data-hover-text]')).toHaveTextContent(
+    expect(document.querySelector('[data-block-id="b1"]')).toHaveAttribute(
+      'aria-label',
       'Оплата в течение 30 дней',
     )
   })
@@ -186,5 +185,28 @@ describe('ScanPage', () => {
     fireEvent.pointerUp(figure, { clientX: 150, clientY: 300, pointerId: 1 })
 
     expect(onSelectRegion).toHaveBeenCalledWith({ x0: 100, y0: 200, x1: 300, y1: 600 })
+  })
+
+  it('reveals block type and edit button on hover and triggers edit on click', () => {
+    mockImage()
+    const onEditBlock = vi.fn()
+    render(<ScanPage documentId="doc-1" page={PAGE} onEditBlock={onEditBlock} />)
+
+    const blockRect = document.querySelector('[data-block-id="b1"]') as SVGElement
+    expect(blockRect).toBeInTheDocument()
+
+    // Hover reveals edit chip
+    fireEvent.pointerEnter(blockRect)
+    const editBtn = screen.getByRole('button', { name: /Правка/ })
+    expect(editBtn).toBeInTheDocument()
+    expect(screen.getByText('текст')).toBeInTheDocument()
+
+    // Click edit chip
+    fireEvent.click(editBtn)
+    expect(onEditBlock).toHaveBeenCalledWith('b1')
+
+    // Click directly on rect also triggers edit
+    fireEvent.click(blockRect)
+    expect(onEditBlock).toHaveBeenCalledWith('b1')
   })
 })

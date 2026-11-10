@@ -141,6 +141,45 @@ export function ScanViewer({
     }
   }, [onClose, reset, zoomAt, keepInside])
 
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+
+    function onWheel(event: WheelEvent) {
+      event.preventDefault()
+      // Pinch on Mac trackpad sends wheel events with ctrlKey: true
+      if (event.ctrlKey) {
+        const factor = Math.exp(-event.deltaY * 0.015)
+        zoomAt(event.clientX, event.clientY, factor)
+      } else {
+        const factor = Math.exp(-event.deltaY / 250)
+        zoomAt(event.clientX, event.clientY, factor)
+      }
+    }
+
+    function onGestureStart(event: Event) {
+      event.preventDefault()
+    }
+
+    function onGestureChange(event: Event) {
+      event.preventDefault()
+      const gestureEv = event as unknown as { clientX: number; clientY: number; scale: number }
+      if (typeof gestureEv.scale === 'number') {
+        zoomAt(gestureEv.clientX, gestureEv.clientY, gestureEv.scale)
+      }
+    }
+
+    box.addEventListener('wheel', onWheel, { passive: false })
+    box.addEventListener('gesturestart', onGestureStart, { passive: false })
+    box.addEventListener('gesturechange', onGestureChange, { passive: false })
+
+    return () => {
+      box.removeEventListener('wheel', onWheel)
+      box.removeEventListener('gesturestart', onGestureStart)
+      box.removeEventListener('gesturechange', onGestureChange)
+    }
+  }, [zoomAt])
+
   function distanceOf() {
     const [a, b] = [...pointers.current.values()]
     if (!a || !b) return 0
@@ -166,7 +205,7 @@ export function ScanViewer({
     if (pointers.current.size === 1) {
       const dx = event.clientX - previous.x
       const dy = event.clientY - previous.y
-      if (Math.abs(dx) + Math.abs(dy) > 2) dragged.current = true
+      if (Math.hypot(dx, dy) > 5) dragged.current = true
       setView((current) =>
         current.scale === 1
           ? current
@@ -199,7 +238,12 @@ export function ScanViewer({
   function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     pointers.current.delete(event.pointerId)
     if (pointers.current.size < 2) pinch.current = null
-    if (pointers.current.size === 0) setGesture(false)
+    if (pointers.current.size === 0) {
+      setGesture(false)
+      if (!dragged.current && view.scale <= MIN_SCALE) {
+        zoomAt(event.clientX, event.clientY, TAP_SCALE)
+      }
+    }
   }
 
   return createPortal(
@@ -262,10 +306,6 @@ export function ScanViewer({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onWheel={(event) => {
-          event.preventDefault()
-          zoomAt(event.clientX, event.clientY, Math.exp(-event.deltaY / 300))
-        }}
         onDoubleClick={(event) => {
           // A double click after a drag is the end of the drag, not a request to zoom.
           if (dragged.current) {
@@ -287,9 +327,12 @@ export function ScanViewer({
           alt={alt}
           draggable={false}
           data-scan-image="true"
-          className="max-h-full max-w-full select-none"
+          className="max-h-full max-w-full select-none object-contain"
           style={{
-            transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+            transform: `translate3d(${Math.round(view.x)}px, ${Math.round(view.y)}px, 0) scale(${view.scale})`,
+            transformOrigin: 'center center',
+            backfaceVisibility: 'hidden',
+            willChange: 'transform',
             transition: gesture ? 'none' : 'transform 120ms ease-out',
           }}
         />
