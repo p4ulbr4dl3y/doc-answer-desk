@@ -99,48 +99,57 @@ class PlainAnswerer:
         self._settings = PlainSettings()
         self._transport = transport
         self._client: ChatClient | None = None
+        self._thinking_client: ChatClient | None = None
         self._textual: ChatClient | None = None
+
+    def _create_client(self, extra_body: dict[str, Any]) -> ChatClient:
+        s = self._settings
+        return ChatClient(
+            s.base_url,
+            model=s.model,
+            api_key=s.api_key,
+            headers=s.headers,
+            extra_body=extra_body,
+            timeout_s=s.timeout_s,
+            retry_attempts=s.retry_attempts,
+            retry_backoff_s=s.retry_backoff_s,
+            transport=self._transport,
+        )
 
     async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         # `deps` is deliberately unread: the plain mode has nothing to search with, so a
         # spec that wires one retrieval cannot turn it into a loop.
         self._settings = PlainSettings.model_validate(config)
-        # The grammar travels in the body like any other provider switch, so nothing below needs
-        # to know whether the shape is enforced or merely requested.
-        body = {**self._settings.extra_body, **self._settings.response_format}
-        self._client = ChatClient(
-            self._settings.base_url,
-            model=self._settings.model,
-            api_key=self._settings.api_key,
-            headers=self._settings.headers,
-            extra_body=body,
-            timeout_s=self._settings.timeout_s,
-            retry_attempts=self._settings.retry_attempts,
-            retry_backoff_s=self._settings.retry_backoff_s,
-            transport=self._transport,
-        )
-        # The provider can withdraw `response_format` mid-flight ("this response_format
-        # type is unavailable now"), and the schema travels in `extra_body`, so the way
-        # back to a text marker is a second client without it.
-        textual_body = dict(body)
-        if self._settings.json_verdict and "response_format" in textual_body:
-            textual_body.pop("response_format")
-            self._textual = ChatClient(
-                self._settings.base_url,
-                model=self._settings.model,
-                api_key=self._settings.api_key,
-                headers=self._settings.headers,
-                extra_body=textual_body,
-                timeout_s=self._settings.timeout_s,
-                retry_attempts=self._settings.retry_attempts,
-                retry_backoff_s=self._settings.retry_backoff_s,
-                transport=self._transport,
+        fast_format = self._settings.get_response_format(thinking=False)
+        thinking_format = self._settings.get_response_format(thinking=True)
+
+        if self._settings.thinking == "on":
+            self._client = self._thinking_client = self._create_client(
+                {**self._settings.extra_body, **thinking_format}
             )
+        elif self._settings.thinking == "auto":
+            self._client = self._create_client({**self._settings.extra_body, **fast_format})
+            self._thinking_client = self._create_client(
+                {**self._settings.extra_body, **thinking_format}
+            )
+        else:
+            self._client = self._create_client({**self._settings.extra_body, **fast_format})
+            self._thinking_client = None
+
+        textual_body = dict(self._settings.extra_body)
+        needs_schema = self._settings.json_verdict or self._settings.thinking != "off"
+        has_schema = any(
+            "response_format" in f for f in (fast_format, thinking_format, textual_body)
+        )
+        if needs_schema and has_schema:
+            textual_body.pop("response_format", None)
+            self._textual = self._create_client(textual_body)
 
     async def aclose(self) -> None:
         client, self._client = self._client, None
+        thinking_client, self._thinking_client = self._thinking_client, None
         textual, self._textual = self._textual, None
-        for open_client in (client, textual):
+        for open_client in {client, thinking_client, textual}:
             if open_client is not None:
                 await open_client.aclose()
 
@@ -154,33 +163,76 @@ class PlainAnswerer:
                 self.name,
             )
 
+        if self._settings.thinking == "auto":
+            stats = _Stats()
+            first = await self._generate_answer(
+                query, hits, opts, thinking=False, stats=stats, thinking_status="auto:direct"
+            )
+            first.attrs["thinking_pass"] = "direct"
+            if first.refused or (not first.citations and hits):
+                tok = max(self._settings.max_tokens * 2, 800)
+                second = await self._generate_answer(
+                    query,
+                    hits,
+                    opts,
+                    thinking=True,
+                    stats=stats,
+                    max_tokens=tok,
+                    thinking_status="auto:escalated",
+                )
+                second.attrs["thinking_pass"] = "escalated"
+                return second
+            return first
+
+        is_on = self._settings.thinking == "on"
+        return await self._generate_answer(
+            query, hits, opts, thinking=is_on, thinking_status="on" if is_on else "off"
+        )
+
+    async def _generate_answer(
+        self,
+        query: str,
+        hits: Sequence[Hit],
+        opts: AnswerOptions,
+        thinking: bool = False,
+        *,
+        stats: _Stats | None = None,
+        max_tokens: int | None = None,
+        thinking_status: str | None = None,
+    ) -> Answer:
+        if self._client is None:
+            raise PermanentError(f"{self.name}: answer() called before setup()")
+
+        s = self._settings
         shown_text, shown = select_hits(
-            hits,
-            max_hits=self._settings.max_hits,
-            max_hit_chars=self._settings.max_hit_chars,
-            max_chars=self._settings.max_context_chars,
+            hits, max_hits=s.max_hits, max_hit_chars=s.max_hit_chars, max_chars=s.max_context_chars
         )
         seen = {hit.chunk.id: hit for hit in shown}
         earlier = history_citations(opts.history)
-        system = served_system_prompt(self._settings)
+        system = served_system_prompt(s, thinking=thinking)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
-        append_history(messages, opts.history, max_tokens=self._settings.max_history_tokens)
+        append_history(messages, opts.history, max_tokens=s.max_history_tokens)
         history_count = len(messages) - 1
         messages.append({"role": "user", "content": user_message(query, shown_text)})
 
-        stats = _Stats()
-        # Structured output is one JSON object: streaming its deltas would show the listener
-        # braces and field names, so the answer arrives whole in `AnswerCompleted`.
-        progress = None if self._settings.json_verdict else opts.progress
+        if stats is None:
+            stats = _Stats()
+        progress = None if (s.json_verdict or s.thinking != "off") else opts.progress
         reply = await self._chat_fitted(
-            messages, history_count=history_count, stats=stats, progress=progress
+            messages,
+            history_count=history_count,
+            stats=stats,
+            progress=progress,
+            thinking=thinking,
+            max_tokens=max_tokens,
         )
         if reply.finish_reason == "length" and self._settings.repair_truncated:
-            repaired = await self._repair(messages, reply, stats=stats)
+            repaired = await self._repair(messages, reply, stats=stats, thinking=thinking)
             if repaired.content.strip():
                 reply = repaired
 
-        answer = self._finish(reply, seen, earlier, opts, stats, hits=hits)
+        status = thinking_status or ("on" if thinking else "off")
+        answer = self._finish(reply, seen, earlier, opts, stats, hits=hits, thinking_status=status)
         self._trace(query, messages, reply, answer, seen)
         return answer
 
@@ -193,6 +245,8 @@ class PlainAnswerer:
         history_count: int,
         stats: _Stats,
         progress: ProgressSink | None = None,
+        thinking: bool = False,
+        max_tokens: int | None = None,
     ) -> Reply:
         """Chat once; on a server-side overflow drop history and retry once.
 
@@ -200,18 +254,23 @@ class PlainAnswerer:
         only part that can be cut without losing the evidence the answer must cite.
         """
         try:
-            return await self._chat(messages, stats=stats, progress=progress)
+            return await self._chat(
+                messages, stats=stats, progress=progress, thinking=thinking, max_tokens=max_tokens
+            )
         except ContextOverflow as exc:
             if history_count == 0:
                 raise PermanentError(f"{self.name}: prompt does not fit the window: {exc}") from exc
             log.warning("%s: context overflow, dropping dialogue history: %s", self.name, exc)
             del messages[1 : 1 + history_count]
             stats.context_overflow = True
-            return await self._chat(messages, stats=stats, progress=progress)
+            return await self._chat(
+                messages, stats=stats, progress=progress, thinking=thinking, max_tokens=max_tokens
+            )
         except PermanentError as exc:
-            if not (self._settings.json_verdict and self._textual is not None):
-                raise
-            if "response_format" not in str(exc).lower():
+            has_fallback = (
+                self._settings.json_verdict or self._settings.thinking != "off"
+            ) and self._textual is not None
+            if not has_fallback or "response_format" not in str(exc).lower():
                 raise
             # Measured on the provider: about one answer in thirty hit this 400, and every
             # one of them would have been a failed request. The marker path is already the
@@ -222,7 +281,9 @@ class PlainAnswerer:
                 "%s: provider rejected the JSON schema, retrying as text: %s", self.name, exc
             )
             stats.verdict_fallback = True
-            return await self._chat(messages, stats=stats, progress=None, textual=True)
+            return await self._chat(
+                messages, stats=stats, progress=None, textual=True, max_tokens=max_tokens
+            )
 
     async def _chat(
         self,
@@ -232,29 +293,33 @@ class PlainAnswerer:
         max_tokens: int | None = None,
         progress: ProgressSink | None = None,
         textual: bool = False,
+        thinking: bool = False,
     ) -> Reply:
-        client = self._textual if textual else self._client
+        client = (
+            self._textual
+            if textual
+            else (
+                self._thinking_client
+                if (thinking and self._thinking_client is not None)
+                else self._client
+            )
+        )
         if client is None:
             raise PermanentError(f"{self.name}: answer() called before setup()")
         stats.llm_calls += 1
+        effective_max_tokens = max_tokens or self._settings.max_tokens
         if progress is None:
             reply = await client.complete(
-                messages,
-                temperature=self._settings.temperature,
-                max_tokens=max_tokens or self._settings.max_tokens,
+                messages, temperature=self._settings.temperature, max_tokens=effective_max_tokens
             )
         else:
             # Only the first call streams: a repair after a truncated answer would append
             # a second beginning to text the listener has already shown. The final
             # `AnswerCompleted` carries the repaired answer as a whole.
-            reply = await accumulate_stream(
-                client.complete_stream(
-                    messages,
-                    temperature=self._settings.temperature,
-                    max_tokens=max_tokens or self._settings.max_tokens,
-                ),
-                lambda text: progress(AnswerDelta(text=text)),
+            stream = client.complete_stream(
+                messages, temperature=self._settings.temperature, max_tokens=effective_max_tokens
             )
+            reply = await accumulate_stream(stream, lambda text: progress(AnswerDelta(text=text)))
         if reply.usage is not None:
             stats.prompt_tokens += reply.usage.prompt_tokens
             stats.completion_tokens += reply.usage.completion_tokens
@@ -273,17 +338,17 @@ class PlainAnswerer:
         reply: Reply,
         *,
         stats: _Stats,
+        thinking: bool = False,
     ) -> Reply:
         """One retry with more room, mirroring the agent: a cut answer needs space, not less."""
         repair_tokens = min(max(self._settings.max_tokens, 512) * 2, 4096)
+        retry_msgs = [
+            *messages,
+            {"role": "assistant", "content": reply.content},
+            {"role": "user", "content": REPAIR_PROMPT},
+        ]
         return await self._chat(
-            [
-                *messages,
-                {"role": "assistant", "content": reply.content},
-                {"role": "user", "content": REPAIR_PROMPT},
-            ],
-            stats=stats,
-            max_tokens=repair_tokens,
+            retry_msgs, stats=stats, max_tokens=repair_tokens, thinking=thinking
         )
 
     def _finish(
@@ -294,6 +359,7 @@ class PlainAnswerer:
         opts: AnswerOptions,
         stats: _Stats,
         hits: Sequence[Hit] = (),
+        thinking_status: str = "off",
     ) -> Answer:
         text, stripped_markup = strip_tool_markup(reply.content.strip())
         if stripped_markup:
@@ -304,6 +370,7 @@ class PlainAnswerer:
             self._settings.json_verdict
             or self._settings.json_thinking
             or self._settings.native_thinking
+            or self._settings.thinking != "off"
         ):
             parsed = parse_verdict(text)
             if parsed is None:
@@ -322,27 +389,22 @@ class PlainAnswerer:
         ]
         if denied is not None:
             if has_denial(denied) or not citations:
-                refused = True
-                citations = []
+                refused, citations = True, []
                 text = strip_citation_markers(denied).strip() or REFUSAL_FALLBACK
             else:
-                refused = False
-                text = normalize_citations_in_text(denied, seen, citations)
+                refused, text = False, normalize_citations_in_text(denied, seen, citations)
         elif not citations and (opens_with_denial(text) or not hits):
-            refused = True
-            citations = []
+            refused, citations = True, []
             text = strip_citation_markers(text).strip() or REFUSAL_FALLBACK
         else:
-            refused = False
-            text = normalize_citations_in_text(text, seen, citations)
+            refused, text = False, normalize_citations_in_text(text, seen, citations)
 
         if verdict:
-            refused = True
-            citations = []
-            # A refusal cannot cite, and a marker left in the text points at a citation the
-            # reader will never be shown (`citations` is dropped above).
-            body = strip_citation_markers(text)
-            text = body.removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip() or REFUSAL_FALLBACK
+            refused, citations = True, []
+            text = (
+                strip_citation_markers(text).removeprefix("ОТКАЗ:").removeprefix("ОТКАЗ：").strip()
+                or REFUSAL_FALLBACK
+            )
 
         if not text:
             text = EMPTY_ANSWER
@@ -365,11 +427,12 @@ class PlainAnswerer:
                 "truncation": "marker" if truncated else "none",
                 "tool_markup": "stripped" if stripped_markup else "none",
                 "context_overflow": "true" if stats.context_overflow else "false",
+                "thinking": thinking_status,
                 "verdict": (
                     "text-fallback"
                     if stats.verdict_fallback
                     else "json"
-                    if self._settings.json_verdict
+                    if (self._settings.json_verdict or self._settings.thinking != "off")
                     else "marker"
                 ),
                 "prompt_tokens": str(stats.prompt_tokens),

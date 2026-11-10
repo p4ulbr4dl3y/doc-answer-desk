@@ -261,7 +261,9 @@ def test_verdict_rejects_a_partial_object() -> None:
 def test_verdict_parses_with_thinking_field() -> None:
     from ocrrag_lib_answer import JSON_SCHEMA_THINKING, json_schema_body, parse_verdict
 
-    raw = '{"thinking": "В документе 2024 год, а в вопросе 2019", "refusal": true, "answer": "Отказ"}'
+    raw = (
+        '{"thinking": "В документе 2024 год, а в вопросе 2019", "refusal": true, "answer": "Отказ"}'
+    )
     assert parse_verdict(raw) == ("Отказ", True)
     assert json_schema_body(thinking=True)["json_schema"]["schema"] == JSON_SCHEMA_THINKING
 

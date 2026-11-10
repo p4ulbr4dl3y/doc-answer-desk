@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from ocrrag_core import ConfigError, Spec
 from ocrrag_lib_answer import (
@@ -143,7 +143,7 @@ def default_system_prompt(json_verdict: bool) -> str:
     return prompt
 
 
-def served_system_prompt(settings: PlainSettings) -> str:
+def served_system_prompt(settings: PlainSettings, *, thinking: bool | None = None) -> str:
     """The exact system message this mode sends, so nothing else can reconstruct it differently.
 
     The dataset builder used to rebuild the prompt from a spec key of its own and, when the key was
@@ -151,16 +151,34 @@ def served_system_prompt(settings: PlainSettings) -> str:
     sends. A single function that owns the decision makes that class of drift impossible: whoever
     needs the prompt asks for it with the same settings the answerer uses.
     """
-    prompt = settings.system_prompt or default_system_prompt(
-        settings.json_verdict or settings.json_thinking or settings.native_thinking
+    if settings.system_prompt:
+        return settings.system_prompt
+    is_thinking = (
+        (settings.thinking == "on" or settings.json_thinking) if thinking is None else thinking
     )
+    is_json = (
+        settings.json_verdict
+        or settings.json_thinking
+        or settings.native_thinking
+        or settings.thinking != "off"
+    )
+    prompt = default_system_prompt(is_json)
     if settings.native_thinking:
         return prompt + NATIVE_THINKING_INSTRUCTION
-    if settings.json_thinking:
+    if is_thinking:
         return prompt + JSON_INSTRUCTION_THINKING
-    if settings.json_verdict:
+    if is_json:
         return prompt + JSON_INSTRUCTION
     return prompt
+
+
+class _ResponseFormatDict(dict[str, Any]):
+    def __init__(self, data: dict[str, Any], settings: PlainSettings) -> None:
+        super().__init__(data)
+        self._settings = settings
+
+    def __call__(self, *, thinking: bool | None = None) -> dict[str, Any]:
+        return self._settings.get_response_format(thinking=thinking)
 
 
 class PlainSettings(Spec):
@@ -182,9 +200,13 @@ class PlainSettings(Spec):
     # marker the model may forget, and a refusal can never carry citations. Streaming is
     # off in this mode: raw JSON deltas are not an answer the listener can read.
     json_verdict: bool = False
-    # Chain-of-thought thinking inside structured verdict schema: `{"thinking": ..., "refusal": ..., "answer": ...}`
+    # Chain-of-thought thinking mode: "off" (fast single-pass), "on" (always think),
+    # "auto" (data-driven two-pass verification).
+    thinking: Literal["auto", "on", "off"] = "off"
+    # Legacy flag for chain-of-thought thinking inside structured verdict schema:
     json_thinking: bool = False
-    # Native model thinking in <think>...</think> tags followed by verdict JSON: `{"refusal": ..., "answer": ...}`
+    # Native model thinking in <think>...</think> tags followed by verdict JSON:
+    # `{"refusal": ..., "answer": ...}`
     native_thinking: bool = False
     # Hold the decoder to the verdict schema instead of asking for it. Measured on the
     # adapter that was trained on prose targets: 0 of 12 replies were a verdict without
@@ -219,19 +241,39 @@ class PlainSettings(Spec):
     # modes can be compared line by line. Not part of the pipeline hash.
     trace_path: str = ""
 
-    @property
-    def response_format(self) -> dict[str, Any]:
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_json_thinking(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            data = dict(data)
+            if data.get("json_thinking") and not data.get("thinking"):
+                data["thinking"] = "on"
+            elif data.get("thinking") == "on" and not data.get("json_thinking"):
+                data["json_thinking"] = True
+        return data
+
+    def get_response_format(self, *, thinking: bool | None = None) -> dict[str, Any]:
         """The `response_format` this mode sends, or an empty dict.
 
         `extra_body` wins when it carries one: it is the escape hatch for a provider whose
         schema differs from ours, and a typed field quietly overriding an explicit body would
         be the same class of bug as a prompt and a target disagreeing.
         """
-        if not ((self.json_verdict or self.json_thinking) and self.json_schema):
+        needs_schema = (self.json_verdict or self.json_thinking or self.thinking != "off") and (
+            self.json_schema or self.thinking != "off"
+        )
+        if not needs_schema:
             return {}
         if "response_format" in self.extra_body:
             return {}
-        return {"response_format": json_schema_body(thinking=self.json_thinking)}
+        is_thinking = (
+            (self.thinking == "on" or self.json_thinking) if thinking is None else thinking
+        )
+        return {"response_format": json_schema_body(thinking=is_thinking)}
+
+    @property
+    def response_format(self) -> dict[str, Any]:
+        return _ResponseFormatDict(self.get_response_format(), self)
 
     @model_validator(mode="after")
     def _headers_are_single_line(self) -> PlainSettings:

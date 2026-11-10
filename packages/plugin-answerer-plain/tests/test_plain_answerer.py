@@ -819,3 +819,169 @@ def test_served_system_prompt_is_what_the_builder_asks_for():
     assert structured.startswith(default_system_prompt(json_verdict=True))
     assert structured.endswith(JSON_INSTRUCTION)
     assert "ОТКАЗ" not in structured
+
+
+async def test_thinking_off_runs_single_fast_pass():
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=chat_reply("Штраф 500 [d:1]"))
+
+    plugin = await make_plugin(handler, thinking="off")
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 1
+    assert "response_format" not in bodies[0]
+    assert answer.text == "Штраф 500 [d:1]"
+    assert answer.attrs["thinking"] == "off"
+    assert answer.attrs["llm_calls"] == "1"
+
+
+async def test_thinking_on_runs_single_thinking_pass():
+    from ocrrag_lib_answer import JSON_SCHEMA_THINKING
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {
+            "thinking": "Факт найден в фрагменте d:1",
+            "refusal": False,
+            "answer": "Штраф 500 [d:1]",
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, thinking="on")
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 1
+    assert bodies[0]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA_THINKING
+    assert answer.text == "Штраф 500 [d:1]"
+    assert answer.attrs["thinking"] == "on"
+    assert answer.attrs["llm_calls"] == "1"
+
+
+async def test_thinking_auto_skips_second_pass_on_clean_answer():
+    from ocrrag_lib_answer import JSON_SCHEMA
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        payload = {
+            "refusal": False,
+            "answer": "Штраф 500 [d:1]",
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, thinking="auto")
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 1
+    assert bodies[0]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA
+    assert answer.text == "Штраф 500 [d:1]"
+    assert [c.chunk_id for c in answer.citations] == ["d:1"]
+    assert answer.attrs["thinking"] == "auto:direct"
+    assert answer.attrs["thinking_pass"] == "direct"
+    assert answer.attrs["llm_calls"] == "1"
+
+
+async def test_thinking_auto_escalates_on_refusal_and_recovers():
+    from ocrrag_lib_answer import JSON_SCHEMA, JSON_SCHEMA_THINKING
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            payload = {"refusal": True, "answer": "ОТКАЗ: во фрагментах нет данных"}
+            return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+        payload = {
+            "thinking": "При детальном анализе фрагмента d:1 факт штрафа подтверждается",
+            "refusal": False,
+            "answer": "Штраф 500 [d:1]",
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, thinking="auto")
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2
+    assert bodies[0]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA
+    assert bodies[1]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA_THINKING
+    assert bodies[1]["max_tokens"] >= 800
+    assert answer.text == "Штраф 500 [d:1]"
+    assert answer.refused is False
+    assert [c.chunk_id for c in answer.citations] == ["d:1"]
+    assert answer.attrs["thinking"] == "auto:escalated"
+    assert answer.attrs["thinking_pass"] == "escalated"
+    assert answer.attrs["llm_calls"] == "2"
+
+
+async def test_thinking_auto_escalates_on_unquoted_answer():
+    from ocrrag_lib_answer import JSON_SCHEMA, JSON_SCHEMA_THINKING
+
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            payload = {"refusal": False, "answer": "Штраф 500"}
+            return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+        payload = {
+            "thinking": "Фрагмент d:1 подтверждает сумму штрафа 500",
+            "refusal": False,
+            "answer": "Штраф 500 [d:1]",
+        }
+        return httpx.Response(200, json=chat_reply(json.dumps(payload, ensure_ascii=False)))
+
+    plugin = await make_plugin(handler, thinking="auto")
+    try:
+        answer = await plugin.answer(
+            "какой штраф", [hit("d:1", "штраф 500")], AnswerOptions(auto_citations=False)
+        )
+    finally:
+        await plugin.aclose()
+
+    assert len(bodies) == 2
+    assert bodies[0]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA
+    assert bodies[1]["response_format"]["json_schema"]["schema"] == JSON_SCHEMA_THINKING
+    assert answer.text == "Штраф 500 [d:1]"
+    assert answer.refused is False
+    assert [c.chunk_id for c in answer.citations] == ["d:1"]
+    assert answer.attrs["thinking"] == "auto:escalated"
+    assert answer.attrs["thinking_pass"] == "escalated"
+    assert answer.attrs["llm_calls"] == "2"
+
+
+def test_json_thinking_legacy_flag_maps_to_thinking_on():
+    settings = PlainSettings(json_thinking=True)
+    assert settings.thinking == "on"
+    assert settings.json_thinking is True
+
+
+def test_thinking_on_enables_json_thinking():
+    settings = PlainSettings(thinking="on")
+    assert settings.thinking == "on"
+    assert settings.json_thinking is True
