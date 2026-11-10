@@ -351,4 +351,16 @@ describe('ScanPage', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onDismissRegion).toHaveBeenCalled()
   })
+
+  it('renders compact expand button and opens expanded viewer on click', () => {
+    mockImage()
+    render(<ScanPage documentId="doc-1" page={PAGE} expandable={true} />)
+
+    const expandBtn = screen.getByRole('button', { name: 'Развернуть скан' })
+    expect(expandBtn).toBeInTheDocument()
+    expect(expandBtn).toHaveAttribute('title', 'Развернуть скан')
+
+    fireEvent.click(expandBtn)
+    expect(document.querySelector('[role="dialog"]')).toBeInTheDocument()
+  })
 })
