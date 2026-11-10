@@ -71,8 +71,26 @@
 
 ## 4. Результаты на Dev сплите (336 вопросов)
 
-Запуск: фоновый процесс `task-2649` (`ocrrag_eval run` с `--split dev --answers --escalate`).
-- Кэш эмбеддингов: `/tmp/retrieval-v2-corpus/embed.sqlite`.
-- Кэш реранкера: `/tmp/retrieval-v2-corpus/rerank.sqlite`.
-- Файл предсказаний: `docs/experiments/2026-11-10-prod-final-dev.predictions.jsonl`.
-- Первые 25 вопросов (все отказы/ловушки): 100% точность, корректное сохранение отказа через `dual_aspect` rewrite.
+Файл результатов: `docs/experiments/2026-11-10-prod-final-dev.json`.
+
+| Метрика | Baseline Qwen3 (`plain`, без эскалации) | **Production Final (Auto + Dual Rewrite)** | Дельта vs Baseline Qwen3 |
+| :--- | :---: | :---: | :---: |
+| **Refusal Correct** | 73.51% | **82.14%** | **+8.63 п.п.** |
+| **Citation Precision** | 29.14% | **36.44%** | **+7.30 п.п.** |
+| **Citation Recall** | 17.23% | **32.27%** | **+15.04 п.п. (1.87x отн.)** |
+| **Token F1** | 20.34% | **24.15%** | **+3.81 п.п.** |
+| **Retrieval Recall@10** | 91.63% | **91.63%** | 0.0 п.п. |
+| **Retrieval Recall@40** | 97.46% | **97.46%** | 0.0 п.п. |
+| **Doc Recall@10** | 100.0% | **100.0%** | 0.0 п.п. |
+| **Embed Cache Hit** | — | **96.10%** (4 409 / 4 588) | — |
+| **Rerank Cache Hit** | — | **97.14%** (15 246 / 15 695) | — |
+
+---
+
+## 5. Итоговое резюме Production-валидации
+1. **Воспроизводимость**: Стек показал согласованное улучшение качества на обоих сплитах:
+   - `heldout` (128 вопр.): Citation Recall $16.4\% \to 35.2\%$ (+18.8 п.п.), Refusal $68.0\% \to 84.4\%$ (+16.4 п.п.).
+   - `dev` (336 вопр.): Citation Recall $17.2\% \to 32.3\%$ (+15.0 п.п.), Refusal $73.5\% \to 82.1\%$ (+8.6 п.п.).
+2. **Эскалация и кэши**:
+   - `dual_aspect` JSON rewrite спасает ложные отказы, не допуская галлюцинаций на `must_refuse`.
+   - Hit rate кэшей >96% на обоих прогонах, сетевые round-trip сведены к минимуму.
