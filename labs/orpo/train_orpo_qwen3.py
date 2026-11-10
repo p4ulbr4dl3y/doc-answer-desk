@@ -39,7 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-seq-length",
         type=int,
-        default=2048,
+        default=1600,
         help="Maximum sequence length (prompt + completion)",
     )
     parser.add_argument(
@@ -52,12 +52,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lora-r", type=int, default=16, help="LoRA rank r")
     parser.add_argument("--lora-alpha", type=int, default=32, help="LoRA alpha")
     parser.add_argument("--lora-dropout", type=float, default=0.0, help="LoRA dropout")
-    # ORPO hyperparameters
-    parser.add_argument("--beta", type=float, default=0.1, help="ORPO beta parameter")
+    # ORPO/DPO hyperparameters
+    parser.add_argument("--beta", type=float, default=0.1, help="Preference beta parameter")
     parser.add_argument("--lr", type=float, default=5e-5, help="Learning rate")
     parser.add_argument("--epochs", type=int, default=2, help="Number of training epochs")
-    parser.add_argument("--batch-size", type=int, default=2, help="Per device train batch size")
-    parser.add_argument("--grad-accum", type=int, default=4, help="Gradient accumulation steps")
+    parser.add_argument("--batch-size", type=int, default=1, help="Per device train batch size")
+    parser.add_argument("--grad-accum", type=int, default=8, help="Gradient accumulation steps")
     parser.add_argument("--optim", default="paged_adamw_8bit", help="Optimizer")
     parser.add_argument("--warmup-ratio", type=float, default=0.1, help="LR warmup ratio")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
@@ -229,7 +229,7 @@ def main() -> None:
             beta=args.beta,
             lr_scheduler_type="cosine",
             max_length=args.max_seq_length,
-            max_prompt_length=1792,
+            max_prompt_length=min(1450, args.max_seq_length - 128),
             per_device_train_batch_size=args.batch_size,
             gradient_accumulation_steps=args.grad_accum,
             num_train_epochs=args.epochs,
@@ -257,7 +257,7 @@ def main() -> None:
             beta=args.beta,
             lr_scheduler_type="cosine",
             max_length=args.max_seq_length,
-            max_prompt_length=1792,
+            max_prompt_length=min(1450, args.max_seq_length - 128),
             max_completion_length=512,
             per_device_train_batch_size=args.batch_size,
             gradient_accumulation_steps=args.grad_accum,
