@@ -33,11 +33,11 @@ JSON_INSTRUCTION_THINKING: Final = (
 )
 
 NATIVE_THINKING_INSTRUCTION: Final = (
-    "\n\nФормат ответа:"
-    "\n1. Проанализируй вопрос и фрагменты внутри тегов <think>...</think>."
-    "\n   Проверь совпадение года, даты и периода. Если данных нет или период смежный — зафиксируй отказ."
-    "\n2. После тега </think> выведи ровно один JSON-объект без markdown:"
-    '\n{{"refusal": <true или false>, "answer": "<ответ с цитатами [id] или краткая причина отказа>"}}'
+    "\n\nОтветь строго в формате:"
+    "\n<think>"
+    "\n[краткий анализ: проверка года, дат, субъекта и колонок таблицы]"
+    "\n</think>"
+    '\n{"refusal": <true или false>, "answer": "<ответ с цитатами [id] или краткая причина отказа>"}'
     "\nПорядок ключей в JSON: refusal, затем answer."
 )
 
@@ -94,8 +94,11 @@ def parse_verdict(text: str) -> tuple[str, bool] | None:
     start, end = body.find("{"), body.rfind("}")
     if start == -1 or end <= start:
         return None
+    sub = body[start : end + 1]
+    while sub.startswith("{{") and sub.endswith("}}"):
+        sub = sub[1:-1].strip()
     try:
-        data = json.loads(body[start : end + 1])
+        data = json.loads(sub)
     except json.JSONDecodeError:
         return None
     if not isinstance(data, dict):
