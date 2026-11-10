@@ -137,8 +137,16 @@ def main() -> None:
     try:
         import torch
         from datasets import load_dataset
-        from trl import ORPOConfig, ORPOTrainer
+        import unsloth
         from unsloth import FastLanguageModel, is_bfloat16_supported
+        try:
+            from unsloth import PatchDPOTrainer
+            from trl import DPOTrainer, DPOConfig
+            PatchDPOTrainer()
+            use_dpo = True
+        except (ImportError, AttributeError):
+            from trl import ORPOConfig, ORPOTrainer
+            use_dpo = False
     except ImportError as exc:
         print(f"Error importing GPU/Unsloth libraries: {exc}")
         print("Install dependencies with: pip install unsloth 'trl>=0.8.6' peft accelerate bitsandbytes")
@@ -208,39 +216,67 @@ def main() -> None:
 
     dataset = dataset.map(format_sample, batched=False)
 
-    # 4. Initialize ORPOTrainer
-    print("\n[4/5] Initializing ORPOTrainer...")
+    # 4. Initialize Trainer (DPO via Unsloth PatchDPOTrainer or ORPO)
     bf16_ok = is_bfloat16_supported()
-    orpo_config = ORPOConfig(
-        learning_rate=args.lr,
-        beta=args.beta,
-        lr_scheduler_type="cosine",
-        max_length=args.max_seq_length,
-        max_prompt_length=1792,
-        max_completion_length=512,
-        per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.grad_accum,
-        num_train_epochs=args.epochs,
-        optim=args.optim,
-        fp16=not bf16_ok,
-        bf16=bf16_ok,
-        warmup_ratio=args.warmup_ratio,
-        logging_steps=args.logging_steps,
-        save_strategy="no",
-        output_dir=args.out_dir,
-        remove_unused_columns=False,
-        seed=args.seed,
-        report_to="none",
-    )
+    if use_dpo:
+        print("\n[4/5] Initializing DPOTrainer with Unsloth PatchDPOTrainer...")
+        dpo_config = DPOConfig(
+            learning_rate=args.lr,
+            beta=args.beta,
+            lr_scheduler_type="cosine",
+            max_length=args.max_seq_length,
+            max_prompt_length=1792,
+            per_device_train_batch_size=args.batch_size,
+            gradient_accumulation_steps=args.grad_accum,
+            num_train_epochs=args.epochs,
+            optim=args.optim,
+            fp16=not bf16_ok,
+            bf16=bf16_ok,
+            warmup_ratio=args.warmup_ratio,
+            logging_steps=args.logging_steps,
+            save_strategy="no",
+            output_dir=args.out_dir,
+            seed=args.seed,
+            report_to="none",
+        )
+        trainer = DPOTrainer(
+            model=model,
+            ref_model=None,
+            args=dpo_config,
+            train_dataset=dataset,
+            processing_class=tokenizer,
+        )
+    else:
+        print("\n[4/5] Initializing ORPOTrainer...")
+        orpo_config = ORPOConfig(
+            learning_rate=args.lr,
+            beta=args.beta,
+            lr_scheduler_type="cosine",
+            max_length=args.max_seq_length,
+            max_prompt_length=1792,
+            max_completion_length=512,
+            per_device_train_batch_size=args.batch_size,
+            gradient_accumulation_steps=args.grad_accum,
+            num_train_epochs=args.epochs,
+            optim=args.optim,
+            fp16=not bf16_ok,
+            bf16=bf16_ok,
+            warmup_ratio=args.warmup_ratio,
+            logging_steps=args.logging_steps,
+            save_strategy="no",
+            output_dir=args.out_dir,
+            remove_unused_columns=False,
+            seed=args.seed,
+            report_to="none",
+        )
+        trainer = ORPOTrainer(
+            model=model,
+            train_dataset=dataset,
+            tokenizer=tokenizer,
+            args=orpo_config,
+        )
 
-    trainer = ORPOTrainer(
-        model=model,
-        train_dataset=dataset,
-        tokenizer=tokenizer,
-        args=orpo_config,
-    )
-
-    print("\nStarting ORPO training...")
+    print("\nStarting Preference Alignment training...")
     trainer_stats = trainer.train()
     print("Training finished! Training statistics:", trainer_stats)
 
