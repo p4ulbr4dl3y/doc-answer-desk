@@ -212,23 +212,32 @@ function JobDetail({ job }: { job: JobStatus }) {
             )
           })}
         </ul>
-      ) : job.kind === 'batch' && job.targets.length > 0 ? (
+      ) : (job.kind === 'batch' ? job.targets.length > 0 : job.targets.length > 1) ? (
         <div className="space-y-1.5 py-1">
-          <p className="rule-label">Документы ({job.targets.length})</p>
+          <p className="rule-label">
+            {job.kind === 'batch'
+              ? `Документы (${job.targets.length})`
+              : `Файлы (${job.targets.length})`}
+          </p>
           <ul className="space-y-1">
             {job.targets.map((target, idx) => {
               const docId =
-                job.batch_action !== 'delete' ? job.batch_ids?.[idx] || target : undefined
+                job.kind === 'batch' && job.batch_action !== 'delete'
+                  ? job.batch_ids?.[idx] || target
+                  : undefined
               const failed = job.failures.find(
-                (f) => f.target === target || (docId && f.target === docId),
+                (f) =>
+                  f.target === target ||
+                  fileLabel(f.target) === fileLabel(target) ||
+                  (docId && f.target === docId),
               )
               const label = fileLabel(target)
               return (
                 <li
                   key={target}
-                  className={`flex flex-wrap items-baseline gap-2 font-sans text-small ${
-                    failed ? 'text-rust' : 'text-ink'
-                  }`}
+                  className={`flex flex-wrap items-baseline gap-2 text-small ${
+                    job.kind === 'batch' ? 'font-sans' : 'font-mono'
+                  } ${failed ? 'text-rust' : 'text-ink'}`}
                   title={target}
                 >
                   {docId && !failed ? (
@@ -246,7 +255,7 @@ function JobDetail({ job }: { job: JobStatus }) {
                     </span>
                   )}
                   {failed ? (
-                    <span className="text-caption text-rust">
+                    <span className="text-caption font-sans text-rust">
                       · {jobFailure(failed.error || job.error || '')}
                     </span>
                   ) : null}
@@ -276,8 +285,9 @@ function JobDetail({ job }: { job: JobStatus }) {
             </dd>
           </>
         ) : null}
-        {/* One file's name is the row's own name: a list of one is the same string twice. */}
-        {job.failures.length > 0 && job.targets.length > 1 ? (
+        {/* If targets were already listed above, listing the failures again duplicates them.
+            Only show "не обработано" when job.documents are shown (so failed files were omitted above). */}
+        {job.documents.length > 0 && job.failures.length > 0 && job.targets.length > 1 ? (
           <>
             <dt className="text-ink-faint">не обработано</dt>
             <dd className="min-w-0 space-y-0.5">

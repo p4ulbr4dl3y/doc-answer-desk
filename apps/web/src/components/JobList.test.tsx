@@ -9,6 +9,23 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="#">{children}</a>,
 }))
 
+function docReport(document_id: string, pages = 1): JobStatus['documents'][number] {
+  return {
+    document_id,
+    display_name: document_id,
+    title: document_id,
+    title_source: '',
+    heading: '',
+    source: '',
+    source_name: '',
+    origin: 'upload',
+    namespace: '',
+    pages,
+    chunks: 1,
+    kept: 1,
+  }
+}
+
 function job(overrides: Partial<JobStatus> = {}): JobStatus {
   return {
     job_id: 'job-1',
@@ -103,6 +120,7 @@ describe('JobRow', () => {
       {
         kind: 'sources',
         targets: ['a.pdf', 'b.pdf', 'c.pdf'],
+        documents: [docReport('doc-a', 1)],
         total: 3,
         processed: 3,
         failures: [
@@ -117,6 +135,22 @@ describe('JobRow', () => {
     expect(screen.getByText('b.pdf')).toBeTruthy()
   })
 
+  it('renders files list with inline failure and omits duplicate "не обработано" when no documents produced', () => {
+    row(
+      {
+        kind: 'upload',
+        targets: ['contract_table_ru.pdf', 'invoice_amounts_ru.pdf'],
+        error: 'TransientError: timeout',
+        failures: [{ target: 'contract_table_ru.pdf', error: 'TransientError: timeout' }],
+      },
+      true,
+    )
+    expect(screen.getByText('Файлы (2)')).toBeTruthy()
+    expect(screen.getByText('contract_table_ru.pdf')).toBeTruthy()
+    expect(screen.getByText('invoice_amounts_ru.pdf')).toBeTruthy()
+    expect(screen.queryByText('не обработано')).toBeNull()
+  })
+
   it('does not repeat the file name in a failure list of one', () => {
     row({ failures: [{ target: 'scan-24.pdf', error: 'TransientError: x' }] }, true)
     expect(screen.queryByText('не обработано')).toBeNull()
@@ -126,6 +160,7 @@ describe('JobRow', () => {
     row(
       {
         targets: ['a.pdf', 'b.pdf'],
+        documents: [docReport('doc-a', 1)],
         error: 'TransientError: timeout',
         failures: [{ target: 'b.pdf', error: 'TransientError: timeout' }],
       },
