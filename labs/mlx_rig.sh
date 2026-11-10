@@ -15,11 +15,12 @@
 # with the value this Mac happens to have.
 set -uo pipefail
 
+HERE=$(cd "$(dirname "$0")/.." && pwd)
 MLX_PY=${MLX_PY:-/tmp/mlxrr/.venv/bin/python}
 MLX_MODELS=${MLX_MODELS:-/tmp/mlxrr}
 EMBED_MODEL=${EMBED_MODEL:-$MLX_MODELS/mlx-giga-bf16}
 RERANK_MODEL=${RERANK_MODEL:-$MLX_MODELS/mlx-rerank-fp16}
-CHAT_MODEL=${CHAT_MODEL:-$MLX_MODELS/mlx-lfm3-4bit}
+CHAT_MODEL=${CHAT_MODEL:-$HERE/models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf}
 OCR_MODEL=${OCR_MODEL:-mlx-community/Unlimited-OCR-2-4bit}
 EMBED_PORT=${EMBED_PORT:-8098}
 RERANK_PORT=${RERANK_PORT:-8090}
@@ -27,7 +28,6 @@ CHAT_PORT=${CHAT_PORT:-8081}
 OCR_PORT=${OCR_PORT:-8099}
 LOG_DIR=${LOG_DIR:-$MLX_MODELS/logs}
 RUN_DIR=${RUN_DIR:-$MLX_MODELS/run}
-HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 mkdir -p "$LOG_DIR" "$RUN_DIR"
 PATH="$PATH:/opt/homebrew/bin"
@@ -85,10 +85,15 @@ up() {
         --model "$EMBED_MODEL" --port "$EMBED_PORT" || status=1
     start rerank "$RERANK_PORT" "$MLX_PY" labs/mlx_servers.py rerank \
         --model "$RERANK_MODEL" --port "$RERANK_PORT" || status=1
-    # Thinking stays off at the server as well as in the spec: the model reasons by default
-    # and would spend the whole `max_tokens` on `reasoning_content`.
-    start answerer "$CHAT_PORT" "$MLX_PY" -m mlx_vlm.server \
-        --model "$CHAT_MODEL" --host 127.0.0.1 --port "$CHAT_PORT" || status=1
+    if [[ "$CHAT_MODEL" == *.gguf ]]; then
+        start answerer "$CHAT_PORT" llama-server \
+            -m "$CHAT_MODEL" --host 127.0.0.1 --port "$CHAT_PORT" \
+            -c 24576 -np 1 -b 2048 -ub 512 -ngl 99 -fa on --reasoning on \
+            --alias "Qwen3-1.7B" || status=1
+    else
+        start answerer "$CHAT_PORT" "$MLX_PY" -m mlx_vlm.server \
+            --model "$CHAT_MODEL" --host 127.0.0.1 --port "$CHAT_PORT" || status=1
+    fi
     start ocr "$OCR_PORT" "$MLX_PY" labs/mlx_servers.py ocr \
         --model "$OCR_MODEL" --port "$OCR_PORT" || status=1
     return $status

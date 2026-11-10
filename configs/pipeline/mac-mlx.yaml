@@ -5,8 +5,8 @@
 # - port: embedder  -> plugin: giga (MLX Giga-Embeddings bf16 :8098)
 # - port: store     -> plugin: pgvector (dim: 1024)
 # - port: reranker  -> plugin: llamacpp (MLX ru-reranker-edge-150m fp16 :8090, batch: 8)
-# - port: answerer  -> plugin: plain (MLX LFM3-4bit :8081), escalate_to: rewrite
-# - port: answerer  -> plugin: rewrite (MLX LFM3-4bit :8081, num_queries: 3)
+# - port: answerer  -> plugin: plain (llama-server Metal Qwen3-1.7B-DPO :8081), escalate_to: rewrite
+# - port: answerer  -> plugin: rewrite (llama-server Metal Qwen3-1.7B-DPO :8081, dual-aspect rewrite)
 version: "2"
 corpus: mac_docs
 corpus_version: v1
@@ -78,12 +78,16 @@ stages:
     escalate_to: rewrite
     config:
       base_url: "http://127.0.0.1:8081"
-      model: "/Users/yegor/.cache/ocrrag/lfm3/v10-clean-gguf/LFM3-1.7B-plain-Q4_K_M.gguf"
+      model: "models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf"
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
-      max_tokens: 800
+      json_verdict: true
+      json_schema: true
+      thinking: auto
+      temperature: 0.2
+      max_tokens: 400
       max_hits: 8
       max_hit_chars: 3200
-      max_context_chars: 12000
+      max_context_chars: 24000
       max_history_tokens: 0
 
   - port: answerer
@@ -91,11 +95,14 @@ stages:
     plugin: rewrite
     config:
       base_url: "http://127.0.0.1:8081"
-      model: "/Users/yegor/.cache/ocrrag/lfm3/v10-clean-gguf/LFM3-1.7B-plain-Q4_K_M.gguf"
+      model: "models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf"
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
-      max_tokens: 800
+      json_verdict: true
+      json_schema: true
+      temperature: 0.2
+      max_tokens: 400
       max_hits: 8
-      max_hit_chars: 1500
-      max_context_chars: 12000
+      max_hit_chars: 3200
+      max_context_chars: 24000
       max_history_tokens: 0
-      num_queries: 3
+      num_queries: 2
