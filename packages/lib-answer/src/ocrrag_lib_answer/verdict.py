@@ -16,9 +16,10 @@ from typing import Any, Final
 
 JSON_INSTRUCTION: Final = (
     "\n\nФормат ответа: один JSON-объект без markdown и без пояснений:\n"
-    '{{"answer": "<ответ по правилам выше, со ссылками [id]>",'
-    ' "refusal": <true, если данных нет, иначе false>}}'
-    "\nВ поле answer - обычный ответ; в refusal - именно то, отвечают ли фрагменты на вопрос."
+    '{{"refusal": <true, если данных нет, иначе false>,'
+    ' "answer": "<ответ по правилам выше, со ссылками [id]>"}}'
+    "\nПервым ключом обязательно укажи refusal (true или false), затем answer."
+    "\nВ поле refusal - именно то, отвечают ли фрагменты на вопрос; в answer - обычный ответ."
 )
 
 
@@ -30,10 +31,10 @@ JSON_SCHEMA: Final[dict[str, Any]] = {
     "type": "object",
     "additionalProperties": False,
     "properties": {
-        "answer": {"type": "string"},
         "refusal": {"type": "boolean"},
+        "answer": {"type": "string"},
     },
-    "required": ["answer", "refusal"],
+    "required": ["refusal", "answer"],
 }
 
 

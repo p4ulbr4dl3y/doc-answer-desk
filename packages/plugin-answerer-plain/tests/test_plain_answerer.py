@@ -591,8 +591,9 @@ async def test_the_grammar_asks_for_exactly_the_keys_the_parser_reads():
     sent = bodies[0]["response_format"]
     assert sent["type"] == "json_schema"
     assert sent["json_schema"]["schema"] == JSON_SCHEMA
-    assert set(JSON_SCHEMA["required"]) == {"answer", "refusal"}
-    assert parse_verdict(json.dumps({"answer": answer.text, "refusal": False})) == (
+    assert list(JSON_SCHEMA["properties"].keys()) == ["refusal", "answer"]
+    assert JSON_SCHEMA["required"] == ["refusal", "answer"]
+    assert parse_verdict(json.dumps({"refusal": False, "answer": answer.text})) == (
         "Штраф 500 [d:2]",
         False,
     )
