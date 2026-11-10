@@ -50,7 +50,7 @@ export type SheetPlace = 'margin' | 'over'
 
 const PLACE: Record<SheetPlace, string> = {
   margin:
-    'lg:sticky lg:top-20 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none',
+    'lg:sticky lg:top-20 lg:bottom-auto lg:inset-x-auto lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:rounded-panel lg:border-rule lg:shadow-none',
   // Where the quick switcher stands: a third of the way down, the same width, so two
   // surfaces of the same kind cannot arrive in two different places.
   over: 'lg:inset-x-auto lg:bottom-auto lg:top-[10vh] lg:left-1/2 lg:w-[min(32rem,calc(100vw-4rem))] lg:max-h-[min(78dvh,40rem)] lg:-translate-x-1/2 lg:rounded-panel lg:border-rule-strong lg:shadow-pop',
@@ -170,7 +170,7 @@ export function Sheet({
         aria-label={label}
         style={{ transform: drag > 0 ? `translateY(${drag}px)` : undefined }}
         className={
-          `${drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'} outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 flex max-h-[70dvh] flex-col rounded-t-panel border border-rule-strong bg-sheet shadow-pop ${PLACE[place]} ${className}` /* design-allow: R6 ADR-0038 */
+          `${drag > 0 ? '' : 'transition-transform duration-150 ease-out-quick'} outline-none fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 flex max-h-[70dvh] flex-col overflow-hidden rounded-t-panel border border-rule-strong bg-sheet shadow-pop ${PLACE[place]} ${className}` /* design-allow: R6 ADR-0038 */
         }
       >
         <div
