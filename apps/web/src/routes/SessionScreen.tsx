@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@/api/queries'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
@@ -94,7 +94,36 @@ export function SessionScreen() {
   const hasDock = tabs.openCitations.length > 0
   const rail = showIndex || hasDock
 
-  usePageTitle(turns.session?.title ?? 'Диалог')
+  // When opened with ?q=... (e.g. immediately from NewChatScreen), start asking right away.
+  const [incomingQuery] = useState(() => params.q?.trim() || null)
+  useEffect(() => {
+    if (!incomingQuery || !allowed) return
+    // Clear q from URL search so reloads don't re-trigger the question
+    void navigate({
+      to: '/chat/$sessionId',
+      params: { sessionId },
+      search: (prev) => {
+        const next = { ...prev }
+        delete next.q
+        return next
+      },
+      replace: true,
+      ...KEEP_PLACE,
+    })
+    follow()
+    void ask.ask({
+      query: incomingQuery,
+      session: sessionId,
+      documentIds: scope.strict ? scope.docs : [],
+      k: params.k,
+      candidates: params.candidates,
+      maxPerDocument: params.max_per_document,
+      escalation: params.escalation === 'auto' ? 'auto' : 'off',
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  usePageTitle(turns.session?.title ?? ask.live?.query ?? incomingQuery ?? 'Диалог')
 
   async function submit() {
     const query = text.trim()
@@ -178,7 +207,7 @@ export function SessionScreen() {
         >
           <SessionHeader
             sessionId={sessionId}
-            title={turns.session?.title ?? 'Диалог'}
+            title={turns.session?.title ?? ask.live?.query ?? incomingQuery ?? 'Диалог'}
             startedAt={turns.session?.started_at}
             canWrite={can(me.data, 'sessions:write')}
             onDeleted={() => void navigate({ to: '/' })}
@@ -196,9 +225,11 @@ export function SessionScreen() {
           />
         ) : null}
 
-        {detail.isPending ? <Spinner label="Загружаю диалог…" /> : null}
+        {detail.isPending && !ask.live && !incomingQuery ? (
+          <Spinner label="Загружаю диалог…" />
+        ) : null}
 
-        {detail.isError ? (
+        {detail.isError && !ask.live && !incomingQuery ? (
           <ErrorNotice
             error={detail.error}
             title="Диалог не загрузился"
@@ -214,7 +245,7 @@ export function SessionScreen() {
           />
         ) : null}
 
-        {detail.data ? (
+        {detail.data || ask.live || incomingQuery ? (
           <>
             {detail.hasNextPage ? (
               <div>

@@ -37,7 +37,7 @@ const STAGES: Stage[] = [
 const UNNAMED_STEP = 'Работаю над ответом'
 
 /** A wait shorter than this is not worth a progress list: it would flash and vanish. */
-const SHOW_AFTER_MS = 900
+const SHOW_AFTER_MS = 150
 
 /**
  * Silence long enough to be a state rather than a pause.

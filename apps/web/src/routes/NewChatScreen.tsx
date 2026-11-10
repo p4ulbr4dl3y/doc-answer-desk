@@ -84,26 +84,21 @@ export function NewChatScreen() {
 
   async function submit() {
     const text = query.trim()
-    if (!text || ask.pending || !allowed) return
+    if (!text || !allowed) return
     const sessionId = newSessionId()
     setQuery('')
-    try {
-      const answer = await ask.ask({
-        query: text,
-        session: sessionId,
-        documentIds: strict ? docs : [],
+    await navigate({
+      to: '/chat/$sessionId',
+      params: { sessionId },
+      search: {
+        q: text,
+        docs: strict && docs.length > 0 ? docs : undefined,
         k: params.k,
         candidates: params.candidates,
-        maxPerDocument: params.max_per_document,
-        escalation: params.escalation === 'auto' ? 'auto' : 'off',
-      })
-      // A stopped turn never becomes a dialogue: nothing was recorded.
-      if (!answer) return
-    } catch {
-      setQuery(text)
-      return
-    }
-    await navigate({ to: '/chat/$sessionId', params: { sessionId } })
+        max_per_document: params.max_per_document,
+        escalation: params.escalation,
+      },
+    })
   }
 
   // While a turn runs the screen is already the dialogue it is about to become: the hero
