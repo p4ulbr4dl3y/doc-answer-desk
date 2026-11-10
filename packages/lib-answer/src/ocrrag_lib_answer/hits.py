@@ -13,6 +13,7 @@ from typing import Final
 
 from ocrrag_core import Hit
 
+from .tables import format_tables_for_prompt
 from .text import TRUNCATION_MARKER, truncate_chars
 
 EMPTY_RESULT: Final = (
@@ -65,7 +66,12 @@ def cut_at_boundary(text: str, limit: int) -> str:
     return head[:cut].rstrip() + TRUNCATION_MARKER
 
 
-def format_hits(hits: Sequence[Hit], *, max_chars: int) -> str:
+def format_hits(
+    hits: Sequence[Hit],
+    *,
+    max_chars: int,
+    format_tables: bool = True,
+) -> str:
     """One block per hit. Stable order: the facade already ranked them.
 
     The `[id] document=... pages=...` line opens the block; the blank line before the next
@@ -77,7 +83,8 @@ def format_hits(hits: Sequence[Hit], *, max_chars: int) -> str:
         return EMPTY_RESULT
     blocks = []
     for hit in hits:
-        text = escape_structure(cut_at_boundary(hit.chunk.text, max_chars))
+        raw = format_tables_for_prompt(hit.chunk.text) if format_tables else hit.chunk.text
+        text = escape_structure(cut_at_boundary(raw, max_chars))
         blocks.append(
             f"[{hit.chunk.id}] document={hit.chunk.document_id} "
             f"pages={hit.chunk.page_from}-{hit.chunk.page_to}\n{text}"

@@ -115,7 +115,9 @@ def block_of(chunk: Chunk, *, max_chars: int, tables: bool = False) -> str:
     """One fragment in the deployed format: header, block-boundary cut, `(обрезано)` marker."""
     text = normalize_tables(chunk.text) if tables else chunk.text
     return format_hits(
-        [Hit(chunk=chunk.model_copy(update={"text": text}), score=1.0)], max_chars=max_chars
+        [Hit(chunk=chunk.model_copy(update={"text": text}), score=1.0)],
+        max_chars=max_chars,
+        format_tables=tables,
     )
 
 

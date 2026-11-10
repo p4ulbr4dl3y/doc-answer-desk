@@ -28,6 +28,7 @@ from .hits import (
     select_hits,
 )
 from .messages import append_history, estimate_messages, user_message
+from .tables import format_tables_for_prompt
 from .text import (
     DENIAL_RE,
     EMPTY_ANSWER,
@@ -62,6 +63,7 @@ __all__ = [
     "escape_structure",
     "estimate_messages",
     "format_hits",
+    "format_tables_for_prompt",
     "has_denial",
     "history_citations",
     "json_schema_body",
