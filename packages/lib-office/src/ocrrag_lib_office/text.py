@@ -1,167 +1,114 @@
-"""Markdown and plain text parsers creating structured blocks and tables."""
+"""Plain text parser with conservative heading/list structure, plus Markdown re-export."""
 
 from __future__ import annotations
 
 import re
+from typing import Final
 
-from ocrrag_core import Block, Page, TableCell, TableData, TableRow
+from ocrrag_core import Block, BlockType, Page, PermanentError, TableCell, TableData, TableRow
 
-from .csv import decode_csv_bytes
+from .encoding import decode_text_bytes
+from .fidelity import FidelityReport
+from .markdown import parse_markdown
 
-_HEADING_RE = re.compile(r"^#{1,6}\s+(.+)$")
-_LIST_ITEM_RE = re.compile(r"^(\*|-|\+|\d+\.)\s+(.+)$")
-_TABLE_SEP_CELL_RE = re.compile(r"^:?-+:?$")
+MAX_TXT_CHARS: Final[int] = 16 * 1024 * 1024
+_NUMBERED_HEADING_RE: Final = re.compile(
+    r"^(?:(?:Раздел|Глава|Статья|Приложение|Часть|Section|Chapter|Part)\s+[\dIVXLCDM]+(?:\.\d+)*\.?"
+    r"|\d+(?:\.\d+)+\.?)\s+\S+",
+    re.IGNORECASE,
+)
+_LIST_LINE_RE: Final = re.compile(r"^\s*(?:[-*•—]|\d+[.)])\s+\S+")
+_ASCII_RULE_RE: Final = re.compile(r"^\s*\+[-=+]+\+\s*$|^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$")
 
 
-def parse_txt(data: bytes, doc_id: str) -> list[Page]:
-    """Parse plain text bytes into paragraph blocks."""
-    text = decode_csv_bytes(data)
-    raw_paras = [p.strip() for p in re.split(r"\n\s*\n", text)]
-    blocks: list[Block] = []
-    for idx, para in enumerate(raw_paras):
-        if not para:
+def _parse_ascii_table(para: str) -> TableData | None:
+    lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    data_lines: list[list[str]] = []
+    for ln in lines:
+        if _ASCII_RULE_RE.match(ln):
             continue
-        blocks.append(
-            Block(
-                id=f"{doc_id}-p0-b{idx}",
-                type="text",
-                text=para,
-            )
+        if not (ln.startswith("|") and ln.endswith("|") and ln.count("|") >= 3):
+            return None
+        cells = [c.strip() for c in ln.strip("|").split("|")]
+        data_lines.append(cells)
+    if len(data_lines) < 2:
+        return None
+    col_counts = {len(r) for r in data_lines}
+    if len(col_counts) != 1 or next(iter(col_counts)) < 2:
+        return None
+    rows = tuple(
+        TableRow(
+            cells=tuple(TableCell(text=cell, header=(r_idx == 0)) for cell in row),
         )
-    return [Page(index=0, ordered=True, blocks=tuple(blocks))]
+        for r_idx, row in enumerate(data_lines)
+    )
+    return TableData(rows=rows)
 
 
-def _parse_table_cells(line: str) -> list[str]:
-    stripped = line.strip()
-    if stripped.startswith("|"):
-        stripped = stripped[1:]
-    if stripped.endswith("|"):
-        stripped = stripped[:-1]
-    return [c.strip() for c in stripped.split("|")]
-
-
-def _parse_markdown_table(lines: list[str]) -> TableData | None:
+def _classify_txt_paragraph(para: str) -> BlockType:
+    """Conservatively classify unambiguous plain-text headings and lists."""
+    lines = [ln.strip() for ln in para.splitlines() if ln.strip()]
     if not lines:
-        return None
-    has_separator = False
-    if len(lines) >= 2:
-        sep_cells = _parse_table_cells(lines[1])
-        if sep_cells and all(_TABLE_SEP_CELL_RE.match(c) for c in sep_cells):
-            has_separator = True
+        return "text"
 
-    table_rows: list[TableRow] = []
-    for r_idx, line in enumerate(lines):
-        if has_separator and r_idx == 1:
-            continue
-        cells = _parse_table_cells(line)
-        is_header = (r_idx == 0) if has_separator else False
-        table_rows.append(
-            TableRow(cells=tuple(TableCell(text=cell_txt, header=is_header) for cell_txt in cells))
-        )
-    if not table_rows:
-        return None
-    return TableData(rows=tuple(table_rows))
+    # Multi-line (or >=2 items) where EVERY line starts with an explicit bullet/number marker
+    if len(lines) >= 2 and all(_LIST_LINE_RE.match(ln) is not None for ln in lines):
+        return "list"
+
+    # Single short line without sentence-ending punctuation
+    if len(lines) == 1:
+        line = lines[0]
+        if len(line) <= 120 and not line.endswith((".", ";", ",", "!", "?")):
+            if _NUMBERED_HEADING_RE.match(line):
+                return "title"
+            letters = [ch for ch in line if ch.isalpha()]
+            if len(letters) >= 4 and all(ch.isupper() for ch in letters):
+                return "title"
+
+    return "text"
 
 
-def parse_markdown(data: bytes, doc_id: str) -> list[Page]:
-    """Parse Markdown bytes into ordered title, list, table, and text blocks."""
-    text = decode_csv_bytes(data)
-    lines = text.splitlines()
+def parse_txt(
+    data: bytes,
+    doc_id: str,
+    report: FidelityReport | None = None,
+) -> list[Page]:
+    """Parse plain text bytes into ordered paragraph, title and list blocks."""
+    text, _ = decode_text_bytes(data, report=report)
+    if len(text) > MAX_TXT_CHARS:
+        raise PermanentError(f"TXT length limit exceeded: > {MAX_TXT_CHARS} chars")
+
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    raw_paras = [p.strip() for p in re.split(r"\n\s*\n", normalized)]
     blocks: list[Block] = []
     block_idx = 0
-
-    current_para: list[str] = []
-    current_list: list[str] = []
-    current_table: list[str] = []
-
-    def flush_para() -> None:
-        nonlocal block_idx
-        if current_para:
-            content = "\n".join(current_para).strip()
-            if content:
-                blocks.append(
-                    Block(
-                        id=f"{doc_id}-p0-b{block_idx}",
-                        type="text",
-                        text=content,
-                    )
-                )
-                block_idx += 1
-            current_para.clear()
-
-    def flush_list() -> None:
-        nonlocal block_idx
-        if current_list:
-            content = "\n".join(current_list).strip()
-            if content:
-                blocks.append(
-                    Block(
-                        id=f"{doc_id}-p0-b{block_idx}",
-                        type="list",
-                        text=content,
-                    )
-                )
-                block_idx += 1
-            current_list.clear()
-
-    def flush_table() -> None:
-        nonlocal block_idx
-        if current_table:
-            table_data = _parse_markdown_table(current_table)
-            if table_data is not None and table_data.rows:
-                blocks.append(
-                    Block(
-                        id=f"{doc_id}-p0-b{block_idx}",
-                        type="table",
-                        text=table_data.text(),
-                        tables=(table_data,),
-                    )
-                )
-                block_idx += 1
-            current_table.clear()
-
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            flush_para()
-            flush_list()
-            flush_table()
+    for para in raw_paras:
+        if not para:
             continue
-
-        if stripped.startswith("|") and stripped.endswith("|") and stripped.count("|") >= 2:
-            flush_para()
-            flush_list()
-            current_table.append(stripped)
-            continue
-        elif current_table:
-            flush_table()
-
-        heading_match = _HEADING_RE.match(stripped)
-        if heading_match:
-            flush_para()
-            flush_list()
+        ascii_tbl = _parse_ascii_table(para)
+        if ascii_tbl is not None:
             blocks.append(
                 Block(
                     id=f"{doc_id}-p0-b{block_idx}",
-                    type="title",
-                    text=heading_match.group(1).strip(),
+                    type="table",
+                    text=ascii_tbl.text(),
+                    tables=(ascii_tbl,),
                 )
             )
             block_idx += 1
             continue
-
-        list_match = _LIST_ITEM_RE.match(stripped)
-        if list_match:
-            flush_para()
-            current_list.append(stripped)
-            continue
-        elif current_list:
-            flush_list()
-
-        current_para.append(line)
-
-    flush_para()
-    flush_list()
-    flush_table()
-
+        kind = _classify_txt_paragraph(para)
+        blocks.append(
+            Block(
+                id=f"{doc_id}-p0-b{block_idx}",
+                type=kind,
+                text=para,
+            )
+        )
+        block_idx += 1
     return [Page(index=0, ordered=True, blocks=tuple(blocks))]
+
+
+__all__ = ["MAX_TXT_CHARS", "parse_markdown", "parse_txt"]

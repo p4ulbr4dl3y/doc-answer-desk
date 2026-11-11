@@ -36,6 +36,8 @@ class PaddleSettings(Spec):
     rec_model_dir: str = ""
     dpi: int = Field(200, ge=72, le=600)
     max_side: int = Field(2600, ge=512)
+    preprocess: bool = False
+    adaptive_dpi: bool = False
     # Detector input cap. 960 and 1600 gave identical page text on the benchmark, so the
     # cheaper value is the default; raising it only helps tiny print on huge scans.
     det_limit_side_len: int = Field(960, ge=32)

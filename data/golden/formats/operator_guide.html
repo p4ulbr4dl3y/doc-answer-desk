@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="utf-8"><title>Инструкция оператора стенда</title></head>
+<body>
+  <nav><a href="/home">Главная</a> | <a href="/logout">Выход</a></nav>
+  <main>
+    <h1>Запуск проверки качества</h1>
+    <p>Перед обновлением индекса запустите контрольный прогон <a href="https://docs.local/eval">стенда</a>.</p>
+    <table>
+      <tr><th>Команда</th><th>Назначение</th></tr>
+      <tr><td>make eval</td><td>Проверка регрессии метрик</td></tr>
+    </table>
+    <pre><code>uv run python -m ocrrag_eval formats</code></pre>
+  </main>
+  <footer>Служебный подвал портала</footer>
+</body>
+</html>

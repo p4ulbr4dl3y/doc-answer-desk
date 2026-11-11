@@ -21,6 +21,7 @@ from ocrrag_core import ConfigError, Spec
 
 from .corpus import RECORDING_PATTERN
 from .dataset import load_dataset, load_predictions, write_dataset, write_predictions
+from .formats import evaluate_format_corpus
 from .metrics import (
     ANSWER_METRICS,
     applicable_answer_metrics,
@@ -47,6 +48,8 @@ def main(argv: list[str]) -> int:
             return anyio.run(_run, _with_paths(args))
         if args.command == "score":
             return _score(args)
+        if args.command == "formats":
+            return _formats(args)
         return _gate(args)
     except (ConfigError, EvalRegression) as exc:
         sys.stderr.write(f"eval: {exc}\n")
@@ -152,6 +155,16 @@ def _parser() -> argparse.ArgumentParser:
     gate.add_argument("--baseline", required=True)
     gate.add_argument("--current", required=True)
     gate.add_argument("--tolerance", type=float, default=DROP_TOLERANCE)
+
+    formats = commands.add_parser(
+        "formats", help="evaluate multi-format golden corpus extraction fidelity"
+    )
+    formats.add_argument(
+        "--corpus",
+        default="data/golden/formats",
+        help="directory containing format fixtures and manifest.json",
+    )
+    formats.add_argument("--out", default="", help="optional JSON report path")
     return parser
 
 
@@ -339,4 +352,19 @@ def _gate(args: argparse.Namespace) -> int:
         f"eval: no regression beyond {args.tolerance:.4f} "
         f"({len(current.scores)} metrics, dataset {current.dataset!r})\n"
     )
+    return 0
+
+
+def _formats(args: argparse.Namespace) -> int:
+    summary = evaluate_format_corpus(Path(args.corpus).expanduser())
+    payload = json.dumps(summary.to_dict(), ensure_ascii=False, indent=2) + "\n"
+    if args.out:
+        out_path = Path(args.out).expanduser()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(payload, encoding="utf-8")
+    sys.stdout.write(payload)
+    if summary.passed_cases != summary.total_cases:
+        raise ConfigError(
+            f"format benchmark failed: {summary.passed_cases}/{summary.total_cases} cases passed"
+        )
     return 0

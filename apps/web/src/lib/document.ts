@@ -15,6 +15,7 @@ export type TableRow = { cells: TableCell[]; header: boolean }
 export type Block = (
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
+  | { kind: 'code'; text: string }
   /** A footnote: the page's own remark, which can be longer than the page it annotates. */
   | { kind: 'note'; text: string }
   | { kind: 'table'; rows: TableRow[] }
@@ -53,7 +54,18 @@ function blockText(text: string): string {
  * on every page is noise in a reader. A figure is skipped too: OCR keeps no image, only an
  * empty block with coordinates, and a blank <img> would be a lie.
  */
-const DECORATION = new Set(['header', 'footer', 'page_number', 'figure'])
+const DECORATION = new Set(['header', 'footer', 'page_number'])
+
+function parseFencedCode(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('```') || !trimmed.endsWith('```') || trimmed.length < 6) {
+    return null
+  }
+  const newline = trimmed.indexOf('\n')
+  if (newline < 0) return null
+  const inner = trimmed.slice(newline + 1, -3).replace(/\n$/, '')
+  return inner.length > 0 ? inner : null
+}
 
 /**
  * A cell is a line of the document, so it carries the same layout artefacts: a space before
@@ -146,13 +158,25 @@ export function pageBlocks(page: Page): Block[] {
       }
       continue
     }
+    const rawCandidate = (block.text_plain || block.text).trim()
+    const fenced = parseFencedCode(rawCandidate) ?? parseFencedCode(block.text)
+    if (fenced !== null) {
+      blocks.push({ kind: 'code', text: fenced, id: block.block_id })
+      last = null
+      lastKind = 'code'
+      continue
+    }
     // `text_plain` is the field the server fills. A server that does not send it yet is the
     // only reason to fall back, and then a tag is still not a word: the fallback drops tags
     // and everything else (a row's cells, an entity) waits for the field.
     const text = blockText(block.text_plain || block.text.replace(/<[^>]*>/g, ' '))
     if (!text) continue
     const kind =
-      block.type === 'title' ? 'heading' : block.type === 'footnote' ? 'note' : 'paragraph'
+      block.type === 'title'
+        ? 'heading'
+        : block.type === 'footnote' || block.type === 'figure'
+          ? 'note'
+          : 'paragraph'
     const rect = bboxFraction(block.bbox, page)
     const tight =
       kind === 'paragraph' && lastKind === 'paragraph' && rect !== null && isNextLine(last, rect)

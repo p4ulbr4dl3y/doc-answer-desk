@@ -60,6 +60,7 @@ ADR — исторические решения с контекстом, а не
 - [ADR-0067](adr/0067-rerank-score-cache.md) — кэш скоров реранкера в eval, а не в плагине
 - [ADR-0086](adr/0086-a-searcher-does-not-answer.md) — искатель не отвечает - `finish_search` и режим `mode: search`
 - [ADR-0087](adr/0087-v2-is-the-one-world.md) — мир v2 `ba85939c` — единственный, на котором учат и меряют
+- [ADR-0088](adr/0088-format-fidelity.md) — fidelity форматов — полнота извлечения и учёт потерь в `Document.attrs` без бампа `ocr@2`
 
 ## API, CLI, авторизация и безопасность
 

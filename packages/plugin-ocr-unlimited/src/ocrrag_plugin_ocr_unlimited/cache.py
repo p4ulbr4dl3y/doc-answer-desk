@@ -44,6 +44,8 @@ _FINGERPRINT_FIELDS = (
     "pages_per_request",
     "dpi",
     "max_side",
+    "preprocess",
+    "adaptive_dpi",
     "max_tokens_per_page",
     "no_repeat_ngram_size",
     "no_repeat_ngram_window",

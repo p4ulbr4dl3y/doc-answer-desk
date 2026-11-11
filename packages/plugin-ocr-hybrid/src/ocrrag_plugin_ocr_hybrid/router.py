@@ -6,18 +6,23 @@ import re
 from collections.abc import Sequence
 
 from ocrrag_core import Block, Document
+from ocrrag_lib_pdf import is_garbled_tounicode
 
 _TABLE_TAG_RE = re.compile(r"<\s*/?\s*table\b", re.IGNORECASE)
+_TAB_NUMERIC_ROW_RE = re.compile(r"^\s*\S+.*\t.*\d", re.MULTILINE)
 
 
 def has_healthy_word_spacing(text: str, min_chars: int = 50) -> bool:
-    """Check if native text is sufficiently long, alphanumeric, and has natural word spacing.
+    """Check if native text is sufficiently long, clean Unicode, and has natural word spacing.
 
-    Scans with broken synthetic text layers often emit unspaced blobs or non-printable
-    garbage; healthy digital text has reasonable word counts and average word lengths.
+    Scans with broken synthetic text layers or `/ToUnicode` maps emit unspaced blobs,
+    PUA glyphs, or replacement characters; healthy digital text has reasonable word counts
+    and clean alphanumeric characters.
     """
     stripped = text.strip()
     if len(stripped) < min_chars:
+        return False
+    if is_garbled_tounicode(stripped):
         return False
     words = stripped.split()
     if len(words) < 2:
@@ -30,10 +35,12 @@ def has_healthy_word_spacing(text: str, min_chars: int = 50) -> bool:
 
 
 def has_table_markup(text: str) -> bool:
-    """Detect whether block text contains table tags or markdown table markers."""
+    """Detect whether block text contains table tags, markdown tables or tab-aligned rows."""
     if _TABLE_TAG_RE.search(text):
         return True
-    return "| --- |" in text or "|:---" in text
+    if "| --- |" in text or "|:---" in text:
+        return True
+    return len(_TAB_NUMERIC_ROW_RE.findall(text)) >= 2
 
 
 def is_multi_column(blocks: Sequence[Block], page_width: int) -> bool:

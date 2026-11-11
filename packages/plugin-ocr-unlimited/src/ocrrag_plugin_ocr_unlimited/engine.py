@@ -29,7 +29,7 @@ from ocrrag_core import (
 )
 from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_office import extract_office_document, is_office_or_text
-from ocrrag_lib_pdf import RenderedPage, iter_pages
+from ocrrag_lib_pdf import PreprocessReport, RenderedPage, iter_pages, preprocess_png_bytes
 from ocrrag_lib_uocr_format import attach_tables, parser
 from pydantic import BaseModel, ValidationError
 
@@ -128,22 +128,28 @@ class UnlimitedOcr:
             media_type=raw.media_type,
             dpi=settings.dpi,
             max_side=settings.max_side,
+            adaptive_dpi_enabled=settings.adaptive_dpi,
         )
         pages: list[Page] = []
         recovery = _Recovery()
+        prep_report = PreprocessReport()
         while True:
             window = await _window(rendered, settings.pages_per_request)
             if not window:
                 break
+            if settings.preprocess:
+                window = await _preprocess_window(window, prep_report)
             pages.extend(await _ocr_window(client, window, settings, sha, recovery))
         document = attach_tables(
             Document(
                 id=sha[:16],
                 source=raw.uri,
                 content_hash=sha,
+                media_type=raw.media_type,
                 pages=tuple(pages),
                 attrs={"ocr": self.name, "mode": settings.mode, "dpi": str(settings.dpi)}
-                | recovery.attrs(),
+                | recovery.attrs()
+                | prep_report.to_attrs(),
             )
         )
         await cache.put(sha, self._fingerprint, document)
@@ -199,6 +205,21 @@ async def _window(
     return await anyio.to_thread.run_sync(lambda: list(itertools.islice(pages, size)))
 
 
+async def _preprocess_window(
+    window: list[RenderedPage],
+    report: PreprocessReport,
+) -> list[RenderedPage]:
+    def _run() -> list[RenderedPage]:
+        out: list[RenderedPage] = []
+        for page in window:
+            png, w, h, rep = preprocess_png_bytes(page.png)
+            report.merge(rep)
+            out.append(RenderedPage(index=page.index, png=png, width=w, height=h))
+        return out
+
+    return await anyio.to_thread.run_sync(_run)
+
+
 async def _ocr_window(
     client: ParseClient,
     window: list[RenderedPage],
@@ -207,10 +228,11 @@ async def _ocr_window(
     recovery: _Recovery,
 ) -> tuple[Page, ...]:
     span = _span(window)
+    base_budget = settings.max_tokens_per_page * len(window)
     result = await client.parse(
         [page.png for page in window],
         gundam=settings.mode == "gundam",
-        max_tokens=settings.max_tokens_per_page * len(window),
+        max_tokens=base_budget,
         no_repeat_ngram_size=settings.no_repeat_ngram_size,
         no_repeat_ngram_window=settings.no_repeat_ngram_window,
     )
@@ -221,6 +243,20 @@ async def _ocr_window(
             "llama-server at the v2 checkpoint (`general.architecture = unlimited-ocr2`), "
             "not the v1 weights"
         )
+    retries_left = settings.truncation_retries
+    cur_budget = base_budget
+    while result.finish_reason != "stop" and retries_left > 0:
+        retries_left -= 1
+        cur_budget *= 2
+        result = await client.parse(
+            [page.png for page in window],
+            gundam=settings.mode == "gundam",
+            max_tokens=cur_budget,
+            no_repeat_ngram_size=settings.no_repeat_ngram_size,
+            no_repeat_ngram_window=settings.no_repeat_ngram_window,
+        )
+        if result.finish_reason == "stop":
+            recovery.retried_truncated_pages += len(window)
     if result.finish_reason != "stop":
         raise OcrFailed(f"truncated: finish_reason={result.finish_reason} at {span}")
     try:
@@ -252,6 +288,7 @@ class _Recovery:
     dropped: int = 0
     extra_forks: int = 0
     unknown_labels: int = 0
+    retried_truncated_pages: int = 0
 
     def add(self, page: parser.ParsedPage) -> None:
         self.recovered += page.recovered
@@ -265,6 +302,7 @@ class _Recovery:
             "dropped_blocks": self.dropped,
             "extra_forks": self.extra_forks,
             "unknown_labels": self.unknown_labels,
+            "retried_truncated_pages": self.retried_truncated_pages,
         }
         return {name: str(value) for name, value in counts.items() if value}
 

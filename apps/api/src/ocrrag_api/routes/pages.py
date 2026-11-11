@@ -238,6 +238,7 @@ async def document_raw(
             "image/webp",
             "image/tiff",
             "image/bmp",
+            "image/gif",
         ):
             raise UnsupportedFormat(f"the original bytes are {raw.media_type}, not a scan")
     except UnsupportedFormat as exc:

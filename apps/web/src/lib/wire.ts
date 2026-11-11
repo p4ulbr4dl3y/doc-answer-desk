@@ -164,14 +164,39 @@ export const ORIGIN_TOKENS = [
 /** `PROVENANCE_ATTRS` (services.policy): `attrs` keys that are the pipeline's, not a reader's. */
 // prettier-ignore
 export const PROVENANCE_ATTRS = [
+  'code_blocks',
+  'contrast_stretched',
+  'delimiter',
+  'deskewed',
   'dpi',
+  'dropped_annotations',
   'dropped_blocks',
+  'dropped_charts',
+  'dropped_comments',
+  'dropped_footers',
+  'dropped_headers',
+  'dropped_hidden_cols',
+  'dropped_hidden_rows',
+  'dropped_hidden_sheets',
+  'dropped_html',
+  'dropped_images',
+  'dropped_revisions',
+  'dropped_scripts',
+  'dropped_textboxes',
+  'encoding',
   'extra_forks',
+  'extractor',
+  'formula_cached_missing',
+  'formula_cells',
+  'frontmatter_keys',
   'mode',
   'ocr',
   'recovered_blocks',
+  'retried_truncated_pages',
+  'rotated_deg',
   'size',
   'unknown_labels',
+  'warnings',
 ] as const
 
 /** `UPLOAD_MEDIA_TYPES` (lib-storage): the formats an upload may be. */
@@ -183,10 +208,13 @@ export const UPLOAD_MEDIA_TYPES = [
   'image/webp',
   'image/tiff',
   'image/bmp',
+  'image/gif',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'text/csv',
   'text/markdown',
+  'text/html',
   'text/plain',
 ] as const
 

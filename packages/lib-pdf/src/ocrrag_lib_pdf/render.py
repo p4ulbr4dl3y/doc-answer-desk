@@ -15,9 +15,13 @@ from dataclasses import dataclass
 from typing import cast
 
 import pypdfium2 as pdfium
-from ocrrag_core import OcrFailed, UnsupportedFormat
+import pypdfium2.raw as pdfium_c
+from ocrrag_core import OcrFailed, Page, UnsupportedFormat
 from ocrrag_lib_storage import image_frames, open_image
 from PIL import Image
+
+from .digital import DigitalPageInput, build_digital_pages
+from .preprocess import adaptive_dpi
 
 PDF_MAGIC = b"%PDF-"
 
@@ -37,6 +41,10 @@ class PdfPageLimitExceeded(OcrFailed):
     Permanent by construction (`OcrFailed` is a `PermanentError`): retrying the same file
     cannot succeed, so a caller must report a refusal instead of restarting the job.
     """
+
+
+class PdfEncryptedError(OcrFailed):
+    """A password-protected PDF that cannot be opened without credentials."""
 
 
 # PDFium is not thread safe, and it does not raise when two threads meet: it segfaults.
@@ -67,10 +75,13 @@ def iter_pages(
     media_type: str,
     dpi: int,
     max_side: int,
+    adaptive_dpi_enabled: bool = False,
 ) -> Iterator[RenderedPage]:
     """Rasterise each page of a PDF, or each page/frame of an image."""
     if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
-        yield from _iter_pdf(data, dpi=dpi, max_side=max_side)
+        yield from _iter_pdf(
+            data, dpi=dpi, max_side=max_side, adaptive_dpi_enabled=adaptive_dpi_enabled
+        )
         return
     if media_type.startswith("image/"):
         count = image_frames(data)
@@ -88,6 +99,7 @@ def render_page(
     index: int,
     dpi: int,
     max_side: int,
+    adaptive_dpi_enabled: bool = False,
 ) -> RenderedPage:
     """Rasterise exactly one page, without rendering the pages before it.
 
@@ -96,7 +108,13 @@ def render_page(
     indexing the page tree is cheap; only the requested page is rasterised here.
     """
     if media_type == "application/pdf" or data[:5] == PDF_MAGIC:
-        return _render_pdf_page(data, index=index, dpi=dpi, max_side=max_side)
+        return _render_pdf_page(
+            data,
+            index=index,
+            dpi=dpi,
+            max_side=max_side,
+            adaptive_dpi_enabled=adaptive_dpi_enabled,
+        )
     if media_type.startswith("image/"):
         count = image_frames(data)
         _check_page_limit(count)
@@ -130,10 +148,22 @@ def _open_pdf(data: bytes) -> pdfium.PdfDocument:
     try:
         return pdfium.PdfDocument(data)
     except pdfium.PdfiumError as exc:
+        msg = str(exc).lower()
+        if "password" in msg or b"/Encrypt" in data[:16384] or b"/Encrypt" in data[-16384:]:
+            raise PdfEncryptedError(
+                "PDF is password-protected and cannot be opened without credentials"
+            ) from exc
         raise OcrFailed(f"cannot open PDF: {exc}") from exc
 
 
-def _render_pdf_page(data: bytes, *, index: int, dpi: int, max_side: int) -> RenderedPage:
+def _render_pdf_page(
+    data: bytes,
+    *,
+    index: int,
+    dpi: int,
+    max_side: int,
+    adaptive_dpi_enabled: bool = False,
+) -> RenderedPage:
     if index < 0:
         raise IndexError(f"a document has no page {index}")
     with _engine():
@@ -145,7 +175,13 @@ def _render_pdf_page(data: bytes, *, index: int, dpi: int, max_side: int) -> Ren
         if index >= count:
             raise IndexError(f"the document has {count} pages, not {index + 1}")
         try:
-            image = _rasterise(document, index, dpi=dpi, max_side=max_side)
+            image = _rasterise(
+                document,
+                index,
+                dpi=dpi,
+                max_side=max_side,
+                adaptive_dpi_enabled=adaptive_dpi_enabled,
+            )
         except Exception as exc:
             raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
         return _fit(image, index=index, max_side=max_side)
@@ -182,13 +218,22 @@ def _render_scale(page_size: tuple[float, float], *, dpi: int, max_side: int) ->
     return max(target, floor)
 
 
-def _rasterise(document: pdfium.PdfDocument, index: int, *, dpi: int, max_side: int) -> Image.Image:
+def _rasterise(
+    document: pdfium.PdfDocument,
+    index: int,
+    *,
+    dpi: int,
+    max_side: int,
+    adaptive_dpi_enabled: bool = False,
+) -> Image.Image:
     # Every call into the engine is serialised, not the whole document: the generator must
     # be able to yield a page and resume later, and a lock held across `yield` would be
     # released by whoever collects the generator next.
     with _engine():
         page = document[index]
-        scale = _render_scale(page.get_size(), dpi=dpi, max_side=max_side)
+        p_size = page.get_size()
+        eff_dpi = adaptive_dpi(p_size, base_dpi=dpi) if adaptive_dpi_enabled else dpi
+        scale = _render_scale(p_size, dpi=eff_dpi, max_side=max_side)
         # pypdfium2 5 leaves `scale` unannotated, so a type checker infers `int` from the
         # default; the runtime documents float (dpi / 72).
         render = cast("Callable[..., pdfium.PdfBitmap]", page.render)
@@ -196,7 +241,13 @@ def _rasterise(document: pdfium.PdfDocument, index: int, *, dpi: int, max_side: 
     return bitmap.to_pil().convert("RGB")
 
 
-def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]:
+def _iter_pdf(
+    data: bytes,
+    *,
+    dpi: int,
+    max_side: int,
+    adaptive_dpi_enabled: bool = False,
+) -> Iterator[RenderedPage]:
     with _engine():
         document = _open_pdf(data)
     try:
@@ -205,7 +256,13 @@ def _iter_pdf(data: bytes, *, dpi: int, max_side: int) -> Iterator[RenderedPage]
         _check_page_limit(count)
         for index in range(count):
             try:
-                image = _rasterise(document, index, dpi=dpi, max_side=max_side)
+                image = _rasterise(
+                    document,
+                    index,
+                    dpi=dpi,
+                    max_side=max_side,
+                    adaptive_dpi_enabled=adaptive_dpi_enabled,
+                )
             except Exception as exc:
                 raise OcrFailed(f"cannot render page {index + 1}: {exc}") from exc
             yield _fit(image, index=index, max_side=max_side)
@@ -299,3 +356,78 @@ def page_size(data: bytes, *, index: int = 0) -> tuple[int, int]:
     except Exception as exc:
         raise UnsupportedFormat("cannot determine page size: unsupported format") from exc
     return image.size
+
+
+def count_pdf_annotations(pdf_bytes: bytes) -> int:
+    """Count PDF annotations/form widgets across all pages without rasterising."""
+    if pdf_bytes[:5] != PDF_MAGIC:
+        return 0
+    with _engine():
+        document = _open_pdf(pdf_bytes)
+    try:
+        with _engine():
+            count = len(document)
+        _check_page_limit(count)
+        total = 0
+        for idx in range(count):
+            with _engine():
+                page = document[idx]
+                try:
+                    raw_cnt = int(pdfium_c.FPDFPage_GetAnnotCount(page))
+                    total += max(0, raw_cnt)
+                finally:
+                    page.close()
+        return total
+    finally:
+        with _engine():
+            document.close()
+
+
+def extract_digital_pdf_pages(
+    pdf_bytes: bytes,
+    doc_prefix: str,
+) -> tuple[list[Page], list[str], int]:
+    """Extract all digital pages in one open pass, returning `(pages, raw_texts, annot_count)`."""
+    if pdf_bytes[:5] != PDF_MAGIC:
+        raise UnsupportedFormat("cannot extract text from non-PDF data")
+    with _engine():
+        document = _open_pdf(pdf_bytes)
+    try:
+        with _engine():
+            count = len(document)
+        _check_page_limit(count)
+        inputs: list[DigitalPageInput] = []
+        raw_texts: list[str] = []
+        annot_total = 0
+        for page_index in range(count):
+            with _engine():
+                page = document[page_index]
+                w, height = page.get_size()
+                annot_total += max(0, int(pdfium_c.FPDFPage_GetAnnotCount(page)))
+                textpage = page.get_textpage()
+                try:
+                    full_text = textpage.get_text_range()
+                    n_rects = textpage.count_rects()
+                    rects: list[tuple[str, tuple[float, float, float, float]]] = []
+                    for i in range(n_rects):
+                        left, bottom, right, top = textpage.get_rect(i)
+                        rect_text = textpage.get_text_bounded(left, bottom, right, top)
+                        x0, x1 = sorted((float(left), float(right)))
+                        y0, y1 = sorted((float(height - top), float(height - bottom)))
+                        rects.append((rect_text, (x0, y0, x1, y1)))
+                finally:
+                    textpage.close()
+                    page.close()
+            raw_texts.append(full_text)
+            inputs.append(
+                DigitalPageInput(
+                    index=page_index,
+                    width=max(1, round(w)),
+                    height=max(1, round(height)),
+                    rects=rects,
+                )
+            )
+        return build_digital_pages(inputs, doc_prefix), raw_texts, annot_total
+    finally:
+        with _engine():
+            document.close()

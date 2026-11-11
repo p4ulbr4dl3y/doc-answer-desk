@@ -3,12 +3,12 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'darwin'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
     "(python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32')",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "(python_full_version >= '3.12' and python_full_version < '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32')",
@@ -1551,12 +1551,12 @@ version = "3.7"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'darwin'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin'",
     "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version >= '3.12' and python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
     "(python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32')",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin'",
+    "python_full_version >= '3.12' and python_full_version < '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "(python_full_version >= '3.12' and python_full_version < '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux') or (python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32')",
@@ -1742,6 +1742,9 @@ source = { editable = "packages/eval" }
 dependencies = [
     { name = "anyio" },
     { name = "ocrrag-core" },
+    { name = "ocrrag-lib-office" },
+    { name = "ocrrag-lib-pdf" },
+    { name = "ocrrag-lib-storage" },
     { name = "ocrrag-lib-uocr-format" },
     { name = "pydantic" },
 ]
@@ -1750,6 +1753,9 @@ dependencies = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.4,<5" },
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-office", editable = "packages/lib-office" },
+    { name = "ocrrag-lib-pdf", editable = "packages/lib-pdf" },
+    { name = "ocrrag-lib-storage", editable = "packages/lib-storage" },
     { name = "ocrrag-lib-uocr-format", editable = "packages/lib-uocr-format" },
     { name = "pydantic", specifier = ">=2.7" },
 ]
@@ -1814,17 +1820,21 @@ version = "0.0.1"
 source = { editable = "packages/lib-office" }
 dependencies = [
     { name = "defusedxml" },
+    { name = "markdown-it-py" },
     { name = "ocrrag-core" },
     { name = "openpyxl" },
     { name = "python-docx" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
+    { name = "markdown-it-py", specifier = ">=3.0,<5" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "openpyxl", specifier = ">=3.1.2" },
     { name = "python-docx", specifier = ">=1.1.0" },
+    { name = "pyyaml", specifier = ">=6,<7" },
 ]
 
 [[package]]
@@ -1833,6 +1843,7 @@ version = "0.0.1"
 source = { editable = "packages/lib-pdf" }
 dependencies = [
     { name = "ocrrag-core" },
+    { name = "ocrrag-lib-layout" },
     { name = "ocrrag-lib-storage" },
     { name = "pillow" },
     { name = "pypdfium2" },
@@ -1841,6 +1852,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-lib-layout", editable = "packages/lib-layout" },
     { name = "ocrrag-lib-storage", editable = "packages/lib-storage" },
     { name = "pillow", specifier = ">=10,<12" },
     { name = "pypdfium2", specifier = ">=4.30,<6" },
