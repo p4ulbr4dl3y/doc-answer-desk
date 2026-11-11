@@ -9,6 +9,7 @@ import {
   addUploads,
   fileDrafts,
   MAX_UPLOAD_BYTES,
+  refusalNote,
   sourceDrafts,
   sourceTitles,
 } from '@/lib/upload'
@@ -40,11 +41,7 @@ export function useUploads({ onAccepted }: { onAccepted: (jobId: string) => void
     if (incoming.length === 0) return
     const { rejected: refused } = addUploads([], incoming)
     setDrafts((current) => addUploads(current, incoming).drafts)
-    setRejected(
-      refused.length > 0
-        ? `Не подошли: ${refused.join(', ')}. Нужен PDF, PNG или JPEG до ${formatBytes(MAX_UPLOAD_BYTES)}.`
-        : null,
-    )
+    setRejected(refusalNote(refused))
   }, [])
 
   // A screenshot arrives with Ctrl/Cmd+V, so the page listens while this screen is on.

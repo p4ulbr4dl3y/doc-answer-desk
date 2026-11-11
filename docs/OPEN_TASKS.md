@@ -57,7 +57,7 @@
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-wire-vocab](tasks/web-wire-vocab.md) | arena |
 
-## review (23)
+## review (24)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -69,6 +69,7 @@
 | [ocr-ingest-quality-gate](tasks/ocr-ingest-quality-gate.md) | arena |
 | [ocr-scan-preprocessing](tasks/ocr-scan-preprocessing.md) | arena |
 | [ocr-thorough-on-request](tasks/ocr-thorough-on-request.md) | arena |
+| [queue-screen-polish](tasks/queue-screen-polish.md) | arena |
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
 | [s1-golden-set-v1](tasks/s1-golden-set-v1.md) | session-2 |

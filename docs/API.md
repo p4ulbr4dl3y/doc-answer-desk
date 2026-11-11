@@ -189,7 +189,9 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 `effort=thorough` (ADR-0094) просит у движка лучшее чтение вместо его собственного выбора:
 гибридный OCR отправляет такую страницу сразу в VLM. Параметр принимают оба `/reread`;
 пайплайн, у которого `/v1/info` отдаёт `ocr_thorough: false`, отвечает `400`, а не читает
-как обычно. Задание помнит запрос в журнале и при повторе. `readings[]` в
+как обычно. Задание помнит запрос в журнале и при повторе. Статус задания сообщает его как
+`reread_thorough`, а каждый отчёт в `documents[]` несёт `read {digital, fast, vlm}` — число
+страниц по способу чтения (все нули, если пайплайн читает одним способом). `readings[]` в
 `GET /v1/documents/{id}/pages` — `{index, route, reasons[]}`: `route` - путь страницы
 (`digital` - текстовый слой файла, `fast` - быстрое чтение, `vlm` - точное), `reasons` -
 коды движка, почему быстрого чтения не хватило (`requested` - попросил человек). Страниц,
@@ -256,7 +258,7 @@ immutable`: URL адресует хеш источника, номер стра�
 | `POST` | `/v1/ingest` | `{paths[], sources[], titles{}}` (`paths`/`sources` - не более одного; пусто - весь корпус; `titles` - названия по адресу из `sources`, ADR-0090) | `202 {job_id, state}` |
 | `GET` | `/v1/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
 | `GET` | `/v1/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
-| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, failures[], units[], created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, reread_thorough, failures[], units[], created_at, started_at, finished_at, documents[]}` |
 | `POST` | `/v1/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 | `POST` | `/v1/jobs/{id}/retry` | - | `202 JobStatus` нового job; `409 JobConflict`, если повтор уже идёт или job не повторяем |
 | `DELETE` | `/v1/jobs/{id}/units/{index}` | - | `202 JobStatus`: файл убран из задания; `409 JobConflict`, если он уже прочитан, упал или задание завершено |

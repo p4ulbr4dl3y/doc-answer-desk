@@ -34,8 +34,10 @@ from .page_views import (
     PageReading,
     PageReviewView,
     PageView,
+    ReadingCounts,
     RowView,
     TableView,
+    reading_counts,
 )
 from .policy import is_provenance_attr
 from .regions import page_rect
@@ -158,6 +160,9 @@ class IngestReport(ServiceModel):
     origin: SourceKind = ""
     kept: int = 0
     display_name: str = ""
+    # How the pages were read (ADR-0094): the queue is where a person first sees a document
+    # that went through the quick reading alone, before opening it.
+    read: ReadingCounts = Field(default_factory=ReadingCounts)
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
@@ -175,6 +180,7 @@ class IngestReport(ServiceModel):
             display_name=ingested_name(result),
             origin=document.origin,
             kept=len(result.kept_pages),
+            read=reading_counts(document.attrs),
         )
 
     @classmethod
@@ -190,6 +196,7 @@ class IngestReport(ServiceModel):
             title_source=stat.title_source,
             heading=stat.heading,
             origin=stat.origin,
+            read=reading_counts(stat.attrs),
         )
 
 

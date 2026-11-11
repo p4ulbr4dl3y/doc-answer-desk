@@ -87,6 +87,9 @@ def test_a_thorough_document_reread_is_a_job_that_remembers_what_was_asked(tmp_p
     # back as an ordinary re-read under the same name.
     assert journal["reread_thorough"] is True
     assert after["readings"][0]["route"] == "vlm"
+    # The card can say which re-read it was, and how the document came out of it.
+    assert status["reread_thorough"] is True
+    assert status["documents"][0]["read"] == {"digital": 0, "fast": 0, "vlm": 1}
 
 
 def test_an_ordinary_reread_is_not_thorough(tmp_path: Path) -> None:
@@ -95,10 +98,12 @@ def test_an_ordinary_reread_is_not_thorough(tmp_path: Path) -> None:
     with _client(tmp_path, ocr=ocr, jobs_root=jobs_root) as client:
         document_id = _upload_scan(client)
         accepted = client.post(f"/documents/{document_id}/reread")
-        _wait_for_job(client, accepted.json()["job_id"])
+        status = _wait_for_job(client, accepted.json()["job_id"])
 
     journal = json.loads((jobs_root / f"{accepted.json()['job_id']}.json").read_text("utf-8"))
     assert journal["reread_thorough"] is False
+    assert status["reread_thorough"] is False
+    assert status["documents"][0]["read"] == {"digital": 0, "fast": 1, "vlm": 0}
     assert set(ocr.efforts) == {"auto"}
 
 

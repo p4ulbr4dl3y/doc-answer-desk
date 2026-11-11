@@ -6,7 +6,9 @@ the index, so they live apart from the corpus and ingest views.
 
 from __future__ import annotations
 
-from typing import Literal, Self
+import re
+from collections.abc import Mapping
+from typing import Final, Literal, Self
 
 from ocrrag_core import (
     BBox,
@@ -164,6 +166,29 @@ def page_readings(document: Document) -> tuple[PageReading, ...]:
         reasons = tuple(code for code in attrs.get(prefix + "reasons", "").split(",") if code)
         found.append(PageReading(index=page.index, route=route, reasons=reasons))
     return tuple(found)
+
+
+class ReadingCounts(ServiceModel):
+    """How many pages of one document took each path: the reading of a document in three numbers.
+
+    All zero on a pipeline that reads one way only, and a client prints nothing then.
+    """
+
+    digital: int = Field(default=0, ge=0)
+    fast: int = Field(default=0, ge=0)
+    vlm: int = Field(default=0, ge=0)
+
+
+_PAGE_ROUTE: Final = re.compile(r"hybrid\.page\.\d+\.route")
+
+
+def reading_counts(attrs: Mapping[str, str]) -> ReadingCounts:
+    """Count the pages by path from the attrs alone: a job report has no pages to walk."""
+    paged = [value for key, value in attrs.items() if _PAGE_ROUTE.fullmatch(key)]
+    routes = paged or [attrs.get("hybrid.route", "")]
+    return ReadingCounts(
+        digital=routes.count("digital"), fast=routes.count("fast"), vlm=routes.count("vlm")
+    )
 
 
 class DocumentPages(ServiceModel):

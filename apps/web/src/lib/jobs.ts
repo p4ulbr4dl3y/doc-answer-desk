@@ -26,6 +26,21 @@ export function jobTone(state: JobState) {
   }
 }
 
+/**
+ * What kind of work a row is, where its name alone does not say.
+ *
+ * A re-read is named by its document, exactly like the upload that first brought it in, so
+ * the two rows were indistinguishable — and a thorough re-read, which runs many times
+ * longer (ADR-0094), looked like an ordinary one that had hung. An upload from this
+ * computer is the screen's default and gets no word.
+ */
+export function jobKindNote(job: Pick<JobStatus, 'kind' | 'reread_thorough' | 'targets'>): string {
+  if (job.kind === 'reread') return job.reread_thorough ? 'точное перечитывание' : 'перечитывание'
+  // «Все файлы из папки» already says it; a row named by a file does not.
+  if (job.kind === 'sources' && job.targets.length > 0) return 'из папки'
+  return ''
+}
+
 /** "ещё около 2 минут" beats a spinner: the reader knows whether to wait. */
 export function etaLabel(job: JobStatus): string | null {
   if (job.state !== 'running' || !job.started_at || !job.total || job.processed < 2) return null
