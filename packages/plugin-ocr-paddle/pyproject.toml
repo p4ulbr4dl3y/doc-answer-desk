@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-ocr-paddle"
 version = "0.0.1"
 description = "PP-OCRv6 OCR engine (PaddleOCR) for Russian and English print"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-pdf",

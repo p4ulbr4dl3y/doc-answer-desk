@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-answerer-plain"
 version = "0.0.1"
 description = "Answerer plugin: one retrieval, one chat call, no tools"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-answer",

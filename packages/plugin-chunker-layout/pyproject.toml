@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-chunker-layout"
 version = "0.0.1"
 description = "Layout-aware block chunker for ocrrag: typed blocks -> token-bounded chunks"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["ocrrag-core", "ocrrag-lib-layout", "tokenizers>=0.20,<1", "anyio>=4.4,<5", "pydantic>=2.9,<3"]
 
 [project.entry-points."ocrrag.chunker"]

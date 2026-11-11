@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-contextualizer-llm"
 version = "0.0.1"
 description = "Contextualizer plugin: situating prefixes from an OpenAI-compatible chat model"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-llm",

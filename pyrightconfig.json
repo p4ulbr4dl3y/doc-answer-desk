@@ -2,5 +2,5 @@
   "include": ["packages", "apps", "services", "scripts"],
   "exclude": ["packages/core", "**/tests", "**/__pycache__"],
   "typeCheckingMode": "basic",
-  "pythonVersion": "3.12"
+  "pythonVersion": "3.11"
 }

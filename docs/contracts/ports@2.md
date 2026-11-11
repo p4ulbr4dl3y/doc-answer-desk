@@ -14,7 +14,7 @@ This page only explains; if it disagrees with the code, the code wins.
 | Member | Rule |
 |---|---|
 | `name` | non-empty str, unique per port |
-| `protocol_version` | `"<port>@N"`, N = major; a plugin implementing two ports declares one of them. `ports@2` = every port except `store`; `store` is at `@8` |
+| `protocol_version` | `"<port>@N"`, N = major; a plugin implementing two ports declares one of them. `ports@2` = every port except `store`; `store` is at `@9` (see `ports@9.md`) |
 | `settings_model` | pydantic `BaseModel` subclass, `extra="forbid"`; core validates stage config with it |
 | `capabilities` | `Capabilities`, validated against options **before** `setup()` |
 | `setup(config, deps)` | receives validated settings + a `PluginDeps` with only the capabilities this stage declares in `STAGE_KINDS[port].injects` |

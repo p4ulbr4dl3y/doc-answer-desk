@@ -9,7 +9,7 @@ from collections.abc import Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from typing import Protocol, runtime_checkable
 
-type TraceValue = str | int | float | bool
+TraceValue = str | int | float | bool
 
 
 @runtime_checkable

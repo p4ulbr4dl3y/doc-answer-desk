@@ -149,7 +149,10 @@ async def test_batches_follow_settings_and_keep_input_order():
 
     assert [len(body) for body in bodies] == [2, 2, 1]
     assert [t for body in bodies for t in body] == texts
-    assert vectors == [unit(vector(t)) for t in texts]
+    assert len(vectors) == len(texts)
+    for actual, text in zip(vectors, texts, strict=True):
+        # Python 3.12 changed float summation; compare values, not rounding artefacts.
+        assert actual == pytest.approx(unit(vector(text)), rel=1e-12, abs=1e-12)
 
 
 async def test_vectors_are_l2_normalised():

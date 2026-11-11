@@ -80,8 +80,8 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | `GET` | `/v1/readyz` | `{status: "ready"}` или `503 {status: "not_ready", reason}` |
 | `GET` | `/v1/info` | `{corpus, corpus_version, namespace, index_hash, pipeline_hash, stages[], escalation}` |
 | `GET` | `/v1/me` | `{kind, scopes, name}` |
-| `GET` | `/v1/auth/csrf` | — | `{csrf_token}` + double-submit cookie |
-| `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie) | `{access_token}` + HttpOnly cookie |
+| `GET` | `/v1/auth/csrf` | `{csrf_token}` + double-submit cookie |
+| `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie); ответ: `{access_token}` + HttpOnly cookie |
 
 `/v1/readyz` не верит тому, что lifespan когда-то прошёл: он задаёт пайплайну вопрос,
 который тот обязан вычислить (страницы документа `0000…`), и ждёт не дольше двух секунд.
@@ -100,8 +100,10 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
-| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`) | `{namespace, documents[], total, next_after}` |
-| `POST` | `/v1/documents` | `multipart/form-data`: `file` (PDF/PNG/JPEG), `title` (необязательно) | `202 {job_id, state}` |
+| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`), `origin`, `attrs` | `{namespace, documents[], total, next_after, facets}` |
+| `POST` | `/v1/documents` | `multipart/form-data`: `file` (поддерживаемые форматы ниже), `title` (необязательно) | `202 {job_id, state}` |
+| `POST` | `/v1/documents/uploads` | multipart: повторяемое `files`, `titles` — JSON-массив строк в том же порядке | `202 {job_id, state}` |
+| `POST` | `/v1/documents/batch` | `{action, document_ids[], attrs?}` | `202 {job_id, state}` |
 | `PATCH` | `/v1/documents/{id}` | `{title?, attrs?}` | `{document_id, chunks, page_from, page_to, source, source_name, content_hash, title, title_source, heading, origin, attrs}` |
 | `DELETE` | `/v1/documents/{id}` | - | `{namespace, document_id, chunks}` |
 | `POST` | `/v1/documents/{id}/reindex` | - | `{namespace, document_id, chunks}` |
@@ -111,6 +113,10 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 `title_source` (`uploader` или `ocr`), `heading` (всегда OCR-заголовок), `origin`
 (`connector`, `upload`, `path`). Клиент не выводит имя из `source`, хеша или текста.
 
+`origin` можно повторять (любое из значений `connector`, `upload`, `path`, `unknown`);
+`attrs` повторяется в виде `key=value` (должны совпасть все). `facets` возвращает
+доступные значения фильтров.
+
 `q` ищет подстроку без учёта регистра в `title`, `source_name`, `source` и `heading`;
 `sort` упорядочивает уже отфильтрованное множество (`id` - порядок курсора по умолчанию,
 `title` - по имени, `pages` и `chunks` - по убыванию). Оба параметра применяются до
@@ -119,8 +125,9 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 `POST /v1/documents`:
 
-- тип определяется по сигнатуре байтов; переименованный архив отклоняется с
-  `422 UnsupportedFormat` до создания задания;
+- поддерживаются PDF, PNG, JPEG, WebP, TIFF, BMP, DOCX, XLSX, CSV, Markdown и TXT;
+  бинарный тип определяется по сигнатуре, текстовые форматы — по UTF-8 и имени.
+  Неподдерживаемый формат отклоняется с `422 UnsupportedFormat` до создания задания;
 - лимит - 64 МиБ (`MAX_UPLOAD_BYTES`); `request_max_body_size` даёт запас на multipart;
 - байты сохраняются content-addressed (`data/uploads/<aa>/<sha256>`) до ответа `202`,
   поэтому рестарт не теряет уже отправленный файл;
@@ -133,6 +140,16 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
   -F "file=@scan.pdf;type=application/pdf" \
   -F "title=Договор аренды № 14"
 ```
+
+`POST /v1/documents/uploads` принимает 1…200 файлов и JSON-строку `titles` с таким же
+числом заголовков (пустые допустимы). Лимит 64 МиБ действует на каждый файл, но общий
+лимит тела запроса — 66 МиБ вместе с multipart-оболочкой. Если проверка файла не прошла,
+задание не создаётся; уже сохранённые при подготовке байты могут остаться в blob-хранилище.
+
+`POST /v1/documents/batch` ставит одно best-effort задание для 1…200 различных ID.
+`action: "tag"` требует непустые значения `attrs`, `"untag"` — пустые значения для
+удаляемых ключей, `"delete"` не принимает теги. Успехи не откатываются при ошибках:
+проверяйте `state` и `failures` через `/v1/jobs/{id}`. Массовое удаление необратимо.
 
 `DELETE` - жёсткое удаление из индекса, канонического стора, блобов и кеша страниц;
 версии правок документа забываются (ADR-0062). Неизвестный id и повторное удаление дают
@@ -172,7 +189,7 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 | `POST` | `/v1/documents/{id}/pages/{index}/recognize` | `{box: [x0, y0, x1, y1]}` | `{namespace, document_id, index, box, blocks[]}` |
 | `POST` | `/v1/documents/{id}/pages/{index}/reread` | - | `{namespace, document_id, index, blocks[], chunks}` |
 | `GET` | `/v1/documents/{id}/pages/{index}/image` | `max_side` (64…2400, по умолчанию 1600) | WebP-байты |
-| `GET` | `/v1/documents/{id}/raw` | - | исходные байты (`application/pdf`, `image/png`, `image/jpeg`) |
+| `GET` | `/v1/documents/{id}/raw` | - | исходные байты скана (PDF, PNG, JPEG, WebP, TIFF, BMP; для других форматов — 415) |
 
 `pages[]` - канонический документ, а не окно чанков: `{index, width, height, blocks[]}`, где
 блок - `{block_id, type, text, bbox, tables[]}`, таблица - `{rows[]}`, строка - `{cells[]}`,

@@ -29,12 +29,12 @@ from .options import add_common
 COMMANDS = (index, search, ask, documents, sources, sessions, doctor)
 
 EPILOG = """examples:
-  ocrrag index data/corpus --spec configs/pipeline/paddle.yaml
-  ocrrag ask "кто подписал акт" --show-hits -v
-  ocrrag search "штраф" -k 5 --json
+  ocrrag index data/corpus --spec configs/pipeline/plain.yaml
+  ocrrag ask "кто подписал акт" --spec configs/pipeline/plain.yaml --show-hits -v
+  ocrrag search "штраф" --spec configs/pipeline/plain.yaml -k 5 --json
   ocrrag sessions list --query приказ
   ocrrag documents delete 3f2c --yes
-  ocrrag doctor
+  ocrrag doctor --spec configs/pipeline/plain.yaml
 """
 
 

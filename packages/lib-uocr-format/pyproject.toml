@@ -2,7 +2,7 @@
 name = "ocrrag-lib-uocr-format"
 version = "0.0.1"
 description = "Unlimited-OCR-2 wire format parser shared by the OCR plugin and eval replay"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["ocrrag-core"]
 
 [tool.uv.sources]

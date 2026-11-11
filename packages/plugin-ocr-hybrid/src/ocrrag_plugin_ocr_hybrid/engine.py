@@ -75,9 +75,6 @@ class HybridOcr:
 
         fast_settings = dict(self._settings.fast_settings)
         vlm_settings = dict(self._settings.vlm_settings)
-        if self._settings.api_key:
-            fast_settings.setdefault("api_key", self._settings.api_key)
-            vlm_settings.setdefault("api_key", self._settings.api_key)
 
         entry_points = {ep.name: ep for ep in importlib.metadata.entry_points(group="ocrrag.ocr")}
 
@@ -93,6 +90,11 @@ class HybridOcr:
 
         if self._fast_engine is not None and hasattr(self._fast_engine, "setup"):
             if hasattr(self._fast_engine, "settings_model") and self._fast_engine.settings_model:
+                if (
+                    self._settings.api_key
+                    and "api_key" in self._fast_engine.settings_model.model_fields
+                ):
+                    fast_settings.setdefault("api_key", self._settings.api_key)
                 fast_cfg = (
                     self._fast_engine.settings_model(**fast_settings)
                     if fast_settings
@@ -127,6 +129,11 @@ class HybridOcr:
                     )
             if self._vlm_engine is not None and hasattr(self._vlm_engine, "setup"):
                 if hasattr(self._vlm_engine, "settings_model") and self._vlm_engine.settings_model:
+                    if (
+                        self._settings.api_key
+                        and "api_key" in self._vlm_engine.settings_model.model_fields
+                    ):
+                        vlm_settings.setdefault("api_key", self._settings.api_key)
                     vlm_cfg = (
                         self._vlm_engine.settings_model(**vlm_settings)
                         if vlm_settings

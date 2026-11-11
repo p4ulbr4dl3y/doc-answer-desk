@@ -2,7 +2,7 @@
 name = "ocrrag-api"
 version = "0.0.1"
 description = "HTTP adapter over ocrrag-services: ask, ingest jobs and sessions"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
   "ocrrag-core",
   "ocrrag-lib-fsutil",

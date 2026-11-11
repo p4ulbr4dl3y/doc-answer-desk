@@ -2,7 +2,7 @@
 name = "ocrrag-lib-llm"
 version = "0.0.1"
 description = "OpenAI-compatible chat client shared by the agent loop and contextual retrieval"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "anyio>=4.4,<5",

@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-ocr-hybrid"
 version = "0.0.1"
 description = "Production Hybrid OCR router: digital PDF bypass, fast engine (Paddle) for prose, VLM (Unlimited) for tables"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-pdf",

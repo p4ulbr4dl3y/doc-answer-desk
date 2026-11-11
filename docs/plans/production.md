@@ -1,7 +1,9 @@
 # План: production для `ocrrag` — одна машина и несколько, без оверинжиниринга
 
-- Статус: A реализована (9/10; production smoke остаётся); B1–B5 реализованы, B6 e2e
-  остаётся. Пользователь подтвердил sec3 integration и backup/restore на PostgreSQL 18.
+- Статус: A реализована (9/10; production smoke остаётся); B1–B5 реализованы.
+  Карточка B6 завершена в своём scope и описывает ручной двухпроцессный e2e; полный
+  сценарий ingest/restart и smoke развёртывания остаются непроверенными. Пользователь
+  подтвердил sec3 integration и backup/restore на PostgreSQL 18.
 - Основание: аудит кода на `23c3703` (схема хранения состояния, ADR-0018/0021/0033/0037)
 - ADR решает: `docs/adr/0073-production-topology.md`
 - Куда смотреть за целевым состоянием: `docs/multi-node.md`
@@ -11,7 +13,7 @@
 | Дорожка | Фаз | Готово | Осталось |
 |---|---|---|---|
 | A. Production на одной машине | 10 | 9 из 10 | боевой смоук на docker-хосте |
-| B. Несколько машин (состояние в Postgres) | 6 | 5 из 6 (реализация; sec3 PostgreSQL 18 validation passed; B6 bootstrap под advisory lock) | B6 двухузловой e2e + smoke |
+| B. Несколько машин (состояние в Postgres) | 6 | B1–B5 реализованы; B6: bootstrap и ручной двухпроцессный e2e по карточке | полный ingest/restart e2e + smoke развёртывания |
 | C. Модели на отдельных машинах | 4 | 1 из 4 | пулы на GPU-хостах (инфра) |
 
 Цель: довести `ocrrag` до состояния, где production bring-up после обязательного
@@ -92,9 +94,14 @@
 
 ## B. Несколько машин (2–4 недели; код приложения)
 
+Карточки B1–B3 по-прежнему `doing`. Реализация и наличие тестов не подтверждают
+все пункты DoD: см. [статическую сверку B1–B3](../audits/2026-11-10-production-b1-b3.md),
+включая прежние результаты и оставшиеся проверки. Integration-тесты запускать только на
+отдельной одноразовой тестовой БД: некоторые меняют роли и удаляют таблицы.
+
 Только после A. Внутри дорожки каждый шаг сам по себе оставляет систему рабочей.
 
-1. **B1. Сессии → Postgres — написано, PG-прогон ждёт docker-хост.** Пакет
+1. **B1. Сессии → Postgres — реализация есть; карточка в работе.** Пакет
    `packages/session-pg` — зеркало API `ocrrag-session-jsonl`
    (`start/append/read/history/list/delete`) поверх протокола `SessionStore` и таблиц
    schema `state`, role `ocrrag_state`, таблицы `sessions` + `session_events` (источник истины — события; `sessions` — проекция для
@@ -105,13 +112,15 @@
    имя `OCRAG_SESSIONS` не используется — оно занято CLI под путь к журналу. Services не
    меняют контракты (ADR-0009, ADR-0026): выбор бэкенда — фабрика `default_journal()` в
    `services/journal.py`, apps и use cases без изменений. Conformance-тесты
-   `packages/session-pg/tests/` — под маркером `postgres` (в этой среде не запускались: нет
-   Postgres); запуск: `docker compose up -d db` и `uv run pytest packages/session-pg`.
-   Осталась одна строка риска — доказать `FOR UPDATE`-сериализацию под реальным параллельным
-   ask (тест `test_concurrent_appends_keep_seq_unique` там же).
-2. **B2. Ключи и аудит → Postgres — написано, PG-прогон ждёт docker-хост.** Живут в
-   `apps/api` (`keys_pg.py` + `keys_pg_schema.py`; пакет не новый — KeyStore существует
-   только там). Отдельная роль `ocrrag_keys` владеет app table `keys` (digest UNIQUE, scopes
+   `packages/session-pg/tests/` — под маркерами `integration` и `postgres`. Прежний
+   отчёт sec3 сообщает о прошедшем session suite на PostgreSQL 18; результаты каждого
+   теста и пропуски в нём не перечислены. Для повторного прогона использовать только
+   отдельную тестовую БД и проверить тестовые DSN. Отдельно остаётся оценить сериализацию
+   под реальным параллельным ask: `test_concurrent_appends_keep_seq_unique` проверяет
+   конкурентные append, а не весь сценарий ask.
+2. **B2. Ключи и аудит → Postgres — реализация есть; карточка в работе.** Сейчас живут в
+   `services/src/ocrrag_services/keys/` (`pg.py`, `pg_schema.py`, `backend.py`, `store.py`).
+   Отдельная роль `ocrrag_keys` владеет app table `keys` (digest UNIQUE, scopes
    jsonb, счётчики `usage_*` колонками); аудиты пишутся в bootstrap-created
    `audit.key_audit` (insert-only, `bigserial id` — канонический порядок чтения). «Последний
    админ не самоблокируется» переезжает в транзакции: каждая мутация — одна транзакция с
@@ -128,10 +137,11 @@
    Контракты наружу не меняются; `KeyStoreLike` — единый async-протокол для обоих
    бэкендов (файловый KeyStore тоже стал async, bodies без изменений; исключение —
    синхронный 403-счётчик отказов через выделенное sync-соединение, т.к. litestar
-   exception handlers синхронны). Тесты `apps/api/tests/test_keys_pg.py` — под маркером
-   `postgres` (в этой среде не запускались: нет Postgres); запуск: `docker compose up -d db`
-   и `uv run pytest apps/api -m postgres`. CI (integration job) их подхватит без изменений
-   workflow.
+   exception handlers синхронны). Тесты `services/tests/test_keys_pg.py` — под маркерами
+   `integration` и `postgres`; прежний отчёт sec3 сообщает о прошедшем services suite на
+   PostgreSQL 18, но не перечисляет все результаты и пропуски. Тесты last-admin могут
+   пропускаться при наличии чужих активных админов. Повторять только на отдельной
+   тестовой БД; см. [сверку](../audits/2026-11-10-production-b1-b3.md).
 3. **B3. Блобы. (Реализовано, as-built.)** Оба варианта:
    B3a — общий mount на `OCRAG_UPLOADS_ROOT` (ноль кода; `docs/multi-node.md`, секция
    «Блобы на нескольких узлах»);
@@ -142,9 +152,9 @@
    идемпотентный put (`ON CONFLICT (digest) DO NOTHING`), синхронный probe при
    выборе `pg` — недоступная БД останавливает сервис (fail closed, как keys.json).
    Conformance `check_blob_store` + целевые тесты — в `services/tests/test_blob_pg.py`
-   под маркером `postgres` (в этой среде не запускались: нет Postgres); запуск:
-   `docker compose up -d db` и `uv run pytest services -m postgres`. CI
-   (integration job) их подхватит без изменений workflow.
+   под маркерами `integration` и `postgres`. Прежний отчёт sec3 сообщает о прошедшем
+   services suite на PostgreSQL 18, но не перечисляет результаты каждого теста и пропуски.
+   PG-тесты не проверяют реальный общий mount; повторять только на отдельной тестовой БД.
 4. **B4. Задания → Postgres.** (Реализовано, as-built.) Одна таблица `jobs` (`id`,
    `subject`, `state`, `retry_of`, `created_at`, `lease_until`, `lease_owner`,
    `payload jsonb`); `payload` — журнал v2 один-в-один, юниты и документы живут в нём.
@@ -187,7 +197,7 @@
 
 ### Sec3. Граница доступа к PostgreSQL — реализована и проверена
 
-`docs/tasks/sec3-db-boundary.md` закрывает F-01/F-02: `scripts/db_roles.sql` создаёт
+`docs/tasks/sec3-db-boundary.md` закрывает F-02 и реализует часть F-01: `scripts/db_roles.sql` создаёт
 `ocrrag_admin`, `ocrrag_store`, `ocrrag_state`, `ocrrag_keys`, `ocrrag_audit` и схемы
 `store/state/keys/audit`; runtime DSN разделены, `ocrrag_keys` не имеет SELECT на
 `store.chunks`. Порт БД отсутствует в base и multi-node Compose; `docker-compose.override.yml`
@@ -200,7 +210,10 @@ services и pgvector store прошли; negative role test подтвердил
 читать `store.chunks`. Результаты предоставлены пользователем; текущая sandbox не имеет
 Docker/PostgreSQL для независимого повтора.
 
-6. **B6. Двухузловой e2e.** (Частично.) `apps/api/tests/test_schema_bootstrap.py`
+6. **B6. Двухузловой e2e.** (Полный сценарий проверен частично.) По
+   `docs/tasks/b6-multi-node-integration.md` ручной двухпроцессный e2e проверил
+   ключи, загрузку/job, дедупликацию blob и сессию. Карточка завершена в своём scope;
+   это не проверка полного сценария ниже. `apps/api/tests/test_schema_bootstrap.py`
    поднимает две реплики одновременно на пустой базе: общий bootstrap (keys, jobs,
    blobs, sessions, store) под advisory lock, ни одна не падает на `UniqueViolation`.
    Полный сценарий — ingest делится на claimed units без пересечений, сессия видна с

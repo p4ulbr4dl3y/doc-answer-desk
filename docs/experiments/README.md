@@ -1,5 +1,8 @@
 # experiments
 
+Тематический [указатель отчётов](../EXPERIMENTS_INDEX.md) помогает найти исследования;
+текущие инструкции и настройки ищите через [карту документации](../README.md).
+
 Append-only log of measurements. One file per experiment: `YYYY-MM-DD-<slug>.md`.
 
 Every report answers four things, in this order:

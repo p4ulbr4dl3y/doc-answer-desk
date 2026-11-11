@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-answerer-rewrite"
 version = "0.0.1"
 description = "Answerer plugin: single-pass query reformulation and retrieval fusion, no tool loop"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-answer",

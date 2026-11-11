@@ -2,7 +2,7 @@
 name = "ocrrag-core"
 version = "0.0.1"
 description = "Core contracts, registry and pipeline for ocrrag"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.9,<3",
     "pyyaml>=6,<7",

@@ -284,3 +284,28 @@ async def test_stream_does_not_publish_answer_when_recording_fails() -> None:
 
     frames = [frame async for frame in common._stream_turn(run, lambda event: ("answer", "{}"))]
     assert [frame["event"] for frame in frames if isinstance(frame, dict)] == ["error"]
+
+
+def test_api_documentation_route_table_matches_versioned_openapi() -> None:
+    """The route table covers the schema; placeholders may use reader-friendly names."""
+    import re
+
+    root = Path(__file__).resolve().parents[3]
+    text = (root / "docs/API.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| `(GET|POST|PATCH|PUT|DELETE)` \| `(/v1/[^`]+)`", text, re.M)
+
+    def normalized(path: str) -> str:
+        return re.sub(r"\{[^}]+\}", "{}", path)
+
+    documented = {(method, normalized(path)) for method, path in rows}
+    schema = create_app(spec_path=root / "configs/pipeline/default.yaml").openapi_schema.to_schema()
+    methods = {"GET", "POST", "PATCH", "PUT", "DELETE"}
+    published = {
+        (method.upper(), normalized(path))
+        for path, operations in schema["paths"].items()
+        if path.startswith("/v1/")
+        for method in operations
+        if method.upper() in methods
+    }
+    assert documented == published
+    assert len(rows) == len(documented), "duplicate route in API table"

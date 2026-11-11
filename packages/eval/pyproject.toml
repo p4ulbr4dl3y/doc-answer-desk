@@ -2,7 +2,7 @@
 name = "ocrrag-eval"
 version = "0.0.1"
 description = "Eval and replay infrastructure: metrics, datasets, corpus snapshots"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
   "ocrrag-core",
   "ocrrag-lib-uocr-format",

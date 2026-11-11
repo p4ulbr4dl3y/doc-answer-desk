@@ -2,7 +2,7 @@
 name = "ocrrag-lib-fsutil"
 version = "0.0.1"
 description = "Owner-only files and directories: the one private_fs for the workspace"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = []
 
 [build-system]

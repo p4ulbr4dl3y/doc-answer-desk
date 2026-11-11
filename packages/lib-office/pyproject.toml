@@ -2,7 +2,7 @@
 name = "ocrrag-lib-office"
 version = "0.0.1"
 description = "Office document extraction for DOCX, XLSX, CSV, Markdown and TXT"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "python-docx>=1.1.0",

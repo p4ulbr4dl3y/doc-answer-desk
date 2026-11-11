@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 import yaml
 
@@ -15,6 +16,28 @@ CONTRACTS = DOCS / "contracts"
 
 TASK_KEYS = {"id", "owner", "scope", "status", "dod"}
 STATUSES = {"planned", "doing", "review", "done", "proposed"}
+
+# Curated entry points only: historical reports may intentionally reference local artefacts.
+NAVIGATION = (
+    "README.md",
+    "docs/README.md",
+    "docs/ADR_INDEX.md",
+    "docs/EXPERIMENTS_INDEX.md",
+    "docs/CONTRACTS_GUIDE.md",
+    "docs/OPEN_TASKS.md",
+    "docs/experiments/README.md",
+    "docs/plans/documentation-and-repository.md",
+    "docs/audits/2026-11-10-production-b1-b3.md",
+    "docs/PRODUCTION_STACK.md",
+    "labs/README.md",
+    "labs/INVENTORY.md",
+    "scripts/README.md",
+    "scripts/INVENTORY.md",
+    "configs/README.md",
+    "data/README.md",
+    "tests/README.md",
+)
+INLINE_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^\s)]+)(?:\s+[^)]*)?\)")
 
 
 def _frontmatter(path: Path) -> dict[str, object]:
@@ -71,6 +94,33 @@ def check_adrs(errors: list[str]) -> None:
             errors.append(f"{path.relative_to(ROOT)}:{line}: {match.group(1)} without a task")
 
 
+def check_navigation_links(root: Path, pages: tuple[str, ...], errors: list[str]) -> None:
+    """Check relative inline links on curated entry pages, not external URLs or anchors."""
+    root = root.resolve()
+    for name in pages:
+        page = root / name
+        if not page.is_file():
+            errors.append(f"{name}: navigation page is missing")
+            continue
+        for match in INLINE_LINK.finditer(page.read_text(encoding="utf-8")):
+            link = match.group(1)
+            try:
+                url = urlsplit(link)
+            except ValueError:
+                errors.append(f"{name}: malformed link {link!r}")
+                continue
+            if url.scheme in {"https", "http", "mailto"}:
+                continue
+            if url.scheme or url.netloc or url.path.startswith("/"):
+                errors.append(f"{name}: non-portable link {link!r}")
+                continue
+            if not url.path:
+                continue  # Fragment on this page; headings are not checked.
+            target = (page.parent / unquote(url.path)).resolve()
+            if not target.is_relative_to(root) or not target.exists():
+                errors.append(f"{name}: missing or outside-repo link {link!r}")
+
+
 def check_tasks(errors: list[str]) -> list[dict[str, object]]:
     tasks: list[dict[str, object]] = []
     for path in sorted(TASKS.glob("*.md")):
@@ -108,18 +158,88 @@ def render_index(tasks: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
+def check_index_coverage(
+    root: Path, index_name: str, source_dir: str, excluded: set[str], errors: list[str]
+) -> None:
+    """Require a link to each Markdown file in a curated historical index."""
+    root = root.resolve()
+    index = root / index_name
+    if not index.is_file():
+        errors.append(f"{index_name}: index is missing")
+        return
+    linked: set[Path] = set()
+    for match in INLINE_LINK.finditer(index.read_text(encoding="utf-8")):
+        try:
+            url = urlsplit(match.group(1))
+        except ValueError:
+            continue  # Navigation check reports malformed URLs.
+        if not url.scheme and not url.netloc and url.path and not url.path.startswith("/"):
+            linked.add((index.parent / unquote(url.path)).resolve())
+    source = root / source_dir
+    if not source.is_dir():
+        errors.append(f"{index_name}: source directory {source_dir} is missing")
+        return
+    for path in sorted(source.glob("*.md")):
+        if path.name not in excluded and path.resolve() not in linked:
+            errors.append(f"{index_name}: missing entry for {path.relative_to(root)}")
+
+
+def render_open_tasks(tasks: list[dict[str, object]]) -> str:
+    """Render unresolved task metadata, without claiming that it is up to date."""
+    lines = [
+        "# Незакрытые карточки задач",
+        "",
+        "Сгенерировано `make docs-index` из frontmatter карточек. Не редактировать вручную.",
+        "Статус и owner отражают только запись в карточке: они могут устареть и не доказывают",
+        "текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.",
+        "Полный технический реестр со scope — [tasks/README.md](tasks/README.md).",
+        "",
+    ]
+    for status in ("doing", "review", "planned", "proposed"):
+        selected = sorted(
+            (task for task in tasks if task.get("status") == status),
+            key=lambda task: str(task.get("id")),
+        )
+        lines.extend((f"## {status} ({len(selected)})", ""))
+        if not selected:
+            lines.extend(("Нет карточек.", ""))
+            continue
+        lines.extend(("| Задача | Owner в карточке |", "|---|---|"))
+        for task in selected:
+            task_id = str(task.get("id"))
+            title = task_id.replace("|", "\\|").replace("[", "\\[").replace("]", "\\]")
+            owner = str(task.get("owner", "")).replace("|", "\\|").replace("\n", " ")
+            filename = quote(task_id + ".md", safe="")
+            lines.append(f"| [{title}](tasks/{filename}) | {owner} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def check_generated_file(
+    path: Path, name: str, expected: str, *, write: bool, errors: list[str]
+) -> None:
+    if write:
+        path.write_text(expected, encoding="utf-8")
+    elif not path.is_file() or path.read_text(encoding="utf-8") != expected:
+        errors.append(f"{name} is stale: run `make docs-index`")
+
+
 def main(argv: list[str]) -> int:
     errors: list[str] = []
     check_contracts(errors)
     check_adrs(errors)
     tasks = check_tasks(errors)
-
-    index_path = TASKS / "README.md"
-    rendered = render_index(tasks)
-    if "--write-index" in argv:
-        index_path.write_text(rendered, encoding="utf-8")
-    elif not index_path.exists() or index_path.read_text(encoding="utf-8") != rendered:
-        errors.append("docs/tasks/README.md is stale: run `make docs-index`")
+    write = "--write-index" in argv
+    for path, content in (
+        (TASKS / "README.md", render_index(tasks)),
+        (DOCS / "OPEN_TASKS.md", render_open_tasks(tasks)),
+    ):
+        check_generated_file(path, str(path.relative_to(ROOT)), content, write=write, errors=errors)
+    check_navigation_links(ROOT, NAVIGATION, errors)
+    check_index_coverage(ROOT, "docs/ADR_INDEX.md", "docs/adr", set(), errors)
+    check_index_coverage(
+        ROOT, "docs/EXPERIMENTS_INDEX.md", "docs/experiments", {"README.md"}, errors
+    )
 
     for error in errors:
         print(f"docs-check: {error}")

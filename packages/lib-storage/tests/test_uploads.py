@@ -199,6 +199,32 @@ async def test_eviction_drops_the_page_not_opened_recently(tmp_path: Path) -> No
     assert await cache.get(digest, 2, 100) == b"12345"
 
 
+async def test_eviction_preserves_access_order_when_file_mtimes_tie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_stat = Path.stat
+
+    def tied_mtime(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        result = original_stat(path, follow_symlinks=follow_symlinks)
+        if path.suffix != ".webp":
+            return result
+        values = list(result)
+        values[8] = 1_000_000
+        return os.stat_result(values)
+
+    monkeypatch.setattr(Path, "stat", tied_mtime)
+    cache = PageCache(tmp_path, max_bytes=10)
+    digest = "f" * 64
+    await cache.put(digest, 1, 100, b"12345")
+    await cache.put(digest, 0, 100, b"12345")
+    assert await cache.get(digest, 1, 100) == b"12345"
+    await cache.put(digest, 2, 100, b"12345")
+
+    assert await cache.get(digest, 0, 100) is None
+    assert await cache.get(digest, 1, 100) == b"12345"
+    assert await cache.get(digest, 2, 100) == b"12345"
+
+
 async def test_saving_a_page_does_not_walk_the_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
