@@ -40,6 +40,7 @@ members = [
     "ocrrag-plugin-answerer-rewrite",
     "ocrrag-plugin-chunker-layout",
     "ocrrag-plugin-connector-files",
+    "ocrrag-plugin-connector-multi",
     "ocrrag-plugin-contextualizer-llm",
     "ocrrag-plugin-embed-llamacpp",
     "ocrrag-plugin-ocr-hybrid",
@@ -1991,6 +1992,23 @@ requires-dist = [
 name = "ocrrag-plugin-connector-files"
 version = "0.0.1"
 source = { editable = "packages/plugin-connector-files" }
+dependencies = [
+    { name = "anyio" },
+    { name = "ocrrag-core" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[[package]]
+name = "ocrrag-plugin-connector-multi"
+version = "0.0.1"
+source = { editable = "packages/plugin-connector-multi" }
 dependencies = [
     { name = "anyio" },
     { name = "ocrrag-core" },
