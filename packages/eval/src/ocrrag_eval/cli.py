@@ -17,10 +17,11 @@ import sys
 from pathlib import Path
 
 import anyio
-from ocrrag_core import ConfigError, Spec
+from ocrrag_core import ConfigError, OcrRagError, Spec
 
 from .corpus import RECORDING_PATTERN
 from .dataset import load_dataset, load_predictions, write_dataset, write_predictions
+from .format_ocr import run_raster_ocr
 from .formats import evaluate_format_corpus
 from .metrics import (
     ANSWER_METRICS,
@@ -51,7 +52,7 @@ def main(argv: list[str]) -> int:
         if args.command == "formats":
             return _formats(args)
         return _gate(args)
-    except (ConfigError, EvalRegression) as exc:
+    except (OcrRagError, EvalRegression) as exc:
         sys.stderr.write(f"eval: {exc}\n")
         return 2
 
@@ -165,6 +166,14 @@ def _parser() -> argparse.ArgumentParser:
         help="directory containing format fixtures and manifest.json",
     )
     formats.add_argument("--out", default="", help="optional JSON report path")
+    formats.add_argument(
+        "--ocr-plugin", default="", help="run this registered OCR plugin on annotated rasters"
+    )
+    formats.add_argument("--ocr-settings", default="{}", help="OCR settings as a JSON object")
+    for name in ("max-cer", "max-wer", "min-cell-f1", "min-bbox-iou"):
+        formats.add_argument(
+            "--" + name, type=float, default=None, help="optional OCR-only quality gate"
+        )
     return parser
 
 
@@ -356,13 +365,50 @@ def _gate(args: argparse.Namespace) -> int:
 
 
 def _formats(args: argparse.Namespace) -> int:
-    summary = evaluate_format_corpus(Path(args.corpus).expanduser())
-    payload = json.dumps(summary.to_dict(), ensure_ascii=False, indent=2) + "\n"
+    corpus = Path(args.corpus).expanduser()
+    predictions = None
+    if args.ocr_plugin:
+        try:
+            settings = json.loads(args.ocr_settings)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"invalid OCR settings JSON: {exc}") from exc
+        if not isinstance(settings, dict):
+            raise ConfigError("OCR settings must be a JSON object")
+        predictions = anyio.run(run_raster_ocr, corpus, args.ocr_plugin, settings)
+    elif args.ocr_settings != "{}":
+        raise ConfigError("--ocr-settings requires --ocr-plugin")
+    summary = evaluate_format_corpus(corpus, ocr_predictions=predictions)
+    report = summary.to_dict()
+    thresholds = {
+        "cer": args.max_cer,
+        "wer": args.max_wer,
+        "cell_f1": args.min_cell_f1,
+        "bbox_iou": args.min_bbox_iou,
+    }
+    if any(value is not None for value in thresholds.values()) and not args.ocr_plugin:
+        raise ConfigError("OCR quality gates require --ocr-plugin")
+    failures = []
+    for metric, threshold in thresholds.items():
+        if threshold is None:
+            continue
+        if not threshold >= 0 or (metric in ("cell_f1", "bbox_iou") and threshold > 1):
+            raise ConfigError(f"invalid {metric} threshold: {threshold}")
+        value = report["ocr_quality"][metric]["mean"]
+        if value is None:
+            raise ConfigError(f"no OCR annotations for {metric}")
+        if (metric in ("cer", "wer") and value > threshold) or (
+            metric in ("cell_f1", "bbox_iou") and value < threshold
+        ):
+            failures.append(f"{metric}={value:.4f} threshold={threshold}")
+    report["ocr_quality_gate_failures"] = failures
+    payload = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.out:
         out_path = Path(args.out).expanduser()
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(payload, encoding="utf-8")
     sys.stdout.write(payload)
+    if failures:
+        raise ConfigError("OCR quality gate failed: " + ", ".join(failures))
     if summary.passed_cases != summary.total_cases:
         raise ConfigError(
             f"format benchmark failed: {summary.passed_cases}/{summary.total_cases} cases passed"

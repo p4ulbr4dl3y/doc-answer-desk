@@ -376,13 +376,12 @@ def _ensure_deterministic_blocks(doc: Document, source_uri: str, sha: str) -> Do
                 ordered=page.ordered,
             )
         )
-    return Document(
-        id=f"{sha[:8]}-doc",
-        source=source_uri,
-        content_hash=sha,
-        media_type=doc.media_type,
-        title=doc.title,
-        title_source=doc.title_source,
-        pages=tuple(pages),
-        attrs=dict(doc.attrs),
+    return doc.model_copy(
+        update={
+            "id": f"{sha[:8]}-doc",
+            "source": source_uri,
+            "content_hash": sha,
+            "pages": tuple(pages),
+            "attrs": dict(doc.attrs),
+        }
     )

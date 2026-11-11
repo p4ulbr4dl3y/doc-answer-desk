@@ -27,13 +27,27 @@ def build_manifest() -> dict[str, object]:
                 "file": "scan_alpha.png",
                 "media_type": "image/png",
                 "kind": "raster",
+                "quality_reference": [
+                    {"text": "PNG ALPHA SCAN", "boxes": [[0.1, 0.25, 0.45, 0.3166666667]]}
+                ],
                 "expected_pages": 1,
                 "expected_size": [240, 120],
+            },
+            {
+                "file": "scan_table.png",
+                "media_type": "image/png",
+                "kind": "raster",
+                "quality_reference": [
+                    {"tables": [[["ITEM", "QTY"], ["PUMP", "12"], ["VALVE", "8"]]]}
+                ],
+                "expected_pages": 1,
+                "expected_size": [320, 160],
             },
             {
                 "file": "photo_exif6.jpg",
                 "media_type": "image/jpeg",
                 "kind": "raster",
+                "quality_reference": [{"text": "EXIF6"}],
                 "expected_pages": 1,
                 "expected_size": [240, 120],
             },
@@ -41,6 +55,7 @@ def build_manifest() -> dict[str, object]:
                 "file": "raster_sample.webp",
                 "media_type": "image/webp",
                 "kind": "raster",
+                "quality_reference": [{"text": "WEBP RASTER"}],
                 "expected_pages": 1,
                 "expected_size": [220, 110],
             },
@@ -48,6 +63,7 @@ def build_manifest() -> dict[str, object]:
                 "file": "multipage_scan.tiff",
                 "media_type": "image/tiff",
                 "kind": "raster",
+                "quality_reference": [{"text": "TIFF PAGE 1"}, {"text": "TIFF PAGE 2"}],
                 "expected_pages": 2,
                 "expected_size": [200, 110],
             },
@@ -55,6 +71,7 @@ def build_manifest() -> dict[str, object]:
                 "file": "legacy_scan.bmp",
                 "media_type": "image/bmp",
                 "kind": "raster",
+                "quality_reference": [{"text": "BMP RASTER"}],
                 "expected_pages": 1,
                 "expected_size": [200, 100],
             },
@@ -62,6 +79,7 @@ def build_manifest() -> dict[str, object]:
                 "file": "animated_doc.gif",
                 "media_type": "image/gif",
                 "kind": "raster",
+                "quality_reference": [{"text": "GIF FRAME 1"}, {"text": "GIF FRAME 2"}],
                 "expected_pages": 2,
                 "expected_size": [180, 100],
             },
@@ -127,6 +145,17 @@ def build_manifest() -> dict[str, object]:
                 "file": "price_list_ru.csv",
                 "media_type": "text/csv",
                 "kind": "office",
+                "quality_reference": [
+                    {
+                        "tables": [
+                            [
+                                ["Код", "Наименование позиции", "Цена, руб."],
+                                ["А-101", "Насос центробежный ПН-40", "145000,50"],
+                                ["А-102", "Клапан обратный КО-25", "18900,00"],
+                            ]
+                        ]
+                    }
+                ],
                 "expected_pages": 1,
                 "expected_tables": 1,
                 "must_contain": [
