@@ -29,7 +29,7 @@ export function answerStream(
       session,
       message_seq: messageSeq,
       question_seq: questionSeq,
-      answer: { grounding: 'answerer', attrs: {}, ...answer },
+      answer: { grounding: 'answerer', attrs: {}, citations: [], ...answer },
     }),
   ].join('')
 }

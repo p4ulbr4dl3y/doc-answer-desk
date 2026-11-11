@@ -118,7 +118,9 @@ describe('Composer', () => {
     expect(radios[2]).toHaveAttribute('aria-checked', 'false')
 
     // Select "включено" ('on')
-    fireEvent.click(radios[1])
+    const onOption = radios[1]
+    if (!onOption) throw new Error('thinking option missing')
+    fireEvent.click(onOption)
     expect(onThinkingChange).toHaveBeenCalledWith('on')
     expect(screen.queryByRole('menu', { name: 'Режим мышления' })).not.toBeInTheDocument()
   })

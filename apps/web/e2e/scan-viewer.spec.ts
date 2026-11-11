@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 
 /**
  * The source dock leads to the cited document page, and its text/scan modes render from the
@@ -145,6 +145,7 @@ test('a citation links to its document page and the page can be read as a scan',
 
   await page.getByRole('button', { name: 'Скан', exact: true }).click()
   await expect(page.getByAltText('Скан, стр. 1')).toBeVisible()
+  await expect(page.locator('.reading-list > .page-sheet-scan')).toHaveCSS('padding-left', '0px')
   await expect(page.locator('rect[data-block-id="b1"]')).toHaveCount(1)
   await expect(page.locator('rect[data-block-id="b2"]')).toHaveCount(1)
 })
@@ -211,6 +212,7 @@ test('the split keeps the text and the scan on the same block', async ({ page })
   // No iOS rubber-band: a bounce would open a gap between the sheet and the pane edge.
   await expect(text).toHaveCSS('overscroll-behavior-y', 'none')
   await expect(scan).toHaveCSS('overscroll-behavior-y', 'none')
+  await expect(scan.locator('.page-sheet-scan').first()).toHaveCSS('padding-left', '24px')
 
   /** The block under the reading line, and the box the scan highlights for it. */
   const atLine = () =>

@@ -5,42 +5,16 @@ import { usePageImage } from '@/api/queries'
 import type { Page } from '@/api/types'
 import { bboxFraction, type FractionRect } from '@/lib/bbox'
 import { useBlobUrl } from '@/hooks/useBlobUrl'
-import { ApiError, describeError } from '@/lib/errors'
+import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
 import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
 import { regionBox, type RegionBox } from '@/lib/region'
 
 import { ScanViewer } from './ScanViewer'
+import { boxBetween, capturePointer, point, regionErrorMessage } from './scanInteraction'
 import { Button, CloseButton, ErrorNotice, Spinner } from './ui'
 import { Select } from './select'
 import { ConfirmInline } from './ConfirmInline'
-
-/**
- * Take the pointer even when it leaves the scan.
- *
- * jsdom has no pointer capture, and the drag is geometry that `lib/region` proves on its
- * own, so a test may render this surface without a browser holding the pointer.
- */
-function capturePointer(target: Element, pointerId: number) {
-  const element = target as Element & { setPointerCapture?: (id: number) => void }
-  try {
-    element.setPointerCapture?.(pointerId)
-  } catch {
-    // The browser refuses to capture a pointer it does not know (a synthetic event, a
-    // pointer already released). The drag still tracks inside the scan, which is where a
-    // person draws anyway, so there is nothing to repair and nothing to say.
-  }
-}
-
-function regionErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 400)
-      return 'Область слишком мелкая или целиком вне страницы. Выделите её заново.'
-    if (error.code === 'PermanentError')
-      return 'Движок не смог прочитать эту область. Попробуйте выделить её уже.'
-  }
-  return describeError(error)
-}
 
 /**
  * The scan itself, with the OCR geometry drawn on top.
@@ -212,24 +186,6 @@ export function ScanPage({
 
   const selected = region ? bboxFraction([region.x0, region.y0, region.x1, region.y1], page) : null
 
-  /** Where the pointer is on the raster, as a fraction of the page. */
-  function point(event: React.PointerEvent<HTMLElement>): FractionRect {
-    const rect = event.currentTarget.getBoundingClientRect()
-    const clamp = (value: number) => Math.min(1, Math.max(0, value))
-    return {
-      x: rect.width > 0 ? clamp((event.clientX - rect.left) / rect.width) : 0,
-      y: rect.height > 0 ? clamp((event.clientY - rect.top) / rect.height) : 0,
-      width: 0,
-      height: 0,
-    }
-  }
-
-  function boxBetween(a: FractionRect, b: FractionRect): FractionRect {
-    const x = Math.min(a.x, b.x)
-    const y = Math.min(a.y, b.y)
-    return { x, y, width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) }
-  }
-
   // A drag that covers a few pixels is a click on the scan, not a region: reading a smudge
   // costs a model call and answers with nothing. The server refuses it too; refusing here
   // keeps a stray click from looking like a broken button.
@@ -379,121 +335,121 @@ export function ScanPage({
                 role="group"
                 aria-label="Распознанный текст на странице"
                 className="absolute inset-0 h-full w-full"
-            >
-              {boxes.map(({ block, rect }) => {
-                const highlighted = active.has(block.block_id)
-                const isPinned = pinned?.id === block.block_id
-                // A stale hover survives the switch into selecting (the pointer is still
-                // over the same line), so the guard is on the mode, not on the state.
-                const underCursor = !drag && (hovered?.id === block.block_id || isPinned)
-                return (
+              >
+                {boxes.map(({ block, rect }) => {
+                  const highlighted = active.has(block.block_id)
+                  const isPinned = pinned?.id === block.block_id
+                  // A stale hover survives the switch into selecting (the pointer is still
+                  // over the same line), so the guard is on the mode, not on the state.
+                  const underCursor = !drag && (hovered?.id === block.block_id || isPinned)
+                  return (
+                    <rect
+                      key={block.block_id}
+                      id={`block-${block.block_id}`}
+                      ref={block.block_id === firstActive ? activeRef : undefined}
+                      x={rect.x}
+                      y={rect.y}
+                      width={rect.width}
+                      height={rect.height}
+                      aria-label={block.text}
+                      data-block-id={block.block_id}
+                      data-active={highlighted ? 'true' : undefined}
+                      fill={
+                        highlighted || isPinned
+                          ? 'var(--color-scan-active)'
+                          : underCursor
+                            ? 'var(--color-scan-hover)'
+                            : 'transparent'
+                      }
+                      stroke={
+                        highlighted || isPinned
+                          ? 'var(--color-scan-edge)'
+                          : underCursor
+                            ? 'var(--color-scan-hint)'
+                            : 'transparent'
+                      }
+                      strokeWidth={highlighted || isPinned ? 2 : 1}
+                      vectorEffect="non-scaling-stroke"
+                      style={{ pointerEvents: 'all' }}
+                      className={drag ? undefined : 'cursor-pointer'}
+                      onClick={(event) => {
+                        if (drag || didDragRef.current) return
+                        event.stopPropagation()
+                        setHovered(null)
+                        setCursor(null)
+                        setPinned({
+                          id: block.block_id,
+                          text: block.text,
+                          type: block.type,
+                          rect,
+                        })
+                        setPinnedText(block.text)
+                        setPinnedType(block.type)
+                      }}
+                      /* When drawing a region or when popover is open, tooltips stay out of the way. */
+                      onPointerEnter={(event) => {
+                        if (drag || pinned || region) return
+                        setHovered({ id: block.block_id, text: block.text, type: block.type })
+                        setCursor({ x: event.clientX, y: event.clientY })
+                      }}
+                      onPointerMove={(event) => {
+                        if (drag || pinned || region) return
+                        setCursor({ x: event.clientX, y: event.clientY })
+                      }}
+                      onPointerLeave={() => {
+                        setHovered(null)
+                        setCursor(null)
+                      }}
+                      onMouseEnter={(event) => {
+                        if (drag || pinned || region) return
+                        setHovered({ id: block.block_id, text: block.text, type: block.type })
+                        setCursor({ x: event.clientX, y: event.clientY })
+                      }}
+                      onMouseMove={(event) => {
+                        if (drag || pinned || region) return
+                        setCursor({ x: event.clientX, y: event.clientY })
+                      }}
+                      onMouseLeave={() => {
+                        setHovered(null)
+                        setCursor(null)
+                      }}
+                    />
+                  )
+                })}
+                {dragged && dragged.width > 0 && dragged.height > 0 ? (
                   <rect
-                    key={block.block_id}
-                    id={`block-${block.block_id}`}
-                    ref={block.block_id === firstActive ? activeRef : undefined}
-                    x={rect.x}
-                    y={rect.y}
-                    width={rect.width}
-                    height={rect.height}
-                    aria-label={block.text}
-                    data-block-id={block.block_id}
-                    data-active={highlighted ? 'true' : undefined}
-                    fill={
-                      highlighted || isPinned
-                        ? 'var(--color-scan-active)'
-                        : underCursor
-                          ? 'var(--color-scan-hover)'
-                          : 'transparent'
-                    }
-                    stroke={
-                      highlighted || isPinned
-                        ? 'var(--color-scan-edge)'
-                        : underCursor
-                          ? 'var(--color-scan-hint)'
-                          : 'transparent'
-                    }
-                    strokeWidth={highlighted || isPinned ? 2 : 1}
+                    data-region-drag="true"
+                    x={dragged.x}
+                    y={dragged.y}
+                    width={dragged.width}
+                    height={dragged.height}
+                    fill="var(--color-scan-active)"
+                    stroke="var(--color-scan-edge)"
+                    strokeDasharray="4 3"
+                    strokeWidth={1}
                     vectorEffect="non-scaling-stroke"
-                    style={{ pointerEvents: 'all' }}
-                    className={drag ? undefined : 'cursor-pointer'}
-                    onClick={(event) => {
-                      if (drag || didDragRef.current) return
-                      event.stopPropagation()
-                      setHovered(null)
-                      setCursor(null)
-                      setPinned({
-                        id: block.block_id,
-                        text: block.text,
-                        type: block.type,
-                        rect,
-                      })
-                      setPinnedText(block.text)
-                      setPinnedType(block.type)
-                    }}
-                    /* When drawing a region or when popover is open, tooltips stay out of the way. */
-                    onPointerEnter={(event) => {
-                      if (drag || pinned || region) return
-                      setHovered({ id: block.block_id, text: block.text, type: block.type })
-                      setCursor({ x: event.clientX, y: event.clientY })
-                    }}
-                    onPointerMove={(event) => {
-                      if (drag || pinned || region) return
-                      setCursor({ x: event.clientX, y: event.clientY })
-                    }}
-                    onPointerLeave={() => {
-                      setHovered(null)
-                      setCursor(null)
-                    }}
-                    onMouseEnter={(event) => {
-                      if (drag || pinned || region) return
-                      setHovered({ id: block.block_id, text: block.text, type: block.type })
-                      setCursor({ x: event.clientX, y: event.clientY })
-                    }}
-                    onMouseMove={(event) => {
-                      if (drag || pinned || region) return
-                      setCursor({ x: event.clientX, y: event.clientY })
-                    }}
-                    onMouseLeave={() => {
-                      setHovered(null)
-                      setCursor(null)
-                    }}
+                    className="pointer-events-none"
                   />
-                )
-              })}
-              {dragged && dragged.width > 0 && dragged.height > 0 ? (
-                <rect
-                  data-region-drag="true"
-                  x={dragged.x}
-                  y={dragged.y}
-                  width={dragged.width}
-                  height={dragged.height}
-                  fill="var(--color-scan-active)"
-                  stroke="var(--color-scan-edge)"
-                  strokeDasharray="4 3"
-                  strokeWidth={1}
-                  vectorEffect="non-scaling-stroke"
-                  className="pointer-events-none"
-                />
-              ) : null}
-              {selected && !dragged ? (
-                <rect
-                  data-region-box="true"
-                  x={selected.x}
-                  y={selected.y}
-                  width={selected.width}
-                  height={selected.height}
-                  fill="none"
-                  stroke="var(--color-scan-edge)"
-                  strokeDasharray="4 3"
-                  strokeWidth={1.5}
-                  vectorEffect="non-scaling-stroke"
-                  className="pointer-events-none"
-                />
-              ) : null}
-            </svg>
-          ) : null}
-        </div>
-        {pinned ? (
+                ) : null}
+                {selected && !dragged ? (
+                  <rect
+                    data-region-box="true"
+                    x={selected.x}
+                    y={selected.y}
+                    width={selected.width}
+                    height={selected.height}
+                    fill="none"
+                    stroke="var(--color-scan-edge)"
+                    strokeDasharray="4 3"
+                    strokeWidth={1.5}
+                    vectorEffect="non-scaling-stroke"
+                    className="pointer-events-none"
+                  />
+                ) : null}
+              </svg>
+            ) : null}
+          </div>
+          {pinned ? (
             <div
               ref={pinnedRef}
               data-pinned-block-popover="true"
@@ -657,9 +613,7 @@ export function ScanPage({
                     className="w-36 shrink-0"
                   />
                 )}
-                {onDismissRegion ? (
-                  <CloseButton label="Закрыть" onClick={onDismissRegion} />
-                ) : null}
+                {onDismissRegion ? <CloseButton label="Закрыть" onClick={onDismissRegion} /> : null}
               </div>
 
               {regionBusy ? (
@@ -682,11 +636,7 @@ export function ScanPage({
                     if (regionSaving || !onAddRegionBlock) return
                     setRegionSaving(true)
                     try {
-                      const ok = await onAddRegionBlock(
-                        regionDraftText,
-                        regionDraftType,
-                        region,
-                      )
+                      const ok = await onAddRegionBlock(regionDraftText, regionDraftType, region)
                       if (ok && onDismissRegion) onDismissRegion()
                     } finally {
                       setRegionSaving(false)
@@ -709,12 +659,7 @@ export function ScanPage({
                   ) : null}
                   <div className="flex items-center justify-between gap-2 pt-1">
                     {onDismissRegion ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={onDismissRegion}
-                      >
+                      <Button type="button" variant="secondary" size="sm" onClick={onDismissRegion}>
                         Отмена
                       </Button>
                     ) : (
@@ -757,7 +702,13 @@ export function ScanPage({
         </p>
       ) : null}
 
-      {hovered && cursor && !pinned && !region && !drag && hovered.text.trim().length > 0 && typeof document !== 'undefined'
+      {hovered &&
+      cursor &&
+      !pinned &&
+      !region &&
+      !drag &&
+      hovered.text.trim().length > 0 &&
+      typeof document !== 'undefined'
         ? createPortal(
             <div
               role="tooltip"

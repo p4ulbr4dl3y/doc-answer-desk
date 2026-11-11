@@ -118,6 +118,7 @@ export function JobRow({
               title={formatDate(job.created_at) || undefined}
             >
               {formatWhen(job.created_at)}
+              {running && job.stage ? ` · ${jobStageLabel(job.stage)}` : null}
             </span>
           </span>
         </button>

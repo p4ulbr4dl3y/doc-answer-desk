@@ -16,7 +16,7 @@ export type ThinkingOption = {
   description: string
 }
 
-const THINKING_OPTIONS: readonly ThinkingOption[] = [
+const THINKING_OPTIONS = [
   {
     value: 'auto',
     short: 'авто',
@@ -35,7 +35,7 @@ const THINKING_OPTIONS: readonly ThinkingOption[] = [
     label: 'выключено',
     description: 'быстрый ответ без рассуждений',
   },
-] as const
+] as const satisfies readonly ThinkingOption[]
 
 export type ThinkingToggleProps = {
   value?: ThinkingMode

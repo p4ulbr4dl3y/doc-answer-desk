@@ -126,9 +126,7 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
                     key={cellIndex}
                     colSpan={cell.colspan}
                     rowSpan={cell.rowspan}
-                    className={`numeric px-3 py-2 ${
-                      numericCell(cell.text) ? 'text-right' : ''
-                    }`}
+                    className={`numeric px-3 py-2 ${numericCell(cell.text) ? 'text-right' : ''}`}
                   >
                     <span className={cellText(cell.text)}>
                       <Text value={cell.text} query={query} />

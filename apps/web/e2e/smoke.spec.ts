@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 
 /**
  * The API is replaced by fixtures: this suite catches a blank screen, a broken route and a

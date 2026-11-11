@@ -79,8 +79,22 @@ describe('page drafts', () => {
   })
 
   it('inserts region block in vertical reading order by y0', () => {
-    const b1 = { block_id: 'b1', type: 'text', text: 'верх', text_plain: 'верх', bbox: [0, 50, 100, 100], tables: [] }
-    const b2 = { block_id: 'b2', type: 'text', text: 'низ', text_plain: 'низ', bbox: [0, 300, 100, 350], tables: [] }
+    const b1 = {
+      block_id: 'b1',
+      type: 'text',
+      text: 'верх',
+      text_plain: 'верх',
+      bbox: [0, 50, 100, 100],
+      tables: [],
+    }
+    const b2 = {
+      block_id: 'b2',
+      type: 'text',
+      text: 'низ',
+      text_plain: 'низ',
+      bbox: [0, 300, 100, 350],
+      tables: [],
+    }
     const p = page([b1, b2])
     const draft = toDraft(p, 0)
 

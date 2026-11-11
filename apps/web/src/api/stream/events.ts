@@ -98,7 +98,15 @@ function toEvent(raw: RawEvent): AskStreamEvent | null {
     return typeof payload.text === 'string' ? { type: 'delta', text: payload.text } : null
   }
   if (raw.event === 'answer') {
-    return isAskResponse(payload) ? { type: 'answer', response: payload } : null
+    if (!isAskResponse(payload)) return null
+    // Older streams may omit citations; readers consume an array, never undefined.
+    return {
+      type: 'answer',
+      response: {
+        ...payload,
+        answer: { ...payload.answer, citations: payload.answer.citations ?? [] },
+      },
+    }
   }
   return null
 }

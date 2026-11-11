@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 
 /**
  * `⌘K` is a shortcut, not a search: it opens what the screens already loaded and nothing
@@ -59,6 +61,10 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: PAGES }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
+})
+
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
 })
 
 test('the shortcut opens the palette and Esc puts the cursor back in the question', async ({

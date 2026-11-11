@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 import type { Page } from '@playwright/test'
 
 import { listResponse } from './fixtures/corpus-list'
@@ -77,6 +79,10 @@ async function fixtures(page: Page) {
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
 }
 
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
+})
+
 test('a tag narrows the corpus and the question asks only about the tagged document', async ({
   page,
 }) => {
@@ -108,7 +114,7 @@ test('a tag narrows the corpus and the question asks only about the tagged docum
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
 
   await expect(page).toHaveURL(/\/chat\//)
-  expect(asked).toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1'] })
+  await expect.poll(() => asked).toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1'] })
 })
 
 test('on a phone the filters are a door with a count, not a wall of chips', async ({ page }) => {

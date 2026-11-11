@@ -93,6 +93,14 @@ describe('toEvent', () => {
     expect(toEvent(frame('answer', response))).toEqual({ type: 'answer', response })
   })
 
+  it('normalizes an older answer that omits citations and rejects a non-array', () => {
+    expect(toEvent(frame('answer', { answer: { text: 'Ответ' } }))).toEqual({
+      type: 'answer',
+      response: { answer: { text: 'Ответ', citations: [] } },
+    })
+    expect(toEvent(frame('answer', { answer: { text: 'Ответ', citations: 'bad' } }))).toBeNull()
+  })
+
   it('ignores an event it does not know', () => {
     expect(toEvent(frame('heartbeat', { at: 1 }))).toBeNull()
   })
