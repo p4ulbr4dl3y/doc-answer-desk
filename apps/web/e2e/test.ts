@@ -17,6 +17,10 @@ export const test = base.extend<{ isolatedApi: void }>({
           json: { error: { code: 'UnmockedRequest', message: 'Unmocked API request' } },
         })
       })
+      // Existing flows do not exercise feedback; page-specific routes may enable it.
+      await page.route('**/v1/feedback/availability', (route) =>
+        route.fulfill({ json: { available: false } }),
+      )
       await use()
       // Keep the page and routes alive through teardown, then stop it before asserting.
       // The preview server also blocks late requests that race page/route shutdown.

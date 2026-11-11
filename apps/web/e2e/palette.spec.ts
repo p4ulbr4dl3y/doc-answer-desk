@@ -58,6 +58,9 @@ const PAGES = {
 test.beforeEach(async ({ page }) => {
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
   await page.route('**/jobs**', (route) => route.fulfill({ json: JOBS }))
+  await page.route('**/v1/sources', (route) =>
+    route.fulfill({ json: { namespace: 'default', sources: [], connector: '', location: '' } }),
+  )
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/documents/doc-1/pages**', (route) => route.fulfill({ json: PAGES }))
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))

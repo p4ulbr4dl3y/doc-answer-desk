@@ -82,3 +82,6 @@ export type PageLayout = components['schemas']['PageLayout']
 
 /** A whole page, not a patch: re-recognition renumbers blocks, so a diff would not apply. */
 export type PageLayoutBody = components['schemas']['PageLayoutRequest']
+
+export type FeedbackRequest = components['schemas']['FeedbackRequest']
+export type FeedbackRecord = components['schemas']['FeedbackRecord']

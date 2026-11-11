@@ -192,7 +192,7 @@ def test_an_answerer_failure_ends_the_stream_with_an_error_and_closes_the_turn(
     events = _journal(tmp_path / "sessions" / "s1.jsonl")
     assert [event["type"] for event in events] == ["session", "user", "assistant"]
     assert events[-1]["attrs"]["error"] == "TransientError"
-    assert events[-1]["attrs"]["message"] == "model is unavailable"
+    assert "message" not in events[-1]["attrs"]
 
 
 def test_stream_identity_is_the_recorded_message(tmp_path: Path) -> None:
@@ -203,3 +203,73 @@ def test_stream_identity_is_the_recorded_message(tmp_path: Path) -> None:
     events = _journal(tmp_path / "sessions" / "s1.jsonl")
     assert any(e["seq"] == answer["question_seq"] and e["type"] == "user" for e in events)
     assert any(e["seq"] == answer["message_seq"] and e["type"] == "assistant" for e in events)
+
+
+def test_repeated_questions_have_distinct_persisted_answer_ids(tmp_path: Path) -> None:
+    """A future review must address a turn, not the text shared by two questions."""
+    with _client(tmp_path) as client:
+        first = client.post("/v1/ask/stream", json={"query": "same question", "session": "s1"})
+        second = client.post("/v1/ask/stream", json={"query": "same question", "session": "s1"})
+        assert first.status_code == second.status_code == 200
+        first_answer = next(p for event, p in _sse_frames(first.content) if event == "answer")
+        second_answer = next(p for event, p in _sse_frames(second.content) if event == "answer")
+        history = client.get("/v1/sessions/s1")
+        assert history.status_code == 200
+
+    assert first_answer["session"] == second_answer["session"] == "s1"
+    assert first_answer["message_seq"] != second_answer["message_seq"]
+    assert first_answer["question_seq"] != second_answer["question_seq"]
+    messages = {message["seq"]: message for message in history.json()["messages"]}
+    for answer in (first_answer, second_answer):
+        assert messages[answer["question_seq"]]["role"] == "user"
+        assert messages[answer["question_seq"]]["text"] == "same question"
+        assert messages[answer["message_seq"]]["role"] == "assistant"
+        assert messages[answer["message_seq"]]["text"] == answer["answer"]["text"]
+        assert messages[answer["message_seq"]]["attrs"]["ocrrag.question_seq"] == str(
+            answer["question_seq"]
+        )
+        assert messages[answer["message_seq"]]["question_seq"] == answer["question_seq"]
+
+
+def test_stream_and_non_stream_share_persisted_turn_identity(tmp_path: Path) -> None:
+    """Both delivery modes must identify the stored answer in the same session."""
+    with _client(tmp_path) as client:
+        regular = client.post("/v1/ask", json={"query": "first", "session": "s1"})
+        streamed = client.post("/v1/ask/stream", json={"query": "second", "session": "s1"})
+        assert regular.status_code == streamed.status_code == 200
+        regular_answer = regular.json()
+        stream_answer = next(p for event, p in _sse_frames(streamed.content) if event == "answer")
+        history = client.get("/v1/sessions/s1")
+        assert history.status_code == 200
+
+    messages = {message["seq"]: message for message in history.json()["messages"]}
+    assert regular_answer["message_seq"] != stream_answer["message_seq"]
+    for answer, query in ((regular_answer, "first"), (stream_answer, "second")):
+        assert answer["session"] == "s1"
+        assert messages[answer["question_seq"]]["text"] == query
+        assert messages[answer["message_seq"]]["role"] == "assistant"
+        assert messages[answer["message_seq"]]["text"] == answer["answer"]["text"]
+        assert messages[answer["message_seq"]]["attrs"]["ocrrag.question_seq"] == str(
+            answer["question_seq"]
+        )
+        assert messages[answer["message_seq"]]["question_seq"] == answer["question_seq"]
+
+
+def test_stream_failure_log_contains_only_hashed_request_id(tmp_path: Path) -> None:
+    import hashlib
+    import logging
+    from unittest.mock import patch
+
+    request_id = "0123456789abcdef"
+    with _client(tmp_path, answerer=_FailingAnswerer()) as client:
+        logger = logging.getLogger("ocrrag.api.failures")
+        with patch.object(logger, "warning") as warning:
+            response = client.post(
+                "/v1/ask/stream",
+                headers={"X-Request-ID": request_id},
+                json={"query": "private question", "session": "private-session"},
+            )
+    assert response.status_code == 200
+    warning.assert_called_once_with(
+        "stream_failure request_hash=%s", hashlib.sha256(request_id.encode()).hexdigest()[:16]
+    )

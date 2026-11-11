@@ -86,6 +86,8 @@ BEGIN
       ('store', 'ocrrag_store', 'chunks_cells'),
       ('state', 'ocrrag_state', 'sessions'),
       ('state', 'ocrrag_state', 'session_events'),
+      ('state', 'ocrrag_state', 'session_feedback'),
+      ('state', 'ocrrag_state', 'error_reports'),
       ('state', 'ocrrag_state', 'jobs'),
       ('state', 'ocrrag_state', 'blobs'),
       ('keys', 'ocrrag_keys', 'keys'),

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import logging
 from contextlib import suppress
 
-from litestar import post
+from litestar import Request, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency
 from litestar.params import JSONBody
@@ -106,7 +108,7 @@ async def _finalize_failed_turn(chat: ChatService, session: str, exc: OcrRagErro
             session,
             AssistantMessage(
                 text="",
-                attrs={"error": type(exc).__name__, "message": str(exc)},
+                attrs={"error": type(exc).__name__},
             ),
         )
 
@@ -120,7 +122,10 @@ async def _finalize_failed_turn(chat: ChatService, session: str, exc: OcrRagErro
     },
 )
 async def ask_stream(
-    data: JSONBody[AskRequest], principal: NamedDependency[Principal], state: State
+    data: JSONBody[AskRequest],
+    principal: NamedDependency[Principal],
+    state: State,
+    request: Request,
 ) -> ServerSentEvent:
     """The same turn as `POST /ask`, delivered as it happens.
 
@@ -178,6 +183,12 @@ async def ask_stream(
                     progress=sink,
                 )
         except OcrRagError as exc:
+            # No exception message, query, path or session id is written to this log.
+            request_id = getattr(request.state, "request_id", "")
+            fingerprint = hashlib.sha256(request_id.encode()).hexdigest()[:16]
+            logging.getLogger("ocrrag.api.failures").warning(
+                "stream_failure request_hash=%s", fingerprint
+            )
             if session:
                 await _finalize_failed_turn(state.chat, session, exc)
             raise

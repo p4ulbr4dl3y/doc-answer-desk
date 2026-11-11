@@ -1,4 +1,4 @@
-import { Cancelled, isAbort, toApiError, toNetworkError } from '@/lib/errors'
+import { ApiError, Cancelled, isAbort, toApiError, toNetworkError } from '@/lib/errors'
 import { getToken, setToken, subscribeToken } from '@/lib/token'
 
 import type { AskStreamEvent } from './events'
@@ -100,6 +100,14 @@ export async function* askStream(
         const raw = buffer.slice(0, match.index)
         buffer = buffer.slice(match.index + match[0].length)
         const frame = parseFrame(raw)
+        if (frame?.event === 'error') {
+          const payload: unknown = JSON.parse(frame.data)
+          throw toApiError(
+            response.status,
+            { error: payload },
+            response.headers.get('x-request-id'),
+          )
+        }
         const event = frame ? toEvent(frame) : null
         if (event) yield event
       }
@@ -107,11 +115,16 @@ export async function* askStream(
     buffer += decoder.decode()
     if (buffer.trim()) {
       const frame = parseFrame(buffer)
+      if (frame?.event === 'error') {
+        const payload: unknown = JSON.parse(frame.data)
+        throw toApiError(response.status, { error: payload }, response.headers.get('x-request-id'))
+      }
       const event = frame ? toEvent(frame) : null
       if (event) yield event
     }
   } catch (cause) {
     if (isAbort(cause)) throw new Cancelled()
+    if (cause instanceof ApiError) throw cause
     throw toNetworkError(cause)
   } finally {
     unsubscribe()
