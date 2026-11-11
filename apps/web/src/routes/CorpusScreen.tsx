@@ -3,8 +3,8 @@ import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 
 import { can, documentsOf, useCorpusIndex, useMe, useUpdateDocumentMeta } from '@/api/queries'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Select } from '@/components/select'
 
+import { CorpusControls } from './corpus/Controls'
 import { FacetBar } from './corpus/Facets'
 import { SelectionBar } from './corpus/SelectionBar'
 import { useBulkJob } from './corpus/useBulkJob'
@@ -29,15 +29,10 @@ import {
   elideUnderNames,
   fileLabel,
 } from '@/lib/format'
-import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
+import { CORPUS_PAGE_SIZE, DEFAULT_CORPUS_SORT } from '@/lib/search'
 import type { CorpusSortOption } from '@/lib/search'
 import { useChromeInset } from '@/hooks/useChromeInset'
 import { usePageTitle } from '@/hooks/usePageTitle'
-
-const SORTS: Record<CorpusSortOption, string> = {
-  title: 'По названию',
-  pages: 'По числу страниц',
-}
 
 export function CorpusScreen() {
   usePageTitle('Документы')
@@ -49,7 +44,7 @@ export function CorpusScreen() {
   const [query, setQuery] = useState('')
   // Ordering lives in the URL with the filters: a link that names a corpus page has to
   // mean the same list to the person who opens it.
-  const sort = search.sort ?? 'title'
+  const sort = search.sort ?? DEFAULT_CORPUS_SORT
   // Selection is deliberately not in the URL: narrowing the list must not drop what the
   // reader already picked from another filter.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -81,6 +76,13 @@ export function CorpusScreen() {
   // and the counts the chips print.
   const page = index.data?.pages[0]
   const total = page?.total ?? 0
+  // Whether the corpus itself has anything to order. Only an answer about the whole corpus
+  // can say so - no query, no chip, not the previous page kept on screen - and the verdict
+  // then holds while the reader types: a control that appeared with the first letter would
+  // squeeze the field under the cursor. Until the answer arrives the control stays.
+  const [orderable, setOrderable] = useState(true)
+  const settled = !index.isPending && !index.isError && !index.isPlaceholderData
+  if (settled && !needle && !filtering && orderable !== total > 1) setOrderable(total > 1)
   // The server applied the chips before the cursor: what arrived is what the filters leave.
   const shown = documents
   // A file name distinguishes rows whose titles collide, as in the picker.
@@ -185,7 +187,7 @@ export function CorpusScreen() {
       search: (prev) => ({
         ...prev,
         limit: prev.limit ?? CORPUS_PAGE_SIZE,
-        sort: value === 'title' ? undefined : value,
+        sort: value === DEFAULT_CORPUS_SORT ? undefined : value,
       }),
       replace: true,
     })
@@ -253,29 +255,13 @@ export function CorpusScreen() {
           appear on an empty list, where there is nothing else to click. */}
       <PageHeader title="Документы" />
 
-      {/*
-        The controls share a row when there is room; the smallest phones wrap them so the
-        search field keeps enough width to show what it searches.
-      */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="min-w-0 flex-1 basis-40">
-          <span className="sr-only">Найти документ</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Название или файл"
-            className="field"
-          />
-        </label>
-        <Select
-          value={sort}
-          onChange={(value) => applySort(value as CorpusSortOption)}
-          label="Сортировка"
-          className="min-w-36 shrink-0"
-          options={CORPUS_SORTS.map((key) => ({ value: key, label: SORTS[key] }))}
-        />
-      </div>
+      <CorpusControls
+        query={query}
+        onQuery={setQuery}
+        sort={sort}
+        onSort={applySort}
+        orderable={orderable}
+      />
 
       {originOptions.length > 1 || tagOptions.length > 0 || filtering ? (
         <FacetBar
@@ -437,6 +423,7 @@ export function CorpusScreen() {
                 activeTags={tags}
                 showSource={colliding.has(documentName(document))}
                 sourceLabel={sourceLabels.get(document.document_id)}
+                showAdded={sort === 'added'}
                 onRename={async (documentId, title) => {
                   await meta.mutateAsync({ documentId, title })
                 }}

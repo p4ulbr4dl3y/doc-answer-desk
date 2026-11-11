@@ -35,13 +35,19 @@ export const MAX_SEARCH_CANDIDATES = BOUNDS.maxSearchCandidates
 type Raw = Record<string, unknown>
 
 /**
- * The orderings a reader can pick, in the order the control lists them. The wire also
- * accepts `id` and `chunks`; neither answers a question this list is asked (`chunks`
- * tracks pages at about one per page, so it repeats the page column).
+ * The orderings a reader can pick, in the order the control lists them (ADR-0095).
+ *
+ * `added` is the one order a search box and a tag cannot reproduce, and the one a rename
+ * does not disturb, so it is the default. `title` stays for the audit: twins and a series
+ * stand next to each other. The wire also accepts `id`, `pages` and `chunks`; none answers
+ * a question this list is asked - the page count is printed in every row already - so a
+ * link that still names one opens the default order.
  */
-export const CORPUS_SORTS = ['title', 'pages'] as const
+export const CORPUS_SORTS = ['added', 'title'] as const
 
 export type CorpusSortOption = (typeof CORPUS_SORTS)[number]
+
+export const DEFAULT_CORPUS_SORT: CorpusSortOption = 'added'
 
 export type CorpusSearch = {
   limit: number
@@ -130,6 +136,11 @@ export function corpusSearch(raw: Raw): CorpusSearch {
   const sort = first(raw.sort)
   if (typeof sort === 'string' && CORPUS_SORTS.includes(sort as CorpusSortOption)) {
     search.sort = sort as CorpusSortOption
+  } else if (sort !== undefined) {
+    // Leaving the key out is not enough: the router lays this result over the raw address,
+    // so an order the screen no longer offers - an old `?sort=pages` link - would still
+    // reach the request. Naming it `undefined` is what takes it out (ADR-0095).
+    search.sort = undefined
   }
   // A hand-edited link may name an origin or a tag the screen cannot show: it is dropped
   // instead of becoming an invisible filter that hides every row.
