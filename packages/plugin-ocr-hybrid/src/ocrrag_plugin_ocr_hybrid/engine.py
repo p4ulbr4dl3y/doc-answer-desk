@@ -155,6 +155,11 @@ class HybridOcr:
                 else:
                     vlm_cfg = BaseModel()
                 await self._vlm_engine.setup(vlm_cfg, deps)
+        # A thorough reading exists only when there is a cheaper one to skip (ADR-0094):
+        # with the VLM as the only engine every reading already is the thorough one.
+        self.capabilities = type(self).capabilities.model_copy(
+            update={"thorough": self._fast_engine is not None and self._vlm_engine is not None}
+        )
 
     async def to_document(self, raw: RawDoc) -> Document:
         """Route raw document to native digital extraction, fast engine or VLM."""
@@ -188,6 +193,8 @@ class HybridOcr:
         primary = self._fast_engine or self._vlm_engine
         if primary is None:
             raise ConfigError("hybrid OCR engine is not available")
+        if raw.effort == "thorough" and self._vlm_engine is not None:
+            return await self._thorough(raw, self._vlm_engine, settings)
         primary_error = ""
         try:
             doc = await primary.to_document(raw)
@@ -271,6 +278,37 @@ class HybridOcr:
         decision.update({"hybrid.route": "vlm", "hybrid.status": "accepted"})
         return candidate, decision
 
+    async def _thorough(
+        self, raw: RawDoc, vlm: OcrEngine, settings: HybridSettings
+    ) -> tuple[Document, dict[str, str]]:
+        """Read one page with the VLM because a person asked, not because a signal fired.
+
+        The router's doubts are skipped, the reading's own checks are not: an empty or
+        incomplete answer is still `needs_review`, and an engine error is the caller's.
+        """
+        doc = attach_tables(await vlm.to_document(raw))
+        failures = list(
+            quality_reasons(
+                doc, min_chars=settings.min_ocr_chars, min_confidence=settings.min_ocr_confidence
+            )
+        )
+        if settings.check_completeness:
+            coverage = await to_thread(
+                raster_coverage_reason, raw.data, doc, settings.max_uncovered_ink_fraction
+            )
+            if coverage:
+                failures.append(coverage)
+        if len(doc.pages) != 1:
+            failures.append("unexpected_page_count")
+        decision = {"hybrid.route": "vlm", "hybrid.reasons": "requested"}
+        if failures:
+            return doc, {
+                **decision,
+                "hybrid.status": "needs_review",
+                "hybrid.validation": ",".join(failures),
+            }
+        return doc, {**decision, "hybrid.status": "accepted"}
+
     async def _paged_document(self, raw: RawDoc, sha: str, *, is_pdf: bool) -> Document:
         settings = self._settings
         if settings is None:
@@ -333,7 +371,12 @@ class HybridOcr:
                     adaptive_dpi_enabled=settings.adaptive_dpi,
                 )
                 png = rendered.png
-                page_raw = RawDoc(uri=f"{raw.uri}#page={index}", data=png, media_type="image/png")
+                page_raw = RawDoc(
+                    uri=f"{raw.uri}#page={index}",
+                    data=png,
+                    media_type="image/png",
+                    effort=raw.effort,
+                )
                 recognized, decision = await self._recognize(page_raw)
                 if large_raster:
                     attrs[prefix + "native_bypass_rejected"] = "large_raster_or_form"

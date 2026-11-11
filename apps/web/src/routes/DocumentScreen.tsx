@@ -38,11 +38,7 @@ export function DocumentScreen() {
   const me = useMe()
   const allowed = can(me.data, 'ingest')
 
-  const document = useDocumentPages({
-    documentId,
-    from: search.page_from,
-    to: search.page_to,
-  })
+  const document = useDocumentPages({ documentId, from: search.page_from, to: search.page_to })
   const {
     pages,
     review,
@@ -112,6 +108,8 @@ export function DocumentScreen() {
     saving: editor.saving,
     restoring: editor.restoring,
     rereading: editor.rereading,
+    rereadLabel: editor.rereadLabel,
+    rereadTitle: editor.rereadTitle,
     seed: editor.seed,
     query: find.query,
     mode,

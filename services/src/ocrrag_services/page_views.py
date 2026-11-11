@@ -6,7 +6,7 @@ the index, so they live apart from the corpus and ingest views.
 
 from __future__ import annotations
 
-from typing import Self
+from typing import Literal, Self
 
 from ocrrag_core import (
     BBox,
@@ -132,6 +132,40 @@ class PageView(ServiceModel):
         return Page(index=self.index, width=self.width, height=self.height, blocks=blocks)
 
 
+ReadingRoute = Literal["digital", "fast", "vlm"]
+
+
+class PageReading(ServiceModel):
+    """How one page got its text (ADR-0094): which path read it and what sent it there.
+
+    The engine's diagnostics stay on the server (ADR-0065); this is the part of them a
+    reader can act on. `route` is a path, not an engine name: `digital` is the file's own
+    text layer, `fast` the quick reading, `vlm` the thorough one. `reasons` are the
+    engine's codes for why the quick reading was not enough — `requested` when a person
+    asked — and are empty when nothing was doubted.
+    """
+
+    index: int = Field(ge=0)
+    route: ReadingRoute
+    reasons: tuple[str, ...] = ()
+
+
+def page_readings(document: Document) -> tuple[PageReading, ...]:
+    """The reading of every page the engine reported one for; other pages are simply absent."""
+    attrs = document.attrs
+    found: list[PageReading] = []
+    for page in document.pages:
+        prefix = f"hybrid.page.{page.index}."
+        if prefix + "route" not in attrs and len(document.pages) == 1:
+            prefix = "hybrid."
+        route = attrs.get(prefix + "route", "")
+        if route not in ("digital", "fast", "vlm"):
+            continue
+        reasons = tuple(code for code in attrs.get(prefix + "reasons", "").split(",") if code)
+        found.append(PageReading(index=page.index, route=route, reasons=reasons))
+    return tuple(found)
+
+
 class DocumentPages(ServiceModel):
     """The canonical document: pages, blocks and its own title, untouched by chunking.
 
@@ -154,6 +188,9 @@ class DocumentPages(ServiceModel):
     page_count: int = 0
     pages: tuple[PageView, ...] = ()
     display_name: str = ""
+    # Beside the pages, not inside them: a `PageView` is also what a correction sends back,
+    # and how the machine once read the page is not something a person can submit.
+    readings: tuple[PageReading, ...] = ()
 
     @classmethod
     def from_document(cls, namespace: str, document: Document) -> Self:
@@ -178,6 +215,7 @@ class DocumentPages(ServiceModel):
             origin=document.origin,
             page_count=len(document.pages),
             pages=tuple(PageView.from_page(page) for page in document.pages),
+            readings=page_readings(document),
         )
 
 

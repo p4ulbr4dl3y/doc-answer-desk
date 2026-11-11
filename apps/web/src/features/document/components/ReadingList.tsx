@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 
-import type { CorrectionPage, Page, PageLayoutBody } from '@/api/types'
+import type { CorrectionPage, Page, PageLayoutBody, PageReading } from '@/api/types'
 import type { CorrectionResult } from '@/components/PageEditor'
 import type { ViewMode } from '@/components/DocumentView'
 import type { DraftBlock } from '@/lib/corrections'
@@ -12,7 +12,7 @@ import { PageDoubt } from '@/components/PageDoubt'
 import { PageMark } from './parts'
 import { PageText } from './PageText'
 
-export type PageRow = { page: Page; blocks: Block[] }
+export type PageRow = { page: Page; blocks: Block[]; reading?: PageReading }
 
 export type PageEditing = {
   /** `ingest` on this token — without it there is nothing to offer. */
@@ -23,6 +23,9 @@ export type PageEditing = {
   saving: boolean
   restoring: boolean
   rereading: boolean
+  /** What reading the page again is called here: the thorough reading where there is one. */
+  rereadLabel?: string
+  rereadTitle?: string
   seed: { index: number; blocks: DraftBlock[] } | null
   query: string
   mode: ViewMode
@@ -67,7 +70,7 @@ export function ReadingList({
 }) {
   return (
     <ol ref={listRef} id="doc-start" tabIndex={-1} className="reading-list w-full space-y-5">
-      {pages.map(({ page, blocks }) => {
+      {pages.map(({ page, blocks, reading }) => {
         const row = editing.correctionsByPage.get(page.index)
         const revision = row?.revision ?? 0
         const reasons = row?.reasons ?? []
@@ -92,6 +95,7 @@ export function ReadingList({
             {showMark ? (
               <PageMark
                 index={page.index}
+                reading={reading}
                 bleed={scanBleed}
                 action={
                   hasDoubtOrRevision ? (
@@ -110,6 +114,7 @@ export function ReadingList({
               saving={editing.saving}
               restoring={editing.restoring}
               rereading={editing.rereading}
+              rereadLabel={editing.rereadLabel}
               seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
               query={editing.query}
               mode={editing.mode}

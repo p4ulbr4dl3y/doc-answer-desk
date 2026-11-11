@@ -25,6 +25,7 @@ from ocrrag_services import (
     DocumentChunk,
     DocumentFacets,
     DocumentInfo,
+    PageReading,
     PageView,
     RowView,
     SearchHit,
@@ -278,6 +279,9 @@ class PagesResponse(ApiModel):
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
     display_name: str = ""
+    # How each page got its text (ADR-0094): the one part of the engine's diagnostics a
+    # reader can act on. A page the engine reported nothing for is simply not listed.
+    readings: tuple[PageReading, ...] = ()
 
 
 class RegionRequest(ApiModel):

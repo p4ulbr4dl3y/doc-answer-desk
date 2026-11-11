@@ -9,9 +9,9 @@ from typing import Annotated, Final
 
 import anyio
 from litestar import Request
-from litestar.params import FromPath, Parameter
+from litestar.params import FromPath, FromQuery, Parameter
 from litestar.response import ServerSentEventMessage
-from ocrrag_core import AnswerCompleted, OcrRagError, ProgressEvent, ProgressSink
+from ocrrag_core import AnswerCompleted, OcrEffort, OcrRagError, ProgressEvent, ProgressSink
 
 # A proxy that buffers would hide every event until the turn ends; the header tells it not
 # to. `no-cache` keeps the browser from replaying a finished turn as if it were current.
@@ -31,6 +31,8 @@ STREAM_BUFFER: Final[int] = 256
 STREAM_HEARTBEAT_S: Final[float] = 10.0
 
 DocumentId = Annotated[str, FromPath[str], Parameter(min_length=1, max_length=128)]
+# How hard a re-read should look (ADR-0094): the engine's own choice, or its best reading.
+Effort = Annotated[OcrEffort, FromQuery[OcrEffort]]
 
 
 def _json(payload: object) -> str:

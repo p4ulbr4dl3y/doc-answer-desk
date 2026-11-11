@@ -23,7 +23,12 @@ async def ingest_unit(
     progress: Callable[[IngestEvent], None],
 ) -> IngestReport:
     if job.reread_id:
-        return await service.reread_document(job.principal, job.reread_id, progress=progress)
+        return await service.reread_document(
+            job.principal,
+            job.reread_id,
+            progress=progress,
+            effort="thorough" if job.reread_thorough else "auto",
+        )
     title = unit_title(job, unit)
     if job.upload_items:
         upload_id, name, _ = job.upload_items[int(unit.key)]

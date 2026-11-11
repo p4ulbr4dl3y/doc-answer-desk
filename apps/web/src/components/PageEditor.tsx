@@ -53,6 +53,7 @@ export function PageEditor({
   hideBottomActions = false,
   restoring = false,
   rereading = false,
+  rereadLabel = 'Распознать заново',
   seed,
 }: {
   page: Page
@@ -83,6 +84,7 @@ export function PageEditor({
   hideBottomActions?: boolean
   restoring?: boolean
   rereading?: boolean
+  rereadLabel?: string
   /** Lines read from a region of the scan, appended to the page on the way in. */
   seed?: readonly DraftBlock[]
 }) {
@@ -345,7 +347,7 @@ export function PageEditor({
               data-layout-reread
               className="ml-auto"
             >
-              {rereading ? 'Читаю…' : 'Распознать заново'}
+              {rereading ? 'Читаю…' : rereadLabel}
             </Button>
           ) : null}
           {confirming ? (

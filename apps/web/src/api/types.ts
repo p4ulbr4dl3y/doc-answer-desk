@@ -69,6 +69,10 @@ export type DocumentReview = components['schemas']['DocumentReview']
 
 /** A page read again: the machine's new reading, already the document's (ADR-0044). */
 export type RereadPageReport = components['schemas']['RereadPageReport']
+/** How hard a re-read should look: the engine's own choice, or its best reading (ADR-0094). */
+export type RereadEffort = 'auto' | 'thorough'
+/** How one page got its text: the file's own layer, the quick reading or the thorough one. */
+export type PageReading = components['schemas']['PageReading']
 
 /** A rectangle of a page, read but not accepted: text for an editor, not text in the index. */
 export type RegionReport = components['schemas']['RegionReport']

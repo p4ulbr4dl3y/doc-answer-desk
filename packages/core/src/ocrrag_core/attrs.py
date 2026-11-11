@@ -36,4 +36,45 @@ def merge_user_attrs(fresh: Mapping[str, str], previous: Mapping[str, str]) -> d
     return {**fresh, **user_attrs(previous)}
 
 
-__all__ = ["SYSTEM_ATTR_KEYS", "merge_user_attrs", "user_attrs"]
+_PAGE_PROVENANCE: Final = ("hybrid.", "ocr.confidence.")
+
+
+def reread_page_attrs(
+    previous: Mapping[str, str], reading: Mapping[str, str], index: int, pages: int
+) -> dict[str, str]:
+    """A document's attrs after one page was read again: that page's provenance is the new one.
+
+    The engine reads the page as a one-page document, so its diagnostics come back at the
+    document level (`hybrid.route`) or for page 0. A paged document keeps them per page
+    (`hybrid.page.3.route`); without this the store would go on saying how the *old*
+    reading of the page was made. A reading with no diagnostics changes nothing, and
+    tags a person set are never touched.
+    """
+    fresh = {key: value for key, value in reading.items() if key.startswith(_PAGE_PROVENANCE)}
+    if not fresh:
+        return dict(previous)
+    paged = pages > 1 or any(key.startswith("hybrid.page.") for key in previous)
+    if not paged:
+        kept = {
+            key: value for key, value in previous.items() if not key.startswith(_PAGE_PROVENANCE)
+        }
+        return {**kept, **fresh}
+    mine = (f"hybrid.page.{index}.", f"ocr.confidence.page.{index}.")
+    attrs = {key: value for key, value in previous.items() if not key.startswith(mine)}
+    for key, value in fresh.items():
+        if key.startswith("ocr.confidence.page.0."):
+            attrs[f"ocr.confidence.page.{index}." + key.removeprefix("ocr.confidence.page.0.")] = (
+                value
+            )
+        elif key.startswith("hybrid.") and not key.startswith("hybrid.page."):
+            attrs[f"hybrid.page.{index}." + key.removeprefix("hybrid.")] = value
+    # `ocr: digital` means every page came from the text layer; one page no longer did.
+    if (
+        attrs.get("ocr") == "digital"
+        and attrs.get(f"hybrid.page.{index}.route", "digital") != "digital"
+    ):
+        attrs["ocr"] = "hybrid"
+    return attrs
+
+
+__all__ = ["SYSTEM_ATTR_KEYS", "merge_user_attrs", "reread_page_attrs", "user_attrs"]

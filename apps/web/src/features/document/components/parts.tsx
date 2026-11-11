@@ -1,12 +1,13 @@
 import type { FormEvent, ReactNode } from 'react'
 
-import type { CorrectionPage } from '@/api/types'
+import type { CorrectionPage, PageReading } from '@/api/types'
 
 import { PageEditAction } from '@/components/PageCorrection'
 import { Button } from '@/components/ui'
 import { useThemeState } from '@/hooks/useTheme'
 import { doubted } from '@/lib/corrections'
 import { pageLabel } from '@/lib/format'
+import { readingNote, readingWords } from '@/lib/reading'
 import { OPTION_HOVER } from '@/lib/listbox'
 import { intValue } from '@/lib/search'
 import { setScanTone } from '@/lib/theme'
@@ -108,14 +109,20 @@ export function PageJumpForm({
  * miniature), not in a row of its own above the text: a button between the page's rule and
  * its first paragraph pushed the text down by its own height on every page that had no
  * doubt to report.
+ *
+ * How the page was read stands beside its number (ADR-0094), in the quietest ink there is:
+ * it is a fact about the text below, not a call to act, and it is absent on a pipeline
+ * that reads one way only. The sentence behind the two words is the hover.
  */
 export function PageMark({
   index,
+  reading,
   action,
   bleed = false,
   tight = false,
 }: {
   index: number
+  reading?: PageReading
   action?: ReactNode
   bleed?: boolean
   tight?: boolean
@@ -133,6 +140,15 @@ export function PageMark({
       }`}
     >
       <p className="numeric rule-label">{pageLabel(index, index)}</p>
+      {reading ? (
+        <span
+          className="mr-auto text-caption text-ink-faint"
+          title={readingNote(reading)}
+          data-page-reading={reading.route}
+        >
+          {readingWords(reading)}
+        </span>
+      ) : null}
       {action}
     </div>
   )

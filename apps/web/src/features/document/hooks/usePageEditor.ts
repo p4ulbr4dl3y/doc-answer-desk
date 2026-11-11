@@ -5,9 +5,11 @@ import {
   usePutPageLayout,
   useRecognizeRegion,
   useRereadPage,
+  useThoroughReading,
 } from '@/api/queries'
 import type { PageLayoutBody } from '@/api/types'
 import type { RegionBox } from '@/lib/region'
+import { rereadPageLabel, rereadPageTitle } from '@/lib/reading'
 import { regionDraft } from '@/lib/region'
 import type { DraftBlock } from '@/lib/corrections'
 import { scrollBehavior } from '@/lib/scroll'
@@ -31,6 +33,7 @@ export function usePageEditor({
   const putLayout = usePutPageLayout(documentId)
   const recognize = useRecognizeRegion(documentId)
   const rereadPage = useRereadPage(documentId)
+  const thorough = useThoroughReading()
   const restoreLayout = useDeletePageLayout(documentId)
 
   /** One page at a time: a page is the unit a person corrects (ADR-0044). */
@@ -173,6 +176,8 @@ export function usePageEditor({
     saving: putLayout.isPending,
     restoring: restoreLayout.isPending,
     rereading: rereadPage.isPending,
+    rereadLabel: rereadPageLabel(thorough),
+    rereadTitle: rereadPageTitle(thorough),
     recognizing: recognize.isPending,
     recognizeData: recognize.data,
     recognizeError: recognize.error,

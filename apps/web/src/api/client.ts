@@ -32,7 +32,6 @@ import type {
   PipelineInfo,
   RegionReport,
   ReindexReport,
-  RereadPageReport,
   ScanReport,
   SearchResponse,
   SessionDetail,
@@ -373,29 +372,6 @@ export function recognizeRegion(
  * and leaves the chunk rows behind, because re-chunking is a write over the whole document.
  * This is that write, and it is a separate call for the same reason.
  */
-/**
- * Read one page again with the OCR engine.
- *
- * Writes the machine's reading of that page and rebuilds the chunks: the one repair for a
- * page the engine mangled, without paying for the other 167.
- */
-export function rereadPage(documentId: string, index: number): Promise<RereadPageReport> {
-  return send(
-    client.POST('/v1/documents/{document_id}/pages/{index}/reread', {
-      params: { path: { document_id: documentId, index } },
-    }),
-  )
-}
-
-/** Queue a re-read of the whole document; human pages are left alone (ADR-0044). */
-export function rereadDocument(documentId: string): Promise<IngestAccepted> {
-  return send(
-    client.POST('/v1/documents/{document_id}/reread', {
-      params: { path: { document_id: documentId } },
-    }),
-  )
-}
-
 export function reindexDocument(documentId: string): Promise<ReindexReport> {
   return send(
     client.POST('/v1/documents/{document_id}/reindex', {
