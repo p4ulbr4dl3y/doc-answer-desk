@@ -239,10 +239,10 @@ export function DocumentToolbar({
                   editing.onCancel()
                 }}
                 disabled={editing.rereading}
-                title="Распознать эту страницу заново с помощью OCR"
+                title={editing.rereadTitle}
                 className="hidden md:inline-flex text-caption text-ink-soft"
               >
-                {editing.rereading ? 'Читаю…' : 'Распознать заново'}
+                {editing.rereading ? 'Читаю…' : editing.rereadLabel}
               </Button>
             ) : null}
           </div>
@@ -273,7 +273,7 @@ export function DocumentToolbar({
                     : !editing.isDirty && !editing.rereading
                       ? [
                           {
-                            label: 'Распознать страницу заново (OCR)',
+                            label: `${editing.rereadLabel}: эта страница`,
                             onSelect: async () => {
                               await editing.onReread(editing.editing!)()
                               editing.onCancel()

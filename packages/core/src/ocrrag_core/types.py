@@ -87,6 +87,8 @@ class PipelineDescription(Spec):
     connector: ConnectorInfo = ConnectorInfo()
     # The deeper answerer, "" when the pipeline holds only one: a client offers what exists.
     escalation: str = ""
+    # Whether the OCR stage has a thorough reading to offer (ADR-0094); same reason.
+    ocr_thorough: bool = False
 
 
 class IngestNotice(Spec):
@@ -209,6 +211,12 @@ class Document(Spec):
         return "\n\n".join(p.text for p in self.pages if p.blocks)
 
 
+# How hard the OCR stage should look (ADR-0094). `auto` is the engine's own judgement.
+# `thorough` is a person saying "your judgement was wrong here": read the picture with the
+# best model there is, whatever the cheap paths would have answered.
+OcrEffort = Literal["auto", "thorough"]
+
+
 class RawDoc(Spec):
     """Bytes as delivered by a connector, before OCR."""
 
@@ -216,6 +224,9 @@ class RawDoc(Spec):
     data: bytes
     media_type: str
     content_hash: str = ""
+    # Only an engine that declares `Capabilities.thorough` is ever handed `thorough`: the
+    # pipeline refuses the request otherwise, so an engine that ignores the field is honest.
+    effort: OcrEffort = "auto"
 
 
 class SourceRef(Spec):
@@ -497,6 +508,8 @@ class Capabilities(Spec):
     incremental: bool = False
     max_batch: int = 1
     needs_gpu: bool = False
+    # An OCR engine that has a slower, better reading to give when asked (`RawDoc.effort`).
+    thorough: bool = False
     extra: dict[str, str] = Field(default_factory=dict)
 
 

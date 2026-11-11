@@ -79,7 +79,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 |---|---|---|
 | `GET` | `/v1/healthz` | `{status: "ok"}` - процесс жив, плагины не трогаются |
 | `GET` | `/v1/readyz` | `{status: "ready"}` или `503 {status: "not_ready", reason}` |
-| `GET` | `/v1/info` | `{corpus, corpus_version, namespace, index_hash, pipeline_hash, stages[], escalation}` |
+| `GET` | `/v1/info` | `{corpus, corpus_version, namespace, index_hash, pipeline_hash, stages[], escalation, ocr_thorough}` |
 | `GET` | `/v1/me` | `{kind, scopes, name}` |
 | `GET` | `/v1/auth/csrf` | `{csrf_token}` + double-submit cookie |
 | `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie); ответ: `{access_token}` + HttpOnly cookie |
@@ -108,7 +108,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | `PATCH` | `/v1/documents/{id}` | `{title?, attrs?}` | `{document_id, chunks, page_from, page_to, source, source_name, content_hash, title, title_source, heading, origin, attrs}` |
 | `DELETE` | `/v1/documents/{id}` | - | `{namespace, document_id, chunks}` |
 | `POST` | `/v1/documents/{id}/reindex` | - | `{namespace, document_id, chunks}` |
-| `POST` | `/v1/documents/{id}/reread` | - | `202 {job_id, state}` |
+| `POST` | `/v1/documents/{id}/reread` | `effort` (`auto` \| `thorough`) | `202 {job_id, state}` |
 
 `document` в списке и читателе - это данные стора: `title`, `title_source` (`uploader`
 или `ocr`), `heading` (всегда OCR-заголовок), `origin` (`connector`, `upload`, `path`).
@@ -181,18 +181,27 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 перечитываются; задание сообщает их число в `documents[].kept`. Это очередь, а не один
 вызов: документ - это сотни OCR-запросов.
 
+`effort=thorough` (ADR-0094) просит у движка лучшее чтение вместо его собственного выбора:
+гибридный OCR отправляет такую страницу сразу в VLM. Параметр принимают оба `/reread`;
+пайплайн, у которого `/v1/info` отдаёт `ocr_thorough: false`, отвечает `400`, а не читает
+как обычно. Задание помнит запрос в журнале и при повторе. `readings[]` в
+`GET /v1/documents/{id}/pages` — `{index, route, reasons[]}`: `route` - путь страницы
+(`digital` - текстовый слой файла, `fast` - быстрое чтение, `vlm` - точное), `reasons` -
+коды движка, почему быстрого чтения не хватило (`requested` - попросил человек). Страниц,
+о которых движок ничего не сообщил, в списке нет.
+
 ## Чтение и правка разметки
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
 | `GET` | `/v1/documents/{id}/chunks` | `page_from`, `page_to` (нулевые, включительно) | `{namespace, document_id, source, chunks[]}`: `{chunk_id, document_id, page_from, page_to, text}` |
-| `GET` | `/v1/documents/{id}/pages` | `page_from`, `page_to` | `{namespace, document_id, source, source_name, content_hash, media_type, title, title_source, heading, origin, page_count, pages[]}` |
+| `GET` | `/v1/documents/{id}/pages` | `page_from`, `page_to` | `{namespace, document_id, source, source_name, content_hash, media_type, title, title_source, heading, origin, page_count, pages[], readings[]}` |
 | `GET` | `/v1/documents/{id}/review` | - | `{namespace, document_id, pages[], checked, corrected}` |
 | `GET` | `/v1/documents/{id}/pages/{index}/layout` | - | `{index, revision, blocks, reindex_required, author}` |
 | `PUT` | `/v1/documents/{id}/pages/{index}/layout` | `{page, expected_revision}` | `{index, revision, blocks, reindex_required, author}` |
 | `DELETE` | `/v1/documents/{id}/pages/{index}/layout` | `expected_revision` (обязателен) | `{index, revision, blocks, reindex_required, author}` |
 | `POST` | `/v1/documents/{id}/pages/{index}/recognize` | `{box: [x0, y0, x1, y1]}` | `{namespace, document_id, index, box, blocks[]}` |
-| `POST` | `/v1/documents/{id}/pages/{index}/reread` | - | `{namespace, document_id, index, blocks[], chunks}` |
+| `POST` | `/v1/documents/{id}/pages/{index}/reread` | `effort` (`auto` \| `thorough`) | `{namespace, document_id, index, blocks[], chunks}` |
 | `GET` | `/v1/documents/{id}/pages/{index}/image` | `max_side` (64…2400, по умолчанию 1600) | WebP-байты |
 | `GET` | `/v1/documents/{id}/raw` | - | исходные байты скана (PDF, PNG, JPEG, WebP, TIFF, BMP; для других форматов — 415) |
 

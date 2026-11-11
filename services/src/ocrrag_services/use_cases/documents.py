@@ -34,8 +34,8 @@ from ..policy import (
     MAX_DOCUMENT_ORIGINS,
     MAX_PAGE_SIZE,
     ORIGIN_TOKENS,
-    PROVENANCE_ATTRS,
     CorpusSort,
+    is_provenance_attr,
 )
 from ..principal import Principal
 from ..views import (
@@ -211,7 +211,7 @@ def check_attr_pair(key: str, value: str) -> tuple[str, str]:
         # A tag is a label a reader typed: `update_document_meta` removes an empty value,
         # so a filter for one could only ever match nothing.
         raise ConfigError("a tag key and value must not be blank")
-    if key in PROVENANCE_ATTRS:
+    if is_provenance_attr(key):
         raise ConfigError(f"{key!r} is provenance, not a reader tag")
     if len(key) > MAX_DOCUMENT_ATTR_CHARS or len(value) > MAX_DOCUMENT_ATTR_CHARS:
         raise ConfigError(
@@ -256,7 +256,7 @@ def corpus_facets(stats: Iterable[DocumentStat]) -> DocumentFacets:
     for stat in stats:
         origins[origin_bucket(stat.origin)] += 1
         for key, value in stat.attrs.items():
-            if key not in PROVENANCE_ATTRS:
+            if not is_provenance_attr(key):
                 attrs[(key, value)] += 1
     return DocumentFacets(
         origins=tuple(

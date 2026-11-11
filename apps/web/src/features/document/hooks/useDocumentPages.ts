@@ -4,6 +4,7 @@ import { pageHasNoRaster, usePageRaster, usePages, useReview } from '@/api/queri
 import type { Block } from '@/lib/document'
 import { pageBlocks, stripLeadingTitle } from '@/lib/document'
 import { documentName, fileLabel, pagesLabel } from '@/lib/format'
+import { readingSummary } from '@/lib/reading'
 
 /** Below this many sheets, scrolling reaches every page and a jump form is furniture. */
 export const PAGE_JUMP_MIN = 4
@@ -34,14 +35,19 @@ export function useDocumentPages({
   const name = documentName(pages.data ?? { display_name: '' })
   const title = name
 
-  const canonical = useMemo(
-    () =>
-      stripLeadingTitle(
-        (pages.data?.pages ?? []).map((page) => ({ page, blocks: pageBlocks(page) })),
-        title,
-      ),
-    [pages.data, title],
-  )
+  const canonical = useMemo(() => {
+    // How each page was read travels with the page (ADR-0094): the mark that prints the
+    // page number is where a reader looks to learn what the text in front of them is.
+    const readings = new Map((pages.data?.readings ?? []).map((item) => [item.index, item]))
+    return stripLeadingTitle(
+      (pages.data?.pages ?? []).map((page) => ({
+        page,
+        blocks: pageBlocks(page),
+        reading: readings.get(page.index),
+      })),
+      title,
+    )
+  }, [pages.data, title])
   const blocks = useMemo<Block[]>(() => canonical.flatMap((item) => item.blocks), [canonical])
   const corrections = useMemo(() => review.data?.pages ?? [], [review.data])
   /** The server's count of pages a person has already corrected: what a re-read must keep. */
@@ -67,7 +73,11 @@ export function useDocumentPages({
   // `ecology__mnr-gov-ru__2026-04-006189c2.pdf` under the heading says nothing they can use.
   // It stays reachable through the actions, where it is a copy, not a caption.
   const source = pages.data?.source_name?.trim() ?? ''
-  const subtitle = multiPage ? pagesLabel(0, pageCount - 1) : ''
+  // The count by path is a fact about the whole document, so a window of it says nothing:
+  // «точно 2» over ten pages of 168 would read as the document's own number.
+  const readings = pages.data?.readings ?? []
+  const read = readings.length === pageCount ? readingSummary(readings) : ''
+  const subtitle = [multiPage ? pagesLabel(0, pageCount - 1) : '', read].filter(Boolean).join(' · ')
   // No title, no heading, only a stored file: the name on screen is a key, so it is set
   // in mono. Serif is the document's own words; mono is ours.
   const fromFile =

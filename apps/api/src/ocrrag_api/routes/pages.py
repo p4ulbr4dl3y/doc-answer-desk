@@ -35,7 +35,7 @@ from ..schemas import (
     RowResponse,
     TableResponse,
 )
-from .common import DocumentId, etag_matches
+from .common import DocumentId, Effort, etag_matches
 
 # The bytes behind a page or a file are addressed by their content hash, so a browser copy
 # can never describe another document; `private` keeps a shared proxy from mixing callers.
@@ -173,10 +173,13 @@ async def reread_page(
     index: _PageIndex,
     principal: NamedDependency[Principal],
     state: State,
+    effort: Effort = "auto",
 ) -> RereadPageReport:
     """Read one page again and replace only that page's machine reading (ADR-0044).
 
-    No body: the page and its scan name everything the call needs. A page a person corrected
+    No body: the page and its scan name everything the call needs. `effort=thorough` asks
+    for the engine's best reading instead of its own choice (ADR-0094), and is a `400`
+    on a pipeline whose `/v1/info` says `ocr_thorough: false`. A page a person corrected
     is refused (`400`) — the machine reading under a correction is what its fingerprint
     vouches for — and a page that is not there is a `404`, like the image route.
 
@@ -185,7 +188,7 @@ async def reread_page(
     reading and returns its text, so a token that may only index must not use it to read.
     """
     principal.require("search")
-    return await state.service.reread_page(principal, document_id, index)
+    return await state.service.reread_page(principal, document_id, index, effort)
 
 
 @get("/documents/{document_id:str}/pages/{index:int}/image", responses=SCAN_ERRORS)
@@ -279,6 +282,7 @@ def _pages_response(view: DocumentPages) -> PagesResponse:
         page_count=view.page_count,
         pages=tuple(_page_response(page) for page in view.pages),
         display_name=view.display_name,
+        readings=view.readings,
     )
 
 

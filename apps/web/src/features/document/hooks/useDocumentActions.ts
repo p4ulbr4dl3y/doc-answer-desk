@@ -4,6 +4,7 @@ import {
   useDeleteDocument,
   useReindexDocument,
   useRereadDocument,
+  useThoroughReading,
   useUpdateDocumentMeta,
 } from '@/api/queries'
 
@@ -35,6 +36,14 @@ export function useDocumentActions({
   /** A re-read of the whole document costs minutes, so it is asked for in place, twice. */
   const [confirmReread, setConfirmReread] = useState(false)
   const [rereadQueued, setRereadQueued] = useState(false)
+  /**
+   * Whether the engine has a thorough reading to give, and whether this re-read asks for it
+   * (ADR-0094). Off by default: over a whole document it costs many times the minutes, and
+   * the engine's own choice is right for most pages. It is a choice made per re-read, here
+   * and now — before an upload nobody knows which file will need it.
+   */
+  const thoroughOffered = useThoroughReading()
+  const [thorough, setThorough] = useState(false)
 
   function startRename() {
     setDraft(title)
@@ -73,12 +82,13 @@ export function useDocumentActions({
    */
   async function readDocumentAgain() {
     try {
-      await rereadDocument.mutateAsync()
+      await rereadDocument.mutateAsync(thoroughOffered && thorough ? 'thorough' : 'auto')
     } catch {
       // The notice above says why; the question stays open so the answer is not thrown away.
       return
     }
     setConfirmReread(false)
+    setThorough(false)
     setRereadQueued(true)
   }
 
@@ -99,6 +109,9 @@ export function useDocumentActions({
     confirmReread,
     setConfirmReread,
     readDocumentAgain,
+    thoroughOffered,
+    thorough,
+    setThorough,
     rereadQueued,
     rereadingDocument: rereadDocument.isPending,
     rereadError: rereadDocument.error,

@@ -2,9 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
 import { documentKeys, searchKeys } from '@/api/keys'
-import type { PageLayoutBody } from '@/api/types'
+import { rereadDocument, rereadPage } from '@/api/reread'
+import type { PageLayoutBody, RereadEffort } from '@/api/types'
 import { ApiError } from '@/lib/errors'
 import { BOUNDS } from '@/lib/wire'
+
+import { useThoroughReading } from './pipeline'
 
 /** The canonical pages: the document the OCR produced (ADR-0031). */
 export function usePages(documentId: string, from?: number, to?: number) {
@@ -102,8 +105,12 @@ export function useReindexDocument(documentId: string) {
  */
 export function useRereadPage(documentId: string) {
   const client = useQueryClient()
+  // One page is one call, so there is no choice to offer: where the engine has a thorough
+  // reading, a page a person sends back gets it. Its own choice already had its turn, and
+  // asking it the same question again returns the same page (ADR-0094).
+  const thorough = useThoroughReading()
   return useMutation({
-    mutationFn: (index: number) => api.rereadPage(documentId, index),
+    mutationFn: (index: number) => rereadPage(documentId, index, thorough ? 'thorough' : 'auto'),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: documentKeys.pages(documentId) })
       void client.invalidateQueries({ queryKey: documentKeys.review(documentId) })
@@ -119,7 +126,9 @@ export function useRereadPage(documentId: string) {
  * yet; the queue screen is where it appears, and its units are documents, not pages.
  */
 export function useRereadDocument(documentId: string) {
-  return useMutation({ mutationFn: () => api.rereadDocument(documentId) })
+  return useMutation({
+    mutationFn: (effort: RereadEffort) => rereadDocument(documentId, effort),
+  })
 }
 
 /** The smallest render the API allows: enough to learn whether a raster exists. */

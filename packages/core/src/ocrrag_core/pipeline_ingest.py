@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import anyio
 
-from .attrs import merge_user_attrs, user_attrs
+from .attrs import merge_user_attrs, reread_page_attrs, user_attrs
 from .blocks import refine_types
 from .corrections import (
     PageVersion,
@@ -27,7 +27,7 @@ from .errors import ConfigError, ContextFailed, EmbedFailed, OcrFailed
 from .ocr_quality import require_indexable_ocr
 from .pipeline_catalog import _sha256
 from .pipeline_catalog import source_name as _name_from_uri
-from .ports import Contextualizer
+from .ports import Contextualizer, OcrEngine
 from .titles import resolve_title
 from .types import (
     BBox,
@@ -40,6 +40,7 @@ from .types import (
     IngestNoticeKind,
     IngestResult,
     IngestStage,
+    OcrEffort,
     Page,
     RawDoc,
     SourceKind,
@@ -117,6 +118,7 @@ async def ingest_document(
             raw = raw.model_copy(update={"content_hash": _sha256(raw.data)})
 
         ocr = pipeline._need("ocr")
+        _check_effort(ocr, raw.effort)
         report("ocr")
         doc = await pipeline._stage("ocr", "to_document", lambda: ocr.to_document(raw))
         require_indexable_ocr(doc)
@@ -325,8 +327,13 @@ async def reread_page(
     uri: str = "",
     versions_for: Callable[[str], Sequence[PageVersion]] | None = None,
     progress: Callable[[IngestEvent], None] | None = None,
+    effort: OcrEffort = "auto",
 ) -> IngestResult:
     """Read one page again and replace only that page's machine reading (ADR-0044).
+
+    `effort="thorough"` is how a person overrules the engine's own choice for this page
+    (ADR-0094). Either way the page's provenance in the document's attrs is replaced by
+    the new reading's: the store must not go on describing a reading it no longer holds.
 
     The reason to do this at all is that a whole document is a bad unit for a repair: a
     page the engine mangled into one block is fixed by reading that page, not by paying
@@ -353,13 +360,15 @@ async def reread_page(
     pages = {page.index: page for page in previous.pages}
     if index not in pages:
         raise ConfigError(f"document {document_id!r} has no page {index}")
-    reading = await pipeline.recognize_page(image, uri=uri or f"{document_id}:p{index}")
+    read = await _read_raster(pipeline, image, uri or f"{document_id}:p{index}", effort)
+    reading = read.pages[0]
     replaced = pages[index].model_copy(
         update={"blocks": _in_page_units(reading, pages[index]), "ordered": reading.ordered}
     )
     machine = previous.model_copy(
         update={
-            "pages": tuple(replaced if page.index == index else page for page in previous.pages)
+            "pages": tuple(replaced if page.index == index else page for page in previous.pages),
+            "attrs": reread_page_attrs(previous.attrs, read.attrs, index, len(previous.pages)),
         }
     )
     versions = (
@@ -388,14 +397,26 @@ async def recognize_page(pipeline: Pipeline, image: bytes, *, uri: str = "region
     This is why region OCR needs no new port method — a crop is a document whose page
     happens to be small.
     """
+    return (await _read_raster(pipeline, image, uri, "auto")).pages[0]
+
+
+async def _read_raster(pipeline: Pipeline, image: bytes, uri: str, effort: OcrEffort) -> Document:
+    """One image through the OCR stage, as the one-page document the engine answered with."""
     ocr = pipeline._need("ocr")
-    raw = RawDoc(uri=uri, data=image, media_type="image/png")
+    _check_effort(ocr, effort)
+    raw = RawDoc(uri=uri, data=image, media_type="image/png", effort=effort)
     doc = await pipeline._stage("ocr", "to_document", lambda: ocr.to_document(raw))
     require_indexable_ocr(doc)
     doc = refine_types(doc)
     if not doc.pages:
         raise OcrFailed("OCR returned no pages for the region")
-    return doc.pages[0]
+    return doc
+
+
+def _check_effort(ocr: OcrEngine, effort: OcrEffort) -> None:
+    """Refuse an effort the engine never declared: ignoring it would look like obeying it."""
+    if effort != "auto" and not ocr.capabilities.thorough:
+        raise ConfigError(f"ocr:{ocr.name} has no {effort} reading to offer")
 
 
 def _in_page_units(reading: Page, page: Page) -> tuple[Block, ...]:

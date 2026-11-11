@@ -33,6 +33,7 @@ from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
 from .feedback import FeedbackContext, FeedbackPage, FeedbackRecord, FeedbackRequest
 from .journal import delete_session, page_sessions, read_session, rename_session
 from .models import PageImage, ServiceModel, SourceBytes
+from .page_views import PageReading
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
 from .search_views import SearchHit
 from .service import (
@@ -163,6 +164,7 @@ __all__ = [
     "PageCache",
     "PageImage",
     "PageLayout",
+    "PageReading",
     "PageReviewView",
     "PageView",
     "PipelineInfo",

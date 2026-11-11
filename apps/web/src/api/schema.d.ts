@@ -358,7 +358,9 @@ export interface paths {
          * RereadPage
          * @description Read one page again and replace only that page's machine reading (ADR-0044).
          *
-         *     No body: the page and its scan name everything the call needs. A page a person corrected
+         *     No body: the page and its scan name everything the call needs. `effort=thorough` asks
+         *     for the engine's best reading instead of its own choice (ADR-0094), and is a `400`
+         *     on a pipeline whose `/v1/info` says `ocr_thorough: false`. A page a person corrected
          *     is refused (`400`) — the machine reading under a correction is what its fingerprint
          *     vouches for — and a page that is not there is a `404`, like the image route.
          *
@@ -434,6 +436,10 @@ export interface paths {
         /**
          * RereadDocument
          * @description Queue a re-read of every page of one document; human pages are left alone.
+         *
+         *     `effort=thorough` asks for the engine's best reading of every page it has to read
+         *     (ADR-0094). It is refused (`400`) when `/v1/info` says `ocr_thorough: false`: a job
+         *     that would read as usual under that name is worse than no job.
          *
          *     The engine may have changed and the index should say what it says now. A document is
          *     168 OCR calls, so this is a durable job like an upload; the pages a person corrected are
@@ -1638,6 +1644,14 @@ export interface components {
             expected_revision: number;
             page: components["schemas"]["PageEdit"];
         };
+        /** PageReading */
+        PageReading: {
+            index: number;
+            /** @default [] */
+            reasons: string[];
+            /** @enum {string} */
+            route: "digital" | "fast" | "vlm";
+        };
         /** PageResponse */
         PageResponse: {
             /** @default [] */
@@ -1681,6 +1695,8 @@ export interface components {
             page_count: number;
             /** @default [] */
             pages: components["schemas"]["PageResponse"][];
+            /** @default [] */
+            readings: components["schemas"]["PageReading"][];
             /** @default  */
             source: string;
             /** @default  */
@@ -1702,6 +1718,8 @@ export interface components {
             index_hash: string;
             key_ttl?: components["schemas"]["KeyTtlDays"];
             namespace: string;
+            /** @default false */
+            ocr_thorough: boolean;
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
         };
@@ -3371,7 +3389,9 @@ export interface operations {
     };
     rereadPage: {
         parameters: {
-            query?: never;
+            query?: {
+                effort?: "auto" | "thorough";
+            };
             header?: never;
             path: {
                 document_id: string;
@@ -3654,7 +3674,9 @@ export interface operations {
     };
     rereadDocument: {
         parameters: {
-            query?: never;
+            query?: {
+                effort?: "auto" | "thorough";
+            };
             header?: never;
             path: {
                 document_id: string;

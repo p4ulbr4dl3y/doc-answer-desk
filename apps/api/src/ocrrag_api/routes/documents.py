@@ -10,7 +10,7 @@ from litestar.datastructures import State
 from litestar.di import NamedDependency
 from litestar.enums import RequestEncodingType
 from litestar.params import Body, JSONBody, Parameter
-from ocrrag_core import PermanentError
+from ocrrag_core import ConfigError, PermanentError
 from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     MAX_CORPUS_QUERY_CHARS,
@@ -35,7 +35,7 @@ from ..schemas import (
     IngestAccepted,
     UploadForm,
 )
-from .common import DocumentId
+from .common import DocumentId, Effort
 
 
 @get("/documents", responses=DOCUMENT_LIST_ERRORS)
@@ -260,8 +260,13 @@ async def reread_document(
     document_id: DocumentId,
     principal: NamedDependency[Principal],
     state: State,
+    effort: Effort = "auto",
 ) -> IngestAccepted:
     """Queue a re-read of every page of one document; human pages are left alone.
+
+    `effort=thorough` asks for the engine's best reading of every page it has to read
+    (ADR-0094). It is refused (`400`) when `/v1/info` says `ocr_thorough: false`: a job
+    that would read as usual under that name is worse than no job.
 
     The engine may have changed and the index should say what it says now. A document is
     168 OCR calls, so this is a durable job like an upload; the pages a person corrected are
@@ -270,6 +275,11 @@ async def reread_document(
     # Authorize before looking anything up: a 404 for a document the caller may not read is
     # an oracle, and a 403 for a missing one is not.
     principal.require("ingest")
+    thorough = effort == "thorough"
+    if thorough and not state.service.describe().ocr_thorough:
+        raise ConfigError("this pipeline's OCR has no thorough reading to offer")
     label = await state.service.document_label(document_id)
-    job = await state.jobs.submit(principal, reread_id=document_id, reread_label=label)
+    job = await state.jobs.submit(
+        principal, reread_id=document_id, reread_label=label, reread_thorough=thorough
+    )
     return IngestAccepted(job_id=job.id, state=job.state)

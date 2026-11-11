@@ -35,6 +35,7 @@ export function PageText({
   saving,
   restoring,
   rereading,
+  rereadLabel,
   seed,
   query,
   mode,
@@ -67,6 +68,7 @@ export function PageText({
   saving: boolean
   restoring: boolean
   rereading: boolean
+  rereadLabel?: string
   seed: readonly DraftBlock[] | undefined
   query: string
   mode: ViewMode
@@ -108,6 +110,7 @@ export function PageText({
       onRestore={onRestore}
       onReread={onReread}
       rereading={rereading}
+      rereadLabel={rereadLabel}
       seed={seed}
       onDirtyChange={onDirtyChange}
       onRegisterSave={onRegisterSave}

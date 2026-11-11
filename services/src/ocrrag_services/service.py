@@ -17,6 +17,7 @@ from ocrrag_core import (
     Answer,
     BBox,
     ConfigError,
+    OcrEffort,
     Pipeline,
     ProgressSink,
     Registry,
@@ -188,6 +189,7 @@ class PipelineService:
                 StageInfo(port=stage.port, plugin=stage.plugin) for stage in described.stages
             ),
             escalation=described.escalation,
+            ocr_thorough=described.ocr_thorough,
             key_ttl=KeyTtlDays(
                 # The default is what an issued key gets; the max is what a form may offer.
                 default=min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days()),
@@ -335,8 +337,9 @@ class PipelineService:
         principal: Principal,
         document_id: str,
         index: int,
+        effort: OcrEffort = "auto",
     ) -> RereadPageReport:
-        return await page_use_cases.reread_page(self, principal, document_id, index)
+        return await page_use_cases.reread_page(self, principal, document_id, index, effort)
 
     async def reread_document(
         self,
@@ -344,8 +347,11 @@ class PipelineService:
         document_id: str,
         *,
         progress: IngestProgress | None = None,
+        effort: OcrEffort = "auto",
     ) -> IngestReport:
-        return await page_use_cases.reread_document(self, principal, document_id, progress=progress)
+        return await page_use_cases.reread_document(
+            self, principal, document_id, progress=progress, effort=effort
+        )
 
     async def page_image(
         self,

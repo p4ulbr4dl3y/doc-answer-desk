@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 
 import { ConfirmInline } from '@/components/ConfirmInline'
-import { Button } from '@/components/ui'
+import { Button, Checkbox } from '@/components/ui'
 import { scrollBehavior } from '@/lib/scroll'
 import { BOUNDS } from '@/lib/wire'
 
@@ -45,6 +45,9 @@ export function DocumentHeader({
     confirmReread,
     setConfirmReread,
     readDocumentAgain: onReread,
+    thoroughOffered,
+    thorough,
+    setThorough,
     rereadingDocument: rereadPending,
     renamingPending,
     rereadQueued,
@@ -134,9 +137,20 @@ export function DocumentHeader({
               </>
             ) : null}
           </span>
+          {/* The one place the reader chooses how hard the engine looks (ADR-0094): at the
+              moment they already know the first reading was not good enough. Off unless
+              asked for — the cost is in the label, because it is the reason to hesitate. */}
+          {thoroughOffered ? (
+            <label className="flex min-h-11 basis-full cursor-pointer items-start gap-2 md:min-h-0">
+              <Checkbox checked={thorough} onChange={setThorough} disabled={rereadPending} />
+              <span className="max-w-measure text-small text-ink-soft">
+                Точной моделью — каждая страница читается заметно дольше
+              </span>
+            </label>
+          ) : null}
           <ConfirmInline
             cancelLabel="Оставить"
-            actionLabel="Распознать заново"
+            actionLabel={thoroughOffered && thorough ? 'Прочитать точно' : 'Распознать заново'}
             busyLabel="Ставлю в очередь…"
             busy={rereadPending}
             variant="primary"

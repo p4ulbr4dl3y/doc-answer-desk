@@ -137,6 +137,9 @@ class Job:
     # under: the card must say "Парадигма победы", not a content hash.
     reread_id: str = ""
     reread_label: str = ""
+    # A person asked for the thorough reading (ADR-0094). It is the job's own fact: a
+    # restart or a retry that fell back to the engine's judgement would undo the request.
+    reread_thorough: bool = False
     # A retry is a new job: the failed parent stays honest history and every job id names
     # the work that was actually attempted (ADR-0037).
     batch_action: str = ""

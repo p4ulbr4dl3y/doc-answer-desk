@@ -31,12 +31,13 @@ from .page_views import (
     DocumentPages,
     DocumentReview,
     PageLayout,
+    PageReading,
     PageReviewView,
     PageView,
     RowView,
     TableView,
 )
-from .policy import PROVENANCE_ATTRS
+from .policy import is_provenance_attr
 from .regions import page_rect
 from .search_views import SearchHit
 
@@ -106,6 +107,10 @@ class PipelineInfo(ServiceModel):
     # A screen offers the deeper search on what the pipeline holds, not on what the API
     # accepts: `escalation=auto` is legal against a one-answerer build and does nothing.
     escalation: str = ""
+    # Whether the OCR stage has a slower, better reading to give on request (ADR-0094).
+    # A screen offers «прочитать точно» on this, for the reason it offers the deeper search
+    # on `escalation`: a button the build cannot honour is a promise it breaks.
+    ocr_thorough: bool = False
     # What a key form may offer. A build with no keyring still answers: the lifetime is a
     # constant of the service, and a screen that asked for it would otherwise have to guess
     # that this build has no keys.
@@ -336,7 +341,7 @@ class DocumentInfo(ServiceModel):
             title_source=stat.title_source,
             heading=stat.heading,
             origin=stat.origin,
-            attrs={key: value for key, value in stat.attrs.items() if key not in PROVENANCE_ATTRS},
+            attrs={key: value for key, value in stat.attrs.items() if not is_provenance_attr(key)},
             display_name=corpus_name(stat),
         )
 
@@ -430,6 +435,7 @@ __all__ = [
     "DocumentReview",
     "IngestReport",
     "PageLayout",
+    "PageReading",
     "PageReviewView",
     "PageView",
     "PipelineInfo",

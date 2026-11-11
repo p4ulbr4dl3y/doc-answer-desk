@@ -81,6 +81,7 @@ export function PageCorrection({
   onRegisterSave,
   hideBottomActions,
   rereading = false,
+  rereadLabel,
   canEditWithoutRow = false,
   line = false,
   seed,
@@ -106,6 +107,7 @@ export function PageCorrection({
   onRegisterSave?: (fn: (() => Promise<void>) | null) => void
   hideBottomActions?: boolean
   rereading?: boolean
+  rereadLabel?: string
   /** The report cannot mention a page with no text at all, but it can still be typed. */
   canEditWithoutRow?: boolean
   /** This screen prints the page's own line («СТР. 12»), which can carry the way in. */
@@ -142,6 +144,7 @@ export function PageCorrection({
         onRestore={onRestore}
         onReread={onReread}
         rereading={rereading}
+        rereadLabel={rereadLabel}
         seed={seed}
         onDirtyChange={onDirtyChange}
         onRegisterSave={onRegisterSave}
