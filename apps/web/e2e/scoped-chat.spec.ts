@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 import type { Page } from '@playwright/test'
 
 import { routeAnswer } from './sse'
@@ -72,6 +74,10 @@ async function fixtures(page: Page) {
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION_DETAIL }))
 }
 
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
+})
+
 test('a question is sent only for the chosen documents', async ({ page }) => {
   let asked: unknown
   await fixtures(page)
@@ -93,7 +99,9 @@ test('a question is sent only for the chosen documents', async ({ page }) => {
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
 
   await expect(page).toHaveURL(/\/chat\//)
-  expect(asked).toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1', 'doc-2'], k: 10 })
+  await expect
+    .poll(() => asked)
+    .toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1', 'doc-2'], k: 10 })
 })
 
 test('turning the strict filter off asks over the whole corpus', async ({ page }) => {
@@ -115,5 +123,41 @@ test('turning the strict filter off asks over the whole corpus', async ({ page }
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
 
   await expect(page).toHaveURL(/\/chat\//)
-  expect(asked).toMatchObject({ query: 'сроки оплаты', document_ids: [] })
+  await expect.poll(() => asked).toMatchObject({ query: 'сроки оплаты', document_ids: [] })
+})
+
+test('an incoming question waits for permissions before asking once', async ({ page }) => {
+  await fixtures(page)
+  const requests: Record<string, unknown>[] = []
+  await routeAnswer(page, { text: 'Оплата - 30 дней.' }, (body) => requests.push(body))
+
+  let releaseMe: () => void = () => {
+    throw new Error('permission gate missing')
+  }
+  const permissionGate = new Promise<void>((resolve) => {
+    releaseMe = resolve
+  })
+  await page.route('**/me', async (route) => {
+    await permissionGate
+    await route.fulfill({ json: ME })
+  })
+  await page.goto('/chat/session-1?q=сроки+оплаты&docs=doc-1')
+  await expect(page).toHaveURL(/[?&]q=/)
+  expect(requests).toHaveLength(0)
+  releaseMe()
+
+  await expect.poll(() => requests.length).toBe(1)
+  expect(requests[0]).toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1'] })
+  await expect(page).not.toHaveURL(/[?&]q=/)
+  await expect(page.getByText('Оплата - 30 дней.')).toBeVisible()
+  expect(requests).toHaveLength(1)
+})
+
+test('an older streamed answer without citations does not break the dialogue', async ({ page }) => {
+  await fixtures(page)
+  // An explicit undefined overrides the helper's normal array and is omitted by JSON.stringify.
+  await routeAnswer(page, { text: 'Ответ без ссылок.', citations: undefined })
+  await page.goto('/chat/session-1?q=проверка')
+  await expect(page.getByText('Ответ без ссылок.')).toBeVisible()
+  await expect(page.getByText('Экран не отрисовался')).toHaveCount(0)
 })

@@ -1,7 +1,6 @@
 {
   "apps/web/src/api/client.ts": 448,
-  "apps/web/src/components/ScanPage.tsx": 780,
+  "apps/web/src/components/ScanPage.tsx": 736,
   "apps/web/src/lib/format.ts": 553,
-  "apps/web/src/routes/CorpusScreen.tsx": 508,
-  "apps/web/src/routes/SessionScreen.tsx": 403
+  "apps/web/src/routes/CorpusScreen.tsx": 508
 }

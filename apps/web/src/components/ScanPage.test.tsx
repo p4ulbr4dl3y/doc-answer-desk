@@ -329,11 +329,7 @@ describe('ScanPage', () => {
     const addBtn = screen.getByRole('button', { name: 'Добавить блок' })
     fireEvent.click(addBtn)
 
-    expect(onAddRegionBlock).toHaveBeenCalledWith(
-      'Распознанный заголовок',
-      'text',
-      region,
-    )
+    expect(onAddRegionBlock).toHaveBeenCalledWith('Распознанный заголовок', 'text', region)
   })
 
   it('dismisses region on Escape', () => {

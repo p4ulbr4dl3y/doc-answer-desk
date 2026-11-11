@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 import type { Page } from '@playwright/test'
 
 const ME = { kind: 'local', scopes: ['*'] }
@@ -83,7 +83,10 @@ const INDEX_SESSION = {
     {
       seq: 2,
       role: 'assistant',
-      text: 'Подайте заявку через внутреннюю систему и дождитесь подтверждения руководителя.',
+      // Three long exchanges earn an index; three short exchanges fit and do not.
+      text: 'Подайте заявку через внутреннюю систему и дождитесь подтверждения руководителя. '.repeat(
+        40,
+      ),
       ts: '2026-11-05T08:15:12Z',
       citations: [],
     },

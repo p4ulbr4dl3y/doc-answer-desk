@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react'
 import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@/api/queries'
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
-import { QuestionIndex } from '@/components/QuestionIndex'
 import { QuestionMap } from '@/components/QuestionMap'
 import { RequestSettings } from '@/components/RequestSettings'
 import { SessionHeader } from '@/components/SessionHeader'
-import { Button, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
+import { Button, EmptyState, ErrorNotice } from '@/components/ui'
 import { VerificationDock } from '@/components/VerificationDock'
+import { SessionNotices } from '@/features/session/components/SessionNotices'
+import { SessionQuestionIndex } from '@/features/session/components/SessionQuestionIndex'
 import { useCitationTabs } from '@/features/session/hooks/useCitationTabs'
 import { useDocumentScope } from '@/features/session/hooks/useDocumentScope'
 import { useSessionScroll } from '@/features/session/hooks/useSessionScroll'
@@ -224,25 +225,16 @@ export function SessionScreen() {
           />
         ) : null}
 
-        {detail.isPending && !ask.live && !incomingQuery ? (
-          <Spinner label="Загружаю диалог…" />
-        ) : null}
-
-        {detail.isError && !ask.live && !incomingQuery ? (
-          <ErrorNotice
-            error={detail.error}
-            title="Диалог не загрузился"
-            onRetry={() => void detail.refetch()}
-          />
-        ) : null}
-
-        {corpus.isError ? (
-          <ErrorNotice
-            error={corpus.error}
-            title="Документы не загрузились"
-            onRetry={() => void corpus.refetch()}
-          />
-        ) : null}
+        <SessionNotices
+          showSession={!ask.live && !incomingQuery}
+          pending={detail.isPending}
+          hasSessionError={detail.isError}
+          sessionError={detail.error}
+          onRetrySession={() => void detail.refetch()}
+          hasCorpusError={corpus.isError}
+          corpusError={corpus.error}
+          onRetryCorpus={() => void corpus.refetch()}
+        />
 
         {detail.data || ask.live || incomingQuery ? (
           <>
@@ -373,24 +365,13 @@ export function SessionScreen() {
         />
       </div>
 
-      {/* The index stays on the left once there is room for two margins, and holding it
-          there is what keeps the two side columns from trading places when a source
-          opens: the text never moves, only the right margin changes its content. */}
-      {showIndex ? (
-        <aside
-          className={
-            hasDock
-              ? 'hidden 2xl:order-1 2xl:block'
-              : 'hidden lg:block'
-          }
-        >
-          <QuestionIndex
-            items={turns.outline}
-            title={turns.session?.title ?? 'Диалог'}
-            showTitle={titleGone}
-          />
-        </aside>
-      ) : null}
+      <SessionQuestionIndex
+        visible={showIndex}
+        hasDock={hasDock}
+        items={turns.outline}
+        title={turns.session?.title ?? 'Диалог'}
+        showTitle={titleGone}
+      />
 
       {tabs.openCitations.length > 0 ? (
         <VerificationDock

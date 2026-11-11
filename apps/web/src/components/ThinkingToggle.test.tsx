@@ -53,7 +53,9 @@ describe('ThinkingToggle', () => {
     expect(items[2]).toHaveFocus()
 
     // Select off
-    fireEvent.click(items[2])
+    const offOption = items[2]
+    if (!offOption) throw new Error('thinking option missing')
+    fireEvent.click(offOption)
     expect(onChange).toHaveBeenCalledWith('off')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })

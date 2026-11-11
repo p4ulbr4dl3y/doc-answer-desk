@@ -33,11 +33,7 @@ export function FirstRefusal({ text }: { text: string }) {
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.2" />
         </svg>
       </button>
-      <p
-        id={id}
-        hidden={!open}
-        className="mt-1 pl-3 text-small leading-5 text-ink-soft"
-      >
+      <p id={id} hidden={!open} className="mt-1 pl-3 text-small leading-5 text-ink-soft">
         {text}
       </p>
     </div>

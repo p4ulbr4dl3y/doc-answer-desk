@@ -166,3 +166,33 @@ describe('ReadingList', () => {
     expect(mark?.className).not.toContain('var(--pad-sheet)')
   })
 })
+
+describe('scan bleed fallback', () => {
+  it('keeps normal sheet spacing if scans are unavailable', () => {
+    const { container } = render(
+      <ReadingList
+        pages={ROWS}
+        multiPage
+        editing={makeEditing({ mode: 'scan', scanAvailable: false })}
+        listRef={{ current: null }}
+      />,
+      { wrapper: withQuery() },
+    )
+    expect(container.querySelector('#page-1')?.className).not.toContain('page-sheet-scan')
+    expect(container.querySelector('.page-mark')?.className).toContain('max-w-measure')
+  })
+
+  it('keeps normal sheet spacing for an empty page', () => {
+    const { container } = render(
+      <ReadingList
+        pages={[{ page: PAGE, blocks: [] }]}
+        multiPage
+        editing={makeEditing({ mode: 'scan' })}
+        listRef={{ current: null }}
+      />,
+      { wrapper: withQuery() },
+    )
+    expect(container.querySelector('#page-1')?.className).not.toContain('page-sheet-scan')
+    expect(container.querySelector('.page-mark')?.className).toContain('max-w-measure')
+  })
+})

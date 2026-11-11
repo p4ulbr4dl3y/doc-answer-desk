@@ -66,13 +66,18 @@ export function ReadingList({
   listRef: RefObject<HTMLOListElement | null>
 }) {
   return (
-    <ol ref={listRef} id="doc-start" tabIndex={-1} className="w-full space-y-5">
+    <ol ref={listRef} id="doc-start" tabIndex={-1} className="reading-list w-full space-y-5">
       {pages.map(({ page, blocks }) => {
         const row = editing.correctionsByPage.get(page.index)
         const revision = row?.revision ?? 0
         const reasons = row?.reasons ?? []
         const hasDoubtOrRevision = revision > 0 || reasons.length > 0
         const showMark = (multiPage || hasDoubtOrRevision) && editing.editing !== page.index
+        const scanBleed =
+          editing.mode === 'scan' &&
+          editing.scanAvailable &&
+          blocks.length > 0 &&
+          editing.editing !== page.index
 
         return (
           <li
@@ -82,11 +87,12 @@ export function ReadingList({
             /* A page range is not a reading surface for a side rail: nothing to tab into,
                but a skip link can land here. */
             tabIndex={-1}
-            className="group/page page-sheet scroll-mt-16 md:scroll-mt-28"
+            className={`group/page page-sheet scroll-mt-16 md:scroll-mt-28 ${scanBleed ? 'page-sheet-scan' : ''}`}
           >
             {showMark ? (
               <PageMark
                 index={page.index}
+                bleed={scanBleed}
                 action={
                   hasDoubtOrRevision ? (
                     <PageDoubt reasons={reasons} revision={revision} className="mb-0" />
@@ -98,40 +104,40 @@ export function ReadingList({
               page={page}
               blocks={blocks}
               row={row}
-            allowed={editing.allowed}
-            editing={editing.editing === page.index}
-            targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
-            saving={editing.saving}
-            restoring={editing.restoring}
-            rereading={editing.rereading}
-            seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
-            query={editing.query}
-            mode={editing.mode}
-            scanAvailable={editing.scanAvailable}
-            documentId={editing.documentId}
-            line={true}
-            onModeChange={editing.onModeChange}
-            onEdit={() => editing.onOpenEditor(page.index)}
-            onSave={(body) => editing.onSave(page.index, body)}
-            onCancel={editing.onCancel}
-            onReload={editing.onReload}
-            onRestore={editing.onRestore(page.index)}
-            onReread={editing.onReread(page.index)}
-            onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
-            onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
-            hideBottomActions={true}
-            region={editing.region?.index === page.index ? editing.region.box : null}
-            regionBusy={editing.region?.index === page.index ? editing.regionBusy : false}
-            regionError={editing.region?.index === page.index ? editing.regionError : null}
-            regionTexts={editing.region?.index === page.index ? editing.regionTexts : []}
-            onSelectRegion={
-              editing.allowed && editing.editing === null && editing.onReadRegion
-                ? (box) => editing.onReadRegion?.(page.index, box)
-                : undefined
-            }
-            onDismissRegion={editing.onDismissRegion}
-          />
-        </li>
+              allowed={editing.allowed}
+              editing={editing.editing === page.index}
+              targetBlockId={editing.editing === page.index ? editing.targetBlockId : undefined}
+              saving={editing.saving}
+              restoring={editing.restoring}
+              rereading={editing.rereading}
+              seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
+              query={editing.query}
+              mode={editing.mode}
+              scanAvailable={editing.scanAvailable}
+              documentId={editing.documentId}
+              line={true}
+              onModeChange={editing.onModeChange}
+              onEdit={() => editing.onOpenEditor(page.index)}
+              onSave={(body) => editing.onSave(page.index, body)}
+              onCancel={editing.onCancel}
+              onReload={editing.onReload}
+              onRestore={editing.onRestore(page.index)}
+              onReread={editing.onReread(page.index)}
+              onDirtyChange={editing.editing === page.index ? editing.onDirtyChange : undefined}
+              onRegisterSave={editing.editing === page.index ? editing.onRegisterSave : undefined}
+              hideBottomActions={true}
+              region={editing.region?.index === page.index ? editing.region.box : null}
+              regionBusy={editing.region?.index === page.index ? editing.regionBusy : false}
+              regionError={editing.region?.index === page.index ? editing.regionError : null}
+              regionTexts={editing.region?.index === page.index ? editing.regionTexts : []}
+              onSelectRegion={
+                editing.allowed && editing.editing === null && editing.onReadRegion
+                  ? (box) => editing.onReadRegion?.(page.index, box)
+                  : undefined
+              }
+              onDismissRegion={editing.onDismissRegion}
+            />
+          </li>
         )
       })}
     </ol>

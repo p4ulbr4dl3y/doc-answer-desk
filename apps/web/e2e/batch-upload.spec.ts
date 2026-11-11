@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 
 /** Two scans in one gesture: one upload request and one visible job. */
 const ME = { kind: 'local', scopes: ['*'] }
@@ -33,6 +35,10 @@ const JOBS = {
     },
   ],
 }
+
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
+})
 
 test('two files become one upload and one visible job', async ({ page }) => {
   let uploads = 0

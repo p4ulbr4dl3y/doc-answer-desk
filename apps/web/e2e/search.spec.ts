@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 
 import { routeAnswer } from './sse'
 
@@ -91,6 +93,10 @@ const SESSION_DETAIL = {
   ],
   next_before: null,
 }
+
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
+})
 
 test('a search reaches the chat with its question and document filter', async ({ page }) => {
   let asked: unknown

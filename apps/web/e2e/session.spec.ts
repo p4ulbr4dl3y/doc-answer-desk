@@ -1,12 +1,24 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 
 const SECRET = 'ocrrag_test_key'
 const ME = { kind: 'token', scopes: ['ask'] }
 
 /** Browser bearer stays in memory; reload gets it back only through the HttpOnly cookie. */
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
+})
+
 test('login stores no bearer and reload restores through the refresh cookie', async ({ page }) => {
   const refreshRequests: Array<{ authorization: string | undefined; cookie: string | undefined }> =
     []
+  // The authenticated shell loads these independently of the cookie flow under test.
+  await page.route(/\/v1\/sessions(?:\?|$)/, (route) => route.fulfill({ json: { sessions: [] } }))
+  await page.route(/\/v1\/documents(?:\?|$)/, (route) =>
+    route.fulfill({ json: { namespace: 'default', documents: [], total: 0, next_after: null } }),
+  )
+  await page.route(/\/v1\/jobs(?:\?|$)/, (route) => route.fulfill({ json: { jobs: [] } }))
   await page.route('**/v1/auth/csrf', (route) =>
     route.fulfill({
       json: { csrf_token: 'csrf-test' },

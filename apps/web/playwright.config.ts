@@ -36,7 +36,9 @@ export default defineConfig({
     // The wait then burns the whole timeout against a server that is up.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort --host 127.0.0.1',
     url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
+    // Never reuse an ordinary preview that might proxy missed fixtures to a live API.
+    reuseExistingServer: false,
+    env: { OCRAG_E2E_ISOLATE: '1' },
     timeout: 180_000,
   },
 })

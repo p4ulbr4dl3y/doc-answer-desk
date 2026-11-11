@@ -108,6 +108,14 @@ describe('JobRow', () => {
     expect(bar?.getAttribute('style')).toContain('25%')
   })
 
+  it('names a running stage in the row and never exposes an unknown token', () => {
+    const { rerender, props } = row({ state: 'running', stage: 'ocr' })
+    expect(screen.getByRole('button', { name: /Распознавание текста/ })).toBeTruthy()
+    rerender(<JobRow {...props} job={job({ state: 'running', stage: 'transmogrify' })} />)
+    expect(screen.getByRole('button', { name: /В работе/ })).toBeTruthy()
+    expect(screen.queryByText(/transmogrify/)).toBeNull()
+  })
+
   it('retries a settled failure from the row and stops a running one', () => {
     const onRetry = vi.fn()
     row({}, false, { onRetry })

@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 
 /**
  * Two sources stay open together: the answer, the panel, and both passages stay reachable.
@@ -96,6 +98,7 @@ function pages(documentId: string, text: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/me', (route) => route.fulfill({ json: ME }))
+  await page.route('**/jobs**', (route) => route.fulfill({ json: { jobs: [] } }))
   await page.route('**/documents**', (route) => route.fulfill({ json: DOCUMENTS }))
   await page.route('**/documents/doc-1/pages**', (route) =>
     route.fulfill({ json: pages('doc-1', 'Оплата в течение 30 календарных дней.') }),
@@ -105,6 +108,10 @@ test.beforeEach(async ({ page }) => {
   )
   await page.route('**/sessions**', (route) => route.fulfill({ json: SESSIONS }))
   await page.route('**/sessions/*', (route) => route.fulfill({ json: SESSION }))
+})
+
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
 })
 
 test('two sources are open at once and the page does not lock', async ({ page }) => {

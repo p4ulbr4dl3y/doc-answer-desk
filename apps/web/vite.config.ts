@@ -27,7 +27,25 @@ const proxy = {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'isolated-e2e-preview',
+      configurePreviewServer(server) {
+        if (process.env.OCRAG_E2E_ISOLATE !== '1') return
+        // A Playwright route can disappear as a page closes. Even then, do not proxy a
+        // late or missed API request into a developer's real local backend.
+        server.middlewares.use((req, res, next) => {
+          if (!API_PATHS.test(req.url ?? '') || spaRequest(req)) return next()
+          res.writeHead(503, { 'content-type': 'application/json' })
+          res.end(
+            JSON.stringify({ error: { code: 'UnmockedRequest', message: 'Unmocked API request' } }),
+          )
+        })
+      },
+    },
+  ],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

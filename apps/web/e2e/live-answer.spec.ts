@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
+
+import { routeInfo } from './fixtures/info'
 import type { Locator, Page } from '@playwright/test'
 
 import { refuse } from './fixtures/errors'
@@ -159,6 +161,10 @@ async function holdTheAnswer(page: Page, delayMs: number) {
     { step: STEP, hits: HITS, rest: REST, delay: delayMs },
   )
 }
+
+test.beforeEach(async ({ page }) => {
+  await routeInfo(page)
+})
 
 test('a turn says it is looking while the answer is written', async ({ page }) => {
   await fixtures(page)
