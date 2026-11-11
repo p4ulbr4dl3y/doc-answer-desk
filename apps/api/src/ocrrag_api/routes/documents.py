@@ -45,7 +45,10 @@ async def documents(
     limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     after: Annotated[str | None, Parameter(max_length=128)] = None,
     q: Annotated[str | None, Parameter(max_length=MAX_CORPUS_QUERY_CHARS)] = None,
-    sort: Annotated[Literal["id", "title", "pages", "chunks"], Parameter()] = "id",
+    sort: Annotated[
+        Literal["id", "title", "pages", "chunks", "added"],
+        Parameter(description="`added` is newest first, by `added_at`."),
+    ] = "id",
     # The tokens are listed from `ORIGIN_TOKENS`, so the schema and the server agree by
     # construction; the values themselves are checked in the use case, where the
     # difference between "any of" and "all of" also lives.
@@ -59,9 +62,10 @@ async def documents(
     """Indexed documents, one page at a time: the values a `document_ids` filter accepts.
 
     `q` filters by title, file name, source or OCR heading; `sort` orders the filtered set
-    before the cursor. `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs`
-    repeats as `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four
-    are applied server-side, so a filter over a large corpus does not silently stop at the
+    before the cursor (`added` is newest first, and a re-read does not move a document).
+    `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs` repeats as
+    `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four are
+    applied server-side, so a filter over a large corpus does not silently stop at the
     first page the client happened to load, and `total` counts what the filter leaves.
 
     The origin tokens include `unknown` for documents whose ingest recorded no provenance.

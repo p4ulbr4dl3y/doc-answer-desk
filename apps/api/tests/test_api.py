@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -489,6 +490,21 @@ def test_documents_search_the_whole_corpus_before_the_cursor(tmp_path: Path) -> 
         "b.txt",
         "c.txt",
     ]
+
+
+def test_documents_can_be_listed_newest_first_with_their_arrival(tmp_path: Path) -> None:
+    """`sort=added` orders by `added_at`, and the row says the date it was ordered by."""
+    docs = {"a.txt": b"alpha", "b.txt": b"beta", "c.txt": b"gamma"}
+
+    with _client(tmp_path, docs) as client:
+        _ingest_all(client)
+        response = client.get("/documents", params={"sort": "added"})
+
+    assert response.status_code == 200
+    arrivals = [datetime.fromisoformat(item["added_at"]) for item in response.json()["documents"]]
+    assert len(arrivals) == 3
+    assert all(arrival.utcoffset() is not None for arrival in arrivals), "a date needs its zone"
+    assert arrivals == sorted(arrivals, reverse=True)
 
 
 def test_document_paging_inputs_are_validated(tmp_path: Path) -> None:
