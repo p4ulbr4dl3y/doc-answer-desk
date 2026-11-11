@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import * as api from '@/api/client'
-import { batchDocuments, uploadDocuments } from '@/api/batch'
+import { batchDocuments, ingest, uploadDocuments } from '@/api/batch'
 import { jobKeys } from '@/api/keys'
 
 export function useJobs(enabled = true) {
@@ -33,7 +33,7 @@ export function useJob(jobId: string | undefined, enabled = true) {
 export function useIngest() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: api.ingest,
+    mutationFn: ingest,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: jobKeys.all })
     },

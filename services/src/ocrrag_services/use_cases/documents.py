@@ -20,6 +20,7 @@ from ocrrag_core import (
     OcrRagError,
     PermanentError,
     SourceRef,
+    heading_offer,
     normalize_title,
 )
 from ocrrag_lib_storage import UPLOAD_URI_PREFIX, sniff_media_type
@@ -366,8 +367,27 @@ async def document_page(
 
 async def document_label(service: PipelineService, document_id: str) -> str:
     """How a person names one document, for a job card that must not ask twice."""
+    return corpus_name(await _document_stat(service, document_id))
+
+
+async def adopt_heading(
+    service: PipelineService, principal: Principal, document_id: str
+) -> DocumentInfo:
+    """Name a document by the heading the OCR read in it, because a person asked to.
+
+    The heading is read here, not sent by the client: a list fetched a minute ago may show
+    a heading a re-read has since replaced. A document a person already named is refused
+    rather than renamed — the offer the client showed is no longer true — and so is one
+    with no usable heading (ADR-0091).
+    """
+    principal.require("ingest")
     stat = await _document_stat(service, document_id)
-    return stat.title or stat.source_name or stat.source or document_id
+    if stat.title_source == "uploader" and stat.title.strip():
+        raise ConfigError("the document already has a name a person gave it")
+    heading = heading_offer(stat.title, stat.title_source, stat.heading)
+    if not heading:
+        raise ConfigError("the document has no heading to take a name from")
+    return await update_document_meta(service, principal, document_id, title=heading)
 
 
 async def _document_stat(service: PipelineService, document_id: str) -> DocumentStat:

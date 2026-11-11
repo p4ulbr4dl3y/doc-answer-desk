@@ -168,7 +168,12 @@ class DocumentPages(ServiceModel):
             title_source=document.title_source,
             heading=document.heading,
             display_name=document_display_name(
-                document.title, document.heading, document.source_name, document.source, document.id
+                document.title,
+                document.heading,
+                document.source_name,
+                document.source,
+                document.id,
+                title_source=document.title_source,
             ),
             origin=document.origin,
             page_count=len(document.pages),

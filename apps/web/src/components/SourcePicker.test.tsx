@@ -21,7 +21,6 @@ function open(rows: SourceRow[], onToggle = vi.fn()) {
       onAll={vi.fn()}
       onDismiss={vi.fn()}
       onAccept={vi.fn()}
-      pending={false}
     />,
   )
   return onToggle

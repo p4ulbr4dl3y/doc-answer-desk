@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DocumentInfo, DocumentFacets } from '@/api/types'
@@ -168,5 +169,62 @@ describe('the documents screen', () => {
     expect(screen.getByText('Документов пока нет')).toBeTruthy()
     // Everyone else would land on «Загрузка недоступна»: no button for an act they lack.
     expect(screen.queryByRole('button', { name: 'Загрузить' })).toBeNull()
+  })
+
+  describe('naming by heading', () => {
+    const scan = (id: string, heading: string): DocumentInfo => ({
+      ...document(id),
+      display_name: `${id}.pdf`,
+      title: heading,
+      heading,
+    })
+    const named: DocumentInfo = {
+      ...document('c'),
+      display_name: 'Мой акт',
+      title: 'Мой акт',
+      title_source: 'uploader',
+      heading: 'Акт',
+    }
+
+    it('is offered for the selected documents that still have a heading to take', async () => {
+      const user = userEvent.setup()
+      const mutateAsync = vi.fn().mockResolvedValue({ job_id: 'job-1' })
+      given([scan('a', 'Договор аренды'), scan('b', 'Акт сверки'), named])
+      hooks.useBatchDocuments.mockReturnValue({ mutate: vi.fn(), mutateAsync })
+      render(<CorpusScreen />)
+
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «a.pdf»' }))
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «Мой акт»' }))
+      // Two are selected and one name will change: the button says which number it means.
+      await user.click(screen.getByRole('button', { name: 'Назвать по заголовку (1)' }))
+
+      // The server reads each heading itself; the client only says which documents.
+      expect(mutateAsync).toHaveBeenCalledWith({
+        action: 'adopt_heading',
+        document_ids: ['a'],
+        attrs: {},
+      })
+    })
+
+    it('is not offered where every selected document already has a name', async () => {
+      const user = userEvent.setup()
+      given([scan('a', 'Договор аренды'), named])
+      render(<CorpusScreen />)
+
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «Мой акт»' }))
+
+      expect(screen.getByText(/Выбрано:/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Назвать по заголовку/ })).toBeNull()
+    })
+
+    it('is not offered to a reader who may not rename', async () => {
+      const user = userEvent.setup()
+      given([scan('a', 'Договор аренды')], 1, { canIngest: false })
+      render(<CorpusScreen />)
+
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «a.pdf»' }))
+
+      expect(screen.queryByRole('button', { name: /Назвать по заголовку/ })).toBeNull()
+    })
   })
 })

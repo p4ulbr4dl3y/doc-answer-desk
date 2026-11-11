@@ -267,7 +267,7 @@ class _ClusterService:
         self.calls: list[str] = []
 
     async def ingest_source(
-        self, principal: Principal, uri: str, *, progress: Any = None
+        self, principal: Principal, uri: str, *, title: str = "", progress: Any = None
     ) -> IngestReport:
         return self._report(uri)
 
@@ -318,3 +318,153 @@ async def test_a_registry_runs_a_job_end_to_end_on_postgres(pg_available: bool) 
         assert row.state is JobState.done
     finally:
         await ledger.aclose()
+
+
+# --- one file of a job (ADR-0092) ---------------------------------------------
+
+
+def _files(n: object, *names: str) -> Job:
+    return Job(
+        id=f"{ACTOR}-{n}",
+        principal=Principal(subject=ACTOR, scopes=frozenset({"*"}), kind="token"),
+        sources=names,
+        created_at=datetime(2000, 1, 1, tzinfo=UTC),
+        units=[JobUnit(key=name, label=name) for name in names],
+    )
+
+
+async def test_a_unit_request_is_accepted_only_while_the_ledger_agrees(
+    ledger: PgJobsLedger,
+) -> None:
+    job = _files("requests", "a", "b", "c")
+    job.units[0].state = UnitState.done
+    job.units[1].state = UnitState.running
+    await ledger.save(job)
+
+    assert await ledger.request_skip(job.id, 0, "a") is False, "a read file is not taken back"
+    assert await ledger.request_skip(job.id, 1, "b") is True, "the file in flight can be"
+    assert await ledger.request_skip(job.id, 2, "b") is False, "the key must match the place"
+    assert await ledger.request_skip(job.id, 9, "z") is False
+    assert await ledger.request_title(job.id, 1, "b", "Поздно") is False, "already being read"
+    assert await ledger.request_title(job.id, 2, "c", "Имя") is True
+    assert await ledger.request_title(job.id, 2, "c", "") is True, "an empty name is a name"
+    assert await ledger.unit_requests(job.id) == (("b",), {"c": ""})
+    assert await ledger.unit_requests(f"{ACTOR}-nobody") == ((), {})
+
+    job.state = JobState.done
+    await ledger.save(job)
+    assert await ledger.request_skip(job.id, 2, "c") is False, "a finished job is history"
+
+
+async def test_the_owner_s_write_does_not_erase_what_a_peer_asked_for(
+    pg_available: bool,
+) -> None:
+    owner = PgJobsLedger(DSN, node=f"{ACTOR}-owner")
+    peer = PgJobsLedger(DSN, node=f"{ACTOR}-peer")
+    try:
+        job = _files("keep", "a", "b")
+        await owner.admit(job, 10_000, 0)
+        claimed = await owner.claim_next(30.0)
+        assert claimed is not None
+        assert claimed.id == job.id
+
+        await peer.flag_cancel(job.id)
+        assert await peer.request_skip(job.id, 1, "b") is True
+        assert await peer.request_title(job.id, 0, "a", "Имя") is True
+        # The owner's copy predates all three requests and is written back whole.
+        assert await owner.save(claimed, fencing=True) is True
+
+        row = await owner.load_one(job.id)
+        assert row is not None
+        assert row.cancel_requested is True
+        assert row.skip_requested == ["b"]
+        assert row.title_requested == {"a": "Имя"}
+    finally:
+        await owner.aclose()
+        await peer.aclose()
+
+
+class _GatedService:
+    """OCR that waits for the test, so a peer's request can land mid-file."""
+
+    def __init__(self) -> None:
+        self.titles: dict[str, str] = {}
+        self.aborted: list[str] = []
+        self.entered = {name: anyio.Event() for name in "abc"}
+        self.gates = {name: anyio.Event() for name in "abc"}
+
+    async def ingest_source(
+        self, principal: Principal, uri: str, *, title: str = "", progress: Any = None
+    ) -> IngestReport:
+        self.titles[uri] = title
+        self.entered[uri].set()
+        try:
+            await self.gates[uri].wait()
+        except anyio.get_cancelled_exc_class():
+            self.aborted.append(uri)
+            raise
+        return IngestReport(document_id=f"doc-{uri}", source=uri, pages=1, chunks=1, namespace="d")
+
+
+async def test_a_peer_takes_files_back_and_names_one_while_another_node_reads(
+    pg_available: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The click lands on a node that does not run the job; the owner obeys it."""
+    from ocrrag_services.jobs import cluster
+
+    monkeypatch.setattr(cluster, "HEARTBEAT_SECONDS", 0.05)
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DELETE FROM jobs WHERE id LIKE %s", (ACTOR + "-%",))
+    owner_ledger = PgJobsLedger(DSN, node=f"{ACTOR}-reads")
+    peer_ledger = PgJobsLedger(DSN, node=f"{ACTOR}-clicks")
+    service = _GatedService()
+    try:
+        async with anyio.create_task_group() as tasks:
+            owner = await JobRegistry.open(
+                cast(PipelineService, service), tasks, ledger=owner_ledger
+            )
+            job = await owner.submit(LOCAL_PRINCIPAL, sources=("a", "b", "c"))
+            with anyio.fail_after(10):
+                await service.entered["a"].wait()
+
+            # A registry with no task group of its own never claims: it only answers.
+            peer = JobRegistry(cast(PipelineService, service), tasks, ledger=peer_ledger)
+            renamed = await peer.rename_unit(LOCAL_PRINCIPAL, job.id, 2, "Договор")
+            assert renamed is not None
+            skipped = await peer.skip_unit(LOCAL_PRINCIPAL, job.id, 1)
+            assert skipped is not None
+            running = await peer.skip_unit(LOCAL_PRINCIPAL, job.id, 0)
+            assert running is not None
+            from ocrrag_services.jobs import unit_views
+
+            assert [unit.state.value for unit in unit_views(running)] == [
+                "skipped",
+                "skipped",
+                "pending",
+            ], "the person sees the click at once, before the owner wrote it down"
+
+            with anyio.fail_after(10):
+                await service.entered["c"].wait()
+            service.gates["c"].set()
+            final = None
+            with anyio.move_on_after(10.0):
+                while True:
+                    current = await owner.get(job.id)
+                    if current is not None and current.state in TERMINAL_STATES:
+                        final = current
+                        break
+                    await anyio.sleep(0.05)
+            tasks.cancel_scope.cancel()
+        assert final is not None, "the job never reached a terminal state"
+        assert service.aborted == ["a"], "the owner aborted the file a peer took back"
+        assert "b" not in service.titles, "a waiting file taken back is never read"
+        assert service.titles["c"] == "Договор"
+        assert [unit.state for unit in final.units] == [
+            UnitState.skipped,
+            UnitState.skipped,
+            UnitState.done,
+        ]
+        assert final.state is JobState.done
+    finally:
+        await owner_ledger.aclose()
+        await peer_ledger.aclose()

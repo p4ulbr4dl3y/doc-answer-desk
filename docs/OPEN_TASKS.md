@@ -57,7 +57,7 @@
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-wire-vocab](tasks/web-wire-vocab.md) | arena |
 
-## review (13)
+## review (16)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -65,6 +65,9 @@
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
 | [s1-golden-set-v1](tasks/s1-golden-set-v1.md) | session-2 |
+| [s1-heading-offer](tasks/s1-heading-offer.md) | arena |
+| [s1-job-units](tasks/s1-job-units.md) | arena |
+| [s1-one-way-in](tasks/s1-one-way-in.md) | arena |
 | [s1-session-log-v2](tasks/s1-session-log-v2.md) | session-1 |
 | [s2-lexical-bm25](tasks/s2-lexical-bm25.md) | session-2 |
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |

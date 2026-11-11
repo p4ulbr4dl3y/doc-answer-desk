@@ -30,6 +30,7 @@ def corpus_name(stat: DocumentStat) -> str:
         source_name=stat.source_name,
         source=stat.source,
         document_id=stat.document_id,
+        title_source=stat.title_source,
     )
 
 
@@ -42,6 +43,7 @@ def ingested_name(result: IngestResult) -> str:
         source_name=document.source_name,
         source=document.source,
         document_id=document.id,
+        title_source=document.title_source,
     )
 
 

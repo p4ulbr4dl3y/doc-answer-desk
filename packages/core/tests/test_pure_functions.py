@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from ocrrag_core import document_display_name, estimate_tokens, reciprocal_rank_fusion
+from ocrrag_core import (
+    document_display_name,
+    estimate_tokens,
+    heading_offer,
+    reciprocal_rank_fusion,
+)
 from ocrrag_core.eval import (
     citation_precision,
     mean_reciprocal_rank,
@@ -140,24 +145,55 @@ class TestOneNamePerDocument:
     it had no name at all.
     """
 
-    def test_a_typed_title_wins_over_what_the_ocr_read(self):
-        assert document_display_name("Акт приёма", "АКТ", "scan.pdf") == "Акт приёма"
+    def test_a_typed_title_wins_over_the_file_and_what_the_ocr_read(self):
+        assert (
+            document_display_name("Акт приёма", "АКТ", "scan.pdf", title_source="uploader")
+            == "Акт приёма"
+        )
 
-    def test_the_heading_is_second_and_the_file_only_third(self):
-        assert document_display_name("", "АКТ", "scan.pdf") == "АКТ"
-        assert document_display_name("", "", "scan.pdf") == "scan.pdf"
+    def test_what_the_ocr_read_is_not_a_name_while_there_is_a_file(self):
+        """A heading is the page's words: the letterhead as often as the title (ADR-0091)."""
+        assert document_display_name("АКТ", "АКТ", "scan.pdf", title_source="ocr") == "scan.pdf"
+        assert document_display_name("", "АКТ", "scan.pdf", title_source="") == "scan.pdf"
+
+    def test_a_title_of_unknown_provenance_is_what_the_ocr_read(self):
+        """A row that predates `title_source` was named by OCR: nobody typed it."""
+        assert document_display_name("АКТ", "", "scan.pdf", title_source="") == "scan.pdf"
+
+    def test_the_heading_names_a_document_that_has_no_file(self):
+        assert document_display_name("", "АКТ", title_source="ocr") == "АКТ"
+        assert document_display_name("АКТ", "", title_source="ocr") == "АКТ"
 
     def test_a_file_name_is_its_last_segment_on_either_platform(self):
-        assert document_display_name(source_name="a/b/scan.pdf") == "scan.pdf"
-        assert document_display_name(source="a\\b\\scan.pdf") == "scan.pdf"
+        assert document_display_name(source_name="a/b/scan.pdf", title_source="") == "scan.pdf"
+        assert document_display_name(source="a\\b\\scan.pdf", title_source="") == "scan.pdf"
 
     def test_the_id_is_the_last_honest_answer(self):
-        assert document_display_name(document_id="3f2c") == "3f2c"
+        assert document_display_name(document_id="3f2c", title_source="") == "3f2c"
 
     def test_a_slug_is_not_prettified_into_a_name(self):
-        assert document_display_name(source_name="   ") == ""
+        assert document_display_name(source_name="   ", title_source="") == ""
 
     def test_a_connector_key_is_reduced_to_its_file(self):
         assert (
-            document_display_name(source="s3://bucket/pipeline__host__act-41.pdf") == "act-41.pdf"
+            document_display_name(source="s3://bucket/pipeline__host__act-41.pdf", title_source="")
+            == "act-41.pdf"
         )
+
+
+class TestHeadingOffer:
+    """The heading is offered until a person names the document (ADR-0091)."""
+
+    def test_an_unnamed_document_offers_its_heading(self):
+        assert heading_offer("Договор аренды", "ocr", "Договор  аренды ") == "Договор аренды"
+
+    def test_a_row_without_a_heading_column_offers_its_ocr_title(self):
+        assert heading_offer("Договор аренды", "", "") == "Договор аренды"
+
+    def test_a_typed_name_ends_the_offer_even_when_it_is_the_heading(self):
+        assert heading_offer("Договор аренды", "uploader", "Договор аренды") == ""
+        assert heading_offer("Мой акт", "uploader", "Договор аренды") == ""
+
+    def test_a_heading_that_is_not_a_title_is_not_offered(self):
+        assert heading_offer("", "", "2024") == ""
+        assert heading_offer("", "", "") == ""

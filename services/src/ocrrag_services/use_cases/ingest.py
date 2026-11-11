@@ -160,6 +160,7 @@ async def ingest_source(
     principal: Principal,
     uri: str,
     *,
+    title: str = "",
     progress: Callable[[IngestEvent], None] | None = None,
 ) -> IngestReport:
     """Ingest one discovered source; idempotent per document id.
@@ -167,12 +168,16 @@ async def ingest_source(
     A uri is the connector's identity for a source: after a successful ingest, any
     other document the connector previously produced for this uri is stale and is
     removed, so a changed file never leaves two searchable versions (ADR-0033).
+
+    `title` is a name a person typed before queueing the file, the same data an upload
+    carries: it wins over the OCR heading and over a name kept from an earlier reading
+    (ADR-0090). Empty means nobody named it, and the earlier name stays.
     """
     principal.require("ingest")
     previous = await _previous_meta(service, source=uri)
     result = await service._pipeline.ingest_document(
         SourceRef(uri=uri),
-        title=_kept_title(previous),
+        title=title or _kept_title(previous),
         attrs=previous.attrs if previous is not None else None,
         origin="connector",
         progress=progress,

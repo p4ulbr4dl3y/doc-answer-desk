@@ -10,7 +10,10 @@ nothing. A broken database stops the API at startup, like a broken uploads root;
 state-changing write from a worker is fenced by `lease_owner`, so a node that lost its
 lease cannot overwrite the node that now owns the job. Cross-node cancel is a
 `cancel_requested` flag in the payload: set unconditionally by the canceller, seen by
-the owner on its next heartbeat (at most five seconds).
+the owner on its next heartbeat (at most five seconds). Requests about one unit
+(`skip_requested`, `title_requested`, ADR-0092) travel the same way, and the owner's
+fenced write keeps all three as the row has them: its copy of the job is older than
+the request, so writing it back would erase what a peer just asked for.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import logging
 import os
 import secrets
 import socket
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 import anyio
@@ -45,6 +48,13 @@ log = logging.getLogger(__name__)
 # between replicas (the last-admin rule used the same shape for keys).
 _ADMIT_LOCK: Final[str] = "SELECT pg_advisory_xact_lock(hashtext('ocrrag:jobs:admit'))"
 _PENDING: Final[str] = "state IN ('queued', 'running')"
+# What peers asked for, as the row has it now; an absent key leaves the writer's value.
+_KEEP_REQUESTS: Final[str] = (
+    "jsonb_strip_nulls(jsonb_build_object("
+    "'cancel_requested', CASE WHEN payload->>'cancel_requested' = 'true' THEN true END,"
+    " 'skip_requested', payload->'skip_requested',"
+    " 'title_requested', payload->'title_requested'))"
+)
 
 
 def default_node() -> str:
@@ -165,7 +175,7 @@ class PgJobsLedger:
                 if fencing:
                     cur = await conn.execute(
                         "UPDATE jobs SET subject = %s, state = %s, retry_of = %s,"
-                        " created_at = %s, payload = %s"
+                        f" created_at = %s, payload = %s::jsonb || {_KEEP_REQUESTS}"
                         " WHERE id = %s AND state = 'running' AND lease_owner = %s",
                         (
                             job.subject,
@@ -364,6 +374,53 @@ class PgJobsLedger:
                 " WHERE id = %s",
                 (job_id,),
             )
+
+    async def unit_requests(self, job_id: str) -> tuple[Sequence[str], Mapping[str, str]]:
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT payload->'skip_requested' AS skips,"
+                " payload->'title_requested' AS titles FROM jobs WHERE id = %s",
+                (job_id,),
+            )
+            row = await cur.fetchone()
+        if row is None:
+            return ((), {})
+        skips = tuple(str(key) for key in row["skips"] or ())
+        return skips, {str(key): str(value) for key, value in (row["titles"] or {}).items()}
+
+    async def request_skip(self, job_id: str, index: int, key: str) -> bool:
+        """Record "take this file back" while the ledger still has it waiting or in flight."""
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE jobs SET payload = jsonb_set(payload, '{skip_requested}',"
+                " coalesce(payload->'skip_requested', '[]'::jsonb) || to_jsonb(%s::text), true)"
+                " WHERE id = %s AND state IN ('queued', 'running')"
+                " AND payload->'units'->%s->>'key' = %s"
+                " AND payload->'units'->%s->>'state' IN ('pending', 'running')",
+                (key, job_id, index, key, index),
+            )
+            return cur.rowcount == 1
+
+    async def request_title(self, job_id: str, index: int, key: str, title: str) -> bool:
+        """Record a name only while the ledger says the file has not started.
+
+        The owner writes `running` before it reads requests, so a name accepted here is
+        always read by the worker that goes on to read the file.
+        """
+        pool = await self._ready_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE jobs SET payload = jsonb_set(payload, '{title_requested}',"
+                " coalesce(payload->'title_requested', '{}'::jsonb)"
+                " || jsonb_build_object(%s::text, %s::text), true)"
+                " WHERE id = %s AND state IN ('queued', 'running')"
+                " AND payload->'units'->%s->>'key' = %s"
+                " AND payload->'units'->%s->>'state' = 'pending'",
+                (key, title, job_id, index, key, index),
+            )
+            return cur.rowcount == 1
 
     async def mark_cancelled_if_queued(self, job_id: str) -> bool:
         pool = await self._ready_pool()

@@ -8,19 +8,55 @@ import { BOUNDS, UPLOAD_MEDIA_TYPES } from './wire'
 export const MAX_UPLOAD_BYTES = BOUNDS.maxUploadBytes
 export const UPLOAD_MIME_TYPES = UPLOAD_MEDIA_TYPES
 
-export type UploadDraft = {
+/**
+ * One row of "to be added", whichever way it came in.
+ *
+ * A file from this computer and a file the connector already holds are the same decision
+ * for the reader — which documents, under which names — so they wait in one list and leave
+ * it on one button (ADR-0090). What differs is only the transport: bytes for one, an
+ * address for the other.
+ */
+export type FileDraft = {
+  kind: 'file'
   id: string
   file: File
   title: string
   error: string | null
 }
 
+export type SourceDraft = {
+  kind: 'source'
+  id: string
+  /** The connector's address: what the server is asked to read. */
+  uri: string
+  /** How the folder list named the row: a title the index has, else the file name. */
+  label: string
+  title: string
+  error: string | null
+}
+
+export type UploadDraft = FileDraft | SourceDraft
+
+export function fileDrafts(drafts: readonly UploadDraft[]): FileDraft[] {
+  return drafts.filter((draft): draft is FileDraft => draft.kind === 'file')
+}
+
+export function sourceDrafts(drafts: readonly UploadDraft[]): SourceDraft[] {
+  return drafts.filter((draft): draft is SourceDraft => draft.kind === 'source')
+}
+
+/** The name a row is spoken by: the file's own, or the one the folder list gave it. */
+export function draftName(draft: UploadDraft): string {
+  return draft.kind === 'file' ? draft.file.name : draft.label
+}
+
 export function isAllowedUpload(file: File): boolean {
   return (UPLOAD_MIME_TYPES as readonly string[]).includes(file.type)
 }
 
-export function uploadDraft(file: File): UploadDraft {
+export function uploadDraft(file: File): FileDraft {
   return {
+    kind: 'file',
     id: `${file.name}:${file.size}:${file.lastModified}`,
     file,
     title: '',
@@ -50,4 +86,35 @@ export function addUploads(
     drafts.push(draft)
   }
   return { drafts: [...current, ...drafts], rejected }
+}
+
+/**
+ * Add connector files to the same queue. An address is the identity: picking a file twice
+ * keeps the row — and the name already typed into it — instead of resetting it.
+ */
+export function addSources(
+  current: readonly UploadDraft[],
+  rows: readonly { uri: string; label: string }[],
+): UploadDraft[] {
+  const known = new Set(sourceDrafts(current).map((draft) => draft.uri))
+  const drafts: SourceDraft[] = []
+  for (const { uri, label } of rows) {
+    if (known.has(uri)) continue
+    known.add(uri)
+    drafts.push({ kind: 'source', id: `source:${uri}`, uri, label, title: '', error: null })
+  }
+  return [...current, ...drafts]
+}
+
+/**
+ * The names typed for connector files, as the API takes them: by address, and only the
+ * ones that were typed. A blank field is not a name, so it is not sent.
+ */
+export function sourceTitles(drafts: readonly SourceDraft[]): Record<string, string> {
+  const titles: Record<string, string> = {}
+  for (const { uri, title } of drafts) {
+    const typed = title.trim()
+    if (typed) titles[uri] = typed
+  }
+  return titles
 }
