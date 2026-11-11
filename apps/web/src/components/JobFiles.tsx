@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { JobStatus } from '@/api/types'
 import { fileLabel, jobStageLabel, pageLabel } from '@/lib/format'
 import { type JobUnit, jobUnits, unitFailure, unitStanding } from '@/lib/jobUnits'
+import { readingCountsLabel } from '@/lib/reading'
 import { BOUNDS } from '@/lib/wire'
 
 import { Button, CloseButton, ErrorNotice } from './ui'
@@ -93,6 +94,7 @@ function FileRow({
   const report = job.documents.find((each) => each.document_id === unit.document_id)
   const stage = unit.state === 'running' && job.state === 'running' ? jobStageLabel(job.stage) : ''
   const gone = unit.state === 'skipped'
+  const read = readingCountsLabel(report?.read)
 
   return (
     <li className="space-y-1 py-1.5">
@@ -132,6 +134,9 @@ function FileRow({
           {standing.word}
           {stage ? ` · ${stage}` : ''}
           {report ? ` · ${pageLabel(0, Math.max(0, report.pages - 1))}` : ''}
+          {/* How the file was read (ADR-0094), in fainter ink than the verdict: a scan that
+              went through the quick reading alone is noticed here, before it is opened. */}
+          {read ? <span className="text-ink-faint"> · {read}</span> : null}
         </span>
         {actions && !editing ? (
           <span className="flex shrink-0 items-center gap-1">

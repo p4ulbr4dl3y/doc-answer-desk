@@ -56,16 +56,22 @@ const COUNTED: Record<Route, string> = { digital: 'из файла', fast: 'бы
  * which is every pipeline that reads one way only: there is no choice to describe.
  */
 export function readingSummary(readings: readonly PageReading[]): string {
-  const [only] = readings
+  return readingCountsLabel({
+    digital: readings.filter((reading) => reading.route === 'digital').length,
+    fast: readings.filter((reading) => reading.route === 'fast').length,
+    vlm: readings.filter((reading) => reading.route === 'vlm').length,
+  })
+}
+
+/** The same line from the three numbers a job report carries, which has no pages to list. */
+export function readingCountsLabel(counts: Partial<Record<Route, number>> | null | undefined) {
+  const found = ORDER.map((route) => ({ route, count: counts?.[route] ?? 0 })).filter(
+    ({ count }) => count > 0,
+  )
+  const [only] = found
   if (!only) return ''
-  if (readings.length === 1) return readingWords(only)
-  return ORDER.map((route) => ({
-    route,
-    count: readings.filter((reading) => reading.route === route).length,
-  }))
-    .filter(({ count }) => count > 0)
-    .map(({ route, count }) => `${COUNTED[route]} ${count}`)
-    .join(' · ')
+  if (found.length === 1 && only.count === 1) return WORDS[only.route]
+  return found.map(({ route, count }) => `${COUNTED[route]} ${count}`).join(' · ')
 }
 
 /** What the page re-read is called: it is the thorough reading wherever there is one. */

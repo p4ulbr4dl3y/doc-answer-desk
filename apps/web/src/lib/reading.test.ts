@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { PageReading } from '@/api/types'
 
 import {
+  readingCountsLabel,
   readingNote,
   readingSummary,
   readingWords,
@@ -51,6 +52,16 @@ describe('how a page was read', () => {
   it('gives a one-page document its page, and says nothing when nothing was reported', () => {
     expect(readingSummary([page(0, 'vlm')])).toBe('точное чтение')
     expect(readingSummary([])).toBe('')
+  })
+
+  it('reads the same line from the three numbers of a job report', () => {
+    expect(readingCountsLabel({ digital: 6, fast: 150, vlm: 12 })).toBe(
+      'из файла 6 · быстро 150 · точно 12',
+    )
+    expect(readingCountsLabel({ digital: 0, fast: 1, vlm: 0 })).toBe('быстрое чтение')
+    // A pipeline that reads one way only reports nothing, and nothing is printed.
+    expect(readingCountsLabel({ digital: 0, fast: 0, vlm: 0 })).toBe('')
+    expect(readingCountsLabel(undefined)).toBe('')
   })
 
   it('calls the page re-read by what it will do', () => {

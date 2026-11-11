@@ -53,3 +53,21 @@ def test_per_page_diagnostics_are_provenance_not_reader_tags() -> None:
     assert is_provenance_attr("dpi")
     assert not is_provenance_attr("department")
     assert not is_provenance_attr("hybrid")
+
+
+def test_a_report_counts_the_pages_by_path_from_the_attrs_alone() -> None:
+    from ocrrag_services.page_views import ReadingCounts, reading_counts
+
+    paged = {
+        "hybrid.page.0.route": "digital",
+        "hybrid.page.1.route": "fast",
+        "hybrid.page.10.route": "fast",
+        "hybrid.page.2.route": "vlm",
+        "hybrid.page.2.reasons": "complex_layout",
+        "hybrid.route": "fast",
+    }
+
+    # The per-page keys are the document; a stray document-level key does not add a page.
+    assert reading_counts(paged) == ReadingCounts(digital=1, fast=2, vlm=1)
+    assert reading_counts({"hybrid.route": "vlm"}) == ReadingCounts(vlm=1)
+    assert reading_counts({"ocr": "paddle"}) == ReadingCounts()

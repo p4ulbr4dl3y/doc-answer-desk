@@ -1,34 +1,13 @@
 import type { ReactNode } from 'react'
 
-import { BOUNDS, UPLOAD_MEDIA_TYPES } from '@/lib/wire'
+import { BOUNDS } from '@/lib/wire'
 import { fileName, formatBytes, plural } from '@/lib/format'
 import type { Uploads } from '@/hooks/uploads'
 import { sourceAddresses } from '@/lib/sources'
-import { draftName, fileDrafts, sourceDrafts } from '@/lib/upload'
+import { UPLOAD_ACCEPT, draftName, fileDrafts, sourceDrafts } from '@/lib/upload'
 
 import { buttonClass } from './button'
 import { Button, Card, CloseButton, ErrorNotice } from './ui'
-
-// The file picker's filter is the same set the API accepts (`UPLOAD_MEDIA_TYPES`, generated
-// into `lib/wire.ts`): an extension the server cannot sniff would be queued and then
-// refused after the upload, and a format added on the server would stay unofferable here.
-const EXTENSIONS: Record<(typeof UPLOAD_MEDIA_TYPES)[number], string> = {
-  'application/pdf': '.pdf',
-  'image/png': '.png',
-  'image/jpeg': '.jpg,.jpeg',
-  'image/webp': '.webp',
-  'image/tiff': '.tif,.tiff',
-  'image/bmp': '.bmp',
-  'image/gif': '.gif',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
-  'text/csv': '.csv',
-  'text/markdown': '.md,.markdown',
-  'text/html': '.html,.htm',
-  'text/plain': '.txt',
-}
-const ACCEPTED = UPLOAD_MEDIA_TYPES.flatMap((type) => [type, EXTENSIONS[type]]).join(',')
 
 /**
  * The way in, as a button rather than as a stage.
@@ -57,7 +36,7 @@ export function UploadButton({
       <input
         type="file"
         multiple
-        accept={ACCEPTED}
+        accept={UPLOAD_ACCEPT}
         onChange={(event) => {
           uploads.add(event.target.files)
           event.target.value = ''
