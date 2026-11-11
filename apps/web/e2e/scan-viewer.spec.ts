@@ -144,10 +144,19 @@ test('a citation links to its document page and the page can be read as a scan',
   await expect(page.getByRole('heading', { name: 'Договор аренды' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Скан', exact: true }).click()
+  await expect(page).toHaveURL(/\/corpus\/doc-1\?page_from=0&page_to=0&view=scan/)
   await expect(page.getByAltText('Скан, стр. 1')).toBeVisible()
   await expect(page.locator('.reading-list > .page-sheet-scan')).toHaveCSS('padding-left', '0px')
   await expect(page.locator('rect[data-block-id="b1"]')).toHaveCount(1)
   await expect(page.locator('rect[data-block-id="b2"]')).toHaveCount(1)
+
+  // Reloading keeps the document on the scan tab instead of resetting to text.
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Скан', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByAltText('Скан, стр. 1')).toBeVisible()
 })
 
 test('a long document opens the page jump panel and moves to the chosen page', async ({ page }) => {
@@ -290,9 +299,8 @@ test('the separator resizes the panes and remembers the ratio', async ({ page })
   await expect(separator).toHaveAttribute('aria-valuenow', '55')
   expect(await page.evaluate(() => localStorage.getItem('ocrrag.split.ratio'))).toBe('0.55')
 
-  // The ratio survives a reload: it is a preference, not a per-visit accident.
+  // Both the comparison mode (?view=split) and the ratio survive a reload.
   await page.reload()
-  await page.getByRole('button', { name: 'Скан и текст', exact: true }).click()
   await expect(page.getByRole('separator', { name: 'Изменить высоту панелей' })).toHaveAttribute(
     'aria-valuenow',
     '55',

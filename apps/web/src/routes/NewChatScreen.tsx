@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 import { can, useDocuments, useLiveAsk, useMe, usePipeline } from '@/api/queries'
 import type { DocumentRef } from '@/components/Answer'
@@ -15,6 +15,7 @@ import { corpusPages, documentName, documentOption, documentsLabel } from '@/lib
 import { newSessionId } from '@/lib/ids'
 import type { ChatSearch } from '@/lib/search'
 import { BOUNDS } from '@/lib/wire'
+import { useDraft } from '@/hooks/useDraft'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
 export function NewChatScreen() {
@@ -32,7 +33,7 @@ export function NewChatScreen() {
   // A search can hand over its question and the documents it was narrowed to.
   const params = useSearch({ from: '/' })
   const docs = params.docs ?? []
-  const [query, setQuery] = useState(params.q ?? '')
+  const [query, setQuery] = useDraft('new', params.q)
 
   const allowed = can(me.data, 'ask')
   const canEdit = can(me.data, 'ingest')

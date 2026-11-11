@@ -87,6 +87,11 @@ describe('corpusSearch', () => {
   it('drops a cursor it cannot render: the list pages itself', () => {
     expect(corpusSearch({ after: 'doc-9', limit: '25' })).toEqual({ limit: 25 })
   })
+
+  it('keeps a non-empty search query and drops blank ones', () => {
+    expect(corpusSearch({ q: '  договор ' })).toEqual({ limit: CORPUS_PAGE_SIZE, q: 'договор' })
+    expect(corpusSearch({ q: '   ' })).toEqual({ limit: CORPUS_PAGE_SIZE })
+  })
 })
 
 describe('documentSearch', () => {
@@ -119,6 +124,18 @@ describe('documentSearch', () => {
       page_from: 1,
       page_to: 1,
     })
+  })
+
+  it('keeps scan and split view modes while omitting default text and invalid values', () => {
+    expect(documentSearch({ view: 'scan' })).toEqual({ view: 'scan' })
+    expect(documentSearch({ page_from: '0', page_to: '2', view: 'split' })).toEqual({
+      page_from: 0,
+      page_to: 2,
+      view: 'split',
+    })
+    expect(documentSearch({ view: 'text' })).toEqual({})
+    expect(documentSearch({ view: 'unknown' })).toEqual({})
+    expect(documentSearch({ view: ['scan', 'split'] })).toEqual({ view: 'scan' })
   })
 })
 

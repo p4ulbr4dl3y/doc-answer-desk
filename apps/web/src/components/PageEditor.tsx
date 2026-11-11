@@ -153,6 +153,7 @@ export function PageEditor({
 
   useEffect(() => {
     onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
   }, [dirty, onDirtyChange])
 
   useEffect(() => {

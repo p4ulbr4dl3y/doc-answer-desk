@@ -74,4 +74,40 @@ describe('useDocumentNav', () => {
 
     expect(pages[1]?.scrollIntoView).toHaveBeenCalled()
   })
+
+  it('preserves the view mode in the URL when moving or resetting the page window', () => {
+    const navigate = vi.fn()
+    const { result } = renderHook(() =>
+      useDocumentNav({
+        documentId: 'doc-1',
+        navigate: navigate as never,
+        pageFrom: 1,
+        pageTo: 2,
+        pageCount: 5,
+        windowed: true,
+        pagesError: false,
+        pagesData: null,
+        canGoBack: () => false,
+        onBack: () => {},
+      }),
+    )
+
+    result.current.shift(1)
+    const shiftCall = navigate.mock.calls[0]?.[0] as {
+      search: (prev: { page_from?: number; page_to?: number; view?: 'scan' | 'split' }) => unknown
+    }
+    expect(shiftCall.search({ page_from: 1, page_to: 2, view: 'scan' })).toEqual({
+      page_from: 2,
+      page_to: 3,
+      view: 'scan',
+    })
+
+    result.current.open({})
+    const resetCall = navigate.mock.calls[1]?.[0] as {
+      search: (prev: { page_from?: number; page_to?: number; view?: 'scan' | 'split' }) => unknown
+    }
+    expect(resetCall.search({ page_from: 2, page_to: 3, view: 'split' })).toEqual({
+      view: 'split',
+    })
+  })
 })
