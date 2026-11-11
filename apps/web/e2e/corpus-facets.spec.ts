@@ -148,6 +148,10 @@ test('the same tag twice clears the filter', async ({ page }) => {
 })
 
 test('a name is saved and a tag is queued as a batch', async ({ page }) => {
+  // Navigation to the queue also loads its configured sources.
+  await page.route('**/v1/sources', (route) =>
+    route.fulfill({ json: { namespace: 'default', sources: [], connector: '', location: '' } }),
+  )
   const patches: { documentId: string; body: Record<string, unknown> }[] = []
   await fixtures(page)
   await page.route('**/documents/**', async (route) => {

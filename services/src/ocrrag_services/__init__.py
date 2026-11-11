@@ -30,6 +30,7 @@ from ocrrag_lib_storage import (
 from ocrrag_session_jsonl import SESSION_ID_PATTERN, SessionCorrupt, SessionError
 
 from .documents import MEDIA_TYPES, expand_paths, media_type_for, read_raw
+from .feedback import FeedbackContext, FeedbackPage, FeedbackRecord, FeedbackRequest
 from .journal import delete_session, page_sessions, read_session, rename_session
 from .models import PageImage, ServiceModel, SourceBytes
 from .principal import LOCAL_PRINCIPAL, Forbidden, Principal, Unauthenticated
@@ -147,6 +148,10 @@ __all__ = [
     "DocumentPage",
     "DocumentPages",
     "DocumentReview",
+    "FeedbackContext",
+    "FeedbackPage",
+    "FeedbackRecord",
+    "FeedbackRequest",
     "Forbidden",
     "IngestReport",
     "LayoutConflict",

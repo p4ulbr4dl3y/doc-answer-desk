@@ -481,3 +481,187 @@ def test_batch_routes_require_ingest_scope(tmp_path: Path) -> None:
         assert batch.status_code == 403
         assert upload.status_code == 403
         assert not list((tmp_path / "uploads").rglob("*.pdf"))
+
+
+def test_foreign_session_cannot_be_deleted_or_renamed_even_with_write_scope(tmp_path: Path) -> None:
+    """A reviewer must not gain control of a participant's dialogue through session rights."""
+    with _client(tmp_path) as client:
+        created = client.post(
+            "/v1/ask",
+            json={"query": "private question", "session": "s1"},
+            headers=_bearer(ALICE),
+        )
+        assert created.status_code == 200
+        renamed = client.patch("/v1/sessions/s1", json={"title": "changed"}, headers=_bearer(BOB))
+        deleted = client.delete("/v1/sessions/s1", headers=_bearer(BOB))
+        original = client.get("/v1/sessions/s1", headers=_bearer(ALICE))
+
+    assert renamed.status_code == deleted.status_code == 404
+    assert "private question" not in renamed.text
+    assert "private question" not in deleted.text
+    assert original.status_code == 200
+    assert original.json()["messages"][0]["text"] == "private question"
+
+
+@pytest.mark.integration
+@pytest.mark.postgres
+def test_feedback_reviewer_access_and_session_deletion(tmp_path: Path, monkeypatch) -> None:
+    """A reviewer sees only submitted context, and deleting the session removes it."""
+    import os
+    import uuid
+
+    import psycopg
+
+    dsn = os.environ.get("OCRAG_SESSION_PG_DSN")
+    if not dsn:
+        pytest.skip("set OCRAG_SESSION_PG_DSN to test Postgres feedback")
+    monkeypatch.setenv("OCRAG_SESSIONS_BACKEND", "pg")
+    monkeypatch.setenv("OCRAG_SESSIONS_DSN", dsn)
+    sid = "api-feedback-" + uuid.uuid4().hex
+    tokens = (f"{ALICE} scopes=ask,sessions:read,sessions:write", f"{BOB} scopes=ask,feedback:read")
+    try:
+        with _client(tmp_path, tokens=tokens) as client:
+            asked = client.post(
+                "/v1/ask",
+                json={"query": "private question", "session": sid},
+                headers=_bearer(ALICE),
+            )
+            assert asked.status_code == 200, asked.text
+            seq = asked.json()["message_seq"]
+            started = client.get(f"/v1/sessions/{sid}", headers=_bearer(ALICE)).json()["session"][
+                "started_at"
+            ]
+            path = f"/v1/feedback/{sid}/{seq}"
+            missing_consent = client.put(
+                path,
+                json={"rating": "helpful", "session_started_at": started},
+                headers=_bearer(ALICE),
+            )
+            assert missing_consent.status_code == 400
+            wrong_user = client.put(
+                path,
+                json={"rating": "helpful", "consent": True, "session_started_at": started},
+                headers=_bearer(BOB),
+            )
+            assert wrong_user.status_code == 404
+            submitted = client.put(
+                path,
+                json={
+                    "rating": "problem",
+                    "reason": "answer",
+                    "comment": "wrong",
+                    "consent": True,
+                    "session_started_at": started,
+                },
+                headers=_bearer(ALICE),
+            )
+            assert submitted.status_code == 200, submitted.text
+            assert client.get("/v1/feedback", headers=_bearer(ALICE)).status_code == 403
+            assert client.get(f"/v1/sessions/{sid}", headers=_bearer(BOB)).status_code == 403
+            page = client.get("/v1/feedback", headers=_bearer(BOB))
+            assert page.status_code == 200
+            assert page.headers["cache-control"] == "no-store"
+            found = [item for item in page.json()["items"] if item["id"] == submitted.json()["id"]]
+            assert len(found) == 1
+            assert found[0]["context"]["question"] == "private question"
+            assert client.delete(f"/v1/sessions/{sid}", headers=_bearer(ALICE)).status_code == 204
+            page = client.get("/v1/feedback", headers=_bearer(BOB)).json()
+            assert all(item["id"] != submitted.json()["id"] for item in page["items"])
+    finally:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute("DELETE FROM sessions WHERE session_id = %s", (sid,))
+
+
+def test_feedback_is_unavailable_without_postgres_and_checks_scopes_first(tmp_path: Path) -> None:
+    with _client(tmp_path, scopes=("ask",)) as client:
+        available = client.get("/v1/feedback/availability", headers=_bearer(ALICE))
+        reviewer = client.get("/v1/feedback", headers=_bearer(ALICE))
+        put = client.put(
+            "/v1/feedback/s1/2",
+            json={"session_started_at": "time", "rating": "helpful", "consent": True},
+            headers=_bearer(ALICE),
+        )
+    assert available.json() == {"available": False}
+    assert reviewer.status_code == 403
+    assert put.status_code == 503
+
+
+@pytest.mark.integration
+@pytest.mark.postgres
+def test_error_report_consent_access_and_deletion(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    dsn = os.environ.get("OCRAG_SESSION_PG_DSN")
+    if not dsn:
+        pytest.skip("set OCRAG_SESSION_PG_DSN to test Postgres error reports")
+    monkeypatch.setenv("OCRAG_SESSIONS_BACKEND", "pg")
+    monkeypatch.setenv("OCRAG_SESSIONS_DSN", dsn)
+    tokens = (f"{ALICE} scopes=ask", f"{BOB} scopes=feedback:read")
+    with _client(tmp_path, tokens=tokens) as client:
+        body = {
+            "category": "server",
+            "status": 503,
+            "request_id": "1234567890abcdef",
+            "comment": "не работает",
+        }
+        assert (
+            client.post("/v1/error-reports", json=body, headers=_bearer(ALICE)).status_code == 400
+        )
+        assert (
+            client.post(
+                "/v1/error-reports", json={**body, "consent": 1}, headers=_bearer(ALICE)
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/v1/error-reports",
+                json={**body, "consent": True, "question": "secret"},
+                headers=_bearer(ALICE),
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/v1/error-reports", json={**body, "consent": True}, headers=_bearer(BOB)
+            ).status_code
+            == 403
+        )
+        assert client.post("/v1/error-reports", json={**body, "consent": True}).status_code == 401
+        report = client.post(
+            "/v1/error-reports", json={**body, "consent": True}, headers=_bearer(ALICE)
+        )
+        assert report.status_code == 201, report.text
+        assert report.headers["cache-control"] == "no-store"
+        report_id = report.json()["id"]
+        try:
+            assert client.get("/v1/error-reports", headers=_bearer(ALICE)).status_code == 403
+            assert (
+                client.delete(f"/v1/error-reports/{report_id}", headers=_bearer(ALICE)).status_code
+                == 403
+            )
+            page = client.get("/v1/error-reports", headers=_bearer(BOB))
+            assert page.status_code == 200
+            assert (
+                next(item for item in page.json()["items"] if item["id"] == report_id)["comment"]
+                == "не работает"
+            )
+        finally:
+            assert (
+                client.delete(f"/v1/error-reports/{report_id}", headers=_bearer(BOB)).status_code
+                == 204
+            )
+        assert all(
+            item["id"] != report_id
+            for item in client.get("/v1/error-reports", headers=_bearer(BOB)).json()["items"]
+        )
+
+
+def test_error_report_requires_scope_before_storage(tmp_path: Path) -> None:
+    with _client(tmp_path, scopes=("search",)) as client:
+        body = {"category": "client", "consent": True}
+        assert (
+            client.post("/v1/error-reports", json=body, headers=_bearer(ALICE)).status_code == 403
+        )
+        assert client.get("/v1/error-reports", headers=_bearer(ALICE)).status_code == 403
+        assert client.delete("/v1/error-reports/1", headers=_bearer(ALICE)).status_code == 403

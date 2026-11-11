@@ -148,6 +148,7 @@ export const SCOPES = [
   'ingest',
   'sessions:read',
   'sessions:write',
+  'feedback:read',
   'keys:admin',
 ] as const
 
@@ -191,6 +192,8 @@ export const UPLOAD_MEDIA_TYPES = [
 
 /** The bounds every adapter enforces identically: a client prefilters, never guesses. */
 export const BOUNDS = {
+  /** Comment size. */
+  maxFeedbackCommentChars: 2000,
   /** lib-storage: bytes of one file. */
   maxUploadBytes: 67108864,
   /** services.policy: smallest window. */

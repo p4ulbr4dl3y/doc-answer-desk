@@ -1,3 +1,4 @@
+import { ErrorReport } from './ErrorReport'
 import type { InputHTMLAttributes, ReactNode } from 'react'
 
 import { describeError } from '@/lib/errors'
@@ -336,6 +337,7 @@ export function ErrorNotice({
       <p className="mt-1 break-words text-ink-soft">
         {typeof error === 'string' ? error : describeError(error)}
       </p>
+      <ErrorReport error={error} />
       {onRetry ? (
         <div className="mt-3">
           <Button variant="secondary" size="sm" onClick={onRetry}>

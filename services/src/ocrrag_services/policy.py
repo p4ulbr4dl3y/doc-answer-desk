@@ -22,6 +22,7 @@ MAX_SEARCH_K = 50
 SEARCH_SNIPPET_CHARS = 220
 MAX_SEARCH_CANDIDATES = 200
 MAX_QUERY_CHARS = 2000
+MAX_FEEDBACK_COMMENT_CHARS = 2000
 # A filter is a list of ids, so it must be bounded like every other list on the wire:
 # an unbounded one becomes an unbounded SQL parameter list downstream.
 MAX_FILTER_DOCUMENTS = 200

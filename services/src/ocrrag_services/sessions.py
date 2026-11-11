@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from ocrrag_core import (
     Answer,
@@ -25,6 +25,7 @@ from ocrrag_core import (
     Registry,
     StepStarted,
     StoreFilter,
+    StoreUnavailable,
 )
 from ocrrag_session_jsonl import (
     AssistantMessage,
@@ -39,6 +40,13 @@ from ocrrag_session_jsonl import (
     UserMessage,
 )
 
+from .feedback import (
+    FeedbackContext,
+    FeedbackPage,
+    FeedbackRecord,
+    FeedbackRequest,
+    feedback_context,
+)
 from .journal import (
     DEFAULT_SESSIONS_ROOT,
     TITLE_CHARS,
@@ -59,6 +67,9 @@ from .policy import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_K
 from .principal import Principal
 from .service import PipelineService
 from .use_cases.checks import _check_range, check_filter, check_query, check_window
+
+if TYPE_CHECKING:
+    from .feedback_pg import PgFeedbackStore
 
 
 class ChatService:
@@ -190,7 +201,10 @@ class ChatService:
                 text=answer.text,
                 citations=answer.citations,
                 body=answer.body,
-                attrs=answer.attrs,
+                # A completed answer must keep the identity of its own question even
+                # when concurrent turns interleave in this append-only journal. Store it
+                # in the existing attrs envelope so old journal readers remain compatible.
+                attrs={**answer.attrs, "ocrrag.question_seq": str(question.seq)},
                 grounding=answer.grounding,
                 refused=answer.refused,
                 truncated=answer.truncated,
@@ -246,6 +260,38 @@ class ChatService:
     async def aclose(self) -> None:
         if self._pipeline is not None:
             await self._pipeline.aclose()
+
+    async def feedback_context(
+        self, principal: Principal, session_id: str, answer_seq: int
+    ) -> FeedbackContext:
+        """Read the owner's selected turn; this does not submit or store feedback."""
+        return await feedback_context(principal, self._log, session_id, answer_seq)
+
+    def _feedback_store(self) -> PgFeedbackStore:
+        from ocrrag_session_pg import PgSessionLog
+
+        from .feedback_pg import PgFeedbackStore
+
+        if not isinstance(self._log, PgSessionLog):
+            raise StoreUnavailable("feedback requires the PostgreSQL session backend")
+        return PgFeedbackStore(self._log)
+
+    def feedback_available(self) -> bool:
+        from ocrrag_session_pg import PgSessionLog
+
+        return isinstance(self._log, PgSessionLog)
+
+    async def submit_feedback(
+        self, principal: Principal, session_id: str, answer_seq: int, data: FeedbackRequest
+    ) -> FeedbackRecord:
+        principal.require("ask")
+        return await self._feedback_store().submit(principal, session_id, answer_seq, data)
+
+    async def list_feedback(
+        self, principal: Principal, *, limit: int, before: int | None
+    ) -> FeedbackPage:
+        principal.require("feedback:read")
+        return await self._feedback_store().list(principal, limit=limit, before=before)
 
     async def list_sessions(self, principal: Principal) -> tuple[SessionInfo, ...]:
         """Every visible session, newest first, header only."""

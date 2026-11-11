@@ -47,6 +47,7 @@ const SCOPE_WORDS: Record<string, Omit<ScopeChoice, 'value'>> = {
   ingest: { label: 'Загрузка', detail: 'Добавлять документы и запускать обработку' },
   'sessions:read': { label: 'История', detail: 'Читать свои диалоги' },
   'sessions:write': { label: 'Правка диалогов', detail: 'Переименовывать и удалять свои диалоги' },
+  'feedback:read': { label: 'Отзывы', detail: 'Читать отправленные отзывы и их контекст' },
   'keys:admin': {
     label: 'Управление ключами',
     detail: 'Выдавать, менять и отзывать ключи',
@@ -77,6 +78,7 @@ const WORDS: Record<string, string> = {
   ingest: 'загрузка',
   'sessions:read': 'история',
   'sessions:write': 'правка диалогов',
+  'feedback:read': 'отзывы',
   'keys:admin': 'управление ключами',
 }
 

@@ -49,6 +49,7 @@ class SessionMessage(ServiceModel):
     """
 
     seq: int
+    question_seq: int | None = None
     role: Literal["user", "assistant"]
     text: str
     ts: str
@@ -108,6 +109,15 @@ def _to_step(call: ToolCallEvent, hits: int, fallback_step: int) -> AgentStepVie
     )
 
 
+def _question_seq(event: AssistantMessage) -> int | None:
+    """Read the optional link; older records and invalid metadata have no trusted link."""
+    value = event.attrs.get("ocrrag.question_seq", "")
+    if len(value) > 20 or not value.isascii() or not value.isdecimal():
+        return None
+    seq = int(value)
+    return seq if 0 < seq < event.seq else None
+
+
 def to_message(
     event: UserMessage | AssistantMessage,
     steps: tuple[AgentStepView, ...] = (),
@@ -115,6 +125,7 @@ def to_message(
     if isinstance(event, AssistantMessage):
         return SessionMessage(
             seq=event.seq,
+            question_seq=_question_seq(event),
             role="assistant",
             text=event.text,
             ts=event.ts,

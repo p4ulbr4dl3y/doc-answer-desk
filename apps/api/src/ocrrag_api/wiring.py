@@ -29,6 +29,8 @@ from .routes.documents import (
     upload_document,
     upload_documents,
 )
+from .routes.error_reports import delete_error_report, list_error_reports, submit_error_report
+from .routes.feedback import feedback_availability, list_feedback, put_feedback
 from .routes.health import healthz, info, me, readyz
 from .routes.jobs import cancel_job, ingest, job_status, jobs, jobs_stream, retry_job
 from .routes.keys import (
@@ -68,6 +70,18 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
     ("health", (healthz, readyz, info), None),
     ("auth", (csrf, refresh), None),
     ("access", (me,), BEARER),
+    (
+        "feedback",
+        (
+            feedback_availability,
+            list_feedback,
+            put_feedback,
+            submit_error_report,
+            list_error_reports,
+            delete_error_report,
+        ),
+        BEARER,
+    ),
     (
         "keys",
         (list_keys, get_key, create_key, update_key, rotate_key, revoke_key, key_audit),

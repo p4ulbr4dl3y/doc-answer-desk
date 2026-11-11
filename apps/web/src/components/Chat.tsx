@@ -2,6 +2,7 @@ import type { LiveTurn } from '@/api/queries'
 import type { Citation, SessionMessage } from '@/api/types'
 
 import { Answer } from './Answer'
+import { Feedback } from './Feedback'
 import type { DocumentRef } from './Answer'
 import { FirstRefusal } from './Refusal'
 import { LiveSteps } from './LiveSteps'
@@ -38,6 +39,15 @@ export type AskAgain = (question: string) => void
  * and a render never mutates anything to find the question a turn belongs to.
  */
 function questionBefore(messages: readonly SessionMessage[], index: number): string {
+  const reference = messages[index]?.question_seq
+  if (reference != null) {
+    // The referenced question may be on an unloaded page. Never substitute a different
+    // question: the retry would silently run a different turn after concurrent requests.
+    return (
+      messages.find((message) => message.seq === reference && message.role === 'user')?.text ?? ''
+    )
+  }
+  // Older journals have no identity; preserve their historical sequential behaviour.
   for (let at = index - 1; at >= 0; at -= 1) {
     const one = messages[at]
     if (one?.role === 'user') return one.text
@@ -52,8 +62,10 @@ export function ChatMessages({
   activeKeys,
   canEscalate = false,
   onAsk,
+  feedback,
 }: {
   messages: SessionMessage[]
+  feedback?: { sessionId: string; startedAt: string }
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
   activeKeys?: ReadonlySet<string>
@@ -75,20 +87,29 @@ export function ChatMessages({
             {message.role === 'user' ? (
               <Question text={message.text} />
             ) : (
-              <Answer
-                text={message.text}
-                citations={message.citations}
-                ts={message.ts}
-                documents={documents}
-                onSelect={onSelect}
-                activeKeys={activeKeys}
-                truncated={message.truncated}
-                refused={message.refused ?? undefined}
-                escalation={message.escalation}
-                canEscalate={canEscalate && question.length > 0}
-                onEscalate={onAsk ? () => onAsk(question) : undefined}
-                onRetry={onAsk ? () => onAsk(question) : undefined}
-              />
+              <>
+                <Answer
+                  text={message.text}
+                  citations={message.citations}
+                  ts={message.ts}
+                  documents={documents}
+                  onSelect={onSelect}
+                  activeKeys={activeKeys}
+                  truncated={message.truncated}
+                  refused={message.refused ?? undefined}
+                  escalation={message.escalation}
+                  canEscalate={canEscalate && question.length > 0}
+                  onEscalate={onAsk && question ? () => onAsk(question) : undefined}
+                  onRetry={onAsk && question ? () => onAsk(question) : undefined}
+                />
+                {feedback && message.question_seq != null && !message.attrs?.error ? (
+                  <Feedback
+                    sessionId={feedback.sessionId}
+                    sessionStartedAt={feedback.startedAt}
+                    answerSeq={message.seq}
+                  />
+                ) : null}
+              </>
             )}
           </li>
         )
@@ -109,8 +130,10 @@ export function LiveAnswer({
   canEscalate = false,
   onAsk,
   onRetry,
+  feedback,
 }: {
   turn: LiveTurn
+  feedback?: { sessionId: string; startedAt: string }
   documents: Map<string, DocumentRef>
   onSelect: (citation: Citation) => void
   activeKeys?: ReadonlySet<string>
@@ -154,6 +177,17 @@ export function LiveAnswer({
           canEscalate={canEscalate}
           onEscalate={onAsk ? () => onAsk(turn.query) : undefined}
           onRetry={onRetry ?? (onAsk ? () => onAsk(turn.query) : undefined)}
+        />
+      ) : null}
+      {feedback &&
+      turn.phase === 'done' &&
+      turn.answer &&
+      turn.messageSeq > 0 &&
+      turn.questionSeq > 0 ? (
+        <Feedback
+          sessionId={feedback.sessionId}
+          sessionStartedAt={feedback.startedAt}
+          answerSeq={turn.messageSeq}
         />
       ) : null}
       {/* One quiet announcement instead of streaming every token through a live region. */}

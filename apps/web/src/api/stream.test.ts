@@ -102,6 +102,24 @@ describe('askStream', () => {
     expect(failure).toMatchObject({ code: 'Forbidden', status: 403, requestId: 'req-1' })
   })
 
+  it('keeps the request id for an error frame after the stream started', async () => {
+    stubFetch(
+      responseOf(
+        bodyOf(['event: error\ndata: {"code":"TransientError","message":"private"}\n\n']),
+        { headers: { 'x-request-id': '1234567890abcdef' } },
+      ),
+    )
+    const failure = await askStream({ query: 'вопрос' })
+      .next()
+      .catch((cause: unknown) => cause)
+    expect(failure).toBeInstanceOf(ApiError)
+    expect(failure).toMatchObject({
+      code: 'TransientError',
+      status: 200,
+      requestId: '1234567890abcdef',
+    })
+  })
+
   it('closes an active SSE stream when its bearer is invalidated', async () => {
     setToken('stream-key')
     const fetchMock = vi.fn((_url: string, init?: RequestInit) =>

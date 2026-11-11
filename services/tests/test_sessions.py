@@ -730,7 +730,7 @@ async def test_answer_verdicts_and_empty_steps_survive_a_reload(tmp_path: Path) 
     assert stored.truncated is True
     assert stored.grounding == "auto"
     assert stored.escalation == answer.escalation
-    assert stored.attrs == {"model": "fake"}
+    assert stored.attrs == {"model": "fake", "ocrrag.question_seq": "1"}
 
     detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
     message = detail.messages[-1]
@@ -738,7 +738,7 @@ async def test_answer_verdicts_and_empty_steps_survive_a_reload(tmp_path: Path) 
     assert message.truncated is True
     assert message.grounding == "auto"
     assert message.escalation == answer.escalation
-    assert message.attrs == {"model": "fake"}
+    assert message.attrs == {"model": "fake", "ocrrag.question_seq": "1"}
     assert message.steps == (AgentStepView(step=1, kind="tool_search", query="пусто", hits=0),), (
         "a step without hits is still how the answer was reached"
     )
@@ -876,3 +876,70 @@ async def test_recorded_sequences_are_the_actual_appended_events(tmp_path: Path)
             assert isinstance(events[a], AssistantMessage)
             assert a > q + 1  # tool call/result records intervene
         assert pairs[0] != pairs[1]
+
+
+@pytest.mark.parametrize("backend", ["memory", "jsonl"])
+async def test_concurrent_answers_retain_their_question_identity(
+    tmp_path: Path, backend: str
+) -> None:
+    """Journal order alone cannot associate answers with interleaved questions."""
+    import anyio
+
+    class InterleavedAnswerer(FakeAnswerer):
+        def __init__(self) -> None:
+            super().__init__()
+            self.first_started = anyio.Event()
+            self.release_first = anyio.Event()
+
+        async def answer(self, query: str, hits: Sequence[Hit], opts: AnswerOptions) -> Answer:
+            if query == "first":
+                self.first_started.set()
+                await self.release_first.wait()
+            return await super().answer(query, hits, opts)
+
+    answerer = InterleavedAnswerer()
+    log: SessionStore = (
+        MemorySessionStore() if backend == "memory" else SessionLog(tmp_path / "log")
+    )
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(answerer)
+    ) as pipeline:
+        chat = ChatService(pipeline, log)
+        pairs: dict[str, tuple[int, int]] = {}
+
+        async def ask(query: str) -> None:
+            await chat.ask(
+                LOCAL_PRINCIPAL,
+                "s1",
+                query,
+                on_recorded=lambda q, a: pairs.update({query: (q, a)}),
+            )
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(ask, "first")
+            await answerer.first_started.wait()
+            await ask("second")
+            answerer.release_first.set()
+
+        detail = await chat.read_session(LOCAL_PRINCIPAL, "s1")
+        messages = {message.seq: message for message in detail.messages}
+        assert pairs["first"][0] < pairs["second"][0] < pairs["second"][1] < pairs["first"][1]
+        for query, (question_seq, answer_seq) in pairs.items():
+            assert messages[question_seq].text == query
+            assert messages[answer_seq].attrs["ocrrag.question_seq"] == str(question_seq)
+            assert messages[answer_seq].question_seq == question_seq
+
+
+@pytest.mark.parametrize("value", ["", "0", "-1", "abc", "١", "9" * 5000, "10"])
+def test_question_link_ignores_invalid_or_future_journal_metadata(value: str) -> None:
+    from ocrrag_services.session_views import to_message
+
+    event = AssistantMessage(seq=10, text="answer", attrs={"ocrrag.question_seq": value})
+    assert to_message(event).question_seq is None
+
+
+def test_old_journal_answer_without_question_link_still_reads() -> None:
+    from ocrrag_services.session_views import to_message
+
+    event = AssistantMessage(seq=2, text="old answer")
+    assert to_message(event).question_seq is None

@@ -44,6 +44,7 @@ KNOWN_SCOPES: Final[tuple[str, ...]] = (
     "ingest",
     "sessions:read",
     "sessions:write",
+    "feedback:read",
     ADMIN_SCOPE,
 )
 MAX_KEY_NAME: Final[int] = 80

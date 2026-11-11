@@ -418,8 +418,8 @@ def render() -> str:
         "`UPLOAD_MEDIA_TYPES` (lib-storage): the formats an upload may be.",
         tokens(STORAGE_UPLOADS, "UPLOAD_MEDIA_TYPES"),
     )
-
     bounds = {
+        "maxFeedbackCommentChars": (SERVICES_POLICY, "MAX_FEEDBACK_COMMENT_CHARS", "Comment size."),
         "maxUploadBytes": (STORAGE_UPLOADS, "MAX_UPLOAD_BYTES", "lib-storage: bytes of one file."),
         "minSearchK": (SERVICES_POLICY, "MIN_SEARCH_K", "services.policy: smallest window."),
         "defaultSearchK": (SERVICES_POLICY, "DEFAULT_SEARCH_K", "services.policy: default window."),

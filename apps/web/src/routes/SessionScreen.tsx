@@ -16,6 +16,7 @@ import { useDocumentScope } from '@/features/session/hooks/useDocumentScope'
 import { useSessionScroll } from '@/features/session/hooks/useSessionScroll'
 import { useSessionSources } from '@/features/session/hooks/useSessionSources'
 import { useSessionTurns } from '@/features/session/hooks/useSessionTurns'
+import { useFeedbackAvailability } from '@/features/session/hooks/useFeedbackAvailability'
 import { useIndexWorthIt } from '@/hooks/useIndexWorthIt'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { isCancelled } from '@/lib/errors'
@@ -45,9 +46,9 @@ export function SessionScreen() {
   // names, so a dialogue whose sources are on another page asks for nothing.
   const corpus = useDocuments(undefined, 200)
   const [text, setText] = useState('')
-
   const allowed = can(me.data, 'ask')
   const turns = useSessionTurns({ detail, live: ask.live })
+  const feedback = useFeedbackAvailability(sessionId, allowed, turns.session?.started_at)
   const sources = useSessionSources({
     shown: turns.shown,
     fromLive: turns.fromLive,
@@ -261,6 +262,7 @@ export function SessionScreen() {
             >
               <ChatMessages
                 messages={turns.shown}
+                feedback={feedback}
                 documents={sources.documents}
                 onSelect={tabs.openCitation}
                 activeKeys={tabs.openKeySet}
@@ -270,6 +272,7 @@ export function SessionScreen() {
               {ask.live ? (
                 <LiveAnswer
                   turn={ask.live}
+                  feedback={feedback}
                   documents={sources.documents}
                   onSelect={tabs.openCitation}
                   activeKeys={tabs.openKeySet}

@@ -7,6 +7,8 @@ never appear here (ARCH030). Routes live in `routes/`, one module per resource.
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import secrets
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -300,12 +302,21 @@ def _stamp_headers(message: Message, scope: Scope) -> None:
     headers.insert(0, (b"x-request-id", _ensure_request_id(scope).encode()))
     state = scope.get("state") or {}
     path = scope.get("path", "")
+    if unversioned_path(path).startswith(("/feedback", "/error-reports")):
+        headers = [(name, value) for name, value in headers if name.lower() != b"cache-control"]
+        headers.append((b"cache-control", b"no-store"))
     if state.get("legacy_alias") and not is_versioned(path):
         headers.extend(
             (name.lower().encode(), value.encode())
             for name, value in deprecation_headers(path).items()
         )
     message["headers"] = headers
+    if message.get("status", 0) >= 500:
+        # A caller can choose X-Request-ID; hash it so arbitrary headers never enter logs.
+        fingerprint = hashlib.sha256(_ensure_request_id(scope).encode()).hexdigest()[:16]
+        logging.getLogger("ocrrag.api.failures").warning(
+            "http_failure request_hash=%s status=%s", fingerprint, message["status"]
+        )
 
 
 KEY_SUBJECT_PREFIX: Final[str] = "key:"
