@@ -57,10 +57,11 @@
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-wire-vocab](tasks/web-wire-vocab.md) | arena |
 
-## review (22)
+## review (23)
 
 | Задача | Owner в карточке |
 |---|---|
+| [contract-store-document-arrival](tasks/contract-store-document-arrival.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [ocr-completeness](tasks/ocr-completeness.md) | arena |
 | [ocr-confidence-signals](tasks/ocr-confidence-signals.md) | arena |
