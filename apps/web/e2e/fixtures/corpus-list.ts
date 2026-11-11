@@ -35,15 +35,27 @@ function tagPairs(url: URL): [string, string][] {
 }
 
 /** The keys `sort` accepts; anything else is `id`, like the server's own default. */
-type Sort = 'id' | 'title' | 'pages' | 'chunks'
+type Sort = 'id' | 'title' | 'pages' | 'chunks' | 'added'
+
+const SORTS: readonly string[] = ['title', 'pages', 'chunks', 'added'] satisfies Sort[]
+
+/** When a row arrived; a row the fixture did not date is older than any dated one. */
+function arrival(row: CorpusRow): number {
+  const at = typeof row.added_at === 'string' ? Date.parse(row.added_at) : Number.NaN
+  return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at
+}
 
 function compare(sort: Sort): (left: CorpusRow, right: CorpusRow) => number {
   return (left, right) => {
-    if (sort === 'title') {
-      return (
-        left.title.localeCompare(right.title, 'ru-RU') ||
-        left.document_id.localeCompare(right.document_id)
-      )
+    const byName =
+      left.title.localeCompare(right.title, 'ru-RU') ||
+      left.document_id.localeCompare(right.document_id)
+    if (sort === 'title') return byName
+    if (sort === 'added') {
+      // Newest first, and rows that arrived together read by name - the server's rule
+      // (ADR-0095). Undated fixtures are one such group, so they stay alphabetical.
+      const [older, newer] = [arrival(left), arrival(right)]
+      return older === newer ? byName : newer - older
     }
     if (sort === 'pages' || sort === 'chunks') {
       const key = sort === 'pages' ? 'page_to' : 'chunks'
@@ -103,8 +115,7 @@ export function listResponse(
   // The cursor walks the filtered set: a row the filter dropped can never be a cursor, and
   // `total` counts what the filter leaves (ADR-0065).
   const sortParam = url.searchParams.get('sort')
-  const sort: Sort =
-    sortParam === 'title' || sortParam === 'pages' || sortParam === 'chunks' ? sortParam : 'id'
+  const sort: Sort = sortParam && SORTS.includes(sortParam) ? (sortParam as Sort) : 'id'
   const ordered = [...filtered].sort(compare(sort))
   const limit = Number(url.searchParams.get('limit') ?? 50)
   const after = url.searchParams.get('after')

@@ -162,6 +162,90 @@ describe('the documents screen', () => {
     expect(screen.getByRole('button', { name: /Загруженные/ })).toBeTruthy()
   })
 
+  describe('the order of the list', () => {
+    const sortOf = () => hooks.useCorpusIndex.mock.lastCall?.[1]
+    const today = new Date().toISOString()
+
+    it('asks for the newest documents first unless the link says otherwise', () => {
+      // The one order a search box cannot reproduce, and the one a rename does not
+      // disturb: a row stays under the hand that just edited its name (ADR-0095).
+      given([document('a1'), document('b2')])
+      render(<CorpusScreen />)
+
+      expect(sortOf()).toBe('added')
+      expect(screen.getByRole('combobox', { name: 'Сортировка' }).textContent).toBe('Сначала новые')
+    })
+
+    it('reads by name when the link asks for it', () => {
+      params.search = { sort: 'title' }
+      given([document('a1'), document('b2')])
+      render(<CorpusScreen />)
+
+      expect(sortOf()).toBe('title')
+      expect(screen.getByRole('combobox', { name: 'Сортировка' }).textContent).toBe('По названию')
+    })
+
+    it('prints the day a row was sorted by, and only under that order', () => {
+      given([{ ...document('a1'), added_at: today }, document('b2')])
+      const { unmount } = render(<CorpusScreen />)
+      expect(screen.getAllByTitle(/ · сегодня$/)).toHaveLength(1)
+      unmount()
+
+      params.search = { sort: 'title' }
+      render(<CorpusScreen />)
+      expect(screen.queryByTitle(/сегодня/)).toBeNull()
+    })
+
+    it('offers no order where there is nothing to put in order', () => {
+      // A control that cannot change the list is noise: the same rule the chips follow.
+      given([document('a1')])
+      const { unmount } = render(<CorpusScreen />)
+      expect(screen.queryByRole('combobox', { name: 'Сортировка' })).toBeNull()
+      unmount()
+
+      given([])
+      render(<CorpusScreen />)
+      expect(screen.queryByRole('combobox', { name: 'Сортировка' })).toBeNull()
+      expect(screen.getByRole('searchbox', { name: 'Найти документ' })).toBeTruthy()
+    })
+
+    it('does not bring the control back while the reader types in a one-document corpus', async () => {
+      // Whether there is anything to order is a fact about the corpus, not about what a
+      // query happens to leave: a control arriving with the first letter would squeeze the
+      // field under the cursor.
+      const user = userEvent.setup()
+      given([document('a1')])
+      render(<CorpusScreen />)
+
+      await user.type(screen.getByRole('searchbox', { name: 'Найти документ' }), 'док')
+      expect(screen.queryByRole('combobox', { name: 'Сортировка' })).toBeNull()
+    })
+
+    it('keeps the control when a query narrows a larger corpus to one row', async () => {
+      const user = userEvent.setup()
+      given([document('a1'), document('b2')])
+      render(<CorpusScreen />)
+
+      await user.type(screen.getByRole('searchbox', { name: 'Найти документ' }), 'a1')
+      given([document('a1')])
+      await user.type(screen.getByRole('searchbox', { name: 'Найти документ' }), '!')
+
+      expect(screen.getByRole('combobox', { name: 'Сортировка' })).toBeTruthy()
+    })
+
+    it('keeps the control until the corpus has answered', () => {
+      given([])
+      hooks.useCorpusIndex.mockReturnValue({
+        ...hooks.useCorpusIndex(),
+        data: undefined,
+        isPending: true,
+      })
+      render(<CorpusScreen />)
+
+      expect(screen.getByRole('combobox', { name: 'Сортировка' })).toBeTruthy()
+    })
+  })
+
   it('invites only a reader who may upload an empty corpus', () => {
     given([], 0, { canIngest: false })
     render(<CorpusScreen />)

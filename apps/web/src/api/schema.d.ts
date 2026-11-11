@@ -104,9 +104,10 @@ export interface paths {
          * @description Indexed documents, one page at a time: the values a `document_ids` filter accepts.
          *
          *     `q` filters by title, file name, source or OCR heading; `sort` orders the filtered set
-         *     before the cursor. `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs`
-         *     repeats as `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four
-         *     are applied server-side, so a filter over a large corpus does not silently stop at the
+         *     before the cursor (`added` is newest first, and a re-read does not move a document).
+         *     `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs` repeats as
+         *     `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four are
+         *     applied server-side, so a filter over a large corpus does not silently stop at the
          *     first page the client happened to load, and `total` counts what the filter leaves.
          *
          *     The origin tokens include `unknown` for documents whose ingest recorded no provenance.
@@ -1284,6 +1285,7 @@ export interface components {
         };
         /** DocumentInfo */
         DocumentInfo: {
+            added_at?: string | null;
             attrs?: {
                 [key: string]: string;
             };
@@ -2173,7 +2175,8 @@ export interface operations {
                 limit?: number;
                 after?: string | null;
                 q?: string | null;
-                sort?: "id" | "title" | "pages" | "chunks";
+                /** @description `added` is newest first, by `added_at`. */
+                sort?: "id" | "title" | "pages" | "chunks" | "added";
                 /** @description Any of: upload, connector, path, unknown. */
                 origin?: string[];
                 /** @description Each `key=value`; all of them must match. */

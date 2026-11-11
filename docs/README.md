@@ -25,7 +25,7 @@
 
 - **Поведение и контракты плагинов:** код в `packages/core/src/ocrrag_core/ports.py`,
   `types.py` и conformance-тесты. Документы [ports@2](contracts/ports@2.md) и
-  [store@9](contracts/ports@9.md) поясняют действующие версии: для `store` — @9,
+  [store@10](contracts/ports@10.md) поясняют действующие версии: для `store` — @10,
   для остальных портов — @2. [Карта контрактов](CONTRACTS_GUIDE.md) содержит указатель
   предыдущих версий; они остаются историей, а не новыми спецификациями.
 - **HTTP:** схема `/schema/openapi.json`, реализация и тесты; [API.md](API.md)

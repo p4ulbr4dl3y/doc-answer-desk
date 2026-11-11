@@ -45,7 +45,7 @@ class PgVectorStore:
     """Store + LexicalIndex over one `chunks` table. Addressed by namespace (ns)."""
 
     name = "pgvector"
-    protocol_version = "store@9"
+    protocol_version = "store@10"
     settings_model = PgVectorSettings
     capabilities = Capabilities(
         incremental=True,

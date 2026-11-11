@@ -14,7 +14,7 @@ This page only explains; if it disagrees with the code, the code wins.
 | Member | Rule |
 |---|---|
 | `name` | non-empty str, unique per port |
-| `protocol_version` | `"<port>@N"`, N = major; a plugin implementing two ports declares one of them. `ports@2` = every port except `store`; `store` is at `@9` (see `ports@9.md`) |
+| `protocol_version` | `"<port>@N"`, N = major; a plugin implementing two ports declares one of them. `ports@2` = every port except `store`; `store` is at `@10` (see `ports@10.md`) |
 | `settings_model` | pydantic `BaseModel` subclass, `extra="forbid"`; core validates stage config with it |
 | `capabilities` | `Capabilities`, validated against options **before** `setup()` |
 | `setup(config, deps)` | receives validated settings + a `PluginDeps` with only the capabilities this stage declares in `STAGE_KINDS[port].injects` |
@@ -81,7 +81,7 @@ chooses it (ingest vs retrieve), the plugin owns the template (instruction prefi
 asymmetric models). Both kinds must share one space and one `dim`; conformance calls both.
 
 port: store
-The current store contract is `store@8`: see `docs/contracts/ports@8.md`. It covers
+The current store contract is `store@10`: see `docs/contracts/ports@10.md`. It covers
 `replace_document`, canonical pages (`Page.ordered`), hash lookup, document stats, chunk
 windows, `update_document_meta` and the shared `setup(config, deps: PluginDeps)` change;
 this page does not restate it.

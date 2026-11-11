@@ -5,6 +5,8 @@ If a fake fails here, the suite is wrong or the contract is wrong — both block
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from ocrrag_core import PluginDeps
 from ocrrag_core.conformance import (
@@ -17,6 +19,7 @@ from ocrrag_core.conformance import (
     check_plugin_identity,
     check_store,
 )
+from ocrrag_core.conformance.store import seed_document, seed_items
 from ocrrag_core.testing import (
     FakeChunker,
     FakeConnector,
@@ -221,6 +224,56 @@ async def test_embedder_conformance_rejects_a_non_unit_vector():
 
 async def test_store_conformance():
     await check_store(FakeStore(), ns="conf-store")
+
+
+async def test_store_conformance_rejects_a_store_that_forgets_the_arrival():
+    """A swap that dates the document anew is a store@9 store: the suite must say so."""
+
+    class Forgetful(FakeStore):
+        async def replace_document(self, ns, document_id, items, *, source="", document=None):
+            self._added.pop((ns, document_id), None)
+            await super().replace_document(ns, document_id, items, source=source, document=document)
+
+    ticks = iter(range(10_000))
+    start = datetime(2026, 11, 1, tzinfo=UTC)
+    store = Forgetful(clock=lambda: start + timedelta(seconds=next(ticks)))
+    with pytest.raises(AssertionError, match="the arrival must survive"):
+        await check_store(store, ns="conf-store-forgetful")
+
+
+async def test_fake_store_ends_the_arrival_with_the_document():
+    """Only a delete ends an arrival: a document that comes back afterwards is new."""
+    ticks = iter(range(10_000))
+    start = datetime(2026, 11, 1, tzinfo=UTC)
+    store = FakeStore(clock=lambda: start + timedelta(seconds=next(ticks)))
+    ns = "arrival"
+    doc = seed_document("doc-arrival")
+    items = seed_items(doc.id, 2, store.dim)
+
+    async def arrival() -> datetime | None:
+        stat = await store.document_stat(ns, doc.id)
+        return stat.added_at if stat is not None else None
+
+    await store.replace_document(ns, doc.id, items, source=doc.source, document=doc)
+    first = await arrival()
+    assert first == start
+
+    await store.replace_document(ns, doc.id, items[:1], source=doc.source, document=doc)
+    assert await arrival() == first, "a re-read is the same document"
+
+    await store.delete_document(ns, doc.id)
+    assert await arrival() is None
+    await store.replace_document(ns, doc.id, items, source=doc.source, document=doc)
+    again = await arrival()
+    assert again is not None
+    assert again > first, "a deleted document that comes back is new"
+
+    # An empty swap is a delete by another name, and ends the arrival the same way.
+    await store.replace_document(ns, doc.id, [], source=doc.source)
+    await store.replace_document(ns, doc.id, items, source=doc.source, document=doc)
+    once_more = await arrival()
+    assert once_more is not None
+    assert once_more > again
 
 
 async def test_lexical_conformance():

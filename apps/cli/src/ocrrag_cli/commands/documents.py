@@ -119,9 +119,9 @@ def _add_listing(parser: argparse.ArgumentParser, *, suppress: bool = False) -> 
     )
     parser.add_argument(
         "--sort",
-        choices=("id", "title", "pages", "chunks"),
+        choices=("id", "title", "pages", "chunks", "added"),
         default=argparse.SUPPRESS if suppress else "id",
-        help="order of the page (default: id)",
+        help="order of the page (default: id; added = newest first)",
     )
     parser.add_argument(
         "--origin",

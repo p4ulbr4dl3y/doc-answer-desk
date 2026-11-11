@@ -58,6 +58,39 @@ describe('a document row', () => {
     vi.clearAllMocks()
   })
 
+  describe('under an order by arrival', () => {
+    // Noon three local days ago: a calendar day that does not depend on the test's zone.
+    const added = new Date()
+    added.setDate(added.getDate() - 3)
+    added.setHours(12, 0, 0, 0)
+    const day = new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      ...(added.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+    }).format(added)
+
+    it('prints the day it was sorted by, after the pages', () => {
+      const { container } = renderRow({
+        document: document({ added_at: added.toISOString() }),
+        showAdded: true,
+      })
+      const meta = container.querySelector('p.numeric')
+      expect(meta?.getAttribute('title')).toBe(`стр. 2–57 · ${day}`)
+      // A screen reader meets the row without the control that explains the bare day.
+      expect(meta?.textContent).toBe(`стр. 2–57 · добавлен ${day}`)
+    })
+
+    it('keeps the date out of a list ordered by anything else', () => {
+      const { container } = renderRow({ document: document({ added_at: added.toISOString() }) })
+      expect(container.querySelector('p.numeric')?.textContent).toBe('стр. 2–57')
+    })
+
+    it('prints no day for a row the server could not date', () => {
+      const { container } = renderRow({ document: document({ added_at: null }), showAdded: true })
+      expect(container.querySelector('p.numeric')?.textContent).toBe('стр. 2–57')
+    })
+  })
+
   it('says whether it is chosen, instead of painting two different colours', () => {
     // The row hands the decision to one class (`row-lift`), which mixes towards the ink:
     // the page ground is darker than the card in the dark theme, so a chosen row painted

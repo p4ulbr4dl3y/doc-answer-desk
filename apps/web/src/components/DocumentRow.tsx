@@ -3,7 +3,7 @@ import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
 import { Button, Checkbox } from '@/components/ui'
-import { hasTag, headingOffer, readerTags, tagLabel } from '@/lib/corpus'
+import { addedLabel, hasTag, headingOffer, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
 import { BOUNDS } from '@/lib/wire'
@@ -25,6 +25,11 @@ type Props = {
    * decides, because it is the only place that can see what the other rows already print.
    */
   sourceLabel?: string
+  /**
+   * Set when the list is ordered by arrival: a row then prints the key it was sorted by.
+   * Under any other order the date decides nothing, so it is not ink (ADR-0095).
+   */
+  showAdded?: boolean
 }
 
 /**
@@ -44,6 +49,7 @@ export function DocumentRow({
   canRename,
   showSource = false,
   sourceLabel,
+  showAdded = false,
 }: Props) {
   const name = documentName(document)
   // The document's own words, or ours: `documentName` prints the server's `display_name`,
@@ -66,9 +72,12 @@ export function DocumentRow({
   // is already labelled is one line of a key the reader did not ask for. The file appears
   // only where it does work - when the name cannot tell two rows apart.
   const source = sourceLabel ?? fileLabel(document.source_name || document.source)
-  const meta = [showSource && file && file !== name ? source : '', pages]
+  const facts = [showSource && file && file !== name ? source : '', pages]
     .filter(Boolean)
     .join(' · ')
+  // The day closes the line the way it closes a sentence: «12 страниц · 3 ноября».
+  const added = showAdded ? addedLabel(document.added_at) : ''
+  const meta = added ? `${facts} · ${added}` : facts
 
   function startEditing() {
     setDraft(name)
@@ -193,7 +202,16 @@ export function DocumentRow({
           // One line: a file name is an identifier, and a mono one wraps inside the word —
           // three lines of it made the rows 99, 99 and 115px tall on a phone.
           <p title={meta} className="numeric mt-0.5 truncate font-mono text-caption text-ink-faint">
-            {meta}
+            {facts}
+            {/* A bare day is clear under «Сначала новые» to the eye; a screen reader meets
+                the row without the control above it, so it is told what the day is. */}
+            {added ? (
+              <>
+                {' · '}
+                <span className="sr-only">добавлен </span>
+                {added}
+              </>
+            ) : null}
           </p>
         ) : null}
 

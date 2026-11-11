@@ -162,6 +162,10 @@ async def replace_document(
     The canonical OCR result is written in the same transaction as the chunks, so
     `document()` can never return blocks that the current index does not cover, and a
     failed ingest leaves neither a new page nor new vectors (ADR-0031).
+
+    The metadata row is deleted and written again, so its `created_at` would say "now" on
+    every re-read. The arrival is read first and handed to the new row: a swap is the same
+    document (store@10, ADR-0095). `FOR UPDATE` keeps two swaps of one document in line.
     """
     for item in items:
         if item.chunk.document_id != document_id:
@@ -175,19 +179,26 @@ async def replace_document(
     delete = sql.SQL("DELETE FROM {table} WHERE ns = %s AND document_id = %s").format(
         table=sql.Identifier(schema.table(store))
     )
+    documents = sql.Identifier(schema.documents_table(store))
+    read_arrival = sql.SQL(
+        "SELECT created_at FROM {documents} WHERE ns = %s AND document_id = %s FOR UPDATE"
+    ).format(documents=documents)
     replace_source = sql.SQL(
         """
-        INSERT INTO {documents} (ns, document_id, source)
-        VALUES (%s, %s, %s)
+        INSERT INTO {documents} (ns, document_id, source, created_at)
+        VALUES (%s, %s, %s, COALESCE(%s::timestamptz, now()))
         ON CONFLICT (ns, document_id) DO UPDATE SET source = EXCLUDED.source
         """
-    ).format(documents=sql.Identifier(schema.documents_table(store)))
+    ).format(documents=documents)
     async with store._connection() as conn:
         async with conn.cursor() as cur:
+            await cur.execute(read_arrival, (ns, document_id))
+            kept = await cur.fetchone()
             await cur.execute(delete, (ns, document_id))
             await canonical.delete_canonical(store, cur, ns, document_id)
             if rows:
-                await cur.execute(replace_source, (ns, document_id, source))
+                arrival = kept[0] if kept else None
+                await cur.execute(replace_source, (ns, document_id, source, arrival))
                 if document is not None:
                     await canonical.write_document(store, cur, ns, document)
         await store._insert_rows(conn, rows)
@@ -220,7 +231,7 @@ _STAT_COLUMNS = sql.SQL(
     CASE WHEN page_count > 0 THEN 0 ELSE chunk_page_from END AS page_from,
     CASE WHEN page_count > 0 THEN page_count - 1 ELSE chunk_page_to END AS page_to,
     source, source_name, content_hash, title, title_source, heading, origin, attrs,
-    page_count
+    page_count, created_at
     """
 )
 

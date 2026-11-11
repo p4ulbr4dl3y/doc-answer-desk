@@ -101,7 +101,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
-| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`), `origin`, `attrs` | `{namespace, documents[], total, next_after, facets}` |
+| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`, `added`), `origin`, `attrs` | `{namespace, documents[], total, next_after, facets}` |
 | `POST` | `/v1/documents` | `multipart/form-data`: `file` (поддерживаемые форматы ниже), `title` (необязательно) | `202 {job_id, state}` |
 | `POST` | `/v1/documents/uploads` | multipart: повторяемое `files`, `titles` — JSON-массив строк в том же порядке | `202 {job_id, state}` |
 | `POST` | `/v1/documents/batch` | `{action, document_ids[], attrs?}` | `202 {job_id, state}` |
@@ -116,15 +116,20 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 имя файла; OCR-заголовок - не название, а предложение, которое человек может принять
 (ADR-0091). Клиент не выводит имя из `source`, хеша или текста.
 
+`added_at` - когда документ впервые попал в индекс (ISO 8601, UTC). Перечитывание,
+переиндексация, переименование и тег её не меняют; удалённый и загруженный заново документ
+- новый (ADR-0095). `null` бывает только у строки, которую стор не хранил.
+
 `origin` можно повторять (любое из значений `connector`, `upload`, `path`, `unknown`);
 `attrs` повторяется в виде `key=value` (должны совпасть все). `facets` возвращает
 доступные значения фильтров.
 
 `q` ищет подстроку без учёта регистра в `title`, `source_name`, `source` и `heading`;
 `sort` упорядочивает уже отфильтрованное множество (`id` - порядок курсора по умолчанию,
-`title` - по имени, `pages` и `chunks` - по убыванию). Оба параметра применяются до
-курсора: `total`, `next_after` и страницы описывают одно и то же множество, поэтому
-поиск по большому корпусу не обрывается на первой загруженной странице.
+`title` - по имени, `pages` и `chunks` - по убыванию, `added` - сначала новые по `added_at`,
+внутри одного момента - по имени). Оба параметра применяются до курсора: `total`,
+`next_after` и страницы описывают одно и то же множество, поэтому поиск по большому
+корпусу не обрывается на первой загруженной странице.
 
 `POST /v1/documents`:
 

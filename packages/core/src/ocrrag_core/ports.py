@@ -149,6 +149,11 @@ class Store(Plugin, Protocol):
         boundary or overlap has touched (ADR-0031). It is optional so a caller that only
         indexes chunks still works; a store must keep it when given and drop it together
         with the chunks, in the same transaction.
+
+        A swap is the same document, not a new one: `DocumentStat.added_at` is set by the
+        write that first makes the document visible (`upsert` included) and a later swap
+        keeps it (store@10, ADR-0095). Only a delete - `delete_document` or an empty
+        `items` - ends it, so a document that comes back afterwards is new again.
         """
         ...
 
@@ -223,7 +228,7 @@ class Store(Plugin, Protocol):
         This is the read side of ingest: a caller that may filter by `document_ids` needs
         a way to learn them. Aggregates come from stored chunks, so the answer can never
         disagree with what `query` can return. An empty namespace yields an empty tuple,
-        not an error.
+        not an error. Every row carries `added_at`, timezone-aware (store@10).
         """
         ...
 
@@ -373,5 +378,5 @@ PORTS: dict[str, type] = {
 # The major version this core implements per port. A bump is a contract change: new
 # members, a conformance assertion, a docs/contracts page and an ADR (store@2 = ADR-0024,
 # store@3 = ADR-0029, store@4 = ADR-0031, store@5 = ADR-0032, store@6 = ADR-0033,
-# store@7 = ADR-0036).
-PROTOCOL_MAJOR: dict[str, int] = {port: 2 for port in PORTS} | {"store": 9}
+# store@7 = ADR-0036, store@10 = ADR-0095).
+PROTOCOL_MAJOR: dict[str, int] = {port: 2 for port in PORTS} | {"store": 10}

@@ -9,8 +9,9 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import AsyncIterator, Generator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -276,16 +277,24 @@ class FakeStore:
     """Brute-force cosine store in a dict."""
 
     name = "fake"
-    protocol_version = "store@9"
+    protocol_version = "store@10"
     settings_model: type[BaseModel] = FakeSettings
     capabilities = Capabilities(incremental=True)
 
-    def __init__(self, dim: int = 8) -> None:
+    def __init__(self, dim: int = 8, clock: Callable[[], datetime] | None = None) -> None:
         self.dim = dim
         self.closed = False
+        # A seam, not a setting: a test that orders by `added_at` must not wait for the wall.
+        self.clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
         self._items: dict[tuple[str, str], ChunkVec] = {}
         self._sources: dict[tuple[str, str], str] = {}
         self._documents: dict[tuple[str, str], Document] = {}
+        self._added: dict[tuple[str, str], datetime] = {}
+
+    def _arrive(self, ns: str, document_id: str) -> None:
+        """The first write names the arrival; a later one is the same document (store@10)."""
+        if (ns, document_id) not in self._added:
+            self._added[(ns, document_id)] = self.clock()
 
     async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self.closed = False
@@ -298,6 +307,7 @@ class FakeStore:
             if len(item.embedding) != self.dim:
                 raise ValueError(f"vector dim {len(item.embedding)} != store dim {self.dim}")
             self._items[(ns, item.chunk.id)] = item
+            self._arrive(ns, item.chunk.document_id)
 
     async def query(
         self,
@@ -349,8 +359,10 @@ class FakeStore:
         self._items = staged
         if items:
             self._sources[(ns, document_id)] = source
+            self._arrive(ns, document_id)
         else:
             self._sources.pop((ns, document_id), None)
+            self._added.pop((ns, document_id), None)
         if items and document is not None:
             if document.id != document_id:
                 raise ValueError("document belongs to another id")
@@ -387,6 +399,7 @@ class FakeStore:
             del self._items[key]
         self._sources.pop((ns, document_id), None)
         self._documents.pop((ns, document_id), None)
+        self._added.pop((ns, document_id), None)
         return len(keys)
 
     async def document_by_hash(self, ns: str, content_hash: str) -> DocumentStat | None:
@@ -446,62 +459,36 @@ class FakeStore:
                 continue
             grouped.setdefault(item.chunk.document_id, []).append(item.chunk)
         return tuple(
-            DocumentStat(
-                document_id=document_id,
-                chunks=len(chunks),
-                page_from=(
-                    0
-                    if (ns, document_id) in self._documents
-                    else min(chunk.page_from for chunk in chunks)
-                ),
-                page_to=(
-                    len(self._documents[(ns, document_id)].pages) - 1
-                    if (ns, document_id) in self._documents
-                    else max(chunk.page_to for chunk in chunks)
-                ),
-                source=self._sources.get((ns, document_id), ""),
-                source_name=(
-                    self._documents[(ns, document_id)].source_name
-                    if (ns, document_id) in self._documents
-                    else ""
-                ),
-                content_hash=(
-                    self._documents[(ns, document_id)].content_hash
-                    if (ns, document_id) in self._documents
-                    else ""
-                ),
-                title=(
-                    self._documents[(ns, document_id)].title
-                    if (ns, document_id) in self._documents
-                    else ""
-                ),
-                title_source=(
-                    self._documents[(ns, document_id)].title_source
-                    if (ns, document_id) in self._documents
-                    else ""
-                ),
-                heading=(
-                    self._documents[(ns, document_id)].heading
-                    if (ns, document_id) in self._documents
-                    else ""
-                ),
-                origin=(
-                    self._documents[(ns, document_id)].origin
-                    if (ns, document_id) in self._documents
-                    else ""
-                ),
-                attrs=(
-                    dict(self._documents[(ns, document_id)].attrs)
-                    if (ns, document_id) in self._documents
-                    else {}
-                ),
-                page_count=(
-                    len(self._documents[(ns, document_id)].pages)
-                    if (ns, document_id) in self._documents
-                    else 0
-                ),
-            )
-            for document_id, chunks in sorted(grouped.items())
+            self._stat(ns, document_id, chunks) for document_id, chunks in sorted(grouped.items())
+        )
+
+    def _stat(self, ns: str, document_id: str, chunks: Sequence[Chunk]) -> DocumentStat:
+        """One listing row: the chunk aggregate, and the canonical metadata when it is kept."""
+        key = (ns, document_id)
+        stat = DocumentStat(
+            document_id=document_id,
+            chunks=len(chunks),
+            page_from=min(chunk.page_from for chunk in chunks),
+            page_to=max(chunk.page_to for chunk in chunks),
+            source=self._sources.get(key, ""),
+            added_at=self._added.get(key),
+        )
+        document = self._documents.get(key)
+        if document is None:
+            return stat
+        return stat.model_copy(
+            update={
+                "page_from": 0,
+                "page_to": len(document.pages) - 1,
+                "page_count": len(document.pages),
+                "source_name": document.source_name,
+                "content_hash": document.content_hash,
+                "title": document.title,
+                "title_source": document.title_source,
+                "heading": document.heading,
+                "origin": document.origin,
+                "attrs": dict(document.attrs),
+            }
         )
 
     async def document_stat(self, ns: str, document_id: str) -> DocumentStat | None:
