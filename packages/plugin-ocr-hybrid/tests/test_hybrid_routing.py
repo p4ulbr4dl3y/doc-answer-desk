@@ -142,7 +142,8 @@ async def test_unhealthy_spacing_digital_pdf_falls_back_to_ocr():
     await engine.to_document(raw)
 
     assert len(fast.calls) == 1, "unhealthy spacing PDF must fall back to OCR"
-    assert len(vlm.calls) == 0
+    # The fake's tiny box does not cover the actual rendered text on this page.
+    assert len(vlm.calls) == 1
 
     await engine.aclose()
 

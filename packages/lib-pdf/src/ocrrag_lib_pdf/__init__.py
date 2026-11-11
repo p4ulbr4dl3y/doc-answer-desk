@@ -1,5 +1,6 @@
 """Rasterising and extracting PDF and image documents for viewers and OCR engines."""
 
+from .completeness import pdf_raster_fractions, raster_coverage_reason
 from .digital import (
     DigitalPageInput,
     DigitalSpan,
@@ -47,7 +48,9 @@ __all__ = [
     "normalize_pdf_text",
     "page_count",
     "page_size",
+    "pdf_raster_fractions",
     "preprocess_png_bytes",
     "preprocess_raster",
+    "raster_coverage_reason",
     "render_page",
 ]

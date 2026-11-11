@@ -22,6 +22,8 @@ ADR — исторические решения с контекстом, а не
 - [ADR-0076](adr/0076-frozen-local-backends.md) — состояние приложения живёт в services; локальные бэкенды — frozen
 - [ADR-0089](adr/0089-many-sources-one-connector.md) — много источников — один коннектор с именованными точками
 
+- [ADR-0093](adr/0093-ocr-quality-gate.md) — явный провал качества OCR блокирует индексацию
+
 ## Хранилище, документы, задания и развёртывание
 
 - [ADR-0002](adr/0002-store-backends.md) — store backends — pgvector primary, sqlite-vec for tests

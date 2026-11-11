@@ -43,7 +43,11 @@ async def test_pdf_becomes_pages_with_pixel_geometry() -> None:
     assert doc.id == sha[:16]
     assert doc.content_hash == sha
     assert doc.source == "акт.pdf"
-    assert doc.attrs == {"ocr": "paddle", "size": "tiny", "dpi": "72"}
+    assert {k: v for k, v in doc.attrs.items() if not k.startswith("ocr.confidence.")} == {
+        "ocr": "paddle",
+        "size": "tiny",
+        "dpi": "72",
+    }
     assert len(doc.pages) == 2
     assert len(recognizer.calls) == 2
     assert all(png.startswith(b"\x89PNG") for png in recognizer.calls)
