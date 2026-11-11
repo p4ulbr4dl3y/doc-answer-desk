@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { can, documentsOf, useCorpusIndex, useMe, useUpdateDocumentMeta } from '@/api/queries'
 import { DocumentRow } from '@/components/DocumentRow'
@@ -8,6 +8,7 @@ import { CorpusControls } from './corpus/Controls'
 import { FacetBar } from './corpus/Facets'
 import { SelectionBar } from './corpus/SelectionBar'
 import { useBulkJob } from './corpus/useBulkJob'
+import { useCorpusQuery } from './corpus/useCorpusQuery'
 import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
 import {
   encodeTag,
@@ -41,7 +42,7 @@ export function CorpusScreen() {
   const search = useSearch({ from: '/corpus' })
   const meta = useUpdateDocumentMeta()
 
-  const [query, setQuery] = useState('')
+  const { query, setQuery, needle } = useCorpusQuery(search.q, navigate)
   // Ordering lives in the URL with the filters: a link that names a corpus page has to
   // mean the same list to the person who opens it.
   const sort = search.sort ?? DEFAULT_CORPUS_SORT
@@ -53,10 +54,6 @@ export function CorpusScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
   const inset = useChromeInset()
-
-  // The server does the search; a deferred value keeps typing responsive without
-  // inventing a debounce timer or searching only the pages already on screen.
-  const needle = useDeferredValue(query.trim())
 
   // The chips live in the URL, so a link means the same list to whoever opens it. They are
   // also the server's parameters: the list arrives already narrowed, with `total` and the

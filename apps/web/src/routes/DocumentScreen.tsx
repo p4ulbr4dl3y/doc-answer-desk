@@ -1,7 +1,6 @@
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
 
 import { can, useMe } from '@/api/queries'
-import type { ViewMode } from '@/components/DocumentView'
 import { Button, EmptyState, ErrorNotice, Spinner } from '@/components/ui'
 import { DocumentErrors, ReviewCard, ScanBar } from '@/features/document/components/DocumentNotices'
 import { DocumentHeader } from '@/features/document/components/DocumentHeader'
@@ -66,7 +65,7 @@ export function DocumentScreen() {
     refetchReview: () => void review.refetch(),
   })
   const find = useDocumentFind(document.blocks)
-  const panes = useDocumentPanes(documentId, canonical)
+  const panes = useDocumentPanes(documentId, canonical, scanAvailable, search.view, navigate)
   const panels = useDocumentPanels()
   const nav = useDocumentNav({
     documentId,
@@ -95,7 +94,7 @@ export function DocumentScreen() {
     outlinePanelRef: panels.outlinePanelRef,
   })
 
-  const mode: ViewMode = scanAvailable ? panes.viewMode : 'text'
+  const mode = panes.viewMode
 
   usePageTitle(title || 'Документ')
 
@@ -124,6 +123,7 @@ export function DocumentScreen() {
     onReread: editor.readAgain,
     isDirty: editor.isDirty,
     onDirtyChange: editor.setIsDirty,
+    leaveGuard: editor.leaveGuard,
     onRegisterSave: editor.registerSave,
     onSaveCurrent: editor.saveCurrent,
     region: editor.region,

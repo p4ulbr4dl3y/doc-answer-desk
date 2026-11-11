@@ -40,6 +40,7 @@ export type PageEditing = {
   onReread: (index: number) => () => Promise<void>
   isDirty?: boolean
   onDirtyChange?: (dirty: boolean) => void
+  leaveGuard?: { confirm: () => void; cancel: () => void } | null
   onRegisterSave?: (fn: (() => Promise<void>) | null) => void
   onSaveCurrent?: () => Promise<void>
   region?: { index: number; box: RegionBox } | null

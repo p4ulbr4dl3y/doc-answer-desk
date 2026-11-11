@@ -51,6 +51,8 @@ export const DEFAULT_CORPUS_SORT: CorpusSortOption = 'added'
 
 export type CorpusSearch = {
   limit: number
+  /** Substring filter on document title or source file name. */
+  q?: string
   /** Omitted means the default order, so a plain `/corpus` stays canonical. */
   sort?: CorpusSortOption
   /** `upload`, `connector`, `path`: how bytes entered the index. */
@@ -62,6 +64,8 @@ export type CorpusSearch = {
 export type DocumentSearch = {
   page_from?: number
   page_to?: number
+  /** Omitted means `text`, so canonical and cited links carry no mode noise. */
+  view?: 'scan' | 'split'
 }
 
 export type QueueSearch = {
@@ -133,6 +137,9 @@ export function limitValue(value: unknown): number {
 
 export function corpusSearch(raw: Raw): CorpusSearch {
   const search: CorpusSearch = { limit: limitValue(raw.limit) }
+  const q = cursorValue(raw.q)
+  if (q) search.q = q
+  else if (raw.q !== undefined) search.q = undefined
   const sort = first(raw.sort)
   if (typeof sort === 'string' && CORPUS_SORTS.includes(sort as CorpusSortOption)) {
     search.sort = sort as CorpusSortOption
@@ -168,6 +175,9 @@ export function documentSearch(raw: Raw): DocumentSearch {
     search.page_from = Math.min(start, end)
     search.page_to = Math.max(start, end)
   }
+  const view = first(raw.view)
+  if (view === 'scan' || view === 'split') search.view = view
+  else if (raw.view !== undefined) search.view = undefined
   return search
 }
 

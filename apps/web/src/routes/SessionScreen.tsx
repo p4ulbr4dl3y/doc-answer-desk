@@ -17,6 +17,7 @@ import { useSessionScroll } from '@/features/session/hooks/useSessionScroll'
 import { useSessionSources } from '@/features/session/hooks/useSessionSources'
 import { useSessionTurns } from '@/features/session/hooks/useSessionTurns'
 import { useFeedbackAvailability } from '@/features/session/hooks/useFeedbackAvailability'
+import { useDraft } from '@/hooks/useDraft'
 import { useIndexWorthIt } from '@/hooks/useIndexWorthIt'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { isCancelled } from '@/lib/errors'
@@ -45,7 +46,7 @@ export function SessionScreen() {
   // The corpus list backs the scope picker. Citations do not read it: they carry their own
   // names, so a dialogue whose sources are on another page asks for nothing.
   const corpus = useDocuments(undefined, 200)
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`session:${sessionId}`)
   const allowed = can(me.data, 'ask')
   const turns = useSessionTurns({ detail, live: ask.live })
   const feedback = useFeedbackAvailability(sessionId, allowed, turns.session?.started_at)
@@ -59,7 +60,6 @@ export function SessionScreen() {
     navigate,
     docs: params.docs,
     strict: params.strict,
-    text,
     corpus,
   })
   const {
@@ -104,11 +104,7 @@ export function SessionScreen() {
     void navigate({
       to: '/chat/$sessionId',
       params: { sessionId },
-      search: (prev) => {
-        const next = { ...prev }
-        delete next.q
-        return next
-      },
+      search: (prev) => ({ ...prev, q: undefined }),
       ...KEEP_PLACE,
     })
     follow()

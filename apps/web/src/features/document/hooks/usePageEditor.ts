@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
+import { useBlocker } from '@tanstack/react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   useDeletePageLayout,
@@ -41,6 +42,29 @@ export function usePageEditor({
   /** Whether the active page draft has unsaved changes. */
   const [isDirty, setIsDirty] = useState(false)
   const saveRef = useRef<(() => Promise<void>) | null>(null)
+  const unsaved = editing !== null && isDirty
+
+  useEffect(() => {
+    if (!unsaved) return
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [unsaved])
+
+  // Leaving the document, shifting its page window, or switching `view` (`scan` / `split`)
+  // unmounts `<PageEditor>` and would drop an unsaved draft unless confirmed.
+  const blocker = useBlocker({
+    disabled: !unsaved,
+    enableBeforeUnload: false,
+    withResolver: true,
+    shouldBlockFn: () => unsaved,
+  })
+  const leaveGuard =
+    blocker.status === 'blocked'
+      ? { confirm: () => blocker.proceed(), cancel: () => blocker.reset() }
+      : null
 
   const registerSave = useCallback((fn: (() => Promise<void>) | null) => {
     saveRef.current = fn
@@ -162,6 +186,7 @@ export function usePageEditor({
     region,
     isDirty,
     setIsDirty,
+    leaveGuard,
     registerSave,
     saveCurrent,
     openEditor,

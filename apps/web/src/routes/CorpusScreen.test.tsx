@@ -25,9 +25,10 @@ vi.mock('@/api/queries', () => ({
 }))
 
 const params = vi.hoisted(() => ({ search: {} as Record<string, unknown> }))
+const navigateMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
   useSearch: () => params.search,
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
     <a href={to}>{children}</a>
@@ -310,5 +311,26 @@ describe('the documents screen', () => {
 
       expect(screen.queryByRole('button', { name: /Назвать по заголовку/ })).toBeNull()
     })
+  })
+
+  it('restores the document search query from URL and syncs edits back to ?q=', async () => {
+    const user = userEvent.setup()
+    params.search = { q: 'договор' }
+    given([document('a1')], 1)
+    render(<CorpusScreen />)
+
+    const input = screen.getByRole('searchbox', { name: 'Найти документ' })
+    expect(input).toHaveValue('договор')
+    expect(hooks.useCorpusIndex).toHaveBeenCalledWith('договор', 'added', undefined, true, {
+      attrs: undefined,
+      origins: undefined,
+    })
+
+    await user.clear(input)
+    await user.type(input, 'акт')
+    const lastCall = navigateMock.mock.calls.at(-1)?.[0] as {
+      search: (prev: Record<string, unknown>) => Record<string, unknown>
+    }
+    expect(lastCall.search({ limit: 100 })).toMatchObject({ limit: 100, q: 'акт' })
   })
 })
