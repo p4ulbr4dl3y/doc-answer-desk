@@ -175,3 +175,34 @@ describe('JobFiles', () => {
     expect(screen.getByText(/Файл уже в работе или обработан/)).toBeInTheDocument()
   })
 })
+
+describe('how a finished file was read', () => {
+  const report = (read: Record<string, number>) =>
+    ({ document_id: 'doc-0', pages: 14, chunks: 3, read }) as unknown as JobStatus['documents'][0]
+
+  it('prints the count by path after the pages, so a quick-only scan is noticed here', () => {
+    render(
+      <JobFiles
+        job={job([unit(0, 'done', { document_id: 'doc-0' })], {
+          state: 'done',
+          documents: [report({ digital: 2, fast: 11, vlm: 1 })],
+        })}
+      />,
+    )
+
+    expect(screen.getByText(/из файла 2 · быстро 11 · точно 1/)).toBeInTheDocument()
+  })
+
+  it('prints nothing on a pipeline that reads one way only', () => {
+    render(
+      <JobFiles
+        job={job([unit(0, 'done', { document_id: 'doc-0' })], {
+          state: 'done',
+          documents: [report({ digital: 0, fast: 0, vlm: 0 })],
+        })}
+      />,
+    )
+
+    expect(screen.queryByText(/быстро|точно|из файла/)).toBeNull()
+  })
+})

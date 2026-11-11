@@ -1,5 +1,6 @@
 /** What the uploader accepts before a byte reaches the server. */
 
+import { formatBytes } from './format'
 import { BOUNDS, UPLOAD_MEDIA_TYPES } from './wire'
 
 // Both are the server's: `MAX_UPLOAD_BYTES` and `UPLOAD_MEDIA_TYPES` from `lib-storage`,
@@ -7,6 +8,59 @@ import { BOUNDS, UPLOAD_MEDIA_TYPES } from './wire'
 // file the API refuses; narrower, and a supported format is never offered at all (ADR-0077).
 export const MAX_UPLOAD_BYTES = BOUNDS.maxUploadBytes
 export const UPLOAD_MIME_TYPES = UPLOAD_MEDIA_TYPES
+
+type UploadType = (typeof UPLOAD_MEDIA_TYPES)[number]
+
+/**
+ * Each format the server takes: the suffixes a file of it carries, and what a person calls
+ * it. Keyed by the generated list, so a format the server gains does not compile until it
+ * has both — the picker, the check and every sentence about formats read this one table.
+ */
+const FORMATS: Record<UploadType, { suffixes: readonly string[]; word: string }> = {
+  'application/pdf': { suffixes: ['.pdf'], word: 'PDF' },
+  'image/png': { suffixes: ['.png'], word: 'изображения' },
+  'image/jpeg': { suffixes: ['.jpg', '.jpeg'], word: 'изображения' },
+  'image/webp': { suffixes: ['.webp'], word: 'изображения' },
+  'image/tiff': { suffixes: ['.tif', '.tiff'], word: 'изображения' },
+  'image/bmp': { suffixes: ['.bmp'], word: 'изображения' },
+  'image/gif': { suffixes: ['.gif'], word: 'изображения' },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
+    suffixes: ['.docx'],
+    word: 'Word',
+  },
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+    suffixes: ['.xlsx'],
+    word: 'Excel',
+  },
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': {
+    suffixes: ['.pptx'],
+    word: 'PowerPoint',
+  },
+  'text/csv': { suffixes: ['.csv'], word: 'CSV' },
+  'text/markdown': { suffixes: ['.md', '.markdown'], word: 'Markdown' },
+  'text/html': { suffixes: ['.html', '.htm'], word: 'HTML' },
+  'text/plain': { suffixes: ['.txt'], word: 'текст' },
+}
+const SUFFIXES = UPLOAD_MEDIA_TYPES.flatMap((type) => FORMATS[type].suffixes)
+
+/** The file picker's `accept`: every type and every suffix, so the dialog hides the rest. */
+export const UPLOAD_ACCEPT = UPLOAD_MEDIA_TYPES.flatMap((type) => [
+  type,
+  ...FORMATS[type].suffixes,
+]).join(',')
+
+/**
+ * The formats in a reader's words: «PDF, изображения, Word, … и текст».
+ *
+ * Seven kinds of image are one word, and the list is built from what the server takes: the
+ * screen used to say «PDF, PNG или JPEG» while the picker offered fourteen formats, so a
+ * person holding a Word file was told, in writing, not to try.
+ */
+export function uploadFormats(): string {
+  const words = [...new Set(UPLOAD_MEDIA_TYPES.map((type) => FORMATS[type].word))]
+  const last = words.pop()
+  return words.length > 0 ? `${words.join(', ')} и ${last}` : (last ?? '')
+}
 
 /**
  * One row of "to be added", whichever way it came in.
@@ -50,8 +104,35 @@ export function draftName(draft: UploadDraft): string {
   return draft.kind === 'file' ? draft.file.name : draft.label
 }
 
+/**
+ * Whether the server could take this file, by its type or — failing that — its suffix.
+ *
+ * The browser's type is the operating system's opinion: Windows calls a `.csv` an Excel
+ * sheet and gives a `.md` no type at all. The server decides by the bytes with the name as
+ * a hint, so a known suffix is enough to let the file through to the judge that counts.
+ */
 export function isAllowedUpload(file: File): boolean {
-  return (UPLOAD_MIME_TYPES as readonly string[]).includes(file.type)
+  if ((UPLOAD_MIME_TYPES as readonly string[]).includes(file.type)) return true
+  const name = file.name.toLowerCase()
+  return SUFFIXES.some((suffix) => name.endsWith(suffix))
+}
+
+/** Why a file did not make the list: the two reasons call for different next steps. */
+export type Refusal = { name: string; why: 'format' | 'size' }
+
+/** What to say about the files that were not taken, one sentence per reason. */
+export function refusalNote(refused: readonly Refusal[]): string | null {
+  const names = (why: Refusal['why']) =>
+    refused.filter((each) => each.why === why).map((each) => each.name)
+  const format = names('format')
+  const size = names('size')
+  const parts = [
+    format.length > 0
+      ? `Формат не подходит: ${format.join(', ')}. Подойдут ${uploadFormats()}.`
+      : '',
+    size.length > 0 ? `Больше ${formatBytes(MAX_UPLOAD_BYTES)}: ${size.join(', ')}.` : '',
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(' ') : null
 }
 
 export function uploadDraft(file: File): FileDraft {
@@ -71,13 +152,13 @@ export function uploadDraft(file: File): FileDraft {
 export function addUploads(
   current: readonly UploadDraft[],
   files: readonly File[],
-): { drafts: UploadDraft[]; rejected: string[] } {
+): { drafts: UploadDraft[]; rejected: Refusal[] } {
   const known = new Set(current.map((draft) => draft.id))
   const drafts: UploadDraft[] = []
-  const rejected: string[] = []
+  const rejected: Refusal[] = []
   for (const file of files) {
     if (!isAllowedUpload(file) || file.size > MAX_UPLOAD_BYTES) {
-      rejected.push(file.name)
+      rejected.push({ name: file.name, why: isAllowedUpload(file) ? 'size' : 'format' })
       continue
     }
     const draft = uploadDraft(file)

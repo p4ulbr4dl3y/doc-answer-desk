@@ -1466,6 +1466,7 @@ export interface components {
              */
             origin: "" | "connector" | "upload" | "path";
             pages: number;
+            read?: components["schemas"]["ReadingCounts"];
             source: string;
             /** @default  */
             source_name: string;
@@ -1524,6 +1525,8 @@ export interface components {
             processed: number;
             /** @default  */
             reread_id: string;
+            /** @default false */
+            reread_thorough: boolean;
             /** @default  */
             retry_of: string;
             /** @default  */
@@ -1722,6 +1725,15 @@ export interface components {
             ocr_thorough: boolean;
             pipeline_hash: string;
             stages: components["schemas"]["StageInfo"][];
+        };
+        /** ReadingCounts */
+        ReadingCounts: {
+            /** @default 0 */
+            digital: number;
+            /** @default 0 */
+            fast: number;
+            /** @default 0 */
+            vlm: number;
         };
         /** RegionReport */
         RegionReport: {

@@ -17,7 +17,8 @@ import {
   jobStateLabel,
   pageLabel,
 } from '@/lib/format'
-import { etaLabel, isRetryable, isRunning, jobTone } from '@/lib/jobs'
+import { etaLabel, isRetryable, isRunning, jobKindNote, jobTone } from '@/lib/jobs'
+import { readingCountsLabel } from '@/lib/reading'
 import { listsFiles } from '@/lib/jobUnits'
 
 import { type JobFileActions, JobFiles } from './JobFiles'
@@ -55,6 +56,7 @@ export function JobRow({
 }: JobRowProps) {
   const panel = useId()
   const running = isRunning(job)
+  const stageNote = running && job.stage ? jobStageLabel(job.stage) : ''
   const percent =
     job.total && job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0
   const count =
@@ -122,8 +124,9 @@ export function JobRow({
               className="numeric block truncate font-mono text-caption text-ink-faint"
               title={formatDate(job.created_at) || undefined}
             >
-              {formatWhen(job.created_at)}
-              {running && job.stage ? ` · ${jobStageLabel(job.stage)}` : null}
+              {[formatWhen(job.created_at), jobKindNote(job), stageNote]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </span>
         </button>
@@ -214,7 +217,9 @@ function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
                   {name}
                 </Link>
                 <span className="numeric font-mono text-caption text-ink-faint">
-                  {pageLabel(0, Math.max(0, report.pages - 1))}
+                  {[pageLabel(0, Math.max(0, report.pages - 1)), readingCountsLabel(report.read)]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </li>
             )

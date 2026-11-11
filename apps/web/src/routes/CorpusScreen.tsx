@@ -29,8 +29,8 @@ import {
   elideUnderNames,
   fileLabel,
 } from '@/lib/format'
-import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
-import type { CorpusSortOption } from '@/lib/search'
+import { CORPUS_PAGE_SIZE, CORPUS_SORTS, type CorpusSortOption } from '@/lib/search'
+import { uploadFormats } from '@/lib/upload'
 import { useChromeInset } from '@/hooks/useChromeInset'
 import { usePageTitle } from '@/hooks/usePageTitle'
 
@@ -369,7 +369,7 @@ export function CorpusScreen() {
               ) : undefined
             }
           >
-            Подойдут PDF, PNG и JPEG.
+            {canEdit ? `Подойдут ${uploadFormats()}.` : 'Здесь появятся загруженные документы.'}
           </EmptyState>
         )
       ) : null}
