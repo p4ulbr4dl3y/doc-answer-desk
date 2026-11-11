@@ -9,7 +9,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 BlockType = Literal[
     "text",
@@ -279,7 +279,9 @@ class DocumentStat(Spec):
     ADR-0033). `origin` separates uploaded documents from connector entries so a scan can
     tell a deleted file from a file that never belonged to the connector. `attrs` is what
     `update_document_meta` can change after ingest: tags a reader puts on a document
-    without re-reading its bytes (store@7, ADR-0036).
+    without re-reading its bytes (store@7, ADR-0036). `added_at` is when the document first
+    entered the namespace (store@10, ADR-0095): a re-read, a re-chunk, a rename and a tag keep
+    it, and only a delete ends it. `None` is a row nobody stored, never a stored document.
     """
 
     document_id: str
@@ -297,6 +299,7 @@ class DocumentStat(Spec):
     heading: str = ""
     origin: SourceKind = ""
     attrs: dict[str, str] = Field(default_factory=dict)
+    added_at: AwareDatetime | None = None
 
 
 class DocumentChunks(Spec):

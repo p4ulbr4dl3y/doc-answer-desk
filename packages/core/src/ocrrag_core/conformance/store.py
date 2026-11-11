@@ -149,9 +149,16 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert stats[0].document_id == "doc-a"
     assert stats[0].chunks == 3, "document_stats must count stored chunks"
     assert (stats[0].page_from, stats[0].page_to) == (0, 0), "document_stats lost the page range"
+    # --- arrival (store@10, ADR-0095): set once, kept by every later write ----
+    arrived = stats[0].added_at
+    assert arrived is not None, "document_stats must say when the document arrived"
+    assert arrived.utcoffset() is not None, "added_at must be timezone-aware"
 
     await store.upsert(ns, items)
     assert await store.count(ns) == 3, "upsert must be idempotent per chunk id"
+    assert (await store.document_stats(ns))[0].added_at == arrived, (
+        "a repeated upsert must not move the arrival"
+    )
 
     probe = items[0].embedding
     hits = await store.query(ns, probe, 2)
@@ -172,6 +179,10 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
         "document_stats must list every document once, ordered by id"
     )
     assert [stat.chunks for stat in listed] == [3, 2], "document_stats counted wrong chunks"
+    assert listed[0].added_at == arrived, "a new document must not move another one's arrival"
+    later = listed[1].added_at
+    assert later is not None, "every listed document must carry its arrival"
+    assert later >= arrived, "a document written later cannot have arrived earlier"
 
     await store.replace_document(
         ns, "doc-src", seed_items("doc-src", 2, store.dim), source="act.txt"
@@ -219,7 +230,11 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     replaced = seed_items("doc-a", 2, store.dim)
     await store.replace_document(ns, "doc-a", replaced)
     assert await store.count(ns) == 4, "replace_document must swap chunks, not append"
-    assert (await store.document_stats(ns))[0].chunks == 2, "document_stats kept stale chunks"
+    swapped_stat = (await store.document_stats(ns))[0]
+    assert swapped_stat.chunks == 2, "document_stats kept stale chunks"
+    assert swapped_stat.added_at == arrived, (
+        "replace_document swaps the chunks of the same document: the arrival must survive it"
+    )
     swapped = await store.query(ns, replaced[0].embedding, 10, StoreFilter(document_ids=("doc-a",)))
     assert len(swapped) == 2, "replace_document left stale chunks behind"
     await store.replace_document(ns, "doc-a", [])
@@ -270,6 +285,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert canon.page_from == 0, "document_stats lost the first page"
     assert canon.page_to == 1, "document_stats lost the last page"
     assert canon.page_count == 2, "document_stats lost the canonical page count"
+    assert canon.added_at is not None, "a canonical document must carry its arrival"
 
     # `document_by_hash` is what makes an upload idempotent: the bytes are the identity,
     # so the same hash must find the same document, and an unknown or empty hash must not
@@ -278,6 +294,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert by_hash is not None, "document_by_hash did not find the document with these bytes"
     assert by_hash.document_id == doc.id, "document_by_hash returned another document"
     assert by_hash.chunks == canon.chunks, "document_by_hash lost the chunk count"
+    assert by_hash.added_at == canon.added_at, "document_by_hash lost the arrival"
     assert await store.document_by_hash(ns, "b" * 64) is None, (
         "document_by_hash matched an unknown hash"
     )
@@ -290,6 +307,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert renamed.title_source == "uploader", "a typed name is marked as uploaded"
     assert renamed.heading == doc.heading, "a rename must keep the OCR heading"
     assert renamed.attrs == doc.attrs, "a rename must not touch the tags"
+    assert renamed.added_at == canon.added_at, "a rename must not move the arrival"
     after_rename = await store.document(ns, doc.id)
     assert after_rename is not None, "a renamed document stopped being canonical"
     assert (after_rename.title, after_rename.title_source) == ("Акт за октябрь", "uploader"), (
@@ -302,6 +320,7 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
         "update_document_meta must merge tags instead of replacing them"
     )
     assert tagged.title == "Акт за октябрь", "tagging must not touch the name"
+    assert tagged.added_at == canon.added_at, "a tag must not move the arrival"
     found = await store.query(ns, probe, 10, StoreFilter(attrs={"collection": "2026"}))
     assert {hit.chunk.document_id for hit in found} == {doc.id}, (
         "a tag must reach the chunks, because StoreFilter(attrs=...) filters chunks"
@@ -337,9 +356,19 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert await store.document(ns, doc.id) is None, (
         "a chunk-only replace must not keep a stale canonical document"
     )
+    rechunked = await store.document_stat(ns, doc.id)
+    assert rechunked is not None, "a chunk-only replace lost the document"
+    assert rechunked.added_at == canon.added_at, (
+        "dropping the canonical text is still the same document: the arrival must survive"
+    )
 
     await store.replace_document(
         ns, doc.id, seed_items(doc.id, 1, store.dim), source=doc.source, document=doc
+    )
+    reread = await store.document_stat(ns, doc.id)
+    assert reread is not None, "a re-read lost the document"
+    assert reread.added_at == canon.added_at, (
+        "a re-read writes the canonical document again: the arrival must survive it"
     )
     await store.delete_document(ns, doc.id)
     assert await store.document(ns, doc.id) is None, (

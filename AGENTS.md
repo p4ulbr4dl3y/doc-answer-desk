@@ -5,7 +5,7 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 ## Читать в этом порядке
 1. `docs/CONVENTIONS.md` — git, тесты, код, зависимости, доки, CI, правила сессий. **Обязательно.**
 2. `docs/tasks/<свой-id>.md` — scope и DoD твоей задачи.
-3. `docs/contracts/ports@2.md` (для `store` — `docs/contracts/ports@9.md`) + `packages/core/src/ocrrag_core/ports.py` — контракты.
+3. `docs/contracts/ports@2.md` (для `store` — `docs/contracts/ports@10.md`) + `packages/core/src/ocrrag_core/ports.py` — контракты.
 4. `docs/adr/` — принятые решения.
 5. `docs/ARCHITECTURE.md` — fitness functions (ARCH0xx): что линтер запретит.
 6. Правишь `apps/web` — `docs/DESIGN.md`: законы интерфейса и чек-лист (`make design`).
