@@ -3,7 +3,7 @@ import { useState } from 'react'
 
 import type { DocumentInfo } from '@/api/types'
 import { Button, Checkbox } from '@/components/ui'
-import { hasTag, readerTags, tagLabel } from '@/lib/corpus'
+import { hasTag, headingOffer, readerTags, tagLabel } from '@/lib/corpus'
 import type { Tag } from '@/lib/corpus'
 import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
 import { BOUNDS } from '@/lib/wire'
@@ -49,6 +49,10 @@ export function DocumentRow({
   // The document's own words, or ours: `documentName` prints the server's `display_name`,
   // and the row sets it in mono exactly when that name is the stored file.
   const fromFile = name === fileLabel(document.source_name || document.source)
+  // What the OCR read as the document's heading, while nobody has named the document. It
+  // is the page's words, not ours and not a name: printed under the name so a row called
+  // `scan_0041.pdf` can be recognised, and one press away from becoming the name.
+  const offer = headingOffer(document)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const [busy, setBusy] = useState(false)
@@ -144,6 +148,19 @@ export function DocumentRow({
             <Button variant="ghost" size="sm" onClick={cancelEditing} disabled={busy}>
               Отмена
             </Button>
+            {/* The offer is made where the name is being decided, and only fills the field:
+                a heading with a misread letter is corrected before it is saved, not after. */}
+            {offer && draft.trim() !== offer ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDraft(offer)}
+                disabled={busy}
+                title={offer}
+              >
+                Взять заголовок
+              </Button>
+            ) : null}
           </form>
         ) : (
           <Link
@@ -164,6 +181,13 @@ export function DocumentRow({
             {name}
           </Link>
         )}
+
+        {offer && !editing ? (
+          <p title={offer} className="mt-0.5 truncate text-small text-ink-soft">
+            <span className="sr-only">Заголовок в документе: </span>
+            {offer}
+          </p>
+        ) : null}
 
         {meta ? (
           // One line: a file name is an identifier, and a mono one wraps inside the word —

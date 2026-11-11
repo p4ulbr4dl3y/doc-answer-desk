@@ -5,6 +5,7 @@ import {
   encodeTag,
   filterParams,
   hasTag,
+  headingOffer,
   isFiltering,
   originFacets,
   originLabel,
@@ -155,5 +156,28 @@ describe('chips', () => {
     expect(isFiltering({ origins: [], tags: [] })).toBe(false)
     expect(isFiltering({ origins: ['path'], tags: [] })).toBe(true)
     expect(isFiltering({ origins: [], tags: [{ key: 'a', value: '' }] })).toBe(true)
+  })
+})
+
+describe('headingOffer', () => {
+  it('offers the heading of a document nobody named', () => {
+    expect(
+      headingOffer({ display_name: 'scan.pdf', title: 'Акт', title_source: 'ocr', heading: 'Акт' }),
+    ).toBe('Акт')
+  })
+
+  it('reads the OCR title where an older row has no heading of its own', () => {
+    expect(headingOffer({ display_name: 'scan.pdf', title: 'Акт', title_source: '' })).toBe('Акт')
+  })
+
+  it('ends with a typed name, even one equal to the heading', () => {
+    expect(
+      headingOffer({ display_name: 'Акт', title: 'Акт', title_source: 'uploader', heading: 'Акт' }),
+    ).toBe('')
+  })
+
+  it('has nothing to add where the heading is already the name on screen', () => {
+    expect(headingOffer({ display_name: 'Акт', title: 'Акт', title_source: 'ocr' })).toBe('')
+    expect(headingOffer({ display_name: 'scan.pdf', title: '', title_source: '' })).toBe('')
   })
 })

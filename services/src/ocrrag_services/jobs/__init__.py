@@ -21,6 +21,8 @@ from .model import (
     JobRetryActive,
     JobState,
     JobUnit,
+    JobUnitConflict,
+    JobUnitNotFound,
     UnitState,
 )
 from .registry import (
@@ -30,6 +32,7 @@ from .registry import (
     JobRegistry,
 )
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost
+from .unit_ops import UnitView, unit_views
 
 __all__ = [
     "DEFAULT_JOBS_ROOT",
@@ -49,7 +52,11 @@ __all__ = [
     "JobRetryActive",
     "JobState",
     "JobUnit",
+    "JobUnitConflict",
+    "JobUnitNotFound",
     "LeaseLost",
     "UnitState",
+    "UnitView",
     "open_jobs_ledger",
+    "unit_views",
 ]

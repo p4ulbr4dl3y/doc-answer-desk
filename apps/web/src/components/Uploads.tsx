@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import { BOUNDS, UPLOAD_MEDIA_TYPES } from '@/lib/wire'
 import { fileName, formatBytes, plural } from '@/lib/format'
 import type { Uploads } from '@/hooks/uploads'
+import { sourceAddresses } from '@/lib/sources'
+import { draftName, fileDrafts, sourceDrafts } from '@/lib/upload'
 
 import { buttonClass } from './button'
 import { Button, Card, CloseButton, ErrorNotice } from './ui'
@@ -67,63 +69,80 @@ export function UploadButton({
 }
 
 /**
- * The files chosen and not yet sent: one row each, a name, a size, and the title the
- * corpus will show. It sits under the page's header, where the reader just pressed the
- * button, and disappears when the last file is sent.
+ * The files chosen and not yet sent: one row each, a name, where it comes from, and the
+ * title the corpus will show. It sits under the page's header, where the reader just
+ * pressed the button, and disappears when the last file is sent.
+ *
+ * A file from the folder is a row like any other (ADR-0090). It has no size to print —
+ * the connector holds the bytes — so the same place says where it is from, and two of
+ * them with one name print their addresses, as they do in the folder's own list.
  */
 export function DraftList({ uploads }: { uploads: Uploads }) {
   const { drafts } = uploads
   if (drafts.length === 0) return null
-  const bytes = drafts.reduce((sum, draft) => sum + draft.file.size, 0)
+  const files = fileDrafts(drafts)
+  const bytes = files.reduce((sum, draft) => sum + draft.file.size, 0)
+  const addressOf = sourceAddresses(sourceDrafts(drafts))
   const countLabel = `${drafts.length} ${plural(drafts.length, 'файл', 'файла', 'файлов')}`
 
   return (
     <Card label="Файлы к загрузке">
       <ul className="divide-y divide-rule">
-        {drafts.map((draft) => (
-          <li key={draft.id} className="space-y-1 px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-small text-ink"
-                title={draft.file.name}
-              >
-                {fileName(draft.file.name)}
-              </span>
-              {uploads.busy ? (
-                <span className="shrink-0 font-mono text-caption text-ink-faint">отправляю…</span>
-              ) : (
-                <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
-                  {formatBytes(draft.file.size)}
+        {drafts.map((draft) => {
+          const name = draftName(draft)
+          const address = draft.kind === 'source' ? addressOf.get(draft.uri) : undefined
+          // Two folder rows with one name are told apart aloud the way they are in ink.
+          const spoken = address ? `${name}, ${address}` : name
+          return (
+            <li key={draft.id} className="space-y-1 px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-small text-ink"
+                  title={draft.kind === 'file' ? draft.file.name : draft.uri}
+                >
+                  {draft.kind === 'file' ? fileName(name) : name}
                 </span>
-              )}
-              <CloseButton
-                label={`Убрать ${draft.file.name}`}
-                title={uploads.busy ? 'Идёт отправка файлов' : undefined}
-                disabled={uploads.busy}
-                onClick={() => uploads.remove(draft.id)}
-                className="-mr-2"
-              />
-            </div>
-            <label className="block">
-              <span className="sr-only">Название для {draft.file.name}</span>
-              <input
-                type="text"
-                value={draft.title}
-                maxLength={BOUNDS.maxTitleLength}
-                disabled={uploads.busy}
-                title={uploads.busy ? 'Идёт отправка файлов' : undefined}
-                onChange={(event) => uploads.retitle(draft.id, event.target.value)}
-                placeholder="Название (необязательно)"
-                className="field max-w-md"
-              />
-            </label>
-            {draft.error ? (
-              <p role="alert" className="text-caption text-rust">
-                {draft.error}
-              </p>
-            ) : null}
-          </li>
-        ))}
+                {uploads.busy ? (
+                  <span className="shrink-0 font-mono text-caption text-ink-faint">отправляю…</span>
+                ) : draft.kind === 'file' ? (
+                  <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
+                    {formatBytes(draft.file.size)}
+                  </span>
+                ) : (
+                  <span className="shrink-0 font-mono text-caption text-ink-faint">из папки</span>
+                )}
+                <CloseButton
+                  label={`Убрать ${spoken}`}
+                  title={uploads.busy ? 'Идёт отправка файлов' : undefined}
+                  disabled={uploads.busy}
+                  onClick={() => uploads.remove(draft.id)}
+                  className="-mr-2"
+                />
+              </div>
+              {address ? (
+                <p className="numeric break-all font-mono text-caption text-ink-faint">{address}</p>
+              ) : null}
+              <label className="block">
+                <span className="sr-only">Название для {spoken}</span>
+                <input
+                  type="text"
+                  value={draft.title}
+                  maxLength={BOUNDS.maxTitleLength}
+                  disabled={uploads.busy}
+                  title={uploads.busy ? 'Идёт отправка файлов' : undefined}
+                  onChange={(event) => uploads.retitle(draft.id, event.target.value)}
+                  placeholder="Название (необязательно)"
+                  className="field max-w-md"
+                />
+              </label>
+              {draft.error ? (
+                <p role="alert" className="text-caption text-rust">
+                  {draft.error}
+                </p>
+              ) : null}
+            </li>
+          )
+        })}
       </ul>
 
       <footer className="flex flex-wrap items-center gap-3 border-t border-rule px-4 py-3">
@@ -136,8 +155,8 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
           {uploads.busy ? 'Загружаю…' : `Загрузить ${countLabel}`}
         </Button>
         {/* With one file the row already prints its size, and a total of one is the same
-            number in the same unit twice. */}
-        {drafts.length > 1 ? (
+            number in the same unit twice. Folder rows have no size here, so they add none. */}
+        {files.length > 1 ? (
           <span className="numeric font-mono text-caption text-ink-faint">
             всего {formatBytes(bytes)}
           </span>
@@ -147,9 +166,11 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
         </Button>
       </footer>
 
-      {uploads.isError ? (
-        <div className="px-4 pb-3">
-          <ErrorNotice error={uploads.error} title="Файл не загрузился" />
+      {uploads.failures.length > 0 ? (
+        <div className="space-y-2 px-4 pb-3">
+          {uploads.failures.map((failure) => (
+            <ErrorNotice key={failure.title} error={failure.error} title={failure.title} />
+          ))}
         </div>
       ) : null}
     </Card>

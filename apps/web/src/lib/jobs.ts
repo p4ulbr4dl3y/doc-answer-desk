@@ -1,5 +1,7 @@
 import type { JobState, JobStatus } from '@/api/types'
 
+import { hasUnread } from './jobUnits'
+
 /**
  * The badge already says «идёт»; the count is the only thing a reader watching a bar
  * needs. Both live in the row, so the queue reads as a log without being opened.
@@ -41,6 +43,11 @@ export function isRunning(job: JobStatus): boolean {
   return job.state === 'queued' || job.state === 'running'
 }
 
+/**
+ * A failed or partial job has files to read again; a cancelled one has files it never got
+ * to — unless every one of them was taken back, and then there is nothing to continue.
+ */
 export function isRetryable(job: JobStatus): boolean {
+  if (job.state === 'cancelled') return hasUnread(job)
   return job.state === 'failed' || job.state === 'partial'
 }

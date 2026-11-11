@@ -45,14 +45,15 @@ def document_name(*candidates: str) -> str:
 
 
 def document_row(document: DocumentInfo, *, verbose: bool = False) -> str:
-    # The server decided the name; the chain runs only for a document that predates the
-    # field, and it is the same order, so a stale payload still prints the right name.
+    # The server decided the name; the chain runs only for a payload that predates the
+    # field. It cannot tell a typed title from an OCR one, so it names by the file first,
+    # as the rule does for a document nobody named (ADR-0091).
     name = document_name(
         document.display_name,
-        document.title,
-        document.heading,
         document.source_name,
         document.source,
+        document.heading,
+        document.title,
         document.document_id,
     )
     span = pages(document.page_from, document.page_to)

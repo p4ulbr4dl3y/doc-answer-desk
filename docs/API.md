@@ -110,9 +110,11 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | `POST` | `/v1/documents/{id}/reindex` | - | `{namespace, document_id, chunks}` |
 | `POST` | `/v1/documents/{id}/reread` | - | `202 {job_id, state}` |
 
-`document` в списке и читателе - это данные стора: `title` (что показывать),
-`title_source` (`uploader` или `ocr`), `heading` (всегда OCR-заголовок), `origin`
-(`connector`, `upload`, `path`). Клиент не выводит имя из `source`, хеша или текста.
+`document` в списке и читателе - это данные стора: `title`, `title_source` (`uploader`
+или `ocr`), `heading` (всегда OCR-заголовок), `origin` (`connector`, `upload`, `path`).
+Показывать нужно `display_name`: название от человека (`title_source: uploader`), иначе
+имя файла; OCR-заголовок - не название, а предложение, которое человек может принять
+(ADR-0091). Клиент не выводит имя из `source`, хеша или текста.
 
 `origin` можно повторять (любое из значений `connector`, `upload`, `path`, `unknown`);
 `attrs` повторяется в виде `key=value` (должны совпасть все). `facets` возвращает
@@ -149,7 +151,9 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 
 `POST /v1/documents/batch` ставит одно best-effort задание для 1…200 различных ID.
 `action: "tag"` требует непустые значения `attrs`, `"untag"` — пустые значения для
-удаляемых ключей, `"delete"` не принимает теги. Успехи не откатываются при ошибках:
+удаляемых ключей, `"delete"` не принимает теги. `"adopt_heading"` называет каждый документ
+его OCR-заголовком (теги не принимает); документ, уже названный человеком или без
+заголовка, попадает в `failures`. Успехи не откатываются при ошибках:
 проверяйте `state` и `failures` через `/v1/jobs/{id}`. Массовое удаление необратимо.
 
 `DELETE` - жёсткое удаление из индекса, канонического стора, блобов и кеша страниц;
@@ -235,12 +239,15 @@ immutable`: URL адресует хеш источника, номер стра�
 |---|---|---|---|
 | `GET` | `/v1/sources` | - | `{namespace, connector, location, sources[]}`: `{uri, document_id, title, pages, chunks, size}` |
 | `POST` | `/v1/sources/scan` | - | `{namespace, scanned_at, added[], changed[], unchanged[], missing[]}` |
-| `POST` | `/v1/ingest` | `{paths[], sources[]}` (не более одного; пусто - весь корпус) | `202 {job_id, state}` |
+| `POST` | `/v1/ingest` | `{paths[], sources[], titles{}}` (`paths`/`sources` - не более одного; пусто - весь корпус; `titles` - названия по адресу из `sources`, ADR-0090) | `202 {job_id, state}` |
 | `GET` | `/v1/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
 | `GET` | `/v1/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
-| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, failures[], created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, failures[], units[], created_at, started_at, finished_at, documents[]}` |
 | `POST` | `/v1/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 | `POST` | `/v1/jobs/{id}/retry` | - | `202 JobStatus` нового job; `409 JobConflict`, если повтор уже идёт или job не повторяем |
+| `DELETE` | `/v1/jobs/{id}/units/{index}` | - | `202 JobStatus`: файл убран из задания; `409 JobConflict`, если он уже прочитан, упал или задание завершено |
+| `PATCH` | `/v1/jobs/{id}/units/{index}` | `{title}` | `JobStatus`: ждущий файл назван (пустая строка — имя файла); `409 JobConflict`, если файл уже не ждёт |
+| `POST` | `/v1/jobs/{id}/units/{index}/retry` | - | `202 JobStatus` нового job из одного файла; `409 JobConflict`, если файл прочитан или задание ещё идёт |
 
 `GET /v1/sources` связывает адрес с документом, который за ним стоит: `document_id` пуст,
 пока индекса нет, и называет документ, как только он появился. `title`, `pages` и
@@ -302,8 +309,22 @@ immutable`: URL адресует хеш источника, номер стра�
 для файлов, которые не попали в индекс. `retry_of` пуст у обычного задания и называет
 родителя у повтора. `POST /v1/jobs/{id}/retry` создаёт новый job только из `failed` и
 `pending` единиц; родитель остаётся неизменным, а успешные документы не обрабатываются
-заново. Повторяются только `failed`/`partial`; отменённое и завершённое задание дают
+заново. Повторяются `failed`, `partial` и `cancelled`: отменённое задание продолжается с
+того места, где его остановили, с теми же названиями; успешно завершённое даёт
 `409 JobConflict`.
+
+`units[]` — файлы задания по порядку чтения: `{index, label, title, state, error,
+document_id, attempts}`; `state` — `pending`, `running`, `done`, `failed` или `skipped`.
+Список пуст, пока задание не спланировано: загрузка и адреса источника известны сразу,
+каталог и «весь источник» раскрывает исполнитель. `index` — адрес файла в
+`/v1/jobs/{id}/units/{index}`. `DELETE` убирает файл: ждущий не начнётся, читаемый
+прерывается, задание идёт дальше; убранный файл получает `skipped`, выходит из `total` и
+не возвращается повтором; задание, из которого убрали всё, становится `cancelled`.
+`PATCH {title}` называет файл, пока он ждёт, — так же, как название при отправке;
+у заданий из путей, перечитывания и batch названий нет (`409`). `POST …/retry` читает
+заново один упавший или непрочитанный файл завершённого задания. Запрос принимает любой
+узел; исполнитель применяет его перед следующим файлом, а читаемый файл прерывает в
+пределах пяти секунд (ADR-0092).
 
 ## Поиск и ответы
 

@@ -233,10 +233,10 @@ async def test_document_page_walks_by_cursor(tmp_path: Path) -> None:
 async def test_one_document_has_one_name_in_the_row_the_order_and_the_report(
     tmp_path: Path,
 ) -> None:
-    """A heading-only document is named by its heading everywhere, including where it sorts.
+    """One rule names a document everywhere it is printed, including where it sorts.
 
-    The cursor used to order by `title` and print a name that read `heading` second, so this
-    document was listed as «Договор аренды» and ordered as if it were «act.txt».
+    What the OCR read as a heading is kept and offered, but it is not the name: an unnamed
+    document is called by its file (ADR-0091).
     """
     document = tmp_path / "act.txt"
     document.write_text("Акт подписан директором.", encoding="utf-8")
@@ -248,12 +248,12 @@ async def test_one_document_has_one_name_in_the_row_the_order_and_the_report(
         page = await service.document_page(LOCAL_PRINCIPAL, sort="title")
         pages = await service.document_pages(LOCAL_PRINCIPAL, reports[0].document_id)
 
-    name = "Договор аренды"
+    name = "act.txt"
     assert reports[0].display_name == name
     assert pages.display_name == name
     assert page.documents[0].display_name == name
-    # The order follows the names it prints: `sort=title` used to read `title` only, so a
-    # document named by its heading sorted as if its name were the file name.
+    assert page.documents[0].heading == "Договор аренды", "the heading is kept to be offered"
+    # The order follows the names it prints.
     assert [item.display_name for item in page.documents] == sorted(
         (item.display_name for item in page.documents), key=str.casefold
     )
@@ -890,6 +890,38 @@ async def test_a_changed_source_keeps_tags_and_a_typed_title(tmp_path: Path) -> 
     assert (stored.title, stored.title_source) == ("Мой акт", "uploader")
     assert stored.attrs.get("project") == "alpha"
     assert hits, "a replaced source dropped the tag from the chunks the filter reads"
+
+
+async def test_a_name_typed_for_a_source_wins_and_survives_the_next_reading(
+    tmp_path: Path,
+) -> None:
+    """A typed name is data on the document: later readings keep it, a newer one replaces it."""
+    connector = FakeConnector({"a.txt": "Первая версия.".encode()})
+    registry = _registry({})
+    registry.register_instance("connector", connector)
+
+    async def stored(service: PipelineService, document_id: str) -> tuple[str, str]:
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        found = next(item for item in corpus.documents if item.document_id == document_id)
+        return found.title, found.title_source
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=registry
+    ) as service:
+        first = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt", title="Мой акт")
+        named = await stored(service, first.document_id)
+
+        connector._docs["a.txt"] = "Вторая версия.".encode()
+        second = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        kept = await stored(service, second.document_id)
+
+        connector._docs["a.txt"] = "Третья версия.".encode()
+        third = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt", title="Акт, редакция 3")
+        renamed = await stored(service, third.document_id)
+
+    assert named == ("Мой акт", "uploader")
+    assert kept == ("Мой акт", "uploader")
+    assert renamed == ("Акт, редакция 3", "uploader")
 
 
 def test_saving_a_page_rebuilds_tables_from_its_text() -> None:

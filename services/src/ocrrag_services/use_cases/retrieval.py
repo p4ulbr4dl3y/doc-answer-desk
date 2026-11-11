@@ -112,7 +112,12 @@ async def document_pages(
         # The name the reader sees, from the one rule. The document screen used to prefer
         # the OCR heading on its own and so renamed documents the corpus listed differently.
         display_name=document_display_name(
-            document.title, document.heading, document.source_name, document.source, document.id
+            document.title,
+            document.heading,
+            document.source_name,
+            document.source,
+            document.id,
+            title_source=document.title_source,
         ),
         origin=document.origin,
         page_count=(

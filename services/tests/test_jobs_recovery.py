@@ -53,7 +53,7 @@ class _UnusedService:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def ingest_source(self, principal, uri, *, progress=None):  # type: ignore[no-untyped-def]
+    async def ingest_source(self, principal, uri, *, title="", progress=None):  # type: ignore[no-untyped-def]
         self.calls.append(uri)
         raise AssertionError(f"unexpected OCR for {uri}")
 
@@ -64,7 +64,7 @@ class _CrashingService:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def ingest_source(self, principal, uri, *, progress=None):  # type: ignore[no-untyped-def]
+    async def ingest_source(self, principal, uri, *, title="", progress=None):  # type: ignore[no-untyped-def]
         self.calls.append(uri)
         raise SystemExit("simulated process death")
 
@@ -77,7 +77,7 @@ class _BlockingService:
         self.entered = anyio.Event()
         self.left = anyio.Event()
 
-    async def ingest_source(self, principal, uri, *, progress=None):  # type: ignore[no-untyped-def]
+    async def ingest_source(self, principal, uri, *, title="", progress=None):  # type: ignore[no-untyped-def]
         self.calls.append(uri)
         self.entered.set()
         try:
@@ -359,6 +359,19 @@ async def test_rewriting_a_permissive_journal_tightens_it(
 
 
 # --- what the ledger refuses and what it survives ---------------------------
+
+
+async def test_names_typed_for_sources_survive_the_journal(tmp_path: Path) -> None:
+    """A restart must name the file the way the person did, not the way OCR would."""
+    ledger = FileLedger(tmp_path)
+    job = _running_job("named1", attempts=1, units=[JobUnit(key="a.txt", label="a.txt")])
+    job.source_titles = {"a.txt": "Мой акт"}
+    await ledger.save(job)
+
+    restored = {item.id: item for item in await FileLedger(tmp_path).load()}
+
+    assert restored["named1"].source_titles == {"a.txt": "Мой акт"}
+    assert _read_journal(tmp_path, "named1")["source_titles"] == {"a.txt": "Мой акт"}
 
 
 async def test_a_job_cannot_mix_an_upload_with_paths_or_sources(tmp_path: Path) -> None:

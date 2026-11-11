@@ -32,6 +32,9 @@ class UnitState(StrEnum):
     running = "running"
     done = "done"
     failed = "failed"
+    # Taken back by the person who queued it, before it reached the index (ADR-0092). Not
+    # a failure and not work left over: a retry does not bring it back.
+    skipped = "skipped"
 
 
 # A finished job is history; an unfinished one is work someone is still waiting for.
@@ -59,6 +62,14 @@ class JobNotCancellable(Exception):
 
 class JobNotRetryable(Exception):
     """The job is not in a state whose unfinished work can be retried."""
+
+
+class JobUnitNotFound(Exception):
+    """The job has no unit at that position."""
+
+
+class JobUnitConflict(Exception):
+    """The unit is past the point where the request makes sense: read, failed, finished."""
 
 
 class JobRetryActive(Exception):
@@ -112,6 +123,10 @@ class Job:
     principal: Principal
     paths: tuple[str, ...] = ()
     sources: tuple[str, ...] = ()
+    # Names typed for connector entries before the job was queued, by uri: the same data an
+    # upload item carries, kept on the job so a retry and a restart name the file the same
+    # way (ADR-0090). Sparse: an entry nobody named is not a key.
+    source_titles: dict[str, str] = field(default_factory=dict)
     # An upload names bytes already staged on disk; the name and title travel with the job
     # so a restart does not lose the file name the client sent (ADR-0033).
     upload_id: str = ""
@@ -141,6 +156,13 @@ class Job:
     # Durable intent, not a flag on the CancelScope: a cancelled job must stay cancelled
     # after a restart instead of being resumed as an interrupted one.
     cancel_requested: bool = False
+    # The same kind of durable intent for single units, by key: the worker that owns the
+    # job may be another node, so "take this file back" is recorded first and applied by
+    # whoever runs the job (ADR-0092). A key stays here after it was applied.
+    skip_requested: list[str] = field(default_factory=list)
+    # A name typed after submission, by unit key; it wins over the name the job was
+    # submitted with, and an empty one means "the file name after all".
+    title_requested: dict[str, str] = field(default_factory=dict)
     error: str | None = None
     created_at: datetime = field(default_factory=_now)
     started_at: datetime | None = None
@@ -192,8 +214,11 @@ class Job:
 
 
 def _refresh_progress(job: Job) -> None:
-    """Progress is the ledger, not a second counter that can disagree with it."""
-    job.total = len(job.units)
+    """Progress is the ledger, not a second counter that can disagree with it.
+
+    A unit that was taken back is not work: it leaves the total instead of counting as done.
+    """
+    job.total = sum(1 for unit in job.units if unit.state is not UnitState.skipped)
     job.processed = sum(1 for unit in job.units if unit.state in (UnitState.done, UnitState.failed))
 
 
@@ -207,11 +232,25 @@ def _fail_running(job: Job, error: str, *, pending: bool = False) -> None:
     _refresh_progress(job)
 
 
+def _release_running(job: Job) -> None:
+    """A cancelled job read nothing more: the unit in flight is work left, not a failure."""
+    for unit in job.units:
+        if unit.state is UnitState.running:
+            unit.state = UnitState.pending
+
+
 def _outcome(job: Job) -> JobState:
-    """Finish honestly: all done, some done, or nothing done."""
+    """Finish honestly: all done, some done, or nothing done.
+
+    Units that were taken back are not part of the verdict; a job whose every unit was
+    taken back was cancelled one file at a time.
+    """
     if not job.units:
         return JobState.failed
-    done = sum(1 for unit in job.units if unit.state is UnitState.done)
-    if done == len(job.units):
+    kept = [unit for unit in job.units if unit.state is not UnitState.skipped]
+    if not kept:
+        return JobState.cancelled
+    done = sum(1 for unit in kept if unit.state is UnitState.done)
+    if done == len(kept):
         return JobState.done
     return JobState.partial if done else JobState.failed

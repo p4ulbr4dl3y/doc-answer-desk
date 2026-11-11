@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
@@ -39,6 +39,7 @@ from .model import (
     _now,
     _outcome,
     _refresh_progress,
+    _release_running,
 )
 
 log = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ def reset_interrupted(job: Job, max_attempts: int) -> str:
     """
     if job.cancel_requested:
         job.state = JobState.cancelled
+        _release_running(job)
         job.current = ""
         job.stage = ""
         job.finished_at = _now()
@@ -109,6 +111,9 @@ class JobLedger(Protocol):
     async def heartbeat(self, job_id: str, lease_seconds: float) -> tuple[bool, bool]: ...
     async def flag_cancel(self, job_id: str) -> None: ...
     async def mark_cancelled_if_queued(self, job_id: str) -> bool: ...
+    async def unit_requests(self, job_id: str) -> tuple[Sequence[str], Mapping[str, str]]: ...
+    async def request_skip(self, job_id: str, index: int, key: str) -> bool: ...
+    async def request_title(self, job_id: str, index: int, key: str, title: str) -> bool: ...
     async def aclose(self) -> None: ...
 
 
@@ -239,6 +244,16 @@ class FileLedger:
         return None
 
     async def mark_cancelled_if_queued(self, job_id: str) -> bool:
+        return False
+
+    async def unit_requests(self, job_id: str) -> tuple[Sequence[str], Mapping[str, str]]:
+        # The registry holds the job in memory and mutates it directly.
+        return ((), {})
+
+    async def request_skip(self, job_id: str, index: int, key: str) -> bool:
+        return False
+
+    async def request_title(self, job_id: str, index: int, key: str, title: str) -> bool:
         return False
 
     async def aclose(self) -> None:

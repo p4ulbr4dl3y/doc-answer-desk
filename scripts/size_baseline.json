@@ -1,5 +1,5 @@
 {
-  "apps/api/src/ocrrag_api/schemas.py": 553,
+  "apps/api/src/ocrrag_api/schemas.py": 515,
   "packages/core/src/ocrrag_core/pipeline.py": 503,
   "packages/core/src/ocrrag_core/testing/__init__.py": 755,
   "packages/core/src/ocrrag_core/types.py": 612,
@@ -10,5 +10,5 @@
   "scripts/eval_colab.py": 686,
   "scripts/eval_colab_suite.py": 659,
   "scripts/export_wire_vocab.py": 544,
-  "services/src/ocrrag_services/service.py": 509
+  "services/src/ocrrag_services/service.py": 508
 }

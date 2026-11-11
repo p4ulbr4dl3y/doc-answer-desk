@@ -610,8 +610,10 @@ export interface paths {
          * @description Queue ingest; no body means the connector corpus, a body names paths or sources.
          *
          *     `paths` names files on this host and is local-only: a token names connector entries
-         *     (`sources`) or uploads bytes instead. OCR is slow, so the request only observes
-         *     authorization and enqueues; progress, timestamps and per-document results live on
+         *     (`sources`) or uploads bytes instead. `titles` maps a listed source to the name a person
+         *     typed for it; a key that is not in `sources` is refused. OCR is slow, so the request
+         *     only observes authorization and enqueues; progress, timestamps and per-document results
+         *     live on
          *     `/jobs/{id}`.
          */
         post: operations["ingest"];
@@ -716,13 +718,64 @@ export interface paths {
         put?: never;
         /**
          * RetryJob
-         * @description Retry only a failed or partial job's unfinished units, as a new job.
+         * @description Retry a failed, partial or cancelled job's unfinished units, as a new job.
          *
          *     The parent stays terminal: its history is what happened, and the child's `retry_of`
-         *     makes the relationship visible. A retry that is already queued or running is a
+         *     makes the relationship visible. The child keeps the names the files had, and leaves out
+         *     the files their owner took back. A retry that is already queued or running is a
          *     conflict rather than a second worker racing the same files.
          */
         post: operations["retryJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/units/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * SkipJobUnit
+         * @description Take one file back: a waiting file never starts, the one being read is aborted.
+         *
+         *     The job goes on to its next file. Asking twice is not an error; a file that was already
+         *     read or failed is a conflict — a read document is removed in the corpus, not here.
+         */
+        delete: operations["skipJobUnit"];
+        options?: never;
+        head?: never;
+        /**
+         * RenameJobUnit
+         * @description Name a file that is still waiting; an empty title means the file name after all.
+         *
+         *     A file that is being read or was read is a conflict: a document is renamed in the
+         *     corpus. A title that is not a visible line of text is refused, not dropped.
+         */
+        patch: operations["renameJobUnit"];
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/units/{index}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * RetryJobUnit
+         * @description Read one failed or unread file of a finished job again, as a new job of one file.
+         */
+        post: operations["retryJobUnit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1103,7 +1156,7 @@ export interface components {
         /** BatchRequest */
         BatchRequest: {
             /** @enum {string} */
-            action: "tag" | "untag" | "delete";
+            action: "tag" | "untag" | "delete" | "adopt_heading";
             attrs?: {
                 [key: string]: string;
             };
@@ -1424,6 +1477,9 @@ export interface components {
             paths: (string | unknown)[];
             /** @default [] */
             sources: (string | unknown)[];
+            titles?: {
+                [key: string]: string;
+            };
         };
         /** JobFailure */
         JobFailure: {
@@ -1471,6 +1527,25 @@ export interface components {
             /** @default [] */
             targets: string[];
             total: number | null;
+            /** @default [] */
+            units: components["schemas"]["JobUnitStatus"][];
+        };
+        /** JobUnitRename */
+        JobUnitRename: {
+            title: string;
+        };
+        /** JobUnitStatus */
+        JobUnitStatus: {
+            /** @default 0 */
+            attempts: number;
+            /** @default  */
+            document_id: string;
+            error?: string | null;
+            index: number;
+            label: string;
+            state: components["schemas"]["UnitState"];
+            /** @default  */
+            title: string;
         };
         /** JobsResponse */
         JobsResponse: {
@@ -1834,6 +1909,11 @@ export interface components {
             /** @default [] */
             cells: components["schemas"]["TableCell"][];
         };
+        /**
+         * UnitState
+         * @enum {string}
+         */
+        UnitState: "pending" | "running" | "done" | "failed" | "skipped";
         /** UpdateKeyRequest */
         UpdateKeyRequest: {
             expires_at?: string | null;
@@ -4643,6 +4723,286 @@ export interface operations {
             header?: never;
             path: {
                 job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    skipJobUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request accepted, processing continues off-line */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    renameJobUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobUnitRename"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStatus"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retryJobUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                index: number;
             };
             cookie?: never;
         };
