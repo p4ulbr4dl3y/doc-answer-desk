@@ -19,7 +19,11 @@ SYSTEM_ATTR_KEYS: Final = frozenset({"ocr", "mode", "dpi", "size"})
 
 def user_attrs(attrs: Mapping[str, str]) -> dict[str, str]:
     """The tags a person set, without the engine's own provenance keys."""
-    return {key: value for key, value in attrs.items() if key not in SYSTEM_ATTR_KEYS}
+    return {
+        key: value
+        for key, value in attrs.items()
+        if key not in SYSTEM_ATTR_KEYS and not key.startswith(("hybrid.", "ocr.confidence."))
+    }
 
 
 def merge_user_attrs(fresh: Mapping[str, str], previous: Mapping[str, str]) -> dict[str, str]:

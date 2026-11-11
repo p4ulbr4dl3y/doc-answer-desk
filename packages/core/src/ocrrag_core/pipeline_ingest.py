@@ -24,6 +24,7 @@ from .corrections import (
     stale_pages,
 )
 from .errors import ConfigError, ContextFailed, EmbedFailed, OcrFailed
+from .ocr_quality import require_indexable_ocr
 from .pipeline_catalog import _sha256
 from .pipeline_catalog import source_name as _name_from_uri
 from .ports import Contextualizer
@@ -118,6 +119,7 @@ async def ingest_document(
         ocr = pipeline._need("ocr")
         report("ocr")
         doc = await pipeline._stage("ocr", "to_document", lambda: ocr.to_document(raw))
+        require_indexable_ocr(doc)
         if not doc.id:
             doc = doc.model_copy(update={"id": raw.content_hash[:16]})
         # Canonical metadata belongs to the document, not to the chunk rows: the hash
@@ -215,6 +217,8 @@ async def _index(
     is the machine's reading, because a correction must stay reversible.
     """
     document = doc if persist is None else persist
+    require_indexable_ocr(doc)
+    require_indexable_ocr(document)
     opts = pipeline.spec.options
     chunker = pipeline._need("chunker")
     report("chunking")
@@ -387,6 +391,7 @@ async def recognize_page(pipeline: Pipeline, image: bytes, *, uri: str = "region
     ocr = pipeline._need("ocr")
     raw = RawDoc(uri=uri, data=image, media_type="image/png")
     doc = await pipeline._stage("ocr", "to_document", lambda: ocr.to_document(raw))
+    require_indexable_ocr(doc)
     doc = refine_types(doc)
     if not doc.pages:
         raise OcrFailed("OCR returned no pages for the region")

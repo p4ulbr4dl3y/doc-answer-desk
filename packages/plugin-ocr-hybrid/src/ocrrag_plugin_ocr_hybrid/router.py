@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 
@@ -91,3 +92,45 @@ def should_route_to_vlm(doc: Document, *, vlm_for_tables: bool = True) -> bool:
     if not vlm_for_tables:
         return False
     return any(is_complex_layout(page.blocks, page.width) for page in doc.pages)
+
+
+def quality_reasons(
+    doc: Document, *, min_chars: int = 5, min_confidence: float = 0.5
+) -> tuple[str, ...]:
+    """Basic candidate checks, not a calibrated estimate of transcription accuracy."""
+    blocks = [block for page in doc.pages for block in page.blocks if block.text.strip()]
+    text = " ".join(block.text for block in blocks)
+    reasons: list[str] = []
+    if not text.strip():
+        reasons.append("empty_ocr")
+    elif len(text.strip()) < min_chars:
+        reasons.append("short_ocr")
+    if text and is_garbled_tounicode(text):
+        reasons.append("garbled_unicode")
+    if blocks:
+        weight = sum(len(block.text) for block in blocks)
+        confidence = sum(len(block.text) * block.confidence for block in blocks) / weight
+        if confidence < min_confidence:
+            reasons.append("low_confidence")
+    for key, value in doc.attrs.items():
+        if not key.startswith("ocr.confidence.page."):
+            continue
+        if not key.endswith((".p10", ".numeric_min")):
+            continue
+        try:
+            score = float(value)
+        except ValueError:
+            reasons.append("invalid_confidence_evidence")
+            continue
+        if not math.isfinite(score) or not 0 <= score <= 1:
+            reasons.append("invalid_confidence_evidence")
+        elif score < min_confidence:
+            reasons.append(
+                "low_numeric_confidence" if key.endswith(".numeric_min") else "low_confidence_tail"
+            )
+    return tuple(dict.fromkeys(reasons))
+
+
+def text_size(doc: Document) -> int:
+    """Count non-whitespace characters for a conservative truncation guard."""
+    return sum(len("".join(b.text.split())) for p in doc.pages for b in p.blocks)

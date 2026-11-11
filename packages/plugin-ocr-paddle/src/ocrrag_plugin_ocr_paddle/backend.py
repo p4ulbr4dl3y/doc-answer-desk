@@ -16,6 +16,7 @@ import anyio
 from ocrrag_core import ConfigError, OcrFailed
 from ocrrag_lib_storage import open_image
 
+from .confidence import recognition_score
 from .engine import Line, Region
 from .settings import PaddleSettings
 
@@ -190,7 +191,7 @@ class PaddleRecognizer:
                 box = _box(boxes, result.get("rec_polys"), position)
                 if box is None:
                     continue
-                score = float(scores[position]) if position < len(scores) else 1.0
+                score = recognition_score(scores[position]) if position < len(scores) else 0.0
                 lines.append(Line(text=str(text), bbox=box, confidence=score))
         return tuple(lines)
 

@@ -53,5 +53,10 @@ async def test_hybrid_preserves_delegated_metadata_and_deduplicates_ids() -> Non
     assert doc.heading == "Heading"
     assert doc.origin == "upload"
     assert doc.title == "Correct title"
-    assert doc.attrs == {"ocr": "fast", "deskewed": "1"}
+    assert doc.attrs == {
+        "ocr": "fast",
+        "deskewed": "1",
+        "hybrid.route": "fast",
+        "hybrid.status": "accepted",
+    }
     assert len({b.id for b in doc.pages[0].blocks}) == 2

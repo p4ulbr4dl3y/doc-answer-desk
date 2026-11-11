@@ -34,6 +34,7 @@ from ocrrag_lib_uocr_format import parse_tables
 from PIL import Image
 from pydantic import BaseModel, ValidationError
 
+from .confidence import confidence_attrs
 from .layout import (
     _by_position,
     _join_lines,
@@ -221,6 +222,7 @@ class PaddleOcr:
             # recognises, line mode emits them as they are. Cropping each region and
             # re-running the detector there lost every line the layout model missed.
             lines = await recognizer.recognize(page.png)
+            attrs.update(confidence_attrs(lines, page.index))
             if ordered:
                 layout_page = await self._with_layout(sha, page, lines)
                 if layout_page is not None and layout_page.blocks:

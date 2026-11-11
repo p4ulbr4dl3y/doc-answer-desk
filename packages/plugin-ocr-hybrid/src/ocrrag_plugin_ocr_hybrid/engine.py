@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import logging
+from asyncio import to_thread
 from typing import TYPE_CHECKING
 
 from ocrrag_core import (
@@ -12,24 +13,29 @@ from ocrrag_core import (
     Block,
     Capabilities,
     ConfigError,
+    DeadlineExceeded,
     Document,
+    OcrFailed,
     Page,
     PermanentError,
     RawDoc,
+    TransientError,
 )
 from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_office import extract_office_document, is_office_or_text
 from ocrrag_lib_pdf import (
-    PreprocessReport,
     extract_digital_pdf_pages,
     normalize_pdf_text,
-    preprocess_png_bytes,
+    page_count,
+    pdf_raster_fractions,
+    raster_coverage_reason,
     render_page,
 )
 from ocrrag_lib_uocr_format import attach_tables
 from pydantic import BaseModel, ValidationError
 
-from .router import has_healthy_word_spacing, should_route_to_vlm
+from .preprocessing import candidate_failures, retry_scan
+from .router import has_healthy_word_spacing, quality_reasons, should_route_to_vlm
 from .settings import HybridSettings
 
 if TYPE_CHECKING:
@@ -123,7 +129,7 @@ class HybridOcr:
                 else:
                     raise
 
-        if self._settings.vlm_for_tables or self._fast_engine is None:
+        if self._settings.vlm_engine_name or self._vlm_engine is not None:
             if self._vlm_engine is None and self._settings.vlm_engine_name:
                 ep = entry_points.get(self._settings.vlm_engine_name)
                 if ep is not None:
@@ -131,7 +137,7 @@ class HybridOcr:
                     self._vlm_engine = cls()
                 else:
                     log.warning(
-                        "VLM engine '%s' not found; continuing without VLM table escalation",
+                        "VLM engine '%s' not found; continuing without VLM escalation",
                         self._settings.vlm_engine_name,
                     )
             if self._vlm_engine is not None and hasattr(self._vlm_engine, "setup"):
@@ -161,183 +167,213 @@ class HybridOcr:
         sha = hashlib.sha256(raw.data).hexdigest()
         is_pdf = raw.media_type == "application/pdf" or raw.data[:5] == b"%PDF-"
 
-        if is_pdf and self._settings.digital_extraction:
-            try:
-                digital_pages, raw_texts, annot_total = extract_digital_pdf_pages(raw.data, sha[:8])
-            except PermanentError:
-                raise
-            except Exception:
-                digital_pages, raw_texts, annot_total = [], [], 0
-
-            count = len(digital_pages)
-            if count > 0:
-                healthy_flags = [
-                    has_healthy_word_spacing(txt, self._settings.min_digital_chars)
-                    for txt in raw_texts
-                ]
-                all_digital = all(healthy_flags)
-                any_digital = any(healthy_flags)
-                base_attrs: dict[str, str] = {"ocr": "digital"}
-                if annot_total > 0:
-                    base_attrs["dropped_annotations"] = str(annot_total)
-
-                if all_digital:
-                    pages: list[Page] = []
-                    for idx, d_page in enumerate(digital_pages):
-                        if d_page.blocks:
-                            pages.append(d_page)
-                        else:
-                            clean_txt = normalize_pdf_text(raw_texts[idx])
-                            fallback_blocks = (
-                                (
-                                    Block(
-                                        id=f"{sha[:8]}-p{idx}-b0",
-                                        type="text",
-                                        text=clean_txt,
-                                        bbox=BBox(
-                                            x0=0.0,
-                                            y0=0.0,
-                                            x1=float(d_page.width),
-                                            y1=float(d_page.height),
-                                        ),
-                                        confidence=1.0,
-                                    ),
-                                )
-                                if clean_txt
-                                else ()
-                            )
-                            pages.append(
-                                Page(
-                                    index=idx,
-                                    width=d_page.width,
-                                    height=d_page.height,
-                                    blocks=fallback_blocks,
-                                    ordered=True,
-                                )
-                            )
-                    doc = Document(
-                        id=f"{sha[:8]}-doc",
-                        source=raw.uri,
-                        content_hash=sha,
-                        media_type=raw.media_type or "application/pdf",
-                        pages=tuple(pages),
-                        attrs=base_attrs,
-                    )
-                    return attach_tables(doc)
-
-                if any_digital:
-                    pages = []
-                    prep_report = PreprocessReport()
-                    for idx in range(count):
-                        if healthy_flags[idx]:
-                            d_page = digital_pages[idx]
-                            if d_page.blocks:
-                                pages.append(d_page)
-                            else:
-                                clean_txt = normalize_pdf_text(raw_texts[idx])
-                                blocks_fb = (
-                                    (
-                                        Block(
-                                            id=f"{sha[:8]}-p{idx}-b0",
-                                            type="text",
-                                            text=clean_txt,
-                                            bbox=BBox(
-                                                x0=0.0,
-                                                y0=0.0,
-                                                x1=float(d_page.width),
-                                                y1=float(d_page.height),
-                                            ),
-                                            confidence=1.0,
-                                        ),
-                                    )
-                                    if clean_txt
-                                    else ()
-                                )
-                                pages.append(
-                                    Page(
-                                        index=idx,
-                                        width=d_page.width,
-                                        height=d_page.height,
-                                        blocks=blocks_fb,
-                                        ordered=True,
-                                    )
-                                )
-                        else:
-                            fallback_engine = (
-                                self._fast_engine
-                                if self._fast_engine is not None
-                                else self._vlm_engine
-                            )
-                            if fallback_engine is None:
-                                raise ConfigError("hybrid OCR engine is not available")
-                            rendered = render_page(
-                                raw.data,
-                                media_type="application/pdf",
-                                index=idx,
-                                dpi=200,
-                                max_side=2600,
-                                adaptive_dpi_enabled=self._settings.adaptive_dpi,
-                            )
-                            png_bytes = rendered.png
-                            if self._settings.preprocess_scans:
-                                png_bytes, _, _, rep = preprocess_png_bytes(png_bytes)
-                                prep_report.merge(rep)
-                            page_raw = RawDoc(
-                                uri=f"{raw.uri}#page={idx}",
-                                data=png_bytes,
-                                media_type="image/png",
-                            )
-                            p_doc = await fallback_engine.to_document(page_raw)
-                            if (
-                                fallback_engine is self._fast_engine
-                                and self._settings.vlm_for_tables
-                                and self._vlm_engine is not None
-                                and should_route_to_vlm(p_doc)
-                            ):
-                                p_doc = await self._vlm_engine.to_document(page_raw)
-                            p_blocks = [b for p in p_doc.pages for b in p.blocks]
-                            pw = p_doc.pages[0].width if p_doc.pages else rendered.width
-                            ph = p_doc.pages[0].height if p_doc.pages else rendered.height
-                            ordered = p_doc.pages[0].ordered if p_doc.pages else False
-                            pages.append(
-                                Page(
-                                    index=idx,
-                                    width=pw,
-                                    height=ph,
-                                    blocks=tuple(p_blocks),
-                                    ordered=ordered,
-                                )
-                            )
-                    mixed_attrs = {"ocr": "hybrid"}
-                    if annot_total > 0:
-                        mixed_attrs["dropped_annotations"] = str(annot_total)
-                    mixed_attrs.update(prep_report.to_attrs())
-                    doc = Document(
-                        id=f"{sha[:8]}-doc",
-                        source=raw.uri,
-                        content_hash=sha,
-                        media_type=raw.media_type or "application/pdf",
-                        pages=tuple(pages),
-                        attrs=mixed_attrs,
-                    )
-                    doc = attach_tables(doc)
-                    return _ensure_deterministic_blocks(doc, raw.uri, sha)
-
-        fallback_engine = self._fast_engine if self._fast_engine is not None else self._vlm_engine
-        if fallback_engine is None:
-            raise ConfigError("hybrid OCR engine is not available")
-
-        doc = await fallback_engine.to_document(raw)
+        if is_pdf:
+            return await self._paged_document(raw, sha, is_pdf=True)
         if (
-            fallback_engine is self._fast_engine
-            and self._settings.vlm_for_tables
-            and self._vlm_engine is not None
-            and should_route_to_vlm(doc)
+            raw.media_type.startswith("image/")
+            and await to_thread(page_count, raw.data, raw.media_type) > 1
         ):
-            doc = await self._vlm_engine.to_document(raw)
+            return await self._paged_document(raw, sha, is_pdf=False)
 
-        doc = attach_tables(doc)
-        return _ensure_deterministic_blocks(doc, raw.uri, sha)
+        doc, decision = await self._recognize(raw)
+        if decision:
+            doc = doc.model_copy(update={"attrs": {**doc.attrs, **decision}})
+        return _ensure_deterministic_blocks(attach_tables(doc), raw.uri, sha)
+
+    async def _recognize(self, raw: RawDoc) -> tuple[Document, dict[str, str]]:
+        """Recognize one page, retaining the original candidate on failed escalation."""
+        settings = self._settings
+        if settings is None:
+            raise ConfigError("hybrid OCR setup() was not called")
+        primary = self._fast_engine or self._vlm_engine
+        if primary is None:
+            raise ConfigError("hybrid OCR engine is not available")
+        primary_error = ""
+        try:
+            doc = await primary.to_document(raw)
+        except (PermanentError, TransientError, DeadlineExceeded) as exc:
+            if primary is not self._fast_engine or self._vlm_engine is None:
+                raise
+            primary_error = type(exc).__name__
+            doc = Document(
+                id="", source=raw.uri, content_hash=hashlib.sha256(raw.data).hexdigest(), pages=()
+            )
+        preprocessing: dict[str, str] = {}
+        if not primary_error:
+            doc, preprocessing = await retry_scan(raw, doc, primary, settings)
+        else:
+            preprocessing["hybrid.primary.error"] = primary_error
+        numeric_conflict = "numeric_conflict" in preprocessing.get(
+            "hybrid.preprocess.validation", ""
+        )
+        reasons = list(
+            quality_reasons(
+                doc,
+                min_chars=settings.min_ocr_chars,
+                min_confidence=settings.min_ocr_confidence,
+            )
+        )
+        if settings.check_completeness:
+            coverage = await to_thread(
+                raster_coverage_reason, raw.data, doc, settings.max_uncovered_ink_fraction
+            )
+            if coverage:
+                reasons.append(coverage)
+        if numeric_conflict:
+            reasons.append("numeric_conflict")
+        if primary_error:
+            reasons.append("primary_engine_error")
+        if len(doc.pages) != 1:
+            reasons.append("unexpected_page_count")
+        if primary is self._fast_engine and settings.vlm_for_tables and should_route_to_vlm(doc):
+            reasons.append("complex_layout")
+        if not reasons:
+            return doc, {
+                **preprocessing,
+                "hybrid.route": "fast" if primary is self._fast_engine else "vlm",
+                "hybrid.status": "accepted",
+            }
+        decision = {
+            **{
+                key.replace("ocr.confidence.", "hybrid.primary.confidence.", 1): value
+                for key, value in doc.attrs.items()
+                if key.startswith("ocr.confidence.")
+            },
+            **preprocessing,
+            "hybrid.reasons": ",".join(reasons),
+            "hybrid.route": "fast" if primary is self._fast_engine else "vlm",
+            "hybrid.status": "needs_review",
+        }
+        if primary is not self._fast_engine or self._vlm_engine is None:
+            decision["hybrid.validation"] = (
+                "vlm_unavailable" if primary is self._fast_engine else "invalid_primary"
+            )
+            return doc, decision
+        try:
+            candidate = await self._vlm_engine.to_document(raw)
+        except (PermanentError, TransientError, DeadlineExceeded) as exc:
+            # No exception message or document content in diagnostics.
+            decision["hybrid.validation"] = "vlm_error:" + type(exc).__name__
+            return doc, decision
+        candidate = attach_tables(candidate)
+        failures = list(candidate_failures(doc, candidate, settings))
+        if settings.check_completeness:
+            coverage = await to_thread(
+                raster_coverage_reason, raw.data, candidate, settings.max_uncovered_ink_fraction
+            )
+            if coverage:
+                failures.append(coverage)
+        if numeric_conflict and "numeric_conflict" not in failures:
+            failures.append("numeric_conflict")
+        if failures:
+            decision["hybrid.validation"] = ",".join(failures)
+            return doc, decision
+        decision.update({"hybrid.route": "vlm", "hybrid.status": "accepted"})
+        return candidate, decision
+
+    async def _paged_document(self, raw: RawDoc, sha: str, *, is_pdf: bool) -> Document:
+        settings = self._settings
+        if settings is None:
+            raise ConfigError("hybrid OCR setup() was not called")
+        digital_pages: list[Page] = []
+        texts: list[str] = []
+        annotations = 0
+        digital_enabled = is_pdf and settings.digital_extraction
+        if digital_enabled:
+            digital_pages, texts, annotations = await to_thread(
+                extract_digital_pdf_pages, raw.data, sha[:8]
+            )
+            count = len(digital_pages)
+        else:
+            count = await to_thread(page_count, raw.data, raw.media_type)
+        if count == 0:
+            raise OcrFailed("document contains no pages")
+        raster_fractions = (
+            await to_thread(pdf_raster_fractions, raw.data)
+            if digital_enabled and settings.check_completeness
+            else ()
+        )
+        pages: list[Page] = []
+        attrs: dict[str, str] = {}
+        routes: list[str] = []
+        for index in range(count):
+            prefix = f"hybrid.page.{index}."
+            large_raster = bool(
+                raster_fractions and raster_fractions[index] >= settings.min_raster_area_fraction
+            )
+            if (
+                digital_enabled
+                and not large_raster
+                and has_healthy_word_spacing(texts[index], settings.min_digital_chars)
+            ):
+                page = digital_pages[index]
+                if not page.blocks:
+                    page = page.model_copy(
+                        update={
+                            "blocks": (
+                                Block(
+                                    id=f"{sha[:8]}-p{index}-b0",
+                                    text=normalize_pdf_text(texts[index]),
+                                    bbox=BBox(x0=0, y0=0, x1=page.width, y1=page.height),
+                                ),
+                            )
+                        }
+                    )
+                routes.append("digital")
+                attrs[prefix + "route"] = "digital"
+                attrs[prefix + "status"] = "accepted"
+            else:
+                rendered = await to_thread(
+                    render_page,
+                    raw.data,
+                    media_type=raw.media_type,
+                    index=index,
+                    dpi=200,
+                    max_side=2600,
+                    adaptive_dpi_enabled=settings.adaptive_dpi,
+                )
+                png = rendered.png
+                page_raw = RawDoc(uri=f"{raw.uri}#page={index}", data=png, media_type="image/png")
+                recognized, decision = await self._recognize(page_raw)
+                if large_raster:
+                    attrs[prefix + "native_bypass_rejected"] = "large_raster_or_form"
+                route = decision.get("hybrid.route", "fast" if self._fast_engine else "vlm")
+                routes.append(route)
+                for key, value in recognized.attrs.items():
+                    if key.startswith("ocr.confidence.page.0."):
+                        attrs[
+                            key.replace(
+                                "ocr.confidence.page.0.", f"ocr.confidence.page.{index}.", 1
+                            )
+                        ] = value
+                attrs[prefix + "route"] = route
+                attrs[prefix + "status"] = decision.get("hybrid.status", "accepted")
+                for key, value in decision.items():
+                    attrs[prefix + key.removeprefix("hybrid.")] = value
+                first = recognized.pages[0] if recognized.pages else None
+                page = Page(
+                    index=index,
+                    width=first.width if first else rendered.width,
+                    height=first.height if first else rendered.height,
+                    blocks=tuple(b for p in recognized.pages for b in p.blocks),
+                    ordered=first.ordered if first else False,
+                )
+            pages.append(page.model_copy(update={"index": index}))
+        attrs["ocr"] = "digital" if routes and all(r == "digital" for r in routes) else "hybrid"
+        attrs["hybrid.status"] = (
+            "needs_review" if any(v == "needs_review" for v in attrs.values()) else "accepted"
+        )
+        if annotations:
+            attrs["dropped_annotations"] = str(annotations)
+        doc = Document(
+            id=f"{sha[:8]}-doc",
+            source=raw.uri,
+            content_hash=sha,
+            media_type=raw.media_type or "application/pdf",
+            pages=tuple(pages),
+            attrs=attrs,
+        )
+        return _ensure_deterministic_blocks(attach_tables(doc), raw.uri, sha)
 
     async def aclose(self) -> None:
         """Close sub-engines cleanly."""
@@ -355,7 +391,12 @@ def _ensure_deterministic_blocks(doc: Document, source_uri: str, sha: str) -> Do
         for b_idx, block in enumerate(page.blocks):
             b_id = block.id
             if not b_id or b_id in seen_ids:
-                b_id = f"{sha[:8]}-p{p_idx}-b{b_idx}"
+                base_id = f"{sha[:8]}-p{p_idx}-b{b_idx}"
+                b_id = base_id
+                suffix = 0
+                while b_id in seen_ids:
+                    suffix += 1
+                    b_id = f"{base_id}-{suffix}"
             seen_ids.add(b_id)
             blocks.append(
                 Block(
