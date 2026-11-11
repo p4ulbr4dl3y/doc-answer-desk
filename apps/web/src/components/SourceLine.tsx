@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useDeleteDocument, useIngest, useScanSources, useSources } from '@/api/queries'
 import type { ScanReport, SourceChange, SourceInfo } from '@/api/types'
 import { formatWhen, plural, sourceLabel } from '@/lib/format'
+import { sourceNames } from '@/lib/sources'
 
 import { ConfirmInline } from './ConfirmInline'
 import { SourcePicker } from './SourcePicker'
@@ -248,8 +249,7 @@ export function SourceLine({
         <div className="mb-3 space-y-2 border border-rust/25 bg-rust-soft px-3 py-2">
           <p className="text-caption text-rust">
             Эти документы уже добавлены, но в папке их больше нет:{' '}
-            {missing.map((change) => change.uri.split('/').pop() ?? change.uri).join(', ')}.
-            Удаление без возврата.
+            {sourceNames(missing.map((change) => change.uri)).join(', ')}. Удаление без возврата.
           </p>
           {confirmRemove ? (
             <ConfirmInline

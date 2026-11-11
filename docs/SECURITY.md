@@ -144,6 +144,9 @@ Severity: **crit** = эксплуатация без учётки или пол�
    content-addressing, `safe_name` (`packages/lib-storage/src/ocrrag_lib_storage/uploads.py`).
 9. **Коннектор файлов не выходит за root.** `resolve().is_relative_to(root)` режет и `..`,
    и symlink-escape (`packages/plugin-connector-files/src/ocrrag_plugin_connector_files/files.py`).
+   Составной `multi` границу не ослабляет: он срезает имя точки, а остаток uri проверяет
+   вложенный коннектор по своему корню, так что точка не читает корень соседней
+   (ADR-0089, `tests/test_multi_connector_files.py`).
 10. **PDF ограничен до растеризации.** `MAX_PDF_PAGES=500`, масштаб режется до аллокации
     битмапа, лок pdfium на процесс (`packages/lib-pdf/src/ocrrag_lib_pdf/render.py`).
 11. **Бюджет растеризации объявлен.** `MAX_IMAGE_PIXELS` и `open_image` в
