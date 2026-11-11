@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useMoreBelow } from '@/hooks/useMoreBelow'
+import { sourceAddresses } from '@/lib/sources'
 import { PanelHead, SearchField } from './panel'
 import { Sheet } from './Sheet'
 import { Badge, Button, Checkbox } from './ui'
@@ -65,6 +66,9 @@ export function SourcePicker({
         : rows,
     [rows, needle],
   )
+  // The address goes under a name only when the name is not enough: two rows called
+  // `note.txt` are one choice until the folder each came from is printed.
+  const addressOf = useMemo(() => sourceAddresses(rows, shown), [rows, shown])
   const allShownChosen = shown.every((row) => selected.includes(row.uri))
   const more = useMoreBelow(listRef, `${shown.length}:${query}`)
 
@@ -98,18 +102,26 @@ export function SourcePicker({
         >
           {shown.map((row) => {
             const chosen = selected.includes(row.uri)
+            const address = addressOf.get(row.uri)
             return (
               <li key={row.uri}>
                 <label className="flex min-h-11 cursor-pointer items-start gap-3 px-1 py-2.5 md:min-h-9">
                   <Checkbox
                     checked={chosen}
                     onChange={() => onToggle(row.uri)}
-                    aria-label={`${row.label}, ${STATE_LABEL[row.state]}`}
+                    aria-label={[row.label, address, STATE_LABEL[row.state]]
+                      .filter(Boolean)
+                      .join(', ')}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-small text-ink" title={row.uri}>
                       {row.label}
                     </span>
+                    {address ? (
+                      <span className="numeric mt-0.5 block break-all font-mono text-caption text-ink-faint">
+                        {address}
+                      </span>
+                    ) : null}
                     {row.state === 'changed' ? <Badge tone="blue">изменился</Badge> : null}
                   </span>
                 </label>

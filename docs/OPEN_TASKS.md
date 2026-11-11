@@ -57,7 +57,7 @@
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-wire-vocab](tasks/web-wire-vocab.md) | arena |
 
-## review (12)
+## review (13)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -72,6 +72,7 @@
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
+| [web-source-twins](tasks/web-source-twins.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
 ## planned (6)
