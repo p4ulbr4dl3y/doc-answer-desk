@@ -99,4 +99,49 @@ describe('a document row', () => {
     expect(screen.queryByDisplayValue('Конституция')).toBeNull()
     expect(screen.getByRole('link', { name: 'КОНСТИТУЦИЯ РОССИЙСКОЙ ФЕДЕРАЦИИ' })).toBeTruthy()
   })
+
+  describe('with a heading the OCR read and nobody adopted', () => {
+    const unnamed = document({
+      display_name: 'scan_0041.pdf',
+      source: 'upload:scan_0041.pdf',
+      source_name: 'scan_0041.pdf',
+      title: 'Договор аренды',
+      title_source: 'ocr',
+      heading: 'Договор аренды',
+    })
+
+    it('is called by its file and prints the heading under the name', () => {
+      renderRow({ document: unnamed })
+      expect(screen.getByRole('link', { name: 'scan_0041.pdf' })).toBeTruthy()
+      expect(screen.getByText('Договор аренды')).toBeTruthy()
+    })
+
+    it('fills the field with the heading, so it can be corrected before it is the name', async () => {
+      const onRename = vi.fn().mockResolvedValue(undefined)
+      renderRow({ document: unnamed, onRename })
+
+      await userEvent.click(screen.getByRole('button', { name: /Переименовать/ }))
+      await userEvent.click(screen.getByRole('button', { name: 'Взять заголовок' }))
+      expect(screen.getByDisplayValue('Договор аренды')).toBeTruthy()
+      // The field already holds it: the offer has nothing left to do.
+      expect(screen.queryByRole('button', { name: 'Взять заголовок' })).toBeNull()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+      expect(onRename).toHaveBeenCalledWith('0a33966496462078', 'Договор аренды')
+    })
+
+    it('stops offering once a person has named the document', async () => {
+      renderRow({
+        document: {
+          ...unnamed,
+          display_name: 'Мой акт',
+          title: 'Мой акт',
+          title_source: 'uploader',
+        },
+      })
+      expect(screen.queryByText('Договор аренды')).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: /Переименовать/ }))
+      expect(screen.queryByRole('button', { name: 'Взять заголовок' })).toBeNull()
+    })
+  })
 })

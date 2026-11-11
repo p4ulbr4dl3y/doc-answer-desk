@@ -6,6 +6,7 @@ shape a caller consumes — while the service changes for another: which use cas
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Literal, Self
 
@@ -14,6 +15,7 @@ from ocrrag_core import (
     Block,
     Chunk,
     DocumentStat,
+    IngestEvent,
     IngestResult,
     SourceKind,
     TitleSource,
@@ -37,6 +39,9 @@ from .page_views import (
 from .policy import PROVENANCE_ATTRS
 from .regions import page_rect
 from .search_views import SearchHit
+
+# What an ingest reports while it runs: one stage of one document at a time.
+IngestProgress = Callable[[IngestEvent], None]
 
 
 class StageInfo(ServiceModel):

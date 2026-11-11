@@ -1,8 +1,10 @@
-"""The document's own name: one extraction at ingest, no guessing afterwards.
+"""The document's own heading and the name it is shown under: two facts, not one.
 
-OCR engines label the heading block with `type="title"`; the first usable one is the title.
-The core normalizes it and stores it on the document (ADR-0032), so a list endpoint does not
-need to read pages and a client never parses a file name into a title.
+OCR engines label the heading block with `type="title"`; the first usable one is the
+document's heading. The core normalizes it and stores it on the document (ADR-0032), so a
+list endpoint does not need to read pages. A heading is what the page says, not what the
+document is called: the name on screen is the one a person typed, else the file
+(ADR-0091), and the heading is offered beside it for a person to adopt.
 """
 
 from __future__ import annotations
@@ -77,27 +79,45 @@ def document_display_name(
     source_name: str = "",
     source: str = "",
     document_id: str = "",
+    *,
+    title_source: TitleSource,
 ) -> str:
     """The one name a document has on screen, wherever it is printed.
 
     The precedence used to be spelled out three times — in the browser, in the corpus
-    cursor and in the CLI — and the three disagreed: the browser read the OCR heading
-    second, the cursor sorted without it. A heading-only document was therefore listed as
-    «Договор аренды» and ordered as if it were «act.txt».
+    cursor and in the CLI — and the three disagreed. It is decided here, once.
 
-    `title` wins because a person named the document on purpose; `heading` is what the
-    document calls itself; a file name is its last path segment, the part that tells two
-    scans apart; the id is the last honest answer. A slug is never prettified and no text
-    is ever taken from the body (ADR-0032).
+    A name a person typed (`title_source == "uploader"`) wins: it was given on purpose.
+    Next is the file — its last path segment, the part that tells two scans apart and the
+    one name the person who added it has already seen. What the OCR read as a heading is
+    not a name (ADR-0091): the first `title` block of a form is as often the letterhead,
+    «УТВЕРЖДАЮ» or «Приложение № 2», a hundred contracts share one, and a misread letter
+    in it would be the most visible mistake on the screen. It is used only where there is
+    no file to name the document by; `title` with any other provenance is the same OCR
+    reading under an older column. The id is the last honest answer. A slug is never
+    prettified and no text is ever taken from the body (ADR-0032).
+
+    `title_source` is required: a caller that forgot it would silently demote a typed name.
     """
-    value = title.strip() or heading.strip()
-    if value:
-        return value
+    if title_source == "uploader" and title.strip():
+        return title.strip()
     for candidate in (source_name, source):
         name = file_label(candidate)
         if name:
             return name
-    return document_id.strip()
+    return heading.strip() or title.strip() or document_id.strip()
+
+
+def heading_offer(title: str, title_source: TitleSource, heading: str) -> str:
+    """The heading a person may adopt as the name, or "" when there is nothing to offer.
+
+    There is an offer while nobody has named the document and the OCR read a usable
+    heading. A typed name ends it — including a typed name equal to the heading, which is
+    how an adopted heading stops being offered.
+    """
+    if title_source == "uploader" and title.strip():
+        return ""
+    return normalize_title(heading or title)
 
 
 # The address our ingest writes next to a file name: `-2bbc1a2a`, `_e408e9e9e2`.

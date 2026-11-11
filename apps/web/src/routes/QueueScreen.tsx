@@ -20,9 +20,10 @@ import { DraftList, UploadButton } from '@/components/Uploads'
 import { Button, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
 import { ApiError, isConfigError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
-import { MAX_UPLOAD_BYTES } from '@/lib/upload'
+import { MAX_UPLOAD_BYTES, sourceDrafts } from '@/lib/upload'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { usePageDrop, useUploads } from '@/hooks/uploads'
+import { useJobFiles } from './queue/useJobFiles'
 
 function isSettled(state: JobStatus['state'] | undefined): boolean {
   return state === 'done' || state === 'partial' || state === 'failed' || state === 'cancelled'
@@ -79,7 +80,12 @@ export function QueueScreen() {
     void navigate({ to: '/queue', search: { job: jobId } })
   }
   const uploads = useUploads({ onAccepted: openJob })
+  const files = useJobFiles(openJob)
   const dragging = usePageDrop(uploads.add)
+  const heldSources = useMemo(
+    () => sourceDrafts(uploads.drafts).map((draft) => draft.uri),
+    [uploads.drafts],
+  )
 
   const visibleList = useMemo(
     () => list.filter((job) => !dismissedIds.includes(job.job_id)),
@@ -205,7 +211,12 @@ export function QueueScreen() {
       ) : null}
 
       {hasFolder ? (
-        <SourceLine onAccepted={openJob} emphasis={uploads.drafts.length === 0} />
+        <SourceLine
+          onAccepted={openJob}
+          onPick={uploads.addSources}
+          held={heldSources}
+          emphasis={uploads.drafts.length === 0}
+        />
       ) : null}
 
       {showQueue ? (
@@ -227,6 +238,7 @@ export function QueueScreen() {
           onResetDismissed={() => setDismissedIds([])}
           cancelling={cancelJob.isPending}
           retrying={retryJob.isPending}
+          files={files}
           notice={
             <>
               {cancelJob.isError ? (

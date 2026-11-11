@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_UPLOAD_BYTES, addUploads, isAllowedUpload, uploadDraft } from './upload'
+import {
+  MAX_UPLOAD_BYTES,
+  addSources,
+  addUploads,
+  draftName,
+  fileDrafts,
+  isAllowedUpload,
+  sourceDrafts,
+  sourceTitles,
+  uploadDraft,
+} from './upload'
 
 function file(name: string, type = 'application/pdf', size = 10): File {
   return new File([new Uint8Array(size)], name, { type, lastModified: 1 })
@@ -54,7 +64,11 @@ describe('addUploads', () => {
         file('archive.zip', 'application/zip'),
       ],
     )
-    expect(drafts.map((draft) => draft.file.name)).toEqual(['one.pdf', 'two.png', 'notes.txt'])
+    expect(fileDrafts(drafts).map((draft) => draft.file.name)).toEqual([
+      'one.pdf',
+      'two.png',
+      'notes.txt',
+    ])
     expect(rejected).toEqual(['archive.zip'])
   })
 
@@ -68,5 +82,55 @@ describe('addUploads', () => {
     const huge = file('huge.pdf', 'application/pdf', 1)
     Object.defineProperty(huge, 'size', { value: MAX_UPLOAD_BYTES + 1 })
     expect(addUploads([], [huge]).rejected).toEqual(['huge.pdf'])
+  })
+})
+
+describe('addSources', () => {
+  const rows = [
+    { uri: 'contracts/act.pdf', label: 'act.pdf' },
+    { uri: 'scans/act.pdf', label: 'act.pdf' },
+  ]
+
+  it('queues folder files beside files from the computer', () => {
+    const mixed = addSources(addUploads([], [file('one.pdf')]).drafts, rows)
+
+    expect(mixed.map((draft) => draft.kind)).toEqual(['file', 'source', 'source'])
+    expect(mixed.map(draftName)).toEqual(['one.pdf', 'act.pdf', 'act.pdf'])
+    expect(sourceDrafts(mixed).map((draft) => draft.uri)).toEqual([
+      'contracts/act.pdf',
+      'scans/act.pdf',
+    ])
+  })
+
+  it('keeps the row, and the name typed into it, when a file is picked again', () => {
+    const named = addSources([], rows).map((draft) =>
+      draft.kind === 'source' && draft.uri === 'scans/act.pdf'
+        ? { ...draft, title: 'Акт сверки' }
+        : draft,
+    )
+
+    const again = addSources(named, [...rows, { uri: 'scans/b.pdf', label: 'b.pdf' }])
+
+    expect(again).toHaveLength(3)
+    expect(again[1]?.title).toBe('Акт сверки')
+  })
+})
+
+describe('sourceTitles', () => {
+  it('sends only the names that were typed, by address', () => {
+    const [first, second, third] = sourceDrafts(
+      addSources(
+        [],
+        [
+          { uri: 'a.pdf', label: 'a.pdf' },
+          { uri: 'b.pdf', label: 'b.pdf' },
+          { uri: 'c.pdf', label: 'c.pdf' },
+        ],
+      ),
+    )
+
+    expect(
+      sourceTitles([{ ...first!, title: '  Акт сверки ' }, { ...second!, title: '   ' }, third!]),
+    ).toEqual({ 'a.pdf': 'Акт сверки' })
   })
 })

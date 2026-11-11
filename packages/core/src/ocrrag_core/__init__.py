@@ -63,6 +63,7 @@ from .titles import (
     document_display_name,
     document_title,
     file_label,
+    heading_offer,
     normalize_title,
     resolve_title,
 )
@@ -237,6 +238,7 @@ __all__ = [
     "file_label",
     "has_match",
     "hash_spec",
+    "heading_offer",
     "index_hash",
     "keep_corrected_pages",
     "load_spec",

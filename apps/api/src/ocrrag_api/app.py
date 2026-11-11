@@ -53,6 +53,7 @@ from ocrrag_services.jobs import (
     JobQueueFull,
     JobRegistry,
     JobRetryActive,
+    JobUnitConflict,
     open_jobs_ledger,
 )
 from ocrrag_services.keys import (
@@ -254,6 +255,7 @@ def create_app(
                 JobNotCancellable: _job_conflict,
                 JobNotRetryable: _job_conflict,
                 JobRetryActive: _job_conflict,
+                JobUnitConflict: _job_conflict,
                 JobQueueFull: _job_queue_full,
                 Unauthenticated: _unauthorized,
                 Forbidden: _forbidden,

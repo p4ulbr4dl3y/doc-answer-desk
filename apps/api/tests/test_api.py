@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import cast
 
 import anyio
+import pytest
 from litestar.datastructures import State
 from litestar.testing import TestClient
 from ocrrag_api import create_app
@@ -628,6 +629,72 @@ def test_ingest_accepts_named_sources(tmp_path: Path) -> None:
     assert status["state"] == "done", status["error"]
     assert (status["total"], status["processed"]) == (1, 1)
     assert status["documents"][0]["source"] == "act.txt"
+
+
+def test_a_named_source_is_listed_under_the_typed_name(tmp_path: Path) -> None:
+    """A connector entry takes a name the way an upload does: before the job, not after."""
+    with _client(tmp_path) as client:
+        accepted = client.post(
+            "/ingest",
+            json={"sources": ["act.txt", "policy.txt"], "titles": {"act.txt": "  Акт  сверки "}},
+        )
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        listed = {item["source"]: item for item in client.get("/documents").json()["documents"]}
+
+    assert status["state"] == "done", status["error"]
+    assert (listed["act.txt"]["title"], listed["act.txt"]["title_source"]) == (
+        "Акт сверки",
+        "uploader",
+    )
+    assert listed["policy.txt"]["title_source"] != "uploader", "an unnamed file took a name"
+
+
+def test_a_retry_keeps_the_name_typed_for_a_source(tmp_path: Path) -> None:
+    docs = {"bad.txt": b"corrupt", "act.txt": DOCS["act.txt"]}
+    with _client(tmp_path, docs=docs, ocr=_FlakyOcr()) as client:
+        parent = client.post(
+            "/ingest",
+            json={"sources": ["bad.txt", "act.txt"], "titles": {"bad.txt": "Битый скан"}},
+        ).json()
+        _wait_for_job(client, parent["job_id"])
+        child = client.post(f"/jobs/{parent['job_id']}/retry").json()
+        finished = _wait_for_job(client, child["job_id"])
+        listed = {item["source"]: item for item in client.get("/documents").json()["documents"]}
+
+    assert finished["state"] == "done", finished["error"]
+    assert listed["bad.txt"]["title"] == "Битый скан"
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ({"sources": ["act.txt"], "titles": {"policy.txt": "Чужой"}}, "does not list"),
+        ({"titles": {"act.txt": "Без списка"}}, "does not list"),
+        ({"sources": ["act.txt"], "titles": {"act.txt": "<b>2024</b>"}}, "visible line"),
+        ({"sources": ["act.txt"], "titles": {"act.txt": "2024"}}, "visible line"),
+        ({"sources": ["act.txt"], "titles": {"act.txt": "я" * 301}}, "300"),
+    ],
+)
+def test_a_title_that_names_nothing_is_refused_before_a_job_exists(
+    tmp_path: Path, body: dict[str, object], reason: str
+) -> None:
+    with _client(tmp_path) as client:
+        response = client.post("/ingest", json=body)
+        jobs = client.get("/jobs").json()["jobs"]
+
+    assert response.status_code == 400, response.text
+    assert reason in response.text
+    assert jobs == []
+
+
+def test_a_blank_title_is_not_a_name(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        accepted = client.post("/ingest", json={"sources": ["act.txt"], "titles": {"act.txt": " "}})
+        status = _wait_for_job(client, accepted.json()["job_id"])
+        listed = client.get("/documents").json()["documents"]
+
+    assert status["state"] == "done", status["error"]
+    assert listed[0]["title_source"] != "uploader"
 
 
 def test_ingest_inputs_are_mutually_exclusive(tmp_path: Path) -> None:
@@ -2267,6 +2334,67 @@ def test_batch_tag_reports_missing_document_and_keeps_success(tmp_path: Path) ->
             next(row for row in documents if row["document_id"] == document_id)["attrs"]["year"]
             == "2026"
         )
+
+
+def test_a_heading_is_offered_not_assigned_and_a_person_adopts_it(tmp_path: Path) -> None:
+    """What the OCR read is kept beside the file name until someone says it is the name."""
+    with _client(tmp_path, ocr=_TitledOcr()) as client:
+        _ingest_all(client)
+        before = client.get("/documents").json()["documents"]
+        ids = [row["document_id"] for row in before]
+        accepted = client.post(
+            "/v1/documents/batch", json={"action": "adopt_heading", "document_ids": ids}
+        )
+        job = _wait_for_job(client, accepted.json()["job_id"])
+        after = client.get("/documents").json()["documents"]
+        pages = client.get(f"/documents/{ids[0]}/pages").json()
+
+    assert sorted(row["display_name"] for row in before) == sorted(DOCS)
+    assert {row["heading"] for row in before} == {"Договор аренды"}
+    assert {row["title_source"] for row in before} == {"ocr"}
+    assert accepted.status_code == 202, accepted.text
+    assert job["state"] == "done", job
+    assert {(row["display_name"], row["title_source"]) for row in after} == {
+        ("Договор аренды", "uploader")
+    }
+    assert pages["display_name"] == "Договор аренды"
+
+
+def test_adopting_a_heading_never_renames_what_a_person_named(tmp_path: Path) -> None:
+    with _client(tmp_path, ocr=_TitledOcr()) as client:
+        _ingest_all(client)
+        named, other = (row["document_id"] for row in client.get("/documents").json()["documents"])
+        client.patch(f"/documents/{named}", json={"title": "Мой акт"})
+        accepted = client.post(
+            "/v1/documents/batch",
+            json={"action": "adopt_heading", "document_ids": [named, other]},
+        )
+        job = _wait_for_job(client, accepted.json()["job_id"])
+        rows = {row["document_id"]: row for row in client.get("/documents").json()["documents"]}
+
+    assert job["state"] == "partial", job
+    assert len(job["failures"]) == 1
+    assert "already has a name" in job["failures"][0]["error"]
+    assert rows[named]["display_name"] == "Мой акт"
+    assert rows[other]["display_name"] == "Договор аренды"
+
+
+def test_a_document_without_a_heading_has_none_to_adopt(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        document_id, _ = _first_document(client)
+        with_tags = client.post(
+            "/v1/documents/batch",
+            json={"action": "adopt_heading", "document_ids": [document_id], "attrs": {"a": "b"}},
+        )
+        accepted = client.post(
+            "/v1/documents/batch",
+            json={"action": "adopt_heading", "document_ids": [document_id]},
+        )
+        job = _wait_for_job(client, accepted.json()["job_id"])
+
+    assert with_tags.status_code == 400
+    assert job["state"] == "failed", job
+    assert "no heading" in job["failures"][0]["error"]
 
 
 def test_multiple_uploads_are_one_job(tmp_path: Path) -> None:

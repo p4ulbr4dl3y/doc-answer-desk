@@ -32,6 +32,7 @@ from .routes.documents import (
 from .routes.error_reports import delete_error_report, list_error_reports, submit_error_report
 from .routes.feedback import feedback_availability, list_feedback, put_feedback
 from .routes.health import healthz, info, me, readyz
+from .routes.job_units import rename_job_unit, retry_job_unit, skip_job_unit
 from .routes.jobs import cancel_job, ingest, job_status, jobs, jobs_stream, retry_job
 from .routes.keys import (
     create_key,
@@ -122,7 +123,17 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
     ("search", (search,), BEARER),
     (
         "jobs",
-        (ingest, jobs, jobs_stream, job_status, cancel_job, retry_job),
+        (
+            ingest,
+            jobs,
+            jobs_stream,
+            job_status,
+            cancel_job,
+            retry_job,
+            skip_job_unit,
+            rename_job_unit,
+            retry_job_unit,
+        ),
         BEARER,
     ),
     (

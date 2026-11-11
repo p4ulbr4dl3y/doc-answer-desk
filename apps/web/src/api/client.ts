@@ -239,14 +239,6 @@ export function retryJob(jobId: string): Promise<JobStatus> {
   return send(client.POST('/v1/jobs/{job_id}/retry', { params: { path: { job_id: jobId } } }))
 }
 
-export function ingest(sourcesToIngest: string[]): Promise<IngestAccepted> {
-  return send(
-    client.POST('/v1/ingest', {
-      body: { paths: [], sources: sourcesToIngest },
-    }),
-  )
-}
-
 /**
  * Upload one file; the server decides the media type from the bytes, not the name.
  *

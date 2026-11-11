@@ -23,3 +23,23 @@ export function uploadDocuments(
     }),
   )
 }
+
+/**
+ * Queue connector files. `titles` names some of them by address, the way an upload names
+ * its file; it is left out of the body when nothing was typed, so a plain "add the folder"
+ * is the same request it always was.
+ */
+export function ingest({
+  sources,
+  titles = {},
+}: {
+  sources: string[]
+  titles?: Record<string, string>
+}): Promise<IngestAccepted> {
+  const named = Object.keys(titles).length > 0
+  return send(
+    client.POST('/v1/ingest', {
+      body: named ? { paths: [], sources, titles } : { paths: [], sources },
+    }),
+  )
+}

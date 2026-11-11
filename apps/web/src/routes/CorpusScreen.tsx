@@ -1,23 +1,18 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 
-import {
-  can,
-  documentsOf,
-  useCorpusIndex,
-  useBatchDocuments,
-  useMe,
-  useUpdateDocumentMeta,
-} from '@/api/queries'
+import { can, documentsOf, useCorpusIndex, useMe, useUpdateDocumentMeta } from '@/api/queries'
 import { DocumentRow } from '@/components/DocumentRow'
 import { Select } from '@/components/select'
 
 import { FacetBar } from './corpus/Facets'
 import { SelectionBar } from './corpus/SelectionBar'
+import { useBulkJob } from './corpus/useBulkJob'
 import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
 import {
   encodeTag,
   filterParams,
+  headingOffer,
   isFiltering,
   originFacets,
   parseTag,
@@ -35,7 +30,6 @@ import {
   fileLabel,
 } from '@/lib/format'
 import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
-import { BOUNDS } from '@/lib/wire'
 import type { CorpusSortOption } from '@/lib/search'
 import { useChromeInset } from '@/hooks/useChromeInset'
 import { usePageTitle } from '@/hooks/usePageTitle'
@@ -51,7 +45,6 @@ export function CorpusScreen() {
   const navigate = useNavigate()
   const search = useSearch({ from: '/corpus' })
   const meta = useUpdateDocumentMeta()
-  const batch = useBatchDocuments()
 
   const [query, setQuery] = useState('')
   // Ordering lives in the URL with the filters: a link that names a corpus page has to
@@ -64,7 +57,6 @@ export function CorpusScreen() {
   const [tagValue, setTagValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const inset = useChromeInset()
 
   // The server does the search; a deferred value keeps typing responsive without
@@ -121,6 +113,15 @@ export function CorpusScreen() {
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
     [documents, selected],
   )
+  // Only what still has an offer is sent: the count on the button is the count of names
+  // that will change, and a document someone already named is not asked again.
+  const adoptableIds = useMemo(
+    () =>
+      documents
+        .filter((doc) => selected.has(doc.document_id) && headingOffer(doc))
+        .map((doc) => doc.document_id),
+    [documents, selected],
+  )
   const selectedShown = useMemo(
     () => shown.filter((doc) => selected.has(doc.document_id)).length,
     [shown, selected],
@@ -148,7 +149,13 @@ export function CorpusScreen() {
         : documentsLabel(total)
 
   const canEdit = can(me.data, 'ingest')
-  const busy = batch.isPending
+  const {
+    enqueue,
+    busy,
+    error: actionError,
+  } = useBulkJob({
+    onQueued: () => setSelected(new Set()),
+  })
 
   function narrow(patch: { origins?: string[]; tags?: string[] }) {
     void navigate({
@@ -215,52 +222,24 @@ export function CorpusScreen() {
   async function assignTag() {
     const key = tagKey.trim()
     const value = tagValue.trim()
-    if (!key || selectedIds.length === 0 || busy) return
-    setActionError(null)
-    if (selectedIds.length > BOUNDS.maxFilterDocuments) {
-      setActionError(
-        `За один раз можно обработать не более ${BOUNDS.maxFilterDocuments} документов.`,
-      )
-      return
-    }
-    try {
-      const job = await batch.mutateAsync({
-        action: value ? 'tag' : 'untag',
-        document_ids: selectedIds,
-        attrs: { [key]: value },
-      })
-      setTagKey('')
-      setTagValue('')
-      setSelected(new Set())
-      setTagsOpen(false)
-      void navigate({ to: '/queue', search: { job: job.job_id } })
-    } catch {
-      setActionError('Тег не назначился. Попробуйте ещё раз.')
-    }
+    if (!key) return
+    const body = { document_ids: selectedIds, attrs: { [key]: value } }
+    const queued = await enqueue(
+      { action: value ? 'tag' : 'untag', ...body },
+      'Тег не назначился. Попробуйте ещё раз.',
+    )
+    if (!queued) return
+    setTagKey('')
+    setTagValue('')
+    setTagsOpen(false)
   }
 
   async function deleteSelected() {
-    if (selectedIds.length === 0 || busy) return
-    setActionError(null)
-    if (selectedIds.length > BOUNDS.maxFilterDocuments) {
-      setActionError(
-        `За один раз можно обработать не более ${BOUNDS.maxFilterDocuments} документов.`,
-      )
-      return
-    }
-    try {
-      const job = await batch.mutateAsync({
-        action: 'delete',
-        document_ids: selectedIds,
-        attrs: {},
-      })
-      setSelected(new Set())
-      void navigate({ to: '/queue', search: { job: job.job_id } })
-    } catch {
-      setActionError('Не удалось создать задание. Попробуйте ещё раз.')
-    } finally {
-      setConfirmDelete(false)
-    }
+    await enqueue(
+      { action: 'delete', document_ids: selectedIds, attrs: {} },
+      'Не удалось создать задание. Попробуйте ещё раз.',
+    )
+    setConfirmDelete(false)
   }
 
   return (
@@ -327,6 +306,13 @@ export function CorpusScreen() {
           confirm={confirmDelete}
           onConfirmDelete={setConfirmDelete}
           onDelete={() => void deleteSelected()}
+          adoptable={adoptableIds.length}
+          onAdopt={() =>
+            void enqueue(
+              { action: 'adopt_heading', document_ids: adoptableIds, attrs: {} },
+              'Не удалось создать задание. Попробуйте ещё раз.',
+            )
+          }
           onAsk={askSelected}
           onClear={() => {
             setSelected(new Set())

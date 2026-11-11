@@ -197,3 +197,24 @@ export function tagFacets(page: DocumentsResponse | undefined): Facet<Tag>[] {
     count: facet.count,
   }))
 }
+
+/**
+ * The heading the OCR read in a document nobody has named, or '' when there is none to offer.
+ *
+ * A heading is what the page says, not what the document is called: the name is the one a
+ * person typed, else the file (ADR-0091). Until someone names the document the heading is
+ * printed beside the name and can be adopted; a typed name ends the offer, including one
+ * equal to the heading. The rule is the server's (`ocrrag_core.titles.heading_offer`) —
+ * a bulk adoption reads the heading there, so this only decides what to print.
+ */
+export function headingOffer(doc: {
+  title?: string | undefined
+  title_source?: string | undefined
+  heading?: string | undefined
+  display_name?: string | undefined
+}): string {
+  if (doc.title_source === 'uploader' && doc.title?.trim()) return ''
+  const heading = (doc.heading || doc.title || '').trim()
+  // A document with no file is already called by its heading: nothing new to print.
+  return heading === doc.display_name?.trim() ? '' : heading
+}
