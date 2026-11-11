@@ -31,6 +31,9 @@
       "quality_reference": [
         {
           "text": "PNG ALPHA SCAN",
+          "types": [
+            "text"
+          ],
           "boxes": [
             [
               0.1,
@@ -98,7 +101,10 @@
       "kind": "raster",
       "quality_reference": [
         {
-          "text": "WEBP RASTER"
+          "text": "WEBP RASTER",
+          "types": [
+            "text"
+          ]
         }
       ],
       "expected_pages": 1,

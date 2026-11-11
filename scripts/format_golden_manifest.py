@@ -28,7 +28,11 @@ def build_manifest() -> dict[str, object]:
                 "media_type": "image/png",
                 "kind": "raster",
                 "quality_reference": [
-                    {"text": "PNG ALPHA SCAN", "boxes": [[0.1, 0.25, 0.45, 0.3166666667]]}
+                    {
+                        "text": "PNG ALPHA SCAN",
+                        "types": ["text"],
+                        "boxes": [[0.1, 0.25, 0.45, 0.3166666667]],
+                    }
                 ],
                 "expected_pages": 1,
                 "expected_size": [240, 120],
@@ -55,7 +59,7 @@ def build_manifest() -> dict[str, object]:
                 "file": "raster_sample.webp",
                 "media_type": "image/webp",
                 "kind": "raster",
-                "quality_reference": [{"text": "WEBP RASTER"}],
+                "quality_reference": [{"text": "WEBP RASTER", "types": ["text"]}],
                 "expected_pages": 1,
                 "expected_size": [220, 110],
             },
