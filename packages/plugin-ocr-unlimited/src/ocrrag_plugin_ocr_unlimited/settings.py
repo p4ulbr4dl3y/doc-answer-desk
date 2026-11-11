@@ -27,6 +27,9 @@ class UnlimitedSettings(Spec):
     pages_per_request: int = Field(1, ge=1, le=50)
     dpi: int = Field(200, ge=72, le=600)
     max_side: int = Field(2600, ge=512)
+    preprocess: bool = False
+    adaptive_dpi: bool = False
+    truncation_retries: int = Field(1, ge=0, le=2)
     max_tokens_per_page: int = Field(8192, ge=256)
     timeout_s: float = Field(600, gt=0)
     # The model degenerates into repeated table rows without this guard; the run that

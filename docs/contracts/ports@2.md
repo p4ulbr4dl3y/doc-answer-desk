@@ -39,7 +39,11 @@ port: ocr
 async def to_document(raw: RawDoc) -> Document
 ```
 Rasterization and text-layer shortcuts live inside the plugin. Blocks carry optional `bbox`;
-ids must be unique within a document; output must be deterministic.
+ids must be unique within a document; output must be deterministic. Provenance and explicit
+loss counters are emitted in `Document.attrs` (`extractor`, `encoding`, `delimiter`,
+`code_blocks`, `formula_cells`, `formula_cached_missing`, `frontmatter_keys`, `rotated_deg`,
+`deskewed`, `contrast_stretched`, `retried_truncated_pages`, `dropped_*`, `warnings`;
+zero-valued counters are omitted, see ADR-0011 and ADR-0088).
 
 port: chunker
 ```python

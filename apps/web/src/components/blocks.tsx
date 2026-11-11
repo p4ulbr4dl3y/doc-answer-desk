@@ -43,6 +43,20 @@ export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }
             </div>
           )
         }
+        if (block.kind === 'code') {
+          return (
+            <pre
+              key={index}
+              id={block.id ? `block-${block.id}` : undefined}
+              data-block-id={block.id}
+              className="mt-3 overflow-x-auto rounded-control border border-rule bg-paper px-3 py-2 font-mono text-small text-ink scroll-mt-28 first:mt-0"
+            >
+              <code>
+                <Text value={block.text} query={query} />
+              </code>
+            </pre>
+          )
+        }
         if (block.kind === 'note' && block.text.length > NOTE_CHARS) {
           // A note longer than `NOTE_CHARS` is offered rather than printed: one footnote of
           // the Constitution lists every publication date its article was amended in, and as

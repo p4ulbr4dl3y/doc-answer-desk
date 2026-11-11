@@ -9,6 +9,7 @@
 
 | Файлы | Вход / запуск | Результат и побочные эффекты |
 |---|---|---|
+| `make_format_golden_docs.py`, `format_golden_manifest.py` | `uv run python scripts/make_format_golden_docs.py` | перезаписывает синтетические fixtures и manifest в `data/golden/formats/` |
 | `arch_check.py` | Python workspace, код и правила; `make arch`, `make arch-scope` | проверка архитектуры и scope; scope зависит от Git base/staged state |
 | `size_check.py`, `size_baseline.json` | исходники, baseline; `make size` | проверяет лимиты; `make size-baseline` перезаписывает baseline |
 | `web_size_check.py`, `web_size_baseline.json` | код web и baseline; `make web-size` | проверяет лимиты; `make web-size-baseline` перезаписывает baseline |

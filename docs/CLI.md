@@ -95,3 +95,10 @@ CLI не притворяется HTTP-клиентом: он не знает п
 | `test_cli_config.py` | приоритет `--spec`/`OCRAG_SPEC`/дефолта, `--version`, `--help` |
 | `test_cli_console.py` | статус только на TTY, цвет, JSON-ошибки, подтверждение |
 | `test_cli_render.py` | окно из ответа сервера, имена документов, вердикты |
+
+## Проверка форматов
+
+`uv run python -m ocrrag_eval formats --corpus data/golden/formats` запускает
+проверку синтетического корпуса; `--out report.json` сохраняет JSON-отчёт. Эта проверка
+не измеряет качество OCR изображений; подробности и ограничения — в
+[отчёте](experiments/2026-11-11-format-fidelity.md).

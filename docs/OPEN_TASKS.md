@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (37)
+## doing (47)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -18,6 +18,16 @@
 | [fix-h-layout-pdf](tasks/fix-h-layout-pdf.md) | session-h |
 | [fix-p-delete-cleanup](tasks/fix-p-delete-cleanup.md) | session-p |
 | [fix-t4-storage-conformance](tasks/fix-t4-storage-conformance.md) | session-t4 |
+| [fmt0-foundation](tasks/fmt0-foundation.md) | arena |
+| [fmt1-pdf-digital](tasks/fmt1-pdf-digital.md) | arena |
+| [fmt2-pdf-scan](tasks/fmt2-pdf-scan.md) | arena |
+| [fmt3-images](tasks/fmt3-images.md) | arena |
+| [fmt4-docx](tasks/fmt4-docx.md) | arena |
+| [fmt5-xlsx](tasks/fmt5-xlsx.md) | arena |
+| [fmt6-csv](tasks/fmt6-csv.md) | arena |
+| [fmt7-markdown](tasks/fmt7-markdown.md) | arena |
+| [fmt8-txt](tasks/fmt8-txt.md) | arena |
+| [fmt9-crosscutting](tasks/fmt9-crosscutting.md) | arena |
 | [s1-answerer-escalation](tasks/s1-answerer-escalation.md) | session-1 |
 | [s1-chunker-connector](tasks/s1-chunker-connector.md) | session-1 |
 | [s1-context-eval](tasks/s1-context-eval.md) | session-1 |

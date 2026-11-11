@@ -1,95 +1,308 @@
-"""DOCX parser preserving paragraph and table order from doc.element.body."""
+"""DOCX parser: RU/EN styles, lists, headers/footers, footnotes, links, figures, rowspan/colspan."""
 
 from __future__ import annotations
 
 import io
+from typing import Any, Final
 
 import docx
-from docx.table import Table
 from docx.text.paragraph import Paragraph
-from ocrrag_core import Block, BlockType, Page, TableCell, TableData, TableRow
+from ocrrag_core import Block, BlockType, Page, PermanentError, TableCell, TableData, TableRow
 
+from .docx_xml import (
+    extract_paragraph_content,
+    inspect_docx_archive,
+    local_tag,
+    w_attr,
+)
+from .fidelity import FidelityReport
 from .security import check_zip_bomb
 
+MAX_DOCX_BLOCKS: Final[int] = 50_000
+_HEADING_TOKENS: Final[tuple[str, ...]] = (
+    "heading",
+    "title",
+    "subtitle",
+    "заголовок",
+    "название",
+    "подзаголовок",
+)
+_LIST_TOKENS: Final[tuple[str, ...]] = (
+    "list",
+    "bullet",
+    "список",
+    "маркирован",
+    "нумерован",
+)
 
-def parse_docx(data: bytes, doc_id: str) -> list[Page]:
-    """Parse DOCX byte content into ordered pages with paragraphs and tables."""
+
+def _classify_paragraph(
+    p: Paragraph,
+    num_formats: dict[str, dict[int, str]],
+    ordered_counters: dict[tuple[str, int], int],
+) -> tuple[BlockType, str]:
+    """Classify paragraph into `title` / `list` / `text` and return optional list prefix."""
+    style = p.style
+    style_id = (style.style_id or "").lower() if style else ""
+    style_name = (style.name or "").lower() if style else ""
+
+    # Check explicit outlineLvl on paragraph properties
+    has_outline = False
+    num_id = ""
+    ilvl = 0
+    has_num_pr = False
+    p_pr = getattr(p._p, "pPr", None)
+    if p_pr is not None:
+        for child in p_pr:
+            lt = local_tag(child)
+            if lt == "outlineLvl":
+                val = w_attr(child, "val")
+                if val.isdigit() and int(val) < 9:
+                    has_outline = True
+            elif lt == "numPr":
+                has_num_pr = True
+                for np_ch in child:
+                    np_lt = local_tag(np_ch)
+                    if np_lt == "numId":
+                        num_id = w_attr(np_ch, "val")
+                    elif np_lt == "ilvl":
+                        raw_lvl = w_attr(np_ch, "val")
+                        if raw_lvl.isdigit():
+                            ilvl = min(int(raw_lvl), 8)
+
+    if (
+        has_outline
+        or style_id.startswith(("heading", "title", "subtitle", "заголовок"))
+        or any(tok in style_name for tok in _HEADING_TOKENS)
+    ):
+        return "title", ""
+
+    is_list_style = style_id.startswith(("list", "список")) or any(
+        tok in style_name for tok in _LIST_TOKENS
+    )
+    if (has_num_pr and num_id != "0") or is_list_style:
+        fmt = num_formats.get(num_id, {}).get(ilvl, "bullet")
+        indent = "  " * ilvl
+        if fmt not in ("bullet", "none", ""):
+            key = (num_id or "default", ilvl)
+            next_val = ordered_counters.get(key, 0) + 1
+            ordered_counters[key] = next_val
+            return "list", f"{indent}{next_val}. "
+        return "list", f"{indent}- " if ilvl > 0 else ""
+
+    return "text", ""
+
+
+def _parse_ooxml_table(
+    tbl_elem: Any,
+    rels: dict[str, Any],
+    report: FidelityReport | None,
+) -> tuple[TableData | None, list[TableData]]:
+    """Parse `<w:tbl>` handling `gridSpan` (`colspan`), `vMerge` (`rowspan`) and nested tables."""
+    nested_tables: list[TableData] = []
+    tr_elems = [ch for ch in tbl_elem if local_tag(ch) == "tr"]
+    if not tr_elems:
+        return None, nested_tables
+
+    # First pass: collect grid cells per row with `(col_start, colspan, vmerge_mode, text, is_hdr)`
+    # `vmerge_mode`: None | "restart" | "continue"
+    parsed_grid: list[list[dict[str, Any]]] = []
+    any_explicit_header = False
+    for tr in tr_elems:
+        is_row_hdr = False
+        for tr_ch in tr:
+            if local_tag(tr_ch) == "trPr" and any(local_tag(p) == "tblHeader" for p in tr_ch):
+                is_row_hdr = True
+                any_explicit_header = True
+
+        col_cursor = 0
+        row_items: list[dict[str, Any]] = []
+        for tc in tr:
+            if local_tag(tc) != "tc":
+                continue
+            colspan = 1
+            vmerge: str | None = None
+            cell_paras: list[str] = []
+            for tc_ch in tc:
+                lt = local_tag(tc_ch)
+                if lt == "tcPr":
+                    for pr in tc_ch:
+                        pr_lt = local_tag(pr)
+                        if pr_lt == "gridSpan":
+                            val = w_attr(pr, "val")
+                            if val.isdigit():
+                                colspan = max(1, int(val))
+                        elif pr_lt == "vMerge":
+                            vm_val = w_attr(pr, "val")
+                            vmerge = "restart" if vm_val == "restart" else "continue"
+                elif lt == "p":
+                    txt, figs, tbs, _ = extract_paragraph_content(tc_ch, rels, report)
+                    for part in (txt, *figs, *tbs):
+                        if part:
+                            cell_paras.append(part)
+                elif lt == "tbl":
+                    sub_td, deeper = _parse_ooxml_table(tc_ch, rels, report)
+                    if sub_td is not None:
+                        nested_tables.append(sub_td)
+                    nested_tables.extend(deeper)
+
+            row_items.append(
+                {
+                    "col": col_cursor,
+                    "colspan": colspan,
+                    "rowspan": 1,
+                    "vmerge": vmerge,
+                    "text": "\n".join(cell_paras).strip(),
+                    "header": is_row_hdr,
+                }
+            )
+            col_cursor += colspan
+        parsed_grid.append(row_items)
+
+    # Resolve `vMerge="continue"` by incrementing `rowspan` on the active origin cell at `col`
+    active_vmerge: dict[int, dict[str, Any]] = {}
+    for r_idx, row_items in enumerate(parsed_grid):
+        next_active: dict[int, dict[str, Any]] = {}
+        for item in row_items:
+            col = int(item["col"])
+            vm = item["vmerge"]
+            if vm == "restart":
+                next_active[col] = item
+            elif vm == "continue" and col in active_vmerge:
+                origin = active_vmerge[col]
+                origin["rowspan"] = int(origin["rowspan"]) + 1
+                if item["text"]:
+                    origin["text"] = (
+                        f"{origin['text']}\n{item['text']}".strip()
+                        if origin["text"]
+                        else item["text"]
+                    )
+                item["skip"] = True
+                next_active[col] = origin
+            elif not any_explicit_header and r_idx == 0 and len(parsed_grid) >= 2:
+                item["header"] = True
+            if any_explicit_header is False and r_idx == 0 and len(parsed_grid) >= 2:
+                item["header"] = True
+        active_vmerge = next_active
+
+    table_rows: list[TableRow] = []
+    for row_items in parsed_grid:
+        cells = tuple(
+            TableCell(
+                text=str(it["text"]),
+                colspan=int(it["colspan"]),
+                rowspan=int(it["rowspan"]),
+                header=bool(it["header"]),
+            )
+            for it in row_items
+            if not it.get("skip")
+        )
+        if cells:
+            table_rows.append(TableRow(cells=cells))
+
+    if not table_rows:
+        return None, nested_tables
+    return TableData(rows=tuple(table_rows)), nested_tables
+
+
+def _collect_section_furniture(doc: Any) -> tuple[list[str], list[str]]:
+    """Extract deduplicated non-empty header and footer strings across document sections."""
+    headers: list[str] = []
+    footers: list[str] = []
+    seen_h: set[str] = set()
+    seen_f: set[str] = set()
+    for section in doc.sections:
+        for hdr in (section.header, section.first_page_header):
+            if hdr is None:
+                continue
+            txt = "\n".join(p.text.strip() for p in hdr.paragraphs if p.text.strip()).strip()
+            if txt and txt not in seen_h:
+                seen_h.add(txt)
+                headers.append(txt)
+        for ftr in (section.footer, section.first_page_footer):
+            if ftr is None:
+                continue
+            txt = "\n".join(p.text.strip() for p in ftr.paragraphs if p.text.strip()).strip()
+            if txt and txt not in seen_f:
+                seen_f.add(txt)
+                footers.append(txt)
+    return headers, footers
+
+
+def parse_docx(
+    data: bytes,
+    doc_id: str,
+    report: FidelityReport | None = None,
+) -> list[Page]:
+    """Parse DOCX bytes into ordered pages with headings, lists, tables, figures and notes."""
     check_zip_bomb(data)
+    footnotes, num_formats = inspect_docx_archive(data, report)
     doc = docx.Document(io.BytesIO(data))
-    blocks: list[Block] = []
-    block_idx = 0
+    if report is not None:
+        core_title = (doc.core_properties.title or "").strip()
+        if core_title:
+            report.frontmatter_title = core_title
+    rels: dict[str, Any] = dict(doc.part.rels)
+
+    headers, footers = _collect_section_furniture(doc)
+    pages_blocks: list[list[Block]] = [[]]
+    total_blocks = 0
+    ordered_counters: dict[tuple[str, int], int] = {}
+
+    def emit(kind: BlockType, text_val: str, tables: tuple[TableData, ...] = ()) -> None:
+        nonlocal total_blocks
+        if total_blocks >= MAX_DOCX_BLOCKS:
+            raise PermanentError(f"DOCX block limit exceeded: > {MAX_DOCX_BLOCKS} blocks")
+        p_idx = len(pages_blocks) - 1
+        b_idx = len(pages_blocks[-1])
+        pages_blocks[-1].append(
+            Block(
+                id=f"{doc_id}-p{p_idx}-b{b_idx}",
+                type=kind,
+                text=text_val,
+                tables=tables,
+            )
+        )
+        total_blocks += 1
+
+    for h_txt in headers:
+        emit("header", h_txt)
 
     for child in doc.element.body:
-        tag = child.tag
-        if tag.endswith("p"):
+        lt = local_tag(child)
+        if lt == "p":
             p = Paragraph(child, doc)
-            text = p.text.strip()
-            if not text:
-                continue
-            style_name = p.style.name.lower() if (p.style and p.style.name) else ""
-            is_num = (
-                hasattr(p, "_p")
-                and p._p.pPr is not None
-                and getattr(p._p.pPr, "numPr", None) is not None
-            )
-            if "heading" in style_name or "title" in style_name:
-                block_type: BlockType = "title"
-            elif "list" in style_name or "bullet" in style_name or is_num:
-                block_type = "list"
-            else:
-                block_type = "text"
-            blocks.append(
-                Block(
-                    id=f"{doc_id}-p0-b{block_idx}",
-                    type=block_type,
-                    text=text,
+            text, figures, textboxes, has_break = extract_paragraph_content(child, rels, report)
+            if text:
+                b_type, prefix = _classify_paragraph(p, num_formats, ordered_counters)
+                final_txt = (
+                    f"{prefix}{text}" if prefix and not text.startswith(prefix.strip()) else text
                 )
-            )
-            block_idx += 1
-        elif tag.endswith("tbl"):
-            t = Table(child, doc)
-            table_rows: list[TableRow] = []
-            for r_idx, row in enumerate(t.rows):
-                row_cells: list[TableCell] = []
-                current_tc = None
-                current_text = ""
-                colspan = 0
-                for cell in row.cells:
-                    tc = getattr(cell, "_tc", None)
-                    if tc is not None and tc is current_tc:
-                        colspan += 1
-                    else:
-                        if current_tc is not None:
-                            row_cells.append(
-                                TableCell(
-                                    text=current_text,
-                                    colspan=colspan,
-                                    header=(r_idx == 0),
-                                )
-                            )
-                        current_tc = tc
-                        current_text = cell.text.strip()
-                        colspan = 1
-                if current_tc is not None:
-                    row_cells.append(
-                        TableCell(
-                            text=current_text,
-                            colspan=colspan,
-                            header=(r_idx == 0),
-                        )
-                    )
-                if row_cells:
-                    table_rows.append(TableRow(cells=tuple(row_cells)))
-            if table_rows:
-                table_data = TableData(rows=tuple(table_rows))
-                blocks.append(
-                    Block(
-                        id=f"{doc_id}-p0-b{block_idx}",
-                        type="table",
-                        text=table_data.text(),
-                        tables=(table_data,),
-                    )
-                )
-                block_idx += 1
+                emit(b_type, final_txt)
+            for fig_alt in figures:
+                emit("figure", fig_alt)
+            for tb_txt in textboxes:
+                emit("text", tb_txt)
+            if has_break and pages_blocks[-1]:
+                pages_blocks.append([])
+        elif lt == "tbl":
+            td, nested = _parse_ooxml_table(child, rels, report)
+            if td is not None and td.rows:
+                emit("table", td.text(), tables=(td,))
+            for sub_td in nested:
+                if sub_td.rows:
+                    emit("table", sub_td.text(), tables=(sub_td,))
 
-    return [Page(index=0, ordered=True, blocks=tuple(blocks))]
+    # Drop trailing empty page if a section break stood at the very end of the body
+    if len(pages_blocks) > 1 and not pages_blocks[-1]:
+        pages_blocks.pop()
+
+    for note_txt in footnotes:
+        emit("footnote", note_txt)
+    for f_txt in footers:
+        emit("footer", f_txt)
+
+    return [
+        Page(index=idx, ordered=True, blocks=tuple(p_blocks))
+        for idx, p_blocks in enumerate(pages_blocks)
+    ]

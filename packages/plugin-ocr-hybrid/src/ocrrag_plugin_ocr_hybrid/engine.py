@@ -14,11 +14,18 @@ from ocrrag_core import (
     ConfigError,
     Document,
     Page,
+    PermanentError,
     RawDoc,
 )
 from ocrrag_core.ports import PluginDeps
 from ocrrag_lib_office import extract_office_document, is_office_or_text
-from ocrrag_lib_pdf import extract_page_text, page_count, page_size, render_page
+from ocrrag_lib_pdf import (
+    PreprocessReport,
+    extract_digital_pdf_pages,
+    normalize_pdf_text,
+    preprocess_png_bytes,
+    render_page,
+)
 from ocrrag_lib_uocr_format import attach_tables
 from pydantic import BaseModel, ValidationError
 
@@ -156,124 +163,105 @@ class HybridOcr:
 
         if is_pdf and self._settings.digital_extraction:
             try:
-                count = page_count(raw.data, "application/pdf")
+                digital_pages, raw_texts, annot_total = extract_digital_pdf_pages(raw.data, sha[:8])
+            except PermanentError:
+                raise
             except Exception:
-                count = 0
+                digital_pages, raw_texts, annot_total = [], [], 0
 
+            count = len(digital_pages)
             if count > 0:
-                pages_digital: list[
-                    tuple[str, list[tuple[str, tuple[float, float, float, float]]]] | None
-                ] = []
-                all_digital = True
-                any_digital = False
-                for idx in range(count):
-                    try:
-                        txt, rects = extract_page_text(raw.data, idx)
-                        if has_healthy_word_spacing(txt, self._settings.min_digital_chars):
-                            pages_digital.append((txt, rects))
-                            any_digital = True
-                        else:
-                            pages_digital.append(None)
-                            all_digital = False
-                    except Exception:
-                        pages_digital.append(None)
-                        all_digital = False
+                healthy_flags = [
+                    has_healthy_word_spacing(txt, self._settings.min_digital_chars)
+                    for txt in raw_texts
+                ]
+                all_digital = all(healthy_flags)
+                any_digital = any(healthy_flags)
+                base_attrs: dict[str, str] = {"ocr": "digital"}
+                if annot_total > 0:
+                    base_attrs["dropped_annotations"] = str(annot_total)
 
                 if all_digital:
                     pages: list[Page] = []
-                    for idx in range(count):
-                        info = pages_digital[idx]
-                        if info is None:
-                            continue
-                        txt, rects = info
-                        try:
-                            pw, ph = page_size(raw.data, index=idx)
-                        except Exception:
-                            pw, ph = 600, 800
-                        blocks: list[Block] = []
-                        if rects:
-                            for b_idx, (r_txt, box) in enumerate(rects):
-                                clean_text = r_txt.strip()
-                                if clean_text:
-                                    blocks.append(
-                                        Block(
-                                            id=f"{sha[:8]}-p{idx}-b{b_idx}",
-                                            type="text",
-                                            text=clean_text,
-                                            bbox=_clamp_bbox(box, pw, ph),
-                                            confidence=1.0,
-                                        )
-                                    )
-                        if not blocks and txt.strip():
-                            blocks.append(
-                                Block(
-                                    id=f"{sha[:8]}-p{idx}-b0",
-                                    type="text",
-                                    text=txt.strip(),
-                                    bbox=BBox(x0=0.0, y0=0.0, x1=float(pw), y1=float(ph)),
-                                    confidence=1.0,
+                    for idx, d_page in enumerate(digital_pages):
+                        if d_page.blocks:
+                            pages.append(d_page)
+                        else:
+                            clean_txt = normalize_pdf_text(raw_texts[idx])
+                            fallback_blocks = (
+                                (
+                                    Block(
+                                        id=f"{sha[:8]}-p{idx}-b0",
+                                        type="text",
+                                        text=clean_txt,
+                                        bbox=BBox(
+                                            x0=0.0,
+                                            y0=0.0,
+                                            x1=float(d_page.width),
+                                            y1=float(d_page.height),
+                                        ),
+                                        confidence=1.0,
+                                    ),
+                                )
+                                if clean_txt
+                                else ()
+                            )
+                            pages.append(
+                                Page(
+                                    index=idx,
+                                    width=d_page.width,
+                                    height=d_page.height,
+                                    blocks=fallback_blocks,
+                                    ordered=True,
                                 )
                             )
-                        pages.append(
-                            Page(
-                                index=idx,
-                                width=pw,
-                                height=ph,
-                                blocks=tuple(blocks),
-                                ordered=True,
-                            )
-                        )
                     doc = Document(
                         id=f"{sha[:8]}-doc",
                         source=raw.uri,
                         content_hash=sha,
+                        media_type=raw.media_type or "application/pdf",
                         pages=tuple(pages),
+                        attrs=base_attrs,
                     )
                     return attach_tables(doc)
 
                 if any_digital:
                     pages = []
+                    prep_report = PreprocessReport()
                     for idx in range(count):
-                        info = pages_digital[idx]
-                        if info is not None:
-                            txt, rects = info
-                            try:
-                                pw, ph = page_size(raw.data, index=idx)
-                            except Exception:
-                                pw, ph = 600, 800
-                            blocks = []
-                            if rects:
-                                for b_idx, (r_txt, box) in enumerate(rects):
-                                    clean = r_txt.strip()
-                                    if clean:
-                                        blocks.append(
-                                            Block(
-                                                id=f"{sha[:8]}-p{idx}-b{b_idx}",
-                                                type="text",
-                                                text=clean,
-                                                bbox=_clamp_bbox(box, pw, ph),
-                                                confidence=1.0,
-                                            )
-                                        )
-                            if not blocks and txt.strip():
-                                blocks.append(
-                                    Block(
-                                        id=f"{sha[:8]}-p{idx}-b0",
-                                        type="text",
-                                        text=txt.strip(),
-                                        bbox=BBox(x0=0.0, y0=0.0, x1=float(pw), y1=float(ph)),
-                                        confidence=1.0,
+                        if healthy_flags[idx]:
+                            d_page = digital_pages[idx]
+                            if d_page.blocks:
+                                pages.append(d_page)
+                            else:
+                                clean_txt = normalize_pdf_text(raw_texts[idx])
+                                blocks_fb = (
+                                    (
+                                        Block(
+                                            id=f"{sha[:8]}-p{idx}-b0",
+                                            type="text",
+                                            text=clean_txt,
+                                            bbox=BBox(
+                                                x0=0.0,
+                                                y0=0.0,
+                                                x1=float(d_page.width),
+                                                y1=float(d_page.height),
+                                            ),
+                                            confidence=1.0,
+                                        ),
+                                    )
+                                    if clean_txt
+                                    else ()
+                                )
+                                pages.append(
+                                    Page(
+                                        index=idx,
+                                        width=d_page.width,
+                                        height=d_page.height,
+                                        blocks=blocks_fb,
+                                        ordered=True,
                                     )
                                 )
-                            pages.append(
-                                Page(
-                                    index=idx,
-                                    width=pw,
-                                    height=ph,
-                                    blocks=tuple(blocks),
-                                    ordered=True,
-                                )
-                            )
                         else:
                             fallback_engine = (
                                 self._fast_engine
@@ -288,10 +276,15 @@ class HybridOcr:
                                 index=idx,
                                 dpi=200,
                                 max_side=2600,
+                                adaptive_dpi_enabled=self._settings.adaptive_dpi,
                             )
+                            png_bytes = rendered.png
+                            if self._settings.preprocess_scans:
+                                png_bytes, _, _, rep = preprocess_png_bytes(png_bytes)
+                                prep_report.merge(rep)
                             page_raw = RawDoc(
                                 uri=f"{raw.uri}#page={idx}",
-                                data=rendered.png,
+                                data=png_bytes,
                                 media_type="image/png",
                             )
                             p_doc = await fallback_engine.to_document(page_raw)
@@ -315,11 +308,17 @@ class HybridOcr:
                                     ordered=ordered,
                                 )
                             )
+                    mixed_attrs = {"ocr": "hybrid"}
+                    if annot_total > 0:
+                        mixed_attrs["dropped_annotations"] = str(annot_total)
+                    mixed_attrs.update(prep_report.to_attrs())
                     doc = Document(
                         id=f"{sha[:8]}-doc",
                         source=raw.uri,
                         content_hash=sha,
+                        media_type=raw.media_type or "application/pdf",
                         pages=tuple(pages),
+                        attrs=mixed_attrs,
                     )
                     doc = attach_tables(doc)
                     return _ensure_deterministic_blocks(doc, raw.uri, sha)
@@ -381,18 +380,9 @@ def _ensure_deterministic_blocks(doc: Document, source_uri: str, sha: str) -> Do
         id=f"{sha[:8]}-doc",
         source=source_uri,
         content_hash=sha,
+        media_type=doc.media_type,
+        title=doc.title,
+        title_source=doc.title_source,
         pages=tuple(pages),
-    )
-
-
-def _clamp_bbox(box: tuple[float, float, float, float], width: int, height: int) -> BBox:
-    w = float(max(1, width))
-    h = float(max(1, height))
-    x0, x1 = sorted((box[0], box[2]))
-    y0, y1 = sorted((box[1], box[3]))
-    return BBox(
-        x0=round(min(max(x0, 0.0), w), 2),
-        y0=round(min(max(y0, 0.0), h), 2),
-        x1=round(min(max(x1, 0.0), w), 2),
-        y1=round(min(max(y1, 0.0), h), 2),
+        attrs=dict(doc.attrs),
     )

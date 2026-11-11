@@ -29,7 +29,7 @@ from ocrrag_core import (
 from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import BlockType
 from ocrrag_lib_office import extract_office_document, is_office_or_text
-from ocrrag_lib_pdf import RenderedPage, iter_pages
+from ocrrag_lib_pdf import PreprocessReport, RenderedPage, iter_pages, preprocess_png_bytes
 from ocrrag_lib_uocr_format import parse_tables
 from PIL import Image
 from pydantic import BaseModel, ValidationError
@@ -199,6 +199,7 @@ class PaddleOcr:
             media_type=raw.media_type,
             dpi=settings.dpi,
             max_side=settings.max_side,
+            adaptive_dpi_enabled=settings.adaptive_dpi,
         )
         ordered = self._layout is not None and settings.layout
         attrs = {"ocr": self.name, "size": settings.size, "dpi": str(settings.dpi)}
@@ -206,11 +207,16 @@ class PaddleOcr:
             attrs["layout"] = settings.layout_model
         if self._tables is not None and settings.tables:
             attrs["tables"] = settings.table_structure_model or "SLANet"
+        prep_report = PreprocessReport()
         pages: list[Page] = []
         while True:
             page = await anyio.to_thread.run_sync(lambda: next(rendered, None))
             if page is None:
                 break
+            if settings.preprocess:
+                png, pw, ph, rep = await anyio.to_thread.run_sync(preprocess_png_bytes, page.png)
+                prep_report.merge(rep)
+                page = RenderedPage(index=page.index, png=png, width=pw, height=ph)
             # One detection pass per page serves both modes: layout assigns the lines it
             # recognises, line mode emits them as they are. Cropping each region and
             # re-running the detector there lost every line the layout model missed.
@@ -227,8 +233,9 @@ class PaddleOcr:
             id=sha[:16],
             source=raw.uri,
             content_hash=sha,
+            media_type=raw.media_type,
             pages=tuple(pages),
-            attrs=attrs,
+            attrs=attrs | prep_report.to_attrs(),
         )
 
     async def aclose(self) -> None:

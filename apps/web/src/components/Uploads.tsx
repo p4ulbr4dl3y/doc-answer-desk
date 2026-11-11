@@ -17,10 +17,13 @@ const EXTENSIONS: Record<(typeof UPLOAD_MEDIA_TYPES)[number], string> = {
   'image/webp': '.webp',
   'image/tiff': '.tif,.tiff',
   'image/bmp': '.bmp',
+  'image/gif': '.gif',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
   'text/csv': '.csv',
-  'text/markdown': '.md',
+  'text/markdown': '.md,.markdown',
+  'text/html': '.html,.htm',
   'text/plain': '.txt',
 }
 const ACCEPTED = UPLOAD_MEDIA_TYPES.flatMap((type) => [type, EXTENSIONS[type]]).join(',')

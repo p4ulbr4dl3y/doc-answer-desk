@@ -2,6 +2,7 @@
 
 | Раздел | Назначение |
 |---|---|
+| `golden/formats/` | синтетические примеры форматов и ожидания; [методика](../docs/experiments/2026-11-11-format-fidelity.md) |
 | [golden/](golden/README.md) | наборы вопросов, разметка и baseline для оценки; статусы и ограничения — в README набора |
 | [bench/ocr_corpus/](bench/ocr_corpus/README.md) | тестовый OCR-корпус и эталонная разметка |
 | `packages/eval/tests/data/` | тестовые данные оценки и baseline, используемые `make eval` |

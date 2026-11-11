@@ -20,7 +20,7 @@ import io
 from typing import Final
 
 from ocrrag_core import OcrFailed
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Pillow's own default is 178,956,970 (0.5 * 3 * 2**32 / 4). This is stricter, and it is
 # still far above anything the pipeline renders: the longest side of a page raster is
@@ -79,7 +79,15 @@ def open_image(
             # `load` is where the pixels are read, so a truncated file fails here rather
             # than in the header pass above.
             opened.load()
-            return opened.convert(mode)
+            transposed = ImageOps.exif_transpose(opened) if frame == 0 else opened.copy()
+            if mode == "RGB" and (
+                "A" in transposed.getbands()
+                or (transposed.mode == "P" and "transparency" in transposed.info)
+            ):
+                rgba = transposed.convert("RGBA")
+                white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+                return Image.alpha_composite(white, rgba).convert("RGB")
+            return transposed.convert(mode)
     except (OcrFailed, IndexError):
         # The budget refusal is already the right type; what follows is a decoder's error.
         raise

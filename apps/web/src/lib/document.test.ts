@@ -140,6 +140,19 @@ describe('pageBlocks', () => {
     expect(blocks).toEqual([])
   })
 
+  it('preserves non-empty figure alt-text and fenced code blocks', () => {
+    const blocks = pageBlocks(
+      page([
+        block('figure', { text: 'Схема узла учёта' }),
+        block('text', { text: '```python\ndef add(a, b):\n    return a + b\n```' }),
+      ]),
+    )
+    expect(blocks).toEqual([
+      { kind: 'note', text: 'Схема узла учёта', id: 'figure-1' },
+      { kind: 'code', text: 'def add(a, b):\n    return a + b', id: 'text-1' },
+    ])
+  })
+
   it('keeps a footnote as a note rather than a paragraph of the page', () => {
     // The reader tells a remark from the article it annotates; the length decides only
     // whether it is printed or offered (see NOTE_CHARS).

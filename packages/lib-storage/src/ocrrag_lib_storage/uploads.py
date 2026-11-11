@@ -13,18 +13,18 @@ tens of megabytes and would be re-read on every backup of the vector table (ADR-
 from __future__ import annotations
 
 import hashlib
-import io
 import os
 import re
 import threading
 import unicodedata
-import zipfile
 from pathlib import Path
 from typing import NamedTuple, Protocol, runtime_checkable
 
 import anyio
-from ocrrag_core import ConfigError, PermanentError, UnsupportedFormat
+from ocrrag_core import ConfigError, PermanentError
 from ocrrag_lib_fsutil import ensure_private_dir, ensure_private_file, open_private
+
+from .sniff import sniff_bytes
 
 DEFAULT_UPLOADS_ROOT = Path("data/uploads")
 DEFAULT_PAGE_CACHE_ROOT = Path("data/cache/pages")
@@ -51,10 +51,13 @@ UPLOAD_MEDIA_TYPES = (
     "image/webp",
     "image/tiff",
     "image/bmp",
+    "image/gif",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "text/csv",
     "text/markdown",
+    "text/html",
     "text/plain",
 )
 MAX_NAME_CHARS = 200
@@ -63,61 +66,8 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def sniff_media_type(data: bytes, hint: str = "") -> str:
-    """The media type the bytes actually are, never the suffix a caller claims.
-
-    Only formats the OCR engine accepts without a text layer are uploadable. A PDF with a
-    `.png` name is still a PDF; a ZIP with a `.pdf` name is rejected before it reaches OCR.
-    """
-    if data.startswith(b"%PDF-"):
-        return "application/pdf"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"RIFF") and len(data) >= 12 and data[8:12] == b"WEBP":
-        return "image/webp"
-    if data.startswith(b"II*\x00") or data.startswith(b"MM\x00*"):
-        return "image/tiff"
-    if data.startswith(b"BM"):
-        return "image/bmp"
-    if data.startswith(b"PK\x03\x04"):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                names = zf.namelist()
-                if any(name.startswith("word/") for name in names):
-                    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                if any(name.startswith("xl/") for name in names):
-                    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        except (zipfile.BadZipFile, OSError, KeyError):
-            names = ()
-        raise UnsupportedFormat(
-            f"file must be one of {', '.join(UPLOAD_MEDIA_TYPES)}: "
-            "zip archive contains neither word/ nor xl/"
-        )
-    if b"\x00" not in data:
-        is_text = False
-        if not data and hint:
-            is_text = True
-        elif data:
-            try:
-                data.decode("utf-8")
-                is_text = True
-            except UnicodeDecodeError:
-                is_text = False
-        if is_text:
-            hint_lower = hint.lower().strip()
-            if hint_lower.endswith(".csv") or hint_lower in ("text/csv", "csv"):
-                return "text/csv"
-            if hint_lower.endswith((".md", ".markdown")) or hint_lower in (
-                "text/markdown",
-                "markdown",
-            ):
-                return "text/markdown"
-            if hint_lower.endswith(".txt") or hint_lower in ("text/plain", "txt") or not hint:
-                return "text/plain"
-    raise UnsupportedFormat(
-        f"file must be one of {', '.join(UPLOAD_MEDIA_TYPES)}: the signature matched none of them"
-    )
+    """The media type the bytes actually are, never the suffix a caller claims."""
+    return sniff_bytes(data, hint, UPLOAD_MEDIA_TYPES)
 
 
 def safe_name(filename: str) -> str:

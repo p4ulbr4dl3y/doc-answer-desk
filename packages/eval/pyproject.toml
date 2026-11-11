@@ -5,6 +5,9 @@ description = "Eval and replay infrastructure: metrics, datasets, corpus snapsho
 requires-python = ">=3.11"
 dependencies = [
   "ocrrag-core",
+  "ocrrag-lib-office",
+  "ocrrag-lib-pdf",
+  "ocrrag-lib-storage",
   "ocrrag-lib-uocr-format",
   "pydantic>=2.7",
   "anyio>=4.4,<5",
@@ -18,6 +21,9 @@ replay = "ocrrag_eval.replay:ReplayOcr"
 
 [tool.uv.sources]
 ocrrag-core = { workspace = true }
+ocrrag-lib-office = { workspace = true }
+ocrrag-lib-pdf = { workspace = true }
+ocrrag-lib-storage = { workspace = true }
 ocrrag-lib-uocr-format = { workspace = true }
 
 [build-system]
