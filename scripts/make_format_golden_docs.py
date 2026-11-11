@@ -98,6 +98,22 @@ def _make_png_alpha() -> bytes:
     return buf.getvalue()
 
 
+def _make_table_scan() -> bytes:
+    """Small labelled raster table; references are authored independently in the manifest."""
+    image = Image.new("RGB", (320, 160), "white")
+    draw = ImageDraw.Draw(image)
+    for x in (10, 155, 310):
+        draw.line((x, 10, x, 130), fill="black", width=2)
+    for y in (10, 50, 90, 130):
+        draw.line((10, y, 310, y), fill="black", width=2)
+    for row, values in enumerate((("ITEM", "QTY"), ("PUMP", "12"), ("VALVE", "8"))):
+        for col, value in enumerate(values):
+            draw.text((20 + col * 145, 24 + row * 40), value, fill="black")
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def _make_jpeg_exif() -> bytes:
     # Stored sideways 120x240 with EXIF Orientation=6 (rotate 90 CW -> 240x120)
     img = _draw_card((120, 240), "EXIF6")
@@ -389,6 +405,7 @@ def build_all(target: Path = OUT_DIR) -> dict[str, object]:
     files: dict[str, bytes] = {
         "contract_digital.pdf": _make_digital_pdf(),
         "scan_alpha.png": _make_png_alpha(),
+        "scan_table.png": _make_table_scan(),
         "photo_exif6.jpg": _make_jpeg_exif(),
         "raster_sample.webp": _make_webp(),
         "multipage_scan.tiff": _make_multipage_tiff(),
