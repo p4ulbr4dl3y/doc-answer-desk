@@ -3,14 +3,24 @@
 Дата фиксации: 2026-11-10.  
 Основание: финальная валидация на корпусе V2 (`dev` 336 вопросов, `heldout` 128 вопросов) и DPO-выравнивание калибровки.
 
+
+> Это фиксация экспериментального выбора и стенда, а не инструкция для копирования в
+> production. Проверка 2026-11-10: экспериментальный spec использует replay OCR,
+> локальные пути и адреса, `rv2_chunks` и hybrid retrieval; Compose-шаблон использует
+> hybrid OCR, dense retrieval и другие параметры. Compose по умолчанию указывает вес
+> LFM3, хотя шаблон называет Qwen3-DPO. Не считайте их взаимозаменяемыми или результаты
+> ниже гарантией качества развёрнутого стека. Для эксплуатации — [multi-node.md](multi-node.md),
+> [статическая сверка](audits/2026-11-10-deployment-static.md) и [SECURITY.md](SECURITY.md).
+
 ---
 
 ## 1. Решение: что использовать в продакшене
 
-### Итоговый выбор: **`Qwen3-1.7B-DPO-Q4_K_M.gguf` + Auto Thinking + Dual-Aspect Rewrite Escalation**
+### Экспериментальный выбор: **`Qwen3-1.7B-DPO-Q4_K_M.gguf` + Auto Thinking + Dual-Aspect Rewrite Escalation**
 
-Пайплайн-спецификация: [`configs/experiments/retrieval-v2/corpus-v2-prod-final.yaml`](file:///Users/yegor/ocrrag/configs/experiments/retrieval-v2/corpus-v2-prod-final.yaml)  
-Шаблон для Docker Compose: [`configs/pipeline/production.yaml.example`](file:///Users/yegor/ocrrag/configs/pipeline/production.yaml.example)
+Пайплайн-спецификация: [`configs/experiments/retrieval-v2/corpus-v2-prod-final.yaml`](../configs/experiments/retrieval-v2/corpus-v2-prod-final.yaml)
+
+Шаблон для Docker Compose: [`configs/pipeline/production.yaml.example`](../configs/pipeline/production.yaml.example)
 
 ### Сводная таблица выбора модели:
 
@@ -82,26 +92,28 @@
 | Артефакт | Расположение | Назначение |
 |---|---|---|
 | **GGUF Веса** | [`p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-GGUF) | Готовый квант `Qwen3-1.7B-DPO-Q4_K_M.gguf` для `llama-server` |
-| **Локальный GGUF** | [`models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf`](file:///Users/yegor/ocrrag/models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf) | Локальная копия на Mac (1 056 MB) |
+| **Локальный GGUF** | `models/gguf/Qwen3-1.7B-DPO-Q4_K_M.gguf` | Локальная копия на Mac (1 056 MB) |
 | **LoRA Адаптер** | [`p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA`](https://huggingface.co/p4ulbr4dl3y/Qwen3-1.7B-DPO-LoRA) | Чистые веса адаптера PEFT safetensors (rank 16, alpha 32, 69.8 MB) |
-| **Мерж-скрипт** | [`labs/orpo/merge_lora.py`](file:///Users/yegor/ocrrag/labs/orpo/merge_lora.py) | Воспроизводимый чистый мерж LoRA в базу FP16 |
-| **Датасет выравнивания** | [`labs/orpo/data/orpo_pairs.jsonl`](file:///Users/yegor/ocrrag/labs/orpo/data/orpo_pairs.jsonl) | 500 сбалансированных пар предпочтений |
-| **Отчёт валидации** | [`docs/experiments/2026-11-10-dpo-evaluation.md`](file:///Users/yegor/ocrrag/docs/experiments/2026-11-10-dpo-evaluation.md) | Полные метрики Held-out и Dev сплитов |
-| **Спецификация задачи** | [`docs/tasks/s2-qwen3-dpo-alignment.md`](file:///Users/yegor/ocrrag/docs/tasks/s2-qwen3-dpo-alignment.md) | Scope, DoD и архитектурные решения |
+| **Мерж-скрипт** | [`labs/orpo/merge_lora.py`](../labs/orpo/merge_lora.py) | Воспроизводимый чистый мерж LoRA в базу FP16 |
+| **Датасет выравнивания** | [`labs/orpo/data/orpo_pairs.jsonl`](../labs/orpo/data/orpo_pairs.jsonl) | 500 сбалансированных пар предпочтений |
+| **Отчёт валидации** | [`docs/experiments/2026-11-10-dpo-evaluation.md`](../docs/experiments/2026-11-10-dpo-evaluation.md) | Полные метрики Held-out и Dev сплитов |
+| **Спецификация задачи** | [`docs/tasks/s2-qwen3-dpo-alignment.md`](../docs/tasks/s2-qwen3-dpo-alignment.md) | Scope, DoD и архитектурные решения |
 
 ---
 
 ## 4. Запуск и деплой
 
-### 4.1. Автономный сервер моделей (`llama-server`, GPU Host / Colab T4)
+### 4.1. Пример экспериментального сервера моделей (`llama-server`, GPU Host / Colab T4)
 
-Все три модели и единый FastAPI-шлюз укладываются в **~2.8 GB VRAM** (из 15 GB на T4):
+Пример не содержит аутентификацию и TLS; запускайте только на доверенном изолированном
+локальном стенде, не выставляйте порты в публичную сеть. Для удалённого доступа требуется
+отдельная защищённая конфигурация. Ниже исторический замер: все три модели и единый FastAPI-шлюз укладываются в **~2.8 GB VRAM** (из 15 GB на T4):
 
 ```bash
 # 1. LLM (Qwen3-1.7B-DPO)
 llama-server \
   -m /path/to/Qwen3-1.7B-DPO-Q4_K_M.gguf \
-  --host 0.0.0.0 --port 8081 \
+  --host 127.0.0.1 --port 8081 \
   -c 24576 -np 1 -b 2048 -ub 512 \
   -ngl 99 -fa on --reasoning on \
   --alias "Qwen3-1.7B"
@@ -110,7 +122,7 @@ llama-server \
 llama-server \
   -m /path/to/giga-embeddings-480m-0826-q8_0.gguf \
   --embedding --pooling mean \
-  --host 0.0.0.0 --port 8098 \
+  --host 127.0.0.1 --port 8098 \
   -c 8192 -np 2 -b 4096 -ub 2048 \
   -ngl 99 -fa on \
   --alias "giga-embeddings-480m"
@@ -119,7 +131,7 @@ llama-server \
 llama-server \
   -m /path/to/edge150m-Q8_0.gguf \
   --reranking --pooling rank \
-  --host 0.0.0.0 --port 8090 \
+  --host 127.0.0.1 --port 8090 \
   -c 16384 -np 2 -b 2048 -ub 2048 \
   -ngl 99 -fa on \
   --alias "ru-reranker-edge-150m"
@@ -138,12 +150,9 @@ uv run ocrrag-api --spec configs/pipeline/mac-mlx.yaml --port 8000
 npm run dev --prefix apps/web
 ```
 
-### 4.3. Docker Compose (Production на сервере)
+### 4.3. Docker Compose
 
-```bash
-# Подготовка продакшн-конфига
-cp configs/pipeline/production.yaml.example configs/pipeline/production.yaml
-
-# Запуск полного стека (Postgres + pgvector + API + Web + Nginx)
-docker compose up -d
-```
+Копирование спеки и `docker compose up` недостаточны: нужны секреты, совместимые модели,
+bootstrap БД и проверка границ сети. Следуйте [порядку развёртывания](multi-node.md#быстрый-старт-одна-машина)
+и учитывайте отмеченные там ограничения. На дату сверки Docker-сценарий в этом окружении
+не выполнялся.

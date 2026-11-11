@@ -5,13 +5,15 @@ OCR-RAG пайплайн с плагинной архитектурой. Ядр�
 ## Читать в этом порядке
 1. `docs/CONVENTIONS.md` — git, тесты, код, зависимости, доки, CI, правила сессий. **Обязательно.**
 2. `docs/tasks/<свой-id>.md` — scope и DoD твоей задачи.
-3. `docs/contracts/ports@2.md` + `packages/core/src/ocrrag_core/ports.py` — контракты.
+3. `docs/contracts/ports@2.md` (для `store` — `docs/contracts/ports@9.md`) + `packages/core/src/ocrrag_core/ports.py` — контракты.
 4. `docs/adr/` — принятые решения.
 5. `docs/ARCHITECTURE.md` — fitness functions (ARCH0xx): что линтер запретит.
 6. Правишь `apps/web` — `docs/DESIGN.md`: законы интерфейса и чек-лист (`make design`).
 7. Правишь auth, роуты, загрузку, стор или compose — `docs/SECURITY.md`: границы доверия, контроли и реестр находок.
 8. Гоняешь стенд/обучение на арендованном GPU (Colab T4) — `docs/colab-evals.md`: сеанс и аккаунт, бинарь `llama.cpp`, модели и строки с HF, туннель к Mac, среда внутри бокса, грабли.
 9. Локальный стек на Mac (Metal/MLX) — `labs/mlx_rig.sh` + `configs/pipeline/mac-mlx.yaml`.
+
+Полная навигация по документации и каталогам — `docs/README.md`.
 
 ## Карта
 ```

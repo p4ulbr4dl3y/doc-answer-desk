@@ -2,7 +2,7 @@
 name = "ocrrag-plugin-ocr-unlimited"
 version = "0.0.1"
 description = "Unlimited-OCR-2 (GGUF) OCR engine served by a patched llama.cpp"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "ocrrag-core",
     "ocrrag-lib-office",

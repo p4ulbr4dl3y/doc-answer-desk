@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Final
+from typing import Final, TypeVar
 
 from pydantic import BaseModel
 
@@ -18,9 +18,10 @@ AUDIT_TAIL_BYTES: Final[int] = 64 * 1024
 MIN_LINE_BYTES: Final[int] = 512
 
 
-def read_audit_tail[ModelT: BaseModel](
-    path: Path, model: type[ModelT], limit: int
-) -> tuple[ModelT, ...]:
+ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
+def read_audit_tail(path: Path, model: type[ModelT], limit: int) -> tuple[ModelT, ...]:
     """The newest `limit` events, newest first, read from the end of the file.
 
     `limit` counts events, not bytes: the window is sized from it, and a leading partial

@@ -362,6 +362,8 @@ class PageCache:
         except OSError:
             return
         with self._lock:
+            # Preserve access order when the filesystem gives two operations the same mtime.
+            self._entries.pop(path, None)
             self._entries[path] = _PageEntry(stat.st_size, stat.st_mtime)
 
     def _remember(self, path: Path) -> None:
@@ -371,7 +373,7 @@ class PageCache:
             return
         entry = _PageEntry(stat.st_size, stat.st_mtime)
         with self._lock:
-            previous = self._entries.get(path)
+            previous = self._entries.pop(path, None)
             self._entries[path] = entry
             if previous is not None:
                 self._total -= previous.size
@@ -408,7 +410,8 @@ class PageCache:
             total = self._total
             if total <= self.max_bytes:
                 return
-            victims = sorted(self._entries.items(), key=lambda item: (item[1].mtime, item[0]))
+            # Stable sort keeps the in-memory access order for equal mtimes.
+            victims = sorted(self._entries.items(), key=lambda item: item[1].mtime)
         for path, entry in victims:
             if total <= self.max_bytes:
                 break

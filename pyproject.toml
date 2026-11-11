@@ -2,7 +2,7 @@
 name = "ocrrag"
 version = "0.0.1"
 description = "OCR-RAG pipeline with plugin extension architecture"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["ocrrag-core"]
 
 [dependency-groups]
@@ -33,7 +33,7 @@ ocrrag-lib-pgstate = { workspace = true }
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py311"
 src = ["packages", "apps", "services"]
 extend-exclude = ["labs"]
 

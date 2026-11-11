@@ -27,8 +27,10 @@ from pydantic import BaseModel, ValidationError
 ROOT = Path(__file__).resolve().parents[3]
 CONFIG_ROOT = ROOT / "configs"
 
-PIPELINE_CONFIGS = sorted((CONFIG_ROOT / "pipeline").glob("*.yaml"))
-EXPERIMENT_CONFIGS = sorted((CONFIG_ROOT / "experiments").glob("*.yaml"))
+PIPELINE_CONFIGS = sorted((CONFIG_ROOT / "pipeline").glob("*.yaml")) + sorted(
+    (CONFIG_ROOT / "pipeline").glob("*.yaml.example")
+)
+EXPERIMENT_CONFIGS = sorted((CONFIG_ROOT / "experiments").rglob("*.yaml"))
 ALL_CONFIGS = sorted(PIPELINE_CONFIGS + EXPERIMENT_CONFIGS)
 
 

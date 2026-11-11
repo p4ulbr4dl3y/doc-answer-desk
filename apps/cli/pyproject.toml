@@ -2,7 +2,7 @@
 name = "ocrrag-cli"
 version = "0.0.1"
 description = "Thin command-line adapter over ocrrag-services"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["ocrrag-core", "ocrrag-services", "anyio>=4.4,<5"]
 
 [project.scripts]

@@ -18,4 +18,5 @@ class HybridSettings(Spec):
     fast_settings: dict[str, Any] = Field(default_factory=dict)
     vlm_settings: dict[str, Any] = Field(default_factory=dict)
     vlm_for_tables: bool = True
+    # Shared default only for sub-engines declaring api_key; per-engine values win.
     api_key: str = ""

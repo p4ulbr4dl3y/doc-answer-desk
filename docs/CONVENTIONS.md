@@ -33,7 +33,7 @@
 | `packages/plugin-<name>/**` | автор плагина | никто другой не правит |
 | `uv.lock`, корневой `pyproject.toml` | S1 | регенерация только S1; остальные не коммитят lock |
 | `alembic/versions/*` | автор миграции | имя `<task-id>_<slug>`, `down_revision` = текущий head |
-| `docs/tasks/README.md` | — | генерируется `make docs-index`, руками не правим |
+| `docs/tasks/README.md`, `docs/OPEN_TASKS.md` | — | генерируются `make docs-index`, руками не правим |
 | `docs/adr/**` | — | append-only |
 
 ### PR
@@ -82,7 +82,7 @@
 
 ## 3. Код
 
-- Python 3.12, `ruff` (line 100, select `E,F,I,UP,B,ANN,RUF,ASYNC,PT`), `ruff format`.
+- Python 3.11+, `ruff` (line 100, select `E,F,I,UP,B,ANN,RUF,ASYNC,PT`), `ruff format`.
 - `pyright` в strict на `packages/core`; на плагинах — basic.
 - Порты — `typing.Protocol` + `@runtime_checkable`. **Никаких ABC и базовых классов.**
 - Данные — pydantic-модели с `extra="forbid"`, `frozen=True`. `dict` только для плоских `str:str` атрибутов.
@@ -132,7 +132,7 @@
 4. conformance-матрица: все плагины × свой порт
 5. `make size` (файл >500 строк не растёт; новый — не появляется, ADR-0057)
 6. `make test-integration` (postgres+pgvector как service; live-тесты без endpoint скипаются сами)
-7. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, ADR-номера уникальны, ссылки на ADR живые, нет TODO без таска)
+7. `make docs-check` (contracts ссылаются на существующие порты/fixtures, индекс тасок актуален, ADR-номера уникальны, ссылки на ADR живые, inline-ссылки выбранных страниц навигации доступны локально, указатели ADR и экспериментов полны, нет TODO без таска)
 8. `make arch` + `make arch-scope` (все ARCH-коды: направления слоёв, таблица портов,
    упаковка плагинов, мёртвые поля конфига; изменённые файлы внутри scope активной таски)
 9. `make e2e` (walking skeleton, герметичный: fake-плагины, без OCR/БД)
