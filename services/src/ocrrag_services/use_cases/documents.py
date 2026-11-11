@@ -289,6 +289,17 @@ def _check_corpus_filters(origins: Sequence[str], attrs: Sequence[tuple[str, str
         check_attr_pair(key, value)
 
 
+def _newest_first(stat: DocumentStat) -> tuple[float, str, str]:
+    """Newest arrival first; documents that arrived together read by name (ADR-0095).
+
+    A batch lands in one second and a migrated corpus in one instant, so the name is not a
+    tie-break for a rare case: it is the order inside every group. A row without an arrival
+    is older than any dated one - the list must not open with what it knows least about.
+    """
+    arrived = stat.added_at.timestamp() if stat.added_at is not None else float("-inf")
+    return (-arrived, corpus_name(stat).casefold(), stat.document_id)
+
+
 async def document_page(
     service: PipelineService,
     principal: Principal,
@@ -307,6 +318,7 @@ async def document_page(
     is a `document_id`, like the sessions page uses a `session_id`: a document
     ingested between two requests cannot shift an item across a page boundary.
 
+    `sort="added"` is newest first by `DocumentStat.added_at`, which a re-read keeps.
     `q`, `origins`, `attrs` and `sort` are applied before the cursor, so `total`, the
     facets, the pages and the search describe one set. Filtering on the client over the
     first page silently hid the rest of a large corpus (ADR-0065): a document with the
@@ -347,6 +359,8 @@ async def document_page(
         )
     elif sort == "chunks":
         stats.sort(key=lambda stat: (-stat.chunks, corpus_name(stat).casefold(), stat.document_id))
+    elif sort == "added":
+        stats.sort(key=_newest_first)
     total = len(stats)
     if after is not None:
         position = next(

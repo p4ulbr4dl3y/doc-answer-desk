@@ -108,4 +108,5 @@ def is_provenance_attr(key: str) -> bool:
 # The origin tokens a filter may name, in display order. Empty means "the pipeline did not
 # record provenance"; the wire spells it `unknown`, like the reader-facing bucket.
 ORIGIN_TOKENS: Final[tuple[str, ...]] = ("upload", "connector", "path", "unknown")
-CorpusSort = Literal["id", "title", "pages", "chunks"]
+# `added` is newest first: the one order a search box and a tag cannot reproduce (ADR-0095).
+CorpusSort = Literal["id", "title", "pages", "chunks", "added"]

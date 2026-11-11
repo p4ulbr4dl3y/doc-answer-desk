@@ -74,7 +74,7 @@ describe('corpusSearch', () => {
   })
 
   it('keeps an order the screen can show', () => {
-    expect(corpusSearch({ sort: 'pages' })).toEqual({ limit: CORPUS_PAGE_SIZE, sort: 'pages' })
+    expect(corpusSearch({ sort: 'added' })).toEqual({ limit: CORPUS_PAGE_SIZE, sort: 'added' })
     expect(corpusSearch({ sort: 'title' })).toEqual({ limit: CORPUS_PAGE_SIZE, sort: 'title' })
   })
 
@@ -82,6 +82,20 @@ describe('corpusSearch', () => {
     // `chunks` is on the wire but not in the list: an invisible order looks like a bug.
     expect(corpusSearch({ sort: 'chunks' })).toEqual({ limit: CORPUS_PAGE_SIZE })
     expect(corpusSearch({ sort: '' })).toEqual({ limit: CORPUS_PAGE_SIZE })
+  })
+
+  it('opens the default order for a link saved before the page order was retired', () => {
+    // «По числу страниц» left the control (ADR-0095); the link must still open the list.
+    expect(corpusSearch({ sort: 'pages' })).toEqual({ limit: CORPUS_PAGE_SIZE })
+  })
+
+  it('takes a retired order out of the address, not only out of its own answer', () => {
+    // The router lays the validated search over the raw one, so a key that is merely
+    // absent keeps its raw value - and `sort=pages` went on to the server.
+    const raw = { sort: 'pages' }
+    expect({ ...raw, ...corpusSearch(raw) }.sort).toBeUndefined()
+    // A plain address stays plain: nothing to remove, nothing added.
+    expect('sort' in corpusSearch({})).toBe(false)
   })
 
   it('drops a cursor it cannot render: the list pages itself', () => {

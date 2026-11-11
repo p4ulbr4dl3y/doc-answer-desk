@@ -336,6 +336,7 @@ apps/web/src/lib/access.ts     слова экрана доступа: прав�
 apps/web/src/lib/review.ts   какие страницы стоит проверить и почему — правила словами
 apps/web/src/components/ReviewPanel.tsx  отчёт о разметке внутри документа (ADR-0044)
 apps/web/src/routes/corpus/Facets.tsx  панель фильтров: две оси, шесть чипов, дверь на телефоне (ADR-0069)
+apps/web/src/routes/corpus/Controls.tsx  поиск и порядок списка: два порядка, выбор скрыт, пока упорядочивать нечего (ADR-0095)
 apps/web/src/lib/corpus.ts     фасеты и теги: что читатель видит, что фильтр значит
 apps/web/src/routes/access/columns.ts  геометрия строки доступа: одна сетка для шапки и ячеек
 apps/web/src/components/CopyButton.tsx  одна кнопка копирования: галочка, отказ, красное слово

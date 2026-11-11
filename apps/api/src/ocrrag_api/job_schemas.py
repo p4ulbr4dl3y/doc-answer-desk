@@ -66,6 +66,9 @@ class JobStatus(ApiModel):
     batch_action: str = ""
     batch_ids: tuple[str, ...] = ()
     reread_id: str = ""
+    # A re-read that asked for the engine's best reading (ADR-0094): it is the same kind of
+    # job and many times slower, so the card has to be able to say which one it is.
+    reread_thorough: bool = False
 
 
 class JobsResponse(ApiModel):

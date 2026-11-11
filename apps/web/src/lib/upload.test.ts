@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
+import { formatBytes } from './format'
 import {
   MAX_UPLOAD_BYTES,
+  UPLOAD_ACCEPT,
   addSources,
   addUploads,
   draftName,
   fileDrafts,
   isAllowedUpload,
+  refusalNote,
   sourceDrafts,
   sourceTitles,
   uploadDraft,
+  uploadFormats,
 } from './upload'
 
 function file(name: string, type = 'application/pdf', size = 10): File {
@@ -69,7 +73,7 @@ describe('addUploads', () => {
       'two.png',
       'notes.txt',
     ])
-    expect(rejected).toEqual(['archive.zip'])
+    expect(rejected).toEqual([{ name: 'archive.zip', why: 'format' }])
   })
 
   it('does not queue the same file twice', () => {
@@ -81,7 +85,7 @@ describe('addUploads', () => {
   it('rejects a file larger than the server accepts', () => {
     const huge = file('huge.pdf', 'application/pdf', 1)
     Object.defineProperty(huge, 'size', { value: MAX_UPLOAD_BYTES + 1 })
-    expect(addUploads([], [huge]).rejected).toEqual(['huge.pdf'])
+    expect(addUploads([], [huge]).rejected).toEqual([{ name: 'huge.pdf', why: 'size' }])
   })
 })
 
@@ -132,5 +136,40 @@ describe('sourceTitles', () => {
     expect(
       sourceTitles([{ ...first!, title: '  Акт сверки ' }, { ...second!, title: '   ' }, third!]),
     ).toEqual({ 'a.pdf': 'Акт сверки' })
+  })
+})
+
+describe('formats, in words', () => {
+  it('lets a file through on its suffix when the browser mislabels it', () => {
+    // Windows: a `.csv` is "an Excel sheet", a `.md` has no type at all.
+    expect(isAllowedUpload(file('table.csv', 'application/vnd.ms-excel'))).toBe(true)
+    expect(isAllowedUpload(file('NOTES.MD', ''))).toBe(true)
+    expect(isAllowedUpload(file('archive.zip', ''))).toBe(false)
+    expect(isAllowedUpload(file('no-suffix', ''))).toBe(false)
+  })
+
+  it('names every kind the server takes, and images once', () => {
+    expect(uploadFormats()).toBe(
+      'PDF, изображения, Word, Excel, PowerPoint, CSV, Markdown, HTML и текст',
+    )
+  })
+
+  it('offers the picker every type and every suffix', () => {
+    expect(UPLOAD_ACCEPT.split(',')).toEqual(
+      expect.arrayContaining(['application/pdf', '.pdf', '.docx', '.md', '.markdown', '.htm']),
+    )
+  })
+
+  it('says why each file was not taken, one sentence per reason', () => {
+    expect(
+      refusalNote([
+        { name: 'a.heic', why: 'format' },
+        { name: 'huge.pdf', why: 'size' },
+        { name: 'b.rtf', why: 'format' },
+      ]),
+    ).toBe(
+      `Формат не подходит: a.heic, b.rtf. Подойдут ${uploadFormats()}. Больше ${formatBytes(MAX_UPLOAD_BYTES)}: huge.pdf.`,
+    )
+    expect(refusalNote([])).toBeNull()
   })
 })

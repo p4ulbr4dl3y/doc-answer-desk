@@ -44,6 +44,7 @@ ADR — исторические решения с контекстом, а не
 - [ADR-0062](adr/0062-delete-cleans-derived-data.md) — удаление документа чистит производные данные, история остаётся
 - [ADR-0068](adr/0068-document-stats-counters.md) — document stats as stored counters
 - [ADR-0069](adr/0069-store-document-stat.md) — точечные чтения документа и по источнику
+- [ADR-0095](adr/0095-document-arrival.md) — дата поступления документа переживает перечитывание; список открывается новыми
 - [ADR-0073](adr/0073-production-topology.md) — продакшен-топология — compose на одной и нескольких машинах, одна Postgres на всё разделяемое
 
 ## OCR, разметка, чанки и поиск

@@ -10,7 +10,7 @@
 import { client, send } from './client'
 import type { DocumentsResponse } from './types'
 
-export type CorpusSort = 'id' | 'title' | 'pages' | 'chunks'
+export type CorpusSort = 'id' | 'title' | 'pages' | 'chunks' | 'added'
 
 /**
  * One page of the corpus, narrowed on the server.
