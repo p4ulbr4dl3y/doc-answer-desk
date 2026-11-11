@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import html
 import unicodedata
 from collections import Counter
 from collections.abc import Sequence
+from html.parser import HTMLParser
 from typing import Any
 
 from ocrrag_core import BBox, ConfigError, Document, Page
@@ -12,6 +14,74 @@ from ocrrag_core import BBox, ConfigError, Document, Page
 
 def _normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+class _TableTextExtractor(HTMLParser):
+    """Flatten HTML table markup but retain text outside table boundaries verbatim."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.parts: list[str] = []
+        self.depth = 0
+        self.saw_table = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "table":
+            self.saw_table = True
+            self.depth += 1
+        elif self.depth:
+            if tag in {"td", "th", "tr", "br"}:
+                self.parts.append(" ")
+        else:
+            self.parts.append(self.get_starttag_text() or "")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.depth:
+            if tag == "br":
+                self.parts.append(" ")
+        else:
+            self.parts.append(self.get_starttag_text() or "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "table" and self.depth:
+            self.depth -= 1
+            self.parts.append(" ")
+        elif self.depth:
+            if tag in {"td", "th", "tr"}:
+                self.parts.append(" ")
+        else:
+            self.parts.append(f"</{tag}>")
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+    def handle_entityref(self, name: str) -> None:
+        value = f"&{name};"
+        self.parts.append(html.unescape(value) if self.depth else value)
+
+    def handle_charref(self, name: str) -> None:
+        value = f"&#{name};"
+        self.parts.append(html.unescape(value) if self.depth else value)
+
+    def handle_comment(self, data: str) -> None:
+        if not self.depth:
+            self.parts.append(f"<!--{data}-->")
+
+
+def _page_text_for_error_rate(page: Page) -> str:
+    """Score visible text, not table markup; do not discard malformed/unstructured output."""
+    parts: list[str] = []
+    for block in page.blocks:
+        text = block.text
+        if block.tables and "<table" in text.lower():
+            parser = _TableTextExtractor()
+            parser.feed(text)
+            parser.close()
+            if parser.saw_table and parser.depth == 0:
+                text = "".join(parser.parts)
+        if text:
+            parts.append(text)
+    return "\n".join(parts)
 
 
 def _distance(ref: Sequence[Any], pred: Sequence[Any]) -> int:
@@ -112,20 +182,36 @@ def score_quality(doc: Document, references: list[dict[str, Any]]) -> dict[str, 
     pages = {p.index: p for p in doc.pages}
     if len(pages) != len(doc.pages):
         raise ConfigError("duplicate page indices in OCR prediction")
-    scores: dict[str, list[float]] = {"cer": [], "wer": [], "cell_f1": [], "bbox_iou": []}
+    scores: dict[str, list[float]] = {
+        "cer": [],
+        "wer": [],
+        "cell_f1": [],
+        "bbox_iou": [],
+        "block_type_f1": [],
+    }
     for index, ref in enumerate(references):
         page = pages.get(index, Page(index=index))
         if "text" in ref:
-            scores["cer"].append(error_rate(ref["text"], page.text))
-            scores["wer"].append(error_rate(ref["text"], page.text, words=True))
+            scores["cer"].append(error_rate(ref["text"], _page_text_for_error_rate(page)))
+            scores["wer"].append(
+                error_rate(ref["text"], _page_text_for_error_rate(page), words=True)
+            )
+        if "types" in ref:
+            expected = Counter(ref["types"])
+            predicted = Counter(block.type for block in page.blocks)
+            total = sum(expected.values()) + sum(predicted.values())
+            scores["block_type_f1"].append(
+                2 * sum((expected & predicted).values()) / total if total else 1.0
+            )
         if "tables" in ref:
             scores["cell_f1"].append(cell_f1(ref["tables"], page))
         if "boxes" in ref:
             scores["bbox_iou"].append(page_bbox_iou(ref["boxes"], page))
     for index, page in pages.items():
-        if index >= len(references) and page.text.strip():
-            scores["cer"].append(error_rate("", page.text))
-            scores["wer"].append(error_rate("", page.text, words=True))
+        if index >= len(references) and _page_text_for_error_rate(page).strip():
+            text = _page_text_for_error_rate(page)
+            scores["cer"].append(error_rate("", text))
+            scores["wer"].append(error_rate("", text, words=True))
     return {
         name: {"mean": sum(values) / len(values) if values else None, "pages": len(values)}
         for name, values in scores.items()

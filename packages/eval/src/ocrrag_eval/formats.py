@@ -63,7 +63,7 @@ class FormatBenchmarkSummary:
     def to_dict(self) -> dict[str, Any]:
         def aggregate(ocr_only: bool) -> dict[str, Any]:
             result: dict[str, Any] = {}
-            for metric in ("cer", "wer", "cell_f1", "bbox_iou"):
+            for metric in ("cer", "wer", "cell_f1", "bbox_iou", "block_type_f1"):
                 entries = [
                     c.quality[metric]
                     for c in self.cases

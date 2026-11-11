@@ -157,3 +157,94 @@ def test_unknown_ocr_plugin_is_reported_cleanly(monkeypatch, capsys) -> None:
     monkeypatch.setattr(Registry, "load", lambda self: 0)
     assert main(["formats", "--corpus", str(CORPUS), "--ocr-plugin", "missing"]) == 2
     assert "not registered" in capsys.readouterr().err
+
+
+def test_ocr_table_markup_does_not_inflate_text_error_but_bbox_still_penalized() -> None:
+    table = TableData(rows=(TableRow(cells=(TableCell(text="PNG ALPHA SCAN"),)),))
+    page = Page(
+        index=0,
+        width=240,
+        height=120,
+        blocks=(
+            Block(
+                id="b",
+                type="table",
+                text="<table><tr><td>PNG ALPHA SCAN</td></tr></table>",
+                tables=(table,),
+                bbox=BBox(x0=0, y0=0, x1=239.76, y1=119.88),
+            ),
+        ),
+    )
+    doc = Document(id="x", source="x", content_hash="x", pages=(page,))
+    result = score_quality(
+        doc,
+        [{"text": "PNG ALPHA SCAN", "types": ["text"], "boxes": [[0.1, 0.25, 0.45, 0.3166666667]]}],
+    )
+    assert result["cer"]["mean"] == 0
+    assert result["wer"]["mean"] == 0
+    assert result["block_type_f1"]["mean"] == 0
+    assert result["bbox_iou"]["mean"] == pytest.approx(0.0233800701)
+
+
+def test_text_scoring_preserves_surrounding_text_and_real_errors() -> None:
+    table = TableData(rows=(TableRow(cells=(TableCell(text="A & B"), TableCell(text="wrong"))),))
+    page = Page(
+        index=0,
+        blocks=(
+            Block(id="a", text="Introduction"),
+            Block(
+                id="t",
+                type="table",
+                text="prefix <table><tr><td>A &amp; B</td><td>wrong</td></tr></table> suffix",
+                tables=(table,),
+            ),
+            Block(id="c", text="Conclusion"),
+        ),
+    )
+    doc = Document(id="x", source="x", content_hash="x", pages=(page,))
+    reference = [{"text": "Introduction prefix A & B right suffix Conclusion"}]
+    result = score_quality(doc, reference)
+    assert result["cer"]["mean"] > 0
+    assert result["wer"]["mean"] == pytest.approx(1 / 8)
+
+
+def test_text_scoring_does_not_hide_unstructured_or_malformed_output() -> None:
+    table = TableData(rows=(TableRow(cells=(TableCell(text="A"),)),))
+    for block in (
+        Block(id="x", type="table", text="<table><tr><td>A</td></tr></table>"),
+        Block(id="x", type="table", text="<table><tr><td>A", tables=(table,)),
+        Block(id="x", type="text", text="literal <table>example</table>"),
+    ):
+        doc = Document(
+            id="x", source="x", content_hash="x", pages=(Page(index=0, blocks=(block,)),)
+        )
+        assert score_quality(doc, [{"text": "A"}])["cer"]["mean"] > 0
+
+
+def test_table_html_counts_duplicate_extra_and_missing_text() -> None:
+    table = TableData(rows=(TableRow(cells=(TableCell(text="A"), TableCell(text="A"))),))
+    block = Block(
+        id="t",
+        type="table",
+        tables=(table,),
+        text="<table><tr><td>A</td><td>A</td></tr></table>",
+    )
+    doc = Document(id="x", source="x", content_hash="x", pages=(Page(index=0, blocks=(block,)),))
+    assert score_quality(doc, [{"text": "A A"}])["cer"]["mean"] == 0
+    assert score_quality(doc, [{"text": "A"}])["cer"]["mean"] > 0
+    assert score_quality(doc, [{"text": "A B"}])["wer"]["mean"] == 0.5
+
+
+def test_type_f1_penalizes_missing_and_extra_blocks() -> None:
+    page = Page(
+        index=0,
+        blocks=(Block(id="a", type="text", text="x"), Block(id="b", type="table", text="y")),
+    )
+    doc = Document(id="x", source="x", content_hash="x", pages=(page,))
+    assert score_quality(doc, [{"types": ["text"]}])["block_type_f1"]["mean"] == pytest.approx(
+        2 / 3
+    )
+    assert score_quality(doc, [{"types": ["text", "text", "table"]}])["block_type_f1"][
+        "mean"
+    ] == pytest.approx(4 / 5)
+    assert score_quality(doc, [{}])["block_type_f1"] == {"mean": None, "pages": 0}
