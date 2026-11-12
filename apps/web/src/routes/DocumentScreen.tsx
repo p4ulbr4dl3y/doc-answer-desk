@@ -196,9 +196,6 @@ export function DocumentScreen() {
         onRename={actions.startRename}
         onReread={() => actions.setConfirmReread(true)}
         onDelete={() => actions.setConfirmDelete(true)}
-        onReindex={correctedCount > 0 ? () => actions.reindex.mutate() : undefined}
-        reindexing={actions.reindex.isPending}
-        source={source}
         editing={editing}
         findBar={
           find.searchOpen ? (
@@ -239,6 +236,13 @@ export function DocumentScreen() {
           deleteError={actions.deleteError}
           rereadError={actions.rereadError}
         />
+        {editor.reindexError ? (
+          <ErrorNotice
+            error={editor.reindexError}
+            title="Правка сохранена, но поиск не обновился"
+            onRetry={editor.retryReindex}
+          />
+        ) : null}
       </div>
 
       {windowed && multiPage && canonical.length > 0 ? (
@@ -271,9 +275,8 @@ export function DocumentScreen() {
           pages={corrections}
           corrected={correctedCount}
           onGoToPage={nav.goToPage}
-          onReindex={() => actions.reindex.mutate()}
-          reindexed={actions.reindex.data?.chunks ?? null}
-          reindexing={actions.reindex.isPending}
+          reindexed={editor.reindexed}
+          reindexing={editor.reindexing}
         />
       ) : null}
 

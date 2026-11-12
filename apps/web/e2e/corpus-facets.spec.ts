@@ -147,11 +147,7 @@ test('the same tag twice clears the filter', async ({ page }) => {
   await expect(page).not.toHaveURL(/tags=/)
 })
 
-test('a name is saved and a tag is queued as a batch', async ({ page }) => {
-  // Navigation to the queue also loads its configured sources.
-  await page.route('**/v1/sources', (route) =>
-    route.fulfill({ json: { namespace: 'default', sources: [], connector: '', location: '' } }),
-  )
+test('a name is saved without a bulk tag form', async ({ page }) => {
   const patches: { documentId: string; body: Record<string, unknown> }[] = []
   await fixtures(page)
   await page.route('**/documents/**', async (route) => {
@@ -162,11 +158,6 @@ test('a name is saved and a tag is queued as a batch', async ({ page }) => {
     await route.fulfill({ json: { ...DOCUMENTS.documents[0], ...body } })
   })
 
-  let batch: unknown
-  await page.route('**/documents/batch', async (route) => {
-    batch = route.request().postDataJSON()
-    await route.fulfill({ status: 202, json: { job_id: 'batch-1', state: 'queued' } })
-  })
   await page.goto('/corpus')
   const row = page.getByRole('listitem').filter({ hasText: 'Договор аренды' })
 
@@ -181,15 +172,8 @@ test('a name is saved and a tag is queued as a batch', async ({ page }) => {
   })
 
   await row.getByRole('checkbox').check()
-  // The tag form belongs to the selection bar, which sticks to the top of the list.
-  await page.getByRole('button', { name: 'Теги', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Тег', exact: true }).fill('collection')
-  await page.getByRole('textbox', { name: 'Значение' }).fill('2026')
-  await page.getByRole('button', { name: 'Назначить', exact: true }).click()
-
-  await expect(page).toHaveURL(/job=batch-1/)
-  expect(patches).toHaveLength(1)
-  expect(batch).toEqual({ action: 'tag', document_ids: ['doc-1'], attrs: { collection: '2026' } })
+  await expect(page.getByRole('button', { name: 'Теги', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Назвать по заголовку' })).toHaveCount(0)
 })
 
 test('a tag on the second page is found, and the chip counts the whole corpus', async ({
@@ -232,7 +216,7 @@ test('a tag on the second page is found, and the chip counts the whole corpus', 
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Найдено: 1 документ')
 })
 
-test('tagging 200 selected documents submits one batch job', async ({ page }) => {
+test('deleting 200 selected documents submits one batch job', async ({ page }) => {
   const documents = Array.from({ length: 200 }, (_, i) => ({
     document_id: `doc-${i}`,
     title: `Документ ${i}`,
@@ -268,12 +252,10 @@ test('tagging 200 selected documents submits one batch job', async ({ page }) =>
   })
   await page.goto('/corpus')
   await page.getByRole('checkbox', { name: 'Выбрать все на этой странице' }).check()
-  await page.getByRole('button', { name: 'Теги' }).click()
-  await page.getByLabel('Тег', { exact: true }).fill('year')
-  await page.getByLabel('Значение').fill('2026')
-  await page.getByRole('button', { name: 'Назначить' }).click()
+  await page.getByRole('button', { name: 'Удалить', exact: true }).click()
+  await page.getByRole('button', { name: 'Да, удалить' }).click()
   await expect(page).toHaveURL(/job=batch-1/)
   expect(requests).toBe(1)
-  expect(body?.action).toBe('tag')
+  expect(body?.action).toBe('delete')
   expect(body?.document_ids).toHaveLength(200)
 })

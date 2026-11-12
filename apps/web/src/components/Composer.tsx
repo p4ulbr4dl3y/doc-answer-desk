@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
 import type { Panel } from '@/lib/popover'
 import { AttachPanel, AttachedDocuments } from './attach'
 import { leftOffsetOf, roomAt } from './composerPlacement'
 import type { DocumentOption } from './DocumentPicker'
-import { ThinkingToggle, type ThinkingMode } from './ThinkingToggle'
 import { IconButton } from './ui'
 type ComposerProps = {
   value: string
@@ -25,16 +24,6 @@ type ComposerProps = {
   /** The scope holds as many documents as the server accepts: attaching is over. */
   scopeFull?: boolean
   onRemoveDocument?: (id: string) => void
-  /** Reasoning / thinking mode of the answerer. */
-  thinking?: ThinkingMode
-  /** Called when the reader changes thinking mode. */
-  onThinkingChange?: (mode: ThinkingMode) => void
-  /** When documents are attached, whether to search strictly within them. */
-  strict?: boolean
-  /** Called when the reader toggles strict document scope. */
-  onStrictChange?: (strict: boolean) => void
-  /** @deprecated Extra request controls, no longer rendered in the primary bar. */
-  settings?: ReactNode
 }
 
 /**
@@ -59,17 +48,7 @@ export function Composer({
   onAddDocument,
   scopeFull = false,
   onRemoveDocument,
-  thinking = 'auto',
-  onThinkingChange,
-  strict = true,
-  onStrictChange,
 }: ComposerProps) {
-  const [internalThinking, setInternalThinking] = useState<ThinkingMode>('auto')
-  const currentThinking = thinking ?? internalThinking
-  function handleThinkingChange(mode: ThinkingMode) {
-    setInternalThinking(mode)
-    onThinkingChange?.(mode)
-  }
   const blocked = pending || disabled || value.trim().length === 0
   // A phone that opens the keyboard before the reader has chosen a question hides the
   // corpus behind it; a device without a touch screen can take the focus immediately.
@@ -190,8 +169,6 @@ export function Composer({
         }}
         anchor={anchor.picker}
         room={room.picker}
-        strict={strict}
-        onStrictChange={onStrictChange}
       />
 
       {/* The field keeps its place and its height while the answer runs: a panel that grows
@@ -212,8 +189,8 @@ export function Composer({
       />
 
       <div className="flex items-center gap-1.5 px-2 pb-1.5 sm:gap-2">
-        {/* The left block of modifiers: attach button, thinking mode popover trigger,
-            or the wait notice while answering. `mr-auto` pushes the action controls to the right. */}
+        {/* The left block: attach button or the wait notice while answering. `mr-auto`
+            pushes the action controls to the right. */}
         <div className="mr-auto flex min-h-9 min-w-0 items-center gap-1.5 sm:gap-2">
           {pending ? (
             <span className="px-1.5 text-caption leading-5 text-ink-faint">
@@ -235,8 +212,6 @@ export function Composer({
                   }}
                 />
               ) : null}
-
-              <ThinkingToggle value={currentThinking} onChange={handleThinkingChange} />
 
               {scopeFull ? (
                 /* A button that would do nothing is a bug on screen; the sentence is the reason. */

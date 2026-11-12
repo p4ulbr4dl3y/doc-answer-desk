@@ -2,5 +2,5 @@
   "apps/web/src/api/client.ts": 416,
   "apps/web/src/components/ScanPage.tsx": 552,
   "apps/web/src/lib/format.ts": 553,
-  "apps/web/src/routes/CorpusScreen.tsx": 478
+  "apps/web/src/routes/CorpusScreen.tsx": 434
 }

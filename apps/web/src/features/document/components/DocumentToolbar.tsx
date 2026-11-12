@@ -4,8 +4,6 @@ import { ActionsMenu } from '@/components/ActionsMenu'
 import { Confirm } from '@/components/Confirm'
 import { Icon } from '@/components/icons'
 import { Button, IconButton } from '@/components/ui'
-import { useCopy } from '@/hooks/useCopy'
-import { fileName } from '@/lib/format'
 import type { Panel } from '@/lib/popover'
 
 import { editingActions } from './editingActions'
@@ -58,9 +56,6 @@ export function DocumentToolbar({
   onRename,
   onReread,
   onDelete,
-  onReindex,
-  reindexing,
-  source,
   editing,
 }: {
   comparing: boolean
@@ -96,23 +91,8 @@ export function DocumentToolbar({
   onRename: () => void
   onReread: () => void
   onDelete: () => void
-  /** Rebuild chunks from corrected pages (ADR-0044); only provided when corrections exist. */
-  onReindex?: () => void
-  /** Rebuild is in flight: disable menu item and show progress. */
-  reindexing?: boolean
-  /** The stored source line: its last segment is the file name copied from the menu. */
-  source: string
   editing?: PageEditing
 }) {
-  const { state: copyState, copy } = useCopy()
-  const file = fileName(source)
-  const copyLabel =
-    copyState === 'copied'
-      ? 'Имя файла скопировано'
-      : copyState === 'failed'
-        ? 'Имя файла не скопировалось'
-        : 'Копировать имя файла'
-
   const actions = editingActions(editing)
   const { isEditing, restoreOrReread, cancel: cancelBtn, save: saveBtn } = actions
 
@@ -206,8 +186,6 @@ export function DocumentToolbar({
             label="Действия с документом"
             items={[
               ...actions.menu,
-              { label: 'Печать', onSelect: () => window.print() },
-              ...(file ? [{ label: copyLabel, onSelect: () => void copy(file) }] : []),
               ...(allowed
                 ? [
                     { label: 'Переименовать', onSelect: onRename },
@@ -215,15 +193,6 @@ export function DocumentToolbar({
                       label: 'Распознать заново',
                       onSelect: onReread,
                     },
-                    ...(onReindex
-                      ? [
-                          {
-                            label: reindexing ? 'Пересобираю фрагменты…' : 'Пересобрать фрагменты',
-                            disabled: reindexing,
-                            onSelect: onReindex,
-                          },
-                        ]
-                      : []),
                     { label: 'Удалить документ', danger: true, onSelect: onDelete },
                   ]
                 : []),
@@ -281,13 +250,6 @@ export function DocumentToolbar({
           </div>
         </div>
       ) : null}
-      <span role="status" className="sr-only">
-        {copyState === 'copied'
-          ? 'Имя файла скопировано'
-          : copyState === 'failed'
-            ? 'Имя файла не скопировалось'
-            : ''}
-      </span>
       {editing?.leaveGuard ? (
         <Confirm
           question="Уйти без сохранения правок? Изменения пропадут — без возврата."

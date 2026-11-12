@@ -26,20 +26,15 @@ const ROWS: TableRow[] = [
 ]
 
 describe('DocumentTable', () => {
-  it('offers every format the module can produce, Markdown included', async () => {
-    // `toMarkdown` was written and tested with the two exporters beside it and then never
-    // reached a reader: an unpromised format is a dead one (ADR-0098).
+  it('offers the two files a spreadsheet reads, without a second copy of the table', async () => {
     render(<DocumentTable rows={ROWS} query="" />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
 
-    expect(screen.getByRole('menuitem', { name: 'Как текст' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: 'Markdown' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Как текст' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Markdown' })).not.toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'CSV' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Excel' })).toBeInTheDocument()
-    // Three kinds of act in one flat list is a list read in full every time; a heading is a
-    // list the reader can skip.
-    expect(screen.getByText('Скопировать')).toBeInTheDocument()
     expect(screen.getByText('Скачать')).toBeInTheDocument()
   })
 
@@ -221,8 +216,7 @@ describe('DocumentTable, cells', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
 
     const copy = screen.getByRole('button', { name: 'Копировать' })
     expect(copy.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
@@ -253,8 +247,7 @@ describe('DocumentTable, cells', () => {
     })
 
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
 
     await userEvent.click(screen.getByRole('button', { name: 'Копировать строку' }))
     await waitFor(() => expect(written).toHaveLength(1))
@@ -268,8 +261,7 @@ describe('DocumentTable, cells', () => {
   it('picks the cell a finger taps, not only the one the arrows reach', async () => {
     render(<DocumentTable rows={[HEAD, ...body('1', '2', '3')]} query="" />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
     await userEvent.click(screen.getByRole('cell', { name: '3' }))
 
     expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 4')
@@ -281,10 +273,8 @@ describe('DocumentTable, cells', () => {
     // wanted was twenty rows away and unreachable without a mouse.
     render(<DocumentTable rows={[HEAD, ...body('1', '2', '3')]} query="" />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
-    // The mode puts the focus on the box itself: a keyboard reader must not have to guess
-    // that the arrows only work once the box has been Tabbed into.
+    await userEvent.click(screen.getAllByRole('cell', { name: 'Выручка' })[0]!)
+    // Picking a cell moves focus to the box: the arrows belong to the table immediately.
     expect(screen.getByRole('region', { name: 'Таблица' })).toHaveFocus()
 
     await userEvent.keyboard('{ArrowDown}')
@@ -296,7 +286,7 @@ describe('DocumentTable, cells', () => {
     await userEvent.keyboard('{ArrowRight}')
     expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 3')
 
-    // Entering the mode moved the focus to the table, so Escape needs no Tab first.
+    // Focus is already on the table, so Escape needs no Tab first.
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('group', { name: 'Выбор ячейки' })).not.toBeInTheDocument()
   })

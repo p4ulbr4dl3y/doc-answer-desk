@@ -13,20 +13,18 @@ import { BOUNDS } from '@/lib/wire'
  * The composer is the same on the session screen and on a fresh question: the chips it
  * shows are the `docs` parameter, so a dialogue narrowed to one document can be linked,
  * reloaded and reopened, and the picker, the chips and the index all name a document the
- * same way (`lib/format`). Asking with documents narrows the search by default — "ask these
- * documents" is the whole point of naming them — but the reader can say otherwise.
+ * same way (`lib/format`). Asking with documents narrows the search: "ask these documents"
+ * is the whole point of naming them; removing the chip asks the corpus again.
  */
 export function useDocumentScope({
   sessionId,
   navigate,
   docs: rawDocs,
-  strict: rawStrict,
   corpus,
 }: {
   sessionId: string
   navigate: ReturnType<typeof useNavigate>
   docs: string[] | undefined
-  strict: boolean | undefined
   corpus: ReturnType<typeof useDocuments>
 }) {
   const docs = rawDocs ?? []
@@ -39,7 +37,6 @@ export function useDocumentScope({
   const chosen = docs.map(
     (id) => options.find((option) => option.id === id) ?? { id, name: 'Документ' },
   )
-  const strict = docs.length > 0 && rawStrict !== false
 
   /**
    * Update retrieval scope in the URL without writing the unsent draft into `?q=`, which on
@@ -71,5 +68,5 @@ export function useDocumentScope({
     narrow({ docs: rest.length > 0 ? rest : undefined })
   }
 
-  return { docs, options, chosen, strict, full, narrow, addDocument, removeDocument }
+  return { docs, options, chosen, full, narrow, addDocument, removeDocument }
 }

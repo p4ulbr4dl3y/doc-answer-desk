@@ -225,22 +225,3 @@ test('desktop question numbers align with the first line of each question', asyn
 
   expect(offsets.every((offset) => offset <= 1)).toBe(true)
 })
-
-test('the palette hint appears without moving the control beside it', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await routeWorkspace(page)
-  await page.goto('/')
-
-  const palette = page.getByRole('button', { name: 'Перейти' })
-  const menu = page.getByRole('button', { name: 'Ещё' })
-  const target = await palette.boundingBox()
-  const neighbour = await menu.boundingBox()
-
-  await palette.hover()
-  // The hint was drawn inside this button, so hovering grew it by forty pixels and the
-  // menu on its right slid out from under the pointer on the way to it.
-  await expect(page.locator('header kbd')).toBeVisible()
-
-  expect(await palette.boundingBox()).toEqual(target)
-  expect(await menu.boundingBox()).toEqual(neighbour)
-})

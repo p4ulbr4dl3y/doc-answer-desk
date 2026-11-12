@@ -185,10 +185,11 @@ describe('QueueScreen', () => {
     expect(screen.queryByRole('button', { name: 'Найти изменения' })).toBeNull()
   })
 
-  it('offers the comparison only once there is something to compare against', () => {
+  it('starts the comparison itself once there is something to compare against', () => {
     given({ sources: [source('a.pdf', 'doc-a'), source('b.pdf')] })
     render(<QueueScreen />)
-    expect(screen.getByRole('button', { name: 'Найти изменения' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Найти изменения' })).toBeNull()
+    expect(hooks.useScanSources().mutateAsync).toHaveBeenCalled()
     expect(screen.getByText('В папке 1 файл к добавлению')).toBeTruthy()
   })
 

@@ -54,7 +54,6 @@ export function NewChatScreen() {
     }
     return refs
   }, [corpus.data?.documents])
-  const strict = docs.length > 0 && params.strict !== false
   const pagesInCorpus = corpusPages(corpus.data?.documents, corpus.data?.total)
   function narrow(patch: ChatSearch) {
     void navigate({
@@ -88,12 +87,11 @@ export function NewChatScreen() {
       params: { sessionId },
       search: {
         q: text,
-        docs: strict && docs.length > 0 ? docs : undefined,
+        docs: docs.length > 0 ? docs : undefined,
         k: params.k,
         candidates: params.candidates,
         max_per_document: params.max_per_document,
         escalation: params.escalation,
-        thinking: params.thinking,
       },
     })
   }
@@ -122,10 +120,6 @@ export function NewChatScreen() {
       onAddDocument={addDocument}
       scopeFull={scopeFull}
       onRemoveDocument={removeDocument}
-      thinking={params.thinking ?? 'auto'}
-      onThinkingChange={(mode) => narrow({ thinking: mode === 'auto' ? undefined : mode })}
-      strict={params.strict !== false}
-      onStrictChange={(strict) => narrow({ strict: strict ? undefined : false })}
     />
   )
 
@@ -207,14 +201,6 @@ export function NewChatScreen() {
             title="Документы не загрузились"
             onRetry={() => void corpus.refetch()}
           />
-        ) : null}
-
-        {/* The chips already say which documents are selected; only the mode that keeps
-            them as context while asking the whole corpus needs a sentence. */}
-        {docs.length > 0 && !strict ? (
-          <p className="text-small text-ink-soft">
-            Выбрано: {documentsLabel(docs.length)}, но вопрос идёт по всем документам.
-          </p>
         ) : null}
 
         {allowed && !asking ? composer : null}

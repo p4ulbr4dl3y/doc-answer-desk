@@ -7,7 +7,7 @@ import type { TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
 import { firstHitRow } from '@/lib/find'
 import { scopeOf, splitHeader } from '@/lib/page-table'
-import { cellColumns, spreadGrid, tableSize, toMarkdown, toTsv } from '@/lib/table'
+import { cellColumns, spreadGrid, tableSize } from '@/lib/table'
 import {
   captionOf,
   cellText,
@@ -18,7 +18,6 @@ import {
 } from '@/lib/table-cell'
 import { columnAligns, columnKinds, slackColumn } from '@/lib/table-fit'
 import { downloadCsv, downloadXlsx } from '@/lib/table-file'
-import { groupItems } from '@/lib/table-menu'
 import { aimName, arrowKey, moveAim, type Aim, type Direction } from '@/lib/table-pick'
 import { columnSlice, rowSlice } from '@/lib/table-slice'
 
@@ -55,15 +54,14 @@ export function DocumentTable({
   // The query the reader said "collapse" about. A search opens a table; the same search must
   // not reopen it the moment the reader closes it, and a new query is a new question.
   const [dismissed, setDismissed] = useState('')
+  const { state, copy } = useCopy()
+  const notice =
+    state === 'failed' ? 'Не удалось скопировать' : state === 'copied' ? 'Скопировано' : ''
   const scrollerRef = useRef<HTMLDivElement>(null)
   // The table's own root: a query on `document` would open the row of the first table on the
   // page that happened to match, which on a document of ninety tables is the wrong one.
   const root = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLTableSectionElement>(null)
-  const { state, copy } = useCopy()
-  // The table speaks about itself in the same words an answer does: one act, one feedback.
-  const notice =
-    state === 'failed' ? 'Не удалось скопировать' : state === 'copied' ? 'Скопировано' : ''
 
   // Entering the mode moves the focus to the table: the menu hands it back to its own
   // trigger button, and a mode whose keys only work after the reader guesses they must Tab
@@ -133,7 +131,6 @@ export function DocumentTable({
   // the grid counts the heading row too (ADR-0105).
   const gridRow = aim === null ? 0 : aim.row + (header ? 1 : 0)
   const aimColumn = aim === null ? 0 : columnAt(gridRow, aim.cell)
-  const pickable = show
   const aimWhere = aim === null ? '' : aimName(rows, columns, aim, header ? 1 : 0)
 
   function aimAt(direction: Direction) {
@@ -159,7 +156,7 @@ export function DocumentTable({
       // cell the reader just copied, the box itself. Escape is the way out, and it must not
       // travel further up the page and close the surface the table lives in.
       onKeyDown={
-        pickable
+        aim
           ? (event) => {
               const direction = arrowKey(event.key)
               if (direction) {
@@ -183,45 +180,17 @@ export function DocumentTable({
         ) : null}
         <ActionsMenu
           label="Действия с таблицей"
-          items={groupItems([
-            // Copy: the table as text. TSV keeps the columns in a spreadsheet and in a chat,
-            // Markdown is what a note or a ticket keeps.
+          items={[
+            { label: 'CSV', groupLabel: 'Скачать', onSelect: () => downloadCsv(rows) },
             {
-              group: 'copy',
-              groupLabel: 'Скопировать',
-              label: 'Как текст',
-              onSelect: () => void copy(toTsv(rows)),
-            },
-            {
-              group: 'copy',
-              label: 'Markdown',
-              onSelect: () => void copy(toMarkdown(rows)),
-            },
-            // Download: two files, two readers. CSV is the raw export a script reads; Excel
-            // is the one a person sums a column in, and it is a real workbook, not a rename.
-            {
-              group: 'download',
-              groupLabel: 'Скачать',
-              label: 'CSV',
-              onSelect: () => downloadCsv(rows),
-            },
-            {
-              group: 'download',
               label: 'Excel',
               onSelect: () => downloadXlsx(rows, captionOf(header, body), header !== undefined),
-            },
-            // Read: the modes that change how the table reads, not what leaves it.
-            {
-              group: 'read',
-              groupLabel: 'Таблица',
-              label: 'Выбрать ячейку',
-              onSelect: () => setAim({ row: 0, cell: 0 }),
             },
             ...(tall
               ? [
                   {
-                    group: 'read' as const,
                     label: expanded ? 'Свернуть' : 'Показать все строки',
+                    groupLabel: 'Таблица',
                     onSelect: () => {
                       // Collapsing a table a search opened says "I have seen it": the query
                       // that opened it must not open it again on the next render.
@@ -231,7 +200,7 @@ export function DocumentTable({
                   },
                 ]
               : []),
-          ])}
+          ]}
         />
       </div>
       {/* A table is a block of the text it stands in: its box is as wide as the measure a
@@ -245,6 +214,7 @@ export function DocumentTable({
         // read: the columns past the edge are there and unreachable. `tabIndex` is what
         // makes the arrow keys move this box instead of the page (aria-label names it).
         tabIndex={0}
+        onFocus={() => setAim((current) => current ?? { row: 0, cell: 0 })}
         className={`scroll-x w-full max-w-full overflow-x-auto border border-rule bg-sheet outline-offset-2 ${
           cut ? 'overflow-y-auto' : ''
         } ${cut && more ? 'scroll-shade' : ''} ${
@@ -325,12 +295,10 @@ export function DocumentTable({
                       // A tap picks a cell too: on a phone the finger is the cursor, and the
                       // mode that could only be walked with a keyboard would leave the
                       // reader tapping the one cell they wanted and getting nothing.
-                      onClick={
-                        pickable ? () => setAim({ row: rowIndex, cell: cellIndex }) : undefined
-                      }
-                      className={`${draw('px-3 py-2', cell.text)} ${width(column) ?? ''} ${
-                        pickable ? 'cursor-pointer' : ''
-                      } ${tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''}`}
+                      onClick={() => setAim({ row: rowIndex, cell: cellIndex })}
+                      className={`${draw('px-3 py-2', cell.text)} ${width(column) ?? ''} cursor-pointer ${
+                        tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''
+                      }`}
                     >
                       <span className={cellText(cell.text, kinds[column] === 'hug')}>
                         <Text value={cell.text} query={query} />

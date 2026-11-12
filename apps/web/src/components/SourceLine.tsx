@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useDeleteDocument, useIngest, useScanSources, useSources } from '@/api/queries'
 import type { ScanReport, SourceChange, SourceInfo } from '@/api/types'
@@ -104,6 +104,7 @@ export function SourceLine({
   const [picking, setPicking] = useState(false)
   const [skipped, setSkipped] = useState<string[]>([])
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const scanStarted = useRef(false)
 
   const rows = useMemo(
     () => rowsOf(sources.data?.sources ?? [], scan.data),
@@ -128,14 +129,23 @@ export function SourceLine({
     )
   }
 
-  async function runScan() {
+  const scanSources = scan.mutateAsync
+  const runScan = useCallback(async () => {
     try {
-      await scan.mutateAsync()
+      await scanSources()
       setSkipped([])
     } catch {
       // Rendered below; the previous report stays so nothing is silently cleared.
     }
-  }
+  }, [scanSources])
+
+  // The comparison is the quiet step of the line: once the list says a file is already
+  // indexed, the folder is checked without asking the reader to press a technical verb.
+  useEffect(() => {
+    if (!indexed || scanStarted.current) return
+    scanStarted.current = true
+    void runScan()
+  }, [indexed, runScan])
 
   async function index(uris: readonly string[]) {
     if (uris.length === 0 || ingest.isPending) return
@@ -188,7 +198,9 @@ export function SourceLine({
           ? 'Остальные файлы из папки уже добавлены'
           : scan.data
             ? 'В папке нет изменений'
-            : 'Все файлы из папки уже добавлены'
+            : scan.isPending
+              ? 'Сверяю папку…'
+              : 'Все файлы из папки уже добавлены'
 
   return (
     // One rule, at the bottom: the page header already drew one twenty pixels above, and
@@ -215,21 +227,6 @@ export function SourceLine({
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* The scan is the expensive, explicit step: it re-reads and re-hashes the folder
-              and changes nothing. It is a link, not a button, so it cannot be mistaken for
-              the action that does the work — and it is absent while it cannot change the
-              answer: with nothing in the index there is nothing to compare against. */}
-          {indexed ? (
-            <button
-              type="button"
-              onClick={() => void runScan()}
-              disabled={scan.isPending || !sources.data}
-              title="Сравнивает папку с добавленными документами. Ничего не добавляет и не меняет."
-              className="min-h-11 rounded-control px-2 text-caption text-ink-faint underline-offset-4 transition-colors enabled:can-hover:text-ink enabled:can-hover:underline enabled:can-hover:decoration-marker focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 md:min-h-8"
-            >
-              {scan.isPending ? 'Ищу изменения…' : 'Найти изменения'}
-            </button>
-          ) : null}
           {working.length > 0 ? (
             <>
               {/* The way to a name: many files open the list to choose from, one file has
@@ -271,7 +268,11 @@ export function SourceLine({
 
       {scan.isError ? (
         <div className="pb-3">
-          <ErrorNotice error={scan.error} title="Сверка не удалась" />
+          <ErrorNotice
+            error={scan.error}
+            title="Сверка не удалась"
+            onRetry={() => void runScan()}
+          />
         </div>
       ) : null}
 

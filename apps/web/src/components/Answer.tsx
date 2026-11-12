@@ -10,7 +10,7 @@ import { rowNumbers, sourceGroups, sourceName, sourcePage } from '@/lib/sourceVi
 
 import { AnswerText } from './AnswerText'
 import { CopyButton } from './CopyButton'
-import { FirstRefusal, Refusal } from './Refusal'
+import { Refusal } from './Refusal'
 
 /** What a citation can say about its document without fetching the document itself. */
 export type DocumentRef = {
@@ -189,7 +189,6 @@ export function Answer({
   // name of the pass that answered them and what it cost.
   const deep = escalation ?? null
   const deeperFailed = deep?.outcome === 'failed'
-  const firstRefusal = deep?.first_refusal.trim() ?? ''
 
   function open(number: number) {
     const citation = citations[number - 1]
@@ -222,8 +221,6 @@ export function Answer({
       </div>
 
       <div className="mt-2 border-t border-rule pt-3">
-        {firstRefusal && firstRefusal !== text.trim() ? <FirstRefusal text={firstRefusal} /> : null}
-
         {refused ? (
           <Refusal
             pieces={parsed.body}

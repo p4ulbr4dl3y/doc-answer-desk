@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { spreadGrid, tableGrid, toCsv, toMarkdown, toTsv, cellColumns } from './table'
+import { spreadGrid, tableGrid, toCsv, cellColumns } from './table'
 
 const SIMPLE = [
   { cells: [{ text: 'Срок' }, { text: 'Сумма' }] },
@@ -104,55 +104,6 @@ describe('toCsv', () => {
   })
 })
 
-describe('toTsv', () => {
-  it('joins cells with a tab and rows with a newline', () => {
-    expect(toTsv(SIMPLE)).toBe('Срок\tСумма\n30 дней\t100 000')
-  })
-
-  it('keeps tabs and line breaks inside a quoted cell', () => {
-    expect(
-      toTsv([{ cells: [{ text: 'до\tпосле' }, { text: 'первая\nвторая' }, { text: 'a"b' }] }]),
-    ).toBe('"до\tпосле"\t"первая\nвторая"\t"a""b"')
-  })
-
-  it('repeats the merged label, so a sorted file keeps its groups', () => {
-    expect(toTsv([{ cells: [{ text: 'A', colspan: 2 }, { text: 'B' }] }])).toBe('A\tA\tB')
-  })
-})
-
-describe('toMarkdown', () => {
-  it('writes a header and a separator with one column per grid slot', () => {
-    expect(toMarkdown(SIMPLE)).toBe(
-      ['| Срок | Сумма |', '| --- | --- |', '| 30 дней | 100 000 |'].join('\n'),
-    )
-  })
-
-  it('pads a ragged row to the width of the table', () => {
-    expect(
-      toMarkdown([{ cells: [{ text: 'A' }, { text: 'B' }] }, { cells: [{ text: '1' }] }]),
-    ).toBe(['| A | B |', '| --- | --- |', '| 1 |  |'].join('\n'))
-  })
-
-  it('repeats a merged label, so the sorted table keeps its groups', () => {
-    expect(
-      toMarkdown([
-        { cells: [{ text: 'Раздел', colspan: 2 }] },
-        { cells: [{ text: 'а' }, { text: 'б' }] },
-      ]),
-    ).toBe(['| Раздел | Раздел |', '| --- | --- |', '| а | б |'].join('\n'))
-  })
-
-  it('escapes a pipe and turns a line break into a break marker', () => {
-    expect(toMarkdown([{ cells: [{ text: 'А | Б' }, { text: 'раз\nдва' }] }])).toBe(
-      '| А \\| Б | раз<br>два |\n| --- | --- |',
-    )
-  })
-
-  it('returns nothing for an empty table', () => {
-    expect(toMarkdown([])).toBe('')
-  })
-})
-
 describe('a value a spreadsheet can add up', () => {
   it('writes a non-breaking space as the space it looks like', () => {
     // OCR writes "120\u00a0000" as one word: one string to Excel, and the column of sums
@@ -160,7 +111,6 @@ describe('a value a spreadsheet can add up', () => {
     const rows = [{ cells: [{ text: 'Аренда' }, { text: '120\u00a0000' }] }]
 
     expect(toCsv(rows)).toContain('Аренда;120 000')
-    expect(toTsv(rows)).toContain('Аренда\t120 000')
   })
 
   it('puts a cell in the column its spans actually give it', () => {

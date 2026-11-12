@@ -2,7 +2,6 @@ import { useState } from 'react'
 
 import {
   useDeleteDocument,
-  useReindexDocument,
   useRereadDocument,
   useThoroughReading,
   useUpdateDocumentMeta,
@@ -28,7 +27,6 @@ export function useDocumentActions({
   const rename = useUpdateDocumentMeta()
   const remove = useDeleteDocument()
   const rereadDocument = useRereadDocument(documentId)
-  const reindex = useReindexDocument(documentId)
 
   const [renaming, setRenaming] = useState(false)
   const [draft, setDraft] = useState('')
@@ -115,6 +113,5 @@ export function useDocumentActions({
     rereadQueued,
     rereadingDocument: rereadDocument.isPending,
     rereadError: rereadDocument.error,
-    reindex,
   }
 }

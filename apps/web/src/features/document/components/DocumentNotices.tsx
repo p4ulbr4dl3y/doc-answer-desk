@@ -82,14 +82,12 @@ export function ReviewCard({
   pages,
   corrected,
   onGoToPage,
-  onReindex,
   reindexed,
   reindexing,
 }: {
   pages: CorrectionPage[]
   corrected: number
   onGoToPage: (index: number) => void
-  onReindex: () => void
   reindexed: number | null
   reindexing?: boolean
 }) {
@@ -99,7 +97,6 @@ export function ReviewCard({
         pages={pages}
         corrected={corrected}
         onGoToPage={onGoToPage}
-        onReindex={onReindex}
         reindexed={reindexed}
         reindexing={reindexing}
       />

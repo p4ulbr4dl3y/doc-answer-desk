@@ -208,22 +208,6 @@ describe('chatSearch', () => {
       max_per_document: 2,
     })
   })
-
-  it('reads an explicit opt-out from the strict filter', () => {
-    expect(chatSearch({ docs: 'doc-1', strict: 'false' })).toEqual({
-      docs: ['doc-1'],
-      strict: false,
-    })
-    expect(chatSearch({ docs: 'doc-1', strict: '1' })).toEqual({ docs: ['doc-1'] })
-  })
-
-  it('validates thinking mode options', () => {
-    expect(chatSearch({ thinking: 'auto' })).toEqual({ thinking: 'auto' })
-    expect(chatSearch({ thinking: 'on' })).toEqual({ thinking: 'on' })
-    expect(chatSearch({ thinking: 'off' })).toEqual({ thinking: 'off' })
-    expect(chatSearch({ thinking: 'invalid' })).toEqual({})
-    expect(chatSearch({ thinking: ['on', 'off'] })).toEqual({ thinking: 'on' })
-  })
 })
 
 describe('stringifySearch', () => {

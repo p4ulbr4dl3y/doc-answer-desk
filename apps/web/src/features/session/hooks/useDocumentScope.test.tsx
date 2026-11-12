@@ -34,7 +34,6 @@ describe('useDocumentScope', () => {
         sessionId: 's-1',
         navigate: navigate as never,
         docs: undefined,
-        strict: undefined,
         corpus,
       }),
     )

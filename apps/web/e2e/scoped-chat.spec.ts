@@ -87,13 +87,13 @@ test('a question is sent only for the chosen documents', async ({ page }) => {
 
   await page.goto('/?docs=doc-1,doc-2&k=10')
 
-  // No sentence under the field: the chips already name the two documents, and the mode
-  // that keeps the question inside them is the checked line in the attach panel.
+  // No sentence under the field: the chips already name the two documents, and attaching
+  // them is the scope. There is no second switch to decide what the chips mean.
   await expect(page.getByText('Договор аренды')).toBeVisible()
   await expect(page.getByText('Акт приёма')).toBeVisible()
-  await page.getByRole('button', { name: 'Прикрепить' }).click()
-  await expect(page.getByRole('checkbox', { name: 'Только по выбранным документам' })).toBeChecked()
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('checkbox', { name: 'Только по выбранным документам' })).toHaveCount(
+    0,
+  )
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('сроки оплаты')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()
@@ -104,7 +104,7 @@ test('a question is sent only for the chosen documents', async ({ page }) => {
     .toMatchObject({ query: 'сроки оплаты', document_ids: ['doc-1', 'doc-2'], k: 10 })
 })
 
-test('turning the strict filter off asks over the whole corpus', async ({ page }) => {
+test('removing the attached documents asks over the whole corpus', async ({ page }) => {
   let asked: unknown
   await fixtures(page)
   await routeAnswer(page, { text: 'Оплата - 30 дней.' }, (body) => {
@@ -113,11 +113,9 @@ test('turning the strict filter off asks over the whole corpus', async ({ page }
 
   await page.goto('/?docs=doc-1,doc-2')
 
-  await page.getByRole('button', { name: 'Прикрепить' }).click()
-  await page.getByRole('checkbox', { name: 'Только по выбранным документам' }).uncheck()
-  await expect(
-    page.getByText('Выбрано: 2 документа, но вопрос идёт по всем документам.'),
-  ).toBeVisible()
+  await page.getByRole('button', { name: 'Убрать Договор аренды' }).click()
+  await page.getByRole('button', { name: 'Убрать Акт приёма' }).click()
+  await expect(page.getByRole('list', { name: 'Вопрос по документам' })).toHaveCount(0)
 
   await page.getByRole('textbox', { name: 'Вопрос' }).fill('сроки оплаты')
   await page.getByRole('button', { name: 'Спросить', exact: true }).click()

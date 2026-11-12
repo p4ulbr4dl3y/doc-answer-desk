@@ -50,22 +50,14 @@ for (const width of [320, 390, 1440]) {
     const form = page.locator('form').filter({ has: page.getByRole('textbox', { name: 'Вопрос' }) })
     const send = page.getByRole('button', { name: 'Спросить', exact: true })
     const attach = page.getByRole('button', { name: 'Прикрепить', exact: true })
-    const thinking = page.getByRole('button', { name: /^Мышление:/ })
     await expect(send).toBeVisible()
     await expect(attach).toHaveAttribute('title', 'Прикрепить документ')
     const minimum = width < 768 ? 44 : 32
     await expectTarget(send, minimum)
     await expectTarget(attach, minimum)
-    await expectTarget(thinking, minimum)
 
-    // The value changes, but its reserved box does not move the send action beside it.
+    await expect(page.getByRole('button', { name: /^Мышление:/ })).toHaveCount(0)
     const sendBox = await send.boundingBox()
-    const thinkingBox = await thinking.boundingBox()
-    await thinking.click()
-    await page.getByRole('menuitemradio', { name: /выключено/ }).click()
-    await expect(page.getByRole('button', { name: 'Мышление: выкл' })).toBeVisible()
-    expect(await thinking.boundingBox()).toEqual(thinkingBox)
-    expect(await send.boundingBox()).toEqual(sendBox)
 
     await page.getByRole('textbox', { name: 'Вопрос' }).fill('Проверка остановки')
     const formBox = await form.boundingBox()

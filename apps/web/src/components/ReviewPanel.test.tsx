@@ -70,48 +70,32 @@ describe('ReviewPanel', () => {
     expect(screen.queryByText(/замечаний нет/)).not.toBeInTheDocument()
   })
 
-  it('shows in-flight state and disables the button while rebuilding fragments', () => {
+  it('says search is updating without offering a second trigger', () => {
+    render(
+      <ReviewPanel pages={[correction(4, [])]} corrected={1} onGoToPage={() => {}} reindexing />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('Обновляю поиск…')
+    expect(
+      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('reports the fragments a rebuild wrote without a manual action', () => {
     render(
       <ReviewPanel
         pages={[correction(4, [])]}
         corrected={1}
         onGoToPage={() => {}}
-        onReindex={() => {}}
-        reindexing
-      />,
-    )
-
-    const button = screen.getByRole('button', { name: 'Пересобираю…' })
-    expect(button).toBeInTheDocument()
-    expect(button).toBeDisabled()
-  })
-
-  it('offers to rebuild the fragments of a corrected document, and says what it wrote', async () => {
-    const user = userEvent.setup()
-    const onReindex = vi.fn()
-    const { rerender } = render(
-      <ReviewPanel
-        pages={[correction(4, [])]}
-        corrected={1}
-        onGoToPage={() => {}}
-        onReindex={onReindex}
-      />,
-    )
-
-    await user.click(screen.getByRole('button', { name: 'Пересобрать фрагменты' }))
-    expect(onReindex).toHaveBeenCalledTimes(1)
-
-    rerender(
-      <ReviewPanel
-        pages={[correction(4, [])]}
-        corrected={1}
-        onGoToPage={() => {}}
-        onReindex={onReindex}
         reindexed={24}
       />,
     )
+
     // A count the server confirmed, not an optimistic «готово».
     expect(document.querySelector('[data-review-reindexed]')).toHaveTextContent('фрагментов: 24')
+    expect(
+      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
+    ).not.toBeInTheDocument()
   })
 
   it('declines the noun for the count instead of printing one form forever', () => {
@@ -139,16 +123,12 @@ describe('ReviewPanel', () => {
     )
   })
 
-  it('does not offer to rebuild fragments of a document nobody corrected', () => {
-    render(
-      <ReviewPanel
-        pages={[correction(4, ['empty'])]}
-        corrected={0}
-        onGoToPage={() => {}}
-        onReindex={() => {}}
-      />,
-    )
+  it('does not print a rebuild count for a document nobody corrected', () => {
+    render(<ReviewPanel pages={[correction(4, ['empty'])]} corrected={0} onGoToPage={() => {}} />)
 
-    expect(screen.queryByRole('button', { name: 'Пересобрать фрагменты' })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-review-reindexed]')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Пересобрать|Пересобираю/ }),
+    ).not.toBeInTheDocument()
   })
 })

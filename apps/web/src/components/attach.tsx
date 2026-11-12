@@ -7,7 +7,6 @@ import { PANEL_PLACE } from './panelPlace'
 
 import { DocumentPicker } from './DocumentPicker'
 import type { DocumentOption } from './DocumentPicker'
-import { Checkbox } from './ui'
 
 /**
  * The documents the question is narrowed to, each one removable.
@@ -65,8 +64,6 @@ export function AttachPanel({
   onClose,
   anchor,
   room,
-  strict,
-  onStrictChange,
 }: {
   open: boolean
   panelRef: RefObject<HTMLDivElement | null>
@@ -77,8 +74,6 @@ export function AttachPanel({
   /** The trigger's distance from the card's left edge, measured when it opens. */
   anchor: number
   room: Panel
-  strict?: boolean
-  onStrictChange?: (strict: boolean) => void
 }) {
   if (!open) return null
   return (
@@ -98,14 +93,6 @@ export function AttachPanel({
           onClose={onClose}
           className="flex min-h-0 flex-col"
         />
-        {attached.length > 0 && onStrictChange ? (
-          <div className="mt-2.5 border-t border-rule pt-2.5">
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-small text-ink md:min-h-0">
-              <Checkbox checked={strict !== false} onChange={(next) => onStrictChange(next)} />
-              <span>Только по выбранным документам</span>
-            </label>
-          </div>
-        ) : null}
       </div>
     </div>
   )
