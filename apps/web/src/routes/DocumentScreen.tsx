@@ -327,6 +327,9 @@ export function DocumentScreen() {
                 paneRoom={panes.paneRoom}
                 paneCancel={panes.paneCancel}
                 splitRatio={panes.splitRatio}
+                columnRatio={panes.columnRatio}
+                rowDivider={panes.rowDivider}
+                columnDivider={panes.columnDivider}
                 textMore={panes.textMore}
                 scanMore={panes.scanMore}
                 minSplit={panes.MIN_SPLIT}
@@ -334,14 +337,6 @@ export function DocumentScreen() {
                 onExit={() => panes.setViewMode('text')}
                 onReadRegion={editor.readRegion}
                 onDismissRegion={editor.dismissRegion}
-                onResizeStart={panes.resizeStart}
-                onResizeMove={panes.resizeMove}
-                onResizeEnd={panes.resizeEnd}
-                onResizeKey={panes.resizeKey}
-                onResetSplit={() => {
-                  panes.setSplitRatio(0.6)
-                  requestAnimationFrame(panes.syncNow)
-                }}
               />
             ) : (
               <ReadingList

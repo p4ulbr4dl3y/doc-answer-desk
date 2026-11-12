@@ -27,23 +27,39 @@ const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
 const MIN_SPLIT = 0.3
 const MAX_SPLIT = 0.7
 
-function readSplitRatio(): number {
+// Two ratios, because they answer two questions: how much of a phone's height the text gets
+// when the panes are stacked, and how much of a wide screen's width it gets when they stand
+// side by side. A reader who gave the scan most of a monitor did not ask for a sliver of
+// text on the phone.
+const COLUMN_RATIO_KEY = 'ocrrag.split.columns'
+const DEFAULT_SPLIT = 0.6
+const DEFAULT_COLUMNS = 0.5
+
+function readRatio(key: string, fallback: number): number {
   try {
-    const value = Number(window.localStorage.getItem(SPLIT_RATIO_KEY))
+    const stored = window.localStorage.getItem(key)
+    const value = stored === null ? Number.NaN : Number(stored)
     if (Number.isFinite(value) && value >= MIN_SPLIT && value <= MAX_SPLIT) return value
   } catch {
     // Private mode or blocked storage: the default ratio still works for this tab.
   }
-  return 0.6
+  return fallback
 }
 
-function writeSplitRatio(value: number): void {
+function writeRatio(key: string, value: number): void {
   try {
-    window.localStorage.setItem(SPLIT_RATIO_KEY, String(value))
+    window.localStorage.setItem(key, String(value))
   } catch {
     // The ratio is a preference, not state the document depends on.
   }
 }
+
+/** 50/50 is the one ratio worth snapping to; every other size is a deliberate drag. */
+function snapToHalf(value: number): number {
+  return Math.abs(value - 0.5) < 0.035 ? 0.5 : value
+}
+
+type Axis = 'rows' | 'columns'
 
 /**
  * The text/scan comparison: the mode, the two panes, and the drag that divides them.
@@ -77,10 +93,13 @@ export function useDocumentPanes(
   // head is as tall as the document's name and its tools, and because a fraction of the
   // viewport made the page itself scroll by whatever the fraction missed.
   const splitRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ startY: number; startRatio: number; height: number } | null>(null)
+  const dragRef = useRef<{ axis: Axis; start: number; startRatio: number; size: number } | null>(
+    null,
+  )
   const [paneRoom, setPaneRoom] = useState<number | null>(null)
   const [paneCancel, setPanePull] = useState(0)
-  const [splitRatio, setSplitRatio] = useState(readSplitRatio)
+  const [splitRatio, setSplitRatio] = useState(() => readRatio(SPLIT_RATIO_KEY, DEFAULT_SPLIT))
+  const [columnRatio, setColumnRatio] = useState(() => readRatio(COLUMN_RATIO_KEY, DEFAULT_COLUMNS))
 
   useLayoutEffect(() => {
     if (!comparing) return
@@ -114,8 +133,12 @@ export function useDocumentPanes(
   }, [comparing])
 
   useEffect(() => {
-    writeSplitRatio(splitRatio)
+    writeRatio(SPLIT_RATIO_KEY, splitRatio)
   }, [splitRatio])
+
+  useEffect(() => {
+    writeRatio(COLUMN_RATIO_KEY, columnRatio)
+  }, [columnRatio])
 
   useLayoutEffect(() => {
     if (decidedDocRef.current !== documentId) {
@@ -286,44 +309,76 @@ export function useDocumentPanes(
     })
   }
 
-  function resizeStart(event: ReactPointerEvent<HTMLDivElement>) {
+  // One divider, two axes: stacked panes share a height and are dragged up and down, panes
+  // side by side share a width and are dragged left and right. Everything else — the
+  // limits, the snap to the middle, the keys — is the same gesture.
+  type Pointer = ReactPointerEvent<HTMLDivElement>
+  const setRatio = (axis: Axis) => (axis === 'rows' ? setSplitRatio : setColumnRatio)
+  const point = (axis: Axis, event: Pointer) => (axis === 'rows' ? event.clientY : event.clientX)
+
+  function resizeStart(axis: Axis, event: Pointer) {
     if (event.pointerType === 'mouse' && event.button !== 0) return
     const text = textPaneRef.current
     const scan = scanPaneRef.current
-    const height = (text?.clientHeight ?? 0) + (scan?.clientHeight ?? 0)
-    if (height <= 0) return
-    dragRef.current = { startY: event.clientY, startRatio: splitRatio, height }
+    const size =
+      axis === 'rows'
+        ? (text?.clientHeight ?? 0) + (scan?.clientHeight ?? 0)
+        : (text?.clientWidth ?? 0) + (scan?.clientWidth ?? 0)
+    if (size <= 0) return
+    const startRatio = axis === 'rows' ? splitRatio : columnRatio
+    dragRef.current = { axis, start: point(axis, event), startRatio, size }
     event.currentTarget.setPointerCapture(event.pointerId)
     event.preventDefault()
   }
 
-  function resizeMove(event: ReactPointerEvent<HTMLDivElement>) {
+  function resizeMove(axis: Axis, event: Pointer) {
     const drag = dragRef.current
-    if (!drag) return
-    setSplitRatio(
-      clamp(drag.startRatio + (event.clientY - drag.startY) / drag.height, MIN_SPLIT, MAX_SPLIT),
+    if (!drag || drag.axis !== axis) return
+    setRatio(axis)(
+      clamp(drag.startRatio + (point(axis, event) - drag.start) / drag.size, MIN_SPLIT, MAX_SPLIT),
     )
   }
 
-  function resizeEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!dragRef.current) return
+  function resizeEnd(axis: Axis, event: Pointer) {
+    if (dragRef.current?.axis !== axis) return
     dragRef.current = null
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
-    // 50/50 is the one ratio worth snapping to; every other height is a deliberate drag.
-    setSplitRatio((value) => (Math.abs(value - 0.5) < 0.035 ? 0.5 : value))
+    setRatio(axis)(snapToHalf)
     requestAnimationFrame(syncNow)
   }
 
-  function resizeKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  function resizeKey(axis: Axis, event: ReactKeyboardEvent<HTMLDivElement>) {
+    // The stacked divider keeps the keys it had (ArrowUp gives the text more); the upright
+    // one follows the arrow, as the pointer would.
+    const [less, more] = axis === 'rows' ? ['ArrowDown', 'ArrowUp'] : ['ArrowLeft', 'ArrowRight']
+    if (event.key !== less && event.key !== more) return
     event.preventDefault()
     const step = event.shiftKey ? 0.1 : 0.05
-    setSplitRatio((value) =>
-      clamp(value + (event.key === 'ArrowUp' ? step : -step), MIN_SPLIT, MAX_SPLIT),
-    )
+    const by = event.key === more ? step : -step
+    setRatio(axis)((value) => clamp(value + by, MIN_SPLIT, MAX_SPLIT))
     requestAnimationFrame(syncNow)
+  }
+
+  function resizeReset(axis: Axis) {
+    setRatio(axis)(axis === 'rows' ? DEFAULT_SPLIT : DEFAULT_COLUMNS)
+    requestAnimationFrame(syncNow)
+  }
+
+  const rowDivider = {
+    start: (event: Pointer) => resizeStart('rows', event),
+    move: (event: Pointer) => resizeMove('rows', event),
+    end: (event: Pointer) => resizeEnd('rows', event),
+    key: (event: ReactKeyboardEvent<HTMLDivElement>) => resizeKey('rows', event),
+    reset: () => resizeReset('rows'),
+  }
+  const columnDivider = {
+    start: (event: Pointer) => resizeStart('columns', event),
+    move: (event: Pointer) => resizeMove('columns', event),
+    end: (event: Pointer) => resizeEnd('columns', event),
+    key: (event: ReactKeyboardEvent<HTMLDivElement>) => resizeKey('columns', event),
+    reset: () => resizeReset('columns'),
   }
 
   return {
@@ -337,14 +392,12 @@ export function useDocumentPanes(
     paneRoom,
     paneCancel,
     splitRatio,
-    setSplitRatio,
+    columnRatio,
+    rowDivider,
+    columnDivider,
     textMore,
     scanMore,
     activeBlockIds,
-    resizeStart,
-    resizeMove,
-    resizeEnd,
-    resizeKey,
     syncNow,
     MIN_SPLIT,
     MAX_SPLIT,
