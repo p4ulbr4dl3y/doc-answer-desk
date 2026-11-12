@@ -32,17 +32,44 @@ ELLIPSIS: Final = "\u2026"
 # long enough that cutting between two of them never splits a word.
 _UNIT_RE: Final = re.compile(r"[^.!?\u2026\n]+(?:[.!?\u2026]+|\n|$)")
 _WORD_RE: Final = re.compile(r"\w+", re.UNICODE)
-# Russian inflects the ends of words, not the starts: four characters are enough to match
-# "поставк" in "поставки", "поставку" and "поставками".
+# A word, cut to the part two spellings of it must share to be the same word: the first
+# four letters of the word with its last letter off. Russian inflects the end of a word and
+# leaves the beginning alone, so dropping one letter on each side of the four is what makes
+# "арендная" and "аренда" meet at "арен", and "поставками" and "поставка" at "пост".
+#
+# What was wrong before: four letters of the word *as typed*. A word and its own adjective
+# then landed on different stems - "аренд" against "арен" - and a query for "арендная плата"
+# matched a passage the screen could not mark. That is the same defect one level up from the
+# one this module already fixed for quotations: the comparison must happen on the part the
+# spellings share, not on the part that happens to come first.
+#
+# `ё` is `е`: a document typed with the wrong key is the same word, and a search that says
+# «ничего не нашлось» about a page the reader is looking at is the worst answer it can give.
+# These two rules are the whole of the matching policy, and `apps/web/src/lib/match.ts`
+# restates them character for character - a search row that the server called a match and
+# the screen could not mark was the defect that made this one place instead of two (`e/ё`,
+# ADR-0097).
 STEM = 4
-MIN_STEM_WORD = 4
+MIN_STEM_WORD = 5
+
+
+def fold_yo(text: str) -> str:
+    """`ё` as `е`: one word, two keys on the keyboard."""
+    return text.casefold().replace("\u0451", "\u0435")
+
+
+def word_stem(word: str) -> str:
+    """The part of a word two spellings of it must share: `аренда` and `арендная` -> `арен`."""
+    folded = fold_yo(word)
+    if len(folded) < MIN_STEM_WORD:
+        return folded
+    if len(folded) > STEM:
+        folded = folded[:-1]
+    return folded[:STEM]
 
 
 def _stems(text: str) -> set[str]:
-    return {
-        word[:STEM] if len(word) >= MIN_STEM_WORD else word
-        for word in _WORD_RE.findall(text.casefold())
-    }
+    return {word_stem(word) for word in _WORD_RE.findall(text)}
 
 
 def _units(text: str) -> list[tuple[int, int]]:
@@ -76,10 +103,7 @@ def _match_offset(piece: str, claim: str) -> int | None:
     if not wanted:
         return None
     for word in _WORD_RE.finditer(piece):
-        stem = word.group().casefold()[:STEM]
-        if len(word.group()) < MIN_STEM_WORD:
-            stem = word.group().casefold()
-        if stem in wanted:
+        if word_stem(word.group()) in wanted:
             return word.start()
     return None
 
@@ -223,4 +247,5 @@ __all__ = [
     "citation_snippet",
     "has_match",
     "match_window",
+    "word_stem",
 ]

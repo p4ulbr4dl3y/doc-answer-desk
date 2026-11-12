@@ -145,6 +145,48 @@ export function useDocumentNames(documentIds: readonly string[]): Map<string, Do
 }
 
 /**
+ * Names for a list that already knows which documents it is about, in one request.
+ *
+ * A search list is ten rows and at most ten documents; asking `GET /pages?from=0&to=0` once
+ * per id was ten requests for two values - a name and a page count - which is the read the
+ * sources list stopped doing when citations started naming themselves (ADR-0096). The ids
+ * are a set the server answers exactly (`?ids=`), so this is one read whatever the window.
+ *
+ * `null` means the id is not in the corpus any more: the document was deleted between the
+ * search and the read, and the row says so instead of printing an id nobody can open.
+ */
+export function useDocumentRefs(
+  hits: readonly { document_id: string }[],
+): Map<string, DocumentRef | null> {
+  // Keyed by the ids as a string, not by the array: a render that rebuilt the list would
+  // otherwise make a new query key and a new request for the same ten documents.
+  const key = useMemo(
+    () => [...new Set(hits.map((hit) => hit.document_id))].sort().join(','),
+    [hits],
+  )
+  const ids = useMemo(() => (key ? key.split(',') : []), [key])
+  const list = useQuery({
+    queryKey: documentKeys.corpus(ids.join(','), 'id', ids.length),
+    queryFn: () => listDocuments({ ids, limit: ids.length }),
+    enabled: ids.length > 0,
+    staleTime: 60_000,
+  })
+  return useMemo(() => {
+    const refs = new Map<string, DocumentRef | null>()
+    const rows = new Map((list.data?.documents ?? []).map((doc) => [doc.document_id, doc]))
+    for (const documentId of ids) {
+      const row = rows.get(documentId)
+      const option = row ? documentOption(row) : null
+      refs.set(
+        documentId,
+        row && option ? { name: option.name, pages: row.pages, file: option.meta } : null,
+      )
+    }
+    return refs
+  }, [ids, list.data])
+}
+
+/**
  * A rename or a tag is a write to one row: the corpus list and the open document refetch.
  * The mutation returns the fresh row so a caller can show it without waiting.
  */

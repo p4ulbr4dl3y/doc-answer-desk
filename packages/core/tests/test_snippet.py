@@ -8,6 +8,7 @@ window around the sentence that cited the chunk, bounded, and honest about its c
 from __future__ import annotations
 
 from ocrrag_core import ELLIPSIS, SNIPPET_CHARS, citation_snippet
+from ocrrag_core.snippet import has_match, word_stem
 
 PARAGRAPH = (
     "Стороны заключили договор аренды складского помещения. "
@@ -85,3 +86,38 @@ def test_a_unit_larger_than_the_window_is_cut_around_the_match() -> None:
     assert "сроки оплаты" in quote
     assert len(quote) <= SNIPPET_CHARS + 2
     assert quote.startswith(ELLIPSIS)
+
+
+# The pairs `apps/web/src/lib/match.test.ts` lists against the browser's copy of the rule.
+# A row the server calls an exact match must be a row the screen can mark, or the search
+# says «Найдено» and shows nothing highlighted (ADR-0097).
+SAME_WORD = [
+    ("Аренда помещения", "арендная плата"),
+    ("Оплачивать ежемесячно", "оплата"),
+    ("Поставками занимается отдел", "поставка"),
+    ("Срок оплаты — 11 месяцев", "сроки"),
+    ("Еще один пункт", "ещё"),
+    ("Всё имущество", "все"),
+]
+DIFFERENT_WORDS = [
+    ("Конденсат в отчёте", "ндс"),
+    ("Наклонная поверхность", "клон"),
+]
+
+
+def test_a_word_and_its_own_inflection_are_one_word() -> None:
+    # One letter off the end, four from the start: «арендная» and «аренда» both reach
+    # «арен». Four letters as typed kept «аренд» and «арен» apart, and a query for
+    # «арендная плата» then matched a passage the row could not highlight.
+    for text, query in SAME_WORD:
+        assert has_match(text, query), (text, query)
+
+
+def test_a_four_letter_acronym_is_not_a_word_inside_another() -> None:
+    for text, query in DIFFERENT_WORDS:
+        assert not has_match(text, query), (text, query)
+
+
+def test_the_folded_letter_is_one_letter() -> None:
+    assert word_stem("ещё") == word_stem("Еще") == "еще"
+    assert word_stem("Всё") == word_stem("все") == "все"

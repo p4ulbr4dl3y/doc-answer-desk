@@ -1101,8 +1101,14 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         "snippet",
         "text_plain",
         "snippet_plain",
+        # The blocks the window was cut from: the row opens the page on its passage,
+        # the way a citation does (ADR-0096).
+        "block_ids",
         "matched",
     }
+    # The window is what was asked for; the count says whether it is the whole answer.
+    assert payload["total"] >= len(payload["hits"])
+    assert payload["pool"] >= payload["total"]
 
 
 def test_search_window_is_bounded_by_k(tmp_path: Path) -> None:

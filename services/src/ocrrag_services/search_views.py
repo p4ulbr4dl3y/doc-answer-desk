@@ -33,6 +33,14 @@ class SearchHit(ServiceModel):
     snippet: str = ""
     text_plain: str = ""
     snippet_plain: str = ""
+    block_ids: tuple[str, ...] = ()
+    """The blocks of the page this chunk was packed from (ADR-0096).
+
+    A search row is the same place a citation is: a document, a page, and a passage on it.
+    The reader who follows the row lands on the page and looks for the words; the blocks
+    are what the index already knows, so the page can mark them instead of asking the
+    reader to hunt. The chunk stores them, the row carries them, the page reads them.
+    """
     matched: bool = True
     """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
 
@@ -67,6 +75,7 @@ class SearchHit(ServiceModel):
             score=hit.score,
             score_kind=hit.score_kind,
             source=hit.source,
+            block_ids=hit.chunk.block_ids,
             snippet=snippet,
             # A chunk of a table is markup; a row that prints it shows `<td>` where the
             # numbers were. `snippet` is already cut from plain text, so its twin is the same
@@ -78,4 +87,18 @@ class SearchHit(ServiceModel):
         )
 
 
-__all__ = ["SearchHit"]
+class SearchResult(ServiceModel):
+    """The window a caller asked for, and what it was cut from.
+
+    `total` is the number of distinct windows the pool held: equal to the list when
+    nothing was cut, larger when «Показать ещё» has something to bring. `pool` is the
+    retrieval window behind it, printed nowhere - it is here so a slow or thin search can
+    be read without re-running it.
+    """
+
+    hits: tuple[SearchHit, ...]
+    total: int
+    pool: int = 0
+
+
+__all__ = ["SearchHit", "SearchResult"]

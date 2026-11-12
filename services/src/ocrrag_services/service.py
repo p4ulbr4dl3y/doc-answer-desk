@@ -35,8 +35,15 @@ from ocrrag_lib_storage import (
 )
 from pydantic import ValidationError
 
+from . import (
+    corpus_reads,
+    description,
+    document_reads,
+    ingest_reads,
+    page_writes,
+    search_reader,
+)
 from .blobs import default_blobs
-from .keys import DEFAULT_KEY_TTL_DAYS, max_key_ttl_days
 from .models import PageImage, ServiceModel, SourceBytes
 from .policy import (
     DEFAULT_PAGE_MAX_SIDE,
@@ -62,10 +69,6 @@ from .policy import (
 )
 from .principal import Principal
 from .use_cases import ask as ask_use_case
-from .use_cases import documents as document_use_cases
-from .use_cases import ingest as ingest_use_case
-from .use_cases import pages as page_use_cases
-from .use_cases import retrieval as retrieval_use_case
 from .views import (
     AttrFacet,
     BlockView,
@@ -81,7 +84,6 @@ from .views import (
     DocumentReview,
     IngestProgress,
     IngestReport,
-    KeyTtlDays,
     OriginFacet,
     PageLayout,
     PageReviewView,
@@ -94,6 +96,7 @@ from .views import (
     ScanReport,
     ScanState,
     SearchHit,
+    SearchResult,
     SourceChange,
     SourceGone,
     SourceInfo,
@@ -177,38 +180,23 @@ class PipelineService:
         return self._pipeline.index_hash
 
     def describe(self) -> PipelineInfo:
-        """Public identity of the pipeline: no plugin internals, no config secrets."""
-        described = self._pipeline.description()
-        return PipelineInfo(
-            corpus=described.corpus,
-            corpus_version=described.corpus_version,
-            namespace=described.namespace,
-            index_hash=described.index_hash,
-            pipeline_hash=described.pipeline_hash,
-            stages=tuple(
-                StageInfo(port=stage.port, plugin=stage.plugin) for stage in described.stages
-            ),
-            escalation=described.escalation,
-            ocr_thorough=described.ocr_thorough,
-            key_ttl=KeyTtlDays(
-                # The default is what an issued key gets; the max is what a form may offer.
-                default=min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days()),
-                max=max_key_ttl_days(),
-            ),
-        )
+        """Public identity of the pipeline; `description` reads it off the spec."""
+        return description.describe(self)
 
+    # Getting bytes in: each of these is one call into `ingest_reads`, whose docstrings say
+    # what the difference between the paths is. The facade states the surface, not the work.
     async def ingest_paths(
         self, principal: Principal, paths: Sequence[Path]
     ) -> tuple[IngestReport, ...]:
-        return await ingest_use_case.ingest_paths(self, principal, paths)
+        return await ingest_reads.ingest_paths(self, principal, paths)
 
     async def ingest_file(
         self, principal: Principal, path: Path, *, progress: IngestProgress | None = None
     ) -> IngestReport:
-        return await ingest_use_case.ingest_file(self, principal, path, progress=progress)
+        return await ingest_reads.ingest_file(self, principal, path, progress=progress)
 
     async def stage_upload(self, principal: Principal, *, name: str, data: bytes) -> StagedUpload:
-        return await ingest_use_case.stage_upload(self, principal, name=name, data=data)
+        return await ingest_reads.stage_upload(self, principal, name=name, data=data)
 
     async def ingest_upload(
         self,
@@ -219,17 +207,17 @@ class PipelineService:
         name: str = "",
         progress: IngestProgress | None = None,
     ) -> IngestReport:
-        return await ingest_use_case.ingest_upload(
+        return await ingest_reads.ingest_upload(
             self, principal, upload_id, title=title, name=name, progress=progress
         )
 
     async def ingest_sources(
         self, principal: Principal, uris: Sequence[str]
     ) -> tuple[IngestReport, ...]:
-        return await ingest_use_case.ingest_sources(self, principal, uris)
+        return await ingest_reads.ingest_sources(self, principal, uris)
 
     async def sources(self, principal: Principal) -> SourcesView:
-        return await ingest_use_case.sources(self, principal)
+        return await ingest_reads.sources(self, principal)
 
     async def ingest_source(
         self,
@@ -239,15 +227,15 @@ class PipelineService:
         title: str = "",
         progress: IngestProgress | None = None,
     ) -> IngestReport:
-        return await ingest_use_case.ingest_source(
+        return await ingest_reads.ingest_source(
             self, principal, uri, title=title, progress=progress
         )
 
     async def ingest_corpus(self, principal: Principal) -> tuple[IngestReport, ...]:
-        return await ingest_use_case.ingest_corpus(self, principal)
+        return await ingest_reads.ingest_corpus(self, principal)
 
     async def delete_document(self, principal: Principal, document_id: str) -> DeleteReport:
-        return await document_use_cases.delete_document(self, principal, document_id)
+        return await ingest_reads.delete_document(self, principal, document_id)
 
     async def update_document_meta(
         self,
@@ -257,12 +245,12 @@ class PipelineService:
         title: str | None = None,
         attrs: Mapping[str, str] | None = None,
     ) -> DocumentInfo:
-        return await document_use_cases.update_document_meta(
+        return await ingest_reads.update_document_meta(
             self, principal, document_id, title=title, attrs=attrs
         )
 
     async def scan_sources(self, principal: Principal) -> ScanReport:
-        return await document_use_cases.scan_sources(self, principal)
+        return await ingest_reads.scan_sources(self, principal)
 
     async def document_page(
         self,
@@ -275,7 +263,8 @@ class PipelineService:
         origins: Sequence[str] = (),
         attrs: Sequence[tuple[str, str]] = (),
     ) -> DocumentPage:
-        return await document_use_cases.document_page(
+        """One page of the corpus; the filters and the cursor are the caller's."""
+        return await corpus_reads.document_page(
             self,
             principal,
             limit=limit,
@@ -287,13 +276,17 @@ class PipelineService:
         )
 
     async def document_label(self, principal: Principal, document_id: str) -> str:
-        return await document_use_cases.document_label(self, principal, document_id)
+        """How a person names one document, for a job card that must not ask twice."""
+        return await corpus_reads.document_label(self, principal, document_id)
 
+    # The pages of a document, and the ways a person changes them. Each of these is one
+    # call into `page_writes`, whose docstrings say what the operation means; repeating the
+    # meaning here would be a second copy of it, kept in step by hand.
     async def document_review(self, principal: Principal, document_id: str) -> DocumentReview:
-        return await page_use_cases.document_review(self, principal, document_id)
+        return await page_writes.document_review(self, principal, document_id)
 
     async def page_layout(self, principal: Principal, document_id: str, index: int) -> PageLayout:
-        return await page_use_cases.page_layout(self, principal, document_id, index)
+        return await page_writes.page_layout(self, principal, document_id, index)
 
     async def put_page_layout(
         self,
@@ -304,12 +297,12 @@ class PipelineService:
         *,
         expected_revision: int,
     ) -> PageLayout:
-        return await page_use_cases.put_page_layout(
+        return await page_writes.put_page_layout(
             self, principal, document_id, index, page, expected_revision=expected_revision
         )
 
     async def reindex_document(self, principal: Principal, document_id: str) -> ReindexReport:
-        return await page_use_cases.reindex_document(self, principal, document_id)
+        return await page_writes.reindex_document(self, principal, document_id)
 
     async def delete_page_layout(
         self,
@@ -319,7 +312,7 @@ class PipelineService:
         *,
         expected_revision: int,
     ) -> PageLayout:
-        return await page_use_cases.delete_page_layout(
+        return await page_writes.delete_page_layout(
             self, principal, document_id, index, expected_revision=expected_revision
         )
 
@@ -330,7 +323,7 @@ class PipelineService:
         index: int,
         box: BBox,
     ) -> RegionReport:
-        return await page_use_cases.recognize_region(self, principal, document_id, index, box)
+        return await page_writes.recognize_region(self, principal, document_id, index, box)
 
     async def reread_page(
         self,
@@ -339,7 +332,7 @@ class PipelineService:
         index: int,
         effort: OcrEffort = "auto",
     ) -> RereadPageReport:
-        return await page_use_cases.reread_page(self, principal, document_id, index, effort)
+        return await page_writes.reread_page(self, principal, document_id, index, effort)
 
     async def reread_document(
         self,
@@ -349,7 +342,7 @@ class PipelineService:
         progress: IngestProgress | None = None,
         effort: OcrEffort = "auto",
     ) -> IngestReport:
-        return await page_use_cases.reread_document(
+        return await page_writes.reread_document(
             self, principal, document_id, progress=progress, effort=effort
         )
 
@@ -361,36 +354,18 @@ class PipelineService:
         *,
         max_side: int = DEFAULT_PAGE_MAX_SIDE,
     ) -> PageImage:
-        return await page_use_cases.page_image(
-            self, principal, document_id, index, max_side=max_side
-        )
+        return await page_writes.page_image(self, principal, document_id, index, max_side=max_side)
 
-    async def document_chunks(
-        self,
-        principal: Principal,
-        document_id: str,
-        *,
-        page_from: int | None = None,
-        page_to: int | None = None,
-    ) -> DocumentChunks:
-        return await retrieval_use_case.document_chunks(
-            self, principal, document_id, page_from=page_from, page_to=page_to
-        )
+    # Reading one document the reader already opened; `document_reads` holds the meaning.
+    document_chunks = document_reads.document_chunks
+    document_pages = document_reads.document_pages
+    document_raw = document_reads.document_raw
 
-    async def document_pages(
-        self,
-        principal: Principal,
-        document_id: str,
-        *,
-        page_from: int | None = None,
-        page_to: int | None = None,
-    ) -> DocumentPages:
-        return await retrieval_use_case.document_pages(
-            self, principal, document_id, page_from=page_from, page_to=page_to
-        )
-
-    async def document_raw(self, principal: Principal, document_id: str) -> SourceBytes:
-        return await retrieval_use_case.document_raw(self, principal, document_id)
+    async def document_rows(
+        self, principal: Principal, ids: Sequence[str]
+    ) -> tuple[DocumentInfo, ...]:
+        """Exactly these documents, on one read: a list that knows its ids asks once."""
+        return await corpus_reads.document_rows(self, principal, ids)
 
     async def search(
         self,
@@ -402,7 +377,29 @@ class PipelineService:
         max_per_document: int | None = None,
         flt: StoreFilter | None = None,
     ) -> tuple[SearchHit, ...]:
-        return await ask_use_case.search(
+        """Ranked rows; `search_result` adds the count behind them."""
+        return await search_reader.search(
+            self,
+            principal,
+            query,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            flt=flt,
+        )
+
+    async def search_result(
+        self,
+        principal: Principal,
+        query: str,
+        *,
+        k: int = DEFAULT_SEARCH_K,
+        candidates: int | None = None,
+        max_per_document: int | None = None,
+        flt: StoreFilter | None = None,
+    ) -> SearchResult:
+        """The window and how many distinct places it was cut from."""
+        return await search_reader.search_result(
             self,
             principal,
             query,
@@ -500,6 +497,7 @@ __all__ = [
     "ScanReport",
     "ScanState",
     "SearchHit",
+    "SearchResult",
     "ServiceModel",
     "SourceBytes",
     "SourceChange",

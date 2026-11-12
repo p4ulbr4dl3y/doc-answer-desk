@@ -10,7 +10,7 @@ from ocrrag_core import StoreFilter
 from ocrrag_services import Principal
 
 from ..openapi import SEARCH_ERRORS
-from ..schemas import SearchRequest, SearchResponse
+from ..search_schemas import SearchRequest, SearchResponse
 
 
 @post("/search", status_code=200, responses=SEARCH_ERRORS)
@@ -19,7 +19,7 @@ async def search(
 ) -> SearchResponse:
     """Ranked chunks, no answerer: the retrieval behind `/ask`, exposed for inspection."""
     flt = StoreFilter(document_ids=data.document_ids) if data.document_ids else None
-    hits = await state.service.search(
+    found = await state.service.search_result(
         principal,
         data.query,
         # Omitted means "the service's default", which is where the number lives.
@@ -28,4 +28,6 @@ async def search(
         max_per_document=data.max_per_document,
         flt=flt,
     )
-    return SearchResponse(namespace=state.service.namespace, hits=hits)
+    return SearchResponse(
+        namespace=state.service.namespace, hits=found.hits, total=found.total, pool=found.pool
+    )

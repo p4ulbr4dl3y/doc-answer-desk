@@ -9,6 +9,7 @@
 import type { Page, PageTable } from '@/api/types'
 
 import { bboxFraction, type FractionRect } from './bbox'
+import { foldYo, foldYoInPlace, wordStem } from './match'
 
 export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
 export type TableRow = { cells: TableCell[]; header: boolean }
@@ -261,11 +262,13 @@ export type Segment = { text: string; hit: boolean }
  * Russian inflects the end of a word, so a query word is matched by its stem: "сроки
  * оплаты" must mark "Срок ... оплата", or a search marks nothing on the very pages it
  * found. The stem is the word with the inflection cut off, not a dictionary lemma.
+ *
+ * The rule itself lives in `./match`, next to the server's copy of it: a screen that
+ * stemmed one way and a server that matched another way produced rows called exact matches
+ * with no mark in them.
  */
 export function stem(token: string): string {
-  if (token.length >= 7) return token.slice(0, -2)
-  if (token.length >= 5) return token.slice(0, -1)
-  return token
+  return wordStem(token)
 }
 
 /**
@@ -275,7 +278,8 @@ export function stem(token: string): string {
  * stem wins over a shorter one at the same position.
  */
 export function queryTokens(query: string): string[] {
-  const words = query.toLocaleLowerCase('ru-RU').split(/[^\p{L}\p{N}]+/u)
+  const words = foldYo(query).split(/[^\p{L}\p{N}]+/u)
+  // A stem of one letter would mark half a page; two is the floor the server uses too.
   const stems = new Set(words.filter((word) => word.length >= 2).map((word) => stem(word)))
   return [...stems]
     .filter((value) => value.length >= 2)
@@ -317,10 +321,14 @@ function wholeWord(text: string, start: number, end: number): [number, number] {
 export function highlight(text: string, query: string): Segment[] {
   const pattern = queryPattern(query)
   if (!pattern) return text ? [{ text, hit: false }] : []
+  // The pattern is folded (`ё` → `е`), so the text it is matched against is folded the same
+  // way - length for length, index for index, so a match still maps onto the original. The
+  // row prints `text`; only the search sees the folded twin.
+  const folded = foldYoInPlace(text)
   const segments: Segment[] = []
   let last = 0
-  for (const match of text.matchAll(pattern)) {
-    const [from, to] = wholeWord(text, match.index, match.index + match[0].length)
+  for (const match of folded.matchAll(pattern)) {
+    const [from, to] = wholeWord(folded, match.index, match.index + match[0].length)
     if (from < last) continue
     if (from > last) segments.push({ text: text.slice(last, from), hit: false })
     segments.push({ text: text.slice(from, to), hit: true })

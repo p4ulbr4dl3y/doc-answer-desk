@@ -41,7 +41,7 @@ from .page_views import (
 )
 from .policy import is_provenance_attr
 from .regions import page_rect
-from .search_views import SearchHit
+from .search_views import SearchHit, SearchResult
 
 # What an ingest reports while it runs: one stage of one document at a time.
 IngestProgress = Callable[[IngestEvent], None]
@@ -336,6 +336,14 @@ class DocumentInfo(ServiceModel):
     # orders it came to disagree.
     display_name: str = ""
     added_at: datetime | None = None
+    pages: int = 0
+    """How many pages the document has.
+
+    `page_from`/`page_to` are the covered *range*, which is one for a one-page document and
+    says nothing about how many pages a reader would scroll. A search row needs the count to
+    decide whether a page number adds anything, and a client that derived it from the range
+    printed «стр. 6» on a six-page document and «стр. 1» on a one-page one.
+    """
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -354,6 +362,7 @@ class DocumentInfo(ServiceModel):
             attrs={key: value for key, value in stat.attrs.items() if not is_provenance_attr(key)},
             display_name=corpus_name(stat),
             added_at=stat.added_at,
+            pages=stat.page_count,
         )
 
 
@@ -457,6 +466,7 @@ __all__ = [
     "ScanReport",
     "ScanState",
     "SearchHit",
+    "SearchResult",
     "SourceChange",
     "SourceGone",
     "SourceInfo",
