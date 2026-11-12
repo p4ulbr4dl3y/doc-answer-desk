@@ -9,6 +9,8 @@ from ocrrag_lib_pdf import (
     PdfEncryptedError,
     adaptive_dpi,
     build_digital_pages,
+    count_pdf_annotations,
+    extract_digital_pdf_pages,
     is_garbled_tounicode,
     normalize_pdf_text,
     page_count,
@@ -50,6 +52,7 @@ def test_build_digital_pages_orders_two_columns_and_tags_headers_footers() -> No
             ("Правая колонка абзац два.", (330, 130, 540, 144)),
             ("Левая колонка продолжение.", (50, 148, 260, 162)),
             ("Правая колонка завершение.", (330, 148, 540, 162)),
+            ("ООО Ромашка · конфиденциально", (50, 718, 320, 732)),
             ("Стр. 1 из 2", (270, 760, 340, 774)),
         ],
     )
@@ -61,6 +64,7 @@ def test_build_digital_pages_orders_two_columns_and_tags_headers_footers() -> No
             ("РЕГЛАМЕНТ БЕЗОПАСНОСТИ", (50, 30, 300, 44)),
             ("Раздел 2. Контроль доступа", (50, 90, 280, 112)),
             ("Пропускной режим действует круглосуточно.", (50, 130, 450, 144)),
+            ("ООО Ромашка · конфиденциально", (50, 718, 320, 732)),
             ("Стр. 2 из 2", (270, 760, 340, 774)),
         ],
     )
@@ -68,12 +72,38 @@ def test_build_digital_pages_orders_two_columns_and_tags_headers_footers() -> No
     assert len(pages) == 2
     b_types_p0 = [b.type for b in pages[0].blocks]
     assert "header" in b_types_p0
+    assert "footer" in b_types_p0
     assert "title" in b_types_p0
     assert "page_number" in b_types_p0
 
     body_texts = [b.text for b in pages[0].blocks if b.type == "text"]
     joined = "\n".join(body_texts)
     assert joined.index("Левая колонка продолжение.") < joined.index("Правая колонка абзац два.")
+
+
+def test_annotated_digital_pdf_reports_annotation_count() -> None:
+    text = "Digital document with healthy word spacing and enough characters here."
+    stream_data = f"BT /F1 12 Tf 50 700 Td ({text}) Tj ET".encode("latin1")
+    page_obj = (
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >> endobj\n"
+    ).encode("latin1")
+    pdf = (
+        b"%PDF-1.4\n"
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        + page_obj
+        + b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+        + f"5 0 obj << /Length {len(stream_data)} >> stream\n".encode("latin1")
+        + stream_data
+        + b"\nendstream\nendobj\n"
+        + b"6 0 obj << /Type /Annot /Subtype /Text /Rect [10 10 60 60] /Contents (note) >> endobj\n"
+        + b"xref\n0 7\n0000000000 65535 f \ntrailer << /Size 7 /Root 1 0 R >>\nstartxref\n50\n%%EOF\n"
+    )
+    assert count_pdf_annotations(pdf) == 1
+    pages, _raw_texts, annot_count = extract_digital_pdf_pages(pdf, "doc9")
+    assert annot_count == 1
+    assert len(pages) == 1
 
 
 def test_preprocess_raster_auto_orient_deskew_autocontrast_and_adaptive_dpi() -> None:
