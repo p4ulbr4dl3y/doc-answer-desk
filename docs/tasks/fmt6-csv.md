@@ -6,7 +6,7 @@ scope:
   - packages/lib-office/**
   - packages/lib-storage/**
 depends_on: [fmt0-foundation]
-status: doing
+status: done
 dod:
   - csv-encoding-chain
   - csv-header-detection-and-ragged-padding

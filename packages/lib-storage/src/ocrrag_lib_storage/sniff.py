@@ -67,6 +67,72 @@ def _decode_unicode_bom_text(data: bytes) -> str | None:
     return None
 
 
+def _dominant_frac(buf: bytes) -> float:
+    if not buf:
+        return 0.0
+    counts = [0] * 256
+    for byte in buf:
+        counts[byte] += 1
+    return max(counts) / len(buf)
+
+
+_STRIPE_HIGH_BYTES: Final = frozenset({0x00, 0x04, 0x05})
+
+
+def _has_ru_latin_majority(text: str) -> bool:
+    sample = text[:2048]
+    if not sample.strip():
+        return False
+    ok = sum(
+        1
+        for ch in sample
+        if ch in "\r\n\t\f"
+        or " " <= ch <= "\u00ff"
+        or "\u0400" <= ch <= "\u05ff"
+        or ch in "\u2013\u2014\u2018\u2019\u201c\u201d\u2116\u20ac"
+    )
+    return ok / len(sample) >= 0.70
+
+
+def _decode_nul_stripe_text(data: bytes) -> str | None:
+    """Decode BOM-less UTF-16/32 text by NUL-stripe parity (csv/txt chain)."""
+    if len(data) < 4:
+        return None
+    probe = data[:4096]
+    half = len(probe) // 2
+    quarter = len(probe) // 4
+    codecs: list[str] = []
+    if len(data) % 4 == 0 and quarter > 0:
+        pos3 = sum(1 for idx in range(3, len(probe), 4) if probe[idx] == 0) / quarter
+        pos0 = sum(1 for idx in range(0, len(probe), 4) if probe[idx] == 0) / quarter
+        if pos3 >= 0.30 and pos0 <= 0.05:
+            codecs.append("utf-32-le")
+        elif pos0 >= 0.30 and pos3 <= 0.05:
+            codecs.append("utf-32-be")
+    if half > 0:
+        even, odd = probe[0::2], probe[1::2]
+        even_nuls = sum(1 for byte in even if byte == 0) / len(even)
+        odd_nuls = sum(1 for byte in odd if byte == 0) / len(odd)
+        if _dominant_frac(odd) >= 0.30 and even_nuls <= 0.05:
+            odd_high = sum(1 for byte in odd if byte in _STRIPE_HIGH_BYTES) / len(odd)
+            if odd_high >= 0.30:
+                codecs.append("utf-16-le")
+        elif _dominant_frac(even) >= 0.30 and odd_nuls <= 0.05:
+            even_high = sum(1 for byte in even if byte in _STRIPE_HIGH_BYTES) / len(even)
+            if even_high >= 0.30:
+                codecs.append("utf-16-be")
+    for enc in codecs:
+        try:
+            decoded = data[:4096].decode(enc)
+        except UnicodeDecodeError:
+            continue
+        if any(("\x00" <= ch < "\x20" and ch not in "\r\n\t\f") or ch == "\x7f" for ch in decoded):
+            continue
+        if decoded.strip() and _has_ru_latin_majority(decoded):
+            return decoded
+    return None
+
+
 def sniff_bytes(data: bytes, hint: str, allowed: tuple[str, ...]) -> str:
     """Resolve media type from magic bytes and text encoding, never trusting suffix alone."""
     if data.startswith(b"%PDF-"):
@@ -143,6 +209,13 @@ def sniff_bytes(data: bytes, hint: str, allowed: tuple[str, ...]) -> str:
         matched = _classify_text_media_type(bom_sample, hint, allowed)
         if matched:
             return matched
+
+    if b"\x00" in data:
+        stripe_sample = _decode_nul_stripe_text(data)
+        if stripe_sample is not None:
+            matched = _classify_text_media_type(stripe_sample, hint, allowed)
+            if matched:
+                return matched
 
     if b"\x00" not in data:
         sample_text: str | None = None

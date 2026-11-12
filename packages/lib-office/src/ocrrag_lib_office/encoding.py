@@ -81,26 +81,118 @@ def _score_cyrillic(text: str) -> float:
     return case_bonus + bigrams * 3.0 - box_penalty - ctrl_penalty
 
 
+def _is_printable_stripe_text(text: str) -> bool:
+    """Reject BOM-less UTF-32 guesses decoding to controls or block junk."""
+    sample = text[:2048]
+    if not sample.strip():
+        return False
+    for ch in sample:
+        if ch in "\r\n\t":
+            continue
+        if ch < " " or ch == "\x7f":
+            return False
+        if "\ud800" <= ch <= "\udfff" or "\ufdd0" <= ch <= "\ufdef":
+            return False
+        if ch in "\ufffe\uffff" or "\u2500" <= ch <= "\u259f":
+            return False
+    return True
+
+
+def _try_utf32_without_bom(data: bytes) -> tuple[str, str] | None:
+    """Detect BOM-less UTF-32LE / UTF-32BE by 4-byte NUL stripes (before UTF-16!)."""
+    if len(data) < 8 or len(data) % 4 != 0:
+        return None
+    probe = data[:4096]
+    quarter = len(probe) // 4
+    if quarter == 0:
+        return None
+    pos_nuls = [
+        sum(1 for idx in range(pos, len(probe), 4) if probe[idx] == 0) / quarter for pos in range(4)
+    ]
+    # LE: byte3 ~always NUL, byte0 data; BE: byte0 ~always NUL, byte3 data
+    if pos_nuls[3] >= 0.30 and pos_nuls[0] <= 0.05:
+        try:
+            text = data.decode("utf-32-le")
+        except UnicodeDecodeError:
+            return None
+        if _is_printable_stripe_text(text) and _has_ru_latin_majority(text):
+            return text, "utf-32-le"
+        return None
+    if pos_nuls[0] >= 0.30 and pos_nuls[3] <= 0.05:
+        try:
+            text = data.decode("utf-32-be")
+        except UnicodeDecodeError:
+            return None
+        if _is_printable_stripe_text(text) and _has_ru_latin_majority(text):
+            return text, "utf-32-be"
+        return None
+    return None
+
+
+def _dominant_frac(buf: bytes) -> float:
+    """Share of the most frequent byte (low entropy half => UTF-16 stripe)."""
+    if not buf:
+        return 0.0
+    counts = [0] * 256
+    for byte in buf:
+        counts[byte] += 1
+    return max(counts) / len(buf)
+
+
+_STRIPE_HIGH_BYTES: Final = frozenset({0x00, 0x04, 0x05})
+
+
+def _stripe_high_frac(buf: bytes) -> float:
+    """Share of NUL/Cyrillic-high bytes (U+0000..U+00FF, U+0400..U+05FF halves)."""
+    if not buf:
+        return 0.0
+    return sum(1 for byte in buf if byte in _STRIPE_HIGH_BYTES) / len(buf)
+
+
+def _has_ru_latin_majority(text: str) -> bool:
+    """Decoded stripe guess must stay in Latin/Cyrillic script (reject CJK soup)."""
+    sample = text[:2048]
+    if not sample.strip():
+        return False
+    ok = sum(
+        1
+        for ch in sample
+        if ch in "\r\n\t"
+        or " " <= ch <= "\u00ff"
+        or "\u0400" <= ch <= "\u05ff"
+        or ch in "\u2013\u2014\u2018\u2019\u201c\u201d\u2116\u20ac"
+    )
+    return ok / len(sample) >= 0.70
+
+
 def _try_utf16_without_bom(data: bytes) -> tuple[str, str] | None:
-    """Detect BOM-less UTF-16LE / UTF-16BE when ASCII/Cyrillic parity has clear NUL stripes."""
+    """Detect BOM-less UTF-16LE / UTF-16BE by low-entropy half stripes.
+
+    Latin text shows NUL stripes; Cyrillic U+0400..U+04FF shows 0x04 stripes, so the
+    rule keys on a dominant byte (>=30%), not on NULs specifically.
+    """
     if len(data) < 4 or len(data) % 2 != 0:
         return None
     probe = data[:4096]
-    half = len(probe) // 2
-    if half == 0:
+    even, odd = probe[0::2], probe[1::2]
+    even_nuls = sum(1 for byte in even if byte == 0) / len(even)
+    odd_nuls = sum(1 for byte in odd if byte == 0) / len(odd)
+    if _dominant_frac(odd) >= 0.30 and even_nuls <= 0.05:
+        try:
+            text = data.decode("utf-16-le")
+        except UnicodeDecodeError:
+            return None
+        if _stripe_high_frac(odd) >= 0.30 and _has_ru_latin_majority(text):
+            return text, "utf-16-le"
         return None
-    even_nuls = sum(1 for idx in range(0, len(probe), 2) if probe[idx] == 0)
-    odd_nuls = sum(1 for idx in range(1, len(probe), 2) if probe[idx] == 0)
-    if odd_nuls / half >= 0.30 and even_nuls / half <= 0.05:
+    if _dominant_frac(even) >= 0.30 and odd_nuls <= 0.05:
         try:
-            return data.decode("utf-16-le"), "utf-16-le"
+            text = data.decode("utf-16-be")
         except UnicodeDecodeError:
             return None
-    if even_nuls / half >= 0.30 and odd_nuls / half <= 0.05:
-        try:
-            return data.decode("utf-16-be"), "utf-16-be"
-        except UnicodeDecodeError:
-            return None
+        if _stripe_high_frac(even) >= 0.30 and _has_ru_latin_majority(text):
+            return text, "utf-16-be"
+        return None
     return None
 
 
@@ -136,7 +228,15 @@ def decode_text_bytes(
                 report.encoding = enc_name
             return text, enc_name
 
-    # 2. BOM-less UTF-16
+    # 2. BOM-less UTF-32 (before UTF-16: LE stripes also match the UTF-16 parity test!)
+    utf32_guess = _try_utf32_without_bom(data)
+    if utf32_guess is not None:
+        text, enc_name = utf32_guess
+        if report is not None:
+            report.encoding = enc_name
+        return text, enc_name
+
+    # 3. BOM-less UTF-16
     utf16_guess = _try_utf16_without_bom(data)
     if utf16_guess is not None:
         text, enc_name = utf16_guess
@@ -144,7 +244,7 @@ def decode_text_bytes(
             report.encoding = enc_name
         return text, enc_name
 
-    # 3. Strict UTF-8
+    # 4. Strict UTF-8
     if b"\x00" not in data:
         try:
             utf8_text: str | None = data.decode("utf-8")
@@ -155,7 +255,7 @@ def decode_text_bytes(
                 report.encoding = "utf-8"
             return utf8_text, "utf-8"
 
-    # 4. Single-byte Cyrillic (CP1251 vs KOI8-R) vs Latin-1
+    # 5. Single-byte Cyrillic (CP1251 vs KOI8-R) vs Latin-1
     if b"\x00" not in data:
         candidates: list[tuple[float, str, str]] = []
         for enc_name in ("cp1251", "koi8-r"):
@@ -164,7 +264,10 @@ def decode_text_bytes(
             except UnicodeDecodeError:
                 continue
             score = _score_cyrillic(decoded)
-            if score > 0:
+            # Gate at 4.0: one or two stray 0xC0..0xFF bytes (e.g. latin-1 `\xe9` ->
+            # `й`) must not flip French/German text to CP1251; real Russian prose
+            # always carries several lowercase letters and common bigrams.
+            if score >= 4.0:
                 candidates.append((score, enc_name, decoded))
         if candidates:
             candidates.sort(key=lambda item: item[0], reverse=True)
@@ -190,7 +293,7 @@ def decode_text_bytes(
                 report.encoding = "cp1251"
             return cp1251_text, "cp1251"
 
-    # 5. Last resort: lossy UTF-8 replacement, explicitly flagged in warnings
+    # 6. Last resort: lossy UTF-8 replacement, explicitly flagged in warnings
     text = data.decode("utf-8", errors="replace")
     if report is not None:
         report.encoding = "utf-8"
