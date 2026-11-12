@@ -10,10 +10,11 @@ from PIL import Image, ImageDraw
 
 
 def page_image():
+    # Thin strokes, as text rasterizes at coverage-check scale: a solid block reads as a plate.
     image = Image.new("RGB", (200, 300), "white")
     draw = ImageDraw.Draw(image)
-    draw.rectangle((20, 20, 180, 40), fill="black")
-    draw.rectangle((20, 180, 180, 220), fill="black")
+    for y in (20, 30, 180, 190):
+        draw.rectangle((20, y, 180, y + 1), fill="black")
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
@@ -89,3 +90,43 @@ def test_real_raster_pdf_is_detected():
 def test_invalid_pdf_fails_explicitly():
     with pytest.raises(OcrFailed):
         pdf_raster_fractions(b"broken")
+
+
+BODY_LINES = (180, 200, 220, 240)
+
+
+def title_page(cover_body: bool = False):
+    """A saturated title plate with thin strokes on it, plus four body lines below."""
+    image = Image.new("RGB", (200, 300), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 200, 60), fill=(119, 168, 120))  # lime plate, luminance ~148
+    draw.rectangle((20, 20, 180, 21), fill="black")
+    draw.rectangle((20, 40, 180, 41), fill="black")
+    for y in BODY_LINES:
+        draw.rectangle((20, y, 180, y + 1), fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    boxes = [BBox(x0=20, y0=20, x1=180, y1=22), BBox(x0=20, y0=40, x1=180, y1=42)]
+    if cover_body:
+        boxes += [BBox(x0=20, y0=y, x1=180, y1=y + 2) for y in BODY_LINES]
+    return buffer.getvalue(), document(boxes)
+
+
+def test_coloured_title_plate_is_not_uncovered_foreground():
+    data, doc = title_page(cover_body=True)
+    assert raster_coverage_reason(data, doc) == ""
+
+
+def test_body_lines_under_a_coloured_plate_are_still_evidence():
+    data, doc = title_page()
+    assert raster_coverage_reason(data, doc) == "uncovered_foreground"
+
+
+def test_smooth_shadow_without_strokes_is_not_evidence():
+    image = Image.new("RGB", (200, 300), "white")
+    draw = ImageDraw.Draw(image)
+    for y in range(60):  # a soft photo shadow, all of it below the luminance cut
+        draw.line((0, y, 200, y), fill=(155 - y // 4,) * 3)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    assert raster_coverage_reason(buffer.getvalue(), document([])) == ""

@@ -8,7 +8,7 @@ import math
 import pypdfium2.raw as pdfium_c
 from ocrrag_core import Document, OcrFailed
 from ocrrag_lib_storage import open_image
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .render import _check_page_limit, _engine, _open_pdf
 
@@ -74,6 +74,21 @@ def _union_area(rects: list[tuple[float, float, float, float]]) -> float:
     return area
 
 
+def _stroke_foreground(gray: Image.Image) -> list[bool]:
+    """Foreground strokes only: text, not a coloured plate, a photo shadow or a dark theme.
+
+    A single luminance cut calls a saturated header (green at ~148), a scan shadow or a
+    whole dark background "ink", so a page whose text was read correctly still looked
+    uncovered. Eroding then dilating the cut keeps only regions thick enough to be a fill,
+    and subtracting those leaves the thin strokes a reader would call text.
+    """
+    dark = Image.frombytes(
+        "L", gray.size, bytes(255 if value < 160 else 0 for value in gray.tobytes())
+    )
+    plates = dark.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
+    return [value > 0 for value in ImageChops.subtract(dark, plates).tobytes()]
+
+
 def raster_coverage_reason(data: bytes, doc: Document, max_uncovered: float = 0.35) -> str:
     """Check sampled foreground coverage, mapping candidate coordinates to image units.
 
@@ -82,7 +97,7 @@ def raster_coverage_reason(data: bytes, doc: Document, max_uncovered: float = 0.
     with open_image(data) as source:
         source.thumbnail((256, 256))
         gray = source.convert("L")
-    ink = [value < 160 for value in gray.tobytes()]
+    ink = _stroke_foreground(gray)
     count = sum(ink)
     if count < 32:
         return ""
@@ -112,5 +127,5 @@ def raster_coverage_reason(data: bytes, doc: Document, max_uncovered: float = 0.
     if not boxes:
         return "coverage_unavailable"
     covered = list(mask.getdata())
-    missing = sum(dark and not hit for dark, hit in zip(ink, covered, strict=True))
+    missing = sum(foreground and not hit for foreground, hit in zip(ink, covered, strict=True))
     return "uncovered_foreground" if missing / count > max_uncovered else ""

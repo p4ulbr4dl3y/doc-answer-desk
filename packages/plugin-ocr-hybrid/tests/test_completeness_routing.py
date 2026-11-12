@@ -10,10 +10,11 @@ from PIL import Image, ImageDraw
 
 
 def raster():
+    # Thin strokes, as text rasterizes at coverage-check scale: a solid block reads as a plate.
     image = Image.new("RGB", (200, 300), "white")
     draw = ImageDraw.Draw(image)
-    draw.rectangle((20, 20, 180, 40), fill="black")
-    draw.rectangle((20, 180, 180, 220), fill="black")
+    for y in (20, 30, 180, 190):
+        draw.rectangle((20, y, 180, y + 1), fill="black")
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
