@@ -76,9 +76,15 @@ services:
       OCRAG_SESSIONS_DSN: ${OCRAG_SESSIONS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_BLOBS: ${OCRAG_BLOBS:-fs}
       OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
-      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-file}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
       OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      # `on`: the API stages uploads and admits jobs but never parses them; the
+      # `worker` container below consumes the shared queue (F-11, ADR-0074 §6).
+      # `off` keeps everything in-process (profile A, ADR-0074 §6).
+      OCRAG_PARSE_WORKER: ${OCRAG_PARSE_WORKER:-on}
+      # Staging slots per process (F-09): past the bound uploads answer 503.
+      OCRAG_MAX_CONCURRENT_UPLOADS: ${OCRAG_MAX_CONCURRENT_UPLOADS:-4}
       OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_TRUSTED_PROXIES: ${OCRAG_TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     networks: [default, model-backend]
@@ -93,6 +99,47 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # Parse worker: the same image as `api`, no socket, no auth, no routes. Native
+  # parsers (pdfium, paddle) run here, far from the process holding key digests
+  # (F-11, ADR-0074 §6). The API admits jobs to the shared Postgres queue and never
+  # runs them (`OCRAG_PARSE_WORKER=on` above); this container claims and parses them.
+  worker:
+    build: .
+    image: ocrrag-api:latest
+    command: ["ocrrag-worker", "--spec", "/app/configs/pipeline/production.yaml"]
+    environment:
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-fs}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      PYTHONDONTWRITEBYTECODE: "1"
+      TMPDIR: /tmp
+    networks: [default, model-backend]
+    volumes:
+      - ocrrag-data:/app/data
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    # Untrusted bytes are parsed here: cap what a malicious scan can spend or escape.
+    # read_only needs /tmp and /run writable (tmpfs) and model caches pre-warmed or
+    # mounted: a first-run download fails loudly instead of writing into the image.
+    mem_limit: 2g
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
     restart: unless-stopped
     logging:
       driver: json-file

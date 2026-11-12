@@ -14,6 +14,7 @@ COPY packages ./packages
 COPY services ./services
 COPY apps/api ./apps/api
 COPY apps/cli ./apps/cli
+COPY apps/worker ./apps/worker
 COPY configs ./configs
 RUN uv sync --frozen --no-dev --all-packages --no-editable
 

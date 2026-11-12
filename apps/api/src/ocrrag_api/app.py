@@ -67,9 +67,17 @@ from ocrrag_services.keys import (
 )
 from pydantic import ValidationError as ModelValidationError
 
-from .auth import Authenticator, AuthMode, AuthSettings, build_authenticator, principal_of
+from .auth import (
+    Authenticator,
+    AuthMode,
+    AuthSettings,
+    build_authenticator,
+    principal_of,
+    public_paths,
+)
 from .edge import EdgeSettings, edge_middleware
 from .openapi import openapi_config
+from .private_fs import parse_worker_enabled, staging_root, upload_slots_from_env
 from .ratelimit import (
     RateLimiter,
     RateLimitSettings,
@@ -103,35 +111,11 @@ from .routes.errors import (
 from .routes.health import readyz as readyz
 from .routes.jobs import _stream_jobs as _stream_jobs
 from .versioning import (
-    canonical_path,
     deprecation_headers,
     is_versioned,
     unversioned_path,
 )
 from .wiring import routers
-
-# The two probes answer without a token, in both spellings: a load balancer's target path
-# is infrastructure and cannot follow a release note.
-PROBES: Final[tuple[str, ...]] = ("/healthz", "/readyz")
-# `/info` describes the deployment: corpus name, namespace, index fingerprint and the
-# plugin names behind it. That is a useful fingerprint for an attacker and no use at all
-# to a load balancer, so it is a probe only where the whole server is loopback-private
-# (F-07, ADR-0074 §2). In token mode it is an authenticated route like any other.
-OPERATOR_PROBES: Final[tuple[str, ...]] = ("/info",)
-
-
-def public_paths(*, auth_off: bool) -> frozenset[str]:
-    """The paths that answer without a token, in both spellings.
-
-    Fail-closed stays the construction: a new route is closed unless it is named here, and
-    the only thing `auth_off` adds is the operator view of a server that is private by
-    bind address anyway (`AuthSettings.check_bind` refuses `off` on a non-loopback host).
-    """
-    probes = (*PROBES, *(OPERATOR_PROBES if auth_off else ()))
-    browser_auth = ("/auth/csrf", "/auth/refresh")
-    public = (*probes, *browser_auth)
-    return frozenset({*public, *(canonical_path(path) for path in public)})
-
 
 # Litestar's default is 10 MB, smaller than one phone scan. The service still refuses more
 # than MAX_UPLOAD_BYTES after parsing, so this is only the backstop that keeps a runaway
@@ -193,6 +177,8 @@ def create_app(
     # Fail fast, like a broken journal directory: an unavailable Postgres is a startup
     # error, never a silent fallback to the file journal.
     jobs_ledger = open_jobs_ledger(jobs_root)
+    parse_worker = parse_worker_enabled(shared_queue=jobs_ledger.supports_leases)
+    upload_slots = upload_slots_from_env()
     authenticator = build_authenticator(settings, keys)
     limiter = RateLimiter(
         rate_limits if rate_limits is not None else _default_rate_limits(settings),
@@ -214,7 +200,11 @@ def create_app(
                 app.state.authenticator = authenticator
                 app.state.service = service
                 app.state.chat = ChatService.attach(service, sessions_root)
-                app.state.jobs = await JobRegistry.open(service, tasks, ledger=jobs_ledger)
+                app.state.upload_staging = staging_root(uploads_root)
+                app.state.upload_semaphore = anyio.Semaphore(upload_slots)
+                app.state.jobs = await JobRegistry.open(
+                    service, tasks, ledger=jobs_ledger, consume=not parse_worker
+                )
                 yield
                 tasks.cancel_scope.cancel()
         finally:

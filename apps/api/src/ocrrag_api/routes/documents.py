@@ -5,19 +5,19 @@ from __future__ import annotations
 import json
 from typing import Annotated, Literal
 
+import anyio
 from litestar import delete, get, patch, post
 from litestar.datastructures import State
 from litestar.di import NamedDependency
 from litestar.enums import RequestEncodingType
 from litestar.params import Body, JSONBody, Parameter
-from ocrrag_core import ConfigError, PermanentError
+from ocrrag_core import ConfigError, PermanentError, TransientError
 from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     MAX_CORPUS_QUERY_CHARS,
     MAX_DOCUMENT_TITLE_CHARS,
     MAX_FILTER_DOCUMENTS,
     MAX_PAGE_SIZE,
-    MAX_UPLOAD_BYTES,
     ORIGIN_TOKENS,
     DeleteReport,
     DocumentInfo,
@@ -28,6 +28,7 @@ from ocrrag_services import (
 
 from ..batch_schemas import BatchRequest, BatchUploadForm
 from ..openapi import DOCUMENT_ERRORS, DOCUMENT_LIST_ERRORS, INGEST_ERRORS, UPLOAD_ERRORS
+from ..private_fs import spill_upload
 from ..schemas import (
     ChunksResponse,
     DocumentMetaRequest,
@@ -91,6 +92,19 @@ async def documents(
     )
 
 
+async def _admit_upload(state: State) -> None:
+    """Take one staging slot; past the bound the client retries instead of queueing RAM.
+
+    The semaphore lives on `app.state` so every worker route shares one budget (F-09).
+    `acquire_nowait` keeps a refused upload out of the queue entirely: a waiting request
+    still holds its parsed body, so waiting would not bound anything.
+    """
+    try:
+        state.upload_semaphore.acquire_nowait()
+    except anyio.WouldBlock:
+        raise TransientError("server is busy staging uploads; retry later") from None
+
+
 @post("/documents", status_code=202, responses=UPLOAD_ERRORS)
 async def upload_document(
     data: Annotated[UploadForm, Body(media_type=RequestEncodingType.MULTI_PART)],
@@ -105,14 +119,21 @@ async def upload_document(
     a durable job, because OCR takes minutes on a phone scan (ADR-0033).
     """
     principal.require("ingest")
+    await _admit_upload(state)
     try:
-        # Read one byte past the limit: enough to refuse without buffering a huge body.
-        body = await data.file.read(MAX_UPLOAD_BYTES + 1)
+        # Chunks to a 0600 staging file, aborting past the limit: RAM per request stays
+        # flat no matter what the client sends (F-09). The final read is bounded by the
+        # same limit the spill enforced.
+        spilled = await spill_upload(data.file, root=state.upload_staging)
+        try:
+            body = await anyio.to_thread.run_sync(spilled.path.read_bytes)
+            staged = await state.service.stage_upload(
+                principal, name=data.file.filename or "", data=body
+            )
+        finally:
+            spilled.path.unlink(missing_ok=True)
     finally:
-        await data.file.close()
-    if len(body) > MAX_UPLOAD_BYTES:
-        raise PermanentError(f"upload is larger than {MAX_UPLOAD_BYTES} bytes")
-    staged = await state.service.stage_upload(principal, name=data.file.filename, data=body)
+        state.upload_semaphore.release()
     job = await state.jobs.submit(
         principal,
         upload_id=staged.upload_id,
@@ -170,13 +191,21 @@ async def upload_documents(
             raise PermanentError("files and titles must be equally sized nonempty arrays")
         if any(len(title) > MAX_DOCUMENT_TITLE_CHARS for title in titles):
             raise PermanentError(f"a title must be at most {MAX_DOCUMENT_TITLE_CHARS} characters")
-        items = []
-        for file, title in zip(data.files, titles, strict=True):
-            body = await file.read(MAX_UPLOAD_BYTES + 1)
-            if len(body) > MAX_UPLOAD_BYTES:
-                raise PermanentError(f"upload is larger than {MAX_UPLOAD_BYTES} bytes")
-            staged = await state.service.stage_upload(principal, name=file.filename, data=body)
-            items.append((staged.upload_id, staged.name, title))
+        await _admit_upload(state)
+        try:
+            items = []
+            for file, title in zip(data.files, titles, strict=True):
+                spilled = await spill_upload(file, root=state.upload_staging)
+                try:
+                    body = await anyio.to_thread.run_sync(spilled.path.read_bytes)
+                    staged = await state.service.stage_upload(
+                        principal, name=file.filename or "", data=body
+                    )
+                finally:
+                    spilled.path.unlink(missing_ok=True)
+                items.append((staged.upload_id, staged.name, title))
+        finally:
+            state.upload_semaphore.release()
         job = await state.jobs.submit(principal, upload_items=items)
         return IngestAccepted(job_id=job.id, state=job.state)
     finally:

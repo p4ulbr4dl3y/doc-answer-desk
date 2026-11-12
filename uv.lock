@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'darwin'",
@@ -51,6 +51,7 @@ members = [
     "ocrrag-services",
     "ocrrag-session-jsonl",
     "ocrrag-session-pg",
+    "ocrrag-worker",
 ]
 
 [[package]]
@@ -1912,6 +1913,7 @@ dependencies = [
     { name = "httpx" },
     { name = "ocrrag-core" },
     { name = "ocrrag-lib-answer" },
+    { name = "ocrrag-lib-fsutil" },
     { name = "ocrrag-lib-llm" },
     { name = "pydantic" },
 ]
@@ -1921,6 +1923,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "ocrrag-lib-answer", editable = "packages/lib-answer" },
+    { name = "ocrrag-lib-fsutil", editable = "packages/lib-fsutil" },
     { name = "ocrrag-lib-llm", editable = "packages/lib-llm" },
     { name = "pydantic", specifier = ">=2.9,<3" },
 ]
@@ -1933,6 +1936,7 @@ dependencies = [
     { name = "httpx" },
     { name = "ocrrag-core" },
     { name = "ocrrag-lib-answer" },
+    { name = "ocrrag-lib-fsutil" },
     { name = "ocrrag-lib-llm" },
     { name = "pydantic" },
 ]
@@ -1942,6 +1946,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "ocrrag-core", editable = "packages/core" },
     { name = "ocrrag-lib-answer", editable = "packages/lib-answer" },
+    { name = "ocrrag-lib-fsutil", editable = "packages/lib-fsutil" },
     { name = "ocrrag-lib-llm", editable = "packages/lib-llm" },
     { name = "pydantic", specifier = ">=2.9,<3" },
 ]
@@ -2271,6 +2276,23 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "psycopg-pool", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[[package]]
+name = "ocrrag-worker"
+version = "0.0.1"
+source = { editable = "apps/worker" }
+dependencies = [
+    { name = "anyio" },
+    { name = "ocrrag-core" },
+    { name = "ocrrag-services" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anyio", specifier = ">=4.4,<5" },
+    { name = "ocrrag-core", editable = "packages/core" },
+    { name = "ocrrag-services", editable = "services" },
 ]
 
 [[package]]

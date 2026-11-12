@@ -157,6 +157,13 @@ placeholder; не полагайтесь на автоматический от�
 CLI (`ocrrag ...`) при этом не знает про compose: он собирает пайплайн в процессе и
 работает при лежащем сервере (`docs/CLI.md`).
 
+Разбор недоверенных загрузок (F-11) в compose вынесен из API: контейнер `worker`
+(тот же образ, команда `ocrrag-worker`, очереди Postgres `SKIP LOCKED` + lease) парсит,
+API только стейджит чанками в private-файлы и сабмитит. Контейнер воркера ограничен
+(`mem_limit`, `pids_limit`, `cap_drop: ALL`, `no-new-privileges`, `read_only` + tmpfs);
+кэши моделей в read-only греются заранее или монтируются. Профиль A (один доверенный
+оператор) остаётся in-process: `OCRAG_PARSE_WORKER=off`.
+
 ### Несколько узлов
 
 ```
@@ -184,7 +191,8 @@ CLI (`ocrrag ...`) при этом не знает про compose: он соби
 | Ключи, аудит | `keys.json`, `audit.jsonl` | schema `keys` / append-only `audit.key_audit`; role `ocrrag_keys` | с БД |
 | Блобы загрузок | `data/uploads/` (FS) | B3a: общий mount; B3b: schema `state`, `bytea` (`OCRAG_BLOBS=fs\|pg`) | FS или БД соответственно |
 | Page-cache растров | `data/cache/pages/` | то же, локально на каждом узле | не нужен (пересоздаётся) |
-| Paddle / PDFium | in-process на узле | in-process на каждом узле | — |
+| Paddle / PDFium | in-process в API (профиль A) или в `worker` (compose) | `ocrrag-worker`: тот же образ, отдельный контейнер, очередь Postgres | — |
+| Задания ingest (кто исполняет) | API in-process (`OCRAG_PARSE_WORKER=off`) | API сабмитит, `worker` исполняет (`OCRAG_PARSE_WORKER=on`) | — |
 | Модели (llama-server) | локально или на GPU-хосте | пулы за nginx (`least_conn`) | — |
 | Токены auth | `OCRAG_AUTH_TOKENS_FILE` на узле | тот же файл на всех узлах (secret/конфиг-менеджмент) | в управлении секретами |
 | Rate-limit buckets | память процесса | память × N узлов; глобальный лимит — `limit_req` на LB | — |
@@ -218,6 +226,8 @@ Page-cache никогда не разделяется: это чистый кэ�
 | `OCRAG_SESSIONS_BACKEND` | `jsonl` | `pg` — сессии в Postgres (обязателен на N узлах) |
 | `OCRAG_SESSIONS_DSN` | role `ocrrag_state` | сессии в schema `state`; в compose DSN отдельный, в N-mode роль state |
 | `OCRAG_KEYS_BACKEND` | `file` | `pg` — ключи и аудит в Postgres (обязателен на N узлах) |
+| `OCRAG_PARSE_WORKER` | `off` | `on` — API только сабмитит в pg-очередь, парсит `ocrrag-worker` (compose); `on` с file-журналом — отказ на старте |
+| `OCRAG_MAX_CONCURRENT_UPLOADS` | `4` | слотов стейджинга на процесс; сверх — 503 с `Retry-After` |
 | `OCRAG_KEYS_DSN` | role `ocrrag_keys` | ключи в schema `keys`; append-only audit в `audit.key_audit` |
 | `OCRAG_KEYS_IMPORT` | — | одноразовый идемпотентный импорт `keys.json` при старте |
 | `OCRAG_KEYS_MAX_TTL_DAYS` | `365` | максимальный срок нового ключа и продления; ключ без даты создаётся на 90 дней (или на меньший заданный максимум) |

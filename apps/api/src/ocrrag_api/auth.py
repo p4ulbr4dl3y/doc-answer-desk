@@ -32,6 +32,8 @@ from ocrrag_services.keys import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
+from .versioning import canonical_path
+
 MODE_ENV: Final = "OCRAG_AUTH"
 TOKENS_FILE_ENV: Final = "OCRAG_AUTH_TOKENS_FILE"
 # `KEYS_FILE_ENV` comes from the keys package: the keys file holds credentials and an audit
@@ -310,6 +312,29 @@ def principal_of(request: Request) -> Principal:
     return principal
 
 
+# The two probes answer without a token, in both spellings: a load balancer's target path
+# is infrastructure and cannot follow a release note.
+PROBES: Final[tuple[str, ...]] = ("/healthz", "/readyz")
+# `/info` describes the deployment: corpus name, namespace, index fingerprint and the
+# plugin names behind it. That is a useful fingerprint for an attacker and no use at all
+# to a load balancer, so it is a probe only where the whole server is loopback-private
+# (F-07, ADR-0074 §2). In token mode it is an authenticated route like any other.
+OPERATOR_PROBES: Final[tuple[str, ...]] = ("/info",)
+
+
+def public_paths(*, auth_off: bool) -> frozenset[str]:
+    """The paths that answer without a token, in both spellings.
+
+    Fail-closed stays the construction: a new route is closed unless it is named here, and
+    the only thing `auth_off` adds is the operator view of a server that is private by
+    bind address anyway (`AuthSettings.check_bind` refuses `off` on a non-loopback host).
+    """
+    probes = (*PROBES, *(OPERATOR_PROBES if auth_off else ()))
+    browser_auth = ("/auth/csrf", "/auth/refresh")
+    public = (*probes, *browser_auth)
+    return frozenset({*public, *(canonical_path(path) for path in public)})
+
+
 def _digest(token: str) -> bytes:
     return hashlib.sha256(token.encode("utf-8")).digest()
 
@@ -318,6 +343,8 @@ __all__ = [
     "DEFAULT_SCOPES",
     "KEYS_FILE_ENV",
     "MODE_ENV",
+    "OPERATOR_PROBES",
+    "PROBES",
     "SCOPES_ENV",
     "TOKENS_FILE_ENV",
     "AuthMode",
@@ -330,4 +357,5 @@ __all__ = [
     "TokenCredential",
     "build_authenticator",
     "principal_of",
+    "public_paths",
 ]
