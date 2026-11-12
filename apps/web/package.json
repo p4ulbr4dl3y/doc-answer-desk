@@ -16,7 +16,8 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "screens": "playwright test e2e/screens.spec.ts --update-snapshots && node e2e/screens/collect.mjs && node e2e/screens/contact-sheet.mjs",
-    "api:types": "openapi-typescript openapi.json -o src/api/schema.d.ts"
+    "api:types": "openapi-typescript openapi.json -o src/api/schema.d.ts",
+    "audit": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^5.3.0",
