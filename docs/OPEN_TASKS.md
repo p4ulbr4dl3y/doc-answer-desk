@@ -49,7 +49,7 @@
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
-## review (24)
+## review (23)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -76,7 +76,6 @@
 | [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-source-twins](tasks/web-source-twins.md) | arena |
-| [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
 ## planned (5)
 

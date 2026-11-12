@@ -16,6 +16,8 @@ scope:
   - apps/web/src/lib/access.test.ts
   - apps/web/src/lib/ids.ts
   - apps/web/src/lib/ids.test.ts
+  - apps/web/src/router.tsx
+  - apps/web/src/router.test.tsx
   - apps/web/src/api/client.ts
   - apps/web/src/api/queries/documents.ts
   - apps/web/src/components/SessionHeader.tsx
@@ -29,7 +31,7 @@ scope:
   - docs/adr/0077-web-vocabulary-is-generated.md
   - docs/tasks/web-wire-bounds.md
 depends_on: [web-wire-vocab]
-status: review
+status: done
 dod:
   - bounds-generated-not-copied
   - session-id-pattern-generated
@@ -125,8 +127,31 @@ ADR-0077 уже сгенерировал `lib/wire.ts` с `BOUNDS`, но **ис�
 `BOUNDS.defaultPageMaxSide`, `maxLength` в пяти компонентах — из `BOUNDS`, скоуп вопроса
 гаснет на `maxFilterDocuments` и говорит почему.
 
-`isSessionId` оставлен: он был мёртвым не по своей вине, а теперь компилируется из
-`PATTERNS.sessionId` — одна строка с сервером.
+`isSessionId` был мёртвым кодом: единственным его читателем был собственный тест. Шаг 6
+карточки требовал выбрать — применить или удалить; он применён на границе URL: маршрут
+`/chat/$sessionId` в `router.tsx` бросает `notFound()` до того, как экран существует, если
+идентификатор не подходит под `PATTERNS.sessionId` (заодно `routeTree` экспортирован).
+Следствие: букмарка на удалённый диалог, ссылка с пробелом или с идентификатором длиннее
+128 символов даёт «Страница не найдена» и **не** ходит в API за сессией, которой никто не
+создавал. Отвергать такие ссылки безопасно: тот же шаблон применяет сервер
+(`session-jsonl/log.py:32`, `routes/feedback.py:22`), так что сессии с неподходящим
+идентификатором не существует по построению. `router.test.tsx` держит это поведение:
+без `beforeLoad` два теста падают, с ним — проходят.
+
+## Проверено в песочнице (2026-11-12, Python 3.11.2)
+
+- `make check` — зелёный целиком (ruff, `arch_check`, `size_check`, pyright, `pytest`
+  unit+conformance, `docs_check`). Прошлая сверка не могла этого сделать: не было 3.12.
+- `make ui-check` — зелёный целиком: `ui-types` пересобрал `schema.d.ts` и `lib/wire.ts`
+  без расхождений (гейт «сгенерированное не устарело» пройден), `design`, `web-size`,
+  `web-boundary`, `prettier`, `eslint`, `tsc`, `vitest` (865 тестов, 100 файлов), `vite build`.
+- DoD-грепы пусты: литералов `80|90|200|300` в `lib/{search,access,ids}.ts` нет,
+  `maxLength={N}` в `apps/web/src` нет; `export_wire_vocab.py --check` — файл актуален.
+- Мутация TTL покрыта тестами, а не руками: `services/tests/test_keys.py:602,626-630`
+  (`OCRAG_KEYS_MAX_TTL_DAYS=30` → `/v1/info` отдаёт `{default: 30, max: 30}`) и
+  `apps/web/src/lib/access.test.ts:131` (пресеты строятся из ответа).
+- **Не проверено:** `make ui-e2e` — Chromium не скачивается в этой среде (нет доступа к
+  CDN Playwright, системного браузера нет). Браузерный прогон остаётся за `d10-browser-smoke`.
 
 ## Проверено
 
