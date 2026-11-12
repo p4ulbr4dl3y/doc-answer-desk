@@ -8,6 +8,7 @@
 ## OCR, разметка и чанки
 
 - [2026-11-11-format-fidelity](experiments/2026-11-11-format-fidelity.md) — синтетическая проверка извлечения форматов
+- [2026-11-12-ocr-reliability-digital-trust-and-coverage](experiments/2026-11-12-ocr-reliability-digital-trust-and-coverage.md) — надёжность гибридного OCR: доверие к слою текста и чернила покрытия
 
 - [2026-10-29-chunker-audit](experiments/2026-10-29-chunker-audit.md) — 2026-10-29 — аудит корпуса перед тюнингом чанкера
 - [2026-10-29-chunker-grid](experiments/2026-10-29-chunker-grid.md) — 2026-10-29 — сетка бюджета и перекрытия на референсном корпусе
