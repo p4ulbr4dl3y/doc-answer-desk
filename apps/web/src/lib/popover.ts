@@ -97,3 +97,22 @@ export function panelAnchor(
   const spill = Math.max(0, Math.round(16 - (trigger.right - width)))
   return { offset: Math.max(0, hang - spill), width }
 }
+
+/**
+ * How far a panel slides to stay inside the window. A panel hangs from a trigger, and a
+ * trigger near an edge would carry the panel out of the window — where the part that leaves
+ * is the right half of every label, because a menu does not wrap its lines.
+ *
+ * Measured from where the panel would sit if nothing moved it, so the same numbers always
+ * give the same answer and the shift can be applied again without counting itself twice.
+ */
+export function panelShift(left: number, width: number, viewportWidth: number, margin = 8): number {
+  // Nothing to clamp before the panel has a size: an unmeasured panel is not a wide one.
+  if (width <= 0) return 0
+  const wanted = left - margin
+  if (wanted < 0) return -wanted
+  const over = left + width + margin - viewportWidth
+  // Sliding left is capped by the left margin: a panel wider than the window ends up at the
+  // left edge and keeps its right side visible, instead of trading one clipped edge for another.
+  return over > 0 ? -Math.min(over, wanted) : 0
+}

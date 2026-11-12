@@ -31,6 +31,18 @@ describe('ActionsMenu', () => {
     expect(second).toHaveFocus()
   })
 
+  it('draws the panel at the top of the document, where no pane can cut it', async () => {
+    // The menu used to hang inside its own column. In "Скан и текст" that column scrolls,
+    // so it cut the panel at its edge: of every label the reader saw half.
+    render(<ActionsMenu label="Действия" items={ITEMS} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Действия' }))
+
+    const panel = screen.getByRole('menu', { name: 'Действия' }).parentElement
+    expect(panel?.parentElement).toBe(document.body)
+    expect(panel?.style.position).toBe('fixed')
+  })
+
   it('gives a group a heading and a rule, and neither is a menu command', async () => {
     render(<ActionsMenu label="Действия" items={ITEMS} />)
 
