@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Page } from '@/api/types'
 import type { Block, TableCell, TableRow } from './document'
 import {
+  blockHead,
   blockIds,
   blockReads,
   highlight,
@@ -410,6 +411,36 @@ describe('blockReads', () => {
   it('falls back to the markup when a server sent no plain twin', () => {
     expect(blockReads({ text: 'Аренда', text_plain: '' })).toBe('Аренда')
     expect(blockReads({ text: 'Аренда' })).toBe('Аренда')
+  })
+})
+
+describe('blockHead', () => {
+  const table = (rows: string[][]) => ({
+    rows: rows.map((texts) => ({
+      cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+    })),
+  })
+
+  it('says a table names its columns when the row above them holds words and they hold values', () => {
+    expect(
+      blockHead({
+        type: 'table',
+        tables: [
+          table([
+            ['Продукт', 'Сумма'],
+            ['Сыр', '228'],
+          ]),
+        ],
+      }),
+    ).toBe(true)
+  })
+
+  it('says nothing for a block that is not a table, or for a table of words', () => {
+    // A paragraph has no columns to name, and a table of names has no values under them: the
+    // first row of both is a row (ADR-0104).
+    expect(blockHead({ type: 'text' })).toBe(false)
+    expect(blockHead({ type: 'table', tables: [] })).toBe(false)
+    expect(blockHead({ type: 'table', tables: [table([['Сотрудник'], ['Смирнов']])] })).toBe(false)
   })
 })
 
