@@ -87,7 +87,7 @@ dod:
 
 ## DoD
 
-- `apps/web` зелёный: 118 файлов, 1037 тестов; новый код покрыт тестами (`table-fit`,
+- `apps/web` зелёный: 118 файлов, 1049 тестов; новый код покрыт тестами (`table-fit`,
   `table-cell`, `table-edit`, `table-markup`, `table-slice`, `TableEditor`,
   `DocumentTable`, `PageEditor`), старые табличные тесты обновлены там, где решение
   изменилось.
@@ -96,9 +96,13 @@ dod:
 
 ## Что сделано
 
-- **Чтение по колонкам** (`0104`): `lib/table-fit.ts` (`columnKinds`, `columnAligns`) +
-  `cellText`/`headerClass`/`isTotalRow`/`totalClass` в `lib/table-cell.ts`; раскладка
-  остаётся `auto`, обнимающая колонка — `whitespace-nowrap`; `.row-track` в `styles.css`.
+- **Чтение по колонкам** (`0104`): `lib/table-fit.ts` (`columnKinds`, `columnAligns`,
+  `slackColumn`) + `cellText`/`headerClass`/`isTotalRow`/`totalClass` в `lib/table-cell.ts`;
+  раскладка остаётся `auto`, обнимающая колонка — `whitespace-nowrap`; `.row-track` в
+  `styles.css`. Коробка таблицы равна мере текста (`w-full`), излишек забирает колонка слов,
+  а шапка читается и там, где движок не отметил ни одной ячейки (`hasHeaderRow`).
+- **Файл со стола** (`0100`): `lib/table-file.ts` (`downloadCsv`, `downloadXlsx`) — имя книги
+  берётся из той же подписи, что читает экран; `arrowKey` переехал в `lib/table-pick.ts`.
 - **Merge повторяется в файле** (`0105`): `spreadGrid` в `lib/table.ts` для CSV/TSV/Markdown
   (`xlsx` по-прежнему пишет настоящий merge), `lib/table-slice.ts` (`rowSlice`,
   `columnSlice`) и три размера копии в `CellPick`.

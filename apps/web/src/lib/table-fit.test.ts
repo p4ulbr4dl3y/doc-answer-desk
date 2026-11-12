@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { TableRow } from './page-table'
 import { cellColumns, tableSize } from './table'
-import { columnAligns, columnKinds, NARROW } from './table-fit'
+import { columnAligns, columnKinds, NARROW, slackColumn } from './table-fit'
 
 /** A row of plain cells: the only thing these rules read is the text and the spans. */
 function row(texts: readonly string[], header = false): TableRow {
@@ -87,6 +87,28 @@ describe('columnAligns', () => {
     expect(aligns).toEqual(['left', 'left'])
   })
 
+  it('reads an unflagged row of labels as the heading, not as a value', () => {
+    // OCR writes `<td>` for the label row too: with "Стоимость 1 кг" counted as a value, its
+    // own column of numbers stood left while the numbers stood right (ADR-0104).
+    const { aligns } = fit([
+      row(['№', 'Продукт', 'Стоимость 1 кг']),
+      row(['1', 'Сыр', '228']),
+      row(['2', 'Яблоки', '43']),
+    ])
+    expect(aligns).toEqual(['right', 'left', 'right'])
+  })
+
+  it('lets a row of итог summarize without voting', () => {
+    // The document prints "Итого:" in the column that fits, not in the column of the number
+    // it adds up: the label must not turn "Количество кг" into a column of words.
+    const { aligns } = fit([
+      row(['Количество кг', 'Всего руб.'], true),
+      row(['1', '228']),
+      row(['Итого:', '482']),
+    ])
+    expect(aligns).toEqual(['right', 'right'])
+  })
+
   it('counts a heading and a merged cell for no column', () => {
     // `100` under a spanning heading: neither the heading nor the merge decides an edge.
     const spanning: TableRow = {
@@ -95,5 +117,41 @@ describe('columnAligns', () => {
     }
     const { aligns } = fit([row(['Итого', 'Сумма'], true), spanning])
     expect(aligns).toEqual(['left', 'left'])
+  })
+})
+
+describe('slackColumn, the column the surplus belongs to', () => {
+  const slack = (rows: readonly TableRow[]) =>
+    slackColumn(rows, cellColumns(rows), tableSize(rows).width)
+
+  it('gives the room the table does not need to the column that says words', () => {
+    // The table fills the text it stands in, and a column of digits cannot use a wider box:
+    // the surplus belongs to the column of names (ADR-0104).
+    expect(
+      slack([
+        row(['№', 'Продукт', 'Стоимость 1 кг', 'Количество кг', 'Всего руб.']),
+        row(['1', 'Сыр', '228', '1', '228']),
+        row(['2', 'Яблоки', '43', '2', '86']),
+        row(['', '', '', 'Итого:', '482']),
+      ]),
+    ).toBe(1)
+  })
+
+  it('counts cells, not letters: a heading over four numbers is not the column to widen', () => {
+    // "Стоимость 1 кг" is the longest text in the table and the wrong answer: it is one word
+    // over four values, while "Продукт" is four words.
+    expect(
+      slack([row(['Продукт', 'Стоимость 1 кг']), row(['Сыр', '228']), row(['Яблоки', '43'])]),
+    ).toBe(0)
+  })
+
+  it('names nobody when the table is a grid of numbers', () => {
+    // There is no column the extra width would tell the reader anything in: the surplus is
+    // spread, which is as good as it gets for a grid of digits.
+    expect(slack([row(['1', '228']), row(['2', '43'])])).toBeNull()
+  })
+
+  it('prefers the longer of two columns that say as many words', () => {
+    expect(slack([row(['Комментарий', 'Кто']), row(['Смирнов', 'Петров'])])).toBe(0)
   })
 })

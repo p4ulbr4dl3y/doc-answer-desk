@@ -5,10 +5,9 @@ import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { useRowClip } from '@/hooks/useRowClip'
 import type { TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
-import { saveAs } from '@/lib/download'
 import { firstHitRow } from '@/lib/find'
 import { scopeOf, splitHeader } from '@/lib/page-table'
-import { cellColumns, spreadGrid, tableSize, toCsv, toMarkdown, toTsv } from '@/lib/table'
+import { cellColumns, spreadGrid, tableSize, toMarkdown, toTsv } from '@/lib/table'
 import {
   captionOf,
   cellText,
@@ -17,11 +16,11 @@ import {
   numericClass,
   totalClass,
 } from '@/lib/table-cell'
-import { columnAligns, columnKinds } from '@/lib/table-fit'
+import { columnAligns, columnKinds, slackColumn } from '@/lib/table-fit'
+import { downloadCsv, downloadXlsx } from '@/lib/table-file'
 import { groupItems } from '@/lib/table-menu'
-import { aimName, moveAim, type Aim, type Direction } from '@/lib/table-pick'
+import { aimName, arrowKey, moveAim, type Aim, type Direction } from '@/lib/table-pick'
 import { columnSlice, rowSlice } from '@/lib/table-slice'
-import { sheetName, xlsxBlob } from '@/lib/xlsx'
 
 import { ActionsMenu } from './ActionsMenu'
 import { CellPick } from './CellPick'
@@ -81,6 +80,13 @@ export function DocumentTable({
   const size = tableSize(rows)
   const kinds = columnKinds(rows, columns, size.width)
   const aligns = columnAligns(rows, columns, size.width)
+  // The table fills the text it stands in, and one column takes the room the others do not
+  // need: a column that hugs its content cannot absorb a surplus, so a digit would sit in a
+  // box of fifty pixels while the name of the thing stayed narrow (ADR-0104).
+  const slack = slackColumn(rows, columns, size.width)
+  /** How wide a column is told to be: the hugging ones are told to be no wider than they are. */
+  const width = (column: number) =>
+    column === slack ? undefined : kinds[column] === 'hug' ? 'w-px' : undefined
   /** The grid column a cell of a row starts in. */
   const columnAt = (row: number, cell: number) => columns[row]?.[cell] ?? cell
   // A hit inside a cut table is a hit the reader cannot see: the find bar counts it, marks
@@ -140,21 +146,6 @@ export function DocumentTable({
     cell?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
 
-  function downloadCsv() {
-    saveAs(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'таблица.csv')
-  }
-
-  // Excel is the format a table is asked for in: it is where the column is summed, sorted
-  // and pasted into a slide. CSV is still offered - it is the raw export a script reads, and
-  // nothing should take it away - but it is no longer the only file a reader can download.
-  // The writer agrees with the page because both read the cell through `readNumber`.
-  function downloadXlsx() {
-    saveAs(
-      xlsxBlob(rows, { header: header !== undefined }),
-      `${sheetName(captionOf(header, body))}.xlsx`,
-    )
-  }
-
   return (
     // One control per table instead of a row of them: a document with ninety-nine tables
     // used to put three buttons above each, inside the text the reader came for. The menu
@@ -170,13 +161,7 @@ export function DocumentTable({
       onKeyDown={
         pickable
           ? (event) => {
-              const step: Record<string, Direction | undefined> = {
-                ArrowUp: 'up',
-                ArrowDown: 'down',
-                ArrowLeft: 'left',
-                ArrowRight: 'right',
-              }
-              const direction = step[event.key]
+              const direction = arrowKey(event.key)
               if (direction) {
                 event.preventDefault()
                 aimAt(direction)
@@ -218,9 +203,13 @@ export function DocumentTable({
               group: 'download',
               groupLabel: 'Скачать',
               label: 'CSV',
-              onSelect: downloadCsv,
+              onSelect: () => downloadCsv(rows),
             },
-            { group: 'download', label: 'Excel', onSelect: downloadXlsx },
+            {
+              group: 'download',
+              label: 'Excel',
+              onSelect: () => downloadXlsx(rows, captionOf(header, body), header !== undefined),
+            },
             // Read: the modes that change how the table reads, not what leaves it.
             {
               group: 'read',
@@ -245,9 +234,9 @@ export function DocumentTable({
           ])}
         />
       </div>
-      {/* A table wider than the column is a place of its own: its box scrolls sideways, and
-          on a screen with room it may use the width the sheet has, which is wider than the
-          measure a paragraph is read at. */}
+      {/* A table is a block of the text it stands in: its box is as wide as the measure a
+          paragraph is read at, its left edge is the text's own edge, and a table wider than
+          the text scrolls inside that box instead of widening it (ADR-0099, ADR-0104). */}
       <div
         ref={scrollerRef}
         role="region"
@@ -256,7 +245,7 @@ export function DocumentTable({
         // read: the columns past the edge are there and unreachable. `tabIndex` is what
         // makes the arrow keys move this box instead of the page (aria-label names it).
         tabIndex={0}
-        className={`scroll-x max-w-full overflow-x-auto border border-rule bg-sheet outline-offset-2 md:-mx-6 md:w-[calc(100%+3rem)] md:max-w-[calc(var(--container-sheet)-2*var(--pad-sheet)+3rem)] ${
+        className={`scroll-x w-full max-w-full overflow-x-auto border border-rule bg-sheet outline-offset-2 ${
           cut ? 'overflow-y-auto' : ''
         } ${cut && more ? 'scroll-shade' : ''} ${
           // A table a search sent the reader to is read in the page, not in a box: the found
@@ -292,7 +281,7 @@ export function DocumentTable({
                       scope={scopeOf(cell, 0, column) ?? 'col'}
                       colSpan={cell.colspan}
                       rowSpan={cell.rowspan}
-                      className={headerClass(aligns[column] === 'right')}
+                      className={`${headerClass(aligns[column] === 'right')} ${width(column) ?? ''}`}
                     >
                       <span className={cellText(cell.text, kinds[column] === 'hug')}>
                         <Text value={cell.text} query={query} />
@@ -339,7 +328,7 @@ export function DocumentTable({
                       onClick={
                         pickable ? () => setAim({ row: rowIndex, cell: cellIndex }) : undefined
                       }
-                      className={`${draw('px-3 py-2', cell.text)} ${
+                      className={`${draw('px-3 py-2', cell.text)} ${width(column) ?? ''} ${
                         pickable ? 'cursor-pointer' : ''
                       } ${tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''}`}
                     >

@@ -1,9 +1,12 @@
 import type { PageTable } from '@/api/types'
 
+import { cellColumns } from './table'
+import { isNumericCell } from './number'
+
 // The rule for "this cell is a number" lives in `number.ts` and is re-exported here: the
 // table on screen and the workbook it downloads must not be able to disagree about which
 // cells are numbers (ADR-0100).
-export { isNumericCell } from './number'
+export { isNumericCell }
 
 /**
  * A stored table as the screen draws it.
@@ -24,21 +27,65 @@ export type TableRow = { cells: TableCell[]; header: boolean }
 /**
  * Whether the first row is the table's header.
  *
- * It used to be "every cell of the first row is a `<th>`", and one empty cell - the empty
- * corner of a table whose first column is labels, or the trailing cell an OCR row leaves -
- * turned the whole header off: no `<th>` in the markup at all, and the header row drawn as
- * an ordinary row of data. A table has a header when its first row has header cells and the
- * row under it is not one; that is what the stored flags actually say.
+ * The flags come first: a first row of `<th>` is a header even when its corner is empty or
+ * its last cell was left over by an OCR row. The rule used to end there, and an OCR engine
+ * writes `<td>` for every cell it makes - so a смета whose first row reads `№`, `Продукт`,
+ * `Стоимость 1 кг`, `Количество кг`, `Всего руб.` was drawn without a single `<th>`: the
+ * labels scrolled away with the rows they name, and the heading of a column of numbers stood
+ * at the left edge while its numbers stood at the right (ADR-0104).
+ *
+ * So the first row is also read as labels when the columns under it say values: a row that
+ * holds a number is a row of the table, and a column of words has no values to name - a
+ * table of names is a table without a header, whatever its first row says.
  */
 export function hasHeaderRow(rows: readonly TableRow[]): boolean {
   const first = rows[0]
   if (!first || rows.length < 2) return false
-  const marked = first.cells.filter((cell) => cell.header).length
-  if (marked === 0) return false
   // The row below decides where the header ends, not whether there is one. A first row of
   // `<th>` over a body is a header even when its last cell is the empty corner; two flagged
   // rows in a row are the first row of a two-level header, and the second one is body.
-  return true
+  if (first.cells.some((cell) => cell.header)) return true
+  return namesColumns(rows)
+}
+
+/**
+ * Whether the first row names columns that hold values, with no cell of it flagged.
+ *
+ * A column is named when the label says a word and every cell under it that says anything
+ * says a value: `Стоимость 1 кг` over `228`, `43`, `56` is a label, and `Продукт` over
+ * `Сыр`, `Яблоки` is the first cell of a column of words. One column of values is enough -
+ * a table's first column is often all labels (`Показатель`) beside a column of numbers.
+ */
+function namesColumns(rows: readonly TableRow[]): boolean {
+  const first = rows[0]
+  if (!first) return false
+  const says = first.cells.filter((cell) => cell.text.trim() !== '')
+  if (says.length === 0) return false
+  if (says.some((cell) => isNumericCell(cell.text))) return false
+
+  const starts = cellColumns(rows)
+  const named = new Set<number>()
+  first.cells.forEach((cell, at) => {
+    if (cell.text.trim() === '') return
+    const column = starts[0]?.[at] ?? at
+    for (let step = 0; step < cell.colspan; step += 1) named.add(column + step)
+  })
+
+  /** Columns whose every non-empty cell below the first row is a value. */
+  const values = new Map<number, boolean>()
+  rows.slice(1).forEach((row, index) => {
+    row.cells.forEach((cell, at) => {
+      if (cell.text.trim() === '') return
+      const column = starts[index + 1]?.[at] ?? at
+      const value = isNumericCell(cell.text)
+      for (let step = 0; step < cell.colspan; step += 1) {
+        const into = column + step
+        values.set(into, (values.get(into) ?? true) && value)
+      }
+    })
+  })
+
+  return [...named].some((column) => values.get(column) === true)
 }
 
 /**

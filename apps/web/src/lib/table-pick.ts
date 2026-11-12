@@ -17,6 +17,23 @@ export type Aim = { row: number; cell: number }
 export type Direction = 'up' | 'down' | 'left' | 'right'
 
 /**
+ * The direction an arrow key asks for, or `undefined` for a key that is not one.
+ *
+ * The four keys are the mode's own: the table answers them wherever the focus is inside it,
+ * and a key the table does not own must travel - Escape is the way out, and everything else
+ * belongs to the page (ADR-0101).
+ */
+export function arrowKey(key: string): Direction | undefined {
+  const steps: Record<string, Direction | undefined> = {
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+    ArrowLeft: 'left',
+    ArrowRight: 'right',
+  }
+  return steps[key]
+}
+
+/**
  * The real grid column a cell of a row starts in.
  *
  * An index past the end of a row - a row whose last slot is owned by a `rowspan` above it -
