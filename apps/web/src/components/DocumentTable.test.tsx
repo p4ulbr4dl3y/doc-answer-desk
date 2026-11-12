@@ -323,3 +323,47 @@ describe('DocumentTable, announced', () => {
     )
   })
 })
+
+describe('DocumentTable, a table an OCR engine wrote', () => {
+  /** A row as the engine writes it: text, and nothing else said about it. */
+  function plain(texts: readonly string[]): TableRow {
+    return {
+      header: false,
+      cells: texts.map((text) => ({ text, colspan: 1, rowspan: 1, header: false })),
+    }
+  }
+
+  const SMETA: TableRow[] = [
+    plain(['№', 'Продукт', 'Стоимость 1 кг', 'Количество кг', 'Всего руб.']),
+    plain(['1', 'Сыр', '228', '1', '228']),
+    plain(['2', 'Яблоки', '43', '2', '86']),
+    plain(['', '', '', 'Итого:', '482']),
+  ]
+
+  it('reads the row of labels over values as the heading, so a label stands over its digits', () => {
+    // Every cell of this смета is a `<td>`: with the flags alone, the labels were drawn as a
+    // row of data - "Стоимость 1 кг" at the left edge of its column while the digits stood at
+    // the right, and the labels scrolled away with the rows they name (ADR-0104).
+    render(<DocumentTable rows={SMETA} query="" />)
+
+    const cost = screen.getByRole('columnheader', { name: 'Стоимость 1 кг' })
+    expect(cost).toHaveAttribute('scope', 'col')
+    expect(cost).toHaveClass('text-right', 'tabular-nums')
+    expect(screen.getByRole('columnheader', { name: 'Продукт' })).not.toHaveClass('text-right')
+    // The heading is in the table's own voice: the interface face, in the table's size.
+    expect(cost).toHaveClass('font-sans', 'font-medium')
+  })
+
+  it('fills the text it stands in and hands the room it does not need to one column', () => {
+    // A table is read as the block of text it stands in: its box is the width of the text,
+    // and the surplus goes to the column that says words - a column of digits cannot use a
+    // wider box, and spreading the room over five columns is what made the table wider than
+    // the paragraph beside it.
+    render(<DocumentTable rows={SMETA} query="" />)
+
+    expect(screen.getByRole('region', { name: 'Таблица' }).className).toContain('w-full')
+    // "Продукт" takes the room; the digits keep the width of their digits.
+    expect(document.querySelector('[data-cell="0-1"]')?.className).not.toContain('w-px')
+    expect(document.querySelector('[data-cell="0-2"]')?.className).toContain('w-px')
+  })
+})

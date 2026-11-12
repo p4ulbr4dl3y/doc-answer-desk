@@ -66,6 +66,50 @@ describe('hasHeaderRow', () => {
 
     expect(hasHeaderRow(rows)).toBe(false)
   })
+
+  it('reads a row of labels over a column of values as the header, flags or no flags', () => {
+    // OCR writes `<td>` for every cell it makes, so the смета's `№ | Продукт | Стоимость
+    // 1 кг` row arrived unflagged - and the table was drawn without a `<th>`: the labels
+    // scrolled away with the rows they named (ADR-0104).
+    const rows = [
+      { header: false, cells: [cell('№'), cell('Продукт'), cell('Стоимость 1 кг')] },
+      { header: false, cells: [cell('1'), cell('Сыр'), cell('228')] },
+      { header: false, cells: [cell('2'), cell('Яблоки'), cell('43')] },
+    ]
+
+    expect(hasHeaderRow(rows)).toBe(true)
+  })
+
+  it('is not a header when the row says a value of its own', () => {
+    // `Сыр 228 / Яблоки 43` is a table of two columns, and its first row is one of its rows.
+    const rows = [
+      { header: false, cells: [cell('Сыр'), cell('228')] },
+      { header: false, cells: [cell('Яблоки'), cell('43')] },
+    ]
+
+    expect(hasHeaderRow(rows)).toBe(false)
+  })
+
+  it('is not a header when no column under it holds a value', () => {
+    // A table of names has no values to name: its first row is a row like the others.
+    const rows = [
+      { header: false, cells: [cell('Сотрудник'), cell('Отдел')] },
+      { header: false, cells: [cell('Смирнов'), cell('Аренда')] },
+    ]
+
+    expect(hasHeaderRow(rows)).toBe(false)
+  })
+
+  it('does not call the corner of a table a header on its own', () => {
+    // `Показатель` over words in every column: the first column is labels for its rows, and
+    // there is no column of values under the first row (ADR-0099).
+    const rows = [
+      { header: false, cells: [cell('Показатель'), cell('Комментарий')] },
+      { header: false, cells: [cell('Срок'), cell('два года')] },
+    ]
+
+    expect(hasHeaderRow(rows)).toBe(false)
+  })
 })
 
 describe('scopeOf', () => {

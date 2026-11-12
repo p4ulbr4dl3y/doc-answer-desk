@@ -13,7 +13,8 @@
  * itself ("Стоимость 1 кг" is not a number), so the column's values answer it.
  */
 
-import { isNumericCell, type TableRow } from './page-table'
+import { hasHeaderRow, isNumericCell, type TableRow } from './page-table'
+import { isTotalRow } from './table-cell'
 
 /**
  * The longest text a column may hold and still be a label rather than a sentence.
@@ -69,20 +70,75 @@ export function columnKinds(
 }
 
 /**
+ * Which column takes the room the others do not need, or `null` when nobody should.
+ *
+ * The table fills the text it stands in (`width: 100%`), and a column that hugs its content
+ * cannot use the surplus: a digit does not get wider. Left to itself the browser hands the
+ * surplus to every hugging column in proportion to what it holds, so the widest column of
+ * numbers takes the most of it and a heading ends up four hundred pixels from its own
+ * value. So one column is named instead: the one with the most to say in words.
+ *
+ * Counted by cells, not by length: a heading is one word over four numbers, and a column of
+ * names is four words with one heading. The names take the room; the numbers keep their own
+ * width and stay under their heading. `null` is a table that says nothing in words at all -
+ * a grid of numbers. Then the surplus is spread, which for a grid of numbers is as good as
+ * it gets: there is no column the extra width would tell the reader anything in.
+ */
+export function slackColumn(
+  rows: readonly TableRow[],
+  starts: readonly (readonly number[])[],
+  width: number,
+): number | null {
+  const texts = columnTexts(rows, starts)
+  const words = Array.from({ length: width }, () => 0)
+  rows.forEach((row, index) => {
+    row.cells.forEach((cell, at) => {
+      if (cell.colspan > 1 || cell.text.trim() === '') return
+      const column = starts[index]?.[at] ?? 0
+      if (!isNumericCell(cell.text)) words[column] = (words[column] ?? 0) + 1
+    })
+  })
+  const longest = (index: number): number =>
+    (texts[index] ?? []).reduce((most, text) => Math.max(most, text.trim().length), 0)
+  let best: number | null = null
+  for (let index = 0; index < width; index += 1) {
+    if ((words[index] ?? 0) === 0) continue
+    if (
+      best === null ||
+      (words[index] ?? 0) > (words[best] ?? 0) ||
+      ((words[index] ?? 0) === (words[best] ?? 0) && longest(index) > longest(best))
+    )
+      best = index
+  }
+  return best
+}
+
+/**
  * Which edge a column's values stand on.
  *
  * A column of numbers is a column where *every* value is one. One word among the digits moves
  * the column back to the left: `н/д` is not a word, it is a number that is not there, and the
  * heading must not travel for a value the document does not have. A heading does not vote -
  * it names the column; a merged cell votes for none of them; an empty cell says nothing.
+ *
+ * The row the table reads as its header is skipped as a whole, flags or no flags: an OCR
+ * table's labels are `<td>` like everything else, and "Стоимость 1 кг" counted as a value
+ * kept its own column left while its numbers stood right (ADR-0104).
+ *
+ * A row of итог is skipped too. It is not a value of the column - it says what the column
+ * adds up to - and the document prints its label wherever the label fits: "Итого:" in the
+ * column of "Количество кг" is what a смета looks like, and it must not turn that column
+ * into a column of words.
  */
 export function columnAligns(
   rows: readonly TableRow[],
   starts: readonly (readonly number[])[],
   width: number,
 ): ColumnAlign[] {
+  const head = hasHeaderRow(rows) ? 1 : 0
   const votes: boolean[][] = []
   rows.forEach((row, index) => {
+    if (index < head || isTotalRow(row.cells)) return
     row.cells.forEach((cell, at) => {
       if (cell.header || cell.colspan > 1 || cell.text.trim() === '') return
       const into = (votes[starts[index]?.[at] ?? 0] ??= [])
