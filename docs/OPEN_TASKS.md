@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (39)
+## doing (37)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -18,8 +18,6 @@
 | [fmt2-pdf-scan](tasks/fmt2-pdf-scan.md) | arena |
 | [fmt3-images](tasks/fmt3-images.md) | arena |
 | [fmt4-docx](tasks/fmt4-docx.md) | arena |
-| [fmt5-xlsx](tasks/fmt5-xlsx.md) | arena |
-| [fmt6-csv](tasks/fmt6-csv.md) | arena |
 | [fmt7-markdown](tasks/fmt7-markdown.md) | arena |
 | [fmt8-txt](tasks/fmt8-txt.md) | arena |
 | [fmt9-crosscutting](tasks/fmt9-crosscutting.md) | arena |
