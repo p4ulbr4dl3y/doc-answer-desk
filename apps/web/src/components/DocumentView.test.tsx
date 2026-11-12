@@ -46,7 +46,9 @@ describe('DocumentView', () => {
     expect(screen.getByRole('cell', { name: '30' })).toBeInTheDocument()
 
     // A number is read down its column, and the header is a label, not a sentence.
-    expect(screen.getByRole('cell', { name: '30' })).toHaveClass('text-right', 'numeric')
+    // `tabular-nums` is the promise that the digits of one column line up; the table also
+    // carries `numeric`, which is the same promise for fonts that prefer the old name.
+    expect(screen.getByRole('cell', { name: '30' })).toHaveClass('text-right', 'tabular-nums')
     expect(screen.getByRole('columnheader', { name: 'Срок' })).toHaveClass('rule-label')
     expect(screen.getByRole('columnheader', { name: 'Срок' })).not.toHaveClass('text-right')
   })
@@ -61,12 +63,16 @@ describe('DocumentView', () => {
     ]
     render(<DocumentView blocks={[{ kind: 'table', rows }]} query="" />)
 
-    // The table is clipped after six rows; the button says how much is behind the cut.
-    const more = screen.getByRole('button', { name: 'Показать все 9 строк' })
+    // Eight rows stand, the ninth is behind the cut; the button says how many are behind it,
+    // which is a number the reader can check against the table (ADR-0099).
+    const more = screen.getByRole('button', { name: 'Показать ещё 2 строки' })
     expect(more).toBeInTheDocument()
+    expect(screen.getByText('Показано 7 из 9')).toBeInTheDocument()
 
     await userEvent.click(more)
-    expect(screen.queryByRole('button', { name: /Показать все/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Показать ещё/ })).not.toBeInTheDocument()
+    // Opened, the table can be read to the end: the count says the whole table is there.
+    expect(screen.getByText('Все 9 строк на экране')).toBeInTheDocument()
   })
 
   it('gives every table of one block its own id', () => {

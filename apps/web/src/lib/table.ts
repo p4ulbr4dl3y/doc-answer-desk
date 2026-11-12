@@ -29,9 +29,15 @@ function span(value: number | undefined): number {
  * top-left slot and the rest stay blank. The result is rectangular: every row has the same
  * number of cells, which is what keeps columns aligned in a spreadsheet.
  */
-export function tableGrid(rows: readonly ExportRow[]): string[][] {
-  type Placement = { row: number; col: number; cell: ExportCell }
-  const placements: Placement[] = []
+type Placement = { row: number; col: number; cell: ExportCell }
+
+/** Every cell with the grid slot it starts in: the walk the grid and the columns share. */
+function placements(rows: readonly ExportRow[]): {
+  found: Placement[]
+  width: number
+  height: number
+} {
+  const found: Placement[] = []
   const occupied = new Set<string>()
   let width = 0
   let height = rows.length
@@ -47,15 +53,33 @@ export function tableGrid(rows: readonly ExportRow[]): string[][] {
           occupied.add(`${rowIndex + dr}:${col + dc}`)
         }
       }
-      placements.push({ row: rowIndex, col, cell })
+      found.push({ row: rowIndex, col, cell })
       width = Math.max(width, col + colspan)
       height = Math.max(height, rowIndex + rowspan)
       col += colspan
     }
   }
+  return { found, width, height }
+}
+
+/**
+ * The grid column each cell of each row starts in.
+ *
+ * A cell's position in `row.cells` is not its column: a `colspan` above or beside it takes
+ * slots it does not occupy. Alignment and the header's `scope` both need the real column,
+ * and both are wrong if they count cells.
+ */
+export function cellColumns(rows: readonly ExportRow[]): number[][] {
+  const starts: number[][] = rows.map(() => [])
+  for (const { row, col } of placements(rows).found) starts[row]?.push(col)
+  return starts
+}
+
+export function tableGrid(rows: readonly ExportRow[]): string[][] {
+  const { found, width, height } = placements(rows)
 
   const grid = Array.from({ length: height }, () => Array<string>(width).fill(''))
-  for (const { row, col, cell } of placements) {
+  for (const { row, col, cell } of found) {
     grid[row]![col] = cell.text
   }
   return grid
@@ -65,8 +89,19 @@ export function tableGrid(rows: readonly ExportRow[]): string[][] {
 export function toCsv(rows: readonly ExportRow[]): string {
   const grid = tableGrid(rows)
   if (grid.length === 0) return ''
-  const lines = grid.map((row) => row.map(csvCell).join(';'))
+  const lines = grid.map((row) => row.map((cell) => csvCell(plainCell(cell))).join(';'))
   return BOM + lines.join('\r\n')
+}
+
+/**
+ * A cell as a spreadsheet reads it.
+ *
+ * OCR emits a non-breaking space inside "120 000" - it is one word to a line breaker and
+ * one string to Excel, so the column of sums imports as text and sorts as text. The
+ * characters are the same two words apart; only their kind changes.
+ */
+function plainCell(value: string): string {
+  return value.replace(/[\u00a0\u202f]/gu, ' ')
 }
 
 function csvCell(value: string): string {
@@ -79,7 +114,7 @@ function csvCell(value: string): string {
  */
 export function toTsv(rows: readonly ExportRow[]): string {
   const grid = tableGrid(rows)
-  return grid.map((row) => row.map(tsvCell).join('\t')).join('\n')
+  return grid.map((row) => row.map((cell) => tsvCell(plainCell(cell))).join('\t')).join('\n')
 }
 
 function tsvCell(value: string): string {

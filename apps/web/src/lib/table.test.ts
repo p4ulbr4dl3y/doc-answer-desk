@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { tableGrid, toCsv, toMarkdown, toTsv } from './table'
+import { tableGrid, toCsv, toMarkdown, toTsv, cellColumns } from './table'
 
 const SIMPLE = [
   { cells: [{ text: 'Срок' }, { text: 'Сумма' }] },
@@ -104,5 +104,30 @@ describe('toMarkdown', () => {
 
   it('returns nothing for an empty table', () => {
     expect(toMarkdown([])).toBe('')
+  })
+})
+
+describe('a value a spreadsheet can add up', () => {
+  it('writes a non-breaking space as the space it looks like', () => {
+    // OCR writes "120\u00a0000" as one word: one string to Excel, and the column of sums
+    // imports and sorts as text (ADR-0099).
+    const rows = [{ cells: [{ text: 'Аренда' }, { text: '120\u00a0000' }] }]
+
+    expect(toCsv(rows)).toContain('Аренда;120 000')
+    expect(toTsv(rows)).toContain('Аренда\t120 000')
+  })
+
+  it('puts a cell in the column its spans actually give it', () => {
+    // A cell's position in the row is not its column: a `colspan` beside it takes the slots
+    // between, and a header aligned by counting cells lands under the wrong heading.
+    const rows = [
+      { cells: [{ text: 'Итого', colspan: 2 }, { text: '5' }] },
+      { cells: [{ text: 'а' }, { text: 'б' }, { text: 'в' }] },
+    ]
+
+    expect(cellColumns(rows)).toEqual([
+      [0, 2],
+      [0, 1, 2],
+    ])
   })
 })

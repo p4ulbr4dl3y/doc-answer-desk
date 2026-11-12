@@ -58,11 +58,15 @@ export function TextBlocks({
         }
         if (block.kind === 'table') {
           return (
+            // A table is not read at the measure a sentence is: it needs the width its
+            // columns need, which is why it leaves the reading column for the sheet's own
+            // width on a screen that has room (ADR-0099). The heading and the paragraph
+            // around it stay in the measure.
             <div
               key={index}
               id={blockId ? `block-${blockId}` : undefined}
               data-block-id={block.id}
-              className={`mt-4 first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''} ${mark(block) ?? ''}`}
+              className={`mt-4 max-w-none first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''} ${mark(block) ?? ''}`}
             >
               <DocumentTable rows={block.rows} query={query} />
             </div>
