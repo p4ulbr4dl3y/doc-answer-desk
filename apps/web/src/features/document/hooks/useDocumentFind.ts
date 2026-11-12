@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import type { Block } from '@/lib/document'
-import { countHits } from '@/lib/document'
+import { findMatches } from '@/lib/find'
 
 /**
  * Find in the text: one query, one hit at a time, and the marks the browser already drew.
@@ -11,11 +11,20 @@ import { countHits } from '@/lib/document'
  * takes the full marker. It is set on the DOM because the search already walks the marks by
  * position — the ordinal is the DOM's, not a second index kept in parallel.
  */
-export function useDocumentFind(blocks: Block[]) {
+export function useDocumentFind(
+  blocks: Block[],
+  /**
+   * Whether the whole document is on screen. A window of two pages out of a hundred answers
+   * the count about the window, so the count has to say so: «3 из 3 на этих страницах» is a
+   * fact, «3 из 3» over a document of a hundred pages is a lie the reader can check by
+   * scrolling.
+   */
+  windowed = false,
+) {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [hit, setHit] = useState(0)
-  const hits = useMemo(() => countHits(blocks, query), [blocks, query])
+  const hits = useMemo(() => findMatches(blocks, query).length, [blocks, query])
 
   useEffect(() => {
     if (!searchOpen) return
@@ -53,5 +62,17 @@ export function useDocumentFind(blocks: Block[]) {
     if (searchOpen) setQuery('')
   }
 
-  return { query, setQuery, hits, hit, setHit, searchOpen, setSearchOpen, toggle, close, jump }
+  return {
+    query,
+    setQuery,
+    hits,
+    hit,
+    setHit,
+    searchOpen,
+    setSearchOpen,
+    toggle,
+    close,
+    jump,
+    windowed,
+  }
 }

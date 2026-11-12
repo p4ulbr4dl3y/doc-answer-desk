@@ -68,7 +68,12 @@ export function TextBlocks({
               data-block-id={block.id}
               className={`mt-4 max-w-none first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''} ${mark(block) ?? ''}`}
             >
-              <DocumentTable rows={block.rows} query={query} />
+              {/* The table carries its own address: a search that lands inside it scrolls
+                  to `block-<id>`, and the table opens the row that was found. The wrapper
+                  above already carries `id="block-<id>"` - the first table of a block is
+                  the one that keeps it (ADR-0098) - so the table itself only needs the name
+                  for its rows. */}
+              <DocumentTable rows={block.rows} query={query} anchor={blockId} />
             </div>
           )
         }

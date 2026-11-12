@@ -90,10 +90,16 @@ describe('DocumentView', () => {
       />,
     )
 
+    // The wrapper keeps the citation's own id, and the table under it carries its own:
+    // `table-*` is the address a search scrolls to, `block-*` is the one a citation uses.
     const ids = Array.from(container.querySelectorAll('[data-table]')).map(
       (element) => element.closest('[id]')?.id,
     )
-    expect(ids).toEqual(['block-b7', 'block-b7-2'])
+    expect(ids).toEqual(['table-b7', 'table-b7-2'])
+    const blocks = Array.from(container.querySelectorAll('[data-block-id]')).map(
+      (element) => element.id,
+    )
+    expect(blocks).toEqual(['block-b7', 'block-b7-2'])
     // And the address a citation carries is the one that still finds its block.
     expect(container.querySelector('#block-b7')).not.toBeNull()
   })

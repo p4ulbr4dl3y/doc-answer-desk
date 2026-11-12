@@ -325,20 +325,6 @@ export function matchCount(text: string, pattern: RegExp): number {
   return total
 }
 
-export function countHits(blocks: Block[], query: string): number {
-  const pattern = queryPattern(query)
-  if (!pattern) return 0
-  let total = 0
-  for (const block of blocks) {
-    const texts =
-      block.kind === 'table'
-        ? block.rows.flatMap((row) => row.cells.map((cell) => cell.text))
-        : [block.text]
-    for (const value of texts) total += matchCount(value, pattern)
-  }
-  return total
-}
-
 /**
  * What a person reads of a block, where the screen has no table to draw.
  *

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { TableRow } from '@/lib/document'
 import { toCsv } from '@/lib/table'
@@ -33,9 +33,36 @@ describe('DocumentTable', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
 
-    expect(screen.getByRole('menuitem', { name: 'Копировать как текст' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: 'Копировать как Markdown' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: 'Скачать CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Как текст' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Markdown' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Excel' })).toBeInTheDocument()
+    // Three kinds of act in one flat list is a list read in full every time; a heading is a
+    // list the reader can skip.
+    expect(screen.getByText('Скопировать')).toBeInTheDocument()
+    expect(screen.getByText('Скачать')).toBeInTheDocument()
+  })
+
+  it('downloads a workbook, not CSV renamed, when the reader asks for Excel', async () => {
+    // The defect the reader reported was a file called .xlsx that Excel opened as one column
+    // of text. The download is the place to catch it: the bytes have to be a zip.
+    const saved: Blob[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      saved.push(blob as Blob)
+      return 'blob:sheet'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    render(<DocumentTable rows={ROWS} query="" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Excel' }))
+
+    const blob = saved[0]
+    expect(blob?.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    // Every zip starts with "PK"; a CSV with an Excel name starts with a BOM.
+    const head = new Uint8Array(await blob!.arrayBuffer()).slice(0, 2)
+    expect([...head]).toEqual([0x50, 0x4b])
   })
 
   it('draws the declared header as a header row and numbers as numbers', () => {
@@ -81,6 +108,19 @@ describe('DocumentTable, a box with more in it than it shows', () => {
     expect(head?.className).toContain('sticky')
   })
 
+  it('opens the row a search landed in instead of keeping it behind the cut', async () => {
+    // The find bar counted a hit in row 26 of a table showing seven rows, marked it, and
+    // left the reader with "Показано 7 из 31" and no way to see the mark.
+    Element.prototype.scrollIntoView = vi.fn()
+    const rows = [HEAD, ...body(...Array.from({ length: 12 }, (_, i) => String(i + 1)))]
+    render(<DocumentTable rows={rows} query="11" anchor="b7" />)
+
+    await waitFor(() => expect(screen.getByText('Все 13 строк на экране')).toBeInTheDocument())
+    // The table's own anchor names its rows, so the scroll goes to the right table.
+    expect(document.querySelector('[data-row="10"]')).toBeInTheDocument()
+    expect(document.getElementById('table-b7')).toBeInTheDocument()
+  })
+
   it('says how many rows are shown, counting the header the reader sees', () => {
     const rows = [HEAD, ...body('1', '2', '3', '4', '5', '6', '7')]
     render(<DocumentTable rows={rows} query="" />)
@@ -107,10 +147,49 @@ describe('DocumentTable, cells', () => {
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку для копирования' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
 
+    // The mode says what is picked and offers the copy; the ring is on the cell, not a button
+    // inside it - a button in the first cell read as "copy this one cell", not as a mode.
     expect(screen.getByRole('button', { name: 'Копировать' })).toBeInTheDocument()
-    expect(screen.getByText('Ячейка 1·1')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('«Показатель», строка 2')
+    expect(document.querySelector('[data-cell="0-0"]')).toHaveClass('outline-marker')
+  })
+
+  it('picks the cell a finger taps, not only the one the arrows reach', async () => {
+    render(<DocumentTable rows={[HEAD, ...body('1', '2', '3')]} query="" />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    await userEvent.click(screen.getByRole('cell', { name: '3' }))
+
+    expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 4')
+    expect(document.querySelector('[data-cell="2-1"]')).toHaveClass('outline-marker')
+  })
+
+  it('walks the cells with the arrow keys and leaves with Escape', async () => {
+    // The old mode put a button in the first cell and stopped there: the cell the reader
+    // wanted was twenty rows away and unreachable without a mouse.
+    render(<DocumentTable rows={[HEAD, ...body('1', '2', '3')]} query="" />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+    // The mode puts the focus on the box itself: a keyboard reader must not have to guess
+    // that the arrows only work once the box has been Tabbed into.
+    expect(screen.getByRole('region', { name: 'Таблица' })).toHaveFocus()
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('status')).toHaveTextContent('«Показатель», строка 3')
+    await userEvent.keyboard('{ArrowRight}')
+    expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 3')
+    // The last column of the row: "right" at the edge stays put instead of wrapping to the
+    // next row, which would move the reader down while they asked to move across.
+    await userEvent.keyboard('{ArrowRight}')
+    expect(screen.getByRole('status')).toHaveTextContent('«Сумма», строка 3')
+
+    // Entering the mode moved the focus to the table, so Escape needs no Tab first.
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: 'Выбор ячейки' })).not.toBeInTheDocument()
   })
 
   it('exports a value a spreadsheet reads as a number', () => {
