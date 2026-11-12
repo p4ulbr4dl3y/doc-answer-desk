@@ -5,14 +5,13 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (47)
+## doing (46)
 
 | Задача | Owner в карточке |
 |---|---|
 | [b1-session-pg](tasks/b1-session-pg.md) | arena |
 | [b2-keys-pg](tasks/b2-keys-pg.md) | arena |
 | [b3-blobs-pg](tasks/b3-blobs-pg.md) | arena |
-| [d1-python311-compat](tasks/d1-python311-compat.md) | arena |
 | [d10-browser-smoke](tasks/d10-browser-smoke.md) | arena |
 | [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
 | [fix-h-layout-pdf](tasks/fix-h-layout-pdf.md) | session-h |
