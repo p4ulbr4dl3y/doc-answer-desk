@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import pytest
 from ocrrag_core import (
+    ConfigError,
     Pipeline,
     PluginNotFound,
     ProtocolMismatch,
     Registry,
+    StageRef,
     registry_with,
 )
 from ocrrag_core.testing import FakeOcr, FakeStore
@@ -109,6 +111,40 @@ def test_settings_model_must_be_frozen_and_forbid_extra():
 
 def test_load_entry_points_returns_count():
     assert isinstance(Registry().load(), int)
+
+
+def test_load_with_empty_allowlist_loads_nothing():
+    assert Registry().load(allow={}) == 0
+
+
+def test_unknown_plugin_in_spec_is_config_error():
+    """Plan test 23 (F-17): unknown plugin name in the spec -> ConfigError."""
+    from helpers import make_spec
+
+    good = make_spec()
+    full = registry_with({port: {"fake": FakeOcr} for port in good.ports()})
+    full.require_spec(good)
+    bad = good.model_copy(
+        update={
+            "stages": tuple(
+                StageRef(port=stage.port, plugin="ghost", config=stage.config)
+                if stage.port == "ocr"
+                else stage
+                for stage in good.stages
+            )
+        }
+    )
+    with pytest.raises(ConfigError, match="ocr:ghost"):
+        full.require_spec(bad)
+
+
+def test_unknown_port_in_spec_is_config_error():
+    from helpers import make_spec
+
+    reg = registry_with({"ocr": {"fake": FakeOcr}})
+    bad = make_spec().model_copy(update={"stages": (StageRef(port="nope", plugin="x"),)})
+    with pytest.raises(ConfigError, match="nope:x"):
+        reg.require_spec(bad)
 
 
 async def test_build_reports_missing_plugin_name():
