@@ -5,7 +5,7 @@ scope:
   - docs/tasks/fmt5-xlsx.md
   - packages/lib-office/**
 depends_on: [fmt0-foundation]
-status: doing
+status: done
 dod:
   - xlsx-dual-pass-formulas
   - xlsx-number-and-date-formatting
