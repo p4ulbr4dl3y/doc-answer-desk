@@ -5,8 +5,10 @@ import { useMoreBelow } from '@/hooks/useMoreBelow'
 import { useRowClip } from '@/hooks/useRowClip'
 import type { TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
+import { saveAs } from '@/lib/download'
 import { isNumericCell, scopeOf, splitHeader } from '@/lib/page-table'
 import { cellColumns, toCsv, toMarkdown, toTsv } from '@/lib/table'
+import { sheetName, xlsxBlob } from '@/lib/xlsx'
 
 import { ActionsMenu } from './ActionsMenu'
 import { Button, CloseButton } from './ui'
@@ -82,19 +84,19 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
 
   if (rows.length === 0) return null
 
-  function download(text: string, name: string, type: string) {
-    const blob = new Blob([text], { type })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = name
-    link.rel = 'noopener'
-    link.click()
-    URL.revokeObjectURL(url)
+  function downloadCsv() {
+    saveAs(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'таблица.csv')
   }
 
-  function downloadCsv() {
-    download(toCsv(rows), 'таблица.csv', 'text/csv;charset=utf-8')
+  // Excel is the format a table is asked for in: it is where the column is summed, sorted
+  // and pasted into a slide. CSV is still offered - it is the raw export a script reads, and
+  // nothing should take it away - but it is no longer the only file a reader can download.
+  // The writer agrees with the page because both read the cell through `readNumber`.
+  function downloadXlsx() {
+    saveAs(
+      xlsxBlob(rows, { header: header !== undefined }),
+      `${sheetName(caption(header, body))}.xlsx`,
+    )
   }
 
   return (
@@ -121,6 +123,7 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
               onSelect: () => void copy(toMarkdown(rows)),
             },
             { label: 'Скачать CSV', onSelect: downloadCsv },
+            { label: 'Скачать Excel', onSelect: downloadXlsx },
             // Reading a value on a phone means carrying it into a message, not retyping it
             // from a screenshot. The mode is in the menu because a table of ninety cells
             // must not carry ninety controls; the chosen cell is the only one that grows one.

@@ -29,10 +29,10 @@ function span(value: number | undefined): number {
  * top-left slot and the rest stay blank. The result is rectangular: every row has the same
  * number of cells, which is what keeps columns aligned in a spreadsheet.
  */
-type Placement = { row: number; col: number; cell: ExportCell }
+export type Placement = { row: number; col: number; cell: ExportCell }
 
 /** Every cell with the grid slot it starts in: the walk the grid and the columns share. */
-function placements(rows: readonly ExportRow[]): {
+export function placements(rows: readonly ExportRow[]): {
   found: Placement[]
   width: number
   height: number
@@ -73,6 +73,12 @@ export function cellColumns(rows: readonly ExportRow[]): number[][] {
   const starts: number[][] = rows.map(() => [])
   for (const { row, col } of placements(rows).found) starts[row]?.push(col)
   return starts
+}
+
+/** The grid's width and height once the merges are resolved. */
+export function tableSize(rows: readonly ExportRow[]): { width: number; height: number } {
+  const { width, height } = placements(rows)
+  return { width, height }
 }
 
 export function tableGrid(rows: readonly ExportRow[]): string[][] {

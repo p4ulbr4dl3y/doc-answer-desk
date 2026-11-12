@@ -1,5 +1,10 @@
 import type { PageTable } from '@/api/types'
 
+// The rule for "this cell is a number" lives in `number.ts` and is re-exported here: the
+// table on screen and the workbook it downloads must not be able to disagree about which
+// cells are numbers (ADR-0100).
+export { isNumericCell } from './number'
+
 /**
  * A stored table as the screen draws it.
  *
@@ -15,30 +20,6 @@ import type { PageTable } from '@/api/types'
 export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
 
 export type TableRow = { cells: TableCell[]; header: boolean }
-
-/**
- * A number, read the way a Russian document writes one.
- *
- * Counting only digits and dots was the whole rule, and it left the commonest cell of a
- * contract - "120 000 руб.", "45 700,50 ₽", "(12 000)", "+7 000", "—" - aligned to the left
- * of a column of right-aligned numbers: the column stopped being readable down its digits.
- * A value counts as a number when what is left after the marks of a number is gone, and a
- * dash alone is a value too - it stands where a number was.
- */
-const NUMERIC_MARKS = /[\d\s.,%+−\-()\u00a0\u202f]/gu
-const CURRENCY = /(?:₽|руб|р\.|rub|rub\.|usd|eur|\$|€|тыс|млн|млрд|трлн)(?:\s|\.|$)/giu
-const EMPTY_VALUE = /^(?:[—–-]|н\/?д|нет)$/iu
-
-export function isNumericCell(text: string): boolean {
-  const value = text.trim()
-  if (!value) return false
-  // A dash, "н/д" or "нет" stands in a column of numbers: it belongs to the column, not to
-  // the prose beside it.
-  if (EMPTY_VALUE.test(value)) return true
-  const bare = value.replace(CURRENCY, ' ').replace(NUMERIC_MARKS, '')
-  if (bare !== '' && !/^(?:[a-zа-яё])$/iu.test(bare)) return false
-  return bare === ''
-}
 
 /**
  * Whether the first row is the table's header.

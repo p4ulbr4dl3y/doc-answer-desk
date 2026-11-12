@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { TableRow } from '@/lib/document'
 import { toCsv } from '@/lib/table'
@@ -36,6 +36,29 @@ describe('DocumentTable', () => {
     expect(screen.getByRole('menuitem', { name: 'Копировать как текст' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Копировать как Markdown' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Скачать CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Скачать Excel' })).toBeInTheDocument()
+  })
+
+  it('downloads a workbook, not CSV renamed, when the reader asks for Excel', async () => {
+    // The defect the reader reported was a file called .xlsx that Excel opened as one column
+    // of text. The download is the place to catch it: the bytes have to be a zip.
+    const saved: Blob[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      saved.push(blob as Blob)
+      return 'blob:sheet'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    render(<DocumentTable rows={ROWS} query="" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Скачать Excel' }))
+
+    const blob = saved[0]
+    expect(blob?.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    // Every zip starts with "PK"; a CSV with an Excel name starts with a BOM.
+    const head = new Uint8Array(await blob!.arrayBuffer()).slice(0, 2)
+    expect([...head]).toEqual([0x50, 0x4b])
   })
 
   it('draws the declared header as a header row and numbers as numbers', () => {
