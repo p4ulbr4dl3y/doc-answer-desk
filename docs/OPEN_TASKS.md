@@ -18,7 +18,6 @@
 | [fix-h-layout-pdf](tasks/fix-h-layout-pdf.md) | session-h |
 | [fix-p-delete-cleanup](tasks/fix-p-delete-cleanup.md) | session-p |
 | [fix-t4-storage-conformance](tasks/fix-t4-storage-conformance.md) | session-t4 |
-| [fmt0-foundation](tasks/fmt0-foundation.md) | arena |
 | [fmt1-pdf-digital](tasks/fmt1-pdf-digital.md) | arena |
 | [fmt2-pdf-scan](tasks/fmt2-pdf-scan.md) | arena |
 | [fmt3-images](tasks/fmt3-images.md) | arena |
