@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (37)
+## doing (38)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -44,6 +44,7 @@
 | [s2-store-pgvector](tasks/s2-store-pgvector.md) | session-2 |
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec2-token-lifecycle](tasks/sec2-token-lifecycle.md) | arena |
+| [sec5-supply-chain](tasks/sec5-supply-chain.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
@@ -76,12 +77,11 @@
 | [web-source-twins](tasks/web-source-twins.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
-## planned (5)
+## planned (4)
 
 | Задача | Owner в карточке |
 |---|---|
 | [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
-| [sec5-supply-chain](tasks/sec5-supply-chain.md) | arena |
 | [sec6-tenancy-acl](tasks/sec6-tenancy-acl.md) | arena |
 | [sec7-audit-trail](tasks/sec7-audit-trail.md) | arena |
 | [sec8-injection-defense](tasks/sec8-injection-defense.md) | arena |

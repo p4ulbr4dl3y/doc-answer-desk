@@ -6,6 +6,8 @@
   по подтверждению пользователя; дорожка 9 реализована в scope `sec9-security-process`;
   дорожки 4–8 запланированы
 - Основание: аудит кода на `d65fedd`, реестр находок F-01…F-20 в `docs/SECURITY.md`
+- Дорожка 5 реализована в scope `sec5-supply-chain` (security-джоба CI, Dependabot,
+  SBOM+подпись релиза, allowlist реестра, read-only rootfs); дорожки 4, 6–8 запланированы
 - ADR решают: `docs/adr/0074-security-hardening.md` (базовая линия),
   `docs/adr/0075-tenancy-row-acl.md` (владелец документа, фильтр, RLS)
 - Соседний план: `docs/plans/production.md` (ADR-0073) — дорожка B даёт pg-бэкенды
@@ -20,7 +22,7 @@
 | 2. Секреты и браузер | 1 | F-04, F-05 | в работе; оставшиеся проверки — в `docs/tasks/sec2-token-lifecycle.md` | не завершено |
 | 3. Граница БД | 1 | F-01, F-02 | реализовано; проверка PostgreSQL 18 подтверждена пользователем | готово в scope `sec3` |
 | 4. Недоверенный ввод | 1 | F-09, F-11, F-12 | 0 из 1 | 3–5 дней |
-| 5. Supply chain и CI | 1 | F-16, F-17 | 0 из 1 | 2 дня |
+| 5. Supply chain и CI | 1 | F-16, F-17 | 1 из 1 | 2 дня |
 | 6. Тенантность | 1 | F-08, F-20 | 0 из 1 | 1–2 недели |
 | 7. Аудит и наблюдаемость | 1 | F-13 | 0 из 1 | 2–3 дня |
 | 8. Инъекции и выдача | 1 | F-14 | 0 из 1 | 2–3 дня |
@@ -33,7 +35,7 @@
 `public_client_ip`), доверие к proxy CIDR и forwarded headers (`edge.py`), nginx CSP/лимиты,
 Caddy `tls` profile, закрытая сеть модельных серверов, `/info` за токеном и `/readyz` без namespace, `DEFAULT_SCOPES` без
 `keys:admin`, бюджет растеризации `MAX_IMAGE_PIXELS` + `open_image` (все шесть точек
-декодирования), `scripts/pin_image_digests.py` и `tests/test_deploy_images.py` (без xfail-ратчета). Профиль B (публичный или
+декодирования), `scripts/pin_image_digests.py` и `tests/test_deploy_images.py` (без xfail-ратчета). Дорожка 5: `security`-джоба CI (pip-audit, npm audit, bandit, semgrep, trivy fs+image, gitleaks), Dependabot (uv/npm/docker/actions), CycloneDX SBOM + подпись cosign в релизе, allowlist реестра (`Registry.load(allow=...)`, `require_spec` → `ConfigError`, тест 23), `read_only` rootfs + `tmpfs` в compose. Профиль B (публичный или
 мультитенантный) добавляет дорожку 6 и песочницу из дорожки 4.
 
 ## 0. Принципы

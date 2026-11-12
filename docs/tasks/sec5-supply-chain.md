@@ -21,7 +21,7 @@ scope:
   - docs/tasks/sec5-supply-chain.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros]
-status: planned
+status: doing
 dod:
   - ci-security-job-gate
   - dependabot-configured
@@ -63,6 +63,29 @@ F-16 и F-17: в CI нет ни одной security-проверки (джобы
   так происходит: меняется только поведение при опечатке и при «установилось само».
 - `uv.lock` и `package-lock.json` остаются единственной правдой (`--frozen`, `npm ci`);
   обновление lock — отдельный коммит `chore(deps)` по `docs/CONVENTIONS.md` §1.
+- Сканеры ставятся в CI через `uv run --with`/`uvx` и версии actions: `pyproject.toml`
+  и lock не тронуты (регенерация lock — только S1 по `docs/CONVENTIONS.md` §1),
+  `apps/web/package.json` получил только скрипт `audit` (зависимостей не меняет).
+- `user:` явный у всех сервисов compose: `api` → `ocrrag`, `db` → `postgres`;
+  `web`/`edge`/модели остались `root` (bind :80/:443 у края; у моделей нет
+  непривилегированного пользователя в образе) — компенсировано `read_only` rootfs.
+- Проводка allowlist в startup (`services/.../service.py`, eval runner:
+  `load(allow=spec_names)` + `require_spec` до `Pipeline.build`) — за владельцами
+  сервисов, вне scope; механизм и тест здесь.
+
+## Waiver-ы (F-16)
+
+- B324 (2026-11-12, срок до 2027-02-12): `hashlib.sha1` в
+  `packages/plugin-chunker-layout/src/ocrrag_plugin_chunker_layout/_text.py:207`
+  (`_chunk_id` — контент-хэш чанка, первые 16 hex-цифр; не граница безопасности,
+  не подпись, не токен). Подавление: `--skip B324` в `security.yml` и `make security`
+  с пометкой `# waiver: sec5-supply-chain`. Фикс (`usedforsecurity=False`) —
+  за владельцем плагина, код плагина вне scope. Gate остаётся: любая новая HIGH падает.
+- Проверено локально на ветке: `pip-audit --strict` — чисто (exit 0; workspace-пакеты
+  не на PyPI — ожидаемо, не находка); `npm audit --omit=dev --audit-level=high` —
+  0 vulnerabilities; `bandit` — 1 HIGH (выше, waiver) + MEDIUM ниже гейта
+  (B608 SQL-строки в параметризованных запросах, B104/B108 в тестах, B615 в плагине).
+  `semgrep`/`trivy`/`gitleaks` локально не ставились — их гейт только в CI.
 
 ## DoD
 
