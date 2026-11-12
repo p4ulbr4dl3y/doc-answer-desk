@@ -41,7 +41,7 @@ def _extract_frontmatter(text: str, report: FidelityReport | None) -> tuple[str,
     except yaml.YAMLError:
         return text, {}
     if not isinstance(loaded, dict):
-        return rest, {}
+        return text, {}
 
     meta: dict[str, str] = {}
     keys: list[str] = []
