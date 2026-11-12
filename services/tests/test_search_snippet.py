@@ -130,3 +130,18 @@ def test_matching_uses_the_window_selector_stems() -> None:
     assert made.matched is True
     assert SearchHit.from_hit(_hit("Сроки оплаты."), claim="экология").matched is False
     assert SearchHit.from_hit(_hit("Сроки оплаты.")).matched is True
+
+
+def test_a_row_over_a_table_says_it_is_a_table() -> None:
+    """A row of a table is not a sentence, and the screen must be able to say so."""
+    table = (
+        "<table><tr><td>Наименование</td><td>Сумма</td></tr>"
+        "<tr><td>Аренда</td><td>120</td></tr></table>"
+    )
+
+    made = SearchHit.from_hit(_hit(table), claim="аренда")
+
+    assert made.table is True
+    assert made.snippet_plain.startswith("| ")
+    prose = SearchHit.from_hit(_hit("Аренда подорожала вдвое."), claim="аренда")
+    assert prose.table is False

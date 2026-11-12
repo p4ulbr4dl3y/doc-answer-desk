@@ -8,7 +8,7 @@ window around the sentence that cited the chunk, bounded, and honest about its c
 from __future__ import annotations
 
 from ocrrag_core import ELLIPSIS, SNIPPET_CHARS, citation_snippet
-from ocrrag_core.snippet import has_match, word_stem
+from ocrrag_core.snippet import has_match, has_table_row, match_window, word_stem
 
 PARAGRAPH = (
     "Стороны заключили договор аренды складского помещения. "
@@ -121,3 +121,12 @@ def test_a_four_letter_acronym_is_not_a_word_inside_another() -> None:
 def test_the_folded_letter_is_one_letter() -> None:
     assert word_stem("ещё") == word_stem("Еще") == "еще"
     assert word_stem("Всё") == word_stem("все") == "все"
+
+
+def test_a_window_over_a_table_says_it_is_a_table() -> None:
+    """A row prints as values divided by a mark; a window must not read as a sentence."""
+    table = "<table><tr><td>Долг</td><td>307</td></tr></table>"
+    prose = "Долг вырос до 307 тысяч рублей."
+
+    assert has_table_row(match_window(table, claim="долг")) is True
+    assert has_table_row(match_window(prose, claim="долг")) is False

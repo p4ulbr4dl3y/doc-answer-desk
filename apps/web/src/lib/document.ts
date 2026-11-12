@@ -6,13 +6,14 @@
  * only decides what is content and what is page furniture.
  */
 
-import type { Page, PageTable } from '@/api/types'
+import type { Page } from '@/api/types'
 
 import { bboxFraction, type FractionRect } from './bbox'
 import { foldYo, foldYoInPlace, wordStem } from './match'
+import { pageTable, type TableRow } from './page-table'
 
-export type TableCell = { text: string; colspan: number; rowspan: number; header: boolean }
-export type TableRow = { cells: TableCell[]; header: boolean }
+export type { TableCell, TableRow } from './page-table'
+
 export type Block = (
   | { kind: 'heading'; text: string }
   | { kind: 'paragraph'; text: string }
@@ -66,35 +67,6 @@ function parseFencedCode(raw: string): string | null {
   if (newline < 0) return null
   const inner = trimmed.slice(newline + 1, -3).replace(/\n$/, '')
   return inner.length > 0 ? inner : null
-}
-
-/**
- * A cell is a line of the document, so it carries the same layout artefacts: a space before
- * a comma is the column boundary, not the language. Every line is tidied on its own — the
- * newline the core keeps for `<br/>` is the cell's own structure.
- */
-function cellLine(text: string): string {
-  return text
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+([,.;:!?])/g, '$1').trimEnd())
-    .join('\n')
-    .trim()
-}
-
-/** Cell text arrives normalized from the core: unescaped, tag-free, one line per `<br/>`. */
-function pageTable(table: PageTable): TableRow[] {
-  const rows: TableRow[] = []
-  for (const row of table.rows) {
-    const cells = row.cells.map((cell) => ({
-      text: cellLine(cell.text),
-      colspan: cell.colspan,
-      rowspan: cell.rowspan,
-      header: cell.header,
-    }))
-    if (cells.every((cell) => cell.text === '')) continue
-    rows.push({ cells, header: cells.every((cell) => cell.header) })
-  }
-  return rows
 }
 
 /**
@@ -365,4 +337,41 @@ export function countHits(blocks: Block[], query: string): number {
     for (const value of texts) total += matchCount(value, pattern)
   }
   return total
+}
+
+/**
+ * What a person reads of a block, where the screen has no table to draw.
+ *
+ * The server sends both the stored markup and its plain twin (`text_plain`), and the twin is
+ * the only one a reader can use: the scan hover and the editor's caption showed
+ * `<table><tr><td>` for a table block, which is the one place in the product where markup
+ * reached the screen (ADR-0098). The markup is still what the editor saves back; this is what
+ * anything else prints.
+ */
+export function blockReads(block: {
+  text: string
+  text_plain?: string | null | undefined
+}): string {
+  const plain = (block.text_plain ?? '').trim()
+  return plain || block.text
+}
+
+/**
+ * Unique ids for the blocks a page draws.
+ *
+ * One store block can hold several `<table>`s, and `pageBlocks` gives every table of it the
+ * block's id: the page then had two elements with `id="block-7"`, and a citation that names
+ * that block scrolled to the first table whatever the second one said. On a page read as
+ * columns a block may also arrive twice. Suffixes keep the first block's id exactly what a
+ * citation names, and make every later copy findable on its own.
+ */
+export function blockIds(blocks: readonly Block[]): string[] {
+  const used = new Map<string, number>()
+  return blocks.map((block) => {
+    const base = block.id ?? ''
+    if (!base) return ''
+    const seen = used.get(base) ?? 0
+    used.set(base, seen + 1)
+    return seen === 0 ? base : `${base}-${seen + 1}`
+  })
 }

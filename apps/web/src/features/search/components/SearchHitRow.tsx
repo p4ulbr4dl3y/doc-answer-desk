@@ -107,6 +107,13 @@ export function SearchHitRow({
         <p className="prose-text mt-2 whitespace-pre-line break-words">
           <Snippet text={text} query={marking} />
         </p>
+        {/* A row of a table is not a sentence, and the divider between its cells is not one
+            either: «Наименование · Сумма · Арендная плата · 120 000» read as prose is four
+            values in a row with nothing saying which column is which. The label says what
+            the window is, and only when it is one (ADR-0098). */}
+        {hit.table ? (
+          <p className="mt-1 font-mono text-caption text-ink-faint">Строка таблицы</p>
+        ) : null}
       </div>
     </li>
   )

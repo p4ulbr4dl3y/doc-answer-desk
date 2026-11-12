@@ -64,6 +64,9 @@ function tidyLine(raw: string): string {
     .trim()
 }
 
+/** What the server puts in front of a row of a table (`plain.ROW_MARK`, ADR-0098). */
+export const ROW_MARK = '| '
+
 /**
  * A passage as a reader reads it. The server already decided where a line ends: `plain_text`
  * joins the wrap of a column and keeps a `\n` only where the page had a new block or a table

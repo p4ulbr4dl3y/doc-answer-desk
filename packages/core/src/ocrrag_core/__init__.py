@@ -37,6 +37,7 @@ from .packing import dedupe_by_document, estimate_tokens, pack
 from .pipeline import Pipeline, derive_namespace, hash_spec, index_hash, make_search, source_name
 from .plain import (
     CELL_DIVIDER,
+    ROW_MARK,
     plain_block,
     plain_document,
     plain_markup,
@@ -53,6 +54,7 @@ from .snippet import (
     SNIPPET_CHARS,
     citation_snippet,
     has_match,
+    has_table_row,
     match_window,
 )
 from .spec import PipelineSpec, StageRef, load_spec
@@ -138,6 +140,7 @@ __all__ = [
     "PG_CONNECTION_OPTIONS",
     "PORTS",
     "PROTOCOL_MAJOR",
+    "ROW_MARK",
     "RULES",
     "SNIPPET_CHARS",
     "STAGE_KINDS",
@@ -240,6 +243,7 @@ __all__ = [
     "estimate_tokens",
     "file_label",
     "has_match",
+    "has_table_row",
     "hash_spec",
     "heading_offer",
     "index_hash",

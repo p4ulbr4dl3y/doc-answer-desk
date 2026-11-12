@@ -1860,6 +1860,8 @@ export interface components {
             snippet_plain: string;
             /** @default  */
             source: string;
+            /** @default false */
+            table: boolean;
             text: string;
             /** @default  */
             text_plain: string;

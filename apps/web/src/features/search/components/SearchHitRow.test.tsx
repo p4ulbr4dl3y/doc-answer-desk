@@ -37,6 +37,7 @@ function hit(overrides: Partial<SearchHit> = {}): SearchHit {
     snippet_plain: 'Оплата вносится до 5-го числа',
     block_ids: ['b7'],
     matched: true,
+    table: false,
     ...overrides,
   }
 }
@@ -89,5 +90,26 @@ describe('SearchHitRow', () => {
       />,
     )
     expect(screen.queryByText(/стр\./)).not.toBeInTheDocument()
+  })
+})
+
+describe('SearchHitRow, on a table', () => {
+  it('says the window is a row of a table and not a sentence', () => {
+    render(
+      <SearchHitRow
+        hit={hit({ table: true, snippet_plain: '| Наименование\u00a0·\u00a0Арендная плата' })}
+        document={DOC}
+        file={undefined}
+        query="арендная"
+      />,
+    )
+
+    expect(screen.getByText('Строка таблицы')).toBeInTheDocument()
+  })
+
+  it('says nothing of the kind about prose', () => {
+    render(<SearchHitRow hit={hit()} document={DOC} file={undefined} query="оплата" />)
+
+    expect(screen.queryByText('Строка таблицы')).not.toBeInTheDocument()
   })
 })

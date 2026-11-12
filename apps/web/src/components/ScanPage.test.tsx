@@ -108,6 +108,35 @@ describe('ScanPage', () => {
     expect(tooltip).toHaveTextContent('Оплата в течение 30 дней')
   })
 
+  it('reads a table block in the tooltip as a row, not as markup', () => {
+    // The hover printed the stored `<table><tr><td>`: the one place in the product where
+    // markup reached the screen. `text_plain` is what the server already sends (ADR-0098).
+    mockImage()
+    const page: Page = {
+      ...PAGE,
+      blocks: [
+        {
+          block_id: 't1',
+          type: 'table',
+          text: '<table><tr><td>Аренда</td><td>120 000</td></tr></table>',
+          text_plain: 'Аренда\u00a0·\u00a0120 000',
+          bbox: [100, 200, 900, 500],
+          tables: [],
+        },
+      ],
+    }
+    render(<ScanPage documentId="doc-1" page={page} activeBlockIds={[]} />)
+
+    const block = document.querySelector('[data-block-id="t1"]') as HTMLElement
+    fireEvent.pointerEnter(block, { clientX: 250, clientY: 180 })
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toHaveTextContent('Аренда')
+    expect(tooltip).toHaveTextContent('120 000')
+    expect(tooltip).not.toHaveTextContent('<td>')
+    expect(block.getAttribute('aria-label')).not.toContain('<')
+  })
+
   it('says so when the citation cannot be placed on this page', () => {
     mockImage()
     render(<ScanPage documentId="doc-1" page={PAGE} activeBlockIds={['gone']} />)

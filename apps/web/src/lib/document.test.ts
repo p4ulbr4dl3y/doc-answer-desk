@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Page } from '@/api/types'
 import type { Block, TableCell, TableRow } from './document'
 import {
+  blockIds,
+  blockReads,
   countHits,
   highlight,
   pageBlocks,
@@ -413,5 +415,41 @@ describe('sectionBreak', () => {
   it('says nothing when nothing was measured', () => {
     expect(sectionBreak([0, 0, 0, 0, 0, 0, 0, 0])).toBe(0)
     expect(sectionBreak([])).toBe(0)
+  })
+})
+
+describe('blockReads', () => {
+  it('prints the plain twin the server sent, not the stored markup', () => {
+    // The scan hover and the editor's caption showed `<table><tr><td>` for a table block:
+    // the one place in the product where markup reached the screen (ADR-0098).
+    expect(
+      blockReads({
+        text: '<table><tr><td>Аренда</td><td>120 000</td></tr></table>',
+        text_plain: 'Аренда\u00a0·\u00a0120 000',
+      }),
+    ).toBe('Аренда\u00a0·\u00a0120 000')
+  })
+
+  it('falls back to the markup when a server sent no plain twin', () => {
+    expect(blockReads({ text: 'Аренда', text_plain: '' })).toBe('Аренда')
+    expect(blockReads({ text: 'Аренда' })).toBe('Аренда')
+  })
+})
+
+describe('blockIds', () => {
+  it('keeps the first id a citation names and makes every later copy its own', () => {
+    // One block holds two tables; both used to draw under `block-7`, and a citation that
+    // named block 7 scrolled to the first table whatever the second one said.
+    const ids = blockIds([
+      { kind: 'table', rows: [], id: 'b7' },
+      { kind: 'table', rows: [], id: 'b7' },
+      { kind: 'paragraph', text: 'дальше', id: 'b8' },
+    ])
+
+    expect(ids).toEqual(['b7', 'b7-2', 'b8'])
+  })
+
+  it('leaves a block without an id without one', () => {
+    expect(blockIds([{ kind: 'paragraph', text: 'x' }])).toEqual([''])
   })
 })

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ocrrag_core import (
     CELL_DIVIDER,
+    ROW_MARK,
     Block,
     Document,
     Page,
@@ -25,7 +26,7 @@ ROW = "<table><tr><td>Долг</td><td>307</td><td>269</td></tr></table>"
 
 
 def test_a_whole_table_reads_as_rows_of_divided_cells() -> None:
-    assert plain_text(ROW) == f"Долг{CELL_DIVIDER}307{CELL_DIVIDER}269"
+    assert plain_text(ROW) == f"{ROW_MARK}Долг{CELL_DIVIDER}307{CELL_DIVIDER}269"
 
 
 def test_every_row_of_a_table_keeps_its_own_line() -> None:
@@ -35,8 +36,8 @@ def test_every_row_of_a_table_keeps_its_own_line() -> None:
     )
 
     assert plain_text(text).splitlines() == [
-        f"Долг{CELL_DIVIDER}307{CELL_DIVIDER}269",
-        f"Резерв{CELL_DIVIDER}12{CELL_DIVIDER}9",
+        f"{ROW_MARK}Долг{CELL_DIVIDER}307{CELL_DIVIDER}269",
+        f"{ROW_MARK}Резерв{CELL_DIVIDER}12{CELL_DIVIDER}9",
     ]
 
 
@@ -44,19 +45,21 @@ def test_a_table_cut_in_half_still_reads_as_its_rows() -> None:
     # A chunk is cut to the retrieval budget and often stops inside a table: an unclosed
     # `<tr><td>` is the normal case, not a broken document.
     assert plain_text("10. Задолженность\n<table><tr><td>Долг</td><td>307") == (
-        f"10. Задолженность\nДолг{CELL_DIVIDER}307"
+        f"10. Задолженность\n{ROW_MARK}Долг{CELL_DIVIDER}307"
     )
 
 
 def test_a_table_nested_in_a_paragraph_keeps_the_words_around_it() -> None:
     text = f"Таблица 1. {ROW} Всего по разделу."
 
-    rows = f"Долг{CELL_DIVIDER}307{CELL_DIVIDER}269"
+    rows = f"{ROW_MARK}Долг{CELL_DIVIDER}307{CELL_DIVIDER}269"
     assert plain_text(text) == f"Таблица 1.\n{rows}\nВсего по разделу."
 
 
 def test_an_empty_cell_does_not_open_a_row_with_a_divider() -> None:
-    assert plain_text("<table><tr><th></th><th>31 декабря</th></tr></table>") == "31 декабря"
+    assert plain_text("<table><tr><th></th><th>31 декабря</th></tr></table>") == (
+        f"{ROW_MARK}31 декабря"
+    )
 
 
 def test_a_row_reads_the_same_from_cells_as_from_markup() -> None:
@@ -93,11 +96,43 @@ def test_a_document_reads_block_after_block_page_after_page() -> None:
 
     assert plain_document(document).splitlines() == [
         "Первый",
-        f"Долг{CELL_DIVIDER}307{CELL_DIVIDER}269",
+        f"{ROW_MARK}Долг{CELL_DIVIDER}307{CELL_DIVIDER}269",
     ]
 
 
 def test_table_rows_divides_cells_and_drops_the_empty_ones() -> None:
     (table,) = parse_tables("<table><tr><td>A</td><td></td><td>B</td></tr></table>")
 
-    assert table_rows(table) == [f"A{CELL_DIVIDER}B"]
+    assert table_rows(table) == [f"{ROW_MARK}A{CELL_DIVIDER}B"]
+    # Without the mark the same row is what a spreadsheet column wants.
+    assert table_rows(table, marked=False) == [f"A{CELL_DIVIDER}B"]
+
+
+def test_a_row_says_it_is_a_row_of_a_table_and_not_a_sentence() -> None:
+    """Four values of two columns read as one long sentence without the mark (ADR-0098)."""
+    assert plain_text(ROW).startswith(ROW_MARK)
+    # And the mark is never a word: the divider still says where one cell ended.
+    assert CELL_DIVIDER in plain_text(ROW)
+
+
+def test_a_merged_cell_repeats_over_the_rows_it_covers() -> None:
+    # A citation window shows one row. A row whose heading was a `rowspan` above it used to
+    # read as "240 000" under nothing at all - the cell was declared on the row before.
+    text = (
+        "<table><tr><th>Наименование</th><th>Сумма</th></tr>"
+        '<tr><td rowspan="2">Аренда</td><td>120 000</td></tr>'
+        "<tr><td>240 000</td></tr></table>"
+    )
+
+    assert plain_text(text).splitlines()[2] == (f"{ROW_MARK}Аренда{CELL_DIVIDER}240 000")
+
+
+def test_a_column_span_repeats_across_the_columns_it_covers() -> None:
+    text = '<table><tr><td colspan="2">Итого</td><td>5</td></tr></table>'
+
+    assert plain_text(text) == f"{ROW_MARK}Итого{CELL_DIVIDER}Итого{CELL_DIVIDER}5"
+
+
+def test_a_row_with_no_body_cell_keeps_the_row_out_of_the_text() -> None:
+    # A row of empty cells was never a record; its mark alone would be punctuation.
+    assert plain_text("<table><tr><td></td><td> </td></tr></table>") == ""

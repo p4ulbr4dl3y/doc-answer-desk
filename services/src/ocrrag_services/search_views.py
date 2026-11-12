@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Self
 
-from ocrrag_core import Hit, ScoreKind, has_match, match_window, plain_text
+from ocrrag_core import Hit, ScoreKind, has_match, has_table_row, match_window, plain_text
 
 from .models import ServiceModel
 from .policy import SEARCH_SNIPPET_CHARS
@@ -42,6 +42,14 @@ class SearchHit(ServiceModel):
     reader to hunt. The chunk stores them, the row carries them, the page reads them.
     """
     matched: bool = True
+    table: bool = False
+    """Whether the window is a row of a table rather than a run of prose (ADR-0098).
+
+    A row of a table prints as values divided by a mark, and a reader who is not told so
+    reads four cells of two columns as one long sentence - or, worse, as a quotation that
+    does not contain the words the row marked, because the words sat in the cell that was
+    cut. The row says which of the two it is, and the screen can label it.
+    """
     """A window of `text` around the words that matched, cut by sentence, with `…` at a cut.
 
     The window is a row's budget, not a passage's: a list is scanned, so the row prints the
@@ -84,6 +92,7 @@ class SearchHit(ServiceModel):
             text_plain=plain_text(hit.chunk.text),
             snippet_plain=snippet,
             matched=has_match(snippet, claim) if claim else True,
+            table=has_table_row(snippet),
         )
 
 

@@ -4,7 +4,7 @@ import { useCopy } from '@/hooks/useCopy'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
 import type { TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
-import { toCsv, toTsv } from '@/lib/table'
+import { toCsv, toMarkdown, toTsv } from '@/lib/table'
 
 import { ActionsMenu } from './ActionsMenu'
 import { Button } from './ui'
@@ -48,15 +48,19 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
   const long = rows.length > 6
   const cut = long && !expanded
 
-  function downloadCsv() {
-    const blob = new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' })
+  function download(text: string, name: string, type: string) {
+    const blob = new Blob([text], { type })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'таблица.csv'
+    link.download = name
     link.rel = 'noopener'
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  function downloadCsv() {
+    download(toCsv(rows), 'таблица.csv', 'text/csv;charset=utf-8')
   }
 
   return (
@@ -74,6 +78,14 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
           label="Действия с таблицей"
           items={[
             { label: 'Копировать как текст', onSelect: () => void copy(toTsv(rows)) },
+            // Markdown is the format a person pastes into a note or a ticket: it keeps the
+            // columns, and the browser has no table in the clipboard. `toMarkdown` was
+            // written and tested with the two exporters above and then never reached a
+            // reader - an unpromised format is a dead one (ADR-0098).
+            {
+              label: 'Копировать как Markdown',
+              onSelect: () => void copy(toMarkdown(rows)),
+            },
             { label: 'Скачать CSV', onSelect: downloadCsv },
             ...(long
               ? [

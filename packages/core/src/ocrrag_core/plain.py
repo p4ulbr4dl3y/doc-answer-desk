@@ -63,14 +63,53 @@ def plain_markup(text: str) -> str:
     return BLANK_LINES_RE.sub("\n\n", "\n".join(lines)).strip()
 
 
-def table_rows(table: TableData) -> list[str]:
-    """Every row of `table` as a line: the cells of a row, divided, empty cells dropped."""
+# A row of a table is not a sentence, and a citation that prints one without saying so
+# reads as one: "Наименование · Сумма · Арендная плата · 120 000" is four values of two
+# columns, and nothing in that line says where one cell ended. Every row carries the same
+# mark, so a reader - and a screen reader, and a copy into another window - can tell a row
+# of a table from a line of prose (ADR-0098).
+ROW_MARK: Final = "| "
+
+
+def _table_grid(table: TableData) -> list[list[str]]:
+    """The table as a rectangle, each merged cell's value repeated over the area it covers.
+
+    `rowspan`/`colspan` are stored as declared, so the rows of the data are not the rows of
+    the table: the second reader-row of a two-row merge has no cell of its own. A grid is
+    the only shape in which every row is a whole record.
+    """
+    covered: dict[tuple[int, int], str] = {}
+    for row_index, row in enumerate(table.rows):
+        column = 0
+        for cell in row.cells:
+            while (row_index, column) in covered:
+                column += 1
+            value = cell.text.strip().replace("\n", " ")
+            for down in range(max(1, cell.rowspan)):
+                for across in range(max(1, cell.colspan)):
+                    covered[(row_index + down, column + across)] = value
+            column += max(1, cell.colspan)
+    width = max((column for _, column in covered), default=-1) + 1
+    # A `rowspan` that reaches past the stored rows (a table continued on the next page)
+    # covers rows this table does not have; the cells it does have are still its rows.
+    return [
+        [covered.get((row_index, column), "") for column in range(width)]
+        for row_index in range(len(table.rows))
+    ]
+
+
+def table_rows(table: TableData, *, marked: bool = True) -> list[str]:
+    """Every row of `table` as a line: its cells, divided, empty cells dropped.
+
+    A merged cell repeats its value over the area it covers rather than leaving the rest
+    blank: a citation window shows one row, and a row whose heading was a `rowspan` above
+    it read as a number under nothing.
+    """
     rows: list[str] = []
-    for row in table.rows:
-        cells = [cell.text.strip().replace("\n", " ") for cell in row.cells]
-        line = CELL_DIVIDER.join(cell for cell in cells if cell)
+    for values in _table_grid(table):
+        line = CELL_DIVIDER.join(value for value in values if value)
         if line:
-            rows.append(line)
+            rows.append(f"{ROW_MARK}{line}" if marked else line)
     return rows
 
 
@@ -187,6 +226,7 @@ def plain_document(doc: Document) -> str:
 
 __all__ = [
     "CELL_DIVIDER",
+    "ROW_MARK",
     "plain_block",
     "plain_document",
     "plain_markup",

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 
 import { usePageImage } from '@/api/queries'
 import type { Page } from '@/api/types'
@@ -8,8 +7,10 @@ import { useBlobUrl } from '@/hooks/useBlobUrl'
 import { ApiError } from '@/lib/errors'
 import { pageLabel } from '@/lib/format'
 import { BLOCK_TYPE_WORD, BLOCK_TYPES } from '@/lib/corrections'
+import { blockReads } from '@/lib/document'
 import { regionBox, type RegionBox } from '@/lib/region'
 
+import { BlockTooltip } from './BlockTooltip'
 import { ScanViewer } from './ScanViewer'
 import { boxBetween, capturePointer, point, regionErrorMessage } from './scanInteraction'
 import { Button, CloseButton, ErrorNotice, Spinner } from './ui'
@@ -99,11 +100,31 @@ export function ScanPage({
   const dragRef = useRef<{ from: FractionRect; to: FractionRect } | null>(null)
   const expandRef = useRef<HTMLButtonElement | null>(null)
 
-  const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024
-  const windowHeight = typeof window !== 'undefined' ? window.innerHeight : 768
-  const isRight = cursor ? cursor.x > windowWidth * 0.65 : false
-  const isBottom = cursor ? cursor.y > windowHeight * 0.7 : false
+  const typeOptions = useMemo(() => {
+    const word = (type: string) => BLOCK_TYPE_WORD[type] ?? type
+    const known = BLOCK_TYPES.map((type) => ({ value: type, label: word(type) }))
+    if (pinned && !(BLOCK_TYPES as readonly string[]).includes(pinned.type)) {
+      return [...known, { value: pinned.type, label: word(pinned.type) }]
+    }
+    return known
+  }, [pinned])
 
+  const boxes = useMemo(
+    () =>
+      page.blocks.flatMap((block) => {
+        const rect = bboxFraction(block.bbox, page)
+        return rect ? [{ block, rect }] : []
+      }),
+    [page],
+  )
+
+  const active = useMemo(() => new Set(activeBlockIds), [activeBlockIds])
+  const marked = boxes.some(({ block }) => active.has(block.block_id))
+  const firstActive = boxes.find(({ block }) => active.has(block.block_id))?.block.block_id
+  const activeRef = useRef<SVGRectElement | null>(null)
+
+  // The popover for a pinned block: it scrolls into view and takes the keyboard, and Escape
+  // closes it. A popover that opens off-screen would look like a click that did nothing.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setConfirmDelete(false)
@@ -127,6 +148,20 @@ export function ScanPage({
     }
   }, [pinned])
 
+  const gone = image.error instanceof ApiError && [410, 415].includes(image.error.status)
+
+  // A page can be taller than the dock. Bring the cited line into view instead of making
+  // the reader hunt for an amber frame somewhere below the fold.
+  useEffect(() => {
+    if (!scrollToActive || !url || !firstActive) return
+    const frame = requestAnimationFrame(() =>
+      activeRef.current?.scrollIntoView({ block: 'nearest' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [scrollToActive, url, firstActive])
+
+  // A region a person drew opens with the words already read in it: the form starts from
+  // what was recognised, not from an empty box they would have to retype.
   useEffect(() => {
     if (region) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -149,40 +184,6 @@ export function ScanPage({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [region, onDismissRegion])
-
-  const typeOptions = useMemo(() => {
-    const word = (type: string) => BLOCK_TYPE_WORD[type] ?? type
-    const known = BLOCK_TYPES.map((type) => ({ value: type, label: word(type) }))
-    if (pinned && !(BLOCK_TYPES as readonly string[]).includes(pinned.type)) {
-      return [...known, { value: pinned.type, label: word(pinned.type) }]
-    }
-    return known
-  }, [pinned])
-
-  const boxes = useMemo(
-    () =>
-      page.blocks.flatMap((block) => {
-        const rect = bboxFraction(block.bbox, page)
-        return rect ? [{ block, rect }] : []
-      }),
-    [page],
-  )
-
-  const active = useMemo(() => new Set(activeBlockIds), [activeBlockIds])
-  const marked = boxes.some(({ block }) => active.has(block.block_id))
-  const firstActive = boxes.find(({ block }) => active.has(block.block_id))?.block.block_id
-  const activeRef = useRef<SVGRectElement | null>(null)
-  const gone = image.error instanceof ApiError && [410, 415].includes(image.error.status)
-
-  // A page can be taller than the dock. Bring the cited line into view instead of making
-  // the reader hunt for an amber frame somewhere below the fold.
-  useEffect(() => {
-    if (!scrollToActive || !url || !firstActive) return
-    const frame = requestAnimationFrame(() =>
-      activeRef.current?.scrollIntoView({ block: 'nearest' }),
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [scrollToActive, url, firstActive])
 
   const selected = region ? bboxFraction([region.x0, region.y0, region.x1, region.y1], page) : null
 
@@ -351,7 +352,7 @@ export function ScanPage({
                       y={rect.y}
                       width={rect.width}
                       height={rect.height}
-                      aria-label={block.text}
+                      aria-label={blockReads(block)}
                       data-block-id={block.block_id}
                       data-active={highlighted ? 'true' : undefined}
                       fill={
@@ -379,17 +380,21 @@ export function ScanPage({
                         setCursor(null)
                         setPinned({
                           id: block.block_id,
-                          text: block.text,
+                          text: blockReads(block),
                           type: block.type,
                           rect,
                         })
-                        setPinnedText(block.text)
+                        setPinnedText(blockReads(block))
                         setPinnedType(block.type)
                       }}
                       /* When drawing a region or when popover is open, tooltips stay out of the way. */
                       onPointerEnter={(event) => {
                         if (drag || pinned || region) return
-                        setHovered({ id: block.block_id, text: block.text, type: block.type })
+                        setHovered({
+                          id: block.block_id,
+                          text: blockReads(block),
+                          type: block.type,
+                        })
                         setCursor({ x: event.clientX, y: event.clientY })
                       }}
                       onPointerMove={(event) => {
@@ -402,7 +407,11 @@ export function ScanPage({
                       }}
                       onMouseEnter={(event) => {
                         if (drag || pinned || region) return
-                        setHovered({ id: block.block_id, text: block.text, type: block.type })
+                        setHovered({
+                          id: block.block_id,
+                          text: blockReads(block),
+                          type: block.type,
+                        })
                         setCursor({ x: event.clientX, y: event.clientY })
                       }}
                       onMouseMove={(event) => {
@@ -708,29 +717,9 @@ export function ScanPage({
       !region &&
       !drag &&
       hovered.text.trim().length > 0 &&
-      typeof document !== 'undefined'
-        ? createPortal(
-            <div
-              role="tooltip"
-              data-block-tooltip="true"
-              className="pointer-events-none fixed z-50 max-w-sm rounded-control border border-rule-strong bg-sheet p-2.5 text-caption text-ink shadow-pop transition-opacity duration-75 animate-fade-in"
-              style={{
-                left: isRight ? undefined : `${cursor.x + 14}px`,
-                right: isRight ? `${windowWidth - cursor.x + 14}px` : undefined,
-                top: isBottom ? undefined : `${cursor.y + 14}px`,
-                bottom: isBottom ? `${windowHeight - cursor.y + 14}px` : undefined,
-              }}
-            >
-              <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-rule pb-1">
-                <span className="rule-label">{BLOCK_TYPE_WORD[hovered.type] ?? hovered.type}</span>
-              </div>
-              <p className="whitespace-pre-wrap break-words font-serif text-small leading-5 text-ink">
-                {hovered.text}
-              </p>
-            </div>,
-            document.body,
-          )
-        : null}
+      typeof document !== 'undefined' ? (
+        <BlockTooltip text={hovered.text} type={hovered.type} at={cursor} />
+      ) : null}
     </div>
   )
 }
