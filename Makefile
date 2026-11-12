@@ -129,6 +129,17 @@ bench:
 		echo "bench: no bench tests; manual measurements live in docs/bench"; \
 	fi
 
+# Supply-chain mirror (sec5, ADR-0074 §7.7): the `security` CI workflow is the gate.
+# Locally the pip scanners always run; semgrep/trivy/gitleaks run only if installed.
+security: deps
+	uv run --with pip-audit pip-audit --strict
+	# waiver: sec5-supply-chain (2026-11-12, до 2027-02-12): --skip B324, см. таску.
+	uv run --with bandit bandit -r apps packages services -q --skip B324
+	cd $(UI) && npm run audit
+	@command -v semgrep >/dev/null && semgrep scan --config=p/python --config=p/security-audit --config=p/owasp-top-ten --error . || echo "security: semgrep not installed, CI covers it"
+	@command -v trivy >/dev/null && trivy fs --severity HIGH,CRITICAL --exit-code 1 . || echo "security: trivy not installed, CI covers it"
+	@command -v gitleaks >/dev/null && gitleaks detect --no-git --source . || echo "security: gitleaks not installed, CI covers it"
+
 # CI eval: replay OCR + the real layout chunker + deterministic stand-ins. No model, no DB.
 # The gate compares against the committed snapshot and fails on a drop beyond 2 pp.
 EVAL_SPEC := configs/experiments/smoke.yaml

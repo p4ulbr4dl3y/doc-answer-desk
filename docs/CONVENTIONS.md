@@ -138,6 +138,10 @@
    упаковка плагинов, мёртвые поля конфига; изменённые файлы внутри scope активной таски)
 9. `make e2e` (walking skeleton, герметичный: fake-плагины, без OCR/БД)
 10. `make eval` с порогами
+11. `security` (`.github/workflows/security.yml`): pip-audit, npm audit, bandit,
+    semgrep, trivy fs+image, gitleaks; гейт — ноль HIGH/CRITICAL. Waiver — только
+    запись в таске с датой и сроком + строка `# waiver: <task-id>` в месте
+    подавления; подавление без срока становится постоянным.
 
 Локально перед PR: `make check` (= 1-5 + 7 + 8; integration, e2e и eval — отдельные джобы).
 `make bench` — не гейт: запускает `-m bench`, если бенч-тесты есть.
