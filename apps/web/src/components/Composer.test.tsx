@@ -16,10 +16,11 @@ describe('Composer', () => {
   it('puts the way out where the send button was while the answer runs', () => {
     render(<Composer {...idle} pending onCancel={vi.fn()} />)
 
-    // The visible word is the accessible name (WCAG 2.5.3); the tooltip carries the rest.
+    // The square is decorative; the action keeps its name and the tooltip explains it.
     const stop = screen.getByRole('button', { name: 'Стоп' })
-    expect(stop).toHaveTextContent('Стоп')
+    expect(stop.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(stop).toHaveAttribute('title', 'Остановить ответ')
+    expect(stop).toHaveClass('w-11', 'md:w-9')
     // The wait has one action and no second progress line: the stage list above the answer
     // says what is happening, and a clock here counted the same seconds again.
     expect(screen.queryByText('Отвечаю…')).not.toBeInTheDocument()
@@ -45,6 +46,14 @@ describe('Composer', () => {
     expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
   })
 
+  it('shows work, not a dead stop action, when no cancel handler exists', () => {
+    render(<Composer {...idle} pending />)
+    expect(screen.queryByRole('button', { name: 'Стоп', hidden: true })).toBeNull()
+    const waiting = screen.getByRole('button', { name: 'Отвечаю…' })
+    expect(waiting).toBeDisabled()
+    expect(waiting).toHaveAttribute('aria-busy', 'true')
+  })
+
   it('keeps the send control mounted while the answer runs', () => {
     const onSubmit = vi.fn()
     const onCancel = vi.fn()
@@ -53,7 +62,9 @@ describe('Composer', () => {
     // The two controls trade `hidden` instead of replacing each other: a submit button that
     // appears inside the stop button's own click is what Chromium treats as the click target
     // afterwards, and the form would send the question the reader just stopped.
-    expect(screen.getByText('Спросить')).toBeInTheDocument()
+    const send = screen.getByLabelText('Спросить')
+    expect(send).not.toBeVisible()
+    expect(send).toHaveClass('w-11', 'md:w-9')
 
     fireEvent.click(screen.getByRole('button', { name: 'Стоп' }))
     expect(onCancel).toHaveBeenCalledTimes(1)

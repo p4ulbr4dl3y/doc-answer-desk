@@ -2,7 +2,8 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 
 import { ConfirmInline } from '@/components/ConfirmInline'
-import { Button, Checkbox } from '@/components/ui'
+import { NameEditActions } from '@/components/NameEditActions'
+import { Checkbox } from '@/components/ui'
 import { scrollBehavior } from '@/lib/scroll'
 import { BOUNDS } from '@/lib/wire'
 
@@ -109,12 +110,11 @@ export function DocumentHeader({
               className="field"
             />
           </label>
-          <Button type="submit" size="sm" disabled={renamingPending || !draft.trim()}>
-            {renamingPending ? 'Сохраняю…' : 'Сохранить'}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onCancelRename} disabled={renamingPending}>
-            Отмена
-          </Button>
+          <NameEditActions
+            onCancel={onCancelRename}
+            busy={renamingPending}
+            canSave={Boolean(draft.trim())}
+          />
         </form>
       ) : null}
 

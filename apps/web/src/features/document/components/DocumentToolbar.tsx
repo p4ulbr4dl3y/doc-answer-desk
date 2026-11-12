@@ -2,7 +2,8 @@ import type { ReactNode, RefObject } from 'react'
 
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { Confirm } from '@/components/Confirm'
-import { Button } from '@/components/ui'
+import { Icon } from '@/components/icons'
+import { Button, IconButton } from '@/components/ui'
 import { useCopy } from '@/hooks/useCopy'
 import { fileName } from '@/lib/format'
 import type { Panel } from '@/lib/popover'
@@ -119,28 +120,12 @@ export function DocumentToolbar({
     searchOpen && findBar ? (
       findBar
     ) : (
-      <Button
-        variant="ghost"
-        size="sm"
+      <IconButton
         aria-expanded={searchOpen}
-        aria-label="В тексте — поиск по документу"
-        title="Найти в тексте документа"
+        icon="search"
+        label="Найти в тексте документа"
         onClick={onToggleSearch}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          className="size-4"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
-        <span className="hidden sm:inline">В тексте</span>
-      </Button>
+      />
     )
 
   return (
@@ -176,17 +161,7 @@ export function DocumentToolbar({
               onClick={onToggleOutline}
               className={comparing ? '' : 'xl:hidden'}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                className="size-4"
-                aria-hidden="true"
-              >
-                <path d="M4 6h16M4 12h16M4 18h10" />
-              </svg>
+              <Icon name="outline" />
               <span className="hidden sm:inline">Содержание</span>
             </Button>
           ) : null}
@@ -214,14 +189,11 @@ export function DocumentToolbar({
             </Button>
           ) : null}
           {allowed && editing && !isEditing ? (
-            <Button
-              variant="ghost"
-              size="sm"
+            <IconButton
+              icon="pencil"
+              label={`Правка страницы ${currentPage + 1}`}
               onClick={() => editing.onOpenEditor(currentPage)}
-              title={`Правка страницы ${currentPage + 1}`}
-            >
-              Правка
-            </Button>
+            />
           ) : null}
           {isEditing && (
             <div className="hidden items-center gap-1.5 md:flex">

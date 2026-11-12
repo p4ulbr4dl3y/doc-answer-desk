@@ -48,8 +48,8 @@ export type ThinkingToggleProps = {
 /**
  * Switcher for the model's thinking (reasoning) mode: auto, on or off.
  *
- * Placed in the composer's left toolbar block. Compact on mobile (<390px)
- * where the prefix is omitted.
+ * Placed in the composer's left toolbar block. The sign names the control; the value
+ * stays visible at every width, and the accessible name keeps both (ADR-0107).
  */
 export function ThinkingToggle({
   value = 'auto',
@@ -241,10 +241,9 @@ export function ThinkingToggle({
         >
           <path d="M8 1.5 C8 5 11 8 14.5 8 C11 8 8 11 8 14.5 C8 11 5 8 1.5 8 C5 8 8 5 8 1.5 Z" />
         </svg>
-        <span className="inline-flex items-center gap-1">
-          <span>Мышление:</span>
-          <span>{currentOption.short}</span>
-        </span>
+        {/* The sign names the control; the value still distinguishes all three answers.
+            A reserved box keeps the send target still when the reader changes mode. */}
+        <span className="min-w-9 text-center">{currentOption.short}</span>
         <svg
           viewBox="0 0 12 8"
           fill="none"

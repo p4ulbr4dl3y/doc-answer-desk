@@ -7,7 +7,7 @@ import { AttachPanel, AttachedDocuments } from './attach'
 import { leftOffsetOf, roomAt } from './composerPlacement'
 import type { DocumentOption } from './DocumentPicker'
 import { ThinkingToggle, type ThinkingMode } from './ThinkingToggle'
-import { Button } from './ui'
+import { IconButton } from './ui'
 type ComposerProps = {
   value: string
   onChange: (value: string) => void
@@ -222,37 +222,18 @@ export function Composer({
           ) : (
             <>
               {offered.length > 0 ? (
-                <Button
-                  variant="ghost"
+                <IconButton
                   size="md"
                   ref={triggerRef}
                   aria-expanded={picker}
-                  aria-label="Прикрепить"
+                  icon="attach"
+                  label="Прикрепить"
                   title="Прикрепить документ"
-                  className="px-2.5 sm:px-3.5"
                   onClick={() => {
                     openPicker(triggerRef.current)
                     setPicker((open) => !open)
                   }}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    className="size-4"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M8 12.5l6.2-6.2a2.5 2.5 0 0 1 3.5 3.5l-7.4 7.4a4 4 0 0 1-5.7-5.7l7.1-7.1"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  {/* Under `sm` the toolbar shows only the icon, keeping all four controls
-                      on a single horizontal axis even on a 360px phone. */}
-                  <span className="hidden sm:inline">Прикрепить</span>
-                </Button>
+                />
               ) : null}
 
               <ThinkingToggle value={currentThinking} onChange={handleThinkingChange} />
@@ -274,21 +255,27 @@ export function Composer({
         {/* Both controls stay mounted, and only `hidden` moves between them. React swaps a
             button for another inside that button's own click handler, and Chromium resolves
             the click's activation behaviour after the handler returns: the click on «Стоп»
-            then lands on the `<Button type="submit">` that replaced it, submits the form and
+            then lands on the submit `IconButton` that replaced it, submits the form and
             starts the very question it stopped. Two stable nodes keep the clicked button in
             place, so stopping stays stopping. */}
-        <Button
-          variant="ghost"
-          onClick={onCancel}
-          disabled={!onCancel}
+        <IconButton
+          size="md"
+          icon="stop"
+          label={onCancel ? 'Стоп' : 'Отвечаю…'}
           title={onCancel ? 'Остановить ответ' : undefined}
+          busy={!onCancel}
+          onClick={onCancel}
           hidden={!pending}
-        >
-          {onCancel ? 'Стоп' : 'Отвечаю…'}
-        </Button>
-        <Button type="submit" disabled={blocked} hidden={pending}>
-          Спросить
-        </Button>
+        />
+        <IconButton
+          size="md"
+          type="submit"
+          variant="primary"
+          icon="send"
+          label="Спросить"
+          disabled={blocked}
+          hidden={pending}
+        />
       </div>
     </form>
   )

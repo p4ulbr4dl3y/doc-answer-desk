@@ -1,7 +1,8 @@
 import type { KeyView } from '@/api/types'
 import { ActionsMenu } from '@/components/ActionsMenu'
 import { ConfirmInline } from '@/components/ConfirmInline'
-import { Button, ErrorNotice } from '@/components/ui'
+import { NameEditActions } from '@/components/NameEditActions'
+import { ErrorNotice } from '@/components/ui'
 import { createdLabel, lastUsedLabel, rightsLabel, stateLabel, usageLine } from '@/lib/access'
 import { describeError } from '@/lib/errors'
 
@@ -103,12 +104,7 @@ export function KeyRow({
                   }}
                   className="field min-h-11 min-w-0 flex-1 md:min-h-8"
                 />
-                <Button type="submit" size="sm" disabled={update.isPending}>
-                  Сохранить
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setRenaming(null)}>
-                  Отмена
-                </Button>
+                <NameEditActions busy={update.isPending} onCancel={() => setRenaming(null)} />
               </form>
               {update.isError ? (
                 <p role="alert" className="mt-1 text-caption text-rust">

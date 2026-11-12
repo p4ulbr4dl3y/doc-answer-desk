@@ -1,20 +1,14 @@
+import { CopyButton } from './CopyButton'
 import { Button, CloseButton } from './ui'
 
 /**
- * The bar that speaks while a cell is picked.
- *
- * The mode used to name the cell and offer one act, "Копировать", and the whole table was
- * still the only way to take more than a cell: the reader who wanted the line their question
- * was about, or the column they were comparing down, had to take all of it and cut it up in
- * another program (ADR-0105). The three acts stand together because they are one decision -
- * how much of the table is leaving - and the text stays here, in the bar, rather than under
- * the cell: the arrows walk a table taller than the screen, and the bar has to stay put
- * while they do.
+ * The bar that speaks while a cell is picked. The cell uses the product's one copy
+ * feedback; row and column keep their words because they name different amounts of data,
+ * not three interchangeable copy buttons (ADR-0101, ADR-0107).
  */
 export function CellPick({
   where,
   text,
-  onCopy,
   onCopyRow,
   onCopyColumn,
   onClose,
@@ -23,7 +17,6 @@ export function CellPick({
   where: string
   /** The value of the picked cell, so the reader copies the right one. */
   text: string
-  onCopy: () => void
   onCopyRow: () => void
   onCopyColumn: () => void
   onClose: () => void
@@ -40,9 +33,13 @@ export function CellPick({
       </p>
       <span className="font-mono text-caption text-ink-faint max-md:hidden">↑↓←→</span>
       <div className="ml-auto flex flex-wrap items-center gap-1">
-        <Button variant="ghost" size="sm" onClick={onCopy}>
-          Копировать
-        </Button>
+        {/* A new pick is a new copy: the previous cell's tick must not speak for this one. */}
+        <CopyButton
+          resetKey={`${where}\u0000${text}`}
+          text={text}
+          idle="Копировать"
+          done="Ячейка скопирована"
+        />
         <Button variant="ghost" size="sm" aria-label="Копировать строку" onClick={onCopyRow}>
           Строку
         </Button>

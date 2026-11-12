@@ -51,7 +51,11 @@ describe('the key gate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Показать' }))
     // A paste that lost its tail looks exactly like a wrong key; this is the only way to tell.
     expect(field.type).toBe('text')
-    expect(screen.getByRole('button', { name: 'Скрыть' })).toBeDefined()
+    const hide = screen.getByRole('button', { name: 'Скрыть' })
+    expect(hide).toHaveAttribute('aria-pressed', 'true')
+    expect(hide).toHaveAttribute('title', 'Скрыть ключ доступа')
+    expect(hide.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(field).toHaveFocus()
   })
 
   it('puts the caret back in the field when the key is refused', async () => {

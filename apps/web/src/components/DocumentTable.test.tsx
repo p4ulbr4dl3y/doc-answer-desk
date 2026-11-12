@@ -214,18 +214,32 @@ describe('DocumentTable, cells', () => {
   })
 
   it('lets a reader take one value out of the table', async () => {
-    // Copying a cell on a phone used to mean retyping it from a screenshot: the row-level
-    // copy gave the whole table or nothing.
+    // The cell uses the same copy feedback as an answer; the sign still copies only the
+    // picked value, while the row and column actions keep their different scopes.
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
 
     await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
 
-    // The mode says what is picked and offers the copy; the ring is on the cell, not a button
-    // inside it - a button in the first cell read as "copy this one cell", not as a mode.
-    expect(screen.getByRole('button', { name: 'Копировать' })).toBeInTheDocument()
+    const copy = screen.getByRole('button', { name: 'Копировать' })
+    expect(copy.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByRole('status')).toHaveTextContent('«Показатель», строка 2')
     expect(document.querySelector('[data-cell="0-0"]')).toHaveClass('outline-marker')
+    await userEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Выручка'))
+    expect(screen.getByRole('button', { name: 'Ячейка скопирована' })).toBeInTheDocument()
+    expect(screen.getByText('Ячейка скопирована.')).toBeInTheDocument()
+
+    // Moving the pick does not carry the old tick onto a value that was never copied,
+    // and the button keeps focus so the arrow keys still belong to the table.
+    await userEvent.keyboard('{ArrowRight}')
+    const nextCopy = screen.getByRole('button', { name: 'Копировать' })
+    expect(nextCopy).toBe(copy)
+    expect(nextCopy).toHaveFocus()
+    expect(screen.queryByText('Ячейка скопирована.')).not.toBeInTheDocument()
   })
 
   it('takes the row and the column the picked cell stands in, under their names', async () => {

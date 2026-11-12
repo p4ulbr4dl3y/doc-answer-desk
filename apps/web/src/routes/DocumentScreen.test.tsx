@@ -185,7 +185,7 @@ describe('DocumentScreen view persistence', () => {
     const mounted = mountDocument('/corpus/doc-1')
 
     await screen.findByText('Оплата в течение 30 календарных дней.')
-    await userEvent.click(screen.getByRole('button', { name: 'Правка' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Правка страницы 1' }))
 
     const textarea = await screen.findByRole('textbox', { name: 'Текст блока 1' })
     await userEvent.type(textarea, ' Исправлено.')

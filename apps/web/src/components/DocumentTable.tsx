@@ -376,7 +376,6 @@ export function DocumentTable({
         <CellPick
           where={aimWhere}
           text={aimText}
-          onCopy={() => void copy(aimText)}
           onCopyRow={() => void copy(rowSlice(spreadGrid(rows), gridRow, header !== undefined))}
           onCopyColumn={() =>
             void copy(columnSlice(spreadGrid(rows), aimColumn, header !== undefined))

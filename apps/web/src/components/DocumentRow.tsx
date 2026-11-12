@@ -9,6 +9,8 @@ import { documentName, fileLabel, fileName, pagesLabel } from '@/lib/format'
 import { BOUNDS } from '@/lib/wire'
 
 import { HOVER_STEP } from './button'
+import { Icon } from './icons'
+import { NameEditActions } from './NameEditActions'
 
 type Props = {
   document: DocumentInfo
@@ -151,12 +153,7 @@ export function DocumentRow({
                 className="field min-h-11 bg-sheet px-2 md:min-h-9"
               />
             </label>
-            <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
-              {busy ? 'Сохраняю…' : 'Сохранить'}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={cancelEditing} disabled={busy}>
-              Отмена
-            </Button>
+            <NameEditActions onCancel={cancelEditing} busy={busy} canSave={Boolean(draft.trim())} />
             {/* The offer is made where the name is being decided, and only fills the field:
                 a heading with a misread letter is corrected before it is saved, not after. */}
             {offer && draft.trim() !== offer ? (
@@ -261,19 +258,7 @@ export function DocumentRow({
           title="Переименовать"
           className={`relative z-10 hidden shrink-0 items-center justify-center rounded-control text-ink-faint transition-colors duration-150 ease-out-quick can-hover:${HOVER_STEP} can-hover:text-ink md:flex md:size-8`}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="size-4"
-          >
-            <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" />
-            <path d="m14.5 5.5 4 4" />
-          </svg>
+          <Icon name="pencil" />
         </button>
       ) : null}
     </li>
