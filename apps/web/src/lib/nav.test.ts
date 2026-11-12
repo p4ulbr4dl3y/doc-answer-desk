@@ -5,6 +5,7 @@ import {
   readDraft,
   rememberDocumentPlace,
   rememberPlace,
+  returnsToPlace,
   takeDocumentPlace,
   takePlace,
   writeDraft,
@@ -103,5 +104,33 @@ describe('unsent composer drafts in sessionStorage', () => {
     }
     expect(readDraft(store, 'session:s2')).toBe('')
     expect(readDraft(store, 'session:extra-24')).toBe('вопрос 24')
+  })
+})
+
+describe('coming back', () => {
+  it('treats a reload and a browser Back as the same return', () => {
+    expect(returnsToPlace('reload')).toBe(true)
+    expect(returnsToPlace('back_forward')).toBe(true)
+    expect(returnsToPlace('navigate')).toBe(false)
+  })
+
+  it('reads a Back and a Forward inside the tab from the entry the router wrote', () => {
+    // A route change inside one tab reports `navigate` forever; the entry itself says
+    // whether this document has stood on it before, and that is the return.
+    const stub = (key: string) => {
+      Object.defineProperty(globalThis, 'history', {
+        value: { state: { key, __TSR_key: key } },
+        configurable: true,
+        writable: true,
+      })
+    }
+    stub('a') // the page the reader loaded
+    expect(returnsToPlace('navigate')).toBe(false)
+    stub('b') // a citation pushed a document
+    expect(returnsToPlace('navigate')).toBe(false)
+    stub('a') // Back
+    expect(returnsToPlace('navigate')).toBe(true)
+    stub('b') // Forward
+    expect(returnsToPlace('navigate')).toBe(true)
   })
 })

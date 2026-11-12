@@ -22,6 +22,12 @@ describe('citationPath', () => {
     expect(citationPath(citation)).toBe('/corpus/doc-1?page_from=0&page_to=2')
   })
 
+  it('lands on the blocks the citation was built from', () => {
+    expect(citationPath({ ...citation, block_ids: ['b1', 'b2'] })).toBe(
+      '/corpus/doc-1?page_from=0&page_to=2&blocks=b1%2Cb2',
+    )
+  })
+
   it('escapes an id that is not a bare path segment', () => {
     expect(citationPath({ ...citation, document_id: 'a/b c' })).toBe(
       '/corpus/a%2Fb%20c?page_from=0&page_to=2',
@@ -31,9 +37,11 @@ describe('citationPath', () => {
 
 describe('citationUrl', () => {
   it('becomes an address a person can paste into an email', () => {
-    expect(citationUrl(citation, 'http://127.0.0.1:5173')).toBe(
-      'http://127.0.0.1:5173/corpus/doc-1?page_from=0&page_to=2',
-    )
+    expect(citationUrl(citation)).toBe('/corpus/doc-1?page_from=0&page_to=2')
+  })
+
+  it("carries no origin: a pasted link opens on the reader's own server", () => {
+    expect(citationUrl(citation)).not.toContain('//')
   })
 })
 

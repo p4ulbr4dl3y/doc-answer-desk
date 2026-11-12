@@ -38,6 +38,7 @@ export function PageText({
   rereadLabel,
   seed,
   query,
+  citedBlocks,
   mode,
   scanAvailable,
   documentId,
@@ -71,6 +72,8 @@ export function PageText({
   rereadLabel?: string
   seed: readonly DraftBlock[] | undefined
   query: string
+  /** Blocks named by the citation that opened this page; empty means no highlight. */
+  citedBlocks?: readonly string[]
   mode: ViewMode
   scanAvailable: boolean
   documentId: string
@@ -120,6 +123,7 @@ export function PageText({
         <DocumentView
           blocks={blocks}
           query={query}
+          activeBlockIds={citedBlocks}
           mode={mode}
           onModeChange={onModeChange}
           scan={
@@ -127,7 +131,10 @@ export function PageText({
               ? {
                   documentId,
                   page,
-                  blockIds: [],
+                  // The scan highlights the cited blocks as well: the reader came for the
+                  // pixels of that passage, and a scan that draws them unmarked makes them
+                  // find their own text in a picture.
+                  blockIds: citedBlocks ?? [],
                   defaultMode: 'text',
                   expandable: true,
                   flat: true,

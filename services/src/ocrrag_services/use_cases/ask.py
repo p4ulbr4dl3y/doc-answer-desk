@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from ocrrag_core import Answer, ProgressSink, StoreFilter, Turn
+from ocrrag_core import Answer, AnswerCompleted, ProgressEvent, ProgressSink, StoreFilter, Turn
 
 from ..naming import named_citations
 from ..policy import (
@@ -90,6 +90,19 @@ async def ask(
     check_window(k, candidates)
     if max_per_document is not None:
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
+
+    def forward(event: ProgressEvent) -> None:
+        """Hold the answer back until its citations can name their documents.
+
+        A stream ends by publishing the turn's final event, so it has to leave this layer
+        already named: a client that printed it as it arrived showed every source as
+        «документ больше недоступен», which is the state reserved for a document that is
+        really gone. Every other event travels untouched, in order.
+        """
+        if isinstance(event, AnswerCompleted) or progress is None:
+            return
+        progress(event)
+
     answer = await service._pipeline.ask(
         query,
         merge_owner_filter(principal, flt),
@@ -98,8 +111,11 @@ async def ask(
         max_per_document=max_per_document,
         history=history,
         escalate=escalate,
-        progress=progress,
+        progress=forward,
     )
     # The name and page count of each cited document, read once here instead of once per
     # citation on the screen (`GET /pages` with a `0..0` window for a name).
-    return await named_citations(service, answer)
+    named = await named_citations(service, answer)
+    if progress is not None:
+        progress(AnswerCompleted(answer=named))
+    return named

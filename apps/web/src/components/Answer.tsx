@@ -5,8 +5,9 @@ import type { AnswerBodyPart } from '@/lib/answer'
 import { answerAsText, layoutAnswer, legacyAnswer } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
 import { deepSearchLabel } from '@/lib/escalation'
-import { citedPageLabel, formatTime } from '@/lib/format'
+import { formatTime } from '@/lib/format'
 import { OPTION_HOVER } from '@/lib/listbox'
+import { rowNumbers, sourceGroups, sourceName, sourcePage } from '@/lib/sourceView'
 
 import { AnswerText } from './AnswerText'
 import { CopyButton } from './CopyButton'
@@ -15,22 +16,22 @@ import { FirstRefusal, Refusal } from './Refusal'
 /** What a citation can say about its document without fetching the document itself. */
 export type DocumentRef = {
   title: string | null
+  /** The index says this document is gone: named as gone, not openable. */
   missing: boolean
+  /**
+   * A fragment of a live turn, shown before the answer named its sources. It is not a
+   * document that disappeared — nothing has been asked about this id yet — and saying so
+   * would be the screen inventing a verdict for a document it has not looked up.
+   */
+  unnamed?: boolean
   /** Page count, when the screen knows it; `1` means a page number adds nothing. */
   pages?: number
 }
-
-const GONE = 'Документ больше недоступен'
 
 /** The one way this app says "this is the one you are looking at". */
 const ACTIVE_ROW = 'bg-marker-soft/60 font-medium'
 
 const SOURCE_ROW = `flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}`
-
-function documentLabel(documents: Map<string, DocumentRef>, documentId: string): string {
-  const ref = documents.get(documentId)
-  return ref?.title ?? (ref?.missing ? GONE : 'Документ')
-}
 
 /**
  * One source in the list. The row is the source's number, its name and the page it came
@@ -43,17 +44,18 @@ function documentLabel(documents: Map<string, DocumentRef>, documentId: string):
  */
 function CitationRow({
   citation,
-  index,
   label,
   page,
+  pass,
   missing,
   active,
   onSelect,
 }: {
   citation: Citation
-  index: number
   label: string
   page: string
+  /** The number on the square: one, or the range when several citations share the row. */
+  pass: string
   missing: boolean
   active: boolean
   onSelect: (citation: Citation) => void
@@ -61,11 +63,12 @@ function CitationRow({
   const body = (
     <>
       <span
-        className={`flex size-6 shrink-0 items-center justify-center rounded-control border font-mono text-caption ${
+        aria-hidden="true"
+        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded-control border px-1 font-mono text-caption ${
           missing ? 'border-rule text-ink-faint' : 'border-ink bg-ink text-sheet'
         }`}
       >
-        {index + 1}
+        {pass}
       </span>
       <span className="min-w-0 flex-1">
         <span
@@ -166,18 +169,20 @@ export function Answer({
   const cut = truncated ?? /обрезано/u.test(text) // boundary-allow: WB02 ADR-0078
 
   /** "" for a one-page document: the page number is the whole document there. */
-  const pageOf = (citation: Citation) =>
-    citedPageLabel(citation, documents.get(citation.document_id)?.pages)
-
-  const sources = citations.map((citation) => {
+  const pageOf = (citation: Citation) => sourcePage(citation, documents)
+  // Two chunks of one page are one source: the list prints one row, and a copied answer
+  // prints one line, not the same address twice.
+  const groups = useMemo(() => sourceGroups(citations), [citations])
+  const sources = groups.map((group) => {
+    const { citation } = group
     const page = pageOf(citation)
-    const name = documentLabel(documents, citation.document_id)
+    const name = sourceName(documents, citation.document_id)
     const label = page ? `${name}, ${page}` : name
     // A copied answer has to stay checkable: every source carries the address of the
-    // pages it was taken from, so the reader can open the fragment, not just its title.
+    // pages and of the blocks it was taken from, so the reader opens the fragment itself.
     return documents.get(citation.document_id)?.missing
       ? label
-      : `${label} — ${citationUrl(citation, window.location.origin)}`
+      : `${label} — ${citationUrl(citation)}`
   })
   const copyText = answerAsText(parsed, sources)
   // A hand-off happened, whether it produced an answer or not: the reader is owed the
@@ -247,24 +252,26 @@ export function Answer({
           <div className="mt-4 border-t border-rule pt-3">
             <h3 className="rule-label">Источники</h3>
             <ol className="mt-1 divide-y divide-rule/70">
-              {citations.map((citation, index) => {
-                const ref = documents.get(citation.document_id)
-                const missing = ref?.missing === true
+              {groups.map((group) => {
+                const { citation, numbers } = group
+                // A source the answer named twice is still one place: the row is active
+                // while any citation that landed on it is open in the panel.
+                const active = citations.some(
+                  (item, index) =>
+                    numbers.includes(index + 1) &&
+                    (activeKeys?.has(citationKey(item)) ||
+                      activeKeys?.has(`${item.document_id}:${item.page_from}:${item.page_to}`) ||
+                      false),
+                )
                 return (
                   <CitationRow
-                    key={`${citation.chunk_id}-${index}`}
+                    key={group.key}
                     citation={citation}
-                    index={index}
-                    label={ref?.title ?? (missing ? GONE : 'Документ')}
+                    label={sourceName(documents, citation.document_id)}
                     page={pageOf(citation)}
-                    missing={missing}
-                    active={
-                      (activeKeys?.has(citationKey(citation)) ||
-                        activeKeys?.has(
-                          `${citation.document_id}:${citation.page_from}:${citation.page_to}`,
-                        )) ??
-                      false
-                    }
+                    pass={rowNumbers(numbers)}
+                    missing={documents.get(citation.document_id)?.missing === true}
+                    active={active}
                     onSelect={onSelect}
                   />
                 )

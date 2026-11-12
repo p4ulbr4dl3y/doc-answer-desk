@@ -57,12 +57,24 @@ const FUNCTION_WORDS = new Set([
   'этот',
 ])
 
-/** Past this share of a fragment, a highlight stops pointing and starts painting. */
-const TRIVIAL_SHARE = 0.5
+/**
+ * At this share of a fragment, a highlight stops pointing and starts painting.
+ *
+ * A claim is usually the page's own sentence, so overlap is the evidence working, not a
+ * highlighter gone haywire. What makes a sweep useless is the fragment having nothing *else*
+ * to say — almost every character of it is a word the claim used. Counted in characters, not
+ * in words: a claim that quotes a long clause accounts for most of the fragment's words
+ * while passing over its shorter ones, and a word count that lets "могут", "быть" and
+ * "какое-либо" clear the bar is measuring the plumbing of the sentence, not its terms.
+ */
+const TRIVIAL_SHARE = 0.9
 
 const MIN_TOKEN = 3
 
 const WORD = /[\p{L}\p{N}]/u
+
+/** The characters that carry meaning; a space is the same space whatever it separates. */
+const CONTENT = /[\p{L}\p{N}]/gu
 
 /**
  * The claim's own words, as stems. Unlike the search highlighter this keeps them apart: the
@@ -116,7 +128,7 @@ export type Overlap = {
   segments: Segment[]
   /** The two texts share no word: nothing to mark, and silence would look like a bug. */
   empty: boolean
-  /** Too much is shared: the claim is the fragment, and sweeping it says nothing. */
+  /** Almost all of it is shared: the claim is the fragment, and sweeping it says nothing. */
   trivial: boolean
 }
 
@@ -134,14 +146,18 @@ export function evidenceOverlap(claim: string, fragment: string): Overlap {
     new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(value)}`, 'iu').test(fragment),
   )
   const segments = markStems(fragment, shared)
+  // Counted in letters, not in characters: spaces and punctuation are the same text whichever
+  // words they separate, and counting them let a wash of an identical quote sit at 0.77.
+  const content = (text: string) => (text.match(CONTENT) ?? []).length
+  const total = content(fragment)
   const marked = segments.reduce(
-    (total, segment) => total + (segment.hit ? segment.text.length : 0),
+    (sum, segment) => sum + (segment.hit ? content(segment.text) : 0),
     0,
   )
   return {
     tokens: shared,
     segments,
     empty: shared.length === 0,
-    trivial: fragment.length > 0 && marked / fragment.length > TRIVIAL_SHARE,
+    trivial: total > 0 && marked / total >= TRIVIAL_SHARE,
   }
 }

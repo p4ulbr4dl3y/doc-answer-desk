@@ -165,6 +165,7 @@ export function SplitPanes({
                 rereadLabel={editing.rereadLabel}
                 seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
                 query={editing.query}
+                citedBlocks={editing.citedBlocks}
                 mode="text"
                 scanAvailable={false}
                 documentId={documentId}

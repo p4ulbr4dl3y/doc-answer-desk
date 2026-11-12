@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from litestar.testing import TestClient
@@ -273,3 +274,38 @@ def test_stream_failure_log_contains_only_hashed_request_id(tmp_path: Path) -> N
     warning.assert_called_once_with(
         "stream_failure request_hash=%s", hashlib.sha256(request_id.encode()).hexdigest()[:16]
     )
+
+
+def _wait_for_job(client: TestClient, job_id: str, timeout: float = 10.0) -> dict:
+    deadline = time.monotonic() + timeout
+    status: dict = {}
+    while time.monotonic() < deadline:
+        status = client.get(f"/jobs/{job_id}").json()
+        if status["state"] in {"done", "partial", "failed", "cancelled"}:
+            return status
+        time.sleep(0.01)
+    raise AssertionError(f"job {job_id} did not finish: {status}")
+
+
+def test_the_answer_frame_names_its_sources(tmp_path: Path) -> None:
+    """The last frame is what the screen prints, so it carries the names, not empty strings.
+
+    A frame whose citations arrived unnamed made every source read «документ больше
+    недоступен» on a live turn, and the journal only named them on the next read.
+    """
+    with _client(tmp_path) as client:
+        upload = client.post(
+            "/documents",
+            files={"file": ("act.txt", DOCS["act.txt"], "text/plain")},
+        )
+        assert upload.status_code == 202, upload.text
+        assert _wait_for_job(client, upload.json()["job_id"])["state"] == "done"
+        response = client.post("/v1/ask/stream", json={"query": "кто подписал акт"})
+        assert response.status_code == 200
+        frames = _sse_frames(response.content)
+
+    answer = next(payload for event, payload in frames if event == "answer")
+    citations = answer["answer"]["citations"]
+    assert citations, answer
+    assert {citation["document_title"] for citation in citations} == {"act.txt"}
+    assert {citation["page_count"] for citation in citations} == {1}

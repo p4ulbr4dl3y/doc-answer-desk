@@ -86,16 +86,23 @@ export function DocumentView({
   blocks,
   query,
   scan,
+  activeBlockIds,
   mode,
   onModeChange,
 }: {
   blocks: Block[]
   query: string
   scan?: PageScan | undefined
+  /**
+   * The blocks a citation names. They are marked in the text as well as in the scan: the
+   * text is the default view, so a page opened from a citation that highlighted only the
+   * scan showed nothing at all until the reader switched to it.
+   */
+  activeBlockIds?: readonly string[]
   mode?: ViewMode
   onModeChange?: (mode: ViewMode) => void
 }) {
-  const text = <TextBlocks blocks={blocks} query={query} />
+  const text = <TextBlocks blocks={blocks} query={query} activeBlockIds={activeBlockIds} />
   // A page with nothing to switch to does not mount the switch's machinery: the text
   // path stays hook-free, so a screen that shows fifty pages asks one question about one
   // of them, not fifty.

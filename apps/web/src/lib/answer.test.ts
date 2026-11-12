@@ -72,6 +72,23 @@ describe('legacyAnswer', () => {
   })
 })
 
+describe('piecesText with citations', () => {
+  it('does not leave a space where the citation marker was', () => {
+    // The copied answer is prose again: the marker is gone, and so is the gap it stood in.
+    const parsed = layoutAnswer(
+      [
+        { kind: 'text', text: 'Плата вносится не позднее 5-го числа ' },
+        { kind: 'citation', number: 1 },
+        { kind: 'text', text: '. Плата за первый месяц — авансом.' },
+      ],
+      CITATIONS as never,
+    )
+    expect(piecesText(parsed.body)).toBe(
+      'Плата вносится не позднее 5-го числа. Плата за первый месяц — авансом.',
+    )
+  })
+})
+
 describe('answerAsText', () => {
   it('puts the sources under the answer, numbered', () => {
     const parsed = layoutAnswer([{ kind: 'text', text: 'Ответ.' }], CITATIONS)

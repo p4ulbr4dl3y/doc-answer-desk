@@ -49,7 +49,13 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  server: { port: 5173, proxy },
+  server: {
+    port: 5173,
+    // A sandboxed preview reaches the dev server through its own host name; Vite refuses
+    // any Host it was not told about, and the page then fails before the app runs.
+    allowedHosts: ['.e2b.app'],
+    proxy,
+  },
   preview: { proxy },
   test: {
     // `lib/` is pure logic; a component test opts into jsdom with a `@vitest-environment`

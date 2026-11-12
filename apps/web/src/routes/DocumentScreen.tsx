@@ -7,7 +7,7 @@ import { DocumentHeader } from '@/features/document/components/DocumentHeader'
 import { FindBar, WindowNav } from '@/features/document/components/FindBar'
 import { DocumentToolbar } from '@/features/document/components/DocumentToolbar'
 import { OutlineRail } from '@/features/document/components/Outline'
-import { ReadingList, type PageEditing } from '@/features/document/components/ReadingList'
+import { ReadingList } from '@/features/document/components/ReadingList'
 import { SplitPanes } from '@/features/document/components/SplitPanes'
 import { useDocumentActions } from '@/features/document/hooks/useDocumentActions'
 import { useDocumentFind } from '@/features/document/hooks/useDocumentFind'
@@ -16,6 +16,7 @@ import { useDocumentPages } from '@/features/document/hooks/useDocumentPages'
 import { useDocumentPanels } from '@/features/document/hooks/useDocumentPanels'
 import { useDocumentPanes } from '@/features/document/hooks/useDocumentPanes'
 import { useOutlineItems, useOutlineReadingLine } from '@/features/document/hooks/useOutline'
+import { usePageEditing } from '@/features/document/hooks/usePageEditing'
 import { usePageEditor } from '@/features/document/hooks/usePageEditor'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
@@ -76,6 +77,7 @@ export function DocumentScreen() {
     windowed,
     pagesError: pages.isError,
     pagesData: pages.data,
+    blocks: search.blocks,
     canGoBack: () => router.history.canGoBack(),
     onBack: () => router.history.back(),
   })
@@ -100,41 +102,17 @@ export function DocumentScreen() {
 
   // One object because both readings of a page — the column and the split — need exactly
   // the same bookkeeping, and two copies of it would drift.
-  const editing: PageEditing = {
+  const editing = usePageEditing({
     allowed,
-    editing: editor.editing,
+    documentId,
+    editor,
     correctionsByPage,
-    saving: editor.saving,
-    restoring: editor.restoring,
-    rereading: editor.rereading,
-    rereadLabel: editor.rereadLabel,
-    rereadTitle: editor.rereadTitle,
-    seed: editor.seed,
-    query: find.query,
+    find,
+    citedBlocks: search.blocks,
     mode,
     scanAvailable,
-    documentId,
     onModeChange: panes.setViewMode,
-    onOpenEditor: editor.openEditor,
-    onSave: editor.savePage,
-    onCancel: editor.closeEditor,
-    onReload: editor.reloadPage,
-    onRestore: editor.restorePage,
-    onReread: editor.readAgain,
-    isDirty: editor.isDirty,
-    onDirtyChange: editor.setIsDirty,
-    leaveGuard: editor.leaveGuard,
-    onRegisterSave: editor.registerSave,
-    onSaveCurrent: editor.saveCurrent,
-    region: editor.region,
-    regionBusy: editor.recognizing,
-    regionError: editor.recognizeError,
-    regionTexts: editor.recognizing
-      ? []
-      : (editor.recognizeData?.blocks ?? []).map((block) => block.text),
-    onReadRegion: editor.readRegion,
-    onDismissRegion: editor.dismissRegion,
-  }
+  })
 
   // A document that is not there is a verdict, not a screen. It used to render the whole
   // apparatus around nothing: a title («Документ без названия») that named a document the

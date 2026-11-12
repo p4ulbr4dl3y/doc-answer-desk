@@ -5,8 +5,27 @@ import { charsLabel } from '@/lib/format'
 import { DocumentTable } from './DocumentTable'
 import { Text } from './Marker'
 
-/** A scanned page, read as a page: headings, paragraphs and real tables. */
-export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }) {
+/** A block a citation was built from: marked, not tinted like a search hit. */
+const CITED = 'cited-block'
+
+/**
+ * A scanned page, read as a page: headings, paragraphs and real tables.
+ *
+ * `activeBlockIds` is the citation the reader arrived on — the blocks the quoted fragment
+ * was cut from. They carry a wash and a margin rule for as long as the page is open, so the
+ * passage is found rather than searched for by eye.
+ */
+export function TextBlocks({
+  blocks,
+  query,
+  activeBlockIds,
+}: {
+  blocks: Block[]
+  query: string
+  activeBlockIds?: readonly string[]
+}) {
+  const cited = activeBlockIds && activeBlockIds.length > 0 ? new Set(activeBlockIds) : null
+  const mark = (block: Block) => (block.id && cited?.has(block.id) ? CITED : undefined)
   return (
     // The sheet is wider than a comfortable line; the text sits in its own measure.
     // Spacing is per block because a wrapped line is not a new paragraph: the page's own
@@ -25,7 +44,7 @@ export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
-              className="mt-5 scroll-mt-28 font-serif text-title tracking-[-0.01em] text-ink first:mt-0" // design-allow: R3 ADR-0038
+              className={`mt-5 scroll-mt-28 font-serif text-title tracking-[-0.01em] text-ink first:mt-0 ${mark(block) ?? ''}`} // design-allow: R3 ADR-0038
             >
               <Text value={block.text} query={query} />
             </h2>
@@ -37,7 +56,7 @@ export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
-              className={`mt-4 first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''}`}
+              className={`mt-4 first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''} ${mark(block) ?? ''}`}
             >
               <DocumentTable rows={block.rows} query={query} />
             </div>
@@ -49,7 +68,7 @@ export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }
               key={index}
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
-              className="mt-3 overflow-x-auto rounded-control border border-rule bg-paper px-3 py-2 font-mono text-small text-ink scroll-mt-28 first:mt-0"
+              className={`mt-3 overflow-x-auto rounded-control border border-rule bg-paper px-3 py-2 font-mono text-small text-ink scroll-mt-28 first:mt-0 ${mark(block) ?? ''}`}
             >
               <code>
                 <Text value={block.text} query={query} />
@@ -71,7 +90,7 @@ export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }
               id={block.id ? `block-${block.id}` : undefined}
               data-block-id={block.id}
               open={hit}
-              className={`group scroll-mt-28 ${gap}`}
+              className={`group scroll-mt-28 ${gap} ${mark(block) ?? ''}`}
             >
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-caption text-ink-soft md:min-h-9">
                 <span
@@ -94,7 +113,7 @@ export function TextBlocks({ blocks, query }: { blocks: Block[]; query: string }
             key={index}
             id={block.id ? `block-${block.id}` : undefined}
             data-block-id={block.id}
-            className={`prose-text scroll-mt-28 break-words ${gap}`}
+            className={`prose-text scroll-mt-28 break-words ${gap} ${mark(block) ?? ''}`}
           >
             <Text value={block.text} query={query} />
           </p>

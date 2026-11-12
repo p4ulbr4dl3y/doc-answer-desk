@@ -134,7 +134,10 @@ export function piecesText(pieces: AnswerPiece[]): string {
     pieces
       .map((piece) => ('text' in piece ? piece.text : ''))
       .join('')
-      // A citation marker is dropped here; the spaces on both sides must not double up.
+      // A citation marker is dropped here, and the space that separated it from the sentence
+      // has nothing left to separate: «…за расчётным .» is not how the sentence was written.
+      // Punctuation is pulled back onto the word it ends, before the doubled spaces collapse.
+      .replace(/[ \t]+(?=[.,;:!?…])/gu, '')
       .replace(/[ \t]{2,}/gu, ' ')
       .trim()
   )
