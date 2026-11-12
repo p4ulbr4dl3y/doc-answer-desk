@@ -72,6 +72,7 @@ export function FindBar({
             // the reader who typed the word should not have to reach for the pointer.
             if (event.key === 'Enter' && hits > 0) {
               event.preventDefault()
+              if (event.isComposing || event.keyCode === 229) return
               onJump(hit + (event.shiftKey ? -1 : 1))
             }
           }}
