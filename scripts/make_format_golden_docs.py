@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import zipfile
+from datetime import datetime
 from pathlib import Path
 
 from docx import Document as DocxDocument
@@ -199,6 +201,10 @@ def _make_docx() -> bytes:
 
 def _make_xlsx() -> bytes:
     wb = Workbook()
+    # Fixed core-properties dates: openpyxl stamps `now()` otherwise, breaking
+    # byte-determinism of the golden corpus across runs (ADR-0088).
+    wb.properties.created = datetime(2026, 11, 11, 0, 0, 0)
+    wb.properties.modified = datetime(2026, 11, 11, 0, 0, 0)
     ws = wb.active
     assert ws is not None
     ws.title = "Смета_2026"
@@ -222,8 +228,13 @@ def _make_xlsx() -> bytes:
 
     raw = io.BytesIO()
     wb.save(raw)
-    # Re-pack with fixed zip timestamps for byte-determinism
+    # Re-pack with fixed zip timestamps for byte-determinism. openpyxl also stamps
+    # `dcterms:modified` with `now()` at save time, so normalize both core-property
+    # dates to the fixed corpus date while re-packing.
     out = io.BytesIO()
+    stamp = re.compile(
+        rb"(<dcterms:(?:created|modified)[^>]*>)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(</dcterms:(?:created|modified)>)",
+    )
     with (
         zipfile.ZipFile(io.BytesIO(raw.getvalue()), "r") as zin,
         zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zout,
@@ -231,7 +242,10 @@ def _make_xlsx() -> bytes:
         for item in sorted(zin.infolist(), key=lambda i: i.filename):
             info = zipfile.ZipInfo(item.filename, date_time=(2026, 11, 11, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            zout.writestr(info, zin.read(item.filename))
+            payload = zin.read(item.filename)
+            if item.filename == "docProps/core.xml":
+                payload = stamp.sub(rb"\g<1>2026-11-11T00:00:00Z\g<2>", payload)
+            zout.writestr(info, payload)
     return out.getvalue()
 
 
