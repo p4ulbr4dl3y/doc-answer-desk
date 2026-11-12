@@ -86,7 +86,7 @@
 | [web-source-twins](tasks/web-source-twins.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
-## planned (6)
+## planned (5)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -95,7 +95,6 @@
 | [sec6-tenancy-acl](tasks/sec6-tenancy-acl.md) | arena |
 | [sec7-audit-trail](tasks/sec7-audit-trail.md) | arena |
 | [sec8-injection-defense](tasks/sec8-injection-defense.md) | arena |
-| [sec9-security-process](tasks/sec9-security-process.md) | arena |
 
 ## proposed (0)
 
