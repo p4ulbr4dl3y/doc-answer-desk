@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import pytest
-from helpers import DOC_TEXT, DOC_URI, make_registry, make_spec
+from helpers import DOC_TEXT, DOC_URI, default_options, make_registry, make_spec
 from ocrrag_core import (
     Answer,
     AnswerCompleted,
@@ -25,17 +25,33 @@ from ocrrag_core import (
     IngestStage,
     OcrOptions,
     Pipeline,
+    PipelineSpec,
     ProgressEvent,
     RawDoc,
     RetrieveOptions,
     SourceRef,
     StageOptions,
+    StageRef,
     StepStarted,
     StoreFilter,
 )
 from ocrrag_core.corrections import PageVersion, page_fingerprint
-from ocrrag_core.rules import ContextFits, DimMatch, _int_or_none
-from ocrrag_core.testing import FakeAnswerer, FakeConnector, FakeEmbedder, FakeOcr, FakeStore
+from ocrrag_core.rules import (
+    ContextFits,
+    DimMatch,
+    IngestCompleteness,
+    OcrOptionsSupported,
+    QueryCompleteness,
+    _int_or_none,
+)
+from ocrrag_core.testing import (
+    FakeAnswerer,
+    FakeConnector,
+    FakeEmbedder,
+    FakeOcr,
+    FakeRetriever,
+    FakeStore,
+)
 
 
 async def test_ingest_then_ask():
@@ -748,8 +764,15 @@ async def test_reread_page_keeps_the_reading_order_the_engine_declared():
 # a rule without a test is a claim nobody verified.
 
 
-class _TerminalAnswerer(FakeAnswerer):
+class _TerminalAnswerer:
     """A hop in the escalation chain that is not an answerer at all."""
+
+    name = "terminal"
+
+
+def test_ingest_completeness_missing_stages():
+    with pytest.raises(CapabilityMismatch, match="ingest pipeline is incomplete, missing stages"):
+        IngestCompleteness().apply(make_spec(), {"ocr": FakeOcr()})
 
 
 async def test_a_query_pipeline_needs_something_to_search():
@@ -759,6 +782,53 @@ async def test_a_query_pipeline_needs_something_to_search():
             make_spec(without=("connector", "ocr", "chunker", "store")),
             make_registry(),
         )
+
+
+def test_query_completeness_missing_query_stages():
+    with pytest.raises(CapabilityMismatch, match=r"query pipeline is incomplete, missing stages"):
+        QueryCompleteness().apply(make_spec(), {"answerer": FakeAnswerer(), "store": FakeStore()})
+
+
+def test_query_completeness_without_store_and_without_retriever():
+    with pytest.raises(
+        CapabilityMismatch, match=r"query pipeline needs a 'store' or a 'retriever'"
+    ):
+        QueryCompleteness().apply(
+            make_spec(), {"answerer": FakeAnswerer(), "embedder": FakeEmbedder()}
+        )
+
+
+async def test_a_query_pipeline_accepts_retriever_without_store():
+    spec = PipelineSpec(
+        corpus="test",
+        corpus_version="v1",
+        options=default_options(),
+        stages=(
+            StageRef(port="embedder", plugin="fake"),
+            StageRef(port="retriever", plugin="fake"),
+            StageRef(port="answerer", plugin="fake"),
+        ),
+    )
+    pipeline = await Pipeline.build(spec, make_registry())
+    try:
+        assert pipeline.part("retriever") is not None
+        assert pipeline.part("store") is None
+    finally:
+        await pipeline.aclose()
+
+
+def test_query_completeness_accepts_retriever_without_store():
+    QueryCompleteness().apply(
+        make_spec(),
+        {"answerer": FakeAnswerer(), "embedder": FakeEmbedder(), "retriever": FakeRetriever()},
+    )
+
+
+def test_query_completeness_accepts_store_without_retriever():
+    QueryCompleteness().apply(
+        make_spec(),
+        {"answerer": FakeAnswerer(), "embedder": FakeEmbedder(), "store": FakeStore()},
+    )
 
 
 def test_dim_match_needs_a_real_store_not_just_a_key_in_the_mapping():
@@ -775,6 +845,22 @@ def test_dim_match_needs_a_real_store_not_just_a_key_in_the_mapping():
         DimMatch().apply(make_spec(), {"embedder": FakeEmbedderPart(), "store": NotAStore()})
 
 
+def test_dim_match_rejects_non_plugin_store():
+    class NotAStore:
+        dim = 8
+
+    with pytest.raises(CapabilityMismatch, match="real embedder and store"):
+        DimMatch().apply(make_spec(), {"embedder": FakeEmbedder(), "store": NotAStore()})
+
+
+def test_dim_match_rejects_non_plugin_embedder():
+    class NotAnEmbedder:
+        dim = 8
+
+    with pytest.raises(CapabilityMismatch, match="real embedder and store"):
+        DimMatch().apply(make_spec(), {"embedder": NotAnEmbedder(), "store": FakeStore()})
+
+
 def test_dim_match_compares_the_two_declared_dims():
     class Store8:
         name = "eight"
@@ -789,6 +875,40 @@ def test_dim_match_compares_the_two_declared_dims():
     assert Store8.dim == 8
     with pytest.raises(CapabilityMismatch):
         DimMatch().apply(make_spec(), {"embedder": Embedder4(), "store": Store8()})
+
+
+def test_ocr_options_supported_rejects_non_plugin_ocr():
+    class NotAnOcr:
+        name = "not_ocr"
+
+    with pytest.raises(CapabilityMismatch, match="ocr-options-supported needs a real OCR engine"):
+        OcrOptionsSupported().apply(make_spec(), {"ocr": NotAnOcr()})
+
+
+def test_ocr_options_supported_rejects_unsupported_bbox():
+    class FlatOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"bbox": False})
+
+    with pytest.raises(CapabilityMismatch, match="bbox requested"):
+        OcrOptionsSupported().apply(make_spec(), {"ocr": FlatOcr()})
+
+
+def test_ocr_options_supported_rejects_unsupported_tables():
+    class TextOnlyOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"tables": False})
+
+    options = StageOptions(ocr=OcrOptions(tables=True))
+    with pytest.raises(CapabilityMismatch, match="tables requested"):
+        OcrOptionsSupported().apply(make_spec(options=options), {"ocr": TextOnlyOcr()})
+
+
+def test_ocr_options_supported_rejects_unsupported_languages():
+    class RussianOnlyOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"languages": ("ru",)})
+
+    options = StageOptions(ocr=OcrOptions(languages=("ru", "de")))
+    with pytest.raises(CapabilityMismatch, match="languages"):
+        OcrOptionsSupported().apply(make_spec(options=options), {"ocr": RussianOnlyOcr()})
 
 
 async def test_an_engine_without_bbox_cannot_be_asked_for_boxes():
@@ -830,6 +950,14 @@ async def test_respect_layout_needs_an_engine_that_has_a_layout():
         await Pipeline.build(make_spec(options=options), make_registry(ocr={"fake": FlatOcr}))
 
 
+def test_respect_layout_without_chunker_is_ignored():
+    class FlatOcr(FakeOcr):
+        capabilities = FakeOcr.capabilities.model_copy(update={"layout": False})
+
+    options = StageOptions(chunk=ChunkOptions(max_tokens=6, respect_layout=True))
+    OcrOptionsSupported().apply(make_spec(options=options), {"ocr": FlatOcr()})
+
+
 def test_every_answerer_in_the_escalation_chain_must_be_an_answerer():
     """A deeper hop fails on its own call, after the first answer was already paid for.
 
@@ -844,6 +972,23 @@ def test_every_answerer_in_the_escalation_chain_must_be_an_answerer():
     spec = make_spec()
     with pytest.raises(CapabilityMismatch, match="needs a real answerer"):
         ContextFits().apply(spec, {"answerer": FakeAnswerer(), "answerer:deep": Echo()})
+
+
+def test_context_fits_rejects_non_answerer_primary():
+    with pytest.raises(
+        CapabilityMismatch, match=r"context-fits needs a real answerer, got answerer\b"
+    ):
+        ContextFits().apply(make_spec(), {"answerer": _TerminalAnswerer()})
+
+
+def test_context_fits_rejects_non_answerer_in_escalation_chain():
+    with pytest.raises(
+        CapabilityMismatch, match=r"context-fits needs a real answerer, got answerer:second"
+    ):
+        ContextFits().apply(
+            make_spec(),
+            {"answerer": FakeAnswerer(), "answerer:second": _TerminalAnswerer()},
+        )
 
 
 def test_context_fits_skips_an_answerer_that_declares_no_window():

@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (46)
+## doing (43)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -50,7 +50,6 @@
 | [s2-store-pgvector](tasks/s2-store-pgvector.md) | session-2 |
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec2-token-lifecycle](tasks/sec2-token-lifecycle.md) | arena |
-| [test-critical-branch-parity](tasks/test-critical-branch-parity.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
