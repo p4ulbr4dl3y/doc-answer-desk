@@ -63,6 +63,7 @@ docker compose -f docker-compose.yml exec -T db pg_restore --list < "$DUMP" > /d
 echo "== stopping api (db stays up; restore is destructive and is not an exact replacement)"
 docker compose -f docker-compose.yml stop api web
 
+: "${OCRAG_ADMIN_PASSWORD:?set OCRAG_ADMIN_PASSWORD in .env (run scripts/db_roles.sql first)}"
 echo "== bootstrapping roles and schemas before pg_restore"
 docker compose -f docker-compose.yml exec -T \
   -e OCRAG_ADMIN_PASSWORD -e OCRAG_STORE_PASSWORD -e OCRAG_STATE_PASSWORD \
