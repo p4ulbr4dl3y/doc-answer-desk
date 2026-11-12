@@ -25,6 +25,7 @@ from ocrrag_session_jsonl import (
     ToolResultEvent,
     UserMessage,
 )
+from ocrrag_session_pg import PgSessionLog
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -149,6 +150,22 @@ async def test_list_title_falls_back_to_truncated_question(log) -> None:
     title = by_id[sid].title
     assert title.endswith("…")
     assert len(title) <= 61
+
+
+async def test_concurrent_first_use_applies_idempotent_ddl(log) -> None:
+    # Five fresh journals hit an empty-or-live schema at once: `CREATE TABLE IF NOT
+    # EXISTS` is not race-free, so the DDL runs under the shared `ocrrag:schema`
+    # advisory lock and every replica lands on the same tables.
+    journals = [PgSessionLog(DSN) for _ in range(5)]
+    try:
+        await asyncio.gather(*(journal.list_sessions() for journal in journals))
+        sid = session_id()
+        await journals[0].start(sid, namespace="ns", pipeline_hash="hash")
+        events = await journals[1].read(sid)
+        assert [event.seq for event in events] == [0]
+    finally:
+        for journal in journals:
+            await journal.aclose()
 
 
 async def test_concurrent_appends_keep_seq_unique(log) -> None:
