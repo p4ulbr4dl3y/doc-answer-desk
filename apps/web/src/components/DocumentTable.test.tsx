@@ -132,6 +132,78 @@ describe('DocumentTable, a box with more in it than it shows', () => {
   })
 })
 
+describe('DocumentTable, read by its columns', () => {
+  it('holds a column of short values on one line, so the browser can measure it', () => {
+    // The table is `auto`, and a column of one-word cells is only as wide as its widest
+    // word while nothing in it may wrap: "№" stops taking a fifth of the table (ADR-0104).
+    render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
+
+    const label = document.querySelector('[data-cell="0-0"] span')
+    const number = document.querySelector('[data-cell="0-1"] span')
+    expect(label?.className).toContain('whitespace-nowrap')
+    expect(number?.className).toContain('whitespace-nowrap')
+  })
+
+  it('lets a column of prose wrap: a sentence is not a wide word', () => {
+    const rows: TableRow[] = [
+      HEAD,
+      {
+        header: false,
+        cells: [
+          {
+            text: 'Аренда нежилого помещения в центре города',
+            colspan: 1,
+            rowspan: 1,
+            header: false,
+          },
+          { text: '120 000', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    render(<DocumentTable rows={rows} query="" />)
+
+    expect(document.querySelector('[data-cell="0-0"] span')?.className).not.toContain('nowrap')
+  })
+
+  it('marks the row where the table is added up, without moving the word', () => {
+    // The document prints "Итого:" in whatever cell its layout left free; the viewer says
+    // that the table ends and adds up, and leaves the document's own words where they stand.
+    const rows: TableRow[] = [
+      HEAD,
+      ...body('120 000'),
+      {
+        header: false,
+        cells: [
+          { text: '', colspan: 1, rowspan: 1, header: false },
+          { text: 'Итого:', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    render(<DocumentTable rows={rows} query="" />)
+
+    const cell = screen.getByRole('cell', { name: 'Итого:' })
+    expect(cell).toHaveClass('border-t-2', 'font-medium')
+    // Every row of the body is named: the pointer needs the row, not the hairline.
+    expect(document.querySelector('tbody tr')?.className).toContain('row-track')
+  })
+
+  it('does not call a remark a sum', () => {
+    const rows: TableRow[] = [
+      HEAD,
+      {
+        header: false,
+        cells: [
+          { text: 'Выручка', colspan: 1, rowspan: 1, header: false },
+          { text: 'Итого не совпало', colspan: 1, rowspan: 1, header: false },
+        ],
+      },
+    ]
+    render(<DocumentTable rows={rows} query="" />)
+
+    expect(screen.getByRole('cell', { name: 'Итого не совпало' })).not.toHaveClass('border-t-2')
+  })
+})
+
 describe('DocumentTable, cells', () => {
   it('lines up money with its unit and its dash', () => {
     render(<DocumentTable rows={[HEAD, ...body('120 000 руб.', '45 700,50 ₽', '—')]} query="" />)
@@ -154,6 +226,29 @@ describe('DocumentTable, cells', () => {
     expect(screen.getByRole('button', { name: 'Копировать' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('«Показатель», строка 2')
     expect(document.querySelector('[data-cell="0-0"]')).toHaveClass('outline-marker')
+  })
+
+  it('takes the row and the column the picked cell stands in, under their names', async () => {
+    // The mode used to take one cell or the whole table: the line a question was about, and
+    // the column it was compared down, could only be cut out in another program (ADR-0105).
+    const written: string[] = []
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text: string) => (written.push(text), Promise.resolve()) },
+      configurable: true,
+    })
+
+    render(<DocumentTable rows={[HEAD, ...body('120 000 руб.')]} query="" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Действия с таблицей' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Выбрать ячейку' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Копировать строку' }))
+    await waitFor(() => expect(written).toHaveLength(1))
+    expect(written[0]).toBe('Показатель\tСумма\nВыручка\t120 000 руб.')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Копировать столбец' }))
+    await waitFor(() => expect(written).toHaveLength(2))
+    expect(written[1]).toBe('Показатель\nВыручка')
   })
 
   it('picks the cell a finger taps, not only the one the arrows reach', async () => {

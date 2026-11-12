@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { tableGrid, toCsv, toMarkdown, toTsv, cellColumns } from './table'
+import { spreadGrid, tableGrid, toCsv, toMarkdown, toTsv, cellColumns } from './table'
 
 const SIMPLE = [
   { cells: [{ text: 'Срок' }, { text: 'Сумма' }] },
@@ -51,6 +51,41 @@ describe('tableGrid', () => {
   })
 })
 
+describe('spreadGrid', () => {
+  it('repeats a merged label over every slot the merge covers', () => {
+    // The page draws one label over five rows; a file has no merge to hold it, so the label
+    // travels with each of them (ADR-0105).
+    const grid = spreadGrid([
+      { cells: [{ text: 'Раздел 1', rowspan: 2 }, { text: 'Сумма' }] },
+      { cells: [{ text: '100' }] },
+    ])
+
+    expect(grid).toEqual([
+      ['Раздел 1', 'Сумма'],
+      ['Раздел 1', '100'],
+    ])
+  })
+
+  it('repeats a cell that spans both directions', () => {
+    const grid = spreadGrid([
+      { cells: [{ text: 'Блок', colspan: 2, rowspan: 2 }, { text: 'Кто' }] },
+      { cells: [{ text: 'Петров' }] },
+    ])
+
+    expect(grid).toEqual([
+      ['Блок', 'Блок', 'Кто'],
+      ['Блок', 'Блок', 'Петров'],
+    ])
+  })
+
+  it('stays inside the grid for a span wider than the table', () => {
+    expect(spreadGrid([{ cells: [{ text: 'A', colspan: 4, rowspan: 2 }] }])).toEqual([
+      ['A', 'A', 'A', 'A'],
+      ['A', 'A', 'A', 'A'],
+    ])
+  })
+})
+
 describe('toCsv', () => {
   it('starts with a BOM and separates fields with a semicolon', () => {
     expect(toCsv(SIMPLE)).toBe('\uFEFFСрок;Сумма\r\n30 дней;100 000')
@@ -80,8 +115,8 @@ describe('toTsv', () => {
     ).toBe('"до\tпосле"\t"первая\nвторая"\t"a""b"')
   })
 
-  it('uses the expanded grid, not the raw span list', () => {
-    expect(toTsv([{ cells: [{ text: 'A', colspan: 2 }, { text: 'B' }] }])).toBe('A\t\tB')
+  it('repeats the merged label, so a sorted file keeps its groups', () => {
+    expect(toTsv([{ cells: [{ text: 'A', colspan: 2 }, { text: 'B' }] }])).toBe('A\tA\tB')
   })
 })
 
@@ -93,7 +128,18 @@ describe('toMarkdown', () => {
   })
 
   it('pads a ragged row to the width of the table', () => {
-    expect(toMarkdown([{ cells: [{ text: 'A', colspan: 2 }] }])).toBe('| A |  |\n| --- | --- |')
+    expect(
+      toMarkdown([{ cells: [{ text: 'A' }, { text: 'B' }] }, { cells: [{ text: '1' }] }]),
+    ).toBe(['| A | B |', '| --- | --- |', '| 1 |  |'].join('\n'))
+  })
+
+  it('repeats a merged label, so the sorted table keeps its groups', () => {
+    expect(
+      toMarkdown([
+        { cells: [{ text: 'Раздел', colspan: 2 }] },
+        { cells: [{ text: 'а' }, { text: 'б' }] },
+      ]),
+    ).toBe(['| Раздел | Раздел |', '| --- | --- |', '| а | б |'].join('\n'))
   })
 
   it('escapes a pipe and turns a line break into a break marker', () => {
