@@ -54,6 +54,6 @@ dod:
 проверялись. До исправления тест float отличался на доли ULP, а тест вытеснения кэша
 выявил совпадающие mtime. Для обоих случаев есть проверки.
 
-Python 3.12/3.13, PostgreSQL integration, Docker, Paddle extra и GPU здесь не
+Python 3.12/3.13 (кроме unit+conformance ниже), PostgreSQL integration, Docker, Paddle extra и GPU здесь не
 запускались. Статус `doing` сохранён до прогона GitHub CI по новой матрице; Python 3.11 в workflow уже добавлен в этой ветке. Локально на 3.11/3.12/3.13 прогнан unit+conformance: везде 2557 passed, 3 skipped, 1 xfail; `make check` на 3.11 — ok. Точная правка для оператора —
 в [итоге сверки](../audits/2026-11-10-handoff.md#ci-добавить-python-311-вручную).
