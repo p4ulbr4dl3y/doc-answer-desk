@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (38)
+## doing (39)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -45,10 +45,11 @@
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec2-token-lifecycle](tasks/sec2-token-lifecycle.md) | arena |
 | [sec5-supply-chain](tasks/sec5-supply-chain.md) | arena |
+| [sec6-tenancy-acl](tasks/sec6-tenancy-acl.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
-## review (24)
+## review (25)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -71,18 +72,17 @@
 | [s2-lexical-bm25](tasks/s2-lexical-bm25.md) | session-2 |
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
+| [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-source-twins](tasks/web-source-twins.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
-## planned (4)
+## planned (1)
 
 | Задача | Owner в карточке |
 |---|---|
-| [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
-| [sec6-tenancy-acl](tasks/sec6-tenancy-acl.md) | arena |
 | [sec8-injection-defense](tasks/sec8-injection-defense.md) | arena |
 
 ## proposed (0)
