@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (39)
+## doing (38)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -47,9 +47,8 @@
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec2-token-lifecycle](tasks/sec2-token-lifecycle.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
-| [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
-## review (21)
+## review (20)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -61,7 +60,6 @@
 | [ocr-ingest-quality-gate](tasks/ocr-ingest-quality-gate.md) | arena |
 | [ocr-scan-preprocessing](tasks/ocr-scan-preprocessing.md) | arena |
 | [ocr-thorough-on-request](tasks/ocr-thorough-on-request.md) | arena |
-| [queue-screen-polish](tasks/queue-screen-polish.md) | arena |
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
 | [s1-golden-set-v1](tasks/s1-golden-set-v1.md) | session-2 |
@@ -73,7 +71,7 @@
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
-| [web-source-twins](tasks/web-source-twins.md) | arena |
+| [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
 ## planned (5)
 

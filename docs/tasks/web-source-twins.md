@@ -9,7 +9,7 @@ scope:
   - apps/web/src/components/SourcePicker.test.tsx
   - apps/web/src/components/SourceLine.tsx
 depends_on: [s1-connector-multi]
-status: review
+status: done
 dod:
   - twin-rows-print-their-address
   - missing-sentence-names-the-twin
@@ -40,3 +40,18 @@ dod:
 ## DoD
 `npm run test`, `lint`, `typecheck`, `format`, `make design`, `make web-size`,
 `make web-boundary` зелёные.
+
+## Проверено (2026-11-12, Python 3.11.2)
+
+- `make ui-check` — зелёный целиком: сгенерированные `schema.d.ts`/`wire.ts` актуальны,
+  `design`, `web-size`, `web-boundary`, `prettier`, `eslint`, `tsc`, `vitest`
+  (865 тестов, 100 файлов), `vite build`. `make check` — зелёный.
+- Оба правила держат тесты: `apps/web/src/lib/sources.test.ts:7-38` (адрес печатается
+  только близнецам и только над показанными строками, общий префикс срезается) и
+  `sources.test.ts:40-56` (`sourceNames` отдаёт имя, а при совпадении имён — весь адрес).
+- Вызовы: `SourcePicker.tsx:73` (`sourceAddresses`), `Uploads.tsx` (тот же), предложение об
+  отсутствующих — `SourceLine.tsx:288` (`sourceNames`), поэтому «в папке их больше нет»
+  называет близнецов адресом.
+- **Не проверено:** у `SourceLine` нет компонентного теста, так что формулировка
+  предложения целиком не утверждается — только правило имён под ней; браузерный прогон
+  (`make ui-e2e`) невозможен в этой среде (Chromium не скачивается).

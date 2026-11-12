@@ -24,7 +24,7 @@ scope:
   - apps/web/src/components/VerificationDock.tsx
   - docs/tasks/web-snippet-plain.md
 depends_on: [web-answer-normalized]
-status: doing
+status: review
 dod:
   - snippet-is-plain-text
   - page-block-has-plain-twin
@@ -142,3 +142,27 @@ HTML в текст: `plain_markup` (теги, сущности, `##`-марке�
   относится, тест не правился.
 - Порог «три числа через `·`» на строке из реального корпуса проверен на фикстуре
   (`test_plain.py`, `test_search_snippet.py`), а не на живом документе.
+
+## Сверка с DoD (2026-11-12, Python 3.11.2)
+
+`make check` и `make ui-check` — зелёные целиком; `snippet-is-plain-text`,
+`page-block-has-plain-twin` и `table-rendered-from-cells` подтверждены: `core/plain.py`
+(`plain_markup`, `table_rows`, `plain_text`, `plain_block`, `plain_document`),
+`snippet_plain`/`text_plain` в `services/search_views.py` и `page_views.py`,
+`apps/web/src/lib/snippet.test.ts:6` фиксирует строку `Долг · 307 · 269` с неразрывными
+пробелами.
+
+`flatten-markup-deleted` выполнено по существу (`flattenMarkup` нет), но **не по букве DoD**:
+`grep -rn "flattenMarkup|<tr" apps/web/src` не пуст, и остатков три вида:
+
+1. `components/DocumentTable.tsx:101,123` — JSX-таблица, которую экран *рисует*; это не разбор
+   чужой разметки.
+2. `lib/document.test.ts:183`, `lib/snippet.test.ts:57-83` — фикстуры.
+3. `lib/snippet.ts` — `legacySnippet`, ветка для фрагмента, записанного до появления поля
+   (старые сессии в сторе). В тесте она помечена как «единственное место, которое ещё знает,
+   что такое `<tr>`, и существует, чтобы быть удалённым».
+
+Пункт 3 — решение, а не недоделка: удалять ли совместимость со старыми записями, решает
+человек (сколько живых сторов ещё несут фрагменты без `snippet_plain`). Поэтому карточка
+переведена в `review`, а не в `done`: остаётся выбрать — удалить `legacySnippet` и сузить
+DoD-грep до `flattenMarkup`, или оставить ветку и записать её в DoD как исключение.
