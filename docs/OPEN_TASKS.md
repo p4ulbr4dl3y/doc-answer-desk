@@ -53,7 +53,6 @@
 | [test-critical-branch-parity](tasks/test-critical-branch-parity.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
-| [web-wire-vocab](tasks/web-wire-vocab.md) | arena |
 
 ## review (24)
 

@@ -23,7 +23,7 @@ scope:
   - apps/web/src/components/LiveSteps.test.tsx
   - docs/tasks/web-wire-vocab.md
   - docs/adr/0077-web-vocabulary-is-generated.md
-status: doing
+status: done
 dod:
   - vocabulary-generated-from-python
   - ui-check-fails-on-stale-vocabulary
