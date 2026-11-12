@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { coverOwnCard, panelAnchor, roomAround, stickyTopInset } from './popover'
+import { coverOwnCard, panelAnchor, panelShift, roomAround, stickyTopInset } from './popover'
 
 /** A box measured in a window of the given height. jsdom has no layout, so it is faked. */
 function box(top: number, bottom: number, windowHeight: number): DOMRect {
@@ -113,5 +113,27 @@ describe('panelAnchor', () => {
     const anchor = panelAnchor(trigger, row, 360, 352)
     expect(anchor.width).toBe(328)
     expect(anchor.offset).toBe(6)
+  })
+})
+
+describe('panelShift', () => {
+  it('leaves a panel that already fits alone', () => {
+    expect(panelShift(400, 176, 1280)).toBe(0)
+  })
+
+  it('slides a panel back from the right edge of the window', () => {
+    expect(panelShift(1240, 176, 1280)).toBe(-144)
+  })
+
+  it('slides a panel in from the left edge instead of letting it start outside', () => {
+    expect(panelShift(4, 176, 1280)).toBe(4)
+  })
+
+  it('stops at the left margin for a panel wider than the window', () => {
+    expect(panelShift(300, 1400, 1280)).toBe(-292)
+  })
+
+  it('says nothing about a panel that has not been measured', () => {
+    expect(panelShift(0, 0, 1280)).toBe(0)
   })
 })
