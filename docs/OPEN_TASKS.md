@@ -5,14 +5,12 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (11)
+## doing (9)
 
 | Задача | Owner в карточке |
 |---|---|
 | [d10-browser-smoke](tasks/d10-browser-smoke.md) | arena |
 | [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
-| [fmt2-pdf-scan](tasks/fmt2-pdf-scan.md) | arena |
-| [fmt9-crosscutting](tasks/fmt9-crosscutting.md) | arena |
 | [s1-golden-set](tasks/s1-golden-set.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
