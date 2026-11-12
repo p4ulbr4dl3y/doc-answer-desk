@@ -49,7 +49,7 @@
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
-## review (23)
+## review (21)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -65,7 +65,6 @@
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
 | [s1-golden-set-v1](tasks/s1-golden-set-v1.md) | session-2 |
-| [s1-heading-offer](tasks/s1-heading-offer.md) | arena |
 | [s1-job-units](tasks/s1-job-units.md) | arena |
 | [s1-one-way-in](tasks/s1-one-way-in.md) | arena |
 | [s1-session-log-v2](tasks/s1-session-log-v2.md) | session-1 |
@@ -73,7 +72,6 @@
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
-| [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-source-twins](tasks/web-source-twins.md) | arena |
 
