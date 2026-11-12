@@ -8,7 +8,7 @@ scope:
   - packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py
   - docs/tasks/s1-llm-usage-details.md
 depends_on: [s1-llm-client, s1-answerer-escalation]
-status: doing
+status: done
 dod: [reasoning-parsed, usage-details-parsed, cost-kept, plugins-report-them, tests-green]
 ---
 
@@ -42,3 +42,12 @@ dod: [reasoning-parsed, usage-details-parsed, cost-kept, plugins-report-them, te
 - `cached_tokens`/`reasoning_tokens`/`cost_usd` доезжают до `Answer.attrs`;
 - тесты на оба имени поля, на нестроковое значение, на «цены нет» и «цена ноль»;
 - `make lint arch typecheck` и пакетные тесты зелёные.
+
+## Итог
+
+Закрыто 2026-11-12 по DoD. Все критерии проверены:
+- `reasoning-parsed`: `Reply.reasoning`, `Delta.reasoning`, `accumulate_stream`, парсинг `reasoning_content` и `reasoning` без утечки в `content`.
+- `usage-details-parsed`: `Usage` содержит `cached_tokens`, `reasoning_tokens`, `cost_usd`, `list_cost_usd`.
+- `cost-kept`: разделение отсутствия цены (`None`) и бесплатного вызова (`0.0`).
+- `plugins-report-them`: плагины `plain` и `agent` транслируют метрики в `Answer.attrs`.
+- `tests-green`: тесты `test_chat_client.py` и `test_stream.py` зелёные, `make check` проходит.
