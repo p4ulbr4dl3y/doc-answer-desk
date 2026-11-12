@@ -7,8 +7,9 @@ putting them in one module is what keeps a second adapter from inventing its own
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import TypeGuard
 
-from ocrrag_core import ConfigError, StoreFilter
+from ocrrag_core import ConfigError, Document, StoreFilter
 
 from ..policy import (
     MAX_DOCUMENT_ATTR_CHARS,
@@ -19,7 +20,12 @@ from ..policy import (
     MAX_SEARCH_CANDIDATES,
     MAX_SEARCH_K,
     MIN_SEARCH_K,
+    OWNER_ATTR,
+    PUBLIC_OWNER,
+    can_see,
 )
+from ..principal import Principal
+from ..views import DocumentNotFound
 
 
 def check_query(query: str) -> None:
@@ -71,3 +77,34 @@ def _check_page(name: str, value: int | None) -> None:
     is a caller bug, not an empty window."""
     if value is not None and value < 0:
         raise ConfigError(f"{name} must be >= 0")
+
+
+def _is_visible(document: Document | None, principal: Principal) -> TypeGuard[Document]:
+    """Whether this caller may observe the document: present and not another's."""
+    return document is not None and can_see(principal, document.attrs.get(OWNER_ATTR))
+
+
+def _visible_document(
+    principal: Principal, document: Document | None, document_id: str
+) -> Document:
+    """The document this caller may observe, or a 404 with no oracle for the owner."""
+    if not _is_visible(document, principal):
+        raise DocumentNotFound(document_id)
+    return document
+
+
+def _require_owner_or_admin(principal: Principal, owner: str | None) -> None:
+    """`ingest` without `corpus:admin` governs only its own documents (ADR-0075)."""
+    if principal.is_corpus_admin():
+        return
+    if owner != principal.subject:
+        # Indistinguishable from a missing document: no 403 oracle for the owner.
+        raise DocumentNotFound("document not found")
+
+
+def _check_owner_write(principal: Principal, attrs: Mapping[str, str]) -> None:
+    """`owner` is stamped by the server: only `corpus:admin` may mark public (F-20)."""
+    if OWNER_ATTR not in attrs:
+        return
+    if not principal.is_corpus_admin() or attrs[OWNER_ATTR] != PUBLIC_OWNER:
+        raise ConfigError(f"{OWNER_ATTR!r} is reserved and cannot be set")

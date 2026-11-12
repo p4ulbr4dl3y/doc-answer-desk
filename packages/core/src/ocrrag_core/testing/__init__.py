@@ -273,6 +273,14 @@ class FakeEmbedder:
         return vectors
 
 
+def _filter_attrs_match(stored: Mapping[str, str], wanted: Mapping[str, str]) -> bool:
+    """Exact match, except reserved `owner` also matches `*` (ADR-0075; cf. pgvector `where`)."""
+    for key, value in wanted.items():
+        if stored.get(key) != value and (key != "owner" or stored.get("owner") != "*"):
+            return False
+    return True
+
+
 class FakeStore:
     """Brute-force cosine store in a dict."""
 
@@ -324,11 +332,7 @@ class FakeStore:
                 continue
             if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
                 continue
-            if (
-                flt
-                and flt.attrs
-                and any(item.chunk.attrs.get(key) != value for key, value in flt.attrs.items())
-            ):
+            if flt and flt.attrs and not _filter_attrs_match(item.chunk.attrs, flt.attrs):
                 continue
             score = sum(a * b for a, b in zip(vec, item.embedding, strict=True))
             scored.append(Hit(chunk=item.chunk, score=score, score_kind="cosine"))
@@ -543,11 +547,7 @@ class FakeStore:
                 continue
             if flt and flt.document_ids and item.chunk.document_id not in flt.document_ids:
                 continue
-            if (
-                flt
-                and flt.attrs
-                and any(item.chunk.attrs.get(key) != value for key, value in flt.attrs.items())
-            ):
+            if flt and flt.attrs and not _filter_attrs_match(item.chunk.attrs, flt.attrs):
                 continue
             chunk_tokens = _tokens(item.chunk.text)
             overlap = len(query_tokens & set(chunk_tokens))

@@ -286,8 +286,8 @@ class PipelineService:
             attrs=attrs,
         )
 
-    async def document_label(self, document_id: str) -> str:
-        return await document_use_cases.document_label(self, document_id)
+    async def document_label(self, principal: Principal, document_id: str) -> str:
+        return await document_use_cases.document_label(self, principal, document_id)
 
     async def document_review(self, principal: Principal, document_id: str) -> DocumentReview:
         return await page_use_cases.document_review(self, principal, document_id)

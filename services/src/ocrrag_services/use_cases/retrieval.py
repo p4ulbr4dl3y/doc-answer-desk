@@ -13,7 +13,7 @@ from ocrrag_core import ConfigError, apply_page_versions, document_display_name
 
 from ..models import SourceBytes
 from ..page_views import page_readings
-from ..policy import MAX_READ_CHUNKS
+from ..policy import MAX_READ_CHUNKS, can_see, tenant_scope_owner
 from ..principal import Principal
 from ..views import DocumentChunk, DocumentChunks, DocumentPages, PageView
 from .checks import _check_page
@@ -45,6 +45,9 @@ async def document_chunks(
     _check_page("page_to", page_to)
     if page_from is not None and page_to is not None and page_to < page_from:
         raise ConfigError("page_to must be >= page_from")
+    tenant_scope_owner(principal)
+    if not can_see(principal, await _owner_of(service, document_id)):
+        return DocumentChunks(namespace=service.namespace, document_id=document_id)
     window = await service._pipeline.document_chunks(
         document_id, page_from=page_from, page_to=page_to
     )
@@ -85,7 +88,10 @@ async def document_pages(
         raise ConfigError("page_to must be >= page_from")
     # The stat carries the total page count the store kept, so a window can be read
     # without losing the number the reader navigates (PERF-12).
+    tenant_scope_owner(principal)
     stat = await service._pipeline.document_stat(document_id)
+    if not can_see(principal, stat.attrs.get("owner") if stat is not None else None):
+        return DocumentPages(namespace=service.namespace, document_id=document_id)
     document = await service._pipeline.document(document_id, page_from=page_from, page_to=page_to)
     if document is None:
         return DocumentPages(namespace=service.namespace, document_id=document_id)
@@ -146,10 +152,16 @@ async def document_raw(
     principal.require("search")
     if not document_id:
         raise ConfigError("document_id is empty")
-    data, media_type, digest = await _source_bytes(service, document_id)
+    data, media_type, digest = await _source_bytes(service, principal, document_id)
     return SourceBytes(
         document_id=document_id,
         data=data,
         media_type=media_type,
         content_hash=digest,
     )
+
+
+async def _owner_of(service: PipelineService, document_id: str) -> str | None:
+    """The stored owner of one document, or None when the store never saw it."""
+    stat = await service._pipeline.document_stat(document_id)
+    return stat.attrs.get("owner") if stat is not None else None

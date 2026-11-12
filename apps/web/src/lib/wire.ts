@@ -191,6 +191,7 @@ export const PROVENANCE_ATTRS = [
   'frontmatter_keys',
   'mode',
   'ocr',
+  'owner',
   'recovered_blocks',
   'retried_truncated_pages',
   'rotated_deg',

@@ -232,7 +232,7 @@ async def test_a_re_read_names_the_document_the_way_a_person_does(tmp_path: Path
         document_id = await ingested(tmp_path, service)
         await service.update_document_meta(LOCAL_PRINCIPAL, document_id, title="Мой договор")
 
-        label = await service.document_label(document_id)
+        label = await service.document_label(LOCAL_PRINCIPAL, document_id)
 
     # A job card shows this; a content hash is not a name a person recognises.
     assert label == "Мой договор"

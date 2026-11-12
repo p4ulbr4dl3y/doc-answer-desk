@@ -12,6 +12,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from ocrrag_core import current_tenant_owner
 from ocrrag_core.types import (
     ChunkVec,
     Document,
@@ -180,13 +181,17 @@ async def replace_document(
         table=sql.Identifier(schema.table(store))
     )
     documents = sql.Identifier(schema.documents_table(store))
+    # ADR-0075: the fence is a WITH CHECK, so the seed row must carry the claim as
+    # its owner from birth; the canonical write below overwrites the tags, not this.
+    claim = current_tenant_owner.get()
+    seed_attrs = json.dumps({"owner": claim}, ensure_ascii=False) if claim else "{}"
     read_arrival = sql.SQL(
         "SELECT created_at FROM {documents} WHERE ns = %s AND document_id = %s FOR UPDATE"
     ).format(documents=documents)
     replace_source = sql.SQL(
         """
-        INSERT INTO {documents} (ns, document_id, source, created_at)
-        VALUES (%s, %s, %s, COALESCE(%s::timestamptz, now()))
+        INSERT INTO {documents} (ns, document_id, source, created_at, attrs)
+        VALUES (%s, %s, %s, COALESCE(%s::timestamptz, now()), %s::jsonb)
         ON CONFLICT (ns, document_id) DO UPDATE SET source = EXCLUDED.source
         """
     ).format(documents=documents)
@@ -198,7 +203,7 @@ async def replace_document(
             await canonical.delete_canonical(store, cur, ns, document_id)
             if rows:
                 arrival = kept[0] if kept else None
-                await cur.execute(replace_source, (ns, document_id, source, arrival))
+                await cur.execute(replace_source, (ns, document_id, source, arrival, seed_attrs))
                 if document is not None:
                     await canonical.write_document(store, cur, ns, document)
         await store._insert_rows(conn, rows)
@@ -256,13 +261,19 @@ async def _refresh_stats(
     pairs = sorted({(str(row[0]), str(row[2])) for row in rows})
     if not pairs:
         return
+    # ADR-0075: `ON CONFLICT DO UPDATE` checks the proposed row before the arbiter
+    # runs, so the counters-only insert must seed the claim as its owner too — the
+    # update then keeps the stored tags, it never widens them.
+    claim = current_tenant_owner.get()
+    seed = json.dumps({"owner": claim}, ensure_ascii=False) if claim else "{}"
     stmt = sql.SQL(
         """
         INSERT INTO {documents} (
-            ns, document_id, chunk_count, chunk_page_from, chunk_page_to, chunk_len_sum
+            ns, document_id, chunk_count, chunk_page_from, chunk_page_to, chunk_len_sum,
+            attrs
         )
         SELECT %s, %s, count(*)::integer, min(page_from), max(page_to),
-               sum(greatest(doc_len, 0))::bigint
+               sum(greatest(doc_len, 0))::bigint, %s::jsonb
         FROM {table}
         WHERE ns = %s AND document_id = %s
         ON CONFLICT (ns, document_id) DO UPDATE SET
@@ -275,7 +286,9 @@ async def _refresh_stats(
         documents=sql.Identifier(schema.documents_table(store)),
         table=sql.Identifier(schema.table(store)),
     )
-    await cur.executemany(stmt, [(ns, document_id, ns, document_id) for ns, document_id in pairs])
+    await cur.executemany(
+        stmt, [(ns, document_id, seed, ns, document_id) for ns, document_id in pairs]
+    )
 
 
 async def document_stats(store: PgVectorStore, ns: str) -> tuple[DocumentStat, ...]:

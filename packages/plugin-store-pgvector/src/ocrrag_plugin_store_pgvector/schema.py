@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from ocrrag_core.errors import StoreUnavailable
 from psycopg import sql
 
+from . import tenancy
 from .settings import PgVectorSettings
 
 if TYPE_CHECKING:
@@ -71,6 +72,7 @@ def canonical_tables(store: PgVectorStore) -> tuple[str, ...]:
 def _base_ddl(settings: PgVectorSettings) -> tuple[sql.SQL | sql.Composed, ...]:
     """Tables and indexes a fresh database needs; `IF NOT EXISTS` makes it idempotent."""
     table_id = sql.Identifier(settings.table)
+    docs_id = sql.Identifier(f"{settings.table}_documents")
     dim = sql.Literal(settings.dim)
     return (
         sql.SQL(
@@ -196,6 +198,12 @@ def _base_ddl(settings: PgVectorSettings) -> tuple[sql.SQL | sql.Composed, ...]:
             idx=sql.Identifier(f"{settings.table}_documents_hash_idx"),
             documents=sql.Identifier(f"{settings.table}_documents"),
         ),
+        # ADR-0075: the owner lives in `attrs`, so the fence needs an expression
+        # index; the GIN keeps tag filters (including a caller-supplied owner) indexed.
+        tenancy.owner_idx(f"{settings.table}_ns_owner_idx", table_id),
+        tenancy.gin_idx(f"{settings.table}_attrs_gin_idx", table_id),
+        tenancy.owner_idx(f"{settings.table}_documents_ns_owner_idx", docs_id),
+        tenancy.gin_idx(f"{settings.table}_documents_attrs_gin_idx", docs_id),
         sql.SQL("CREATE INDEX IF NOT EXISTS {idx} ON {table} USING gin (tsv)").format(
             idx=sql.Identifier(f"{settings.table}_tsv_gin_idx"), table=table_id
         ),
@@ -365,7 +373,7 @@ async def _migration_ddl(
 
 async def install_schema(store: PgVectorStore) -> None:
     settings = need_settings(store)
-    ddl = (*_base_ddl(settings), *await _migration_ddl(store, settings))
+    ddl = (*_base_ddl(settings), *await _migration_ddl(store, settings), *tenancy.rls_ddl(settings))
     async with store._connection() as conn:
         async with conn.cursor() as cur:
             await cur.execute(_SCHEMA_LOCK_SQL)

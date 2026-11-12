@@ -16,8 +16,9 @@ from ocrrag_core import ConfigError, DocumentStat, IngestEvent, RawDoc, SourceRe
 from ocrrag_lib_storage import UPLOAD_URI_PREFIX, safe_name, sniff_media_type
 
 from ..documents import expand_paths, read_raw
+from ..policy import OWNER_ATTR, can_see, stamp_owner_attrs, tenant_scope_owner
 from ..principal import Principal
-from ..views import IngestReport, SourceInfo, SourcesView, StagedUpload
+from ..views import DocumentNotFound, IngestReport, SourceInfo, SourcesView, StagedUpload
 from .checks import _check_ingest_items
 
 if TYPE_CHECKING:
@@ -54,11 +55,14 @@ async def _ingest_file(
     progress: Callable[[IngestEvent], None] | None = None,
 ) -> IngestReport:
     raw = await read_raw(path)
-    previous = await _previous_meta(service, content_hash=raw.content_hash, source=str(path))
+    previous = await _previous_meta(
+        service, principal, content_hash=raw.content_hash, source=str(path)
+    )
+    await _require_no_foreign(service, principal, content_hash=raw.content_hash, source=str(path))
     result = await service._pipeline.ingest_document(
         raw,
         title=_kept_title(previous),
-        attrs=previous.attrs if previous is not None else None,
+        attrs=stamp_owner_attrs(principal, previous.attrs if previous is not None else None),
         origin="path",
         progress=progress,
         versions_for=service._layouts.versions,
@@ -104,7 +108,11 @@ async def ingest_upload(
     wins because changing a display name is not a reason to re-run OCR (ADR-0033).
     """
     principal.require("ingest")
+    tenant_scope_owner(principal)
     existing = await service._pipeline.document_by_hash(upload_id)
+    if existing is not None and not can_see(principal, existing.attrs.get(OWNER_ATTR)):
+        # Same bytes, another owner: re-ingesting would steal the document id.
+        raise DocumentNotFound(f"document {upload_id!r} not found")
     if existing is not None:
         return IngestReport.from_stat(service.namespace, existing)
     data = await service._blobs.read(upload_id)
@@ -119,6 +127,7 @@ async def ingest_upload(
     result = await service._pipeline.ingest_document(
         raw,
         title=title,
+        attrs=stamp_owner_attrs(principal, existing.attrs if existing is not None else None),
         source_name=safe_name(name) if name else "",
         origin="upload",
         progress=progress,
@@ -145,8 +154,15 @@ async def sources(service: PipelineService, principal: Principal) -> SourcesView
     is the explicit, expensive action (ADR-0033).
     """
     principal.require("ingest")
+    tenant_scope_owner(principal)
     refs = await service._pipeline.sources()
-    indexed = _indexed_by_source(await service._pipeline.document_stats())
+    indexed = _indexed_by_source(
+        tuple(
+            stat
+            for stat in await service._pipeline.document_stats()
+            if can_see(principal, stat.attrs.get("owner"))
+        )
+    )
     connector = service._pipeline.description().connector
     return SourcesView(
         sources=tuple(_source_info(ref, indexed.get(ref.uri)) for ref in refs),
@@ -174,17 +190,18 @@ async def ingest_source(
     (ADR-0090). Empty means nobody named it, and the earlier name stays.
     """
     principal.require("ingest")
-    previous = await _previous_meta(service, source=uri)
+    previous = await _previous_meta(service, principal, source=uri)
+    await _require_no_foreign(service, principal, source=uri)
     result = await service._pipeline.ingest_document(
         SourceRef(uri=uri),
         title=title or _kept_title(previous),
-        attrs=previous.attrs if previous is not None else None,
+        attrs=stamp_owner_attrs(principal, previous.attrs if previous is not None else None),
         origin="connector",
         progress=progress,
         versions_for=service._layouts.versions,
     )
     report = IngestReport.from_result(result)
-    await _retire_superseded(service, uri, report.document_id)
+    await _retire_superseded(service, principal, uri, report.document_id)
     return report
 
 
@@ -201,18 +218,24 @@ async def ingest_corpus(service: PipelineService, principal: Principal) -> tuple
     return tuple([await ingest_source(service, principal, source.uri) for source in view.sources])
 
 
-async def _retire_superseded(service: PipelineService, uri: str, keep_document_id: str) -> int:
+async def _retire_superseded(
+    service: PipelineService, principal: Principal, uri: str, keep_document_id: str
+) -> int:
     """Delete connector documents for `uri` that the ingest just replaced.
 
     A new OCR run can mint a new document id, leaving the old row searchable under the
     same uri. Deletion happens only after the new document is written, so a failed
-    ingest never removes the previous version (ADR-0033).
+    ingest never removes the previous version (ADR-0033). Only documents this
+    caller governs retire: another owner's stale row is not ours to delete.
     """
     stats = await service._pipeline.documents_by_source(uri)
     stale = [
         stat.document_id
         for stat in stats
-        if stat.origin == "connector" and stat.document_id != keep_document_id
+        if stat.origin == "connector"
+        and stat.document_id != keep_document_id
+        and can_see(principal, stat.attrs.get(OWNER_ATTR))
+        and (principal.is_corpus_admin() or stat.attrs.get(OWNER_ATTR) == principal.subject)
     ]
     removed = 0
     for document_id in stale:
@@ -222,6 +245,7 @@ async def _retire_superseded(service: PipelineService, uri: str, keep_document_i
 
 async def _previous_meta(
     service: PipelineService,
+    principal: Principal,
     *,
     content_hash: str = "",
     source: str = "",
@@ -232,16 +256,47 @@ async def _previous_meta(
     person set and a name an uploader typed must survive it (ADR-0033, ADR-0036). The
     hash wins because it is the document id; the source is the fallback for a connector
     file that changed on disk and would otherwise mint a new id.
+
+    Another owner's document is not a previous reading: its tags stay unread and its
+    owner stays untouched, so a re-ingest can neither snoop nor steal (ADR-0075).
     """
+    tenant_scope_owner(principal)
     if content_hash:
         found = await service._pipeline.document_by_hash(content_hash)
-        if found is not None:
+        if found is not None and can_see(principal, found.attrs.get(OWNER_ATTR)):
             return found
+        if found is not None:
+            return None
     if source:
         stats = await service._pipeline.documents_by_source(source)
-        if stats:
-            return stats[0]
+        visible = [stat for stat in stats if can_see(principal, stat.attrs.get(OWNER_ATTR))]
+        if visible:
+            return visible[0]
     return None
+
+
+async def _require_no_foreign(
+    service: PipelineService,
+    principal: Principal,
+    *,
+    content_hash: str = "",
+    source: str = "",
+) -> None:
+    """Fail closed when the same bytes or address already belong to someone else.
+
+    A re-ingest that silently kept the id would transfer the document to the writer
+    (F-08): a stranger holding identical bytes must get a 404, not a takeover.
+    """
+    tenant_scope_owner(principal)
+    if not principal.is_corpus_admin():
+        if content_hash:
+            found = await service._pipeline.document_by_hash(content_hash)
+            if found is not None and not can_see(principal, found.attrs.get(OWNER_ATTR)):
+                raise DocumentNotFound(f"document {found.document_id!r} not found")
+        if source:
+            for stat in await service._pipeline.documents_by_source(source):
+                if not can_see(principal, stat.attrs.get(OWNER_ATTR)):
+                    raise DocumentNotFound(f"document {stat.document_id!r} not found")
 
 
 def _kept_title(previous: DocumentStat | None) -> str:

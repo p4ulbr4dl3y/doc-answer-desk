@@ -16,6 +16,7 @@ from ..policy import (
     MAX_SEARCH_CANDIDATES,
     MAX_SEARCH_K,
     MIN_SEARCH_K,
+    merge_owner_filter,
 )
 from ..principal import Principal
 from ..search_windows import distinct_windows
@@ -57,7 +58,9 @@ async def search(
     pool = max(k, candidates) if candidates is not None else min(k * 2, MAX_SEARCH_CANDIDATES)
     if max_per_document is not None:
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
-    hits = await service._pipeline.retrieve(query, k=pool, candidates=candidates, flt=flt)
+    hits = await service._pipeline.retrieve(
+        query, k=pool, candidates=candidates, flt=merge_owner_filter(principal, flt)
+    )
     return distinct_windows(hits, query, limit=k, max_per_document=max_per_document)
 
 
@@ -89,7 +92,7 @@ async def ask(
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
     answer = await service._pipeline.ask(
         query,
-        flt,
+        merge_owner_filter(principal, flt),
         k=k,
         candidates=candidates,
         max_per_document=max_per_document,

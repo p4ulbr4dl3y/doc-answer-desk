@@ -42,6 +42,12 @@ class Principal(ServiceModel):
         """The local process is the trust boundary: CLI and `off` mode see the journal."""
         return self.kind == "local"
 
+    def is_corpus_admin(self) -> bool:
+        """Whether this caller governs every document (ADR-0075: `corpus:admin`).
+
+        Local carries `"*"`, so the CLI and `off` mode administer without a branch."""
+        return self.allows("*") or self.allows("corpus:admin")
+
 
 LOCAL_PRINCIPAL: Final[Principal] = Principal(
     subject="local",

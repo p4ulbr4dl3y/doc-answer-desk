@@ -7,8 +7,9 @@ Lifecycle is uniform: setup(config: BaseModel, deps: PluginDeps) -> aclose().
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Final, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -47,6 +48,15 @@ class Plugin(Protocol):
     async def setup(self, config: BaseModel, deps: PluginDeps) -> None: ...
 
     async def aclose(self) -> None: ...
+
+
+#: The owner the services layer fenced this request into (ADR-0075). A store that
+#: enforces RLS reads it per transaction (`SET LOCAL ocrrag.owner`); `None` means
+#: the deployment runs `single` and no second layer applies. The core never sets it:
+#: the variable is the seam, not the policy.
+current_tenant_owner: Final[ContextVar[str | None]] = ContextVar(
+    "ocrrag_tenant_owner", default=None
+)
 
 
 @runtime_checkable

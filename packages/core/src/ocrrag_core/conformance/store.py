@@ -332,6 +332,26 @@ async def check_store(store: Store, ns: str = "conformance") -> None:
     assert all(chunk.attrs.get("split") == "layout" for chunk in tagged_chunks.chunks), (
         "a tag must merge into chunk attrs, not replace the chunker's own keys"
     )
+    # ADR-0075: the owner is data like any other tag — it round-trips through
+    # metadata and chunk rows, and `StoreFilter(attrs=...)` selects it. Stores with
+    # a second layer (pgvector RLS) fence it further; conformance pins the data.
+    owned = await store.update_document_meta(ns, doc.id, attrs={"owner": "u1"})
+    assert owned is not None, "update_document_meta lost a known document"
+    assert owned.attrs.get("owner") == "u1", "update_document_meta lost the owner tag"
+    owned_hits = await store.query(ns, probe, 10, StoreFilter(attrs={"owner": "u1"}))
+    assert {hit.chunk.document_id for hit in owned_hits} == {doc.id}, (
+        "an owner tag must filter chunks like any other tag"
+    )
+    # ADR-0075, F-20: the public mark reads as everyone's. A filter for another
+    # owner still matches it — the fence is `owner IN (subject, '*')`, not an
+    # exact match. Both implementations (FakeStore, pgvector `where`) pin this.
+    public = await store.update_document_meta(ns, doc.id, attrs={"owner": "*"})
+    assert public is not None, "update_document_meta lost a known document"
+    for watcher in ("u1", "u2"):
+        seen = await store.query(ns, probe, 10, StoreFilter(attrs={"owner": watcher}))
+        assert {hit.chunk.document_id for hit in seen} == {doc.id}, (
+            f"a public document must match an owner filter for {watcher!r}"
+        )
 
     cleared = await store.update_document_meta(ns, doc.id, attrs={"collection": ""})
     assert cleared is not None, "update_document_meta lost a known document"

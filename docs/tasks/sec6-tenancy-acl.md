@@ -29,7 +29,7 @@ scope:
   - docs/tasks/sec6-tenancy-acl.md
   - docs/tasks/README.md
 depends_on: [sec3-db-boundary]
-status: planned
+status: doing
 dod:
   - owner-key-reserved
   - owner-stamped-on-write
