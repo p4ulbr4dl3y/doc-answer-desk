@@ -17,6 +17,7 @@ from litestar.openapi.spec import SecurityRequirement
 
 from .openapi import BEARER
 from .routes.ask import ask, ask_stream
+from .routes.audit import read_audit
 from .routes.auth import csrf, refresh
 from .routes.documents import (
     batch_documents,
@@ -88,6 +89,7 @@ ROUTE_GROUPS: Final[tuple[RouteGroup, ...]] = (
         (list_keys, get_key, create_key, update_key, rotate_key, revoke_key, key_audit),
         BEARER,
     ),
+    ("audit", (read_audit,), BEARER),
     (
         "documents",
         (

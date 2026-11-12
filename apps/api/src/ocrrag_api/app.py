@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import secrets
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -25,7 +24,7 @@ from litestar.exceptions import (
     NotFoundException,
     ValidationException,
 )
-from litestar.types import ASGIApp, Message, Receive, Scope, Send
+from litestar.types import Message, Scope
 from ocrrag_core import OcrRagError, Registry
 from ocrrag_lib_pgstate import assert_databases_are_not_public_secrets
 from ocrrag_services import (
@@ -46,6 +45,7 @@ from ocrrag_services import (
     Unauthenticated,
     default_layouts_path,
 )
+from ocrrag_services.audit import open_audit_store
 from ocrrag_services.jobs import (
     DEFAULT_JOBS_ROOT,
     JobNotCancellable,
@@ -67,6 +67,7 @@ from ocrrag_services.keys import (
 )
 from pydantic import ValidationError as ModelValidationError
 
+from .audit import audit_middleware
 from .auth import (
     Authenticator,
     AuthMode,
@@ -76,6 +77,7 @@ from .auth import (
     public_paths,
 )
 from .edge import EdgeSettings, edge_middleware
+from .logging import _ensure_request_id, install_redaction, request_id_middleware
 from .openapi import openapi_config
 from .private_fs import parse_worker_enabled, staging_root, upload_slots_from_env
 from .ratelimit import (
@@ -179,6 +181,10 @@ def create_app(
     jobs_ledger = open_jobs_ledger(jobs_root)
     parse_worker = parse_worker_enabled(shared_queue=jobs_ledger.supports_leases)
     upload_slots = upload_slots_from_env()
+    # The operations journal (F-13): backend chosen by `OCRAG_AUDIT_BACKEND`, opened
+    # here so a broken Postgres profile stops startup instead of losing the trace.
+    audit_log = open_audit_store()
+    install_redaction()
     authenticator = build_authenticator(settings, keys)
     limiter = RateLimiter(
         rate_limits if rate_limits is not None else _default_rate_limits(settings),
@@ -205,10 +211,12 @@ def create_app(
                 app.state.jobs = await JobRegistry.open(
                     service, tasks, ledger=jobs_ledger, consume=not parse_worker
                 )
+                app.state.audit = audit_log
                 yield
                 tasks.cancel_scope.cancel()
         finally:
             await jobs_ledger.aclose()
+            await audit_log.aclose()
             await keys.aclose()
             await service.aclose()
 
@@ -228,7 +236,7 @@ def create_app(
             ),
             after_response=_count_usage(keys),
             before_send=[_stamp_headers],
-            middleware=[edge_middleware(edge_settings), request_id_middleware],
+            middleware=[edge_middleware(edge_settings), request_id_middleware, audit_middleware],
             dependencies={"principal": Provide(principal_of, sync_to_thread=False)},
             lifespan=[lifespan],
             request_max_body_size=MAX_BODY_BYTES,
@@ -257,23 +265,6 @@ def create_app(
                 LayoutInvalid: _layout_invalid,
             },
         )
-
-
-def request_id_middleware(app: ASGIApp) -> ASGIApp:
-    """Mint or accept the request id before a handler runs, so logs and the reply meet.
-
-    The header itself is stamped by `_stamp_headers`: Litestar's exception middleware
-    sits outside every ASGI middleware here, so a 404 or 405 for an unmatched path is sent
-    without passing through this one. A `before_send` hook is the outermost send wrapper and
-    sees those responses too (ADR-0070).
-    """
-
-    async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            _ensure_request_id(scope)
-        await app(scope, receive, send)
-
-    return middleware
 
 
 def _stamp_headers(message: Message, scope: Scope) -> None:
@@ -455,33 +446,6 @@ def _count_usage(keys: KeyStoreLike) -> Callable[[Request], Awaitable[None]]:
             await keys.touch(key_id, _usage_bucket(request))
 
     return count
-
-
-def _ensure_request_id(scope: Scope) -> str:
-    """The id for this request: the caller's if it is well formed, otherwise a fresh one."""
-    state = scope.setdefault("state", {})
-    existing = state.get("request_id")
-    if isinstance(existing, str):
-        return existing
-    request_id = _mint_request_id(scope)
-    state["request_id"] = request_id
-    return request_id
-
-
-def _mint_request_id(scope: Scope) -> str:
-    """Echo a well-formed caller id, otherwise mint one: logs and client reports meet."""
-    supplied = ""
-    for name, value in scope["headers"]:
-        if name.lower() == b"x-request-id":
-            supplied = value.decode("ascii", "ignore")
-            break
-    if (
-        supplied
-        and len(supplied) <= 64
-        and all(char.isalnum() or char in "._-" for char in supplied)
-    ):
-        return supplied
-    return secrets.token_hex(8)
 
 
 __all__ = ["create_app"]

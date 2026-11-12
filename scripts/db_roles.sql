@@ -126,6 +126,28 @@ GRANT SELECT, INSERT ON audit.key_audit TO ocrrag_keys;
 GRANT INSERT ON audit.key_audit TO ocrrag_audit;
 GRANT USAGE, SELECT ON SEQUENCE audit.key_audit_id_seq TO ocrrag_keys, ocrrag_audit;
 
+-- The operations journal (F-13, ADR-0074 §8): one row per operation, identifiers and
+-- volumes, never document content. Provisioned by the operator like `key_audit`;
+-- append-only for every application role. The API reads it through `ocrrag_keys` and
+-- writes it through `ocrrag_audit`; no application role updates or deletes rows.
+CREATE TABLE IF NOT EXISTS audit.operations (
+  id          bigserial PRIMARY KEY,
+  request_id  text NOT NULL,
+  at          timestamptz NOT NULL,
+  subject     text NOT NULL,
+  key_id      text,
+  scope       text NOT NULL,
+  action      text NOT NULL,
+  resource    text NOT NULL DEFAULT '',
+  result      text NOT NULL DEFAULT 'ok',
+  bytes       bigint NOT NULL DEFAULT 0,
+  status      integer NOT NULL DEFAULT 200
+);
+ALTER TABLE audit.operations OWNER TO ocrrag_admin;
+GRANT SELECT, INSERT ON audit.operations TO ocrrag_audit;
+GRANT SELECT ON audit.operations TO ocrrag_keys;
+GRANT USAGE, SELECT ON SEQUENCE audit.operations_id_seq TO ocrrag_keys, ocrrag_audit;
+
 -- App roles only see their own data domain. The admin role inherits the application
 -- grants for pg_dump; owning the schemas lets it restore/drop them without making it a
 -- superuser. Future tables get the same maintenance access.
