@@ -6,11 +6,11 @@
  * only decides what is content and what is page furniture.
  */
 
-import type { Page } from '@/api/types'
+import type { Page, PageTable } from '@/api/types'
 
 import { bboxFraction, type FractionRect } from './bbox'
 import { foldYo, foldYoInPlace, wordStem } from './match'
-import { pageTable, type TableRow } from './page-table'
+import { hasHeaderRow, pageTable, type TableRow } from './page-table'
 
 export type { TableCell, TableRow } from './page-table'
 
@@ -340,6 +340,23 @@ export function blockReads(block: {
 }): string {
   const plain = (block.text_plain ?? '').trim()
   return plain || block.text
+}
+
+/**
+ * Whether a block is a table whose first row is its header.
+ *
+ * A table shown as text - the hover on a scan, the quote under a reading - is still read by
+ * its columns: the row that names them is not a row of data, and the screen says so wherever
+ * it shows the rows (ADR-0104). The answer comes from the table's own rows, not from the
+ * first line of its text, which is a line the server had already joined.
+ */
+export function blockHead(block: {
+  type: string
+  tables?: readonly PageTable[] | undefined
+}): boolean {
+  if (block.type !== 'table') return false
+  const table = block.tables?.[0]
+  return table ? hasHeaderRow(pageTable(table)) : false
 }
 
 /**

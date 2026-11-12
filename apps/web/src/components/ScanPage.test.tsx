@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { usePageImage } from '@/api/queries'
@@ -53,6 +53,40 @@ function mockImage(overrides: Record<string, unknown> = {}) {
     ...overrides,
   } as never)
   vi.mocked(useBlobUrl).mockReturnValue('blob:page')
+}
+
+/** A page with a table on it, as an OCR engine writes one: every cell a `<td>`. */
+const TABLE_PAGE: Page = {
+  index: 0,
+  width: 1000,
+  height: 2000,
+  blocks: [
+    {
+      block_id: 't1',
+      type: 'table',
+      text: '<table><tr><td>№</td><td>Продукт</td></tr><tr><td>1</td><td>Сыр</td></tr></table>',
+      text_plain: '| № · Продукт\n| 1 · Сыр',
+      bbox: [100, 200, 900, 500],
+      tables: [
+        {
+          rows: [
+            {
+              cells: [
+                { text: '№', colspan: 1, rowspan: 1, header: false },
+                { text: 'Продукт', colspan: 1, rowspan: 1, header: false },
+              ],
+            },
+            {
+              cells: [
+                { text: '1', colspan: 1, rowspan: 1, header: false },
+                { text: 'Сыр', colspan: 1, rowspan: 1, header: false },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
 }
 
 beforeEach(() => {
@@ -269,6 +303,19 @@ describe('ScanPage', () => {
     expect(onSaveBlock).toHaveBeenCalledWith('b1', 'Оплата в течение 45 дней', 'text')
   })
 
+  it('keeps the reading card narrow for a block that is not a table', async () => {
+    mockImage()
+    const onSaveBlock = vi.fn().mockResolvedValue(true)
+    render(<ScanPage documentId="doc-1" page={PAGE} onSaveBlock={onSaveBlock} />)
+
+    fireEvent.click(document.querySelector('[data-block-id="b1"]') as HTMLElement)
+
+    const popover = document.querySelector('[data-pinned-block-popover="true"]')
+    expect(popover?.className).toContain('w-80')
+    expect(popover?.className).not.toContain('44rem')
+    expect(screen.getByPlaceholderText('Текст блока…')).toBeInTheDocument()
+  })
+
   it('closes pinned popover on Escape', () => {
     mockImage()
     render(<ScanPage documentId="doc-1" page={PAGE} />)
@@ -387,5 +434,158 @@ describe('ScanPage', () => {
 
     fireEvent.click(expandBtn)
     expect(document.querySelector('[role="dialog"]')).toBeInTheDocument()
+  })
+})
+
+describe('ScanPage, the block a reader pinned for correction', () => {
+  it('corrects a table as a grid, never as the text it reads as', async () => {
+    // The field used to hold the block's plain twin: `| № · Продукт` — the reader's version of
+    // a table, in the form that saves the block. One «Сохранить» turned the document's table
+    // into a paragraph with pipes in it (ADR-0098, ADR-0106).
+    mockImage()
+    const onSaveBlock = vi.fn().mockResolvedValue(true)
+    render(<ScanPage documentId="doc-1" page={TABLE_PAGE} onSaveBlock={onSaveBlock} />)
+
+    fireEvent.click(document.querySelector('[data-block-id="t1"]') as HTMLElement)
+
+    expect(document.querySelector('[data-table-editor]')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Текст блока…')).toBeNull()
+    // A grid of five columns in a card 320px wide breaks every word in it.
+    expect(document.querySelector('[data-pinned-block-popover="true"]')?.className).toContain(
+      'w-[min(100%-1rem,44rem)]',
+    )
+    // The grid is the table itself: № and Продукт stand in their own columns.
+    expect(screen.getByRole('textbox', { name: 'Таблица блока: строка 1, столбец 2' })).toHaveValue(
+      'Продукт',
+    )
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Таблица блока: строка 2, столбец 2' }), {
+      target: { value: 'Молоко' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(onSaveBlock).toHaveBeenCalled())
+    const [id, text, type] = onSaveBlock.mock.calls[0] as [string, string, string]
+    expect(id).toBe('t1')
+    expect(type).toBe('table')
+    // Markup goes back, because markup is what the server reads to rebuild the tables.
+    expect(text).toContain('<table>')
+    expect(text).toContain('<td>Молоко</td>')
+    expect(text).not.toContain('·')
+  })
+
+  it('saves the block its own text, not the text the reader was shown', async () => {
+    // A block with a line break in it reads as two lines and is stored as `<br/>`: a field
+    // that holds the reading saves the reading, and the break is gone.
+    mockImage()
+    const onSaveBlock = vi.fn().mockResolvedValue(true)
+    const page: Page = {
+      index: 0,
+      width: 1000,
+      height: 2000,
+      blocks: [
+        {
+          block_id: 'b1',
+          type: 'text',
+          text: 'Оплата в течение 30 дней<br/>Срок — 5 дней',
+          text_plain: 'Оплата в течение 30 дней\nСрок — 5 дней',
+          bbox: [100, 200, 300, 500],
+          tables: [],
+        },
+      ],
+    }
+    render(<ScanPage documentId="doc-1" page={page} onSaveBlock={onSaveBlock} />)
+
+    fireEvent.click(document.querySelector('[data-block-id="b1"]') as HTMLElement)
+
+    const textarea = screen.getByLabelText('Текст блока') as HTMLTextAreaElement
+    expect(textarea.value).toBe('Оплата в течение 30 дней<br/>Срок — 5 дней')
+
+    fireEvent.change(textarea, { target: { value: 'Оплата в течение 45 дней<br/>Срок — 5 дней' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() =>
+      expect(onSaveBlock).toHaveBeenCalledWith(
+        'b1',
+        'Оплата в течение 45 дней<br/>Срок — 5 дней',
+        'text',
+      ),
+    )
+  })
+
+  it('marks the row that names the columns, so the labels are not one more row', () => {
+    // A table shown as text is read by its columns here too (ADR-0104): without the mark, the
+    // hover of a смета led with `| № · Продукт · Стоимость 1 кг`, which reads as a row of data.
+    mockImage()
+    render(<ScanPage documentId="doc-1" page={TABLE_PAGE} />)
+
+    fireEvent.pointerEnter(document.querySelector('[data-block-id="t1"]') as HTMLElement, {
+      clientX: 250,
+      clientY: 180,
+    })
+
+    const tooltip = screen.getByRole('tooltip')
+    const head = tooltip.querySelector('[data-block-head="true"]')
+    expect(head?.textContent).toBe('| № · Продукт')
+    // The labels stand once, above the rows they name.
+    expect(tooltip.textContent).toContain('| 1 · Сыр')
+    expect(head?.className).toContain('font-medium')
+  })
+
+  it('leaves a table whose first row is data without a head', () => {
+    mockImage()
+    const page: Page = {
+      index: 0,
+      width: 1000,
+      height: 2000,
+      blocks: [
+        {
+          block_id: 't1',
+          type: 'table',
+          text: '<table><tr><td>Сыр</td><td>228</td></tr></table>',
+          text_plain: '| Сыр · 228',
+          bbox: [100, 200, 900, 500],
+          tables: [
+            {
+              rows: [
+                {
+                  cells: [
+                    { text: 'Сыр', colspan: 1, rowspan: 1, header: false },
+                    { text: '228', colspan: 1, rowspan: 1, header: false },
+                  ],
+                },
+                {
+                  cells: [
+                    { text: 'Мука', colspan: 1, rowspan: 1, header: false },
+                    { text: '56', colspan: 1, rowspan: 1, header: false },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    render(<ScanPage documentId="doc-1" page={page} />)
+
+    fireEvent.pointerEnter(document.querySelector('[data-block-id="t1"]') as HTMLElement, {
+      clientX: 250,
+      clientY: 180,
+    })
+
+    expect(screen.getByRole('tooltip').querySelector('[data-block-head="true"]')).toBeNull()
+  })
+
+  it('reads a table as its rows when the page cannot be corrected', () => {
+    // Reading keeps the plain twin: markup in a reading is what ADR-0098 removed.
+    mockImage()
+    render(<ScanPage documentId="doc-1" page={TABLE_PAGE} />)
+
+    fireEvent.click(document.querySelector('[data-block-id="t1"]') as HTMLElement)
+
+    expect(document.querySelector('[data-table-editor]')).toBeNull()
+    const popover = document.querySelector('[data-pinned-block-popover="true"]')
+    expect(popover?.querySelector('[data-block-head="true"]')?.textContent).toBe('| № · Продукт')
+    expect(popover?.textContent).toContain('1 · Сыр')
   })
 })

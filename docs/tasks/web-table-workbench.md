@@ -106,6 +106,10 @@ dod:
 - **Merge повторяется в файле** (`0105`): `spreadGrid` в `lib/table.ts` для CSV/TSV/Markdown
   (`xlsx` по-прежнему пишет настоящий merge), `lib/table-slice.ts` (`rowSlice`,
   `columnSlice`) и три размера копии в `CellPick`.
+- **Чтение и правка — два разных текста** (`0098`): карточка блока на скане
+  (`components/PinnedBlock.tsx`) правит `text`, читает `text_plain`, а таблицу правит той же
+  сеткой с шириной таблицы. Раньше поле держало `blockReads`, и «Сохранить» возвращало
+  таблицу в документ абзацем с палками.
 - **Правка сеткой** (`0106`): `lib/table-edit.ts`, `lib/table-markup.ts`,
   `components/TableEditor.tsx`, `components/BlockRow.tsx`, `setTable` в `lib/corrections.ts`.
   Контракт не менялся: сервер собирает `tables` разбором `text`, и сетка пишет обе

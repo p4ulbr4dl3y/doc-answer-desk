@@ -2,6 +2,8 @@ import { createPortal } from 'react-dom'
 
 import { BLOCK_TYPE_WORD } from '@/lib/corrections'
 
+import { BlockReading } from './BlockReading'
+
 /**
  * What a block says, under the cursor on a scan.
  *
@@ -17,10 +19,13 @@ import { BLOCK_TYPE_WORD } from '@/lib/corrections'
 export function BlockTooltip({
   text,
   type,
+  head = false,
   at,
 }: {
   text: string
   type: string
+  /** Whether the block is a table and its first line names its columns. */
+  head?: boolean
   at: { x: number; y: number }
 }) {
   const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 1024
@@ -42,9 +47,11 @@ export function BlockTooltip({
       <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-rule pb-1">
         <span className="rule-label">{BLOCK_TYPE_WORD[type] ?? type}</span>
       </div>
-      <p className="whitespace-pre-wrap break-words font-serif text-small leading-5 text-ink">
-        {text}
-      </p>
+      <BlockReading
+        text={text}
+        head={head}
+        className="whitespace-pre-wrap break-words font-serif text-small leading-5 text-ink"
+      />
     </div>,
     document.body,
   )
