@@ -23,6 +23,7 @@ from ..policy import (
     OWNER_ATTR,
     PUBLIC_OWNER,
     can_see,
+    tenancy_enabled,
 )
 from ..principal import Principal
 from ..views import DocumentNotFound
@@ -95,6 +96,8 @@ def _visible_document(
 
 def _require_owner_or_admin(principal: Principal, owner: str | None) -> None:
     """`ingest` without `corpus:admin` governs only its own documents (ADR-0075)."""
+    if not tenancy_enabled():
+        return
     if principal.is_corpus_admin():
         return
     if owner != principal.subject:
