@@ -28,7 +28,7 @@ scope:
   - apps/web/src/components/Chat.tsx
   - docs/tasks/web-answer-normalized.md
 depends_on: [web-citation-claim]
-status: doing
+status: review
 dod:
   - adr-decides-where-markers-live
   - body-arrives-ready-to-print
@@ -169,3 +169,14 @@ dod:
   решение владельца, не этого таска.
 - `dejargon` («чанк» → «фрагмент») не перенесён в промпт ответчика — вынесен отдельным
   предложением, иначе таск трогал бы тексты моделей.
+
+## Аудит DoD (2026-11-12)
+
+- Код влит в `main` (коммит `3024373`).
+- ADR-0078: статус `proposed` (ожидает подтверждения владельца для финального `done`).
+- `AnswerPart`, `Answer.body`: присутствуют в `core/types.py` и `core/__init__.py`.
+- `lib-answer`: `answer_body` в `citations.py` и `__init__.py`, ответчики заполняют `body`.
+- Веб-клиент: `apps/web/src/components/Answer.tsx` рендерит через `layoutAnswer(body, citations)` при наличии `body`, fallback на `legacyAnswer(text, citations)`.
+- `lib/answer.ts` уменьшен до 149 строк (DoD ≤ 240); маркер `(обрезано)` остался только в ветке совместимости (`legacyAnswer`/`legacySnippet`).
+- Тесты: `uv run pytest packages/lib-answer/ packages/core/` (588 passed), `npm test` (`answer.test.ts`, `Answer.test.tsx`: 22 passed) — все зелены.
+- Статус переведён в `review`.

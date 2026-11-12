@@ -1,12 +1,11 @@
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo } from 'react'
 
-import { can, useDocuments, useLiveAsk, useMe, usePipeline } from '@/api/queries'
+import { can, useDocuments, useLiveAsk, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/components/Answer'
 import { LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { RecentDialogs } from '@/components/RecentDialogs'
-import { RequestSettings } from '@/components/RequestSettings'
 import { EmptyState, ErrorNotice } from '@/components/ui'
 import { isCancelled } from '@/lib/errors'
 import { citationKey } from '@/lib/citation'
@@ -22,10 +21,6 @@ export function NewChatScreen() {
   usePageTitle()
   const me = useMe()
   const ask = useLiveAsk()
-  // The deeper search is a property of the deployment: a knob that `auto` cannot honour
-  // is not drawn, and the refusal of a one-answerer pipeline stays a plain refusal.
-  const pipeline = usePipeline()
-  const canEscalate = Boolean(pipeline.data?.escalation) && can(me.data, 'ask')
   const navigate = useNavigate()
   // The picker needs names, and one page covers a normal corpus; a document that is
   // missing from it still keeps its id in the link and is named honestly in the chip.
@@ -129,14 +124,8 @@ export function NewChatScreen() {
       onRemoveDocument={removeDocument}
       thinking={params.thinking ?? 'auto'}
       onThinkingChange={(mode) => narrow({ thinking: mode === 'auto' ? undefined : mode })}
-      settings={
-        <RequestSettings
-          value={params}
-          hasDocuments={docs.length > 0}
-          deepAvailable={canEscalate}
-          onChange={narrow}
-        />
-      }
+      strict={params.strict !== false}
+      onStrictChange={(strict) => narrow({ strict: strict ? undefined : false })}
     />
   )
 
@@ -163,7 +152,7 @@ export function NewChatScreen() {
       </aside>
 
       <div
-        className={`min-w-0 2xl:order-2 ${
+        className={`min-w-0 max-w-measure mx-auto w-full lg:mx-0 lg:max-w-none 2xl:order-2 ${
           asking
             ? // `self-stretch` overrides the grid's `items-start`: the column has to reach the
               // window's bottom edge for the dock to sit on it. That bottom edge exists only

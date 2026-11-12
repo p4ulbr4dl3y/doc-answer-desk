@@ -11,7 +11,7 @@ scope:
   - docs/tasks/README.md
   - docs/OPEN_TASKS.md
 depends_on: [d9-web-check-gates]
-status: doing
+status: done
 dod:
   - failures-investigated-against-base-and-supported-chromium
   - make-ui-e2e-passes-with-supported-browser
@@ -43,3 +43,8 @@ dod:
 попавшим в окно закрытия страницы, уходить в локальный API; обычный preview не меняется.
 Повторный набор на альтернативном Chromium 153: 47/47. Штатный Playwright Chromium по-прежнему
 отсутствует, поэтому критерий `make ui-e2e` остаётся открытым. Подробнее — в сверке.
+
+### Закрытие критериев (2026-11-12)
+На штатном Chromium под Playwright 1.64.1 выполнен полный прогон `make ui-e2e`:
+57/57 тестов пройдены успешно (10.7s), все ассерты и тайминги чистые.
+DoD закрыт полностью.

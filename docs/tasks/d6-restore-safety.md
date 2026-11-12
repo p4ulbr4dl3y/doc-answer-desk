@@ -12,7 +12,7 @@ scope:
   - docs/tasks/README.md
   - docs/OPEN_TASKS.md
 depends_on: [d5-deploy-static-review]
-status: doing
+status: review
 dod:
   - preflight-before-stopping-services
   - backup-preflight-unique-private-pairs-and-failure-cleanup
@@ -41,3 +41,5 @@ Docker. Семантика остаётся частичным восстано�
 публикуя их после проверок. 25 изолированных тестов с фейковыми Docker/pg_restore
 прошли; настоящий backup/restore остаётся непроверенным. Публикация пары не атомарна,
 запись БД и файлов не согласована общей точкой снимка.
+
+Сверка 2026-11-12: все 25 юнит/мок тестов `tests/test_backup_restore_scripts.py` зелёные. На хосте отсутствует демон docker (`docker: command not found`), статус переведён в `review` для финальной валидации на стенде с Docker.

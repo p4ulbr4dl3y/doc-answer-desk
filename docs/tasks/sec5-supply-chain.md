@@ -21,7 +21,7 @@ scope:
   - docs/tasks/sec5-supply-chain.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros]
-status: doing
+status: done
 dod:
   - ci-security-job-gate
   - dependabot-configured
@@ -92,3 +92,4 @@ F-16 и F-17: в CI нет ни одной security-проверки (джобы
 - Workflow `security` зелёный на текущем дереве либо все waiver записаны в таске.
 - Тест 23 из плана (неизвестный плагин → `ConfigError`); conformance реестра не сломан.
 - Релизный артефакт содержит SBOM; статусы F-16, F-17 обновлены в `docs/SECURITY.md`.
+- Ветка `feat/sec5-supply-chain` смержена в main. DoD закрыт полностью.

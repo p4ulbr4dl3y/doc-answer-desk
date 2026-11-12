@@ -29,7 +29,11 @@ export function UploadButton({
   children?: ReactNode
 }) {
   return (
-    <label className={buttonClass({ variant, className })}>
+    <label
+      className={`${buttonClass({ variant, className })} ${
+        uploads.busy ? 'pointer-events-none opacity-50' : ''
+      }`}
+    >
       {children ?? 'Добавить файлы'}
       {/* No `aria-label`: the label's own words are what the field is called, so the name
           a screen reader announces is the name the reader reads. */}
@@ -37,6 +41,7 @@ export function UploadButton({
         type="file"
         multiple
         accept={UPLOAD_ACCEPT}
+        disabled={uploads.busy}
         onChange={(event) => {
           uploads.add(event.target.files)
           event.target.value = ''
@@ -140,7 +145,7 @@ export function DraftList({ uploads }: { uploads: Uploads }) {
             всего {formatBytes(bytes)}
           </span>
         ) : null}
-        <Button variant="ghost" size="sm" disabled={uploads.busy} onClick={uploads.clear}>
+        <Button variant="quietDanger" size="sm" disabled={uploads.busy} onClick={uploads.clear}>
           Очистить
         </Button>
       </footer>

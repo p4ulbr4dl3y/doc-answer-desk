@@ -14,13 +14,16 @@ export function CloseButton({
   className = '',
   disabled = false,
   title,
+  size = 'md',
 }: {
   label: string
   onClick: () => void
   className?: string
   disabled?: boolean
   title?: string
+  size?: 'sm' | 'md'
 }) {
+  const sizeClass = size === 'sm' ? 'size-7 md:size-6' : 'size-11 md:size-8'
   return (
     <button
       type="button"
@@ -28,7 +31,7 @@ export function CloseButton({
       aria-label={label}
       title={title}
       disabled={disabled}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:${HOVER_STEP} can-hover:text-ink disabled:opacity-40 md:size-8 ${className}`}
+      className={`flex shrink-0 items-center justify-center rounded-control text-read leading-none text-ink-faint transition-colors can-hover:${HOVER_STEP} can-hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-40 ${sizeClass} ${className}`}
     >
       ×
     </button>

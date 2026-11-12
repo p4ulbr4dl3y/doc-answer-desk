@@ -5,7 +5,6 @@ import { can, useDocuments, useLiveAsk, useMe, usePipeline, useSession } from '@
 import { ChatMessages, LiveAnswer } from '@/components/Chat'
 import { Composer } from '@/components/Composer'
 import { QuestionMap } from '@/components/QuestionMap'
-import { RequestSettings } from '@/components/RequestSettings'
 import { SessionHeader } from '@/components/SessionHeader'
 import { Button, EmptyState, ErrorNotice } from '@/components/ui'
 import { VerificationDock } from '@/components/VerificationDock'
@@ -337,14 +336,8 @@ export function SessionScreen() {
                 onThinkingChange={(mode) =>
                   scope.narrow({ thinking: mode === 'auto' ? undefined : mode })
                 }
-                settings={
-                  <RequestSettings
-                    value={params}
-                    hasDocuments={scope.docs.length > 0}
-                    deepAvailable={canEscalate}
-                    onChange={scope.narrow}
-                  />
-                }
+                strict={params.strict !== false}
+                onStrictChange={(strict) => scope.narrow({ strict: strict ? undefined : false })}
               />
             </div>
           </div>

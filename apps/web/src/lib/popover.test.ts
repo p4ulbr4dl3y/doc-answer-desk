@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { coverOwnCard, roomAround, stickyTopInset } from './popover'
+import { coverOwnCard, panelAnchor, roomAround, stickyTopInset } from './popover'
 
 /** A box measured in a window of the given height. jsdom has no layout, so it is faked. */
 function box(top: number, bottom: number, windowHeight: number): DOMRect {
@@ -95,5 +95,23 @@ describe('stickyTopInset', () => {
     scrolled.getBoundingClientRect = () => ({ top: 400, bottom: 457 }) as DOMRect
     header('static', 30)
     expect(stickyTopInset()).toBe(0)
+  })
+})
+
+describe('panelAnchor', () => {
+  it('aligns to the right of trigger even when row is narrow', () => {
+    const trigger = { right: 800 } as DOMRect
+    const row = { width: 250, right: 900 } as DOMRect
+    const anchor = panelAnchor(trigger, row, 1200, 352)
+    expect(anchor.offset).toBe(100)
+    expect(anchor.width).toBe(352)
+  })
+
+  it('shifts rightwards to avoid overflowing viewport left edge', () => {
+    const trigger = { right: 200 } as DOMRect
+    const row = { width: 350, right: 350 } as DOMRect
+    const anchor = panelAnchor(trigger, row, 360, 352)
+    expect(anchor.width).toBe(328)
+    expect(anchor.offset).toBe(6)
   })
 })

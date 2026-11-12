@@ -52,6 +52,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ReadAudit
+         * @description The operations journal, newest first: one row per journaled operation.
+         *
+         *     `action` and `request_id` narrow the tail (`ingest`, `search`, `ask`, … or one
+         *     `X-Request-Id`); the key audit keeps its own route and shape at `GET /keys/audit`.
+         */
+        get: operations["readAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/csrf": {
         parameters: {
             query?: never;
@@ -1613,6 +1636,28 @@ export interface components {
             name?: string | null;
             scopes: string[];
         };
+        /** OperationAuditEventResponse */
+        OperationAuditEventResponse: {
+            action: string;
+            /** Format: date-time */
+            at: string;
+            /** @default 0 */
+            bytes: number;
+            key_id?: string | null;
+            request_id: string;
+            /** @default  */
+            resource: string;
+            /** @default ok */
+            result: string;
+            scope: string;
+            /** @default 200 */
+            status: number;
+            subject: string;
+        };
+        /** OperationsAuditResponse */
+        OperationsAuditResponse: {
+            events: components["schemas"]["OperationAuditEventResponse"][];
+        };
         /** OriginFacet */
         OriginFacet: {
             count: number;
@@ -2109,6 +2154,90 @@ export interface operations {
             };
             /** @description a transient stage failure or a blown deadline; retry after `Retry-After` */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readAudit: {
+        parameters: {
+            query?: {
+                limit?: number;
+                action?: string | null;
+                request_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsAuditResponse"];
+                };
+            };
+            /** @description Bad request syntax or unsupported method */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        detail: string;
+                        extra?: null | {
+                            [key: string]: unknown;
+                        } | unknown[];
+                        status_code: number;
+                    };
+                };
+            };
+            /** @description the bearer token is missing, unknown, revoked or expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the token does not carry the scope this route needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the named document, job, session or key does not exist */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the request conflicts with the current state: a finished job, a stale page revision, the last administrator, or a retry that is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a budget is spent: the caller's rate limit or the queue's capacity; retry after the `Retry-After` header */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

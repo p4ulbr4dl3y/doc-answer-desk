@@ -6,7 +6,6 @@ import { answerAsText, layoutAnswer, legacyAnswer } from '@/lib/answer'
 import { citationKey, citationUrl } from '@/lib/citation'
 import { deepSearchLabel } from '@/lib/escalation'
 import { formatTime } from '@/lib/format'
-import { OPTION_HOVER } from '@/lib/listbox'
 import { rowNumbers, sourceGroups, sourceName, sourcePage } from '@/lib/sourceView'
 
 import { AnswerText } from './AnswerText'
@@ -31,7 +30,8 @@ export type DocumentRef = {
 /** The one way this app says "this is the one you are looking at". */
 const ACTIVE_ROW = 'bg-marker-soft/60 font-medium'
 
-const SOURCE_ROW = `flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-1.5 text-left transition-colors duration-150 ease-out-quick ${OPTION_HOVER}`
+const SOURCE_ROW =
+  'flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-1.5 text-left transition-colors duration-150 ease-out-quick can-hover:bg-marker-soft/60 can-hover:text-ink'
 
 /**
  * One source in the list. The row is the source's number, its name and the page it came

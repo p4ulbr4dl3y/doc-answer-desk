@@ -107,7 +107,7 @@ export function SourcePicker({
             const address = addressOf.get(row.uri)
             return (
               <li key={row.uri}>
-                <label className="flex min-h-11 cursor-pointer items-start gap-3 px-1 py-2.5 md:min-h-9">
+                <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-control px-2.5 py-1.5 transition-colors can-hover:bg-marker-soft/60 can-hover:text-ink has-[:focus-visible]:bg-marker-soft/60 md:min-h-9">
                   <Checkbox
                     checked={chosen}
                     onChange={() => onToggle(row.uri)}
@@ -116,7 +116,10 @@ export function SourcePicker({
                       .join(', ')}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block break-words text-small text-ink" title={row.uri}>
+                    <span
+                      className="block break-words font-mono text-small text-ink"
+                      title={row.uri}
+                    >
                       {row.label}
                     </span>
                     {address ? (

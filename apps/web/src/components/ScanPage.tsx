@@ -284,7 +284,7 @@ export function ScanPage({
         >
           {expandable ? (
             <div
-              className={`pointer-events-none sticky z-10 -mb-10 flex justify-end pr-2 pt-2 ${
+              className={`pointer-events-none sticky z-10 -mb-13 flex justify-end pr-2 pt-2 md:-mb-10 ${
                 stickyOffset === 'pane'
                   ? 'top-0'
                   : 'top-[calc(env(safe-area-inset-top)+3rem)] md:top-[6.5rem]'
@@ -304,7 +304,7 @@ export function ScanPage({
                 }}
                 /* On a desktop the button stays hidden until the pointer or keyboard arrives.
                    On touch screens without hover it remains visible. */
-                className="pointer-events-auto flex size-8 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink"
+                className="pointer-events-auto flex size-11 md:size-8 items-center justify-center rounded-control border border-rule bg-sheet text-ink-soft shadow-sheet transition-[opacity,color,background-color] duration-150 ease-out-quick can-hover:bg-rule/60 can-hover:text-ink hoverable:opacity-0 hoverable:group-hover:opacity-100 hoverable:group-hover/scan:opacity-100 hoverable:group-hover/page:opacity-100 hoverable:group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:border-ink"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -501,7 +501,7 @@ export function ScanPage({
                     onChange={(event) => setPinnedText(event.target.value)}
                     rows={3}
                     aria-label="Текст блока"
-                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small leading-5 py-1.5"
+                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-read py-1.5 md:text-small"
                     placeholder="Текст блока…"
                   />
                   {confirmDelete ? (
@@ -649,7 +649,7 @@ export function ScanPage({
                     onChange={(event) => setRegionDraftText(event.target.value)}
                     rows={3}
                     aria-label="Текст блока"
-                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-small leading-5 py-1.5"
+                    className="field field-sizing-content max-h-48 min-h-14 resize-y font-serif text-read py-1.5 md:text-small"
                     placeholder="Текст блока…"
                   />
                   {!regionDraftText.trim() ? (

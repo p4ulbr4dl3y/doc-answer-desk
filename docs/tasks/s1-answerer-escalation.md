@@ -25,7 +25,7 @@ scope:
   - docs/adr/0058-answerer-escalation.md
   - docs/experiments/2026-11-01-escalation-on-metal.md
 depends_on: [s1-answer-events-and-flags, contract-core-citation-blocks]
-status: doing
+status: done
 dod:
   - prior-typed
   - chain-in-spec
@@ -73,3 +73,14 @@ dod:
   (слияние, якорь), агент (`queries`, повторы, промпт), сервис (on-demand), API (поле).
 - Реальный прогон на Metal: отказ → глубокий поиск на `gs1-239` и на must-refuse;
   метрики `rescue_rate`, `fabrication_rate`, латентность.
+
+## Итог
+
+Закрыто 2026-11-12 по DoD. Все критерии проверены:
+- `prior-typed`: `PriorAttempt`, `AnswerOptions.prior`, `Answer.escalation: EscalationInfo`, `StepKind.escalate`, `budget.escalation_s`.
+- `chain-in-spec`: валидация двухступенчатой цепочки в `ocrrag_core.stage_kinds` и `spec`.
+- `escalate-flag`: `Pipeline.ask(escalate=...)`, fallback на первый ответ с `outcome="failed"` при сбоях, эндпоинты API `/ask` (`escalation: "off"|"auto"`).
+- `deep-prompt`: обучение `queries: 1..3`, `RECOVERY_SYSTEM_PROMPT` с исключенными chunk_ids и требованием `ОТКАЗ:`.
+- `multi-query-fusion`: `retrieve_many` в core (RRF + реранк по anchor + exclude), `MultiSearchFn`.
+- `unit-core`: тесты эскалации и мульти-поиска зелёные (`test_escalation.py`, `test_retrieve_many.py`).
+- `real-run`: прогон на Metal зафиксирован в `docs/experiments/2026-11-01-escalation-on-metal.md` (rescue_rate 50% на golden-set / 1/1 на gs1-239, fabrication_rate 0/50, латентность +14s медиана).

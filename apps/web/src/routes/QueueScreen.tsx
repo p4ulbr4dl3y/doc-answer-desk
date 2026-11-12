@@ -151,9 +151,9 @@ export function QueueScreen() {
 
   if (!allowed) {
     return (
-      <div className="space-y-4">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
         <PageHeader title="Загрузка документов" />
-        <EmptyState title="Загрузка недоступна">
+        <EmptyState title="Загрузка недоступна" align="start">
           Ваш доступ не включает загрузку документов. Задать вопросы по уже загруженным можно в
           чате.
         </EmptyState>
@@ -168,7 +168,7 @@ export function QueueScreen() {
 
   return (
     <div
-      className={`mx-auto flex w-full max-w-5xl flex-col gap-5 ${
+      className={`mx-auto flex w-full max-w-3xl flex-col gap-5 ${
         firstRun ? 'justify-center max-md:min-h-[calc(100dvh-12rem)] md:flex-1' : ''
       }`}
     >

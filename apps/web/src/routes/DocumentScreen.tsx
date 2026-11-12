@@ -190,10 +190,7 @@ export function DocumentScreen() {
         pagesRef={panels.pagesRef}
         pageCount={pageCount}
         currentPage={rail.currentPage}
-        onGoToPage={(index) => {
-          panels.setPagesOpen(false)
-          nav.goToPage(index)
-        }}
+        onGoToPage={(index) => (panels.setPagesOpen(false), nav.goToPage(index))}
         allowed={allowed}
         onLeave={nav.leave}
         onRename={actions.startRename}
@@ -203,6 +200,21 @@ export function DocumentScreen() {
         reindexing={actions.reindex.isPending}
         source={source}
         editing={editing}
+        findBar={
+          find.searchOpen ? (
+            <FindBar
+              query={find.query}
+              hits={find.hits}
+              hit={find.hit}
+              onQuery={(value) => {
+                find.setHit(0)
+                find.setQuery(value)
+              }}
+              onJump={find.jump}
+              onClose={find.close}
+            />
+          ) : null
+        }
       />
 
       {/* The head sits on the sheet's axis, not on the column's: the title, the page count
@@ -228,29 +240,17 @@ export function DocumentScreen() {
         />
       </div>
 
-      {find.searchOpen ? (
-        <FindBar
-          query={find.query}
-          hits={find.hits}
-          hit={find.hit}
-          onQuery={(value) => {
-            find.setHit(0)
-            find.setQuery(value)
-          }}
-          onJump={find.jump}
-          onClose={find.close}
-        />
-      ) : null}
-
       {windowed && multiPage && canonical.length > 0 ? (
-        <WindowNav
-          from={search.page_from ?? 0}
-          to={search.page_to ?? 0}
-          pageCount={pageCount}
-          span={nav.span}
-          onShift={nav.shift}
-          onShowAll={() => nav.open({})}
-        />
+        <div className="mx-auto w-full max-w-sheet">
+          <WindowNav
+            from={search.page_from ?? 0}
+            to={search.page_to ?? 0}
+            pageCount={pageCount}
+            span={nav.span}
+            onShift={nav.shift}
+            onShowAll={() => nav.open({})}
+          />
+        </div>
       ) : null}
 
       {canonical.length > 0 ? (

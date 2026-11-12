@@ -305,7 +305,7 @@ export function PageEditor({
       ) : null}
 
       {hideBottomActions ? null : (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-2 rounded-panel border border-rule-strong bg-sheet p-2 shadow-sheet md:p-2.5">
           <Button
             onClick={() => void save()}
             // A stale page stays stale until it is reopened: a retry would fail the same way.

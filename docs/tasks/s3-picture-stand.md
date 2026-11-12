@@ -11,7 +11,7 @@ scope:
   - docs/adr/0084-picture-stand.md
   - docs/tasks/s3-picture-stand.md
   - docs/tasks/README.md
-status: doing
+status: review
 dod:
   - screens-catalogue
   - fixtures-from-the-wire-types

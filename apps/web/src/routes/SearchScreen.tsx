@@ -79,7 +79,7 @@ function Hit({
             params={{ documentId: hit.document_id }}
             search={{ page_from: hit.page_from, page_to: hit.page_to }}
             title={name}
-            className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 hoverable:group-hover:underline hoverable:group-hover:decoration-marker hoverable:group-hover:decoration-2"
+            className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2"
           >
             {name}
           </Link>
@@ -225,8 +225,11 @@ export function SearchScreen() {
             type="search"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setDraft('')
+            }}
             placeholder="Например: сроки оплаты"
-            className="field font-serif md:text-read"
+            className="field"
           />
         </label>
         <Button type="submit" disabled={draft.trim().length === 0}>
@@ -241,7 +244,7 @@ export function SearchScreen() {
       </p>
 
       {!allowed && me.data ? (
-        <EmptyState title="Нет доступа к поиску">
+        <EmptyState title="Нет доступа к поиску" align="start">
           Ваш доступ не включает поиск по документам. Попросите администратора его расширить.
         </EmptyState>
       ) : null}
@@ -250,7 +253,7 @@ export function SearchScreen() {
           real number of them. An empty card waiting for content is furniture: it takes a
           border, a heading row and a placeholder to say what one line already says. */}
       {allowed && q && results.isPending ? (
-        <p className="numeric px-1 text-caption text-ink-faint" aria-hidden="true">
+        <p className="numeric font-mono px-1 text-caption text-ink-faint" aria-hidden="true">
           Ищу…{seconds >= 1 ? ` ${seconds} с` : ''}
         </p>
       ) : null}
@@ -269,9 +272,10 @@ export function SearchScreen() {
 
       {allowed && q && !results.isPending && !results.isError && listings ? (
         <Card
+          label="Результаты поиска"
           // The line above the list carries only what the query found. "Результаты" over a
           // list of results says nothing the list does not.
-          subtitle={<span className="numeric">{counts}</span>}
+          subtitle={<span className="numeric font-mono">{counts}</span>}
           // The action is on the result set, so it stands with the set's caption, where the
           // reader is before the first row, not after the last one. A link, not a box: it
           // leaves the screen with one filled control, the one that runs the search, and it
@@ -283,7 +287,8 @@ export function SearchScreen() {
               <Link
                 to="/"
                 search={{ q, docs: citationsOf(shown), k }}
-                className="text-caption leading-5 text-ink-soft underline decoration-rule-strong underline-offset-4 can-hover:text-ink can-hover:decoration-marker can-hover:decoration-2"
+                title="Открыть диалог по найденным документам"
+                className="inline-flex min-h-11 items-center text-caption leading-5 text-ink-soft underline decoration-rule-strong underline-offset-4 can-hover:text-ink can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2 md:min-h-0"
               >
                 Спросить по этим документам
               </Link>
@@ -304,7 +309,7 @@ export function SearchScreen() {
                 the whole list is near-misses the reader has just asked for them, and the
                 line would be the second caption under the first one. */}
             {exact.length > 0 && related.length > 0 ? (
-              <li className="px-4 py-2 text-caption leading-5 text-ink-faint">
+              <li role="separator" className="rule-label px-4 py-2">
                 Ближайшее по смыслу — слов запроса здесь нет
               </li>
             ) : null}
@@ -328,12 +333,13 @@ export function SearchScreen() {
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={results.isFetching}
                 // The label ends on the card's padding line, where every other right edge
                 // in the card ends; the target keeps its size and grows into the padding.
                 className="-mr-3 md:-mr-2.5"
                 onClick={() => update({ k: Math.min(k + DEFAULT_SEARCH_K, MAX_SEARCH_K) })}
               >
-                Показать ещё
+                {results.isFetching ? 'Загружаю…' : 'Показать ещё'}
               </Button>
             </footer>
           ) : null}

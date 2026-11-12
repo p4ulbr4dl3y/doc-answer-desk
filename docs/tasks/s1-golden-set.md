@@ -10,7 +10,7 @@ scope:
   - docs/adr/0014-retrieval-default-after-rerank.md
   - docs/tasks/s1-golden-set.md
 depends_on: [s1-eval-harness]
-status: doing
+status: done
 dod:
   - golden-v0-90-questions
   - quotes-verbatim-in-block

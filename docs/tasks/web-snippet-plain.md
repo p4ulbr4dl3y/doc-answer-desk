@@ -24,7 +24,7 @@ scope:
   - apps/web/src/components/VerificationDock.tsx
   - docs/tasks/web-snippet-plain.md
 depends_on: [web-answer-normalized]
-status: doing
+status: review
 dod:
   - snippet-is-plain-text
   - page-block-has-plain-twin
@@ -142,3 +142,14 @@ HTML в текст: `plain_markup` (теги, сущности, `##`-марке�
   относится, тест не правился.
 - Порог «три числа через `·`» на строке из реального корпуса проверен на фикстуре
   (`test_plain.py`, `test_search_snippet.py`), а не на живом документе.
+
+## Аудит DoD (2026-11-12)
+
+- Код влит в `main` (коммит `36451ad`).
+- `core/plain.py`: реализованы `plain_text`, `plain_block`, `plain_document`, `table_rows`, `CELL_DIVIDER` (`\u00a0·\u00a0`).
+- `core/snippet.py`: вырезает окна (`match_window`, `citation_snippet`) из `plain_text`.
+- `SearchHit.snippet_plain` / `text_plain`, `BlockView.text_plain`, `BlockResponse.text_plain` отдаются плейн-текстом.
+- `flattenMarkup` полностью удалён из `apps/web/src` (`rg "flattenMarkup" apps/web/src` пусто).
+- Ячейки таблиц разделяются `·` без слипания чисел (`test_search_snippet.py`, `test_plain.py`).
+- Тесты: `test_plain.py` (10 passed), `test_search_snippet.py` (10 passed), `snippet.test.ts` (17 passed), `document.test.ts` (34 passed) — все зелены.
+- Статус переведён в `review`.

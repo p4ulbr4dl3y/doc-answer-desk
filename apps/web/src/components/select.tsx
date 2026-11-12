@@ -202,7 +202,7 @@ export function Select({
                     aria-selected={isSelected}
                     onMouseEnter={() => setActive(index)}
                     onClick={() => choose(index)}
-                    className={`flex cursor-pointer items-center justify-between gap-3 border-l-2 px-2 py-1.5 text-small ${optionTone(
+                    className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-control px-2.5 py-1.5 text-small md:min-h-0 ${optionTone(
                       index === active,
                     )} ${isSelected ? 'font-medium' : ''}`}
                   >
