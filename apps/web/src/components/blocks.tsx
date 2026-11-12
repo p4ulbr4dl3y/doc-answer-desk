@@ -1,5 +1,5 @@
 import type { Block } from '@/lib/document'
-import { NOTE_CHARS } from '@/lib/document'
+import { NOTE_CHARS, blockIds } from '@/lib/document'
 import { charsLabel } from '@/lib/format'
 
 import { DocumentTable } from './DocumentTable'
@@ -26,6 +26,11 @@ export function TextBlocks({
 }) {
   const cited = activeBlockIds && activeBlockIds.length > 0 ? new Set(activeBlockIds) : null
   const mark = (block: Block) => (block.id && cited?.has(block.id) ? CITED : undefined)
+  // One block can hold several tables, and every table of it drew under the block's own id:
+  // two elements with `id="block-7"` on a page, and a citation that names block 7 scrolled
+  // to whichever came first. `blockIds` keeps the first copy's id as it is and numbers the
+  // rest, so the address a citation carries still finds its block (ADR-0098).
+  const ids = blockIds(blocks)
   return (
     // The sheet is wider than a comfortable line; the text sits in its own measure.
     // Spacing is per block because a wrapped line is not a new paragraph: the page's own
@@ -33,6 +38,7 @@ export function TextBlocks({
     <div className="mx-auto w-full max-w-measure">
       {blocks.map((block, index) => {
         const gap = index === 0 || block.tight ? 'mt-0' : 'mt-3'
+        const blockId = ids[index] ?? ''
 
         if (block.kind === 'heading') {
           return (
@@ -42,7 +48,7 @@ export function TextBlocks({
                rank of heading for no reason it could see. */
             <h2
               key={index}
-              id={block.id ? `block-${block.id}` : undefined}
+              id={blockId ? `block-${blockId}` : undefined}
               data-block-id={block.id}
               className={`mt-5 scroll-mt-28 font-serif text-title tracking-[-0.01em] text-ink first:mt-0 ${mark(block) ?? ''}`} // design-allow: R3 ADR-0038
             >
@@ -54,7 +60,7 @@ export function TextBlocks({
           return (
             <div
               key={index}
-              id={block.id ? `block-${block.id}` : undefined}
+              id={blockId ? `block-${blockId}` : undefined}
               data-block-id={block.id}
               className={`mt-4 first:mt-0 ${gap === 'mt-0' ? 'mt-0' : ''} ${mark(block) ?? ''}`}
             >
@@ -66,7 +72,7 @@ export function TextBlocks({
           return (
             <pre
               key={index}
-              id={block.id ? `block-${block.id}` : undefined}
+              id={blockId ? `block-${blockId}` : undefined}
               data-block-id={block.id}
               className={`mt-3 overflow-x-auto rounded-control border border-rule bg-paper px-3 py-2 font-mono text-small text-ink scroll-mt-28 first:mt-0 ${mark(block) ?? ''}`}
             >
@@ -87,7 +93,7 @@ export function TextBlocks({
           return (
             <details
               key={index}
-              id={block.id ? `block-${block.id}` : undefined}
+              id={blockId ? `block-${blockId}` : undefined}
               data-block-id={block.id}
               open={hit}
               className={`group scroll-mt-28 ${gap} ${mark(block) ?? ''}`}
@@ -111,7 +117,7 @@ export function TextBlocks({
         return (
           <p
             key={index}
-            id={block.id ? `block-${block.id}` : undefined}
+            id={blockId ? `block-${blockId}` : undefined}
             data-block-id={block.id}
             className={`prose-text scroll-mt-28 break-words ${gap} ${mark(block) ?? ''}`}
           >

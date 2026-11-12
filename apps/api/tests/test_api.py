@@ -604,7 +604,9 @@ def test_a_page_block_carries_its_plain_text(tmp_path: Path) -> None:
     block = next(
         block for page in pages["pages"] for block in page["blocks"] if "<td>" in block["text"]
     )
-    assert block["text_plain"] == "Долг\u00a0\u00b7\u00a0307"
+    # A row says it is a row of a table: four values of two columns read as one sentence
+    # without the mark (ADR-0098).
+    assert block["text_plain"] == "| Долг\u00a0\u00b7\u00a0307"
 
 
 def test_chunk_window_inputs_are_validated(tmp_path: Path) -> None:
@@ -1105,6 +1107,9 @@ def test_search_returns_ranked_hits_without_an_answer(tmp_path: Path) -> None:
         # the way a citation does (ADR-0096).
         "block_ids",
         "matched",
+        # Whether the window is a row of a table rather than a run of prose: the screen
+        # labels it instead of printing four cells as a sentence (ADR-0098).
+        "table",
     }
     # The window is what was asked for; the count says whether it is the whole answer.
     assert payload["total"] >= len(payload["hits"])

@@ -69,6 +69,29 @@ describe('DocumentView', () => {
     expect(screen.queryByRole('button', { name: /Показать все/ })).not.toBeInTheDocument()
   })
 
+  it('gives every table of one block its own id', () => {
+    // One store block can hold two `<table>`s. Both used to draw under `block-7`, so the
+    // page had two elements with that id and a citation naming block 7 scrolled to the
+    // first table whatever the second one said (ADR-0098).
+    const rows = [{ header: false, cells: [{ text: '1', colspan: 1, rowspan: 1, header: false }] }]
+    const { container } = render(
+      <DocumentView
+        blocks={[
+          { kind: 'table', rows, id: 'b7' },
+          { kind: 'table', rows, id: 'b7' },
+        ]}
+        query=""
+      />,
+    )
+
+    const ids = Array.from(container.querySelectorAll('[data-table]')).map(
+      (element) => element.closest('[id]')?.id,
+    )
+    expect(ids).toEqual(['block-b7', 'block-b7-2'])
+    // And the address a citation carries is the one that still finds its block.
+    expect(container.querySelector('#block-b7')).not.toBeNull()
+  })
+
   it('highlights the query without dropping the surrounding text', () => {
     render(<DocumentView blocks={BLOCKS} query="30" />)
 

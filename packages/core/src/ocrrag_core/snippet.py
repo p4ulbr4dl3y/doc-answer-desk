@@ -22,7 +22,7 @@ import re
 from collections.abc import Sequence
 from typing import Final
 
-from .plain import plain_text
+from .plain import ROW_MARK, plain_text
 
 SNIPPET_CHARS: Final = 600
 # Punctuation, not a translated string; escaped so the core stays ASCII-only (ARCH033).
@@ -240,12 +240,23 @@ def match_window(
     return (ELLIPSIS if start > 0 else "") + piece
 
 
+def has_table_row(text: str) -> bool:
+    """Whether the text carries a table row, so a window of it can say so.
+
+    A row prints as values divided by a mark (`plain.table_rows`), and a window cut across
+    one reads as a sentence made of nouns and numbers. The caller needs to know which of the
+    two it is before it prints the row as prose (ADR-0098).
+    """
+    return ROW_MARK in text
+
+
 __all__ = [
     "ELLIPSIS",
     "LEAD_CHARS",
     "SNIPPET_CHARS",
     "citation_snippet",
     "has_match",
+    "has_table_row",
     "match_window",
     "word_stem",
 ]
