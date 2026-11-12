@@ -16,6 +16,7 @@ CONTRACTS = DOCS / "contracts"
 
 TASK_KEYS = {"id", "owner", "scope", "status", "dod"}
 STATUSES = {"planned", "doing", "review", "done", "proposed"}
+SECURITY_STATUSES = {"open", "partially", "closing", "closed", "accepted"}
 
 # Curated entry points only: historical reports may intentionally reference local artefacts.
 NAVIGATION = (
@@ -141,6 +142,63 @@ def check_tasks(errors: list[str]) -> list[dict[str, object]]:
     return tasks
 
 
+def check_security_register(errors: list[str]) -> None:
+    """Security register in docs/SECURITY.md: findings have valid status and link to real tasks."""
+    path = DOCS / "SECURITY.md"
+    if not path.is_file():
+        errors.append("docs/SECURITY.md is missing")
+        return
+    text = path.read_text(encoding="utf-8")
+    table_match = re.search(r"## 4\. Реестр находок.*?\n(\| ID \|.*?)(?=\n## |\Z)", text, re.S)
+    if not table_match:
+        errors.append("docs/SECURITY.md: '## 4. Реестр находок' table not found")
+        return
+
+    table_text = table_match.group(1)
+    found_rows = 0
+    for line in table_text.strip().splitlines():
+        line = line.strip()
+        if not line.startswith("|") or line.startswith("| ID") or line.startswith("|---"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 7:
+            continue
+        finding_id = parts[1]
+        if not re.match(r"^F-\d+$", finding_id):
+            continue
+        found_rows += 1
+        status_col = parts[5]
+        task_col = parts[6]
+
+        status_raw = status_col.split(":")[0].strip()
+        if status_raw not in SECURITY_STATUSES:
+            errors.append(
+                f"docs/SECURITY.md: finding {finding_id} invalid status {status_raw!r} "
+                f"(expected one of {sorted(SECURITY_STATUSES)})"
+            )
+
+        task_ids = re.findall(r"`([a-z0-9-]+)`", task_col)
+        if not task_ids:
+            bare = [t.strip() for t in task_col.split(",") if t.strip()]
+            task_ids = [t for t in bare if re.match(r"^[a-z0-9-]+$", t)]
+
+        if not task_ids:
+            if status_raw == "accepted" and task_col in {"—", "-", ""}:
+                pass
+            else:
+                errors.append(f"docs/SECURITY.md: finding {finding_id} has no linked task")
+        else:
+            for task_id in task_ids:
+                if not (TASKS / f"{task_id}.md").is_file():
+                    errors.append(
+                        f"docs/SECURITY.md: finding {finding_id} references "
+                        f"missing task {task_id!r}"
+                    )
+
+    if found_rows == 0:
+        errors.append("docs/SECURITY.md: no F-xx findings found in register table")
+
+
 def render_index(tasks: list[dict[str, object]]) -> str:
     lines = [
         "# Tasks",
@@ -229,6 +287,7 @@ def main(argv: list[str]) -> int:
     check_contracts(errors)
     check_adrs(errors)
     tasks = check_tasks(errors)
+    check_security_register(errors)
     write = "--write-index" in argv
     for path, content in (
         (TASKS / "README.md", render_index(tasks)),

@@ -15,7 +15,7 @@ scope:
   - docs/tasks/sec9-security-process.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros]
-status: planned
+status: done
 dod:
   - disclosure-policy-published
   - negative-suite-in-ci-gate
