@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useCopy } from '@/hooks/useCopy'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
@@ -8,6 +8,8 @@ import { plural } from '@/lib/format'
 import { saveAs } from '@/lib/download'
 import { isNumericCell, scopeOf, splitHeader } from '@/lib/page-table'
 import { cellColumns, toCsv, toMarkdown, toTsv } from '@/lib/table'
+import { groupItems } from '@/lib/table-menu'
+import { aimName, moveAim, type Aim, type Direction } from '@/lib/table-pick'
 import { sheetName, xlsxBlob } from '@/lib/xlsx'
 
 import { ActionsMenu } from './ActionsMenu'
@@ -60,13 +62,24 @@ function caption(header: TableRow | undefined, body: TableRow[]): string {
 
 export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string }) {
   const [expanded, setExpanded] = useState(false)
-  const [focusCell, setFocusCell] = useState<{ row: number; cell: number } | null>(null)
+  // The picked cell is the whole mode: `null` means the reader is reading. While it is set,
+  // the table answers the arrow keys and says which cell is picked - a mode the reader can
+  // see, move in and leave.
+  const [aim, setAim] = useState<Aim | null>(null)
+  const show = aim !== null
   const scrollerRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLTableSectionElement>(null)
   const { state, copy } = useCopy()
   // The table speaks about itself in the same words an answer does: one act, one feedback.
   const notice =
     state === 'failed' ? 'Не удалось скопировать' : state === 'copied' ? 'Скопировано' : ''
+
+  // Entering the mode moves the focus to the table: the menu hands it back to its own
+  // trigger button, and a mode whose keys only work after the reader guesses they must Tab
+  // into the box first is not a keyboard mode.
+  useEffect(() => {
+    if (show) scrollerRef.current?.focus()
+  }, [show])
 
   const { header, body } = splitHeader(rows)
   const columns = cellColumns(rows)
@@ -83,6 +96,23 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
   const hidden = cut ? Math.max(0, body.length - CUT_ROWS) : 0
 
   if (rows.length === 0) return null
+
+  // A mode needs a subject for the keyboard: the arrows walk the cells while one is picked,
+  // Escape leaves, and the status line names the cell by its column heading rather than by
+  // "ячейка 1·1" - a coordinate the reader has to count to.
+  const aimText = aim ? (body[aim.row]?.cells[aim.cell]?.text ?? '') : ''
+  const pickable = show
+  const aimWhere = aim === null ? '' : aimName(rows, columns, aim, header ? 1 : 0)
+
+  function aimAt(direction: Direction) {
+    if (aim === null) return
+    const next = moveAim(body, columns.slice(header ? 1 : 0), aim, direction)
+    setAim(next)
+    // A cell past the edge of the box is picked and invisible: the box has to follow the
+    // pick, or the reader moves a selection they cannot see.
+    const cell = document.querySelector(`[data-cell="${next.row}-${next.cell}"]`)
+    cell?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
 
   function downloadCsv() {
     saveAs(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'таблица.csv')
@@ -103,7 +133,35 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
     // One control per table instead of a row of them: a document with ninety-nine tables
     // used to put three buttons above each, inside the text the reader came for. The menu
     // keeps the same actions one click away and out of the reading flow.
-    <div className="my-3 min-w-0" data-table="true">
+    <div
+      className="my-3 min-w-0"
+      data-table="true"
+      // The mode owns the keys wherever the focus is inside the table: the bar's buttons, the
+      // cell the reader just copied, the box itself. Escape is the way out, and it must not
+      // travel further up the page and close the surface the table lives in.
+      onKeyDown={
+        pickable
+          ? (event) => {
+              const step: Record<string, Direction | undefined> = {
+                ArrowUp: 'up',
+                ArrowDown: 'down',
+                ArrowLeft: 'left',
+                ArrowRight: 'right',
+              }
+              const direction = step[event.key]
+              if (direction) {
+                event.preventDefault()
+                aimAt(direction)
+                return
+              }
+              if (event.key === 'Escape') {
+                event.stopPropagation()
+                setAim(null)
+              }
+            }
+          : undefined
+      }
+    >
       <div className="mb-1 flex items-center justify-end gap-2">
         {notice ? (
           <span role="status" className="mr-auto pl-1 font-mono text-caption text-ink-faint">
@@ -112,34 +170,46 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
         ) : null}
         <ActionsMenu
           label="Действия с таблицей"
-          items={[
-            { label: 'Копировать как текст', onSelect: () => void copy(toTsv(rows)) },
-            // Markdown is the format a person pastes into a note or a ticket: it keeps the
-            // columns, and the browser has no table in the clipboard. `toMarkdown` was
-            // written and tested with the two exporters above and then never reached a
-            // reader - an unpromised format is a dead one (ADR-0098).
+          items={groupItems([
+            // Copy: the table as text. TSV keeps the columns in a spreadsheet and in a chat,
+            // Markdown is what a note or a ticket keeps.
             {
-              label: 'Копировать как Markdown',
+              group: 'copy',
+              groupLabel: 'Скопировать',
+              label: 'Как текст',
+              onSelect: () => void copy(toTsv(rows)),
+            },
+            {
+              group: 'copy',
+              label: 'Markdown',
               onSelect: () => void copy(toMarkdown(rows)),
             },
-            { label: 'Скачать CSV', onSelect: downloadCsv },
-            { label: 'Скачать Excel', onSelect: downloadXlsx },
-            // Reading a value on a phone means carrying it into a message, not retyping it
-            // from a screenshot. The mode is in the menu because a table of ninety cells
-            // must not carry ninety controls; the chosen cell is the only one that grows one.
+            // Download: two files, two readers. CSV is the raw export a script reads; Excel
+            // is the one a person sums a column in, and it is a real workbook, not a rename.
             {
-              label: 'Выбрать ячейку для копирования',
-              onSelect: () => setFocusCell({ row: 0, cell: 0 }),
+              group: 'download',
+              groupLabel: 'Скачать',
+              label: 'CSV',
+              onSelect: downloadCsv,
+            },
+            { group: 'download', label: 'Excel', onSelect: downloadXlsx },
+            // Read: the modes that change how the table reads, not what leaves it.
+            {
+              group: 'read',
+              groupLabel: 'Таблица',
+              label: 'Выбрать ячейку',
+              onSelect: () => setAim({ row: 0, cell: 0 }),
             },
             ...(tall
               ? [
                   {
-                    label: expanded ? 'Свернуть таблицу' : 'Показать всю таблицу',
+                    group: 'read' as const,
+                    label: expanded ? 'Свернуть' : 'Показать все строки',
                     onSelect: () => setExpanded((value) => !value),
                   },
                 ]
               : []),
-          ]}
+          ])}
         />
       </div>
       {/* A table wider than the column is a place of its own: its box scrolls sideways, and
@@ -195,11 +265,14 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
           ) : null}
           <tbody ref={bodyRef} className="divide-y divide-rule/70">
             {body.map((row, rowIndex) => (
-              /* boundary-allow: WB03 ADR-0067 */ <tr key={rowIndex} className="align-top">
+              /* boundary-allow: WB03 ADR-0067 */ <tr
+                key={rowIndex}
+                className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : ''}`}
+              >
                 {row.cells.map((cell, cellIndex) => {
                   const column = columns[(header ? 1 : 0) + rowIndex]?.[cellIndex] ?? cellIndex
                   const address = `${rowIndex}-${cellIndex}`
-                  const tagged = focusCell?.row === rowIndex && focusCell.cell === cellIndex
+                  const tagged = aim?.row === rowIndex && aim.cell === cellIndex
                   const scope = scopeOf(cell, rowIndex + (header ? 1 : 0), column)
                   const Tag = scope ? 'th' : 'td'
                   return (
@@ -209,28 +282,24 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
                       colSpan={cell.colspan}
                       rowSpan={cell.rowspan}
                       data-cell={address}
-                      className={numericClass('px-3 py-2', cell.text)}
+                      // The ring is the picked cell, and it is drawn on the cell itself: a
+                      // button inside the first cell was the old "mode", and it looked like
+                      // an invitation to copy that one cell rather than a place the reader
+                      // could move.
+                      id={`cell-${address}`}
+                      // A tap picks a cell too: on a phone the finger is the cursor, and the
+                      // mode that could only be walked with a keyboard would leave the
+                      // reader tapping the one cell they wanted and getting nothing.
+                      onClick={
+                        pickable ? () => setAim({ row: rowIndex, cell: cellIndex }) : undefined
+                      }
+                      className={`${numericClass('px-3 py-2', cell.text)} ${
+                        pickable ? 'cursor-pointer' : ''
+                      } ${tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''}`}
                     >
                       <span className={cellText(cell.text)}>
                         <Text value={cell.text} query={query} />
                       </span>
-                      {/* A tap on a cell picks it out and offers to copy it: reading a value
-                          on a phone means copying it into a message, not retyping it from a
-                          screenshot. The button appears only for the cell the reader chose,
-                          so a table of ninety cells does not carry ninety controls. */}
-                      {tagged ? (
-                        <span className="mt-1 flex items-center gap-2">
-                          <button
-                            type="button"
-                            data-copy-cell={address}
-                            onClick={() => void copy(cell.text)}
-                            className="min-h-11 rounded-control border border-rule px-2 font-mono text-caption text-ink-soft md:min-h-7"
-                          >
-                            Копировать
-                          </button>
-                          <CloseButton label="Снять выбор" onClick={() => setFocusCell(null)} />
-                        </span>
-                      ) : null}
                     </Tag>
                   )
                 })}
@@ -263,12 +332,27 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
             : `Показано ${Math.min(CUT_ROWS, body.length) + (header ? 1 : 0)} из ${rows.length}`}
         </p>
       ) : null}
-      {/* Which value is about to be copied, said out loud: the button is inside the cell it
-          belongs to, and a reader using a screen reader arrives at it from the cell's text. */}
-      {focusCell ? (
-        <p role="status" className="mt-1 font-mono text-caption text-ink-faint">
-          Ячейка {focusCell.row + 1}·{focusCell.cell + 1}
-        </p>
+      {/* The mode speaks: what is picked, how to move, and the value itself so the reader
+          copies the right thing. The text is here and not under the cell because the bar has
+          to stay put while the arrows walk a table taller than the screen. */}
+      {aim ? (
+        <div
+          role="group"
+          aria-label="Выбор ячейки"
+          className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-rule bg-sheet px-2 py-1"
+        >
+          <p role="status" className="min-w-0 font-mono text-caption text-ink-soft">
+            {aimWhere}
+            {aimText ? <span className="text-ink"> · {aimText}</span> : null}
+          </p>
+          <span className="font-mono text-caption text-ink-faint max-md:hidden">↑↓←→</span>
+          <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={() => void copy(aimText)}>
+              Копировать
+            </Button>
+            <CloseButton label="Выйти из выбора ячейки" onClick={() => setAim(null)} />
+          </div>
+        </div>
       ) : null}
     </div>
   )
