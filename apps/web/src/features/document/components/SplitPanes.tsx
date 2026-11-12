@@ -23,6 +23,15 @@ import { PageMark } from './parts'
 import { PageText } from './PageText'
 import type { PageEditing, PageRow } from './ReadingList'
 
+/** What a divider between the panes answers to: a drag, the arrow keys, a double click. */
+export type Divider = {
+  start: (event: ReactPointerEvent<HTMLDivElement>) => void
+  move: (event: ReactPointerEvent<HTMLDivElement>) => void
+  end: (event: ReactPointerEvent<HTMLDivElement>) => void
+  key: (event: ReactKeyboardEvent<HTMLDivElement>) => void
+  reset: () => void
+}
+
 /**
  * The comparison: every page twice, once as text and once as a scan.
  *
@@ -30,6 +39,9 @@ import type { PageEditing, PageRow } from './ReadingList'
  * from the document rather than taken as a fraction of the window — a fraction ignores how
  * much room the head took and leaves the page itself with a third scrollbar. On a phone
  * they stack and fill the screen, and the drag handle between them is the only divider.
+ *
+ * Each arrangement has its own divider and its own ratio: stacked panes share a height,
+ * panes side by side share a width. Only one of the two handles is ever on screen.
  */
 export function SplitPanes({
   pages,
@@ -48,6 +60,9 @@ export function SplitPanes({
   paneRoom,
   paneCancel,
   splitRatio,
+  columnRatio,
+  rowDivider,
+  columnDivider,
   textMore,
   scanMore,
   minSplit,
@@ -55,11 +70,6 @@ export function SplitPanes({
   onExit,
   onReadRegion,
   onDismissRegion,
-  onResizeStart,
-  onResizeMove,
-  onResizeEnd,
-  onResizeKey,
-  onResetSplit,
 }: {
   pages: PageRow[]
   multiPage: boolean
@@ -77,6 +87,9 @@ export function SplitPanes({
   paneRoom: number | null
   paneCancel: number
   splitRatio: number
+  columnRatio: number
+  rowDivider: Divider
+  columnDivider: Divider
   textMore: boolean
   scanMore: boolean
   minSplit: number
@@ -84,11 +97,6 @@ export function SplitPanes({
   onExit: () => void
   onReadRegion: (index: number, box: RegionBox) => void
   onDismissRegion: () => void
-  onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void
-  onResizeMove: (event: ReactPointerEvent<HTMLDivElement>) => void
-  onResizeEnd: (event: ReactPointerEvent<HTMLDivElement>) => void
-  onResizeKey: (event: ReactKeyboardEvent<HTMLDivElement>) => void
-  onResetSplit: () => void
 }) {
   // Below `lg` the comparison covers the page; Tab must stay in the surface the reader is
   // looking at, as it does in a sheet. Above `lg` the panes sit in the page and Tab is free.
@@ -109,8 +117,13 @@ export function SplitPanes({
       tabIndex={-1}
       role="group"
       aria-label="Сравнение текста и скана"
-      style={paneRoom === null ? undefined : { marginBottom: paneCancel }}
-      className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:grid-cols-2 lg:gap-3 lg:bg-transparent"
+      // The columns are read only by the grid; stacked, the panes are a flex column and
+      // the template is inert. `minmax(0, …)` so a wide table cannot push the divider.
+      style={{
+        gridTemplateColumns: `minmax(0, ${columnRatio}fr) auto minmax(0, ${1 - columnRatio}fr)`,
+        marginBottom: paneRoom === null ? undefined : paneCancel,
+      }}
+      className="fixed inset-0 z-40 flex flex-col overscroll-none bg-paper lg:static lg:z-auto lg:grid lg:bg-transparent"
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] lg:hidden">
         <p className="min-w-0 flex-1 truncate text-small font-medium text-ink" title={title}>
@@ -193,12 +206,12 @@ export function SplitPanes({
         aria-valuemax={maxSplit * 100}
         aria-valuenow={Math.round(splitRatio * 100)}
         tabIndex={0}
-        onPointerDown={onResizeStart}
-        onPointerMove={onResizeMove}
-        onPointerUp={onResizeEnd}
-        onPointerCancel={onResizeEnd}
-        onKeyDown={onResizeKey}
-        onDoubleClick={onResetSplit}
+        onPointerDown={rowDivider.start}
+        onPointerMove={rowDivider.move}
+        onPointerUp={rowDivider.end}
+        onPointerCancel={rowDivider.end}
+        onKeyDown={rowDivider.key}
+        onDoubleClick={rowDivider.reset}
         className="group flex h-7 shrink-0 cursor-row-resize touch-none items-center justify-center border-y border-rule bg-paper lg:hidden"
       >
         <span
@@ -206,11 +219,35 @@ export function SplitPanes({
           className="h-0.5 w-9 bg-rule-strong transition-colors duration-150 ease-out-quick hoverable:group-hover:bg-ink-faint"
         />
       </div>
+      {/* The gap between the columns is the handle: as wide as the gap was, so the panes
+          keep their distance and the whole strip between them can be grabbed. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Изменить ширину панелей"
+        aria-valuemin={minSplit * 100}
+        aria-valuemax={maxSplit * 100}
+        aria-valuenow={Math.round(columnRatio * 100)}
+        tabIndex={0}
+        title="Потяните, чтобы изменить ширину; двойной щелчок — поровну"
+        onPointerDown={columnDivider.start}
+        onPointerMove={columnDivider.move}
+        onPointerUp={columnDivider.end}
+        onPointerCancel={columnDivider.end}
+        onKeyDown={columnDivider.key}
+        onDoubleClick={columnDivider.reset}
+        className="group hidden w-3 cursor-col-resize touch-none items-center justify-center lg:col-start-2 lg:flex"
+      >
+        <span
+          aria-hidden="true"
+          className="h-9 w-0.5 bg-rule-strong transition-colors duration-150 ease-out-quick hoverable:group-hover:bg-ink-faint group-active:bg-ink-faint"
+        />
+      </div>
       <div
         ref={scanPaneRef}
         data-pane="scan"
         style={{ flexGrow: 1 - splitRatio, height: paneRoom ?? undefined }}
-        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-2 lg:h-[70dvh] lg:flex-none lg:p-0 ${scanMore ? 'scroll-shade' : ''}`}
+        className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] lg:col-start-3 lg:h-[70dvh] lg:flex-none lg:p-0 ${scanMore ? 'scroll-shade' : ''}`}
       >
         {pages.map(({ page }) => {
           const row = editing.correctionsByPage.get(page.index)
