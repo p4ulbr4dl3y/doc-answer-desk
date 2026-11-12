@@ -26,6 +26,9 @@ _HEADING_TOKENS: Final[tuple[str, ...]] = (
     "заголовок",
     "название",
     "подзаголовок",
+    "zagolovok",
+    "nazvanie",
+    "podzagolovok",
 )
 _LIST_TOKENS: Final[tuple[str, ...]] = (
     "list",
@@ -33,18 +36,74 @@ _LIST_TOKENS: Final[tuple[str, ...]] = (
     "список",
     "маркирован",
     "нумерован",
+    "spisok",
+    "markirov",
+    "numerov",
 )
+_HEADING_ID_PREFIXES: Final[tuple[str, ...]] = (
+    "heading",
+    "title",
+    "subtitle",
+    "заголовок",
+    "zagolovok",
+    "nazvanie",
+)
+_LIST_ID_PREFIXES: Final[tuple[str, ...]] = ("list", "список", "spisok")
+
+
+def _style_names_by_id(doc: Any) -> dict[str, str]:
+    """Map lowercase `w:styleId` -> lowercase `w:name` from the styles part."""
+    names: dict[str, str] = {}
+    styles_el = getattr(getattr(doc, "styles", None), "element", None)
+    if styles_el is None:
+        return names
+    for style_el in styles_el:
+        if local_tag(style_el) != "style":
+            continue
+        sid = w_attr(style_el, "styleId").lower()
+        if not sid:
+            continue
+        for sub in style_el:
+            if local_tag(sub) == "name":
+                nm = w_attr(sub, "val").lower()
+                if nm:
+                    names[sid] = nm
+                break
+    return names
+
+
+def _raw_style_id(p: Paragraph) -> str:
+    """Read `w:pStyle/@w:val` straight from paragraph properties.
+
+    `p.style` resolves unknown styleIds to Normal, which hides custom and
+    transliterated styleIds (e.g. `Zagolovok1`), so the raw value wins.
+    """
+    p_pr = getattr(p._p, "pPr", None)
+    if p_pr is None:
+        return ""
+    for child in p_pr:
+        if local_tag(child) == "pStyle":
+            return w_attr(child, "val").lower()
+    return ""
 
 
 def _classify_paragraph(
     p: Paragraph,
     num_formats: dict[str, dict[int, str]],
     ordered_counters: dict[tuple[str, int], int],
+    style_names: dict[str, str] | None = None,
 ) -> tuple[BlockType, str]:
     """Classify paragraph into `title` / `list` / `text` and return optional list prefix."""
-    style = p.style
-    style_id = (style.style_id or "").lower() if style else ""
-    style_name = (style.name or "").lower() if style else ""
+    try:
+        style = p.style
+    except (KeyError, ValueError, AttributeError):
+        style = None
+    raw_id = _raw_style_id(p)
+    style_id = raw_id or ((style.style_id or "").lower() if style else "")
+    if style_names and style_id in style_names:
+        style_name = style_names[style_id]
+    else:
+        style_name = (style.name or "").lower() if style else ""
 
     # Check explicit outlineLvl on paragraph properties
     has_outline = False
@@ -72,12 +131,12 @@ def _classify_paragraph(
 
     if (
         has_outline
-        or style_id.startswith(("heading", "title", "subtitle", "заголовок"))
+        or style_id.startswith(_HEADING_ID_PREFIXES)
         or any(tok in style_name for tok in _HEADING_TOKENS)
     ):
         return "title", ""
 
-    is_list_style = style_id.startswith(("list", "список")) or any(
+    is_list_style = style_id.startswith(_LIST_ID_PREFIXES) or any(
         tok in style_name for tok in _LIST_TOKENS
     )
     if (has_num_pr and num_id != "0") or is_list_style:
@@ -243,6 +302,7 @@ def parse_docx(
         if core_title:
             report.frontmatter_title = core_title
     rels: dict[str, Any] = dict(doc.part.rels)
+    style_names = _style_names_by_id(doc)
 
     headers, footers = _collect_section_furniture(doc)
     pages_blocks: list[list[Block]] = [[]]
@@ -274,7 +334,7 @@ def parse_docx(
             p = Paragraph(child, doc)
             text, figures, textboxes, has_break = extract_paragraph_content(child, rels, report)
             if text:
-                b_type, prefix = _classify_paragraph(p, num_formats, ordered_counters)
+                b_type, prefix = _classify_paragraph(p, num_formats, ordered_counters, style_names)
                 final_txt = (
                     f"{prefix}{text}" if prefix and not text.startswith(prefix.strip()) else text
                 )

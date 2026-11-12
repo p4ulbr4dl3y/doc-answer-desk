@@ -93,3 +93,167 @@ def test_docx_zip_security_rejections() -> None:
             zf.writestr(f"file_{idx}.txt", "x")
     with pytest.raises(PermanentError, match="zip entries limit exceeded"):
         parse_docx(buf.getvalue(), "id2")
+
+
+def _set_raw_style_id(paragraph, style_id: str) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    p_pr = paragraph._p.get_or_add_pPr()
+    tag = OxmlElement("w:pStyle")
+    tag.set(qn("w:val"), style_id)
+    p_pr.append(tag)
+
+
+def _inject_document_xml(data: bytes, old: bytes, new: bytes) -> bytes:
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(data), "r") as zin,
+        zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for name in zin.namelist():
+            if name == "word/document.xml":
+                payload = zin.read(name)
+                assert old in payload
+                zout.writestr(name, payload.replace(old, new, 1))
+            else:
+                zout.writestr(name, zin.read(name))
+    return out.getvalue()
+
+
+def test_docx_ru_styles_by_styleid_and_name() -> None:
+    from docx.enum.style import WD_STYLE_TYPE
+
+    doc = docx.Document()
+    p_ru_id = doc.add_paragraph("Русский заголовок по styleId")
+    _set_raw_style_id(p_ru_id, "Zagolovok1")
+    p_ru_list = doc.add_paragraph("Русский пункт списка")
+    _set_raw_style_id(p_ru_list, "SpisokMarkirovannyi")
+    ru_named = doc.styles.add_style("Заголовок договора", WD_STYLE_TYPE.PARAGRAPH)
+    assert "заголовок" in ru_named.name.lower()
+    p_ru_name = doc.add_paragraph("Заголовок по русскому имени", style=ru_named)
+    assert p_ru_name.style.name == "Заголовок договора"
+    doc.add_paragraph("Обычный текст.")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    pages = parse_docx(buf.getvalue(), "ru-styles")
+    got = [(b.type, b.text) for p in pages for b in p.blocks]
+    assert got[0] == ("title", "Русский заголовок по styleId")
+    assert got[1][0] == "list"
+    assert "Русский пункт списка" in got[1][1]
+    assert got[2] == ("title", "Заголовок по русскому имени")
+    assert got[3] == ("text", "Обычный текст.")
+
+
+def test_docx_vmerge_rowspan_and_nested_tables() -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    doc = docx.Document()
+    tbl = doc.add_table(rows=2, cols=2)
+    tbl.cell(0, 0).text = "Top"
+    tbl.cell(0, 1).text = "A"
+    tbl.cell(1, 1).text = "B"
+    for tc, mode in ((tbl.cell(0, 0)._tc, "restart"), (tbl.cell(1, 0)._tc, None)):
+        v_merge = OxmlElement("w:vMerge")
+        if mode is not None:
+            v_merge.set(qn("w:val"), mode)
+        tc.get_or_add_tcPr().append(v_merge)
+    buf = io.BytesIO()
+    doc.save(buf)
+    nested_xml = (
+        b"<w:r><w:t>Top</w:t></w:r></w:p>"
+        b"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>inner-cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p>"
+    )
+    data = _inject_document_xml(buf.getvalue(), b"<w:r><w:t>Top</w:t></w:r>", nested_xml)
+
+    pages = parse_docx(data, "vm-nested")
+    tables = [b for p in pages for b in p.blocks if b.type == "table"]
+    assert len(tables) == 2
+    outer = tables[0].tables[0]
+    assert outer.rows[0].cells[0].rowspan == 2
+    assert outer.rows[0].cells[0].text == "Top"
+    assert tables[1].text == "inner-cell"
+
+
+def test_docx_hyperlink_figure_textbox() -> None:
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    doc = docx.Document()
+    para = doc.add_paragraph()
+    para.add_run("См. ")
+    r_id = doc.part.relate_to("https://example.com/docs", RT.HYPERLINK, is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), r_id)
+    run = OxmlElement("w:r")
+    text = OxmlElement("w:t")
+    text.text = "портал"
+    run.append(text)
+    link.append(run)
+    para._p.append(link)
+    buf = io.BytesIO()
+    doc.save(buf)
+    drawing = b"</w:body>"
+    ns = (
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:v="urn:schemas-microsoft-com:vml"'
+    )
+    figure_para = (
+        f"<w:p><w:r><w:drawing {ns}><wp:inline>"
+        '<wp:docPr descr="Схема сети"/>'
+        "<a:blip/>"
+        "</wp:inline></w:drawing></w:r></w:p>"
+        f"<w:p><w:r><w:pict {ns}><v:shape><v:textbox><w:txbxContent>"
+        "<w:p><w:r><w:t>Текст в рамке</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"
+        "</w:body>"
+    ).encode()
+    data = _inject_document_xml(buf.getvalue(), drawing, figure_para)
+
+    pages = parse_docx(data, "hl-fig")
+    blocks = [b for p in pages for b in p.blocks]
+    assert blocks[0].type == "text"
+    assert blocks[0].text == "См. портал (https://example.com/docs)"
+    assert ("figure", "Схема сети") in [(b.type, b.text) for b in blocks]
+    assert ("text", "Текст в рамке") in [(b.type, b.text) for b in blocks]
+
+
+def test_docx_revisions_kept_dropped_and_counted() -> None:
+    from ocrrag_lib_office.fidelity import FidelityReport
+
+    doc = docx.Document()
+    doc.add_paragraph("Базовый текст.")
+    buf = io.BytesIO()
+    doc.save(buf)
+    anchor = b"</w:t></w:r>"
+    patch = (
+        b"</w:t></w:r>"
+        b'<w:ins w:author="x"><w:r><w:t>added</w:t></w:r></w:ins>'
+        b'<w:del w:author="y"><w:r><w:t>gone</w:t></w:r></w:del>'
+    )
+    data = _inject_document_xml(buf.getvalue(), anchor, patch)
+
+    report = FidelityReport()
+    pages = parse_docx(data, "rev1", report=report)
+    texts = [b.text for p in pages for b in p.blocks]
+    assert any("added" in t for t in texts)
+    assert all("gone" not in t for t in texts)
+    assert report.dropped_revisions == 2
+
+
+def test_docx_section_break_splits_pages() -> None:
+    doc = docx.Document()
+    doc.add_paragraph("Первая секция.")
+    doc.add_section()
+    doc.add_paragraph("Вторая секция.")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    pages = parse_docx(buf.getvalue(), "sect1")
+    assert len(pages) == 2
+    assert pages[0].blocks[0].text == "Первая секция."
+    assert pages[1].blocks[0].text == "Вторая секция."
