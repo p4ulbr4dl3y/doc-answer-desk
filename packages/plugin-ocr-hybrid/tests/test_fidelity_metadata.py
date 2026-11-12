@@ -13,6 +13,40 @@ def test_garbled_unicode_layer_is_not_treated_as_digital_text() -> None:
     assert has_healthy_word_spacing("A valid PDF text layer with enough ordinary text and spacing.")
 
 
+def _annotated_digital_pdf() -> bytes:
+    text = "Digital document with healthy word spacing and enough characters here."
+    stream_data = f"BT /F1 12 Tf 50 700 Td ({text}) Tj ET".encode("latin1")
+    page_obj = (
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >> endobj\n"
+    ).encode("latin1")
+    return (
+        b"%PDF-1.4\n"
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        + page_obj
+        + b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+        + f"5 0 obj << /Length {len(stream_data)} >> stream\n".encode("latin1")
+        + stream_data
+        + b"\nendstream\nendobj\n"
+        + b"6 0 obj << /Type /Annot /Subtype /Text /Rect [10 10 60 60] /Contents (note) >> endobj\n"
+        + b"xref\n0 7\n0000000000 65535 f \ntrailer << /Size 7 /Root 1 0 R >>\nstartxref\n50\n%%EOF\n"
+    )
+
+
+async def test_digital_pdf_annotations_surface_as_dropped_annotations() -> None:
+    engine = HybridOcr(fast_engine=FakeEngine(), vlm_engine=FakeEngine())
+    await engine.setup(HybridSettings(), PluginDeps())
+    try:
+        doc = await engine.to_document(
+            RawDoc(uri="notes.pdf", data=_annotated_digital_pdf(), media_type="application/pdf")
+        )
+    finally:
+        await engine.aclose()
+    assert doc.attrs.get("hybrid.page.0.route") == "digital"
+    assert doc.attrs.get("dropped_annotations") == "1"
+
+
 async def test_hybrid_preserves_delegated_metadata_and_deduplicates_ids() -> None:
     class MetadataEngine(FakeEngine):
         async def to_document(self, raw: RawDoc) -> Document:
