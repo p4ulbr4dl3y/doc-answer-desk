@@ -483,6 +483,18 @@
   }
 
   /*
+   * The row under the pointer lights up: five columns of numbers under one hairline are read
+   * as five lanes, and the eye loses the row on the second column (ADR-0104). A named class,
+   * not a `hover:` utility, because R4 keeps raw `hover:` out of the markup and a media query
+   * asking for a pointer is honest only where the pointer exists.
+   */
+  @media (hover: hover) and (pointer: fine) {
+    .row-track:hover {
+      background: color-mix(in oklab, var(--color-rule) 45%, transparent);
+    }
+  }
+
+  /*
    * A document page on the desk: one flat sheet, nothing drawn on it. The frame says where
    * the document starts and ends; crop marks only said the author liked print.
    */

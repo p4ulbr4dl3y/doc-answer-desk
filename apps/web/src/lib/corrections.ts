@@ -1,4 +1,7 @@
 import type { BlockEdit, Page, PageBlock, PageLayoutBody } from '@/api/types'
+import type { TableRow } from './page-table'
+import { toTable } from './table-edit'
+import { tableMarkup, withTable } from './table-markup'
 import { BLOCK_TYPES as VOCABULARY_BLOCK_TYPES } from './wire'
 
 /**
@@ -146,6 +149,33 @@ export function setType(draft: PageDraft, id: string, type: string): PageDraft {
   return {
     ...draft,
     blocks: draft.blocks.map((block) => (block.id === id ? { ...block, type } : block)),
+  }
+}
+
+/**
+ * A table block as the grid left it: the cells, and the markup they are written as.
+ *
+ * Both travel because both are read. The store reads the cells; every other reader of the
+ * page - the plain twin, the chunker, a citation window - reads the markup, and the server
+ * rebuilds the cells from that markup and from nothing else, so a grid that updated one and
+ * not the other would be dropped on the way in (ADR-0106).
+ */
+export function setTable(draft: PageDraft, id: string, rows: readonly TableRow[]): PageDraft {
+  const markup = tableMarkup(rows)
+  const table = toTable(rows)
+  return {
+    ...draft,
+    blocks: draft.blocks.map((block) =>
+      block.id === id
+        ? {
+            ...block,
+            text: withTable(block.text, markup),
+            // The block may carry more than one table: the grid owns the first, and the
+            // rest are the tables the block already had.
+            tables: [table, ...block.tables.slice(1)],
+          }
+        : block,
+    ),
   }
 }
 

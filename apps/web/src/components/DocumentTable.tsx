@@ -8,14 +8,24 @@ import { plural } from '@/lib/format'
 import { saveAs } from '@/lib/download'
 import { firstHitRow } from '@/lib/find'
 import { scopeOf, splitHeader } from '@/lib/page-table'
-import { cellColumns, toCsv, toMarkdown, toTsv } from '@/lib/table'
-import { cellText, numericClass } from '@/lib/table-cell'
+import { cellColumns, spreadGrid, tableSize, toCsv, toMarkdown, toTsv } from '@/lib/table'
+import {
+  captionOf,
+  cellText,
+  headerClass,
+  isTotalRow,
+  numericClass,
+  totalClass,
+} from '@/lib/table-cell'
+import { columnAligns, columnKinds } from '@/lib/table-fit'
 import { groupItems } from '@/lib/table-menu'
 import { aimName, moveAim, type Aim, type Direction } from '@/lib/table-pick'
+import { columnSlice, rowSlice } from '@/lib/table-slice'
 import { sheetName, xlsxBlob } from '@/lib/xlsx'
 
 import { ActionsMenu } from './ActionsMenu'
-import { Button, CloseButton } from './ui'
+import { CellPick } from './CellPick'
+import { Button } from './ui'
 import { Text } from './Marker'
 
 /**
@@ -26,14 +36,6 @@ import { Text } from './Marker'
  * table with four rows is four rows tall.
  */
 const CUT_ROWS = 6
-
-/** The table's own name: its columns, and which row they label. */
-function caption(header: TableRow | undefined, body: TableRow[]): string {
-  const labels = (header?.cells ?? body[0]?.cells ?? [])
-    .map((cell) => cell.text.trim())
-    .filter(Boolean)
-  return labels.length > 0 ? labels.join(', ') : 'без заголовков'
-}
 
 export function DocumentTable({
   rows,
@@ -73,6 +75,14 @@ export function DocumentTable({
 
   const { header, body } = splitHeader(rows)
   const columns = cellColumns(rows)
+  // The grid's own shape, measured once: a span makes a cell's position in `row.cells` and
+  // its column two different numbers, and both the widths and the headings' edges are read
+  // by column (ADR-0104).
+  const size = tableSize(rows)
+  const kinds = columnKinds(rows, columns, size.width)
+  const aligns = columnAligns(rows, columns, size.width)
+  /** The grid column a cell of a row starts in. */
+  const columnAt = (row: number, cell: number) => columns[row]?.[cell] ?? cell
   // A hit inside a cut table is a hit the reader cannot see: the find bar counts it, marks
   // it, and the table still shows six rows. The table opens itself instead. The decision is a
   // function of the query and of what the reader dismissed, so it is made in render:
@@ -113,6 +123,10 @@ export function DocumentTable({
   // Escape leaves, and the status line names the cell by its column heading rather than by
   // "ячейка 1·1" - a coordinate the reader has to count to.
   const aimText = aim ? (body[aim.row]?.cells[aim.cell]?.text ?? '') : ''
+  // The picked cell in the grid's own coordinates: `aim` counts the rows of the body, and
+  // the grid counts the heading row too (ADR-0105).
+  const gridRow = aim === null ? 0 : aim.row + (header ? 1 : 0)
+  const aimColumn = aim === null ? 0 : columnAt(gridRow, aim.cell)
   const pickable = show
   const aimWhere = aim === null ? '' : aimName(rows, columns, aim, header ? 1 : 0)
 
@@ -137,7 +151,7 @@ export function DocumentTable({
   function downloadXlsx() {
     saveAs(
       xlsxBlob(rows, { header: header !== undefined }),
-      `${sheetName(caption(header, body))}.xlsx`,
+      `${sheetName(captionOf(header, body))}.xlsx`,
     )
   }
 
@@ -264,28 +278,28 @@ export function DocumentTable({
           {/* A table is announced with its name: "таблица" alone is a shape, not a place in
               the document. The columns come from the header row the reader can see. */}
           <caption className="sr-only">
-            {`Таблица: ${caption(header, body)}${tall ? ', показаны не все строки' : ''}`}
+            {`Таблица: ${captionOf(header, body)}${tall ? ', показаны не все строки' : ''}`}
           </caption>
           {header ? (
             <thead className="sticky top-0 z-10 bg-paper">
               {/* boundary-allow: WB03 ADR-0067 */}
               <tr>
-                {header.cells.map((cell, index) => (
-                  <th
-                    key={index}
-                    scope={scopeOf(cell, 0, columns[0]?.[index] ?? index) ?? 'col'}
-                    colSpan={cell.colspan}
-                    rowSpan={cell.rowspan}
-                    className={numericClass(
-                      'rule-label border-b border-rule px-3 py-2 align-top',
-                      cell.text,
-                    )}
-                  >
-                    <span className={cellText(cell.text)}>
-                      <Text value={cell.text} query={query} />
-                    </span>
-                  </th>
-                ))}
+                {header.cells.map((cell, index) => {
+                  const column = columnAt(0, index)
+                  return (
+                    <th
+                      key={index}
+                      scope={scopeOf(cell, 0, column) ?? 'col'}
+                      colSpan={cell.colspan}
+                      rowSpan={cell.rowspan}
+                      className={headerClass(aligns[column] === 'right')}
+                    >
+                      <span className={cellText(cell.text, kinds[column] === 'hug')}>
+                        <Text value={cell.text} query={query} />
+                      </span>
+                    </th>
+                  )
+                })}
                 {/* boundary-allow: WB03 ADR-0067 */}
               </tr>
             </thead>
@@ -295,14 +309,18 @@ export function DocumentTable({
               /* boundary-allow: WB03 ADR-0067 */ <tr
                 key={rowIndex}
                 data-row={anchor ? rowIndex : undefined}
-                className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : ''}`}
+                // `.row-track` is the row under the pointer, named in `styles.css`: five columns
+                // of numbers under one hairline are read as five lanes, and the eye needs the
+                // row, not the line (ADR-0104). A picked row keeps its own marker instead.
+                className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : 'row-track'}`}
               >
                 {row.cells.map((cell, cellIndex) => {
-                  const column = columns[(header ? 1 : 0) + rowIndex]?.[cellIndex] ?? cellIndex
+                  const column = columnAt((header ? 1 : 0) + rowIndex, cellIndex)
                   const address = `${rowIndex}-${cellIndex}`
                   const tagged = aim?.row === rowIndex && aim.cell === cellIndex
                   const scope = scopeOf(cell, rowIndex + (header ? 1 : 0), column)
                   const Tag = scope ? 'th' : 'td'
+                  const draw = isTotalRow(row.cells) ? totalClass : numericClass
                   return (
                     /* boundary-allow: WB03 ADR-0067 */ <Tag
                       key={cellIndex}
@@ -321,11 +339,11 @@ export function DocumentTable({
                       onClick={
                         pickable ? () => setAim({ row: rowIndex, cell: cellIndex }) : undefined
                       }
-                      className={`${numericClass('px-3 py-2', cell.text)} ${
+                      className={`${draw('px-3 py-2', cell.text)} ${
                         pickable ? 'cursor-pointer' : ''
                       } ${tagged ? 'outline outline-2 -outline-offset-2 outline-marker' : ''}`}
                     >
-                      <span className={cellText(cell.text)}>
+                      <span className={cellText(cell.text, kinds[column] === 'hug')}>
                         <Text value={cell.text} query={query} />
                       </span>
                     </Tag>
@@ -363,27 +381,19 @@ export function DocumentTable({
             : `Показано ${Math.min(CUT_ROWS, body.length) + (header ? 1 : 0)} из ${rows.length}`}
         </p>
       ) : null}
-      {/* The mode speaks: what is picked, how to move, and the value itself so the reader
-          copies the right thing. The text is here and not under the cell because the bar has
-          to stay put while the arrows walk a table taller than the screen. */}
+      {/* The mode speaks: what is picked, how to move, and the three sizes of what can
+          leave the table - the cell, the row it stands in, the column it belongs to. */}
       {aim ? (
-        <div
-          role="group"
-          aria-label="Выбор ячейки"
-          className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-rule bg-sheet px-2 py-1"
-        >
-          <p role="status" className="min-w-0 font-mono text-caption text-ink-soft">
-            {aimWhere}
-            {aimText ? <span className="text-ink"> · {aimText}</span> : null}
-          </p>
-          <span className="font-mono text-caption text-ink-faint max-md:hidden">↑↓←→</span>
-          <div className="ml-auto flex items-center gap-1">
-            <Button variant="ghost" size="sm" onClick={() => void copy(aimText)}>
-              Копировать
-            </Button>
-            <CloseButton label="Выйти из выбора ячейки" onClick={() => setAim(null)} />
-          </div>
-        </div>
+        <CellPick
+          where={aimWhere}
+          text={aimText}
+          onCopy={() => void copy(aimText)}
+          onCopyRow={() => void copy(rowSlice(spreadGrid(rows), gridRow, header !== undefined))}
+          onCopyColumn={() =>
+            void copy(columnSlice(spreadGrid(rows), aimColumn, header !== undefined))
+          }
+          onClose={() => setAim(null)}
+        />
       ) : null}
     </div>
   )
