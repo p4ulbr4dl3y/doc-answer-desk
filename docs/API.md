@@ -63,7 +63,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 | `sessions:read` | `GET /v1/sessions`, `GET /v1/sessions/{id}` |
 | `sessions:write` | `PATCH /v1/sessions/{id}`, `DELETE /v1/sessions/{id}` |
 | `feedback:read` | `GET /v1/feedback` — только отправленные отзывы и их контекст |
-| `keys:admin` | `GET`/`POST /v1/keys`, `GET`/`PATCH`/`DELETE /v1/keys/{id}`, `POST /v1/keys/{id}/rotate`, `GET /v1/keys/audit` |
+| `keys:admin` | `GET`/`POST /v1/keys`, `GET`/`PATCH`/`DELETE /v1/keys/{id}`, `POST /v1/keys/{id}/rotate`, `GET /v1/keys/audit`, `GET /v1/audit` |
 
 `POST /v1/documents/{id}/pages/{index}/recognize` и `POST /v1/documents/{id}/pages/{index}/reread`
 требуют оба scope: `search` (ответ - текст документа) и `ingest` (вызов пишет разметку или
@@ -482,6 +482,7 @@ curl --fail -H "Authorization: Bearer $OCRRAG_REVIEW_TOKEN" "$OCRRAG_URL/v1/feed
 | `DELETE` | `/v1/keys/{id}` | - | `204` |
 | `POST` | `/v1/keys/{id}/rotate` | - | `201 {key, secret}` |
 | `GET` | `/v1/keys/audit` | - | `{events[]}` |
+| `GET` | `/v1/audit` | `limit`, `action`, `request_id` | `{events[]}` |
 
 `KeyView` - `{id, name, hint, scopes[], status, created_at, created_by, expires_at,
 revoked_at, last_used_at, usage}`. `status` - `active`, `expired` или `revoked`. `hint` -
@@ -506,7 +507,27 @@ revoked_at, last_used_at, usage}`. `status` - `active`, `expired` или `revoke
 `GET /v1/keys` отдаёт `stale` - число живых ключей, которыми не пользовались 30 дней (ключ без
 `last_used_at` считается от `created_at`, а не от эпохи). `GET /v1/keys/audit` - последние 50
 событий `{at, actor, action, key_id, name, detail}`, новые сверху; журнал append-only, и
-маршрута, который его очищает, нет.
+маршрута, который его очищает, нет. Формат `GET /v1/keys/audit` заморожен: клиенты ключей
+читают его без изменений.
+
+## Журнал операций
+
+`GET /v1/audit` (`keys:admin`) - общий журнал операций, новые сверху: одна строка на
+журналируемую операцию `{request_id, at, subject, key_id, scope, action, resource, result,
+bytes, status}`. Параметры: `limit` (1–200, по умолчанию 50), `action`, `request_id`.
+Действия: `ingest`, `delete`, `update_meta`, чтения (`read_document`, `read_pages`,
+`read_raw`), `search`, `ask` и операции с ключами (`key_create`, `key_update`,
+`key_rotate`, `key_revoke`). В журнале только идентификаторы и объёмы - содержимого
+documents, запросов и тел загрузок там нет. Чтение самого журнала не журналируется.
+
+Бэкенд выбирается как у остальных журналов (ADR-0073 §3): `OCRAG_AUDIT_BACKEND=jsonl`
+(по умолчанию, файл `operations.jsonl` рядом с `keys.json`) или `pg` (таблица
+`audit.operations` под ролью `ocrrag_audit`, `OCRAG_AUDIT_DSN`). В профиле `jsonl` отказ
+записи - предупреждение, операция при этом выполняется; в профиле `pg` строка пишется в
+транзакции, а отказ отвечает `503` через существующий обработчик `TransientError`.
+Логи проходят через redaction-фильтр root logger'а: токены (`ocr_…`), значения `Bearer` и
+`Authorization`, userinfo DSN и пары `password`/`secret`/`token` заменяются на
+`[REDACTED]`, а в запись подставляется текущий `request_id`.
 
 ## Ограничение частоты
 
@@ -578,7 +599,8 @@ message}`); у нечитаемого JSON список пуст, а `message` �
 | `503` | `TransientError`, `DeadlineExceeded`; с `Retry-After` |
 
 `X-Request-ID` возвращается в каждом ответе - включая `404` и `405`, которые рождает
-роутер, не доходя до обработчика, - и повторяется в логах. Ответ по старому, без версии,
+роутер, не доходя до обработчика, - повторяется в логах и встречается строкой журнала
+операций (`GET /v1/audit`). Ответ по старому, без версии,
 пути дополнительно несёт `Deprecation`, `Sunset` и `Link` (см. «Версии»). Клиент может прислать свой
 (`[A-Za-z0-9._-]`, до 64 символов): он сохраняется, а не заменяется, поэтому идентификатор
 из браузера находит строку на сервере. Невалидный или отсутствующий заменяется на 16

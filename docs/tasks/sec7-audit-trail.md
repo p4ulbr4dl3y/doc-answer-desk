@@ -6,6 +6,7 @@ scope:
   - apps/api/src/ocrrag_api/app.py
   - apps/api/src/ocrrag_api/logging.py
   - apps/api/src/ocrrag_api/routes/audit.py
+  - apps/api/src/ocrrag_api/wiring.py
   - apps/api/tests/
   - services/src/ocrrag_services/audit.py
   - services/tests/
@@ -17,8 +18,10 @@ scope:
   - docs/plans/security.md
   - docs/tasks/sec7-audit-trail.md
   - docs/tasks/README.md
+  - docs/tasks/sec7-audit-trail.md
+  - docs/tasks/README.md
 depends_on: [sec3-db-boundary]
-status: planned
+status: done
 dod:
   - operations-journaled
   - request-id-in-log-audit-response
@@ -58,7 +61,16 @@ F-13: аудит есть только для операций с ключами
   сегодня) и отменяет в профиле B (роль `ocrrag_audit`, запись в транзакции) — выбор
   фиксируется env и проверяется тестом.
 - Redaction — один фильтр на root logger, а не правки в каждом месте: новое лог-сообщение
-  защищено по построению.
+  защищено по построению. Плюс тот же скраб в log-record factory: propagate дочерних
+  логгеров идёт мимо logger-фильтров root, один `addFilter` их не покрывает.
+- PG-таблицу поднимает `db_roles.sql`, не приложение (как `audit.key_audit`): бэкенд `pg`
+  только пишет/читает, fail-closed при недоступности — `TransientError` → `503`.
+- Журналирует ASGI-middleware поверх всех роутов (после отправки ответа), а не вызовы в
+  обработчиках: новый роут отчитывается сам. `GET /audit` и `GET /keys/audit` из
+  журналирования исключены; форматы `audit.jsonl`/`keys/audit` заморожены как есть.
+- `request_id`-plumbing (`request_id_middleware`, `_ensure/_mint_request_id`) переехал из
+  `app.py` в `logging.py`: size-gate не даёт `app.py` расти за 500 строк; модели ответов
+  `GET /audit` живут в `routes/audit.py` — `schemas.py` на базовых 519 строках.
 
 ## DoD
 
