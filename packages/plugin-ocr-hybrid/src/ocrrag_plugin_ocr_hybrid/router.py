@@ -6,7 +6,7 @@ import math
 import re
 from collections.abc import Sequence
 
-from ocrrag_core import Block, Document
+from ocrrag_core import Block, Document, Page
 from ocrrag_lib_pdf import is_garbled_tounicode
 
 _TABLE_TAG_RE = re.compile(r"<\s*/?\s*table\b", re.IGNORECASE)
@@ -92,6 +92,42 @@ def should_route_to_vlm(doc: Document, *, vlm_for_tables: bool = True) -> bool:
     if not vlm_for_tables:
         return False
     return any(is_complex_layout(page.blocks, page.width) for page in doc.pages)
+
+
+_MIN_LAYER_RATIO = 0.9
+_MIN_VERTICAL_CHARS = 12
+_VERTICAL_ASPECT = 1.5
+_MAX_VERTICAL_SHARE = 0.5
+
+
+def _text_chars(text: str) -> int:
+    """Characters a reader sees: no whitespace, no soft hyphen the layer inserts for wraps."""
+    return sum(1 for char in text if not char.isspace() and char != "\u00ad")
+
+
+def digital_page_defect(page: Page, full_text: str) -> str | None:
+    """Why a digital page's blocks cannot be trusted, or `None` when they can.
+
+    The text layer and the laid-out blocks come from the same PDF page but not from the
+    same code: blocks are grouped from PDFium text rects. A rotated page collapses them
+    into vertical strips, and any grouping loss leaves blocks holding less than the layer.
+    Either way the page is not something the native path may hand downstream as read - a
+    healthy `full_text` is not evidence that the geometry built from it is healthy.
+    """
+    layer = _text_chars(full_text)
+    laid_out = _text_chars("\n".join(block.text for block in page.blocks))
+    if layer and laid_out < layer * _MIN_LAYER_RATIO:
+        return "text_layer_lost"
+    if laid_out == 0:
+        return None
+    vertical = sum(
+        _text_chars(block.text)
+        for block in page.blocks
+        if block.bbox is not None
+        and _text_chars(block.text) >= _MIN_VERTICAL_CHARS
+        and block.bbox.height > block.bbox.width * _VERTICAL_ASPECT
+    )
+    return "vertical_text" if vertical / laid_out > _MAX_VERTICAL_SHARE else None
 
 
 def quality_reasons(

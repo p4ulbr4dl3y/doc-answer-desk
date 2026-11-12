@@ -35,7 +35,12 @@ from ocrrag_lib_uocr_format import attach_tables
 from pydantic import BaseModel, ValidationError
 
 from .preprocessing import candidate_failures, retry_scan
-from .router import has_healthy_word_spacing, quality_reasons, should_route_to_vlm
+from .router import (
+    digital_page_defect,
+    has_healthy_word_spacing,
+    quality_reasons,
+    should_route_to_vlm,
+)
 from .settings import HybridSettings
 
 if TYPE_CHECKING:
@@ -339,11 +344,13 @@ class HybridOcr:
             large_raster = bool(
                 raster_fractions and raster_fractions[index] >= settings.min_raster_area_fraction
             )
-            if (
+            native_ok = (
                 digital_enabled
                 and not large_raster
                 and has_healthy_word_spacing(texts[index], settings.min_digital_chars)
-            ):
+            )
+            defect = digital_page_defect(digital_pages[index], texts[index]) if native_ok else None
+            if native_ok and defect is None:
                 page = digital_pages[index]
                 if not page.blocks:
                     page = page.model_copy(
@@ -380,6 +387,10 @@ class HybridOcr:
                 recognized, decision = await self._recognize(page_raw)
                 if large_raster:
                     attrs[prefix + "native_bypass_rejected"] = "large_raster_or_form"
+                elif defect is not None:
+                    # The text layer was healthy but its layout was not: a rotated page or
+                    # a grouping loss. Read the page instead of trusting the geometry.
+                    attrs[prefix + "native_bypass_rejected"] = defect
                 route = decision.get("hybrid.route", "fast" if self._fast_engine else "vlm")
                 routes.append(route)
                 for key, value in recognized.attrs.items():
