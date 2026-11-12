@@ -47,7 +47,7 @@
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 
-## review (24)
+## review (25)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -70,17 +70,17 @@
 | [s2-lexical-bm25](tasks/s2-lexical-bm25.md) | session-2 |
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
+| [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
 | [web-document-name-one-rule](tasks/web-document-name-one-rule.md) | arena |
 | [web-e2e-error-envelope](tasks/web-e2e-error-envelope.md) | arena |
 | [web-source-twins](tasks/web-source-twins.md) | arena |
 | [web-wire-bounds](tasks/web-wire-bounds.md) | arena |
 
-## planned (5)
+## planned (4)
 
 | Задача | Owner в карточке |
 |---|---|
-| [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
 | [sec5-supply-chain](tasks/sec5-supply-chain.md) | arena |
 | [sec6-tenancy-acl](tasks/sec6-tenancy-acl.md) | arena |
 | [sec7-audit-trail](tasks/sec7-audit-trail.md) | arena |

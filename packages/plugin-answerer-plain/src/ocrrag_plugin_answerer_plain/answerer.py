@@ -12,9 +12,7 @@ uses, so the two modes cannot drift apart on what counts as evidence.
 
 from __future__ import annotations
 
-import json
 import logging
-import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,13 +50,9 @@ from ocrrag_lib_answer import (
 from ocrrag_lib_llm import ChatClient, Reply, accumulate_stream
 from pydantic import BaseModel
 
-from .settings import PlainSettings, served_system_prompt
+from .settings import PlainSettings, append_trace, checked_trace_path, served_system_prompt
 
 log = logging.getLogger(__name__)
-
-# Trace appends come from many turns; one lock keeps JSONL lines whole even when two
-# pipelines share a file. Evaluation asks questions sequentially, so contention is nil.
-_TRACE_LOCK = threading.Lock()
 
 REFUSAL_FALLBACK = "В найденных фрагментах нет ответа на этот вопрос."
 EMPTY_ANSWER = "Не удалось сформулировать ответ по найденным фрагментам."
@@ -120,6 +114,7 @@ class PlainAnswerer:
         # `deps` is deliberately unread: the plain mode has nothing to search with, so a
         # spec that wires one retrieval cannot turn it into a loop.
         self._settings = PlainSettings.model_validate(config)
+        checked_trace_path(self._settings.trace_path)
         fast_format = self._settings.get_response_format(thinking=False)
         thinking_format = self._settings.get_response_format(thinking=True)
 
@@ -480,17 +475,9 @@ class PlainAnswerer:
             "seen_chunk_ids": list(seen),
         }
         try:
-            _append_trace(Path(path).expanduser(), record)
+            append_trace(Path(path).expanduser(), record)
         except OSError as exc:
             log.warning("%s: cannot write trace to %s: %s", self.name, path, exc)
-
-
-def _append_trace(path: Path, record: Mapping[str, Any]) -> None:
-    """One line per turn, written whole; `OSError` is the caller's to report."""
-    line = json.dumps(record, ensure_ascii=False) + "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with _TRACE_LOCK, path.open("a", encoding="utf-8") as file:
-        file.write(line)
 
 
 __all__ = ["PlainAnswerer", "parse_verdict"]

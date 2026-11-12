@@ -96,11 +96,16 @@ class JobRegistry:
         *,
         root: str | Path | None = DEFAULT_JOBS_ROOT,
         ledger: JobLedger | None = None,
+        consume: bool = True,
     ) -> JobRegistry:
-        """Reopen the journal and resume what the previous process left unfinished."""
+        """Reopen the journal and resume what the previous process left unfinished.
+
+        `consume=False` submits and observes but never runs: the API in front of a parse
+        worker (ADR-0074 §6) admits to the shared queue while `ocrrag-worker` claims it.
+        """
         registry = cls(service, tasks, root=root, ledger=ledger)
         await registry._restore()
-        if registry._leases:
+        if registry._leases and consume:
             # The two cluster loops: claim queued work, requeue expired leases. The claim
             # loop also wakes on an insert made by this process, so a submission never
             # waits for the poll.

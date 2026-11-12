@@ -70,6 +70,9 @@ services:
       OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
       OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      # Replicas never parse: the `worker` container below owns the shared queue.
+      OCRAG_PARSE_WORKER: ${OCRAG_PARSE_WORKER:-on}
+      OCRAG_MAX_CONCURRENT_UPLOADS: ${OCRAG_MAX_CONCURRENT_UPLOADS:-4}
       OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
       # One-shot migrations (keys.json, file job journal): point at a mounted path,
       # restart once, then unset. Idempotent; safe to re-run.
@@ -89,6 +92,40 @@ services:
         condition: service_healthy
     deploy:
       replicas: 2
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # Parse worker (F-11, ADR-0074 §6): same image, no ports, capped like the
+  # single-node worker above. Replicas admit; this container parses.
+  worker:
+    build: .
+    image: ocrrag-api:latest
+    command: ["ocrrag-worker", "--spec", "/app/configs/pipeline/production.yaml"]
+    environment:
+      OCRAG_UPLOADS_ROOT: ${OCRAG_UPLOADS_ROOT:-data/uploads}
+      OCRAG_BLOBS: ${OCRAG_BLOBS:-pg}
+      OCRAG_BLOBS_DSN: ${OCRAG_BLOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_BACKEND: ${OCRAG_JOBS_BACKEND:-pg}
+      OCRAG_JOBS_DSN: ${OCRAG_JOBS_DSN:-postgresql://ocrrag_state:${OCRAG_STATE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      OCRAG_JOBS_IMPORT: ${OCRAG_JOBS_IMPORT:-}
+      OCRAG_STORE_DSN: ${OCRAG_STORE_DSN:-postgresql://ocrrag_store:${OCRAG_STORE_PASSWORD:-ocrrag}@db:5432/ocrrag}
+      PYTHONDONTWRITEBYTECODE: "1"
+      TMPDIR: /tmp
+    volumes:
+      - ./configs/pipeline/production.yaml:/app/configs/pipeline/production.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 2g
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
     restart: unless-stopped
     logging:
       driver: json-file

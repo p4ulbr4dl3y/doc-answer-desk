@@ -25,7 +25,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -70,7 +69,7 @@ from .answers import (
     parse_finish,
     shape_answer,
 )
-from .settings import AgentSettings
+from .settings import AgentSettings, append_trace, checked_trace_path
 from .stats import Stats
 from .tools import (
     FINISH_TOOL_NAME,
@@ -82,10 +81,6 @@ from .tools import (
 )
 
 log = logging.getLogger(__name__)
-
-# Trace appends come from many turns; one lock keeps JSONL lines whole even when two
-# pipelines share a file. Evaluation asks questions sequentially, so contention is nil.
-_TRACE_LOCK = threading.Lock()
 
 CHAT_PATH = "/v1/chat/completions"
 REPAIR_PROMPT = "Ответ обрезан по лимиту токенов. Сформулируй его короче, сохранив факты и цитаты."
@@ -127,6 +122,7 @@ class AgentAnswerer:
 
     async def setup(self, config: BaseModel, deps: PluginDeps) -> None:
         self._settings = AgentSettings.model_validate(config)
+        checked_trace_path(self._settings.trace_path)
         search = deps.search
         if search is None:
             raise PermanentError(f"{self.name}: deps['search'] is required")
@@ -716,7 +712,7 @@ class AgentAnswerer:
             "searches": [dict(search) for search in search_log],
         }
         try:
-            _append_trace(Path(path).expanduser(), record)
+            append_trace(Path(path).expanduser(), record)
         except OSError as exc:
             log.warning("%s: cannot write trace to %s: %s", self.name, path, exc)
 
@@ -808,14 +804,6 @@ class AgentAnswerer:
     def _render_tool(self, hits: Sequence[Hit], *, limit: int) -> str:
         per_hit = max(200, limit // max(1, len(hits)) - 80)
         return format_hits(hits, max_chars=per_hit)
-
-
-def _append_trace(path: Path, record: Mapping[str, Any]) -> None:
-    """One line per turn, written whole; `OSError` is the caller's to report."""
-    line = json.dumps(record, ensure_ascii=False) + "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with _TRACE_LOCK, path.open("a", encoding="utf-8") as file:
-        file.write(line)
 
 
 def _assistant_message(reply: Reply) -> dict[str, Any]:

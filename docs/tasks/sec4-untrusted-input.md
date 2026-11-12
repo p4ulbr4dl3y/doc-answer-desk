@@ -5,6 +5,9 @@ scope:
   - apps/api/src/ocrrag_api/routes/documents.py
   - apps/api/src/ocrrag_api/private_fs.py
   - apps/api/src/ocrrag_api/app.py
+  - apps/api/src/ocrrag_api/auth.py  # public_paths переехал из app.py (size-gate)
+  - services/src/ocrrag_services/jobs/registry.py
+  - scripts/size_baseline.json  # 867->855: answerer shrink after trace-sink split
   - apps/api/tests/
   - apps/worker/
   - packages/lib-storage/src/ocrrag_lib_storage/uploads.py
@@ -22,8 +25,11 @@ scope:
   - docs/plans/security.md
   - docs/tasks/sec4-untrusted-input.md
   - docs/tasks/README.md
+  - docs/OPEN_TASKS.md  # regen via make docs-index
+  - uv.lock  # worker + lib-fsutil deps
 depends_on: [sec0-hardening-zeros, sec3-db-boundary]
-status: planned
+review_notes: "e2e ingest через воркер в compose проверен только статикой (yaml валиден, образ тот же, лимиты на месте): Docker/PG в стенде нет. Runtime-проверка compose остаётся за стендом с Docker."
+status: review
 dod:
   - upload-streams-to-disk
   - concurrency-semaphore-with-503
@@ -67,5 +73,6 @@ API, у контейнера нет лимитов, а трейсы answerer'о�
 ## DoD
 
 - Тесты 21–22 из плана; e2e ingest проходит через воркер в compose.
+- `JobRegistry.open(consume=False)`: минимальный флаг без смены семантики (дефолт True); нужен, чтобы API в compose только сабмитил в pg-очередь.
 - `make check`, `make test-integration` зелёные; локальный CLI-режим не требует воркера.
 - Статусы F-09, F-11, F-12 обновлены в `docs/SECURITY.md`.

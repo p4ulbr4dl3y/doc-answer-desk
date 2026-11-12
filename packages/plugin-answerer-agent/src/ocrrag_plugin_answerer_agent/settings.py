@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import threading
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Literal
 
-from ocrrag_core import Spec
+from ocrrag_core import ConfigError, Spec
+from ocrrag_lib_fsutil import ensure_private_dir, open_private
 from pydantic import Field, model_validator
 
 DEFAULT_SYSTEM_PROMPT = """Ты - ассистент по поиску в документах. Отвечай на языке вопроса.
@@ -196,6 +201,8 @@ class AgentSettings(Spec):
     # Diagnostic sink: when set, every turn appends one JSONL record (the transcript the
     # model saw plus the loop counters). Empty means no tracing; the path is not part of
     # the pipeline hash, so a traced run shares the namespace of an untraced one.
+    # The file holds prompts and answers, so it is created 0600 and a group/world-writable
+    # parent directory is refused at setup (F-12).
     trace_path: str = ""
     # Free-form provenance copied into every trace record: the spec that produced it,
     # the git revision, the index namespace, the collection shard. A trace without it
@@ -220,3 +227,40 @@ class AgentSettings(Spec):
             if "\r" in name or "\n" in name or "\r" in value or "\n" in value:
                 raise ValueError(f"header {name!r} must not contain line breaks")
         return self
+
+
+# Trace sink (F-12): the file holds prompts and answers, so it is 0600 and a shared
+# parent directory is refused at setup. It lives next to `trace_path` rather than in
+# the answerer so the god-file gate (`make size`) keeps holding on `answerer.py`.
+_TRACE_LOCK = threading.Lock()
+
+
+def checked_trace_path(raw: str) -> None:
+    """Refuse a trace in a shared directory at startup, not after leaking prompts.
+
+    A parent directory writable by group or others is shared by definition (`/tmp` is
+    1777): refusing it is the same fail-closed rule the auth bind check applies to
+    secrets. A missing parent is created 0700 on the first write, so only an existing
+    shared directory refuses.
+    """
+    if not raw:
+        return
+    parent = Path(raw).expanduser().parent
+    try:
+        mode = parent.stat().st_mode
+    except OSError:
+        return
+    if mode & 0o022:
+        raise ConfigError(
+            f"trace_path directory {parent} is group/world-writable; "
+            "traces hold prompts and answers, point trace_path at a private directory"
+        )
+
+
+def append_trace(path: Path, record: Mapping[str, Any]) -> None:
+    """One line per turn, written whole to a 0600 file; `OSError` is the caller's to report."""
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    ensure_private_dir(path.parent)
+    # `open_private` also tightens a pre-existing 0644 trace left by an older version.
+    with _TRACE_LOCK, open_private(path, "a", encoding="utf-8") as file:
+        file.write(line)
