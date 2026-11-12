@@ -309,30 +309,6 @@
   }
 
   /*
-   * The columns of a table are as wide as what they hold.
-   *
-   * A `width: 100%` table divides its width evenly, so a column of one-digit numbers took as
-   * much room as the product's name and the name was squeezed into the same box (ADR-0103).
-   * `width: 1%` on a column is the old table trick for "hug your content": with a fixed
-   * layout the browser gives that column exactly what it needs and the rest goes to the
-   * columns that said nothing. It is a percentage of the table, not a length, so it cannot be
-   * a token; it is named here, once, instead of in the component.
-   */
-  .col-hug {
-    width: 1%;
-  }
-
-  /*
-   * A row under the pointer lights up: five columns of numbers under one hairline are five
-   * lanes, and the eye needs the row, not the line.
-   */
-  @media (hover: hover) and (pointer: fine) {
-    .row-track:hover {
-      background: color-mix(in oklab, var(--color-rule) 40%, transparent);
-    }
-  }
-
-  /*
    * Reduced motion means fewer and gentler animations, not none: colour still shows a
    * state change, only movement and looping decorations are removed.
    */
