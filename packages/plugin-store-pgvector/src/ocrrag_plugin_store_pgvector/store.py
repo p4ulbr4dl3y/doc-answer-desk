@@ -13,12 +13,13 @@ owns BM25.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
 import psycopg
-from ocrrag_core import PG_CONNECTION_OPTIONS
+from ocrrag_core import PG_CONNECTION_OPTIONS, current_tenant_owner
 from ocrrag_core.errors import PermanentError, StoreUnavailable
 from ocrrag_core.ports import PluginDeps
 from ocrrag_core.types import (
@@ -31,7 +32,7 @@ from ocrrag_core.types import (
     Hit,
     StoreFilter,
 )
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 from pydantic import BaseModel
 
@@ -201,6 +202,20 @@ class PgVectorStore:
             raise StoreUnavailable("pgvector: store is not set up (call setup() first)")
         try:
             async with pool.connection() as conn:
+                # ADR-0075, second layer: the seat for this transaction. `SET LOCAL`
+                # dies with the transaction, so a pooled connection never leaks a
+                # claim into the next request; without one the policy shows only
+                # ownerless or public rows (fail-closed).
+                owner = current_tenant_owner.get()
+                if (
+                    owner is not None
+                    and os.environ.get("OCRAG_TENANCY_RLS", "on").strip().lower() != "off"
+                ):
+                    await conn.execute(
+                        sql.SQL("SELECT set_config('ocrrag.owner', {o}, true)").format(
+                            o=sql.Literal(owner)
+                        )
+                    )
                 yield conn
         except (psycopg.OperationalError, PoolTimeout) as exc:
             raise StoreUnavailable(f"pgvector: {exc}") from exc

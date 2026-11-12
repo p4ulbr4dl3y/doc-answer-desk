@@ -155,7 +155,7 @@ async def batch_documents(
     labels: list[str] = []
     for doc_id in data.document_ids:
         try:
-            labels.append(await state.service.document_label(doc_id))
+            labels.append(await state.service.document_label(principal, doc_id))
         except Exception:
             labels.append(doc_id)
     job = await state.jobs.submit(
@@ -311,7 +311,7 @@ async def reread_document(
     thorough = effort == "thorough"
     if thorough and not state.service.describe().ocr_thorough:
         raise ConfigError("this pipeline's OCR has no thorough reading to offer")
-    label = await state.service.document_label(document_id)
+    label = await state.service.document_label(principal, document_id)
     job = await state.jobs.submit(
         principal, reread_id=document_id, reread_label=label, reread_thorough=thorough
     )

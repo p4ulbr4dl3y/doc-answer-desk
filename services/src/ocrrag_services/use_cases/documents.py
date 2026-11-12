@@ -34,8 +34,11 @@ from ..policy import (
     MAX_DOCUMENT_ORIGINS,
     MAX_PAGE_SIZE,
     ORIGIN_TOKENS,
+    OWNER_ATTR,
     CorpusSort,
+    can_see,
     is_provenance_attr,
+    tenant_scope_owner,
 )
 from ..principal import Principal
 from ..views import (
@@ -50,7 +53,7 @@ from ..views import (
     SourceChange,
     SourceGone,
 )
-from .checks import _check_document_attrs, _check_range
+from .checks import _check_document_attrs, _check_owner_write, _check_range, _require_owner_or_admin
 from .ingest import _indexed_by_source
 
 if TYPE_CHECKING:
@@ -77,9 +80,11 @@ async def delete_document(
     principal.require("ingest")
     if not document_id:
         raise ConfigError("document_id is empty")
+    tenant_scope_owner(principal)
     document = await service._pipeline.document(document_id)
-    if document is None:
+    if document is None or not can_see(principal, document.attrs.get(OWNER_ATTR)):
         raise DocumentNotFound(f"document {document_id!r} not found")
+    _require_owner_or_admin(principal, document.attrs.get(OWNER_ATTR))
     chunks = await service._pipeline.delete_document(document_id)
     # An id is a content hash, so the same bytes come back as the same document. Its
     # corrections must not: they belong to the document that was deleted.
@@ -140,6 +145,12 @@ async def update_document_meta(
         title = clean
     if attrs is not None:
         _check_document_attrs(attrs)
+        _check_owner_write(principal, attrs)
+    tenant_scope_owner(principal)
+    probe = await service._pipeline.document_stat(document_id)
+    if probe is None or not can_see(principal, probe.attrs.get(OWNER_ATTR)):
+        raise DocumentNotFound(f"document {document_id!r} not found")
+    _require_owner_or_admin(principal, probe.attrs.get(OWNER_ATTR))
     stat = await service._pipeline.update_document_meta(document_id, title=title, attrs=attrs)
     if stat is None:
         raise DocumentNotFound(f"document {document_id!r} not found")
@@ -161,13 +172,22 @@ async def scan_sources(service: PipelineService, principal: Principal) -> ScanRe
     """
     principal.require("ingest")
     refs = await service._pipeline.sources()
-    indexed = _indexed_by_source(await service._pipeline.document_stats())
+    tenant_scope_owner(principal)
+    indexed = _indexed_by_source(
+        tuple(
+            stat
+            for stat in await service._pipeline.document_stats()
+            if can_see(principal, stat.attrs.get(OWNER_ATTR))
+        )
+    )
     discovered = {ref.uri for ref in refs}
     added: list[SourceChange] = []
     changed: list[SourceChange] = []
     unchanged: list[SourceChange] = []
     for ref in refs:
         by_hash = await service._pipeline.document_by_hash(await service._pipeline.source_hash(ref))
+        if by_hash is not None and not can_see(principal, by_hash.attrs.get(OWNER_ATTR)):
+            by_hash = None
         if by_hash is not None:
             unchanged.append(
                 SourceChange(uri=ref.uri, state="unchanged", document_id=by_hash.document_id)
@@ -331,7 +351,12 @@ async def document_page(
     wanted_origins = tuple(dict.fromkeys(origins))
     wanted_attrs = tuple(dict.fromkeys(attrs))
     _check_corpus_filters(wanted_origins, wanted_attrs)
-    stats = list(await service._pipeline.document_stats())
+    tenant_scope_owner(principal)
+    stats = [
+        stat
+        for stat in await service._pipeline.document_stats()
+        if can_see(principal, stat.attrs.get(OWNER_ATTR))
+    ]
     needle = (q or "").strip().casefold()
     if needle:
         stats = [
@@ -379,9 +404,9 @@ async def document_page(
     )
 
 
-async def document_label(service: PipelineService, document_id: str) -> str:
+async def document_label(service: PipelineService, principal: Principal, document_id: str) -> str:
     """How a person names one document, for a job card that must not ask twice."""
-    return corpus_name(await _document_stat(service, document_id))
+    return corpus_name(await _document_stat(service, principal, document_id))
 
 
 async def adopt_heading(
@@ -395,7 +420,7 @@ async def adopt_heading(
     with no usable heading (ADR-0091).
     """
     principal.require("ingest")
-    stat = await _document_stat(service, document_id)
+    stat = await _document_stat(service, principal, document_id)
     if stat.title_source == "uploader" and stat.title.strip():
         raise ConfigError("the document already has a name a person gave it")
     heading = heading_offer(stat.title, stat.title_source, stat.heading)
@@ -404,14 +429,18 @@ async def adopt_heading(
     return await update_document_meta(service, principal, document_id, title=heading)
 
 
-async def _document_stat(service: PipelineService, document_id: str) -> DocumentStat:
+async def _document_stat(
+    service: PipelineService, principal: Principal, document_id: str
+) -> DocumentStat:
     stat = await service._pipeline.document_stat(document_id)
-    if stat is None:
+    if stat is None or not can_see(principal, stat.attrs.get(OWNER_ATTR)):
         raise DocumentNotFound(f"document {document_id!r} not found")
     return stat
 
 
-async def _source_bytes(service: PipelineService, document_id: str) -> tuple[bytes, str, str]:
+async def _source_bytes(
+    service: PipelineService, principal: Principal, document_id: str
+) -> tuple[bytes, str, str]:
     """Bytes, sniffed media type and the hash they are addressed by.
 
     The blob store is checked first; only a connector document whose blob is missing
@@ -419,7 +448,7 @@ async def _source_bytes(service: PipelineService, document_id: str) -> tuple[byt
     that no longer matches the indexed one means the file changed under its citation:
     the stored text and the scan would disagree, so the scan is not offered.
     """
-    stat = await _document_stat(service, document_id)
+    stat = await _document_stat(service, principal, document_id)
     if stat.content_hash:
         try:
             data = await service._blobs.read(stat.content_hash)

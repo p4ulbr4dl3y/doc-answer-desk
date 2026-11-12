@@ -29,7 +29,7 @@ from ocrrag_lib_pdf import page_count, render_page
 from ocrrag_lib_storage import PAGE_DPI, UPLOAD_URI_PREFIX, open_image
 
 from ..models import PageImage
-from ..policy import DEFAULT_PAGE_MAX_SIDE, MAX_PAGE_MAX_SIDE
+from ..policy import DEFAULT_PAGE_MAX_SIDE, MAX_PAGE_MAX_SIDE, OWNER_ATTR, tenant_scope_owner
 from ..principal import Principal
 from ..regions import crop_raster, place_blocks, raster_box
 from ..views import (
@@ -46,7 +46,7 @@ from ..views import (
     _box,
     _box_tuple,
 )
-from .checks import _check_range
+from .checks import _check_range, _is_visible, _require_owner_or_admin, _visible_document
 from .documents import _source_bytes
 
 if TYPE_CHECKING:
@@ -68,8 +68,9 @@ async def document_review(
     principal.require("search")
     if not document_id:
         raise ConfigError("document_id is empty")
+    tenant_scope_owner(principal)
     document = await service._pipeline.document(document_id)
-    if document is None:
+    if not _is_visible(document, principal):
         return DocumentReview(namespace=service.namespace, document_id=document_id)
     versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
     stale = stale_pages(document, versions)
@@ -122,9 +123,10 @@ async def page_layout(
     them instead.
     """
     principal.require("search")
-    document = await service._pipeline.document(document_id)
-    if document is None:
-        raise DocumentNotFound(document_id)
+    tenant_scope_owner(principal)
+    document = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
     if not 0 <= index < len(document.pages):
         raise ConfigError(f"page {index} is outside 0..{len(document.pages) - 1}")
     versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
@@ -165,9 +167,11 @@ async def put_page_layout(
     chunks catch up on the next ingest, which `reindex_required` says out loud.
     """
     principal.require("ingest")
-    document = await service._pipeline.document(document_id)
-    if document is None:
-        raise DocumentNotFound(document_id)
+    tenant_scope_owner(principal)
+    document = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
+    _require_owner_or_admin(principal, document.attrs.get(OWNER_ATTR))
     if page.index != index:
         raise ConfigError(f"page index {page.index} does not match the path {index}")
     if not 0 <= index < len(document.pages):
@@ -205,8 +209,11 @@ async def reindex_document(
     from, and it applies the human pages exactly as an ingest does.
     """
     principal.require("ingest")
-    if await service._pipeline.document(document_id) is None:
-        raise DocumentNotFound(document_id)
+    tenant_scope_owner(principal)
+    document = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
+    _require_owner_or_admin(principal, document.attrs.get(OWNER_ATTR))
     chunks = await service._pipeline.reindex_document(
         document_id, versions_for=lambda _id: service._layouts.versions(document_id)
     )
@@ -223,9 +230,11 @@ async def delete_page_layout(
 ) -> PageLayout:
     """Return a page to the machine's reading: the version goes, the audit line stays."""
     principal.require("ingest")
-    document = await service._pipeline.document(document_id)
-    if document is None:
-        raise DocumentNotFound(document_id)
+    tenant_scope_owner(principal)
+    document = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
+    _require_owner_or_admin(principal, document.attrs.get(OWNER_ATTR))
     await anyio.to_thread.run_sync(
         lambda: service._layouts.delete(document_id, index, expected_revision=expected_revision)
     )
@@ -263,9 +272,11 @@ async def recognize_region(
         raise ConfigError("document_id is empty")
     if index < 0:
         raise ConfigError(f"page index must be >= 0, got {index}")
-    document = await service._pipeline.document(document_id)
-    if document is None:
-        raise DocumentNotFound(f"document {document_id!r} not found")
+    tenant_scope_owner(principal)
+    document = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
+    _require_owner_or_admin(principal, document.attrs.get(OWNER_ATTR))
     if index >= len(document.pages):
         # The same answer the image route gives: a page that is not there is not a
         # malformed request, it is a missing page.
@@ -274,7 +285,7 @@ async def recognize_region(
     if page.width <= 0 or page.height <= 0:
         raise ConfigError(f"page {index} of {document_id!r} has no size to crop")
 
-    data, media_type, _ = await _source_bytes(service, document_id)
+    data, media_type, _ = await _source_bytes(service, principal, document_id)
     # The largest raster the viewer ever makes: a region is worth reading at full detail,
     # or a figure's labels come back as the smudge they look like at page scale.
     png = await anyio.to_thread.run_sync(_render_png, data, media_type, index, MAX_PAGE_MAX_SIDE)
@@ -326,15 +337,17 @@ async def reread_page(
         raise ConfigError("document_id is empty")
     if index < 0:
         raise ConfigError(f"page index must be >= 0, got {index}")
-    document = await service._pipeline.document(document_id)
-    if document is None:
-        raise DocumentNotFound(f"document {document_id!r} not found")
+    tenant_scope_owner(principal)
+    document = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
+    _require_owner_or_admin(principal, document.attrs.get(OWNER_ATTR))
     if index >= len(document.pages):
         raise DocumentNotFound(f"document {document_id!r} has no page {index}")
     versions = await anyio.to_thread.run_sync(service._layouts.versions, document_id)
     if index in corrected_pages(versions):
         raise ConfigError("страница исправлена человеком: сначала верните машинную разметку")
-    data, media_type, _ = await _source_bytes(service, document_id)
+    data, media_type, _ = await _source_bytes(service, principal, document_id)
     png = await anyio.to_thread.run_sync(_render_png, data, media_type, index, MAX_PAGE_MAX_SIDE)
     result = await service._pipeline.reread_page(
         document_id,
@@ -380,10 +393,12 @@ async def reread_document(
     principal.require("ingest")
     if not document_id:
         raise ConfigError("document_id is empty")
-    previous = await service._pipeline.document(document_id)
-    if previous is None:
-        raise DocumentNotFound(f"document {document_id!r} not found")
-    data, media_type, digest = await _source_bytes(service, document_id)
+    tenant_scope_owner(principal)
+    previous = _visible_document(
+        principal, await service._pipeline.document(document_id), document_id
+    )
+    _require_owner_or_admin(principal, previous.attrs.get(OWNER_ATTR))
+    data, media_type, digest = await _source_bytes(service, principal, document_id)
     raw = RawDoc(
         uri=previous.source or f"{UPLOAD_URI_PREFIX}{digest}",
         data=data,
@@ -425,8 +440,9 @@ async def page_image(
         raise ConfigError("document_id is empty")
     if index < 0:
         raise ConfigError(f"page index must be >= 0, got {index}")
+    tenant_scope_owner(principal)
     _check_range("max_side", max_side, 1, MAX_PAGE_MAX_SIDE)
-    data, media_type, digest = await _source_bytes(service, document_id)
+    data, media_type, digest = await _source_bytes(service, principal, document_id)
     try:
         count = await anyio.to_thread.run_sync(page_count, data, media_type)
     except UnsupportedFormat as exc:

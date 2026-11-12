@@ -43,7 +43,7 @@ from .plain import (
     plain_text,
     table_rows,
 )
-from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn
+from .ports import PORTS, PROTOCOL_MAJOR, MultiSearchFn, PluginDeps, SearchFn, current_tenant_owner
 from .postgres import PG_CONNECTION_OPTIONS
 from .registry import Registry, registry_with
 from .rules import RULES, check_rules
@@ -232,6 +232,7 @@ __all__ = [
     "check_rules",
     "citation_snippet",
     "corrected_pages",
+    "current_tenant_owner",
     "dedupe_by_document",
     "derive_namespace",
     "document_display_name",

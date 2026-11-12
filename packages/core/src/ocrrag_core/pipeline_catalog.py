@@ -113,6 +113,11 @@ async def update_document_meta(
         raise ConfigError("document_id is empty")
     if attrs and any(key.startswith(("hybrid.", "ocr.confidence.")) for key in attrs):
         raise ConfigError("OCR diagnostics cannot be edited as user tags")
+    if attrs is not None and "owner" in attrs and attrs["owner"] != "*":
+        # `owner` is stamped by the server (ADR-0075, F-20): the only caller-driven
+        # transition is marking a document public, and only `corpus:admin` reaches
+        # this with that value — the services layer refuses the rest first.
+        raise ConfigError("owner is reserved: only '*' may be written")
     store = pipeline._need("store")
     with pipeline._tracer.span("pipeline.update_document_meta", {"namespace": pipeline.namespace}):
         return await pipeline._stage(

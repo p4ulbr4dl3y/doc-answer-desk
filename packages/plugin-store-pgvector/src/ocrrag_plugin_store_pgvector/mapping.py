@@ -65,8 +65,17 @@ def where(ns: str, flt: StoreFilter | None) -> tuple[sql.Composable, list[Any]]:
             clauses.append(sql.SQL("c.document_id = ANY(%s)"))
             params.append(list(flt.document_ids))
         if flt.attrs:
-            clauses.append(sql.SQL("c.attrs @> %s::jsonb"))
-            params.append(json.dumps(dict(flt.attrs), ensure_ascii=False))
+            rest = {key: value for key, value in flt.attrs.items() if key != "owner"}
+            if rest:
+                clauses.append(sql.SQL("c.attrs @> %s::jsonb"))
+                params.append(json.dumps(rest, ensure_ascii=False))
+            if "owner" in flt.attrs:
+                # ADR-0075: the reserved tenancy key matches the fenced owner and
+                # the public mark. The server is the only writer of this key
+                # (`merge_owner_filter`), so no caller can smuggle a wider value
+                # in; RLS stays the second layer, never the widener.
+                clauses.append(sql.SQL("(c.attrs ->> 'owner' = %s OR c.attrs ->> 'owner' = '*')"))
+                params.append(flt.attrs["owner"])
     return sql.SQL(" AND ").join(clauses), params
 
 
