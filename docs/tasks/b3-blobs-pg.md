@@ -15,7 +15,7 @@ scope:
   - docs/tasks/b3-blobs-pg.md
   - docs/tasks/README.md
 depends_on: [b2-keys-pg]
-status: doing
+status: done
 dod:
   - both-variants-documented
   - pg-ddl-idempotent
@@ -65,3 +65,17 @@ dod:
   (проверяется в CI).
 - Идемпотентность put: `INSERT ... ON CONFLICT (digest) DO NOTHING` — два узла,
   заливающие одни байты, сходятся на одном адресе.
+
+## Результаты проверки (2026-11-12)
+
+Одноразовый `pgvector/pgvector:pg16` (PostgreSQL 16.15), роли созданы `scripts/db_roles.sql`,
+DSN — локальный `127.0.0.1:55432`; production не использовался.
+
+- `pytest packages/session-pg/tests services/tests/test_keys_pg.py services/tests/test_blob_pg.py`
+  -> 37 passed, 0 skipped;
+- отдельный прогон `services/tests/test_keys_pg.py` -> 13 passed, включая
+  `test_two_replicas_racing_to_revoke_the_last_two_admins_lose_cleanly`;
+- CI-джоба `integration` уже поднимает Postgres и выполняет `make test-integration`.
+
+Не проверено здесь: общий FS mount на нескольких машинах и параллельные реальные `ask` —
+это отдельные сценарии, в DoD не входят.

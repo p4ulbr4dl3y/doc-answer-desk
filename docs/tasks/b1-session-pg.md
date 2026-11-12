@@ -18,7 +18,7 @@ scope:
   - docs/ARCHITECTURE.md
   - docs/tasks/b1-session-pg.md
 depends_on: []
-status: doing
+status: done
 dod:
   - session-store-protocol
   - pg-ddl-idempotent
@@ -65,3 +65,17 @@ JSONL-журнал (`packages/session-jsonl`) живёт на локальном
   `flock`; частичных строк не бывает, поэтому crash-tail-допуск из JSONL-логa не нужен.
 - `packages/session-pg` зависит от `ocrrag-session-jsonl` (события, протокол, константы) —
   дублирование event-моделей неприемлемо.
+
+## Результаты проверки (2026-11-12)
+
+Одноразовый `pgvector/pgvector:pg16` (PostgreSQL 16.15), роли созданы `scripts/db_roles.sql`,
+DSN — локальный `127.0.0.1:55432`; production не использовался.
+
+- `pytest packages/session-pg/tests services/tests/test_keys_pg.py services/tests/test_blob_pg.py`
+  -> 37 passed, 0 skipped;
+- отдельный прогон `services/tests/test_keys_pg.py` -> 13 passed, включая
+  `test_two_replicas_racing_to_revoke_the_last_two_admins_lose_cleanly`;
+- CI-джоба `integration` уже поднимает Postgres и выполняет `make test-integration`.
+
+Не проверено здесь: общий FS mount на нескольких машинах и параллельные реальные `ask` —
+это отдельные сценарии, в DoD не входят.
