@@ -22,7 +22,7 @@ dependencies = [
 # without it, and only the real engine needs it.
 paddle = [
     "paddleocr>=3.7,<4",
-    "paddlepaddle>=3.2.2,<3.3",
+    "paddlepaddle>=3.2.2,<3.4",
 ]
 
 [project.entry-points."ocrrag.ocr"]
