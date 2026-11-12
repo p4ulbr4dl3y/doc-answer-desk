@@ -36,3 +36,80 @@ export function numericClass(base: string, text: string): string {
   if (!isNumericCell(text)) return base
   return `${base} text-right tabular-nums${FIXED_DECIMALS.test(text.trim()) ? ' whitespace-nowrap' : ''}`
 }
+
+/**
+ * A heading is read in the same voice as the column under it.
+ *
+ * The heading used to be `.rule-label` - 12px, uppercase, a tracking stretch and the faintest
+ * ink in the palette - while the numbers under it were 14px of full ink. The one line that
+ * says what the table *is* was the hardest line in it to read, and on a table of five columns
+ * it is read five times. A heading is a label of a column, not a kicker over a section: it
+ * keeps the interface face, the table's own size, and the softer ink.
+ *
+ * Its edge comes from the column, not from the words of the heading: "Стоимость 1 кг" is not
+ * a number, it is the name of a column of numbers.
+ */
+export function headerClass(right = false): string {
+  const base = 'border-b border-rule px-3 py-2 align-bottom font-sans font-medium'
+  return right ? `${base} text-right tabular-nums` : base
+}
+
+/**
+ * A row whose label is the word itself: "Итого:", "Всего", "Итого по разделу 3".
+ *
+ * The rule is "this cell is a label, not a sentence": the word stands alone, or leads a
+ * "по разделу" of its own. "Итого не совпало" begins with the word and is a remark, and a
+ * remark styled as a total is worse than a total unstyled - it tells the reader the table
+ * adds up where it does not.
+ */
+const TOTAL = /^(?:итого|всего|итог|total)(?:\s+по\s+\S.*)?\s*:?$/iu
+
+/** A row that adds the table up, where a document prints one. */
+export function isTotalRow(cells: readonly { text: string }[]): boolean {
+  return cells.some((cell) => TOTAL.test(cell.text.trim()))
+}
+
+/** The class of a cell in a total row: separated, weighted, and still aligned by value. */
+export function totalClass(base: string, text: string): string {
+  return `${numericClass(base, text)} border-t-2 border-rule font-medium`
+}
+
+/**
+ * A total's label, moved to the column where the table starts.
+ *
+ * A document prints "Итого:" in whatever cell its own layout left free - usually the middle,
+ * under the numbers it adds - and a reader looks for it at the beginning of the row, where
+ * the labels of every other row stand. The total's *numbers* keep their columns; only the
+ * word travels, and it travels as the row's own label (`scope="row"`), not as a cell value.
+ */
+export function totalLabel(cells: readonly { text: string }[]): string {
+  const found = cells.find((cell) => TOTAL.test(cell.text.trim()))
+  return found?.text.trim() ?? ''
+}
+
+/** Whether a cell is the total's label - the one that moved to the head of the row. */
+export function isTotalLabel(text: string): boolean {
+  return TOTAL.test(text.trim())
+}
+
+/** The caption a table is announced by: its columns, or an honest "no headings". */
+export function captionOf(
+  header: { cells: readonly { text: string }[] } | undefined,
+  body: readonly { cells: readonly { text: string }[] }[],
+): string {
+  const labels = (header?.cells ?? body[0]?.cells ?? [])
+    .map((cell) => cell.text.trim())
+    .filter(Boolean)
+  return labels.length > 0 ? labels.join(', ') : 'без заголовков'
+}
+
+/**
+ * Which grid columns a table has beyond its own, because a total's label needs one.
+ *
+ * A document prints "Итого:" in whichever cell its layout left free - usually the middle,
+ * under the numbers it adds up - and a reader looks for it where every other row keeps its
+ * label. The word travels to the head of the row; the numbers keep their columns.
+ */
+export function needsLabelColumn(body: readonly { cells: readonly { text: string }[] }[]): boolean {
+  return body.some((row) => isTotalRow(row.cells))
+}
