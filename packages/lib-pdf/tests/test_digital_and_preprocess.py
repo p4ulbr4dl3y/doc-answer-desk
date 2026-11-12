@@ -98,7 +98,8 @@ def test_annotated_digital_pdf_reports_annotation_count() -> None:
         + stream_data
         + b"\nendstream\nendobj\n"
         + b"6 0 obj << /Type /Annot /Subtype /Text /Rect [10 10 60 60] /Contents (note) >> endobj\n"
-        + b"xref\n0 7\n0000000000 65535 f \ntrailer << /Size 7 /Root 1 0 R >>\nstartxref\n50\n%%EOF\n"
+        + b"xref\n0 7\n0000000000 65535 f \n"
+        + b"trailer << /Size 7 /Root 1 0 R >>\nstartxref\n50\n%%EOF\n"
     )
     assert count_pdf_annotations(pdf) == 1
     pages, _raw_texts, annot_count = extract_digital_pdf_pages(pdf, "doc9")

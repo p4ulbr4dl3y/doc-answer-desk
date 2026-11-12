@@ -30,7 +30,8 @@ def _annotated_digital_pdf() -> bytes:
         + stream_data
         + b"\nendstream\nendobj\n"
         + b"6 0 obj << /Type /Annot /Subtype /Text /Rect [10 10 60 60] /Contents (note) >> endobj\n"
-        + b"xref\n0 7\n0000000000 65535 f \ntrailer << /Size 7 /Root 1 0 R >>\nstartxref\n50\n%%EOF\n"
+        + b"xref\n0 7\n0000000000 65535 f \n"
+        + b"trailer << /Size 7 /Root 1 0 R >>\nstartxref\n50\n%%EOF\n"
     )
 
 
