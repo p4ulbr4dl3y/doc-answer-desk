@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -106,6 +106,19 @@ describe('DocumentTable, a box with more in it than it shows', () => {
 
     const head = document.querySelector('thead')
     expect(head?.className).toContain('sticky')
+  })
+
+  it('opens the row a search landed in instead of keeping it behind the cut', async () => {
+    // The find bar counted a hit in row 26 of a table showing seven rows, marked it, and
+    // left the reader with "Показано 7 из 31" and no way to see the mark.
+    Element.prototype.scrollIntoView = vi.fn()
+    const rows = [HEAD, ...body(...Array.from({ length: 12 }, (_, i) => String(i + 1)))]
+    render(<DocumentTable rows={rows} query="11" anchor="b7" />)
+
+    await waitFor(() => expect(screen.getByText('Все 13 строк на экране')).toBeInTheDocument())
+    // The table's own anchor names its rows, so the scroll goes to the right table.
+    expect(document.querySelector('[data-row="10"]')).toBeInTheDocument()
+    expect(document.getElementById('table-b7')).toBeInTheDocument()
   })
 
   it('says how many rows are shown, counting the header the reader sees', () => {

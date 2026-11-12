@@ -6,8 +6,10 @@ import { useRowClip } from '@/hooks/useRowClip'
 import type { TableRow } from '@/lib/document'
 import { plural } from '@/lib/format'
 import { saveAs } from '@/lib/download'
-import { isNumericCell, scopeOf, splitHeader } from '@/lib/page-table'
+import { firstHitRow } from '@/lib/find'
+import { scopeOf, splitHeader } from '@/lib/page-table'
 import { cellColumns, toCsv, toMarkdown, toTsv } from '@/lib/table'
+import { cellText, numericClass } from '@/lib/table-cell'
 import { groupItems } from '@/lib/table-menu'
 import { aimName, moveAim, type Aim, type Direction } from '@/lib/table-pick'
 import { sheetName, xlsxBlob } from '@/lib/xlsx'
@@ -15,9 +17,6 @@ import { sheetName, xlsxBlob } from '@/lib/xlsx'
 import { ActionsMenu } from './ActionsMenu'
 import { Button, CloseButton } from './ui'
 import { Text } from './Marker'
-
-/** A cell short enough to be a label or a number, and not prose. */
-const SHORT_CELL = 24
 
 /**
  * How tall a cut table stands before it is cut.
@@ -28,30 +27,6 @@ const SHORT_CELL = 24
  */
 const CUT_ROWS = 6
 
-/**
- * A table on a phone has one honest choice: keep the columns whole and let the box scroll,
- * or squeeze them until words are cut in half. Six columns in 322px is never readable, so
- * short cells hold their line, the table takes the width it needs, and `.scroll-x` says
- * there is more. Long cells are prose and still wrap — hyphenated, not chopped.
- */
-function cellText(text: string): string {
-  const wraps = 'whitespace-pre-line break-words hyphens-auto'
-  // Only a narrow screen needs the trade: a phone cannot fit six columns, and a label cut
-  // in half reads worse than a scroll. On a sheet there is room, and wrapping is right.
-  return text.trim().length <= SHORT_CELL ? `${wraps} max-md:whitespace-pre` : wraps
-}
-
-/**
- * A money value with a fixed number of decimals: the only cells that read as a column
- * without alignment, because their decimal separators line up by themselves.
- */
-const FIXED_DECIMALS = /[.,]\d{2}(?:[^\d]|$)/
-
-function numericClass(base: string, text: string): string {
-  if (!isNumericCell(text)) return base
-  return `${base} text-right tabular-nums${FIXED_DECIMALS.test(text.trim()) ? ' whitespace-nowrap' : ''}`
-}
-
 /** The table's own name: its columns, and which row they label. */
 function caption(header: TableRow | undefined, body: TableRow[]): string {
   const labels = (header?.cells ?? body[0]?.cells ?? [])
@@ -60,14 +35,29 @@ function caption(header: TableRow | undefined, body: TableRow[]): string {
   return labels.length > 0 ? labels.join(', ') : 'без заголовков'
 }
 
-export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string }) {
+export function DocumentTable({
+  rows,
+  query,
+  anchor,
+}: {
+  rows: TableRow[]
+  query: string
+  /** The table's address on the page (`block-<id>`), so a search can scroll to it. */
+  anchor?: string | undefined
+}) {
   const [expanded, setExpanded] = useState(false)
   // The picked cell is the whole mode: `null` means the reader is reading. While it is set,
   // the table answers the arrow keys and says which cell is picked - a mode the reader can
   // see, move in and leave.
   const [aim, setAim] = useState<Aim | null>(null)
   const show = aim !== null
+  // The query the reader said "collapse" about. A search opens a table; the same search must
+  // not reopen it the moment the reader closes it, and a new query is a new question.
+  const [dismissed, setDismissed] = useState('')
   const scrollerRef = useRef<HTMLDivElement>(null)
+  // The table's own root: a query on `document` would open the row of the first table on the
+  // page that happened to match, which on a document of ninety tables is the wrong one.
+  const root = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLTableSectionElement>(null)
   const { state, copy } = useCopy()
   // The table speaks about itself in the same words an answer does: one act, one feedback.
@@ -83,10 +73,18 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
 
   const { header, body } = splitHeader(rows)
   const columns = cellColumns(rows)
+  // A hit inside a cut table is a hit the reader cannot see: the find bar counts it, marks
+  // it, and the table still shows six rows. The table opens itself instead. The decision is a
+  // function of the query and of what the reader dismissed, so it is made in render:
+  // `cut` below already knows about it, and there is no frame that draws the wrong table.
+  const hitRow = query.trim().length >= 2 ? firstHitRow(body, query) : null
+  const findKey = `${anchor ?? ''}:${query}`
+  const opens = hitRow !== null && !expanded && dismissed !== findKey
+  const found = hitRow !== null && dismissed !== findKey
   // `body` is the table minus its header row: eight body rows is the most a cut table
   // shows, and a ninth is what the button is for.
   const tall = body.length > CUT_ROWS
-  const cut = tall && !expanded
+  const cut = tall && !expanded && !opens
   /** The clip ends on a row boundary; `null` means the table stands whole. */
   const clip = useRowClip(bodyRef, `${rows.length}:${expanded}`, CUT_ROWS)
   /** A cut table says so: the last row is not the end of the table. */
@@ -94,6 +92,20 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
   // The rows past the cut are the rows the reader cannot see: counted from the data, not
   // guessed from the box, so the button and the table cannot disagree.
   const hidden = cut ? Math.max(0, body.length - CUT_ROWS) : 0
+
+  // The row is revealed by the decision above; the scroll waits for that commit. It runs
+  // before the early return, like every other hook, so an empty table and a full one call
+  // the same hooks in the same order.
+  useEffect(() => {
+    if (!opens || hitRow === null) return
+    const frame = requestAnimationFrame(() => {
+      const row = root.current?.querySelector<HTMLElement>(`[data-row="${hitRow}"]`)
+      row?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+    // `findKey` and `hitRow` are the whole answer; a frame on every render would scroll the
+    // page under a reader who is reading it.
+  }, [findKey, opens, hitRow])
 
   if (rows.length === 0) return null
 
@@ -134,8 +146,10 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
     // used to put three buttons above each, inside the text the reader came for. The menu
     // keeps the same actions one click away and out of the reading flow.
     <div
+      ref={root}
       className="my-3 min-w-0"
       data-table="true"
+      id={anchor ? `table-${anchor}` : undefined}
       // The mode owns the keys wherever the focus is inside the table: the bar's buttons, the
       // cell the reader just copied, the box itself. Escape is the way out, and it must not
       // travel further up the page and close the surface the table lives in.
@@ -205,7 +219,12 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
                   {
                     group: 'read' as const,
                     label: expanded ? 'Свернуть' : 'Показать все строки',
-                    onSelect: () => setExpanded((value) => !value),
+                    onSelect: () => {
+                      // Collapsing a table a search opened says "I have seen it": the query
+                      // that opened it must not open it again on the next render.
+                      if (expanded && opens) setDismissed(findKey)
+                      setExpanded((value) => !value)
+                    },
                   },
                 ]
               : []),
@@ -225,9 +244,17 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
         tabIndex={0}
         className={`scroll-x max-w-full overflow-x-auto border border-rule bg-sheet outline-offset-2 md:-mx-6 md:w-[calc(100%+3rem)] md:max-w-[calc(var(--container-sheet)-2*var(--pad-sheet)+3rem)] ${
           cut ? 'overflow-y-auto' : ''
-        } ${cut && more ? 'scroll-shade' : ''}`}
+        } ${cut && more ? 'scroll-shade' : ''} ${
+          // A table a search sent the reader to is read in the page, not in a box: the found
+          // row must not sit inside a vertical scroll area inside a page that also scrolls.
+          found ? 'md:max-h-none max-h-none overflow-y-visible' : ''
+        }`}
         // A clip that ends between two rows, not inside one.
         style={cut && clip ? { maxHeight: `${clip}px` } : undefined}
+        // A table the reader found by searching is read in the flow of the page: a box that
+        // scrolls sideways and stands 600px tall turns the document's own find into a
+        // scrollbar hunt, and the found row is somewhere inside a scroll area inside a page.
+        data-found={found ? 'true' : undefined}
       >
         {/* boundary-allow: WB03 ADR-0067 */}
         <table
@@ -267,6 +294,7 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
             {body.map((row, rowIndex) => (
               /* boundary-allow: WB03 ADR-0067 */ <tr
                 key={rowIndex}
+                data-row={anchor ? rowIndex : undefined}
                 className={`align-top ${aim?.row === rowIndex ? 'bg-marker-soft/40' : ''}`}
               >
                 {row.cells.map((cell, cellIndex) => {
@@ -327,7 +355,10 @@ export function DocumentTable({ rows, query }: { rows: TableRow[]; query: string
         <p className="mt-1 text-center font-mono text-caption text-ink-faint">
           {/* Counted as the reader counts them: the header row is a row on the screen, and
               "6 из 8" about a table of nine drawn rows is a number that does not check out. */}
-          {expanded
+          {/* The count follows the table on screen: a table opened by a search shows all of
+              it, and a caption that still says "показано 7 из 13" under thirteen rows is the
+              kind of number a reader checks and stops trusting. */}
+          {expanded || opens
             ? `Все ${rows.length} ${plural(rows.length, 'строка', 'строки', 'строк')} на экране`
             : `Показано ${Math.min(CUT_ROWS, body.length) + (header ? 1 : 0)} из ${rows.length}`}
         </p>

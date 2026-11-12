@@ -65,7 +65,7 @@ export function DocumentScreen() {
     correctionsByPage,
     refetchReview: () => void review.refetch(),
   })
-  const find = useDocumentFind(document.blocks)
+  const find = useDocumentFind(document.blocks, windowed)
   const panes = useDocumentPanes(documentId, canonical, scanAvailable, search.view, navigate)
   const panels = useDocumentPanels()
   const nav = useDocumentNav({
@@ -206,6 +206,7 @@ export function DocumentScreen() {
               query={find.query}
               hits={find.hits}
               hit={find.hit}
+              windowed={find.windowed}
               onQuery={(value) => {
                 find.setHit(0)
                 find.setQuery(value)

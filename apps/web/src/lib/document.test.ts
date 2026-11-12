@@ -5,7 +5,6 @@ import type { Block, TableCell, TableRow } from './document'
 import {
   blockIds,
   blockReads,
-  countHits,
   highlight,
   pageBlocks,
   sectionBreak,
@@ -287,30 +286,8 @@ describe('short words', () => {
   })
 
   it('marks an acronym where it is a word of its own', () => {
-    expect(countHits([{ kind: 'paragraph', text: 'Ставка НДС 20 %' }], 'ндс')).toBe(1)
-  })
-})
-
-describe('countHits', () => {
-  it('counts inside paragraphs and table cells', () => {
-    const blocks: Block[] = [
-      { kind: 'paragraph', text: 'наклон' },
-      {
-        kind: 'table',
-        rows: [
-          {
-            header: false,
-            cells: [{ text: 'наклон', colspan: 1, rowspan: 1, header: false }],
-          },
-        ],
-      },
-    ]
-    expect(countHits(blocks, 'наклон')).toBe(2)
-  })
-
-  it('counts each word of a phrase once per occurrence', () => {
-    const blocks: Block[] = [{ kind: 'paragraph', text: 'наклон и наклон' }]
-    expect(countHits(blocks, 'наклон слом')).toBe(2)
+    const segments = highlight('Ставка НДС 20 %', 'ндс')
+    expect(segments.filter((part) => part.hit).map((part) => part.text)).toEqual(['НДС'])
   })
 })
 

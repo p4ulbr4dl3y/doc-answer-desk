@@ -17,6 +17,7 @@ export function FindBar({
   onJump,
   onClose,
   className = '',
+  windowed = false,
 }: {
   query: string
   hits: number
@@ -25,6 +26,8 @@ export function FindBar({
   onJump: (index: number) => void
   onClose: () => void
   className?: string
+  /** Only part of the document is loaded: the count is about those pages, and says so. */
+  windowed?: boolean
 }) {
   return (
     <div
@@ -44,7 +47,9 @@ export function FindBar({
           <circle cx="11" cy="11" r="6.5" />
           <path d="m16 16 4.5 4.5" />
         </svg>
-        <span className="sr-only">Найти в тексте документа</span>
+        <span className="sr-only">
+          Найти в тексте документа, включая таблицы{windowed ? ' на показанных страницах' : ''}
+        </span>
         <input
           autoFocus
           type="search"
@@ -62,7 +67,7 @@ export function FindBar({
               onJump(hit + (event.shiftKey ? -1 : 1))
             }
           }}
-          placeholder="Найти в тексте"
+          placeholder="Найти в тексте и таблицах"
           className="w-full bg-transparent text-read text-ink placeholder:text-ink-faint focus-visible:outline-none md:text-small"
         />
       </label>
@@ -70,6 +75,11 @@ export function FindBar({
         <div className="flex shrink-0 items-center gap-0.5 text-caption text-ink-soft">
           <span className="numeric px-0.5 font-mono text-caption" aria-live="polite">
             {hits === 0 ? 'не найдено' : `${hit + 1} из ${hits}`}
+            {/* A window is not the document: the count stops at the loaded pages, and a
+                count that stops silently is a count that lies about the document. */}
+            {windowed && hits > 0 ? (
+              <span className="pl-1 text-ink-faint">на этих страницах</span>
+            ) : null}
           </span>
           <Button
             variant="ghost"
