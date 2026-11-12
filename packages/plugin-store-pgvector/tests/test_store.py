@@ -58,7 +58,7 @@ async def test_upsert_is_idempotent_per_chunk_id(store: PgVectorStore, ns: str) 
     assert hits[0].chunk.text == "переписанный текст"
 
 
-async def test_stats_counters_migrate_from_old_schema() -> None:
+async def test_stats_counters_migrate_from_old_schema(pg_available: bool) -> None:
     """Rows written before this change still list, with counters backfilled."""
     table = f"mig_{uuid.uuid4().hex[:12]}"
     docs = f"{table}_documents"
