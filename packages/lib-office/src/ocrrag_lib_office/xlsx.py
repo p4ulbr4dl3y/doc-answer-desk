@@ -162,12 +162,24 @@ def parse_xlsx(
             }
             hidden_cols: set[int] = set()
             for col_key, col_dim in ws_val.column_dimensions.items():
-                if getattr(col_dim, "hidden", False):
+                if not getattr(col_dim, "hidden", False):
+                    continue
+                # `group("B", "D", hidden=True)` stores one entry keyed "B"
+                # with min/max covering the whole range: expand it.
+                lo = getattr(col_dim, "min", None)
+                hi = getattr(col_dim, "max", None)
+                if isinstance(lo, int) and isinstance(hi, int) and lo >= 1 and hi >= lo:
+                    hidden_cols.update(range(lo, hi + 1))
+                    continue
+                try:
+                    hidden_cols.add(column_index_from_string(str(col_key)))
+                except ValueError:
+                    # Range key (e.g. "B:D") without min/max: hide at least its start.
+                    head = str(col_key).split(":", 1)[0].strip()
                     try:
-                        col_idx = column_index_from_string(str(col_key))
+                        hidden_cols.add(column_index_from_string(head))
                     except ValueError:
                         continue
-                    hidden_cols.add(col_idx)
 
             if report is not None:
                 report.dropped_hidden_rows += len(hidden_rows)
