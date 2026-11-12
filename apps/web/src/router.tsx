@@ -4,12 +4,14 @@ import {
   createRouter,
   lazyRouteComponent,
   Link,
+  notFound,
 } from '@tanstack/react-router'
 
 import { AppLayout } from '@/components/AppLayout'
 import { ScreenError } from '@/components/ScreenError'
 import { EmptyState } from '@/components/ui'
 import { usePageTitle } from '@/hooks/usePageTitle'
+import { isSessionId } from '@/lib/ids'
 import {
   chatSearch,
   corpusSearch,
@@ -74,6 +76,13 @@ const searchRoute = createRoute({
 const sessionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/chat/$sessionId',
+  // The rule for a session id is the server's (`PATTERNS.sessionId` in `lib/wire.ts`), and a
+  // link that breaks it cannot name a dialogue: a stale bookmark or a hand-edited URL would
+  // otherwise ask the API about a session that was never minted and read the answer as a
+  // failure of the app. The screen is not rendered, so no request is made.
+  beforeLoad: ({ params }) => {
+    if (!isSessionId(params.sessionId)) throw notFound()
+  },
   component: SessionScreen,
 })
 
@@ -104,7 +113,7 @@ const accessRoute = createRoute({
   component: AccessScreen,
 })
 
-const routeTree = rootRoute.addChildren([
+export const routeTree = rootRoute.addChildren([
   newChatRoute,
   searchRoute,
   sessionRoute,
