@@ -29,7 +29,7 @@ scope:
   - docs/tasks/sec6-tenancy-acl.md
   - docs/tasks/README.md
 depends_on: [sec3-db-boundary]
-status: doing
+status: done
 dod:
   - owner-key-reserved
   - owner-stamped-on-write
@@ -87,3 +87,4 @@ F-08 (crit) и F-20 (high): корпус не изолирован по прин
 - `make eval`: падение recall@10 и citation precision не более 2 п.п.
   (`docs/CONVENTIONS.md` §2).
 - Режим `single` не меняет ни одного существующего теста; статусы F-08, F-20 обновлены.
+- Ветка `feat/sec6-tenancy-acl` смержена в main (коммит `582e272`). DoD закрыт полностью.

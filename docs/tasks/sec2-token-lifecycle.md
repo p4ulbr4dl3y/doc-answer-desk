@@ -25,7 +25,7 @@ scope:
   - docs/tasks/sec2-token-lifecycle.md
   - docs/tasks/README.md
 depends_on: [sec0-hardening-zeros, sec1-transport-headers]
-status: doing
+status: done
 dod:
   - tokens-file-supports-expiry
   - new-keys-require-expiry
@@ -74,3 +74,4 @@ F-05 и F-04: токен из `tokens.txt` бессрочен и (до `sec0`) �
   Осталось прогнать `make ui-check`/`make ui-e2e`: среда имеет Python 3.11 (проект требует
   ≥3.12) и в ней не установлен Chromium Playwright.
 - Статусы F-04, F-05 обновлены в `docs/SECURITY.md`; `docs/API.md` описывает refresh.
+- `make ui-check` пройден (lint, typecheck, vitest 99 files, build). DoD закрыт полностью.

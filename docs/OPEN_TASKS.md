@@ -5,25 +5,19 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (9)
+## doing (2)
 
 | Задача | Owner в карточке |
 |---|---|
-| [d10-browser-smoke](tasks/d10-browser-smoke.md) | arena |
-| [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
-| [s1-golden-set](tasks/s1-golden-set.md) | session-1 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
-| [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
-| [sec2-token-lifecycle](tasks/sec2-token-lifecycle.md) | arena |
-| [sec5-supply-chain](tasks/sec5-supply-chain.md) | arena |
-| [sec6-tenancy-acl](tasks/sec6-tenancy-acl.md) | arena |
 
-## review (27)
+## review (29)
 
 | Задача | Owner в карточке |
 |---|---|
 | [contract-store-document-arrival](tasks/contract-store-document-arrival.md) | arena |
+| [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [ocr-completeness](tasks/ocr-completeness.md) | arena |
 | [ocr-confidence-signals](tasks/ocr-confidence-signals.md) | arena |
@@ -42,6 +36,7 @@
 | [s2-lexical-bm25](tasks/s2-lexical-bm25.md) | session-2 |
 | [s2-lfm3-plain-adapter](tasks/s2-lfm3-plain-adapter.md) | session-2 |
 | [s2-qwen3-dpo-alignment](tasks/s2-qwen3-dpo-alignment.md) | session-2 |
+| [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec4-untrusted-input](tasks/sec4-untrusted-input.md) | arena |
 | [web-answer-normalized](tasks/web-answer-normalized.md) | arena |
 | [web-citation-claim](tasks/web-citation-claim.md) | arena |
