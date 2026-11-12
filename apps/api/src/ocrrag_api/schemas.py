@@ -28,7 +28,6 @@ from ocrrag_services import (
     PageReading,
     PageView,
     RowView,
-    SearchHit,
     SessionInfo,
     SourceInfo,
     TableView,
@@ -132,28 +131,6 @@ class DocumentMetaRequest(ApiModel):
         ]
         | None
     ) = Field(default=None, max_length=MAX_DOCUMENT_ATTRS)
-
-
-class SearchRequest(ApiModel):
-    """Read-only retrieval: the body, not a query string, because queries get long."""
-
-    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
-    document_ids: tuple[str, ...] = Field(default=(), max_length=MAX_FILTER_DOCUMENTS)
-    # Omitted rather than filled in by a client: the default window is this constant, and a
-    # copy in the browser would keep sending the old one after it changed here.
-    k: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_K)
-    candidates: int | None = Field(default=None, ge=MIN_SEARCH_K, le=MAX_SEARCH_CANDIDATES)
-    max_per_document: int | None = Field(default=None, ge=1, le=MAX_SEARCH_K)
-
-    @field_validator("document_ids")
-    @classmethod
-    def _document_ids_are_not_blank(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        return _no_blank_items(values)
-
-
-class SearchResponse(ApiModel):
-    namespace: str
-    hits: tuple[SearchHit, ...]
 
 
 class IngestAccepted(ApiModel):
@@ -512,8 +489,6 @@ __all__ = (
     "KeysResponse",
     "MeResponse",
     "RenameRequest",
-    "SearchRequest",
-    "SearchResponse",
     "SessionsResponse",
     "SourcesResponse",
 )

@@ -1020,3 +1020,33 @@ def test_saving_a_page_rebuilds_tables_from_its_text() -> None:
 
     assert [cell.text for cell in page.blocks[0].tables[0].rows[0].cells] == ["новая"]
     assert page.blocks[1].tables == (), "a text block must not keep phantom tables"
+
+
+async def test_documents_named_by_id_are_read_in_one_call(tmp_path: Path) -> None:
+    # A search list knows the ten documents it is about. Asking once per id for a name and
+    # a page count was one request per row; the ids are a set, so they are answered as one.
+    documents = {name: name.encode() for name in ("a", "b", "c")}
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=_registry(documents)
+    ) as service:
+        await service.ingest_corpus(LOCAL_PRINCIPAL)
+        everything = await service.document_page(LOCAL_PRINCIPAL)
+        wanted = [item.document_id for item in everything.documents]
+        rows = await service.document_rows(LOCAL_PRINCIPAL, [wanted[2], wanted[0], "gone"])
+
+    # In the order asked, without the id the corpus does not hold.
+    assert [row.document_id for row in rows] == [wanted[2], wanted[0]]
+    assert all(row.display_name for row in rows)
+
+
+async def test_a_document_row_says_how_many_pages_it_has(tmp_path: Path) -> None:
+    # The covered range is one for a one-page document and says nothing about the count: a
+    # search row printed «стр. 6» on a six-page document and «стр. 1» on a one-page one.
+    document = tmp_path / "act.txt"
+    document.write_text("Акт подписан.", encoding="utf-8")
+
+    async with await PipelineService.open(_spec(tmp_path), registry=_registry()) as service:
+        await service.ingest_paths(LOCAL_PRINCIPAL, [document])
+        page = await service.document_page(LOCAL_PRINCIPAL)
+
+    assert page.documents[0].pages == 1

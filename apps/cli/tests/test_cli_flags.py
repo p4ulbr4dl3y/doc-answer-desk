@@ -93,13 +93,15 @@ def test_search_forwards_every_retrieval_knob(
     harness_indexed: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict[str, Any] = {}
-    original = PipelineService.search
+    # The command asks for the window and the count; the spy sits on the call it makes, so
+    # it sees the same knobs the reader typed.
+    original = PipelineService.search_result
 
     async def spy(self: PipelineService, principal: Any, query: str, **kwargs: Any) -> Any:
         seen.update(kwargs)
         return await original(self, principal, query, **kwargs)
 
-    monkeypatch.setattr(PipelineService, "search", spy)
+    monkeypatch.setattr(PipelineService, "search_result", spy)
 
     harness_indexed.run(
         "search",

@@ -1,4 +1,5 @@
 import { stem } from './document'
+import { foldYoInPlace } from './match'
 import type { Segment } from './document'
 
 /**
@@ -142,8 +143,12 @@ export type Overlap = {
  */
 export function evidenceOverlap(claim: string, fragment: string): Overlap {
   const stems = claimStems(claim)
+  // The fragment is folded (`ё` → `е`) length for length, the way the search highlighter
+  // folds it: a stem is written in the claim's spelling, so «Еще» and «ещё» were one word
+  // that never met its own quotation.
+  const folded = foldYoInPlace(fragment)
   const shared = stems.filter((value) =>
-    new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(value)}`, 'iu').test(fragment),
+    new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(value)}`, 'iu').test(folded),
   )
   const segments = markStems(fragment, shared)
   // Counted in letters, not in characters: spaces and punctuation are the same text whichever

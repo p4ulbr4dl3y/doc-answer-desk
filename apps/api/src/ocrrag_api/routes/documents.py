@@ -31,6 +31,7 @@ from ..openapi import DOCUMENT_ERRORS, DOCUMENT_LIST_ERRORS, INGEST_ERRORS, UPLO
 from ..private_fs import spill_upload
 from ..schemas import (
     ChunksResponse,
+    DocumentFacets,
     DocumentMetaRequest,
     DocumentsResponse,
     IngestAccepted,
@@ -59,6 +60,10 @@ async def documents(
     attrs: Annotated[
         tuple[str, ...], Parameter(description="Each `key=value`; all of them must match.")
     ] = (),
+    ids: Annotated[
+        tuple[str, ...],
+        Parameter(description="Exactly these documents, in this order. A list, not a filter."),
+    ] = (),
 ) -> DocumentsResponse:
     """Indexed documents, one page at a time: the values a `document_ids` filter accepts.
 
@@ -73,6 +78,19 @@ async def documents(
     An unknown token, a malformed `key=value` or a provenance key is a 400: a link that
     names a chip nobody is allowed to see must not quietly answer with the whole corpus.
     """
+    if ids:
+        # A list that knows its ids asks once. The same route answers both ways because a
+        # filter and a paging cursor are the same read; `ids` names the set exactly, and it
+        # cannot be combined with a filter or a cursor - the two would contradict.
+        if attrs or origin or q or after:
+            raise ConfigError("ids cannot be combined with q, origin, attrs or after")
+        rows = await state.service.document_rows(principal, ids)
+        return DocumentsResponse(
+            namespace=state.service.namespace,
+            documents=rows,
+            total=len(rows),
+            facets=DocumentFacets(),
+        )
     wanted = tuple(parse_attr_pair(raw) for raw in attrs)
     page = await state.service.document_page(
         principal,

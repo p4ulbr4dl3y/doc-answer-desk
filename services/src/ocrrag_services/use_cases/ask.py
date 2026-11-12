@@ -19,8 +19,8 @@ from ..policy import (
     merge_owner_filter,
 )
 from ..principal import Principal
-from ..search_windows import distinct_windows
-from ..views import SearchHit
+from ..search_windows import distinct_windows, window_count
+from ..views import SearchHit, SearchResult
 from .checks import _check_range, check_filter, check_query, check_window
 
 if TYPE_CHECKING:
@@ -39,13 +39,38 @@ async def search(
 ) -> tuple[SearchHit, ...]:
     """Ranked chunks without an answerer: the retrieval `ask` performs, then `k` of it.
 
-    `candidates` widens the pool a reranker sees before the result is cut to `k`, so a
-    chunk that dense retrieval ranks below `k` can still surface - the same split the
-    agentic answerer uses. `max_per_document` trades redundancy for coverage: a page
-    that produced ten adjacent chunks should not fill the whole window.
+    The rows only: a caller that wants the count behind them asks `search_result`, which is
+    what `/search` and the CLI do. Kept for the callers that print a list and nothing else.
+    """
+    return (
+        await search_result(
+            service,
+            principal,
+            query,
+            k=k,
+            candidates=candidates,
+            max_per_document=max_per_document,
+            flt=flt,
+        )
+    ).hits
 
-    The window is a per-call knob (`retrieve.k` in the spec is the default for `ask`),
-    which is why the limits are checked here and not in an adapter.
+
+async def search_result(
+    service: PipelineService,
+    principal: Principal,
+    query: str,
+    *,
+    k: int = DEFAULT_SEARCH_K,
+    candidates: int | None = None,
+    max_per_document: int | None = None,
+    flt: StoreFilter | None = None,
+) -> SearchResult:
+    """The ranked window, and how many places it was cut from.
+
+    A list that is exactly `k` rows long is a list that may have been cut, and the screen
+    could only say «may have been» - it had no number to print and no way to know whether
+    «Показать ещё» would bring anything. The pool is walked once more after the cut: the
+    count is of the same distinct windows the cut chose from.
     """
     principal.require("search")
     check_query(query)
@@ -53,15 +78,18 @@ async def search(
     _check_range("k", k, MIN_SEARCH_K, MAX_SEARCH_K)
     if candidates is not None:
         _check_range("candidates", candidates, MIN_SEARCH_K, MAX_SEARCH_CANDIDATES)
-    # A bounded reserve replaces duplicate windows before the final k. An explicit
-    # candidate budget remains authoritative (apart from the existing k floor).
     pool = max(k, candidates) if candidates is not None else min(k * 2, MAX_SEARCH_CANDIDATES)
     if max_per_document is not None:
         _check_range("max_per_document", max_per_document, 1, MAX_SEARCH_K)
     hits = await service._pipeline.retrieve(
         query, k=pool, candidates=candidates, flt=merge_owner_filter(principal, flt)
     )
-    return distinct_windows(hits, query, limit=k, max_per_document=max_per_document)
+    window = distinct_windows(hits, query, limit=k, max_per_document=max_per_document)
+    return SearchResult(
+        hits=window,
+        total=window_count(hits, query, max_per_document=max_per_document),
+        pool=len(hits),
+    )
 
 
 async def ask(

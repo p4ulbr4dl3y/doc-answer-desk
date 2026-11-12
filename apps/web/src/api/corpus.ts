@@ -27,6 +27,8 @@ export function listDocuments(params: {
   sort?: CorpusSort
   origins?: readonly string[]
   attrs?: readonly string[]
+  /** Exactly these documents, in this order: a list that knows its ids asks once. */
+  ids?: readonly string[]
 }): Promise<DocumentsResponse> {
   return send(
     client.GET('/v1/documents', {
@@ -40,6 +42,7 @@ export function listDocuments(params: {
           // and an empty set would mean "none of".
           origin: params.origins?.length ? [...params.origins] : undefined,
           attrs: params.attrs?.length ? [...params.attrs] : undefined,
+          ids: params.ids?.length ? [...params.ids] : undefined,
         },
       },
     }),

@@ -2,108 +2,15 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { can, useChunkSearch, useDocumentNames, useMe } from '@/api/queries'
+import { can, useChunkSearch, useDocumentRefs, useMe } from '@/api/queries'
 import type { DocumentRef } from '@/api/queries'
-import type { SearchHit } from '@/api/types'
 import { Button, Card, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
-import { tidyPassage } from '@/lib/snippet'
-import { highlight } from '@/lib/document'
-import { documentsLabel, pageLabel, plural } from '@/lib/format'
+import type { SearchHit } from '@/api/types'
+import { documentsLabel, plural } from '@/lib/format'
 import type { SearchSearch } from '@/lib/search'
 import { DEFAULT_SEARCH_K, MAX_SEARCH_K } from '@/lib/search'
 import { usePageTitle } from '@/hooks/usePageTitle'
-
-/** The matched words, marked the way the product marks text: a highlighter sweep. */
-function Snippet({ text, query }: { text: string; query: string }) {
-  return (
-    <>
-      {highlight(text, query).map((segment, index) =>
-        segment.hit ? (
-          <mark key={index} className="highlight text-ink">
-            {segment.text}
-          </mark>
-        ) : (
-          <span key={index}>{segment.text}</span>
-        ),
-      )}
-    </>
-  )
-}
-
-/** One found place: which document, which page, and the words around the match. */
-function Hit({
-  hit,
-  document,
-  file,
-  query,
-}: {
-  hit: SearchHit
-  document: DocumentRef | null | undefined
-  /** Set only when another result carries the same title and the file is what differs. */
-  file: string | undefined
-  query: string
-}) {
-  const name = document?.name ?? 'Документ'
-  // A page number means something only when there is more than one page to choose from.
-  const page = document ? document.pages > 1 || hit.page_to > hit.page_from : false
-  // A stored fragment is OCR output: it carries table markup and repeated lines that are
-  // not evidence. It is cleaned before it is read or marked.
-  //
-  // The row prints the server's window, not the chunk. A chunk runs to 3200 characters and
-  // begins where the previous one ended, so its head is somebody else's argument and the
-  // words that matched are usually past any clip a row can apply — a highlight that marks
-  // nothing is worse than no highlight, because the row then claims a match it does not
-  // show. The window is a row's budget (`SEARCH_SNIPPET_CHARS`), so the row needs no clip
-  // of its own: what it prints is what it has, and the passage is one click away.
-  // The server cut the window from plain text; a hit recorded before it did carries the
-  // markup in `snippet`, and `tidyPassage` only repairs the column wrap either way.
-  const window = hit.snippet_plain || hit.snippet || hit.text_plain || hit.text
-  const text = useMemo(() => tidyPassage(window), [window])
-
-  return (
-    // One place, one target: the name is the link and its `::after` is the rest of the row,
-    // the way a corpus row works. The actions used to live in a second column of their own -
-    // ten rows meant ten pairs of identical captions at the same right edge, which the eye
-    // reads as a list of controls rather than a list of places. The way to the passage is
-    // the row itself, so it is stated once, in the thing the reader aims at.
-    <li className="row-lift group relative px-4 py-4">
-      {/* The words stay at the reading measure the answer uses: a fragment running the width
-          of the card would leave half of every row empty and the eye with a long walk back. */}
-      <div className="min-w-0 max-w-measure">
-        {/* The page stays on the title's line, and the title wraps instead of being cut:
-            "Сводная статистическая информация ... на 1 июня" and "... на 1 декабря" are
-            different documents that truncate to the same row. */}
-        <div className="flex items-baseline gap-x-2">
-          <Link
-            to="/corpus/$documentId"
-            params={{ documentId: hit.document_id }}
-            search={{ page_from: hit.page_from, page_to: hit.page_to }}
-            title={name}
-            className="line-clamp-3 min-w-0 break-words font-medium text-ink underline-offset-4 after:absolute after:inset-0 after:content-[''] can-hover:underline can-hover:decoration-marker can-hover:decoration-2 focus-visible:underline focus-visible:decoration-marker focus-visible:decoration-2"
-          >
-            {name}
-          </Link>
-          {page ? (
-            <span className="numeric shrink-0 font-mono text-caption text-ink-faint">
-              {pageLabel(hit.page_from, hit.page_to)}
-            </span>
-          ) : null}
-        </div>
-        {file ? (
-          <p className="numeric truncate font-mono text-caption text-ink-faint" title={file}>
-            {file}
-          </p>
-        ) : null}
-        {/* `pre-line`, not `normal`: the cleaned fragment keeps a line per table row, and
-            that line is the only thing that says where one row of numbers ends. A wrapped
-            sentence is one line of text and flows as one. */}
-        <p className="prose-text mt-2 whitespace-pre-line break-words">
-          <Snippet text={text} query={query} />
-        </p>
-      </div>
-    </li>
-  )
-}
+import { SearchHitRow } from '@/features/search/components/SearchHitRow'
 
 export function SearchScreen() {
   const params = useSearch({ from: '/search' })
@@ -162,10 +69,20 @@ export function SearchScreen() {
   const hits = useMemo(() => results.data?.hits ?? [], [results.data])
   // `Hit.source` is the pipeline that produced the hit, not a document name; the name
   // comes from the corpus by id, the same lookup citations already use.
-  const names = useDocumentNames(useMemo(() => hits.map((hit) => hit.document_id), [hits]))
+  // One read for the list, not one per row. Ten hits in ten documents used to be ten
+  // `GET /pages?from=0&to=0` calls for two values each - the name and the page count - which
+  // is exactly the read the sources list stopped doing when citations started naming
+  // themselves (ADR-0096). The ids are the whole request.
+  const names = useDocumentRefs(hits)
   const exact = useMemo(() => hits.filter((hit) => hit.matched !== false), [hits])
   const related = useMemo(() => hits.filter((hit) => hit.matched === false), [hits])
   const shown = useMemo(() => [...exact, ...related], [exact, related])
+  // What the pool held before the window was cut. A list exactly `k` rows long used to be
+  // an educated guess ("may have been cut"); the server counts the same distinct places it
+  // cut from, so "Показать ещё" can say how much more it brings - and is absent when there
+  // is nothing behind it (ADR-0097).
+  const total = Math.max(results.data?.total ?? shown.length, shown.length)
+  const more = total - shown.length
   const documents = new Set(shown.map((hit) => hit.document_id)).size
   // Three offers in the corpus can be titled "ПУБЛИЧНАЯ ОФЕРТА" three times over; when
   // titles collide the file name is the only thing that tells them apart, so it is shown
@@ -297,7 +214,7 @@ export function SearchScreen() {
         >
           <ul className="divide-y divide-rule">
             {exact.map((hit) => (
-              <Hit
+              <SearchHitRow
                 key={hit.chunk_id}
                 hit={hit}
                 document={names.get(hit.document_id)}
@@ -314,7 +231,7 @@ export function SearchScreen() {
               </li>
             ) : null}
             {related.map((hit) => (
-              <Hit
+              <SearchHitRow
                 key={hit.chunk_id}
                 hit={hit}
                 document={names.get(hit.document_id)}
@@ -324,12 +241,18 @@ export function SearchScreen() {
             ))}
           </ul>
 
-          {/* The foot of the card continues the list and says nothing about it. The window
-              is `k` fragments wide and the server cuts at it, so a full list is a list that
-              may have been cut: it says so and offers the next window. The count behind the
-              cut is one nobody knows, so it is not printed. */}
-          {shown.length >= k && k < MAX_SEARCH_K ? (
-            <footer className="flex items-center justify-end border-t border-rule px-4 py-2">
+          {/* The foot of the card continues the list. The server counts the distinct places
+              it cut from, so the offer carries the number and appears only when there is
+              something behind it: a list that stops at `k` no longer leaves the reader to
+              guess whether «Показать ещё» would bring anything. */}
+          {more > 0 && k < MAX_SEARCH_K ? (
+            <footer className="flex items-center justify-between gap-2 border-t border-rule px-4 py-2">
+              {/* The count is the honest part of the offer: a reader deciding whether to
+                  scroll further is deciding whether there is anything further. It is the
+                  pool the server counted, not the window it printed. */}
+              <span className="numeric font-mono text-caption text-ink-faint">
+                ещё {more} {plural(more, 'место', 'места', 'мест')}
+              </span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -341,6 +264,14 @@ export function SearchScreen() {
               >
                 {results.isFetching ? 'Загружаю…' : 'Показать ещё'}
               </Button>
+            </footer>
+          ) : more > 0 ? (
+            <footer className="border-t border-rule px-4 py-2">
+              {/* The ceiling is the API's, not a choice of the screen: a reader who wants
+                  the rest needs a narrower question, and the caption says which. */}
+              <p className="numeric font-mono text-caption text-ink-faint">
+                Показаны первые {MAX_SEARCH_K} мест из {total} — уточните запрос
+              </p>
             </footer>
           ) : null}
         </Card>

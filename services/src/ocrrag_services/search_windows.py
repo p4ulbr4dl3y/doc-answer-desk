@@ -10,6 +10,18 @@ from ocrrag_core import Hit
 from .search_views import SearchHit
 
 
+def window_count(hits: Sequence[Hit], query: str, *, max_per_document: int | None) -> int:
+    """How many distinct windows the pool held, before it was cut to `limit`.
+
+    A full list is a list that may have been cut, and a screen that says so without a
+    number leaves the reader guessing whether «Показать ещё» is worth the click. The count
+    is the same walk the cut performs, over the whole pool.
+    """
+    return len(
+        distinct_windows(hits, query, limit=len(hits) or 0, max_per_document=max_per_document)
+    )
+
+
 def _same_window(left: str, right: str) -> bool:
     """Match identical/contained windows or a substantial shared boundary.
 

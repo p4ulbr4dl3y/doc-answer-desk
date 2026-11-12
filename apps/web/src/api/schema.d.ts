@@ -1327,6 +1327,8 @@ export interface components {
             origin: "" | "connector" | "upload" | "path";
             page_from: number;
             page_to: number;
+            /** @default 0 */
+            pages: number;
             /** @default  */
             source: string;
             /** @default  */
@@ -1841,6 +1843,8 @@ export interface components {
         };
         /** SearchHit */
         SearchHit: {
+            /** @default [] */
+            block_ids: string[];
             chunk_id: string;
             document_id: string;
             /** @default true */
@@ -1873,6 +1877,10 @@ export interface components {
         SearchResponse: {
             hits: components["schemas"]["SearchHit"][];
             namespace: string;
+            /** @default 0 */
+            pool: number;
+            /** @default 0 */
+            total: number;
         };
         /** SessionDetail */
         SessionDetail: {
@@ -2310,6 +2318,8 @@ export interface operations {
                 origin?: string[];
                 /** @description Each `key=value`; all of them must match. */
                 attrs?: string[];
+                /** @description Exactly these documents, in this order. A list, not a filter. */
+                ids?: string[];
             };
             header?: never;
             path?: never;
