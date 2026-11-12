@@ -8,7 +8,7 @@ dependencies = [
     "ocrrag-lib-layout",
     "ocrrag-lib-storage",
     "pypdfium2>=4.30,<6",
-    "pillow>=10,<12",
+    "pillow>=10,<14",
 ]
 
 [tool.uv.sources]
