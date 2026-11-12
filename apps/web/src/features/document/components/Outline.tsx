@@ -51,7 +51,9 @@ function OutlineRow({
           ? panel
             ? 'bg-marker-soft/60 font-medium text-ink'
             : 'border-marker font-medium text-ink'
-          : OUTLINE_ROW_IDLE
+          : panel
+            ? 'text-ink-soft can-hover:bg-marker-soft/60 can-hover:text-ink'
+            : OUTLINE_ROW_IDLE
       } ${gap ? OUTLINE_GAP : ''}`}
     >
       <span className="line-clamp-2 min-w-0 flex-1" title={item.text}>

@@ -28,10 +28,8 @@ export function PageDoubt({
     <p className={`flex flex-wrap items-baseline gap-x-2 text-caption text-ink-faint ${className}`}>
       {words === '' ? null : <span>{words}</span>}
       {revision > 0 ? (
-        <span data-page-corrected>
-          {/* A comma, not a middot: the revision is part of the same fact «исправлена
-              человеком», not a second, unrelated measurement. */}
-          исправлена человеком, ревизия <span className="numeric">{revision}</span>
+        <span data-page-corrected data-revision={revision} title={`Ревизия ${revision}`}>
+          исправлена человеком
         </span>
       ) : null}
     </p>

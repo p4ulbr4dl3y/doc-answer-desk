@@ -207,7 +207,7 @@ export function SourceLine({
               absence of a scan is not a fact worth a sentence: "сверка не запускалась" only
               said that a button beside it had not been pressed. */}
           {scan.data ? (
-            <span className="numeric text-caption text-ink-faint">
+            <span className="numeric font-mono text-caption text-ink-faint">
               {' · сверено '}
               {formatWhen(scan.data.scanned_at)}
             </span>
@@ -225,7 +225,7 @@ export function SourceLine({
               onClick={() => void runScan()}
               disabled={scan.isPending || !sources.data}
               title="Сравнивает папку с добавленными документами. Ничего не добавляет и не меняет."
-              className="min-h-11 rounded-control px-2 text-caption text-ink-faint underline-offset-4 transition-colors enabled:can-hover:text-ink enabled:can-hover:underline enabled:can-hover:decoration-marker disabled:opacity-50 md:min-h-8"
+              className="min-h-11 rounded-control px-2 text-caption text-ink-faint underline-offset-4 transition-colors enabled:can-hover:text-ink enabled:can-hover:underline enabled:can-hover:decoration-marker focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 md:min-h-8"
             >
               {scan.isPending ? 'Ищу изменения…' : 'Найти изменения'}
             </button>
@@ -282,7 +282,7 @@ export function SourceLine({
       ) : null}
 
       {missing.length > 0 ? (
-        <div className="mb-3 space-y-2 border border-rust/25 bg-rust-soft px-3 py-2">
+        <div className="mb-3 space-y-2 rounded-control border border-rust/30 bg-rust-soft px-4 py-3">
           <p className="text-caption text-rust">
             Эти документы уже добавлены, но в папке их больше нет:{' '}
             {sourceNames(missing.map((change) => change.uri)).join(', ')}. Удаление без возврата.
@@ -296,7 +296,7 @@ export function SourceLine({
               onConfirm={() => void removeMissing()}
             />
           ) : (
-            <Button variant="secondary" size="sm" onClick={() => setConfirmRemove(true)}>
+            <Button variant="quietDanger" size="sm" onClick={() => setConfirmRemove(true)}>
               Удалить отсутствующие ({missing.length})
             </Button>
           )}

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { tableGrid, toCsv, toMarkdown, toTsv } from './table'
+import {
+  calculateTotals,
+  formatTotal,
+  parseNumericValue,
+  tableGrid,
+  toCsv,
+  toJson,
+  toMarkdown,
+  toTsv,
+} from './table'
 
 const SIMPLE = [
   { cells: [{ text: 'Срок' }, { text: 'Сумма' }] },
@@ -106,3 +115,46 @@ describe('toMarkdown', () => {
     expect(toMarkdown([])).toBe('')
   })
 })
+
+describe('toJson', () => {
+  it('converts table with header to array of objects', () => {
+    const json = JSON.parse(toJson(SIMPLE, true))
+    expect(json).toEqual([{ Срок: '30 дней', Сумма: '100 000' }])
+  })
+
+  it('converts headless table to 2D array', () => {
+    const json = JSON.parse(toJson(SIMPLE, false))
+    expect(json).toEqual([
+      ['Срок', 'Сумма'],
+      ['30 дней', '100 000'],
+    ])
+  })
+})
+
+describe('parseNumericValue', () => {
+  it('handles spaces, commas and currency symbols', () => {
+    expect(parseNumericValue(' 100 000,50 ₽ ')).toBe(100000.5)
+    expect(parseNumericValue('−15,2%')).toBe(-15.2)
+    expect(parseNumericValue('(500)')).toBe(-500)
+    expect(parseNumericValue('не число')).toBeNull()
+  })
+})
+
+describe('calculateTotals and formatTotal', () => {
+  it('sums numeric columns and skips non-numeric ones', () => {
+    const grid = [
+      ['Услуга', 'Сумма', 'Кол-во'],
+      ['Аренда', '100,50', '2'],
+      ['Связь', '200,50', '3'],
+    ]
+    const totals = calculateTotals(grid, true)
+    expect(totals[0]).toBeNull()
+    expect(totals[1]?.sum).toBe(301)
+    expect(totals[1]?.count).toBe(2)
+    expect(totals[2]?.sum).toBe(5)
+    expect(totals[1]?.hasDecimals).toBe(true)
+
+    expect(formatTotal(totals[1]!.sum, true).replace(/\s/g, ' ')).toMatch(/301[,.]00/)
+  })
+})
+

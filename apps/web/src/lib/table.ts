@@ -108,3 +108,109 @@ export function toMarkdown(rows: readonly ExportRow[]): string {
 function markdownCell(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replace(/\r?\n/g, '<br>')
 }
+
+/**
+ * JSON export for clipboard, data tools and LLM prompting.
+ *
+ * If the table has a header, exports an array of records where keys are the
+ * header labels; otherwise exports a 2D array of string cells.
+ */
+export function toJson(rows: readonly ExportRow[], hasHeader = true): string {
+  const grid = tableGrid(rows)
+  if (grid.length === 0) return '[]'
+  if (hasHeader && grid.length > 1) {
+    const headers = grid[0]!.map((h, i) => h.trim() || `Колонка ${i + 1}`)
+    const objects = grid.slice(1).map((row) => {
+      const record: Record<string, string> = {}
+      for (let i = 0; i < headers.length; i += 1) {
+        record[headers[i]!] = row[i] ?? ''
+      }
+      return record
+    })
+    return JSON.stringify(objects, null, 2)
+  }
+  return JSON.stringify(grid, null, 2)
+}
+
+/**
+ * Extracts a numeric value from a cell string, taking into account Russian/European
+ * decimal commas, spaces, currency symbols, and minus variations.
+ */
+export function parseNumericValue(raw: string): number | null {
+  const text = raw.trim()
+  if (!text) return null
+  const cleaned = text
+    .replace(/[\s\u00A0\u202F]/g, '')
+    .replace(/[₽$€£%]/g, '')
+    .replace(/[−–—]/g, '-')
+    .replace(/^\((.+)\)$/, '-$1')
+    .replace(',', '.')
+
+  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) return null
+  const parsed = Number.parseFloat(cleaned)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+export type ColumnTotal = {
+  sum: number
+  count: number
+  avg: number
+  hasDecimals: boolean
+}
+
+/**
+ * Calculates totals for columns containing numbers in the table grid.
+ */
+export function calculateTotals(
+  grid: readonly string[][],
+  hasHeader: boolean,
+): Array<ColumnTotal | null> {
+  const body = hasHeader ? grid.slice(1) : grid
+  if (body.length === 0) return []
+  const cols = Math.max(...grid.map((r) => r.length), 0)
+  const results: Array<ColumnTotal | null> = []
+
+  for (let col = 0; col < cols; col += 1) {
+    let sum = 0
+    let count = 0
+    let hasDecimals = false
+    let filledCount = 0
+
+    for (const row of body) {
+      const cellText = row[col]
+      if (cellText !== undefined && cellText.trim() !== '') {
+        filledCount += 1
+        const val = parseNumericValue(cellText)
+        if (val !== null) {
+          sum += val
+          count += 1
+          if (cellText.includes(',') || cellText.includes('.')) {
+            hasDecimals = true
+          }
+        }
+      }
+    }
+
+    if (count > 0 && count >= filledCount * 0.5) {
+      results.push({
+        sum: Math.round(sum * 100) / 100,
+        count,
+        avg: Math.round((sum / count) * 100) / 100,
+        hasDecimals,
+      })
+    } else {
+      results.push(null)
+    }
+  }
+
+  return results
+}
+
+/** Formats sum or average with Russian locale conventions. */
+export function formatTotal(num: number, hasDecimals: boolean): string {
+  return new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(num)
+}
+

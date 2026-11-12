@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Composer } from './Composer'
 
 const idle = { value: '', onChange: vi.fn(), onSubmit: vi.fn(), pending: false }
+
+function renderWithQuery(ui: React.ReactElement) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+}
 
 describe('Composer', () => {
   it('puts the way out where the send button was while the answer runs', () => {
@@ -66,15 +72,9 @@ describe('Composer', () => {
     expect(field).toHaveFocus()
   })
 
-  it('renders Variant 1 toolbar layout with attach and thinking mode toggle on the left', () => {
+  it('renders clean toolbar layout with attach and thinking mode toggle on the left, submit on the right', () => {
     const docs = [{ id: 'doc-1', name: 'Устав' }]
-    render(
-      <Composer
-        {...idle}
-        documents={docs}
-        settings={<div data-testid="settings-content">Настройки поиска</div>}
-      />,
-    )
+    render(<Composer {...idle} documents={docs} />)
 
     // Left block items: Attach button and Thinking mode toggle
     const attachButton = screen.getByRole('button', { name: 'Прикрепить' })
@@ -85,9 +85,37 @@ describe('Composer', () => {
     expect(thinkingButton).toHaveAttribute('aria-haspopup', 'menu')
     expect(thinkingButton).toHaveAttribute('aria-expanded', 'false')
 
-    // Right block items: Settings and Submit
-    expect(screen.getByRole('button', { name: 'Настройки' })).toBeInTheDocument()
+    // Right block items: Submit only (no Settings button in input)
+    expect(screen.queryByRole('button', { name: 'Настройки' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Спросить' })).toBeInTheDocument()
+  })
+
+  it('toggles strict document filter inside attach popover when documents are selected', () => {
+    const docs = [
+      { id: 'doc-1', name: 'Устав' },
+      { id: 'doc-2', name: 'Приказ' },
+    ]
+    const onStrictChange = vi.fn()
+    renderWithQuery(
+      <Composer
+        {...idle}
+        documents={docs}
+        selected={[{ id: 'doc-1', name: 'Устав' }]}
+        strict={true}
+        onStrictChange={onStrictChange}
+      />,
+    )
+
+    // Open attach panel
+    const attachButton = screen.getByRole('button', { name: 'Прикрепить' })
+    fireEvent.click(attachButton)
+
+    const checkbox = screen.getByRole('checkbox', { name: 'Только по выбранным документам' })
+    expect(checkbox).toBeInTheDocument()
+    expect(checkbox).toBeChecked()
+
+    fireEvent.click(checkbox)
+    expect(onStrictChange).toHaveBeenCalledWith(false)
   })
 
   it('opens thinking mode popover and allows selecting a mode', () => {

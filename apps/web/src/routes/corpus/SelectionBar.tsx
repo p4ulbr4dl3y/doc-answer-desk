@@ -102,7 +102,7 @@ export function SelectionBar({
             />
           </div>
         ) : (
-          <div className="ml-auto flex items-center gap-2 max-md:w-full">
+          <div className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full">
             {canEdit ? (
               <Button
                 variant="ghost"

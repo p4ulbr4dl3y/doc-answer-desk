@@ -26,9 +26,7 @@ describe('ReviewPanel', () => {
 
   it('counts corrected pages without making them the subject', () => {
     render(<ReviewPanel pages={[correction(4, ['empty'])]} corrected={2} onGoToPage={() => {}} />)
-    // The count is its own span, so it is read as a fact, not glued to the sentence.
-    expect(screen.getByText('исправлено', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(document.getElementById('review-heading')).toHaveTextContent('исправлено 2 страницы')
   })
 
   it('names each reason once, with its own pages, and explains it once', async () => {
@@ -63,11 +61,13 @@ describe('ReviewPanel', () => {
     expect(screen.queryByText(/страниц стоит проверить/)).not.toBeInTheDocument()
   })
 
-  it('says «замечаний нет» instead of vanishing when every doubtful page is done', () => {
+  it('reports corrected count without oxymoron when every doubtful page is done', () => {
     render(<ReviewPanel pages={[correction(7, [], 1)]} corrected={1} onGoToPage={() => {}} />)
 
-    expect(screen.getByText(/замечаний нет/)).toBeInTheDocument()
-    expect(screen.getByText('исправлено', { exact: false })).toBeInTheDocument()
+    expect(document.getElementById('review-heading')).toHaveTextContent(
+      'Разметка: исправлена 1 страница',
+    )
+    expect(screen.queryByText(/замечаний нет/)).not.toBeInTheDocument()
   })
 
   it('shows in-flight state and disables the button while rebuilding fragments', () => {
@@ -132,6 +132,11 @@ describe('ReviewPanel', () => {
       />,
     )
     expect(screen.getByText(/страница стоит проверить/)).toBeInTheDocument()
+
+    rerender(<ReviewPanel pages={[]} corrected={5} onGoToPage={() => {}} />)
+    expect(document.getElementById('review-heading')).toHaveTextContent(
+      'Разметка: исправлено 5 страниц',
+    )
   })
 
   it('does not offer to rebuild fragments of a document nobody corrected', () => {

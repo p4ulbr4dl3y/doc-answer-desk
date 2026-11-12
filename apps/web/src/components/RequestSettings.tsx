@@ -80,7 +80,7 @@ export function RequestSettings({
     <div className="space-y-3">
       {showStrict ? (
         <div>
-          <label className="flex items-start gap-2">
+          <label className="flex min-h-11 items-center gap-2 md:min-h-0">
             <Checkbox
               checked={strict}
               disabled={!hasDocuments}

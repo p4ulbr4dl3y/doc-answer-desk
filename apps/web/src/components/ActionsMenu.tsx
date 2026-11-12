@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 
 import { useDismiss } from '@/hooks/useDismiss'
-import { OPTION_HOVER } from '@/lib/listbox'
 
 export type MenuItem = {
   label: string
@@ -119,8 +118,8 @@ export function ActionsMenu({ label, items }: { label: string; items: readonly M
                   item.disabled
                     ? 'cursor-not-allowed text-ink-faint'
                     : item.danger
-                      ? `text-rust ${OPTION_HOVER} focus-visible:bg-rust-soft focus-visible:outline-none`
-                      : `text-ink ${OPTION_HOVER} focus-visible:bg-marker-soft/60 focus-visible:outline-none`
+                      ? 'text-rust can-hover:bg-rust-soft can-hover:text-rust focus-visible:bg-rust-soft focus-visible:outline-none'
+                      : 'text-ink can-hover:bg-marker-soft/60 can-hover:text-ink focus-visible:bg-marker-soft/60 focus-visible:outline-none'
                 }`}
               >
                 {item.label}

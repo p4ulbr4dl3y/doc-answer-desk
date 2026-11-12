@@ -239,7 +239,7 @@ export function AccessScreen() {
                   {presets.map(({ choice, days }) => (
                     <label
                       key={choice}
-                      className="flex items-center gap-2 text-small text-ink-soft"
+                      className="flex min-h-11 items-center gap-2 text-small text-ink-soft md:min-h-0"
                     >
                       <Radio
                         name="expiry"
@@ -260,7 +260,7 @@ export function AccessScreen() {
               {/* One column, in the order the rights grow: what a key reads, what it
                   changes, and then the right that hands out other keys. */}
               {otherScopes.map((choice) => (
-                <label key={choice.value} className="flex items-start gap-2">
+                <label key={choice.value} className="flex min-h-11 items-start gap-2 md:min-h-0">
                   <Checkbox
                     checked={scopes.includes(choice.value)}
                     onChange={(next) => toggleScope(choice.value, next)}
@@ -276,7 +276,7 @@ export function AccessScreen() {
               {/* The one right that can mint keys is not a sixth checkbox in a row of
                   five: a line, and a sentence that names what it gives away. */}
               {adminScope ? (
-                <label className="flex items-start gap-2 border-t border-rule pt-2">
+                <label className="flex min-h-11 items-start gap-2 border-t border-rule pt-2 md:min-h-0">
                   <Checkbox
                     checked={scopes.includes('keys:admin')}
                     onChange={(next) => toggleScope('keys:admin', next)}

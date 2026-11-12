@@ -14,6 +14,17 @@ function groups(pages: readonly CorrectionPage[]): { reason: Doubt; pages: numbe
   })).filter((group) => group.pages.length > 0)
 }
 
+/** One form with noun and predicate agreement for human corrections. */
+function CorrectedLabel({ count }: { count: number }) {
+  const verb = plural(count, 'исправлена', 'исправлено', 'исправлено')
+  const noun = plural(count, 'страница', 'страницы', 'страниц')
+  return (
+    <>
+      {verb} <span className="numeric">{count}</span> {noun}
+    </>
+  )
+}
+
 /**
  * The pages whose reading the machine got wrong or cannot decide, in its own words.
  *
@@ -67,21 +78,21 @@ export function ReviewPanel({
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p id="review-heading" className="text-caption text-ink-soft">
           {doubtful.length === 0 ? (
-            'Разметка: замечаний нет'
+            <>
+              Разметка: <CorrectedLabel count={corrected} />
+            </>
           ) : (
             <>
               Разметка: <span className="numeric">{doubtful.length}</span>{' '}
               {plural(doubtful.length, 'страница', 'страницы', 'страниц')} стоит проверить
+              {corrected > 0 ? (
+                <>
+                  {' · '}
+                  <CorrectedLabel count={corrected} />
+                </>
+              ) : null}
             </>
           )}
-          {corrected > 0 ? (
-            <>
-              {' · '}
-              {/* One form for every count: «исправлено 1» needs no agreement, «1 исправлена»
-                  makes a reader stop at a line that is only reporting a number. */}
-              исправлено <span className="numeric">{corrected}</span>
-            </>
-          ) : null}
         </p>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           {/* A correction changes the page and its citations at once; the chunks stay behind

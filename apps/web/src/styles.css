@@ -236,6 +236,16 @@
 }
 
 @layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role='button'][aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
   html {
     color-scheme: light dark;
     -webkit-text-size-adjust: 100%;
@@ -476,6 +486,17 @@
    */
   .page-sheet-tight {
     padding-inline: 1.25rem;
+  }
+
+  /*
+   * A scan already carries physical paper margins inside the bitmap. Bleeding it to the
+   * sheet edges (+144px width on desktop) makes document text 25% larger and readable
+   * without zoom, eliminating dead space and double margins.
+   */
+  .page-sheet-scan {
+    padding-inline: 0;
+    padding-top: 0;
+    padding-bottom: 0;
   }
 
   /*

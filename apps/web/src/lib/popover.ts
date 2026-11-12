@@ -81,18 +81,19 @@ export function anchorOffset(trigger: Element | null, container: Element | null)
 }
 
 /**
- * Where a panel hangs inside its row: as wide as it wants until the row or the window is
- * narrower, and off the trigger's right edge unless that would carry it past the row's left
- * edge. A trigger near the middle of a wrapped toolbar still gets a panel that is readable,
- * just not one that overflows the screen.
+ * Where a panel hangs inside its row: as wide as it wants until the viewport is narrower,
+ * and aligned with the trigger's right edge so the panel extends to the left. If extending
+ * leftwards would carry the panel past the viewport's left edge, shift it rightwards to keep
+ * a 16px margin from the screen edge.
  */
 export function panelAnchor(
   trigger: Pick<DOMRect, 'right'>,
-  row: Pick<DOMRect, 'width' | 'right'>,
+  row: Pick<DOMRect, 'right'>,
   viewportWidth: number,
   ideal = 352,
 ): { offset: number; width: number } {
-  const width = Math.round(Math.min(ideal, viewportWidth - 32, Math.max(200, row.width - 16))) // boundary-allow: WB05 ADR-0067
+  const width = Math.round(Math.min(ideal, Math.max(200, viewportWidth - 32))) // boundary-allow: WB05 ADR-0067
   const hang = Math.max(0, Math.round(row.right - trigger.right))
-  return { offset: Math.max(0, Math.min(hang, Math.round(row.width - width - 8))), width }
+  const spill = Math.max(0, Math.round(16 - (trigger.right - width)))
+  return { offset: Math.max(0, hang - spill), width }
 }

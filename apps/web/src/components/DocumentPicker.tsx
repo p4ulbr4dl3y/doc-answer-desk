@@ -235,6 +235,7 @@ export function DocumentPicker({
                     type="button"
                     id={optionId(index)}
                     role="option"
+                    tabIndex={-1}
                     aria-selected={index === current}
                     // `mouseenter` also fires when the panel opens under a still pointer
                     // (the composer grows and the row lands where the trigger was), which
@@ -245,7 +246,7 @@ export function DocumentPicker({
                     }}
                     onClick={() => onPick(option.id)}
                     title={option.name}
-                    className={`${OPTION_BASE} ${optionTone(index === current)} min-h-11 px-2 py-1 md:min-h-9`}
+                    className={`${OPTION_BASE} ${optionTone(index === current)} min-h-11 px-2.5 py-1.5 md:min-h-9`}
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block line-clamp-2 text-small text-ink" title={option.name}>
