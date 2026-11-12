@@ -22,6 +22,11 @@ name: ocrrag-multi
 services:
   db:
     image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    user: postgres
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
@@ -42,6 +47,10 @@ services:
   api:
     build: .
     image: ocrrag-api:latest
+    user: ocrrag
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
       OCRAG_AUTH: ${OCRAG_AUTH:-token}
       OCRAG_AUTH_TOKENS_FILE: /run/tokens.txt
@@ -97,6 +106,14 @@ services:
   web:
     build: ./apps/web
     image: ocrrag-web:latest
+    # Root stays: the edge binds :80 and workers already run as `nobody`
+    # (no `user` directive in nginx.conf); writable paths are tmpfs below.
+    user: root
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
     ports:
       - "127.0.0.1:8080:80"
     depends_on:
