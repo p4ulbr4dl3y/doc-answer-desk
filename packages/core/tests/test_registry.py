@@ -76,9 +76,9 @@ def test_major_version_bump_is_rejected():
         reg.create("ocr", "bad")
 
 
-def test_the_store_major_is_eight():
+def test_the_store_major_is_ten():
     reg = registry_with({"store": {"old": OldStore}})
-    with pytest.raises(ProtocolMismatch, match="store@9"):
+    with pytest.raises(ProtocolMismatch, match="store@10"):
         reg.create("store", "old")
 
 

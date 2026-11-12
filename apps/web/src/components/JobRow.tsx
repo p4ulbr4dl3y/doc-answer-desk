@@ -17,8 +17,11 @@ import {
   jobStateLabel,
   pageLabel,
 } from '@/lib/format'
-import { etaLabel, isRetryable, isRunning, jobTone } from '@/lib/jobs'
+import { etaLabel, isRetryable, isRunning, jobKindNote, jobTone } from '@/lib/jobs'
+import { readingCountsLabel } from '@/lib/reading'
+import { listsFiles } from '@/lib/jobUnits'
 
+import { type JobFileActions, JobFiles } from './JobFiles'
 import { Badge, Button, Progress } from './ui'
 
 export type JobRowProps = {
@@ -29,6 +32,8 @@ export type JobRowProps = {
   onRetry: () => void
   cancelling: boolean
   retrying: boolean
+  /** What the card may do to one of its files; without it the files are read-only. */
+  files?: JobFileActions
 }
 
 /**
@@ -47,9 +52,11 @@ export function JobRow({
   onRetry,
   cancelling,
   retrying,
+  files,
 }: JobRowProps) {
   const panel = useId()
   const running = isRunning(job)
+  const stageNote = running && job.stage ? jobStageLabel(job.stage) : ''
   const percent =
     job.total && job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0
   const count =
@@ -117,8 +124,9 @@ export function JobRow({
               className="numeric block truncate font-mono text-caption text-ink-faint"
               title={formatDate(job.created_at) || undefined}
             >
-              {formatWhen(job.created_at)}
-              {running && job.stage ? ` · ${jobStageLabel(job.stage)}` : null}
+              {[formatWhen(job.created_at), jobKindNote(job), stageNote]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </span>
         </button>
@@ -138,7 +146,7 @@ export function JobRow({
           )}
           {isRetryable(job) ? (
             <Button variant="ghost" size="sm" onClick={onRetry} disabled={retrying}>
-              {retrying ? 'Запускаю…' : 'Повторить'}
+              {retrying ? 'Запускаю…' : job.state === 'cancelled' ? 'Продолжить' : 'Повторить'}
             </Button>
           ) : null}
         </div>
@@ -160,7 +168,7 @@ export function JobRow({
 
       {open ? (
         <div id={panel} className="space-y-3 border-t border-rule/70 px-4 py-3">
-          <JobDetail job={job} />
+          <JobDetail job={job} files={files} />
         </div>
       ) : null}
     </li>
@@ -171,7 +179,7 @@ export function JobRow({
  * What the entry holds when it is opened: the verdict, the files that failed, what came
  * out, and the machinery — in that order, because that is the order the questions come in.
  */
-function JobDetail({ job }: { job: JobStatus }) {
+function JobDetail({ job, files }: { job: JobStatus; files?: JobFileActions }) {
   const duration = formatDuration(job.started_at, job.finished_at)
   const eta = etaLabel(job)
   return (
@@ -188,7 +196,9 @@ function JobDetail({ job }: { job: JobStatus }) {
         </>
       ) : null}
 
-      {job.documents.length > 0 ? (
+      {listsFiles(job) ? (
+        <JobFiles job={job} actions={files} />
+      ) : job.documents.length > 0 ? (
         <ul className="divide-y divide-rule">
           {job.documents.map((report) => {
             const name = documentName(report)
@@ -207,7 +217,9 @@ function JobDetail({ job }: { job: JobStatus }) {
                   {name}
                 </Link>
                 <span className="numeric font-mono text-caption text-ink-faint">
-                  {pageLabel(0, Math.max(0, report.pages - 1))}
+                  {[pageLabel(0, Math.max(0, report.pages - 1)), readingCountsLabel(report.read)]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </li>
             )
@@ -288,7 +300,10 @@ function JobDetail({ job }: { job: JobStatus }) {
         ) : null}
         {/* If targets were already listed above, listing the failures again duplicates them.
             Only show "не обработано" when job.documents are shown (so failed files were omitted above). */}
-        {job.documents.length > 0 && job.failures.length > 0 && job.targets.length > 1 ? (
+        {!listsFiles(job) &&
+        job.documents.length > 0 &&
+        job.failures.length > 0 &&
+        job.targets.length > 1 ? (
           <>
             <dt className="text-ink-faint">не обработано</dt>
             <dd className="min-w-0 space-y-0.5">

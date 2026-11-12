@@ -26,13 +26,13 @@ export type SourceMeta = {
   claim?: string
 }
 
-/** The name the document screen shows: the OCR heading, else the stored title. */
+/** The name the document screen shows: the server's one rule, carried by the citation. */
 function documentTitleOf(ref: DocumentRef | undefined): string {
   if (ref?.missing) return 'Документ недоступен'
   return ref?.title ?? 'Документ'
 }
 
-/** The name the document screen shows: the OCR heading, else the stored title. */
+/** The name the document screen shows: the server's one rule, carried by the citation. */
 function documentTitle(documents: Map<string, DocumentRef>, documentId: string): string {
   const ref = documents.get(documentId)
   if (ref?.missing) return 'Документ недоступен'

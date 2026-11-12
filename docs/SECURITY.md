@@ -1,6 +1,6 @@
 # SECURITY — модель угроз, реестр находок и базовые правила
 
-- Статус: accepted (базовая линия); sec3 PostgreSQL 18 validation подтверждена пользователем; F-01 остаётся частичной находкой, F-02 закрыта
+- Статус: accepted (базовая линия); sec3 PostgreSQL 18 validation подтверждена пользователем; F-01 остаётся частичной находкой, F-02 и F-18 закрыты
 - Базовая линия аудита: `d65fedd` (ветка `arena/9ed56eda-ocrrag`), статическое ревью кода,
   конфигов, compose-топологии и CI. Без пентеста, без фаззинга парсеров, без сканирования CVE
 - Решение: `docs/adr/0074-security-hardening.md`
@@ -111,9 +111,9 @@ Severity: **crit** = эксплуатация без учётки или пол�
 | F-13 | med | Аудит только операций с ключами: чтения корпуса, ingest, delete, правки метаданных не журналируются; общий request-id и отказоустойчивый след отсутствуют | `apps/api/src/ocrrag_api/audit.py`, `keys_pg.py` (`key_audit`); `ratelimit.py:1` упоминает F-13 как основание лимитов | partially | `sec7-audit-trail` |
 | F-14 | med | Prompt-инъекция через индексированный документ: митигации защищают целостность (цитаты только по показанным чанкам, `escape_structure`), но не конфиденциальность и не поведение агента | `packages/lib-answer/src/ocrrag_lib_answer/hits.py`, `messages.py`, `packages/plugin-answerer-agent/src/ocrrag_plugin_answerer_agent/answerer.py` (единственный инструмент — search, бюджеты) | partially | `sec8-injection-defense` |
 | F-15 | med | Модельные серверы llama-server/VLM принимают общий API-ключ и изолированы в compose `internal` сети; при внешнем провайдере корпус уходит третьей стороне без договора в коде | `docker-compose.yml` (профиль `models`, `model-backend`), `configs/pipeline/production.yaml.example`, `labs/mlx_servers.py` + `labs/mlx_rig.sh` (стенд на MLX: слушает только loopback, ключа нет, вне compose) | partially: ключ и изоляция реализованы в локальном profile; labs-стенд MLX вне контура и не деплоится; оператор обязан заменить placeholder, проверить непустой ключ (Compose не запрещает пустое значение) и отдельно согласовать внешнего провайдера | `sec1-transport-headers` |
-| F-16 | high | Supply chain: образы без digest (`ghcr.io/ggml-org/llama-server:latest`, `pgvector/pgvector:pg17`), в CI нет `pip-audit`/`npm audit`/`trivy`/`bandit`/`semgrep`/`gitleaks`, нет Dependabot, SBOM и подписи | `docker-compose.yml:17,81-114`, `compose.multi.yaml:21`, `Dockerfile` (база `python:3.12-slim`), `.github/workflows/ci.yml` (джобы `check`, `integration`, `web`) | open: digest pins and supply-chain gates are still unverified in this checkout; user reported a prior registry-enabled run and xfail-ratchet change, not present in this branch | `sec5-supply-chain` |
+| F-16 | high | Supply chain: образы без digest (`ghcr.io/ggml-org/llama.cpp:server`, `pgvector/pgvector:pg17`), в CI нет `pip-audit`/`npm audit`/`trivy`/`bandit`/`semgrep`/`gitleaks`, нет Dependabot, SBOM и подписи | `docker-compose.yml:17,81-114`, `compose.multi.yaml:21`, `Dockerfile` (база `python:3.12-slim`), `.github/workflows/ci.yml` (джобы `check`, `integration`, `web`) | partially: образы закреплены digest-ами (sec0); CI-аудит/Dependabot/SBOM остаются в `sec5-supply-chain` | `sec5-supply-chain` |
 | F-17 | med | Плагины грузятся через entry points: `ep.load()` выполняет код любого установленного распределения; allowlist имён плагинов в спеке отсутствует | `packages/core/src/ocrrag_core/registry.py`, `packages/core/src/ocrrag_core/spec.py` (`yaml.safe_load`) | open | `sec5-supply-chain` |
-| F-18 | low | Нет `SECURITY.md`, модели угроз, негативных security-тестов в гейте и процесса раскрытия | корень репо (нет `SECURITY.md`), `.github/` (только `workflows`) | closing | `sec9-security-process` |
+| F-18 | low | Нет `SECURITY.md`, модели угроз, негативных security-тестов в гейте и процесса раскрытия | корень репо (`SECURITY.md`), `tests/security/`, `.github/workflows/{ci,nightly}.yml` | closed: политика раскрытия опубликована в `SECURITY.md`, негативный сьют `tests/security/` в CI-гейте, nightly-фаззинг настроен, правило ревью угроз в `CONVENTIONS.md` §5/§7, `docs_check` валидирует реестр F-xx | `sec9-security-process` |
 | F-19 | low | Идентификатор задания — `token_hex(6)` (48 бит): угадываемо, смягчено owner-проверкой по `subject` | `apps/api/src/ocrrag_api/routes/jobs.py`, `journal.py` | accepted | — |
 | F-20 | high | Ключ `owner` не зарезервирован в `attrs` документа: метаданные принимают любые ключи, кроме `PROVENANCE_ATTRS`, поэтому владелец документа может переназначить собственника (и тем самым расширить или передать доступ) — сегодня поля нет, но резервирование обязано появиться вместе с тенантностью | `services/src/ocrrag_services/use_cases/documents.py:213,258`, `services/src/ocrrag_services/policy.py:59-68`, `apps/api/src/ocrrag_api/schemas.py:117-123` | open | `sec6-tenancy-acl` |
 
@@ -236,3 +236,14 @@ HTML извлекается как текст и структура без ис�
 другие неподдержанные элементы могут отбрасываться. Архивы офисных документов проверяются
 на ограничения размера перед разбором. Исходный HTML и офисные файлы не отдаются через
 маршрут просмотра raw; это не заменяет изоляцию и лимиты при обработке недоверенных файлов.
+
+## OCR quality admission
+
+Явный `hybrid.status` / `hybrid.page.N.status`, отличный от `accepted`, блокирует новую
+индексацию до chunking/embedding/store replacement (ADR-0093). Проверка действует также
+на reindex и region/page OCR. `hybrid.*` не переносится как пользовательский тег; metadata
+editing не может подделать или стереть диагностику. Ошибка не содержит распознанного
+текста или произвольных значений attrs. Негативные проверки:
+`packages/core/tests/test_ocr_quality_gate.py`. Это контроль качества, не доказательство
+достоверности документа: немаркированные старые движки поддерживаются, ранее записанный
+индекс не очищается автоматически. Отдельной очереди карантина и права approve пока нет.

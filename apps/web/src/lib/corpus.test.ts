@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import type { DocumentInfo, DocumentsResponse } from '@/api/types'
 import {
+  addedLabel,
   encodeTag,
   filterParams,
   hasTag,
+  headingOffer,
   isFiltering,
   originFacets,
   originLabel,
@@ -155,5 +157,57 @@ describe('chips', () => {
     expect(isFiltering({ origins: [], tags: [] })).toBe(false)
     expect(isFiltering({ origins: ['path'], tags: [] })).toBe(true)
     expect(isFiltering({ origins: [], tags: [{ key: 'a', value: '' }] })).toBe(true)
+  })
+})
+
+describe('headingOffer', () => {
+  it('offers the heading of a document nobody named', () => {
+    expect(
+      headingOffer({ display_name: 'scan.pdf', title: 'Акт', title_source: 'ocr', heading: 'Акт' }),
+    ).toBe('Акт')
+  })
+
+  it('reads the OCR title where an older row has no heading of its own', () => {
+    expect(headingOffer({ display_name: 'scan.pdf', title: 'Акт', title_source: '' })).toBe('Акт')
+  })
+
+  it('ends with a typed name, even one equal to the heading', () => {
+    expect(
+      headingOffer({ display_name: 'Акт', title: 'Акт', title_source: 'uploader', heading: 'Акт' }),
+    ).toBe('')
+  })
+
+  it('has nothing to add where the heading is already the name on screen', () => {
+    expect(headingOffer({ display_name: 'Акт', title: 'Акт', title_source: 'ocr' })).toBe('')
+    expect(headingOffer({ display_name: 'scan.pdf', title: '', title_source: '' })).toBe('')
+  })
+})
+
+describe('addedLabel', () => {
+  // Built from local parts on purpose: the label is the reader's calendar day, and a
+  // fixture written in UTC would mean a different day depending on where the test runs.
+  const now = new Date(2026, 10, 11, 15, 30)
+  const at = (year: number, month: number, day: number, hour = 12) =>
+    new Date(year, month, day, hour).toISOString()
+
+  it('names the two freshest days in words', () => {
+    expect(addedLabel(at(2026, 10, 11, 9), now)).toBe('сегодня')
+    // Counted from midnight: late yesterday is yesterday, not "sixteen hours ago".
+    expect(addedLabel(at(2026, 10, 10, 23), now)).toBe('вчера')
+  })
+
+  it('prints the day after that, and the year only when it is not this one', () => {
+    expect(addedLabel(at(2026, 10, 3), now)).toBe('3 ноября')
+    expect(addedLabel(at(2025, 8, 1), now)).toBe('1 сентября 2025 г.')
+  })
+
+  it('never dates a document from tomorrow when the clocks disagree', () => {
+    expect(addedLabel(at(2026, 10, 12, 1), now)).toBe('сегодня')
+  })
+
+  it('prints nothing for a row the server could not date', () => {
+    expect(addedLabel(null, now)).toBe('')
+    expect(addedLabel(undefined, now)).toBe('')
+    expect(addedLabel('not a date', now)).toBe('')
   })
 })

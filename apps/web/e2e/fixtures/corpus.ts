@@ -63,10 +63,16 @@ const USTAV = 'upload:ustav-severny-dvor-2024.pdf'
 const OTPUSKA = 'upload:pravila-otpuskov.pdf'
 const ZAKUPKI = 'upload:spravochnik-zakupki.pdf'
 
-/** The corpus screen's rows, ordered by name the way the default sort orders them. */
+/**
+ * The corpus screen's rows. The array is in id order; the screen asks for the newest first,
+ * so `added_at` is what the stand shows: a document from this morning, two that came in one
+ * batch yesterday (they read by name), a few from this year and two from the last one.
+ * The days are counted from `FROZEN_TIME` (6 November 2026).
+ */
 export const DOCUMENTS: DocumentInfo[] = [
   {
     document_id: 'doc-arhiv',
+    added_at: '2026-09-15T10:05:00Z',
     title: 'Порядок передачи документов в архив',
     source: 'upload:poryadok-arhiv.pdf',
     source_name: 'poryadok-arhiv.pdf',
@@ -81,6 +87,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-dogovor-2026',
+    added_at: '2026-11-05T12:30:00Z',
     title: 'Договор аренды помещения № 14/2026',
     source: ARENDA,
     source_name: 'arendnoe-14-2026.pdf',
@@ -95,6 +102,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-instrukciya-orgtehnika',
+    added_at: '2025-12-02T11:00:00Z',
     title: 'Инструкция по охране труда при работе с оргтехникой',
     source: 'upload:ohrana-truda-orgtehnika.pdf',
     source_name: 'ohrana-truda-orgtehnika.pdf',
@@ -109,6 +117,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-otpuska',
+    added_at: '2026-10-28T09:15:00Z',
     title: 'Правила предоставления отпусков',
     source: OTPUSKA,
     source_name: 'pravila-otpuskov.pdf',
@@ -123,6 +132,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-rekvizity',
+    added_at: '2026-11-06T08:12:00Z',
     title: 'Реквизиты для перечислений',
     source: 'upload:rekvizity-2026.pdf',
     source_name: 'rekvizity-2026.pdf',
@@ -137,6 +147,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-soglashenie',
+    added_at: '2026-11-05T12:30:00Z',
     title: 'Соглашение о расторжении № 3',
     source: 'upload:soglashenie-3.pdf',
     source_name: 'soglashenie-3.pdf',
@@ -151,6 +162,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-spravochnik-zakupki',
+    added_at: '2026-09-15T10:05:00Z',
     title: 'Справочник по закупкам и снабжению',
     source: ZAKUPKI,
     source_name: 'spravochnik-zakupki.pdf',
@@ -165,6 +177,7 @@ export const DOCUMENTS: DocumentInfo[] = [
   },
   {
     document_id: 'doc-ustav-2024',
+    added_at: '2025-03-11T13:40:00Z',
     title: 'Устав общества с ограниченной ответственностью «Северный двор»',
     source: USTAV,
     source_name: 'ustav-severny-dvor-2024.pdf',

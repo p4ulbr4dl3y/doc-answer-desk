@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 
 import {
   can,
@@ -20,9 +20,11 @@ import { DraftList, UploadButton } from '@/components/Uploads'
 import { Button, EmptyState, ErrorNotice, PageHeader, Spinner } from '@/components/ui'
 import { ApiError, isConfigError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
-import { MAX_UPLOAD_BYTES } from '@/lib/upload'
+import { MAX_UPLOAD_BYTES, sourceDrafts, uploadFormats } from '@/lib/upload'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { usePageDrop, useUploads } from '@/hooks/uploads'
+import { useDismissedJobs } from './queue/useDismissedJobs'
+import { useJobFiles } from './queue/useJobFiles'
 
 function isSettled(state: JobStatus['state'] | undefined): boolean {
   return state === 'done' || state === 'partial' || state === 'failed' || state === 'cancelled'
@@ -74,12 +76,18 @@ export function QueueScreen() {
   const retryJob = useRetryJob()
   const ingest = useIngest()
 
-  const [dismissedIds, setDismissedIds] = useState<string[]>([])
+  const dismissed = useDismissedJobs(jobs.data?.jobs)
+  const dismissedIds = dismissed.ids
   const openJob = (jobId: string) => {
     void navigate({ to: '/queue', search: { job: jobId } })
   }
   const uploads = useUploads({ onAccepted: openJob })
+  const files = useJobFiles(openJob)
   const dragging = usePageDrop(uploads.add)
+  const heldSources = useMemo(
+    () => sourceDrafts(uploads.drafts).map((draft) => draft.uri),
+    [uploads.drafts],
+  )
 
   const visibleList = useMemo(
     () => list.filter((job) => !dismissedIds.includes(job.job_id)),
@@ -93,7 +101,7 @@ export function QueueScreen() {
 
   function clearFinished() {
     const finished = list.filter((job) => job.state === 'done' || job.state === 'cancelled')
-    setDismissedIds((prev: string[]) => [...new Set([...prev, ...finished.map((j) => j.job_id)])])
+    dismissed.hide(finished.map((job) => job.job_id))
   }
 
   const open = list.find((job) => job.job_id === openId)
@@ -199,13 +207,19 @@ export function QueueScreen() {
           </svg>
           <p className="text-body text-ink">Перетащите файлы в любое место страницы</p>
           <p className="text-caption text-ink-faint">
-            Или вставьте скриншот · PDF, PNG или JPEG до {formatBytes(MAX_UPLOAD_BYTES)} каждый
+            Или вставьте скриншот. Подойдут {uploadFormats()} — до {formatBytes(MAX_UPLOAD_BYTES)}{' '}
+            каждый
           </p>
         </div>
       ) : null}
 
       {hasFolder ? (
-        <SourceLine onAccepted={openJob} emphasis={uploads.drafts.length === 0} />
+        <SourceLine
+          onAccepted={openJob}
+          onPick={uploads.addSources}
+          held={heldSources}
+          emphasis={uploads.drafts.length === 0}
+        />
       ) : null}
 
       {showQueue ? (
@@ -224,9 +238,10 @@ export function QueueScreen() {
           onRetryAllFailed={() => void retryAllFailed()}
           onClearFinished={clearFinished}
           hasDismissed={dismissedIds.length > 0}
-          onResetDismissed={() => setDismissedIds([])}
+          onResetDismissed={dismissed.showAll}
           cancelling={cancelJob.isPending}
           retrying={retryJob.isPending}
+          files={files}
           notice={
             <>
               {cancelJob.isError ? (

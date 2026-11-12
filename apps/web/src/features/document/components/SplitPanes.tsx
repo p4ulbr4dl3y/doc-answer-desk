@@ -127,7 +127,7 @@ export function SplitPanes({
         style={{ flexGrow: splitRatio, height: paneRoom ?? undefined }}
         className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-none p-3 lg:col-start-1 lg:flex-none lg:p-0 ${textMore ? 'scroll-shade' : ''}`}
       >
-        {pages.map(({ page, blocks }) => {
+        {pages.map(({ page, blocks, reading }) => {
           const row = editing.correctionsByPage.get(page.index)
           const revision = row?.revision ?? 0
           const reasons = row?.reasons ?? []
@@ -144,6 +144,7 @@ export function SplitPanes({
               {showMark ? (
                 <PageMark
                   index={page.index}
+                  reading={reading}
                   action={
                     hasDoubtOrRevision ? (
                       <PageDoubt reasons={reasons} revision={revision} className="mb-0" />
@@ -161,6 +162,7 @@ export function SplitPanes({
                 saving={editing.saving}
                 restoring={editing.restoring}
                 rereading={editing.rereading}
+                rereadLabel={editing.rereadLabel}
                 seed={editing.seed?.index === page.index ? editing.seed.blocks : undefined}
                 query={editing.query}
                 mode="text"

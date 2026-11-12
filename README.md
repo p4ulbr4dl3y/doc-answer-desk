@@ -15,7 +15,7 @@ docs/              CONVENTIONS, contracts, adr, tasks
 Навигация по документации и каталогам: [docs/README.md](docs/README.md).
 
 Для разработки: `AGENTS.md` → `docs/CONVENTIONS.md` → контракты затронутых
-портов: `docs/contracts/ports@2.md`, для хранилища — `docs/contracts/ports@9.md`.
+портов: `docs/contracts/ports@2.md`, для хранилища — `docs/contracts/ports@10.md`.
 
 ```
 make check     # lint + arch + size + types + unit + conformance + docs-check

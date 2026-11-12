@@ -324,6 +324,7 @@ apps/web/src/lib/popover.ts    позиционирование всплываю
 apps/web/src/lib/listbox.ts    курсор списка: классы строки, шаг стрелок, прокрутка к активной
 apps/web/src/lib/rank.ts       одно ранжирование запроса: префикс, слово, подстрока, по полям строки
 apps/web/src/lib/sources.ts    строка папки: когда под именем печатается адрес и как назвать файл в предложении
+apps/web/src/lib/upload.ts     «Файлы к загрузке»: один список для файла с компьютера и файла из папки (ADR-0090)
 apps/web/src/lib/nav.ts        KEEP_PLACE: переход внутри экрана не сбрасывает прокрутку
 apps/web/src/lib/scroll.ts     «под краем есть ещё»: маска прокрутки и подтягивание строки в видимую часть
 apps/web/src/lib/toc.ts        линия чтения: какой вопрос диалога считается текущим
@@ -335,6 +336,7 @@ apps/web/src/lib/access.ts     слова экрана доступа: прав�
 apps/web/src/lib/review.ts   какие страницы стоит проверить и почему — правила словами
 apps/web/src/components/ReviewPanel.tsx  отчёт о разметке внутри документа (ADR-0044)
 apps/web/src/routes/corpus/Facets.tsx  панель фильтров: две оси, шесть чипов, дверь на телефоне (ADR-0069)
+apps/web/src/routes/corpus/Controls.tsx  поиск и порядок списка: два порядка, выбор скрыт, пока упорядочивать нечего (ADR-0095)
 apps/web/src/lib/corpus.ts     фасеты и теги: что читатель видит, что фильтр значит
 apps/web/src/routes/access/columns.ts  геометрия строки доступа: одна сетка для шапки и ячеек
 apps/web/src/components/CopyButton.tsx  одна кнопка копирования: галочка, отказ, красное слово

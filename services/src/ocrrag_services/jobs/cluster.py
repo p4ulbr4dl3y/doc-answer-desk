@@ -17,6 +17,8 @@ from typing import Any
 
 import anyio
 
+from .unit_ops import absorb
+
 log = logging.getLogger(__name__)
 
 LEASE_SECONDS = 30.0
@@ -80,6 +82,11 @@ async def heartbeat(registry: Any, job: Any, scope: anyio.CancelScope) -> None:
             log.warning("job %s lost its lease; another node owns it now", job.id)
             scope.cancel()
             return
+        try:
+            # A peer may have taken one file back: settle it, abort it if it is in flight.
+            await absorb(registry, job)
+        except Exception:
+            log.exception("cannot read unit requests of job %s", job.id)
 
 
 __all__ = [

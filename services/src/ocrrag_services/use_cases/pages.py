@@ -15,6 +15,7 @@ from ocrrag_core import (
     BBox,
     ConfigError,
     IngestEvent,
+    OcrEffort,
     RawDoc,
     UnsupportedFormat,
     apply_page_versions,
@@ -303,8 +304,12 @@ async def reread_page(
     principal: Principal,
     document_id: str,
     index: int,
+    effort: OcrEffort = "auto",
 ) -> RereadPageReport:
     """Read one page again and keep the rest of the document as it is (ADR-0044).
+
+    `effort="thorough"` asks the engine for its best reading instead of its own choice
+    (ADR-0094); a build whose engine has none refuses, it does not quietly read as usual.
 
     A whole document is the wrong unit for a repair: a page the engine mangled into one
     block costs one OCR call to fix, not 167. What comes back is the machine's reading of
@@ -337,6 +342,7 @@ async def reread_page(
         png,
         uri=f"{document_id}:p{index}",
         versions_for=lambda _id: service._layouts.versions(document_id),
+        effort=effort,
     )
     page = next(page for page in result.document.pages if page.index == index)
     return RereadPageReport(
@@ -354,8 +360,12 @@ async def reread_document(
     document_id: str,
     *,
     progress: Callable[[IngestEvent], None] | None = None,
+    effort: OcrEffort = "auto",
 ) -> IngestReport:
     """Read every page of one stored document again, over the bytes it was built from.
+
+    `effort="thorough"` (ADR-0094) is a person overruling the engine's routing for this
+    document: every page the engine has to *read* goes to its best model.
 
     The reason this exists: the engine changed (a new model, a better prompt) and the
     index should say what the engine says now — without losing a single page a person
@@ -379,6 +389,7 @@ async def reread_document(
         data=data,
         media_type=media_type,
         content_hash=previous.content_hash or digest,
+        effort=effort,
     )
     result = await service._pipeline.ingest_document(
         raw,

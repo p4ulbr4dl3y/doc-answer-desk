@@ -94,7 +94,19 @@ PROVENANCE_ATTRS: Final[frozenset[str]] = frozenset(
         "warnings",
     }
 )
+# The hybrid router's per-page diagnostics are provenance too, and there is one key per
+# page per signal, so they are named by prefix. Without this a 168-page scan arrives on
+# the corpus screen carrying several hundred "tags" nobody typed.
+PROVENANCE_ATTR_PREFIXES: Final[tuple[str, ...]] = ("hybrid.", "ocr.confidence.")
+
+
+def is_provenance_attr(key: str) -> bool:
+    """Whether an `attrs` key is the pipeline's own, not a tag a reader set."""
+    return key in PROVENANCE_ATTRS or key.startswith(PROVENANCE_ATTR_PREFIXES)
+
+
 # The origin tokens a filter may name, in display order. Empty means "the pipeline did not
 # record provenance"; the wire spells it `unknown`, like the reader-facing bucket.
 ORIGIN_TOKENS: Final[tuple[str, ...]] = ("upload", "connector", "path", "unknown")
-CorpusSort = Literal["id", "title", "pages", "chunks"]
+# `added` is newest first: the one order a search box and a tag cannot reproduce (ADR-0095).
+CorpusSort = Literal["id", "title", "pages", "chunks", "added"]

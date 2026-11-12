@@ -87,6 +87,7 @@ from .types import (
     Hit,
     IngestEvent,
     IngestResult,
+    OcrEffort,
     Page,
     PipelineDescription,
     ProgressEvent,
@@ -195,6 +196,7 @@ class Pipeline:
         # hides the deeper search on an empty string, so the answer has to be the built
         # pipeline's, not the spec's intention.
         target = self.spec.escalation_target()
+        ocr = self._parts.get("ocr")
         return PipelineDescription(
             corpus=self.spec.corpus,
             corpus_version=self.spec.corpus_version,
@@ -209,6 +211,7 @@ class Pipeline:
             if connector is not None
             else ConnectorInfo(),
             escalation=target.plugin if target is not None else "",
+            ocr_thorough=ocr is not None and cast(OcrEngine, ocr).capabilities.thorough,
         )
 
     async def sources(self) -> tuple[SourceRef, ...]:
@@ -270,6 +273,7 @@ class Pipeline:
         uri: str = "",
         versions_for: Callable[[str], Sequence[PageVersion]] | None = None,
         progress: Callable[[IngestEvent], None] | None = None,
+        effort: OcrEffort = "auto",
     ) -> IngestResult:
         return await reread_page(
             self,
@@ -279,6 +283,7 @@ class Pipeline:
             uri=uri,
             versions_for=versions_for,
             progress=progress,
+            effort=effort,
         )
 
     async def recognize_page(self, image: bytes, *, uri: str = "region.png") -> Page:

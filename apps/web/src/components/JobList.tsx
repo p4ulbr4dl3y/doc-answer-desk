@@ -5,6 +5,7 @@ import { isRunning } from '@/lib/jobs'
 
 import { JobRow } from './JobRow'
 import type { JobRowProps } from './JobRow'
+import type { JobFileActions } from './JobFiles'
 import { Button, Card, ErrorNotice, Skeleton } from './ui'
 
 export { JobRow }
@@ -26,6 +27,7 @@ export type JobListProps = {
   onResetDismissed?: () => void
   cancelling: boolean
   retrying: boolean
+  files?: JobFileActions
   notice?: ReactNode
 }
 
@@ -53,6 +55,7 @@ export function JobList({
   onResetDismissed,
   cancelling,
   retrying,
+  files,
   notice,
 }: JobListProps) {
   const running = jobs.filter(isRunning).length
@@ -120,6 +123,7 @@ export function JobList({
               onRetry={() => onRetry(job)}
               cancelling={cancelling}
               retrying={retrying}
+              files={files}
             />
           ))}
         </ul>

@@ -1,23 +1,19 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
-import {
-  can,
-  documentsOf,
-  useCorpusIndex,
-  useBatchDocuments,
-  useMe,
-  useUpdateDocumentMeta,
-} from '@/api/queries'
+import { can, documentsOf, useCorpusIndex, useMe, useUpdateDocumentMeta } from '@/api/queries'
 import { DocumentRow } from '@/components/DocumentRow'
-import { Select } from '@/components/select'
 
+import { CorpusControls } from './corpus/Controls'
 import { FacetBar } from './corpus/Facets'
 import { SelectionBar } from './corpus/SelectionBar'
+import { useBulkJob } from './corpus/useBulkJob'
+import { useCorpusQuery } from './corpus/useCorpusQuery'
 import { Button, Card, Checkbox, EmptyState, ErrorNotice, PageHeader } from '@/components/ui'
 import {
   encodeTag,
   filterParams,
+  headingOffer,
   isFiltering,
   originFacets,
   parseTag,
@@ -34,16 +30,10 @@ import {
   elideUnderNames,
   fileLabel,
 } from '@/lib/format'
-import { CORPUS_PAGE_SIZE, CORPUS_SORTS } from '@/lib/search'
-import { BOUNDS } from '@/lib/wire'
-import type { CorpusSortOption } from '@/lib/search'
+import { CORPUS_PAGE_SIZE, DEFAULT_CORPUS_SORT, type CorpusSortOption } from '@/lib/search'
+import { uploadFormats } from '@/lib/upload'
 import { useChromeInset } from '@/hooks/useChromeInset'
 import { usePageTitle } from '@/hooks/usePageTitle'
-
-const SORTS: Record<CorpusSortOption, string> = {
-  title: 'По названию',
-  pages: 'По числу страниц',
-}
 
 export function CorpusScreen() {
   usePageTitle('Документы')
@@ -51,12 +41,11 @@ export function CorpusScreen() {
   const navigate = useNavigate()
   const search = useSearch({ from: '/corpus' })
   const meta = useUpdateDocumentMeta()
-  const batch = useBatchDocuments()
 
-  const [query, setQuery] = useState('')
+  const { query, setQuery, needle } = useCorpusQuery(search.q, navigate)
   // Ordering lives in the URL with the filters: a link that names a corpus page has to
   // mean the same list to the person who opens it.
-  const sort = search.sort ?? 'title'
+  const sort = search.sort ?? DEFAULT_CORPUS_SORT
   // Selection is deliberately not in the URL: narrowing the list must not drop what the
   // reader already picked from another filter.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -64,12 +53,7 @@ export function CorpusScreen() {
   const [tagValue, setTagValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const inset = useChromeInset()
-
-  // The server does the search; a deferred value keeps typing responsive without
-  // inventing a debounce timer or searching only the pages already on screen.
-  const needle = useDeferredValue(query.trim())
 
   // The chips live in the URL, so a link means the same list to whoever opens it. They are
   // also the server's parameters: the list arrives already narrowed, with `total` and the
@@ -89,6 +73,13 @@ export function CorpusScreen() {
   // and the counts the chips print.
   const page = index.data?.pages[0]
   const total = page?.total ?? 0
+  // Whether the corpus itself has anything to order. Only an answer about the whole corpus
+  // can say so - no query, no chip, not the previous page kept on screen - and the verdict
+  // then holds while the reader types: a control that appeared with the first letter would
+  // squeeze the field under the cursor. Until the answer arrives the control stays.
+  const [orderable, setOrderable] = useState(true)
+  const settled = !index.isPending && !index.isError && !index.isPlaceholderData
+  if (settled && !needle && !filtering && orderable !== total > 1) setOrderable(total > 1)
   // The server applied the chips before the cursor: what arrived is what the filters leave.
   const shown = documents
   // A file name distinguishes rows whose titles collide, as in the picker.
@@ -121,6 +112,15 @@ export function CorpusScreen() {
     () => documents.filter((doc) => selected.has(doc.document_id)).map((doc) => doc.document_id),
     [documents, selected],
   )
+  // Only what still has an offer is sent: the count on the button is the count of names
+  // that will change, and a document someone already named is not asked again.
+  const adoptableIds = useMemo(
+    () =>
+      documents
+        .filter((doc) => selected.has(doc.document_id) && headingOffer(doc))
+        .map((doc) => doc.document_id),
+    [documents, selected],
+  )
   const selectedShown = useMemo(
     () => shown.filter((doc) => selected.has(doc.document_id)).length,
     [shown, selected],
@@ -148,7 +148,13 @@ export function CorpusScreen() {
         : documentsLabel(total)
 
   const canEdit = can(me.data, 'ingest')
-  const busy = batch.isPending
+  const {
+    enqueue,
+    busy,
+    error: actionError,
+  } = useBulkJob({
+    onQueued: () => setSelected(new Set()),
+  })
 
   function narrow(patch: { origins?: string[]; tags?: string[] }) {
     void navigate({
@@ -178,7 +184,7 @@ export function CorpusScreen() {
       search: (prev) => ({
         ...prev,
         limit: prev.limit ?? CORPUS_PAGE_SIZE,
-        sort: value === 'title' ? undefined : value,
+        sort: value === DEFAULT_CORPUS_SORT ? undefined : value,
       }),
       replace: true,
     })
@@ -215,52 +221,24 @@ export function CorpusScreen() {
   async function assignTag() {
     const key = tagKey.trim()
     const value = tagValue.trim()
-    if (!key || selectedIds.length === 0 || busy) return
-    setActionError(null)
-    if (selectedIds.length > BOUNDS.maxFilterDocuments) {
-      setActionError(
-        `За один раз можно обработать не более ${BOUNDS.maxFilterDocuments} документов.`,
-      )
-      return
-    }
-    try {
-      const job = await batch.mutateAsync({
-        action: value ? 'tag' : 'untag',
-        document_ids: selectedIds,
-        attrs: { [key]: value },
-      })
-      setTagKey('')
-      setTagValue('')
-      setSelected(new Set())
-      setTagsOpen(false)
-      void navigate({ to: '/queue', search: { job: job.job_id } })
-    } catch {
-      setActionError('Тег не назначился. Попробуйте ещё раз.')
-    }
+    if (!key) return
+    const body = { document_ids: selectedIds, attrs: { [key]: value } }
+    const queued = await enqueue(
+      { action: value ? 'tag' : 'untag', ...body },
+      'Тег не назначился. Попробуйте ещё раз.',
+    )
+    if (!queued) return
+    setTagKey('')
+    setTagValue('')
+    setTagsOpen(false)
   }
 
   async function deleteSelected() {
-    if (selectedIds.length === 0 || busy) return
-    setActionError(null)
-    if (selectedIds.length > BOUNDS.maxFilterDocuments) {
-      setActionError(
-        `За один раз можно обработать не более ${BOUNDS.maxFilterDocuments} документов.`,
-      )
-      return
-    }
-    try {
-      const job = await batch.mutateAsync({
-        action: 'delete',
-        document_ids: selectedIds,
-        attrs: {},
-      })
-      setSelected(new Set())
-      void navigate({ to: '/queue', search: { job: job.job_id } })
-    } catch {
-      setActionError('Не удалось создать задание. Попробуйте ещё раз.')
-    } finally {
-      setConfirmDelete(false)
-    }
+    await enqueue(
+      { action: 'delete', document_ids: selectedIds, attrs: {} },
+      'Не удалось создать задание. Попробуйте ещё раз.',
+    )
+    setConfirmDelete(false)
   }
 
   return (
@@ -274,29 +252,13 @@ export function CorpusScreen() {
           appear on an empty list, where there is nothing else to click. */}
       <PageHeader title="Документы" />
 
-      {/*
-        The controls share a row when there is room; the smallest phones wrap them so the
-        search field keeps enough width to show what it searches.
-      */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="min-w-0 flex-1 basis-40">
-          <span className="sr-only">Найти документ</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Название или файл"
-            className="field"
-          />
-        </label>
-        <Select
-          value={sort}
-          onChange={(value) => applySort(value as CorpusSortOption)}
-          label="Сортировка"
-          className="min-w-36 shrink-0"
-          options={CORPUS_SORTS.map((key) => ({ value: key, label: SORTS[key] }))}
-        />
-      </div>
+      <CorpusControls
+        query={query}
+        onQuery={setQuery}
+        sort={sort}
+        onSort={applySort}
+        orderable={orderable}
+      />
 
       {originOptions.length > 1 || tagOptions.length > 0 || filtering ? (
         <FacetBar
@@ -327,6 +289,13 @@ export function CorpusScreen() {
           confirm={confirmDelete}
           onConfirmDelete={setConfirmDelete}
           onDelete={() => void deleteSelected()}
+          adoptable={adoptableIds.length}
+          onAdopt={() =>
+            void enqueue(
+              { action: 'adopt_heading', document_ids: adoptableIds, attrs: {} },
+              'Не удалось создать задание. Попробуйте ещё раз.',
+            )
+          }
           onAsk={askSelected}
           onClear={() => {
             setSelected(new Set())
@@ -383,7 +352,7 @@ export function CorpusScreen() {
               ) : undefined
             }
           >
-            Подойдут PDF, PNG и JPEG.
+            {canEdit ? `Подойдут ${uploadFormats()}.` : 'Здесь появятся загруженные документы.'}
           </EmptyState>
         )
       ) : null}
@@ -451,6 +420,7 @@ export function CorpusScreen() {
                 activeTags={tags}
                 showSource={colliding.has(documentName(document))}
                 sourceLabel={sourceLabels.get(document.document_id)}
+                showAdded={sort === 'added'}
                 onRename={async (documentId, title) => {
                   await meta.mutateAsync({ documentId, title })
                 }}

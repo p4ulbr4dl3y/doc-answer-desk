@@ -70,13 +70,17 @@ def test_a_vector_literal_keeps_every_finite_value() -> None:
 
 
 def test_a_vector_of_the_wrong_width_is_refused_before_the_query() -> None:
-    with pytest.raises(ValueError, match="dim"):
+    with pytest.raises(ValueError, match=r"vector dim 2 != store dim 8"):
         mapping.vector_literal(_store(dim=8), [0.1, 0.2])
+    with pytest.raises(ValueError, match=r"vector dim 3 != store dim 2"):
+        mapping.vector_literal(_store(dim=2), [0.1, 0.2, 0.3])
 
 
 def test_a_non_finite_embedding_is_refused_before_the_query() -> None:
     """Postgres accepts `NaN` in a vector column and then ranks it above every real hit."""
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(ValueError, match="embedding contains a non-finite value"):
         mapping.vector_literal(_store(dim=2), [0.1, math.inf])
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(ValueError, match="embedding contains a non-finite value"):
+        mapping.vector_literal(_store(dim=2), [0.1, -math.inf])
+    with pytest.raises(ValueError, match="embedding contains a non-finite value"):
         mapping.vector_literal(_store(dim=2), [math.nan, 0.2])

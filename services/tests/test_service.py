@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -88,12 +91,23 @@ class SizedConnector(FakeConnector):
             yield SourceRef(uri=ref.uri, attrs={"size": str(len(self._docs[ref.uri]))})
 
 
-def _registry(docs: dict[str, bytes] | None = None, *, ocr: type[FakeOcr] = FakeOcr) -> Registry:
+def _ticking_store() -> FakeStore:
+    """A store whose every arrival is a second after the previous one."""
+    ticks = iter(datetime(2026, 11, 1, tzinfo=UTC) + timedelta(seconds=n) for n in count())
+    return FakeStore(clock=lambda: next(ticks))
+
+
+def _registry(
+    docs: dict[str, bytes] | None = None,
+    *,
+    ocr: type[FakeOcr] = FakeOcr,
+    store: Callable[[], FakeStore] = FakeStore,
+) -> Registry:
     items = {
         "ocr": {"fake": ocr},
         "chunker": {"fake": FakeChunker},
         "embedder": {"fake": FakeEmbedder},
-        "store": {"fake": FakeStore},
+        "store": {"fake": store},
         "answerer": {"fake": FakeAnswerer},
     }
     if docs is not None:
@@ -233,10 +247,10 @@ async def test_document_page_walks_by_cursor(tmp_path: Path) -> None:
 async def test_one_document_has_one_name_in_the_row_the_order_and_the_report(
     tmp_path: Path,
 ) -> None:
-    """A heading-only document is named by its heading everywhere, including where it sorts.
+    """One rule names a document everywhere it is printed, including where it sorts.
 
-    The cursor used to order by `title` and print a name that read `heading` second, so this
-    document was listed as «Договор аренды» and ordered as if it were «act.txt».
+    What the OCR read as a heading is kept and offered, but it is not the name: an unnamed
+    document is called by its file (ADR-0091).
     """
     document = tmp_path / "act.txt"
     document.write_text("Акт подписан директором.", encoding="utf-8")
@@ -248,12 +262,12 @@ async def test_one_document_has_one_name_in_the_row_the_order_and_the_report(
         page = await service.document_page(LOCAL_PRINCIPAL, sort="title")
         pages = await service.document_pages(LOCAL_PRINCIPAL, reports[0].document_id)
 
-    name = "Договор аренды"
+    name = "act.txt"
     assert reports[0].display_name == name
     assert pages.display_name == name
     assert page.documents[0].display_name == name
-    # The order follows the names it prints: `sort=title` used to read `title` only, so a
-    # document named by its heading sorted as if its name were the file name.
+    assert page.documents[0].heading == "Договор аренды", "the heading is kept to be offered"
+    # The order follows the names it prints.
     assert [item.display_name for item in page.documents] == sorted(
         (item.display_name for item in page.documents), key=str.casefold
     )
@@ -302,6 +316,63 @@ async def test_document_page_filters_and_sorts_before_the_cursor(tmp_path: Path)
         "gamma.txt",
     ]
     assert empty.documents == ()
+
+
+async def test_newest_first_follows_the_arrival_and_a_reindex_does_not_move_it(
+    tmp_path: Path,
+) -> None:
+    """`sort="added"` is the arrival, not the last write (ADR-0095).
+
+    A document somebody re-chunked or renamed is the same document: it stays where it
+    stood. That is the whole reason the order is safe as a default - a row cannot jump
+    away from the hand that just edited it.
+    """
+    paths = []
+    for name in ("beta", "alpha", "gamma"):
+        path = tmp_path / f"{name}.txt"
+        path.write_text(f"Документ {name}.", encoding="utf-8")
+        paths.append(path)
+
+    async with await PipelineService.open(
+        _spec(tmp_path), registry=_registry(store=_ticking_store)
+    ) as service:
+        ids = [
+            (await service.ingest_paths(LOCAL_PRINCIPAL, [path]))[0].document_id for path in paths
+        ]
+        before = await service.document_page(LOCAL_PRINCIPAL, sort="added")
+        await service.reindex_document(LOCAL_PRINCIPAL, ids[0])
+        await service.update_document_meta(LOCAL_PRINCIPAL, ids[0], title="Яблоко")
+        after = await service.document_page(LOCAL_PRINCIPAL, sort="added")
+        first = await service.document_page(LOCAL_PRINCIPAL, sort="added", limit=1)
+        rest = await service.document_page(
+            LOCAL_PRINCIPAL, sort="added", limit=2, after=first.next_after
+        )
+
+    newest_first = list(reversed(ids))
+    assert [item.document_id for item in before.documents] == newest_first
+    assert [item.document_id for item in after.documents] == newest_first
+    assert [item.added_at for item in after.documents] == [
+        item.added_at for item in before.documents
+    ], "a reindex and a rename must not touch the arrival"
+    assert all(item.added_at is not None for item in before.documents)
+    # The cursor walks the same order the page was sorted in.
+    assert [item.document_id for item in (*first.documents, *rest.documents)] == newest_first
+
+
+async def test_documents_that_arrived_together_read_by_name(tmp_path: Path) -> None:
+    """A batch and a migrated corpus share one instant: inside it the list is alphabetical."""
+    docs = {f"{name}.txt": name.encode() for name in ("gamma", "alpha", "beta")}
+    instant = datetime(2026, 11, 1, tzinfo=UTC)
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC),
+        registry=_registry(docs, store=lambda: FakeStore(clock=lambda: instant)),
+    ) as service:
+        await service.ingest_corpus(LOCAL_PRINCIPAL)
+        page = await service.document_page(LOCAL_PRINCIPAL, sort="added")
+
+    assert [item.display_name for item in page.documents] == ["alpha.txt", "beta.txt", "gamma.txt"]
+    assert {item.added_at for item in page.documents} == {instant}
 
 
 async def test_document_page_filters_by_origin_and_tags_before_the_cursor(tmp_path: Path) -> None:
@@ -890,6 +961,38 @@ async def test_a_changed_source_keeps_tags_and_a_typed_title(tmp_path: Path) -> 
     assert (stored.title, stored.title_source) == ("Мой акт", "uploader")
     assert stored.attrs.get("project") == "alpha"
     assert hits, "a replaced source dropped the tag from the chunks the filter reads"
+
+
+async def test_a_name_typed_for_a_source_wins_and_survives_the_next_reading(
+    tmp_path: Path,
+) -> None:
+    """A typed name is data on the document: later readings keep it, a newer one replaces it."""
+    connector = FakeConnector({"a.txt": "Первая версия.".encode()})
+    registry = _registry({})
+    registry.register_instance("connector", connector)
+
+    async def stored(service: PipelineService, document_id: str) -> tuple[str, str]:
+        corpus = await service.document_page(LOCAL_PRINCIPAL)
+        found = next(item for item in corpus.documents if item.document_id == document_id)
+        return found.title, found.title_source
+
+    async with await PipelineService.open(
+        _spec(tmp_path, CORPUS_SPEC), registry=registry
+    ) as service:
+        first = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt", title="Мой акт")
+        named = await stored(service, first.document_id)
+
+        connector._docs["a.txt"] = "Вторая версия.".encode()
+        second = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt")
+        kept = await stored(service, second.document_id)
+
+        connector._docs["a.txt"] = "Третья версия.".encode()
+        third = await service.ingest_source(LOCAL_PRINCIPAL, "a.txt", title="Акт, редакция 3")
+        renamed = await stored(service, third.document_id)
+
+    assert named == ("Мой акт", "uploader")
+    assert kept == ("Мой акт", "uploader")
+    assert renamed == ("Акт, редакция 3", "uploader")
 
 
 def test_saving_a_page_rebuilds_tables_from_its_text() -> None:

@@ -13,16 +13,11 @@ from litestar.exceptions import NotFoundException
 from litestar.params import FromPath, JSONBody, Parameter
 from litestar.response import ServerSentEvent, ServerSentEventMessage
 from ocrrag_services import Principal
-from ocrrag_services.jobs import Job, JobRegistry
+from ocrrag_services.jobs import Job, JobRegistry, UnitState, unit_views
 
+from ..job_schemas import JobFailure, JobsResponse, JobStatus, JobUnitStatus
 from ..openapi import INGEST_ERRORS, JOB_ERRORS, JOB_LIST_ERRORS, event_stream
-from ..schemas import (
-    IngestAccepted,
-    IngestRequest,
-    JobFailure,
-    JobsResponse,
-    JobStatus,
-)
+from ..schemas import IngestAccepted, IngestRequest
 from .common import JOB_STREAM_POLL_S, SSE_HEADERS, _json
 
 # A stream must not turn `poll=0` into a busy loop on the event loop. The screen already
@@ -43,12 +38,16 @@ async def ingest(
     """Queue ingest; no body means the connector corpus, a body names paths or sources.
 
     `paths` names files on this host and is local-only: a token names connector entries
-    (`sources`) or uploads bytes instead. OCR is slow, so the request only observes
-    authorization and enqueues; progress, timestamps and per-document results live on
+    (`sources`) or uploads bytes instead. `titles` maps a listed source to the name a person
+    typed for it; a key that is not in `sources` is refused. OCR is slow, so the request
+    only observes authorization and enqueues; progress, timestamps and per-document results
+    live on
     `/jobs/{id}`.
     """
     request = data or IngestRequest()
-    job = await state.jobs.submit(principal, paths=request.paths, sources=request.sources)
+    job = await state.jobs.submit(
+        principal, paths=request.paths, sources=request.sources, source_titles=request.titles
+    )
     return IngestAccepted(job_id=job.id, state=job.state)
 
 
@@ -90,6 +89,21 @@ async def job_status(
 
 
 def _job_status(job: Job) -> JobStatus:
+    units = tuple(
+        JobUnitStatus(
+            index=unit.index,
+            label=unit.label,
+            title=unit.title,
+            state=unit.state,
+            error=unit.error,
+            document_id=unit.document_id,
+            attempts=unit.attempts,
+        )
+        for unit in unit_views(job)
+    )
+    # Counted from the same view the files are drawn from: a file taken back a moment
+    # ago has left the total even if the worker has not written that down yet.
+    kept = [unit for unit in units if unit.state is not UnitState.skipped]
     return JobStatus(
         job_id=job.id,
         state=job.state,
@@ -97,8 +111,13 @@ def _job_status(job: Job) -> JobStatus:
         targets=job.targets,
         current=job.current,
         stage=job.stage,
-        total=job.total,
-        processed=job.processed,
+        total=len(kept) if units else job.total,
+        processed=(
+            sum(unit.state in (UnitState.done, UnitState.failed) for unit in kept)
+            if units
+            else job.processed
+        ),
+        units=units,
         error=job.error,
         retry_of=job.retry_of,
         failures=tuple(
@@ -111,6 +130,7 @@ def _job_status(job: Job) -> JobStatus:
         batch_action=job.batch_action,
         batch_ids=job.batch_ids,
         reread_id=job.reread_id,
+        reread_thorough=job.reread_thorough,
     )
 
 
@@ -134,10 +154,11 @@ async def cancel_job(
 async def retry_job(
     job_id: FromPath[str], principal: NamedDependency[Principal], state: State
 ) -> JobStatus:
-    """Retry only a failed or partial job's unfinished units, as a new job.
+    """Retry a failed, partial or cancelled job's unfinished units, as a new job.
 
     The parent stays terminal: its history is what happened, and the child's `retry_of`
-    makes the relationship visible. A retry that is already queued or running is a
+    makes the relationship visible. The child keeps the names the files had, and leaves out
+    the files their owner took back. A retry that is already queued or running is a
     conflict rather than a second worker racing the same files.
     """
     job = await state.jobs.retry(principal, job_id)

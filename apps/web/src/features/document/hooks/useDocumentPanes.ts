@@ -1,8 +1,16 @@
+import type { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 
 import type { ViewMode } from '@/components/DocumentView'
 import { useMoreBelow } from '@/hooks/useMoreBelow'
+import {
+  currentNavigationType,
+  isReload,
+  KEEP_PLACE,
+  rememberDocumentPlace,
+  takeDocumentPlace,
+} from '@/lib/nav'
 import {
   alignPanes,
   clamp,
@@ -11,6 +19,7 @@ import {
   type PaneName,
   type ScrollGuard,
 } from '@/lib/panes'
+import type { DocumentSearch } from '@/lib/search'
 import { PANES_MEDIA, paneHeight, panePull } from '@/lib/split'
 
 const SPLIT_RATIO_KEY = 'ocrrag.split.ratio'
@@ -39,16 +48,25 @@ function writeSplitRatio(value: number): void {
  * The text/scan comparison: the mode, the two panes, and the drag that divides them.
  *
  * One view mode belongs to the whole document, not to a page: switching it once should show
- * every page the same way, not leave the reader flipping a switch on each sheet. The mode is
- * tagged with the document it belongs to, so another document starts from text without an
- * effect that resets state after the first paint.
+ * every page the same way, not leave the reader flipping a switch on each sheet. The mode
+ * lives in the link (`?view=scan|split`), so reloading keeps the reader on the scan they
+ * opened while a plain link to another document still starts from text.
  */
-export function useDocumentPanes(documentId: string, contentKey: unknown) {
-  const [view, setView] = useState<{ id: string; mode: ViewMode }>({ id: documentId, mode: 'text' })
-  const viewMode = view.id === documentId ? view.mode : 'text'
+export function useDocumentPanes(
+  documentId: string,
+  contentKey: unknown,
+  scanAvailable: boolean,
+  view: DocumentSearch['view'],
+  navigate: ReturnType<typeof useNavigate>,
+) {
+  const viewMode: ViewMode = scanAvailable ? (view ?? 'text') : 'text'
   // A split needs the whole width it can get: two narrow columns read worse than one mode
   // at a time, and the outline would take another 14rem from both.
   const comparing = viewMode === 'split'
+  const pendingAlignRef = useRef<{ documentId: string; mode: ViewMode; id: string } | null>(null)
+  const decidedDocRef = useRef<string | null>(null)
+  const restoredPlaceRef = useRef<{ y: number; paneY?: number } | null>(null)
+  const hasContent = Array.isArray(contentKey) ? contentKey.length > 0 : Boolean(contentKey)
 
   const listRef = useRef<HTMLOListElement | null>(null)
   const textPaneRef = useRef<HTMLDivElement | null>(null)
@@ -65,10 +83,10 @@ export function useDocumentPanes(documentId: string, contentKey: unknown) {
 
   useLayoutEffect(() => {
     if (!comparing) return
-    const query = window.matchMedia(PANES_MEDIA)
+    const query = typeof window.matchMedia === 'function' ? window.matchMedia(PANES_MEDIA) : null
     const measure = () => {
       // A phone stacks the panes and gives them the whole screen; only the grid measures.
-      if (!query.matches) {
+      if (!query?.matches) {
         setPaneRoom(null)
         return
       }
@@ -87,16 +105,54 @@ export function useDocumentPanes(documentId: string, contentKey: unknown) {
     }
     measure()
     window.addEventListener('resize', measure)
-    query.addEventListener('change', measure)
+    query?.addEventListener('change', measure)
     return () => {
       window.removeEventListener('resize', measure)
-      query.removeEventListener('change', measure)
+      query?.removeEventListener('change', measure)
     }
   }, [comparing])
 
   useEffect(() => {
     writeSplitRatio(splitRatio)
   }, [splitRatio])
+
+  useLayoutEffect(() => {
+    if (decidedDocRef.current !== documentId) {
+      decidedDocRef.current = documentId
+      restoredPlaceRef.current = isReload(currentNavigationType())
+        ? takeDocumentPlace(window.sessionStorage, documentId)
+        : null
+    }
+    const place = restoredPlaceRef.current
+    if (!place || !hasContent) return
+    if (view === 'split') {
+      if (!comparing) return
+      const pane = textPaneRef.current
+      if (!pane) return
+      restoredPlaceRef.current = null
+      if (place.paneY !== undefined) {
+        pane.scrollTop = place.paneY
+      }
+      return
+    }
+    if (view === 'scan' && !scanAvailable) return
+    restoredPlaceRef.current = null
+    if (place.y > 0) {
+      window.scrollTo(0, place.y)
+    }
+  }, [documentId, hasContent, view, comparing, scanAvailable, paneRoom])
+
+  useEffect(() => {
+    function keep() {
+      rememberDocumentPlace(window.sessionStorage, {
+        documentId,
+        y: Math.round(window.scrollY),
+        paneY: comparing ? Math.round(textPaneRef.current?.scrollTop ?? 0) : undefined,
+      })
+    }
+    window.addEventListener('pagehide', keep)
+    return () => window.removeEventListener('pagehide', keep)
+  }, [documentId, comparing])
 
   // A pane is a scroll window, and a scroll window says it was cut — otherwise the last
   // line of the page runs into the bottom edge of the screen and reads as a clipped
@@ -167,6 +223,30 @@ export function useDocumentPanes(documentId: string, contentKey: unknown) {
     markActive(alignPanes(text, scan, 'back', 'scan', guardRef))
   }
 
+  useEffect(() => {
+    const pending = pendingAlignRef.current
+    if (!pending) return
+    if (pending.documentId !== documentId) {
+      pendingAlignRef.current = null
+      return
+    }
+    if (pending.mode !== viewMode) return
+    pendingAlignRef.current = null
+    const frame = requestAnimationFrame(() => {
+      const next = textPaneRef.current
+      if (viewMode === 'split' && next) {
+        const block = next.querySelector(`[data-block-id="${CSS.escape(pending.id)}"]`)
+        if (block) {
+          next.scrollTop +=
+            block.getBoundingClientRect().top - next.getBoundingClientRect().top - READING_LINE
+          return
+        }
+      }
+      document.getElementById(`block-${pending.id}`)?.scrollIntoView({ block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [documentId, viewMode])
+
   // Switching modes is not a jump to the top: keep the block the reader was on. The split
   // text pane is its own scroll container, so its position is set directly; the single
   // sheet scrolls with the page and can use scrollIntoView.
@@ -179,19 +259,15 @@ export function useDocumentPanes(documentId: string, contentKey: unknown) {
     // reading line would hide the page's own top margin.
     const atTop = fromSplit ? (pane?.scrollTop ?? 0) <= 1 : window.scrollY <= 0
     const id = atTop ? null : visibleBlockId(fromSplit ? pane : listRef.current, line)
-    setView({ id: documentId, mode })
-    if (!id) return
-    requestAnimationFrame(() => {
-      const next = textPaneRef.current
-      if (mode === 'split' && next) {
-        const block = next.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
-        if (block) {
-          next.scrollTop +=
-            block.getBoundingClientRect().top - next.getBoundingClientRect().top - READING_LINE
-          return
-        }
-      }
-      document.getElementById(`block-${id}`)?.scrollIntoView({ block: 'start' })
+    pendingAlignRef.current = id ? { documentId, mode, id } : null
+    void navigate({
+      to: '/corpus/$documentId',
+      params: { documentId },
+      search: (prev) => ({
+        ...prev,
+        view: mode === 'text' ? undefined : mode,
+      }),
+      ...KEEP_PLACE,
     })
   }
 

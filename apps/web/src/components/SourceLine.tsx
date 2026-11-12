@@ -68,11 +68,27 @@ function rowsOf(sources: readonly SourceInfo[], scan: ScanReport | undefined): S
   })
 }
 
+const NOTHING_HELD: readonly string[] = []
+
 export function SourceLine({
   onAccepted,
+  onPick,
+  held = NOTHING_HELD,
   emphasis = true,
 }: {
   onAccepted: (jobId: string) => void
+  /**
+   * Hands chosen files to the page's "to be added" list. Choosing is not starting: there
+   * they can be named or taken back, and they leave with the files from the computer on
+   * one button (ADR-0090). "Add all" stays the one-click way for a folder that needs no
+   * names.
+   */
+  onPick: (rows: readonly SourceRow[]) => void
+  /**
+   * Addresses already waiting in that list. The line stops offering them: a file counted
+   * in two places would be read twice by whichever button was pressed second.
+   */
+  held?: readonly string[]
   /**
    * Whether adding the folder is the screen's one filled control. It is not while the
    * reader is holding files of their own: two filled buttons ask which of them is the
@@ -93,14 +109,17 @@ export function SourceLine({
     () => rowsOf(sources.data?.sources ?? [], scan.data),
     [sources.data, scan.data],
   )
-  const working = rows.filter((row) => row.state === 'new' || row.state === 'changed')
+  const working = rows.filter(
+    (row) => (row.state === 'new' || row.state === 'changed') && !held.includes(row.uri),
+  )
+  const waiting = rows.filter((row) => held.includes(row.uri)).length
   const changed = working.filter((row) => row.state === 'changed').length
   const indexed = rows.some((row) => row.state === 'indexed')
   const missing = scan.data?.missing ?? []
 
   const defaults = working.map((row) => row.uri)
-  // Everything that needs work is selected until the operator unticks it: the choice is
-  // stored as an exception, so files a later scan finds are not silently left out.
+  // In the list everything that needs work is ticked until the operator unticks it: the
+  // choice is stored as an exception, so files a later scan finds are not silently left out.
   const selected = defaults.filter((uri) => !skipped.includes(uri))
 
   function toggle(uri: string) {
@@ -121,13 +140,17 @@ export function SourceLine({
   async function index(uris: readonly string[]) {
     if (uris.length === 0 || ingest.isPending) return
     try {
-      const accepted = await ingest.mutateAsync([...uris])
-      setSkipped([])
-      setPicking(false)
+      const accepted = await ingest.mutateAsync({ sources: [...uris] })
       onAccepted(accepted.job_id)
     } catch {
-      // Rendered below; the selection stays so it can be retried.
+      // Rendered below; the offer stays so it can be retried.
     }
+  }
+
+  function pick(uris: readonly string[]) {
+    onPick(working.filter((row) => uris.includes(row.uri)))
+    setSkipped([])
+    setPicking(false)
   }
 
   async function removeMissing() {
@@ -150,15 +173,22 @@ export function SourceLine({
   const empty =
     sources.data !== undefined && rows.length === 0 && missing.length === 0 && !scan.isPending
   if (empty && !scan.isError) return null
+  // The line reports only what is still its own to offer; with every file handed to the
+  // list above it has nothing to say that the list does not already show.
+  const handedOver =
+    waiting > 0 && working.length === 0 && missing.length === 0 && !scan.data && !indexed
+  if (handedOver && !sources.isError && !scan.isError && !ingest.isError) return null
 
   const scope =
     working.length > 0
       ? `В папке ${filesLabel(working.length)} к добавлению`
       : missing.length > 0
         ? `В папке ${filesLabel(missing.length)} нет`
-        : scan.data
-          ? 'В папке нет изменений'
-          : 'Все файлы из папки уже добавлены'
+        : waiting > 0
+          ? 'Остальные файлы из папки уже добавлены'
+          : scan.data
+            ? 'В папке нет изменений'
+            : 'Все файлы из папки уже добавлены'
 
   return (
     // One rule, at the bottom: the page header already drew one twenty pixels above, and
@@ -202,20 +232,26 @@ export function SourceLine({
           ) : null}
           {working.length > 0 ? (
             <>
+              {/* The way to a name: many files open the list to choose from, one file has
+                  nothing to choose and goes straight to the rows above. */}
               {working.length > 1 ? (
                 <Button variant="secondary" size="sm" onClick={() => setPicking(true)}>
-                  {skipped.length > 0 ? 'Выбрать заново…' : 'Выбрать…'}
+                  Выбрать…
                 </Button>
-              ) : null}
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => pick(defaults)}>
+                  Назвать…
+                </Button>
+              )}
               <Button
                 variant={emphasis ? 'primary' : 'secondary'}
-                onClick={() => void index(working.length > 1 ? selected : defaults)}
-                disabled={ingest.isPending || (working.length > 1 && selected.length === 0)}
+                onClick={() => void index(defaults)}
+                disabled={ingest.isPending}
               >
                 {ingest.isPending
                   ? 'Отправляю…'
                   : working.length > 1
-                    ? `Добавить ${selected.length === defaults.length ? 'все' : `(${selected.length})`}`
+                    ? 'Добавить все'
                     : 'Добавить файл'}
               </Button>
             </>
@@ -277,8 +313,7 @@ export function SourceLine({
           onToggle={toggle}
           onAll={(all) => setSkipped(all ? [] : defaults)}
           onDismiss={() => setPicking(false)}
-          onAccept={() => void index(selected)}
-          pending={ingest.isPending}
+          onAccept={() => pick(selected)}
         />
       ) : null}
     </div>

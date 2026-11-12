@@ -10,6 +10,7 @@ from ocrrag_core import ConfigError, OcrRagError
 
 from ..policy import MAX_FILTER_DOCUMENTS
 from ..use_cases.checks import _check_document_attrs
+from ..use_cases.documents import adopt_heading
 from ..views import DocumentNotFound
 from .model import Job, JobUnit, UnitState, _describe
 
@@ -26,7 +27,7 @@ def validate_batch(
         if ids or attrs:
             raise ConfigError("batch action is required")
         return
-    if action not in ("tag", "untag", "delete"):
+    if action not in ("tag", "untag", "delete", "adopt_heading"):
         raise ConfigError("unknown batch action")
     if other:
         raise ConfigError("a batch job cannot name other work")
@@ -37,9 +38,11 @@ def validate_batch(
     if len(set(ids)) != len(ids):
         raise ConfigError("duplicate document ids in batch")
     _check_document_attrs(attrs)
-    if action == "delete" and attrs:
-        raise ConfigError("delete does not accept tags")
-    if action != "delete" and not attrs:
+    if action in ("delete", "adopt_heading"):
+        if attrs:
+            raise ConfigError(f"{action} does not accept tags")
+        return
+    if not attrs:
         raise ConfigError("batch tag action needs tags")
     if action == "tag" and any(not value for value in attrs.values()):
         raise ConfigError("tag values must not be empty")
@@ -52,6 +55,8 @@ async def apply_unit(service: PipelineService, job: Job, unit: JobUnit) -> None:
     try:
         if job.batch_action == "delete":
             await service.delete_document(job.principal, unit.key)
+        elif job.batch_action == "adopt_heading":
+            await adopt_heading(service, job.principal, unit.key)
         else:
             await service.update_document_meta(job.principal, unit.key, attrs=job.batch_attrs)
     except DocumentNotFound as exc:

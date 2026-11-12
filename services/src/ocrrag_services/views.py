@@ -6,6 +6,7 @@ shape a caller consumes — while the service changes for another: which use cas
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Literal, Self
 
@@ -14,6 +15,7 @@ from ocrrag_core import (
     Block,
     Chunk,
     DocumentStat,
+    IngestEvent,
     IngestResult,
     SourceKind,
     TitleSource,
@@ -29,14 +31,20 @@ from .page_views import (
     DocumentPages,
     DocumentReview,
     PageLayout,
+    PageReading,
     PageReviewView,
     PageView,
+    ReadingCounts,
     RowView,
     TableView,
+    reading_counts,
 )
-from .policy import PROVENANCE_ATTRS
+from .policy import is_provenance_attr
 from .regions import page_rect
 from .search_views import SearchHit
+
+# What an ingest reports while it runs: one stage of one document at a time.
+IngestProgress = Callable[[IngestEvent], None]
 
 
 class StageInfo(ServiceModel):
@@ -101,6 +109,10 @@ class PipelineInfo(ServiceModel):
     # A screen offers the deeper search on what the pipeline holds, not on what the API
     # accepts: `escalation=auto` is legal against a one-answerer build and does nothing.
     escalation: str = ""
+    # Whether the OCR stage has a slower, better reading to give on request (ADR-0094).
+    # A screen offers «прочитать точно» on this, for the reason it offers the deeper search
+    # on `escalation`: a button the build cannot honour is a promise it breaks.
+    ocr_thorough: bool = False
     # What a key form may offer. A build with no keyring still answers: the lifetime is a
     # constant of the service, and a screen that asked for it would otherwise have to guess
     # that this build has no keys.
@@ -148,6 +160,9 @@ class IngestReport(ServiceModel):
     origin: SourceKind = ""
     kept: int = 0
     display_name: str = ""
+    # How the pages were read (ADR-0094): the queue is where a person first sees a document
+    # that went through the quick reading alone, before opening it.
+    read: ReadingCounts = Field(default_factory=ReadingCounts)
 
     @classmethod
     def from_result(cls, result: IngestResult) -> Self:
@@ -165,6 +180,7 @@ class IngestReport(ServiceModel):
             display_name=ingested_name(result),
             origin=document.origin,
             kept=len(result.kept_pages),
+            read=reading_counts(document.attrs),
         )
 
     @classmethod
@@ -180,6 +196,7 @@ class IngestReport(ServiceModel):
             title_source=stat.title_source,
             heading=stat.heading,
             origin=stat.origin,
+            read=reading_counts(stat.attrs),
         )
 
 
@@ -291,7 +308,9 @@ class DocumentInfo(ServiceModel):
     `title` is what a client shows, `source_name` is the file it came from, and
     `title_source` says who chose the name. `heading` keeps the OCR heading even when the
     uploader overrode it, `origin` says how the bytes entered the index (store@6), and
-    `attrs` are the tags a reader can filter by (store@7).
+    `attrs` are the tags a reader can filter by (store@7). `added_at` is when the document
+    first entered the index (store@10): a re-read keeps it, so it is the date a list may
+    print beside "new" without lying about a document somebody merely read again.
 
     `attrs` leaves out the provenance keys the OCR plugins write into the same field
     (`dpi`, `ocr`, block counts): a screen must not have to know them to avoid printing
@@ -316,6 +335,7 @@ class DocumentInfo(ServiceModel):
     # re-deriving a precedence: three copies of that rule is how a list and the sort that
     # orders it came to disagree.
     display_name: str = ""
+    added_at: datetime | None = None
 
     @classmethod
     def from_stat(cls, stat: DocumentStat) -> Self:
@@ -331,8 +351,9 @@ class DocumentInfo(ServiceModel):
             title_source=stat.title_source,
             heading=stat.heading,
             origin=stat.origin,
-            attrs={key: value for key, value in stat.attrs.items() if key not in PROVENANCE_ATTRS},
+            attrs={key: value for key, value in stat.attrs.items() if not is_provenance_attr(key)},
             display_name=corpus_name(stat),
+            added_at=stat.added_at,
         )
 
 
@@ -425,6 +446,7 @@ __all__ = [
     "DocumentReview",
     "IngestReport",
     "PageLayout",
+    "PageReading",
     "PageReviewView",
     "PageView",
     "PipelineInfo",

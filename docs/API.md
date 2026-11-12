@@ -79,7 +79,7 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 |---|---|---|
 | `GET` | `/v1/healthz` | `{status: "ok"}` - процесс жив, плагины не трогаются |
 | `GET` | `/v1/readyz` | `{status: "ready"}` или `503 {status: "not_ready", reason}` |
-| `GET` | `/v1/info` | `{corpus, corpus_version, namespace, index_hash, pipeline_hash, stages[], escalation}` |
+| `GET` | `/v1/info` | `{corpus, corpus_version, namespace, index_hash, pipeline_hash, stages[], escalation, ocr_thorough}` |
 | `GET` | `/v1/me` | `{kind, scopes, name}` |
 | `GET` | `/v1/auth/csrf` | `{csrf_token}` + double-submit cookie |
 | `POST` | `/v1/auth/refresh` | `X-Ocrrag-CSRF` + bearer при первичном входе (далее cookie); ответ: `{access_token}` + HttpOnly cookie |
@@ -101,18 +101,24 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
-| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`), `origin`, `attrs` | `{namespace, documents[], total, next_after, facets}` |
+| `GET` | `/v1/documents` | `limit` (1…200), `after` (курсор `document_id`), `q` (до 200 символов), `sort` (`id`, `title`, `pages`, `chunks`, `added`), `origin`, `attrs` | `{namespace, documents[], total, next_after, facets}` |
 | `POST` | `/v1/documents` | `multipart/form-data`: `file` (поддерживаемые форматы ниже), `title` (необязательно) | `202 {job_id, state}` |
 | `POST` | `/v1/documents/uploads` | multipart: повторяемое `files`, `titles` — JSON-массив строк в том же порядке | `202 {job_id, state}` |
 | `POST` | `/v1/documents/batch` | `{action, document_ids[], attrs?}` | `202 {job_id, state}` |
 | `PATCH` | `/v1/documents/{id}` | `{title?, attrs?}` | `{document_id, chunks, page_from, page_to, source, source_name, content_hash, title, title_source, heading, origin, attrs}` |
 | `DELETE` | `/v1/documents/{id}` | - | `{namespace, document_id, chunks}` |
 | `POST` | `/v1/documents/{id}/reindex` | - | `{namespace, document_id, chunks}` |
-| `POST` | `/v1/documents/{id}/reread` | - | `202 {job_id, state}` |
+| `POST` | `/v1/documents/{id}/reread` | `effort` (`auto` \| `thorough`) | `202 {job_id, state}` |
 
-`document` в списке и читателе - это данные стора: `title` (что показывать),
-`title_source` (`uploader` или `ocr`), `heading` (всегда OCR-заголовок), `origin`
-(`connector`, `upload`, `path`). Клиент не выводит имя из `source`, хеша или текста.
+`document` в списке и читателе - это данные стора: `title`, `title_source` (`uploader`
+или `ocr`), `heading` (всегда OCR-заголовок), `origin` (`connector`, `upload`, `path`).
+Показывать нужно `display_name`: название от человека (`title_source: uploader`), иначе
+имя файла; OCR-заголовок - не название, а предложение, которое человек может принять
+(ADR-0091). Клиент не выводит имя из `source`, хеша или текста.
+
+`added_at` - когда документ впервые попал в индекс (ISO 8601, UTC). Перечитывание,
+переиндексация, переименование и тег её не меняют; удалённый и загруженный заново документ
+- новый (ADR-0095). `null` бывает только у строки, которую стор не хранил.
 
 `origin` можно повторять (любое из значений `connector`, `upload`, `path`, `unknown`);
 `attrs` повторяется в виде `key=value` (должны совпасть все). `facets` возвращает
@@ -120,9 +126,10 @@ scopes=ask,search`. Неуказанные `scopes` наследуют `OCRAG_AU
 
 `q` ищет подстроку без учёта регистра в `title`, `source_name`, `source` и `heading`;
 `sort` упорядочивает уже отфильтрованное множество (`id` - порядок курсора по умолчанию,
-`title` - по имени, `pages` и `chunks` - по убыванию). Оба параметра применяются до
-курсора: `total`, `next_after` и страницы описывают одно и то же множество, поэтому
-поиск по большому корпусу не обрывается на первой загруженной странице.
+`title` - по имени, `pages` и `chunks` - по убыванию, `added` - сначала новые по `added_at`,
+внутри одного момента - по имени). Оба параметра применяются до курсора: `total`,
+`next_after` и страницы описывают одно и то же множество, поэтому поиск по большому
+корпусу не обрывается на первой загруженной странице.
 
 `POST /v1/documents`:
 
@@ -149,7 +156,9 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 
 `POST /v1/documents/batch` ставит одно best-effort задание для 1…200 различных ID.
 `action: "tag"` требует непустые значения `attrs`, `"untag"` — пустые значения для
-удаляемых ключей, `"delete"` не принимает теги. Успехи не откатываются при ошибках:
+удаляемых ключей, `"delete"` не принимает теги. `"adopt_heading"` называет каждый документ
+его OCR-заголовком (теги не принимает); документ, уже названный человеком или без
+заголовка, попадает в `failures`. Успехи не откатываются при ошибках:
 проверяйте `state` и `failures` через `/v1/jobs/{id}`. Массовое удаление необратимо.
 
 `DELETE` - жёсткое удаление из индекса, канонического стора, блобов и кеша страниц;
@@ -177,18 +186,29 @@ curl -sS -X POST http://127.0.0.1:8000/v1/documents \
 перечитываются; задание сообщает их число в `documents[].kept`. Это очередь, а не один
 вызов: документ - это сотни OCR-запросов.
 
+`effort=thorough` (ADR-0094) просит у движка лучшее чтение вместо его собственного выбора:
+гибридный OCR отправляет такую страницу сразу в VLM. Параметр принимают оба `/reread`;
+пайплайн, у которого `/v1/info` отдаёт `ocr_thorough: false`, отвечает `400`, а не читает
+как обычно. Задание помнит запрос в журнале и при повторе. Статус задания сообщает его как
+`reread_thorough`, а каждый отчёт в `documents[]` несёт `read {digital, fast, vlm}` — число
+страниц по способу чтения (все нули, если пайплайн читает одним способом). `readings[]` в
+`GET /v1/documents/{id}/pages` — `{index, route, reasons[]}`: `route` - путь страницы
+(`digital` - текстовый слой файла, `fast` - быстрое чтение, `vlm` - точное), `reasons` -
+коды движка, почему быстрого чтения не хватило (`requested` - попросил человек). Страниц,
+о которых движок ничего не сообщил, в списке нет.
+
 ## Чтение и правка разметки
 
 | метод | путь | тело / параметры | ответ |
 |---|---|---|---|
 | `GET` | `/v1/documents/{id}/chunks` | `page_from`, `page_to` (нулевые, включительно) | `{namespace, document_id, source, chunks[]}`: `{chunk_id, document_id, page_from, page_to, text}` |
-| `GET` | `/v1/documents/{id}/pages` | `page_from`, `page_to` | `{namespace, document_id, source, source_name, content_hash, media_type, title, title_source, heading, origin, page_count, pages[]}` |
+| `GET` | `/v1/documents/{id}/pages` | `page_from`, `page_to` | `{namespace, document_id, source, source_name, content_hash, media_type, title, title_source, heading, origin, page_count, pages[], readings[]}` |
 | `GET` | `/v1/documents/{id}/review` | - | `{namespace, document_id, pages[], checked, corrected}` |
 | `GET` | `/v1/documents/{id}/pages/{index}/layout` | - | `{index, revision, blocks, reindex_required, author}` |
 | `PUT` | `/v1/documents/{id}/pages/{index}/layout` | `{page, expected_revision}` | `{index, revision, blocks, reindex_required, author}` |
 | `DELETE` | `/v1/documents/{id}/pages/{index}/layout` | `expected_revision` (обязателен) | `{index, revision, blocks, reindex_required, author}` |
 | `POST` | `/v1/documents/{id}/pages/{index}/recognize` | `{box: [x0, y0, x1, y1]}` | `{namespace, document_id, index, box, blocks[]}` |
-| `POST` | `/v1/documents/{id}/pages/{index}/reread` | - | `{namespace, document_id, index, blocks[], chunks}` |
+| `POST` | `/v1/documents/{id}/pages/{index}/reread` | `effort` (`auto` \| `thorough`) | `{namespace, document_id, index, blocks[], chunks}` |
 | `GET` | `/v1/documents/{id}/pages/{index}/image` | `max_side` (64…2400, по умолчанию 1600) | WebP-байты |
 | `GET` | `/v1/documents/{id}/raw` | - | исходные байты скана (PDF, PNG, JPEG, WebP, TIFF, BMP; для других форматов — 415) |
 
@@ -235,12 +255,15 @@ immutable`: URL адресует хеш источника, номер стра�
 |---|---|---|---|
 | `GET` | `/v1/sources` | - | `{namespace, connector, location, sources[]}`: `{uri, document_id, title, pages, chunks, size}` |
 | `POST` | `/v1/sources/scan` | - | `{namespace, scanned_at, added[], changed[], unchanged[], missing[]}` |
-| `POST` | `/v1/ingest` | `{paths[], sources[]}` (не более одного; пусто - весь корпус) | `202 {job_id, state}` |
+| `POST` | `/v1/ingest` | `{paths[], sources[], titles{}}` (`paths`/`sources` - не более одного; пусто - весь корпус; `titles` - названия по адресу из `sources`, ADR-0090) | `202 {job_id, state}` |
 | `GET` | `/v1/jobs` | - | `{jobs[]}` этого вызывающего, новые сверху |
 | `GET` | `/v1/jobs/stream` | `poll` (0…30, по умолчанию 0.5) | SSE: `snapshot` при подключении, затем `state`, `stage`, `processed` |
-| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, failures[], created_at, started_at, finished_at, documents[]}` |
+| `GET` | `/v1/jobs/{id}` | - | `{job_id, state, kind, targets[], current, stage, total, processed, error, retry_of, reread_thorough, failures[], units[], created_at, started_at, finished_at, documents[]}` |
 | `POST` | `/v1/jobs/{id}/cancel` | - | `202 {job_id, state, ...}`: `cancelled` или `running` до следующего await |
 | `POST` | `/v1/jobs/{id}/retry` | - | `202 JobStatus` нового job; `409 JobConflict`, если повтор уже идёт или job не повторяем |
+| `DELETE` | `/v1/jobs/{id}/units/{index}` | - | `202 JobStatus`: файл убран из задания; `409 JobConflict`, если он уже прочитан, упал или задание завершено |
+| `PATCH` | `/v1/jobs/{id}/units/{index}` | `{title}` | `JobStatus`: ждущий файл назван (пустая строка — имя файла); `409 JobConflict`, если файл уже не ждёт |
+| `POST` | `/v1/jobs/{id}/units/{index}/retry` | - | `202 JobStatus` нового job из одного файла; `409 JobConflict`, если файл прочитан или задание ещё идёт |
 
 `GET /v1/sources` связывает адрес с документом, который за ним стоит: `document_id` пуст,
 пока индекса нет, и называет документ, как только он появился. `title`, `pages` и
@@ -302,8 +325,22 @@ immutable`: URL адресует хеш источника, номер стра�
 для файлов, которые не попали в индекс. `retry_of` пуст у обычного задания и называет
 родителя у повтора. `POST /v1/jobs/{id}/retry` создаёт новый job только из `failed` и
 `pending` единиц; родитель остаётся неизменным, а успешные документы не обрабатываются
-заново. Повторяются только `failed`/`partial`; отменённое и завершённое задание дают
+заново. Повторяются `failed`, `partial` и `cancelled`: отменённое задание продолжается с
+того места, где его остановили, с теми же названиями; успешно завершённое даёт
 `409 JobConflict`.
+
+`units[]` — файлы задания по порядку чтения: `{index, label, title, state, error,
+document_id, attempts}`; `state` — `pending`, `running`, `done`, `failed` или `skipped`.
+Список пуст, пока задание не спланировано: загрузка и адреса источника известны сразу,
+каталог и «весь источник» раскрывает исполнитель. `index` — адрес файла в
+`/v1/jobs/{id}/units/{index}`. `DELETE` убирает файл: ждущий не начнётся, читаемый
+прерывается, задание идёт дальше; убранный файл получает `skipped`, выходит из `total` и
+не возвращается повтором; задание, из которого убрали всё, становится `cancelled`.
+`PATCH {title}` называет файл, пока он ждёт, — так же, как название при отправке;
+у заданий из путей, перечитывания и batch названий нет (`409`). `POST …/retry` читает
+заново один упавший или непрочитанный файл завершённого задания. Запрос принимает любой
+узел; исполнитель применяет его перед следующим файлом, а читаемый файл прерывает в
+пределах пяти секунд (ADR-0092).
 
 ## Поиск и ответы
 

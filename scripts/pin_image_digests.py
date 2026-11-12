@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pin every container image in the deployment to a digest (F-16, ADR-0074 §7).
 
-A tag is a moving pointer: `ghcr.io/ggml-org/llama-server:latest` is a different program
+A tag is a moving pointer: `ghcr.io/ggml-org/llama.cpp:server` is a different program
 tomorrow, and a rebuild of the stack then reproduces nothing. A digest does not move, so
 `image@sha256:...` is the only reference that says which bits a deployment ran.
 

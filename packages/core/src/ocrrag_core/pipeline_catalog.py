@@ -111,6 +111,8 @@ async def update_document_meta(
     """
     if not document_id:
         raise ConfigError("document_id is empty")
+    if attrs and any(key.startswith(("hybrid.", "ocr.confidence.")) for key in attrs):
+        raise ConfigError("OCR diagnostics cannot be edited as user tags")
     store = pipeline._need("store")
     with pipeline._tracer.span("pipeline.update_document_meta", {"namespace": pipeline.namespace}):
         return await pipeline._stage(

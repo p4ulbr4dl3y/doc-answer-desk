@@ -20,3 +20,13 @@ export function usePipeline() {
     staleTime: 5 * 60_000,
   })
 }
+
+/**
+ * Whether this build's OCR has a slower, better reading to give on request (ADR-0094).
+ *
+ * False until `/info` answers and on any pipeline that reads one way only: «прочитать
+ * точно» is offered on what the engine can do, never on what the request shape allows.
+ */
+export function useThoroughReading(): boolean {
+  return usePipeline().data?.ocr_thorough ?? false
+}

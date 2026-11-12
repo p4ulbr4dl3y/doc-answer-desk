@@ -16,8 +16,11 @@ from ..views import IngestReport
 from .model import Job, JobState, JobUnit, UnitState
 
 # Version 3 adds batch intent. Older workers must reject it, not mistake a batch for a
-# whole-corpus ingest. Versions 1 and 2 remain readable (ADR-0037).
-JOURNAL_VERSION = 3
+# whole-corpus ingest. Version 4 adds per-unit requests and the `skipped` unit state: an
+# older worker would read a file its owner took back. Versions 1–3 remain readable
+# (ADR-0037, ADR-0092).
+JOURNAL_VERSION = 4
+_UNIT_VERSIONS = (2, 3, JOURNAL_VERSION)
 
 
 def _dump(job: Job) -> dict[str, Any]:
@@ -27,12 +30,14 @@ def _dump(job: Job) -> dict[str, Any]:
         "principal": job.principal.model_dump(mode="json"),
         "paths": list(job.paths),
         "sources": list(job.sources),
+        "source_titles": dict(job.source_titles),
         "upload_id": job.upload_id,
         "upload_name": job.upload_name,
         "upload_title": job.upload_title,
         "upload_items": [list(item) for item in job.upload_items],
         "reread_id": job.reread_id,
         "reread_label": job.reread_label,
+        "reread_thorough": job.reread_thorough,
         "batch_action": job.batch_action,
         "batch_ids": list(job.batch_ids),
         "batch_labels": list(job.batch_labels),
@@ -44,6 +49,8 @@ def _dump(job: Job) -> dict[str, Any]:
         "current": job.current,
         "stage": job.stage,
         "cancel_requested": job.cancel_requested,
+        "skip_requested": list(job.skip_requested),
+        "title_requested": dict(job.title_requested),
         "error": job.error,
         "created_at": job.created_at.isoformat(),
         "started_at": job.started_at.isoformat() if job.started_at else None,
@@ -66,12 +73,12 @@ def _dump(job: Job) -> dict[str, Any]:
 
 def _load(payload: dict[str, Any]) -> Job:
     version = payload.get("version")
-    if version not in (1, 2, JOURNAL_VERSION):
+    if version not in (1, *_UNIT_VERSIONS):
         raise ValueError(f"unsupported journal version {version!r}")
     state = JobState(payload["state"])
     units = (
         [_load_unit(item) for item in payload.get("units", [])]
-        if version in (2, JOURNAL_VERSION)
+        if version in _UNIT_VERSIONS
         else _legacy_units(payload, state)
     )
     return Job(
@@ -79,12 +86,14 @@ def _load(payload: dict[str, Any]) -> Job:
         principal=Principal.model_validate(payload["principal"]),
         paths=tuple(str(item) for item in payload.get("paths", [])),
         sources=tuple(str(item) for item in payload.get("sources", [])),
+        source_titles={str(k): str(v) for k, v in payload.get("source_titles", {}).items()},
         upload_id=str(payload.get("upload_id") or ""),
         upload_name=str(payload.get("upload_name") or ""),
         upload_title=str(payload.get("upload_title") or ""),
         upload_items=tuple((str(a), str(b), str(c)) for a, b, c in payload.get("upload_items", [])),
         reread_id=str(payload.get("reread_id") or ""),
         reread_label=str(payload.get("reread_label") or ""),
+        reread_thorough=payload.get("reread_thorough") is True,
         batch_action=str(payload.get("batch_action") or ""),
         batch_ids=tuple(str(item) for item in payload.get("batch_ids", [])),
         batch_labels=tuple(str(item) for item in payload.get("batch_labels", [])),
@@ -96,6 +105,10 @@ def _load(payload: dict[str, Any]) -> Job:
         current=str(payload.get("current") or ""),
         stage=str(payload.get("stage") or ""),
         cancel_requested=bool(payload.get("cancel_requested")),
+        skip_requested=[str(key) for key in payload.get("skip_requested") or []],
+        title_requested={
+            str(key): str(value) for key, value in (payload.get("title_requested") or {}).items()
+        },
         error=None if payload.get("error") is None else str(payload["error"]),
         created_at=_time(payload["created_at"]),
         started_at=_time(payload["started_at"]) if payload.get("started_at") else None,

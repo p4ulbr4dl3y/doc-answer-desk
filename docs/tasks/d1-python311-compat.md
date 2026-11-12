@@ -22,7 +22,7 @@ scope:
   - docs/tasks/d1-python311-compat.md
   - docs/tasks/README.md
 depends_on: []
-status: doing
+status: done
 dod:
   - workspace-resolves-on-python311
   - python311-unit-and-conformance

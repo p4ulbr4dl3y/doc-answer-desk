@@ -129,7 +129,7 @@ async def test_a_line_with_no_geometry_at_all_is_dropped_not_guessed() -> None:
         await recognizer.aclose()
 
 
-async def test_a_missing_score_is_read_as_certain_not_as_zero() -> None:
+async def test_a_missing_score_is_uncertain_not_certain() -> None:
     """Absent means "the build did not report", not "the model was unsure"."""
     recognizer = _recognizer([{"rec_texts": ["единственная"], "rec_boxes": [[0, 0, 10, 10]]}])
     try:
@@ -137,7 +137,7 @@ async def test_a_missing_score_is_read_as_certain_not_as_zero() -> None:
     finally:
         await recognizer.aclose()
 
-    assert [line.confidence for line in lines] == [1.0]
+    assert [line.confidence for line in lines] == [0.0]
 
 
 async def test_a_failing_predict_is_an_ocr_failure_with_the_cause_attached() -> None:

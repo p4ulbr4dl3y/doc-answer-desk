@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Sequence
+from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
 from ocrrag_core import refine_type
@@ -174,4 +175,6 @@ def document_stat(row: tuple[Any, ...]) -> DocumentStat:
         origin=str(row[10]),  # type: ignore[arg-type]
         attrs={str(key): str(value) for key, value in dict(row[11] or {}).items()},
         page_count=int(row[12]),
+        # The session's time zone decides the offset psycopg hands back; the port speaks UTC.
+        added_at=row[13].astimezone(UTC),
     )

@@ -20,6 +20,7 @@ from ocrrag_core import (
     OcrRagError,
     PermanentError,
     SourceRef,
+    heading_offer,
     normalize_title,
 )
 from ocrrag_lib_storage import UPLOAD_URI_PREFIX, sniff_media_type
@@ -33,8 +34,8 @@ from ..policy import (
     MAX_DOCUMENT_ORIGINS,
     MAX_PAGE_SIZE,
     ORIGIN_TOKENS,
-    PROVENANCE_ATTRS,
     CorpusSort,
+    is_provenance_attr,
 )
 from ..principal import Principal
 from ..views import (
@@ -210,7 +211,7 @@ def check_attr_pair(key: str, value: str) -> tuple[str, str]:
         # A tag is a label a reader typed: `update_document_meta` removes an empty value,
         # so a filter for one could only ever match nothing.
         raise ConfigError("a tag key and value must not be blank")
-    if key in PROVENANCE_ATTRS:
+    if is_provenance_attr(key):
         raise ConfigError(f"{key!r} is provenance, not a reader tag")
     if len(key) > MAX_DOCUMENT_ATTR_CHARS or len(value) > MAX_DOCUMENT_ATTR_CHARS:
         raise ConfigError(
@@ -255,7 +256,7 @@ def corpus_facets(stats: Iterable[DocumentStat]) -> DocumentFacets:
     for stat in stats:
         origins[origin_bucket(stat.origin)] += 1
         for key, value in stat.attrs.items():
-            if key not in PROVENANCE_ATTRS:
+            if not is_provenance_attr(key):
                 attrs[(key, value)] += 1
     return DocumentFacets(
         origins=tuple(
@@ -288,6 +289,17 @@ def _check_corpus_filters(origins: Sequence[str], attrs: Sequence[tuple[str, str
         check_attr_pair(key, value)
 
 
+def _newest_first(stat: DocumentStat) -> tuple[float, str, str]:
+    """Newest arrival first; documents that arrived together read by name (ADR-0095).
+
+    A batch lands in one second and a migrated corpus in one instant, so the name is not a
+    tie-break for a rare case: it is the order inside every group. A row without an arrival
+    is older than any dated one - the list must not open with what it knows least about.
+    """
+    arrived = stat.added_at.timestamp() if stat.added_at is not None else float("-inf")
+    return (-arrived, corpus_name(stat).casefold(), stat.document_id)
+
+
 async def document_page(
     service: PipelineService,
     principal: Principal,
@@ -306,6 +318,7 @@ async def document_page(
     is a `document_id`, like the sessions page uses a `session_id`: a document
     ingested between two requests cannot shift an item across a page boundary.
 
+    `sort="added"` is newest first by `DocumentStat.added_at`, which a re-read keeps.
     `q`, `origins`, `attrs` and `sort` are applied before the cursor, so `total`, the
     facets, the pages and the search describe one set. Filtering on the client over the
     first page silently hid the rest of a large corpus (ADR-0065): a document with the
@@ -346,6 +359,8 @@ async def document_page(
         )
     elif sort == "chunks":
         stats.sort(key=lambda stat: (-stat.chunks, corpus_name(stat).casefold(), stat.document_id))
+    elif sort == "added":
+        stats.sort(key=_newest_first)
     total = len(stats)
     if after is not None:
         position = next(
@@ -366,8 +381,27 @@ async def document_page(
 
 async def document_label(service: PipelineService, document_id: str) -> str:
     """How a person names one document, for a job card that must not ask twice."""
+    return corpus_name(await _document_stat(service, document_id))
+
+
+async def adopt_heading(
+    service: PipelineService, principal: Principal, document_id: str
+) -> DocumentInfo:
+    """Name a document by the heading the OCR read in it, because a person asked to.
+
+    The heading is read here, not sent by the client: a list fetched a minute ago may show
+    a heading a re-read has since replaced. A document a person already named is refused
+    rather than renamed — the offer the client showed is no longer true — and so is one
+    with no usable heading (ADR-0091).
+    """
+    principal.require("ingest")
     stat = await _document_stat(service, document_id)
-    return stat.title or stat.source_name or stat.source or document_id
+    if stat.title_source == "uploader" and stat.title.strip():
+        raise ConfigError("the document already has a name a person gave it")
+    heading = heading_offer(stat.title, stat.title_source, stat.heading)
+    if not heading:
+        raise ConfigError("the document has no heading to take a name from")
+    return await update_document_meta(service, principal, document_id, title=heading)
 
 
 async def _document_stat(service: PipelineService, document_id: str) -> DocumentStat:

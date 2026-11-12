@@ -25,7 +25,7 @@ from ocrrag_services import (
     DocumentChunk,
     DocumentFacets,
     DocumentInfo,
-    IngestReport,
+    PageReading,
     PageView,
     RowView,
     SearchHit,
@@ -33,12 +33,13 @@ from ocrrag_services import (
     SourceInfo,
     TableView,
 )
-from ocrrag_services.jobs import JobKind, JobState
+from ocrrag_services.jobs import JobState
 from ocrrag_services.keys import MAX_KEY_NAME
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_PATH_CHARS = 2000
 NonEmptyStr = Annotated[str, Field(min_length=1, max_length=MAX_PATH_CHARS)]
+Title = Annotated[str, Field(max_length=MAX_DOCUMENT_TITLE_CHARS)]
 
 
 def _no_blank_items(values: tuple[str, ...]) -> tuple[str, ...]:
@@ -163,14 +164,13 @@ class IngestAccepted(ApiModel):
 class IngestRequest(ApiModel):
     """What to ingest. No body means the connector's corpus, like `ocrrag index`.
 
-    Paths and sources are mutually exclusive: one names files on this host, the other
-    names connector entries. Accepting both would make the order of two ingest streams
-    part of the contract for no benefit. `paths` is local-only: a token cannot ask the
-    server to read a file it names.
+    `paths` (files on this host, local-only) and `sources` (connector entries) exclude each
+    other. `titles` names sources by uri, as an upload names its file (ADR-0090).
     """
 
     paths: tuple[NonEmptyStr, ...] = Field(default=(), max_length=MAX_INGEST_ITEMS)
     sources: tuple[NonEmptyStr, ...] = Field(default=(), max_length=MAX_INGEST_ITEMS)
+    titles: dict[NonEmptyStr, Title] = Field(default_factory=dict)
 
     @field_validator("paths", "sources")
     @classmethod
@@ -182,41 +182,6 @@ class IngestRequest(ApiModel):
         if self.paths and self.sources:
             raise ValueError("paths and sources are mutually exclusive")
         return self
-
-
-class JobFailure(ApiModel):
-    """One unit that did not reach the index, named as the job named it."""
-
-    target: str
-    error: str
-
-
-class JobStatus(ApiModel):
-    job_id: str
-    state: JobState
-    # The goal as data: a client words `upload`/`sources`/`paths`/`corpus` itself.
-    kind: JobKind
-    targets: tuple[str, ...] = ()
-    current: str = ""
-    # What the pipeline is doing with `current`; a client translates the tokens into words.
-    stage: str = ""
-    total: int | None
-    processed: int
-    error: str | None = None
-    # A retry names the failed parent; empty for a job the client submitted directly.
-    retry_of: str = ""
-    failures: tuple[JobFailure, ...] = ()
-    created_at: datetime
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
-    documents: tuple[IngestReport, ...] = ()
-    batch_action: str = ""
-    batch_ids: tuple[str, ...] = ()
-    reread_id: str = ""
-
-
-class JobsResponse(ApiModel):
-    jobs: tuple[JobStatus, ...]
 
 
 class DocumentsResponse(ApiModel):
@@ -314,6 +279,9 @@ class PagesResponse(ApiModel):
     page_count: int = 0
     pages: tuple[PageResponse, ...] = ()
     display_name: str = ""
+    # How each page got its text (ADR-0094): the one part of the engine's diagnostics a
+    # reader can act on. A page the engine reported nothing for is simply not listed.
+    readings: tuple[PageReading, ...] = ()
 
 
 class RegionRequest(ApiModel):
@@ -538,8 +506,6 @@ __all__ = (
     "ErrorResponse",
     "IngestAccepted",
     "IngestRequest",
-    "JobStatus",
-    "JobsResponse",
     "KeyAuditResponse",
     "KeyUsageResponse",
     "KeyView",

@@ -12,6 +12,7 @@ import anyio
 from ocrrag_core import ConfigError, apply_page_versions, document_display_name
 
 from ..models import SourceBytes
+from ..page_views import page_readings
 from ..policy import MAX_READ_CHUNKS
 from ..principal import Principal
 from ..views import DocumentChunk, DocumentChunks, DocumentPages, PageView
@@ -112,9 +113,20 @@ async def document_pages(
         # The name the reader sees, from the one rule. The document screen used to prefer
         # the OCR heading on its own and so renamed documents the corpus listed differently.
         display_name=document_display_name(
-            document.title, document.heading, document.source_name, document.source, document.id
+            document.title,
+            document.heading,
+            document.source_name,
+            document.source,
+            document.id,
+            title_source=document.title_source,
         ),
         origin=document.origin,
+        readings=tuple(
+            reading
+            for reading in page_readings(document)
+            if (page_from is None or reading.index >= page_from)
+            and (page_to is None or reading.index <= page_to)
+        ),
         page_count=(
             stat.page_count if stat is not None and stat.page_count else len(document.pages)
         ),

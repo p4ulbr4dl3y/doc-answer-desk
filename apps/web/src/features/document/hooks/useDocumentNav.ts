@@ -1,10 +1,10 @@
 import type { useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 import type { DocumentSearch } from '@/lib/search'
 import { CORPUS_PAGE_SIZE } from '@/lib/search'
 import { isTypingTarget } from '@/lib/keys'
-import { KEEP_PLACE } from '@/lib/nav'
+import { currentNavigationType, isReload, KEEP_PLACE } from '@/lib/nav'
 import { scrollBehavior } from '@/lib/scroll'
 
 /**
@@ -80,7 +80,10 @@ export function useDocumentNav({
       void navigate({
         to: '/corpus/$documentId',
         params: { documentId },
-        search: next,
+        search: (prev) => ({
+          ...(prev.view ? { view: prev.view } : {}),
+          ...next,
+        }),
         ...KEEP_PLACE,
       })
     },
@@ -125,11 +128,16 @@ export function useDocumentNav({
     void navigate({ to: '/corpus', search: { limit: CORPUS_PAGE_SIZE } })
   }, [canGoBack, navigate, onBack])
 
+  const initialWindow = useRef(`${pageFrom ?? ''}:${pageTo ?? ''}`)
   // A citation link points at a page window, which may start far down the document. One
   // frame after the commit the router has stopped scrolling and the first page can be put
-  // under the sticky toolbar.
+  // under the sticky toolbar — unless this is a reload that already restored the reader's place.
   useEffect(() => {
     if (pageFrom === undefined) return
+    const key = `${pageFrom}:${pageTo ?? ''}`
+    const sameInitialWindow = key === initialWindow.current
+    initialWindow.current = key
+    if (sameInitialWindow && isReload(currentNavigationType()) && window.scrollY > 0) return
     const frame = requestAnimationFrame(() => scrollToPage(pageFrom, 'auto'))
     return () => cancelAnimationFrame(frame)
   }, [pageFrom, pageTo, pagesData])

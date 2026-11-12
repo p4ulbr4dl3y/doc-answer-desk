@@ -21,14 +21,12 @@ export function useDocumentScope({
   navigate,
   docs: rawDocs,
   strict: rawStrict,
-  text,
   corpus,
 }: {
   sessionId: string
   navigate: ReturnType<typeof useNavigate>
   docs: string[] | undefined
   strict: boolean | undefined
-  text: string
   corpus: ReturnType<typeof useDocuments>
 }) {
   const docs = rawDocs ?? []
@@ -44,15 +42,14 @@ export function useDocumentScope({
   const strict = docs.length > 0 && rawStrict !== false
 
   /**
-   * Every change to what is asked keeps the question as typed: narrowing is a change of
-   * scope, not a reset of the draft, and a reader who names a document mid-sentence must
-   * not lose the sentence.
+   * Update retrieval scope in the URL without writing the unsent draft into `?q=`, which on
+   * `/chat/$sessionId` is reserved for an already-submitted question handed over on entry.
    */
   function narrow(patch: ChatSearch) {
     void navigate({
       to: '/chat/$sessionId',
       params: { sessionId },
-      search: (prev) => ({ ...prev, q: text.trim() || undefined, ...patch }),
+      search: (prev) => ({ ...prev, ...patch }),
       ...KEEP_PLACE,
     })
   }

@@ -7,7 +7,7 @@ sessions. The use cases live in `use_cases/`; this module keeps names, policy an
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Self
 
@@ -17,7 +17,7 @@ from ocrrag_core import (
     Answer,
     BBox,
     ConfigError,
-    IngestEvent,
+    OcrEffort,
     Pipeline,
     ProgressSink,
     Registry,
@@ -79,6 +79,7 @@ from .views import (
     DocumentPage,
     DocumentPages,
     DocumentReview,
+    IngestProgress,
     IngestReport,
     KeyTtlDays,
     OriginFacet,
@@ -188,6 +189,7 @@ class PipelineService:
                 StageInfo(port=stage.port, plugin=stage.plugin) for stage in described.stages
             ),
             escalation=described.escalation,
+            ocr_thorough=described.ocr_thorough,
             key_ttl=KeyTtlDays(
                 # The default is what an issued key gets; the max is what a form may offer.
                 default=min(DEFAULT_KEY_TTL_DAYS, max_key_ttl_days()),
@@ -201,11 +203,7 @@ class PipelineService:
         return await ingest_use_case.ingest_paths(self, principal, paths)
 
     async def ingest_file(
-        self,
-        principal: Principal,
-        path: Path,
-        *,
-        progress: Callable[[IngestEvent], None] | None = None,
+        self, principal: Principal, path: Path, *, progress: IngestProgress | None = None
     ) -> IngestReport:
         return await ingest_use_case.ingest_file(self, principal, path, progress=progress)
 
@@ -219,7 +217,7 @@ class PipelineService:
         *,
         title: str = "",
         name: str = "",
-        progress: Callable[[IngestEvent], None] | None = None,
+        progress: IngestProgress | None = None,
     ) -> IngestReport:
         return await ingest_use_case.ingest_upload(
             self, principal, upload_id, title=title, name=name, progress=progress
@@ -238,9 +236,12 @@ class PipelineService:
         principal: Principal,
         uri: str,
         *,
-        progress: Callable[[IngestEvent], None] | None = None,
+        title: str = "",
+        progress: IngestProgress | None = None,
     ) -> IngestReport:
-        return await ingest_use_case.ingest_source(self, principal, uri, progress=progress)
+        return await ingest_use_case.ingest_source(
+            self, principal, uri, title=title, progress=progress
+        )
 
     async def ingest_corpus(self, principal: Principal) -> tuple[IngestReport, ...]:
         return await ingest_use_case.ingest_corpus(self, principal)
@@ -336,17 +337,21 @@ class PipelineService:
         principal: Principal,
         document_id: str,
         index: int,
+        effort: OcrEffort = "auto",
     ) -> RereadPageReport:
-        return await page_use_cases.reread_page(self, principal, document_id, index)
+        return await page_use_cases.reread_page(self, principal, document_id, index, effort)
 
     async def reread_document(
         self,
         principal: Principal,
         document_id: str,
         *,
-        progress: Callable[[IngestEvent], None] | None = None,
+        progress: IngestProgress | None = None,
+        effort: OcrEffort = "auto",
     ) -> IngestReport:
-        return await page_use_cases.reread_document(self, principal, document_id, progress=progress)
+        return await page_use_cases.reread_document(
+            self, principal, document_id, progress=progress, effort=effort
+        )
 
     async def page_image(
         self,

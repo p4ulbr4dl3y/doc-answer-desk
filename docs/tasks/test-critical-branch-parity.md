@@ -4,9 +4,10 @@ owner: arena
 scope:
   - packages/core/tests/**
   - apps/api/tests/**
+  - services/tests/**
   - packages/plugin-store-pgvector/tests/**
   - packages/plugin-ocr-paddle/tests/**
-status: doing
+status: done
 dod:
   - core-rules-covered
   - job-errors-covered
@@ -33,7 +34,8 @@ the four areas below were read line by line and each gap is a branch a user can 
   on a non-plugin part, four `ocr-options-supported` claims (bbox, tables, languages,
   `respect_layout` without a layout), and a non-answerer in the escalation chain. The rules
   docstring already says "adding a check = appending here plus one test"; this restores that.
-- **`apps/api/jobs.py`** — the error and journaling branches: submission that mixes an
+- **`services/src/ocrrag_services/`** (jobs backend; the API entry point is
+  `apps/api/src/ocrrag_api/routes/jobs.py`) — the error and journaling branches: submission that mixes an
   upload with paths, a re-read that names something else, the "nothing left to retry" 422,
   an unreadable journal entry, an unknown journal version, and the cancel of a job whose
   worker has not started.

@@ -18,7 +18,14 @@ class HybridSettings(Spec):
     fast_settings: dict[str, Any] = Field(default_factory=dict)
     vlm_settings: dict[str, Any] = Field(default_factory=dict)
     vlm_for_tables: bool = True
+    min_ocr_chars: int = Field(5, ge=0)
+    min_ocr_confidence: float = Field(0.5, ge=0, le=1)
+    min_vlm_text_ratio: float = Field(0.5, ge=0, le=1)
+    # Original-first, contrast-only retry after a quality failure; at most one extra call.
     preprocess_scans: bool = False
     adaptive_dpi: bool = True
+    check_completeness: bool = True
+    min_raster_area_fraction: float = Field(0.1, gt=0, le=1)
+    max_uncovered_ink_fraction: float = Field(0.35, ge=0, le=1)
     # Shared default only for sub-engines declaring api_key; per-engine values win.
     api_key: str = ""

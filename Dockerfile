@@ -2,9 +2,9 @@
 # ocrrag API: uvicorn + one Litestar app, plugins discovered via entry points.
 # One process, one worker (ADR-0073 §9): horizontal scaling = more containers.
 
-FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54 AS builder
 WORKDIR /app
 COPY --from=uv /uv /uvx /usr/local/bin/
 
@@ -17,7 +17,7 @@ COPY apps/cli ./apps/cli
 COPY configs ./configs
 RUN uv sync --frozen --no-dev --all-packages --no-editable
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54
 ENV PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 WORKDIR /app

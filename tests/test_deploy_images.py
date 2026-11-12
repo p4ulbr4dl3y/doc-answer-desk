@@ -9,17 +9,9 @@ forgotten either.
 
 from __future__ import annotations
 
-import pytest
 from scripts.pin_image_digests import DIGEST, LOCALLY_BUILT, ROOT, TARGETS, references
 
 
-@pytest.mark.xfail(
-    reason=(
-        "images are still referenced by tag: run `python scripts/pin_image_digests.py` on a "
-        "host that can reach the registries, then delete this marker"
-    ),
-    strict=True,
-)
 def test_every_image_reference_is_pinned_to_a_digest() -> None:
     found = references([ROOT / target for target in TARGETS])
     external = [item for item in found if item[2] not in LOCALLY_BUILT]

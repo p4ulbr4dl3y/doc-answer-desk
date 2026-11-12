@@ -27,7 +27,7 @@ scope:
   - docs/multi-node.md
   - docs/tasks/sec0-hardening-zeros.md
   - docs/tasks/README.md
-status: doing
+status: done
 dod:
   - db-password-fail-closed
   - images-pinned-by-digest
@@ -87,10 +87,9 @@ dod:
 namespace; 0.6 `DEFAULT_SCOPES` без `keys:admin`. Негативные тесты 1, 3, 4, 5, 6 — в дереве,
 `tests/security/test_http_defaults.py` покрывает 5 и 6.
 
-Осталось: 0.2 — `scripts/pin_image_digests.py` написан и проверен на `--list`/`--check`, но
-реестры (docker.io, ghcr.io) недоступны из среды разработки, поэтому digest'ы не проставлены;
-`tests/test_deploy_images.py` держит xfail-ратчет. Прогнать скрипт на хосте с доступом к
-реестрам и снять маркер. Негативный тест 2 (compose содержит `@sha256:`) — тот же ратчет.
+Выполнено: 0.2 — digest'ы проставлены во всех четырёх файлах деплоя (включая исправление
+имени образа llama-server → `ghcr.io/ggml-org/llama.cpp:server`, которого и публикует
+реестр), `tests/test_deploy_images.py` проходит без xfail-ратчета.
 
 Не проверено в среде разработки: `make check` и `make test` требуют Python 3.12, которого
 здесь нет (в `packages/core/src/ocrrag_core/tracing.py` — PEP-695 `type`-алиас). Прогнать

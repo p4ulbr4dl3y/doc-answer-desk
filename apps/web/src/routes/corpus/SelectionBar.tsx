@@ -21,6 +21,8 @@ export function SelectionBar({
   confirm,
   onConfirmDelete,
   onDelete,
+  adoptable,
+  onAdopt,
   onAsk,
   onClear,
   tagKey,
@@ -42,6 +44,13 @@ export function SelectionBar({
   onConfirmDelete: (open: boolean) => void
   /** Enqueue the selected documents as one job. */
   onDelete: () => void
+  /**
+   * How many of the selected documents have a heading nobody adopted yet. The act is offered
+   * only then, and it says how many names it changes when that is not the whole selection.
+   */
+  adoptable: number
+  /** Name those documents by the heading the OCR read in each (ADR-0091). */
+  onAdopt: () => void
   onAsk: () => void
   onClear: () => void
   tagKey: string
@@ -111,6 +120,19 @@ export function SelectionBar({
                 className={tagsOpen ? 'bg-rule/60 text-ink' : ''}
               >
                 Теги
+              </Button>
+            ) : null}
+            {canEdit && adoptable > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAdopt}
+                disabled={busy}
+                title="Названием станет заголовок, распознанный в самом документе"
+              >
+                {adoptable === count
+                  ? 'Назвать по заголовку'
+                  : `Назвать по заголовку (${adoptable})`}
               </Button>
             ) : null}
             {canEdit ? (

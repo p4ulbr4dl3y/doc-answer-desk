@@ -29,6 +29,10 @@ const STATE_LABEL: Record<RowState, string> = {
  * It is a surface with its own scroller and its own search rather than a page-length
  * column: the reader who opened it is looking for a specific file in ninety-seven, and the
  * reader who did not open it is not looking at it at all.
+ *
+ * It chooses and starts nothing: the ticked files go to the page's own "to be added" list,
+ * beside files from the computer, where each can be named or taken back before one button
+ * sends them all (ADR-0090). So its button says where the files go, not that they went.
  */
 export function SourcePicker({
   rows,
@@ -37,7 +41,6 @@ export function SourcePicker({
   onAll,
   onDismiss,
   onAccept,
-  pending,
 }: {
   rows: readonly SourceRow[]
   selected: readonly string[]
@@ -45,7 +48,6 @@ export function SourcePicker({
   onAll: (all: boolean) => void
   onDismiss: () => void
   onAccept: () => void
-  pending: boolean
 }) {
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement | null>(null)
@@ -134,8 +136,8 @@ export function SourcePicker({
         </ul>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={onAccept} disabled={pending || selected.length === 0}>
-            {pending ? 'Отправляю…' : `Добавить (${selected.length})`}
+          <Button onClick={onAccept} disabled={selected.length === 0}>
+            {`К загрузке (${selected.length})`}
           </Button>
           <Button
             variant="ghost"

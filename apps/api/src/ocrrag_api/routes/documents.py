@@ -10,7 +10,7 @@ from litestar.datastructures import State
 from litestar.di import NamedDependency
 from litestar.enums import RequestEncodingType
 from litestar.params import Body, JSONBody, Parameter
-from ocrrag_core import PermanentError
+from ocrrag_core import ConfigError, PermanentError
 from ocrrag_services import (
     DEFAULT_PAGE_SIZE,
     MAX_CORPUS_QUERY_CHARS,
@@ -35,7 +35,7 @@ from ..schemas import (
     IngestAccepted,
     UploadForm,
 )
-from .common import DocumentId
+from .common import DocumentId, Effort
 
 
 @get("/documents", responses=DOCUMENT_LIST_ERRORS)
@@ -45,7 +45,10 @@ async def documents(
     limit: Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     after: Annotated[str | None, Parameter(max_length=128)] = None,
     q: Annotated[str | None, Parameter(max_length=MAX_CORPUS_QUERY_CHARS)] = None,
-    sort: Annotated[Literal["id", "title", "pages", "chunks"], Parameter()] = "id",
+    sort: Annotated[
+        Literal["id", "title", "pages", "chunks", "added"],
+        Parameter(description="`added` is newest first, by `added_at`."),
+    ] = "id",
     # The tokens are listed from `ORIGIN_TOKENS`, so the schema and the server agree by
     # construction; the values themselves are checked in the use case, where the
     # difference between "any of" and "all of" also lives.
@@ -59,9 +62,10 @@ async def documents(
     """Indexed documents, one page at a time: the values a `document_ids` filter accepts.
 
     `q` filters by title, file name, source or OCR heading; `sort` orders the filtered set
-    before the cursor. `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs`
-    repeats as `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four
-    are applied server-side, so a filter over a large corpus does not silently stop at the
+    before the cursor (`added` is newest first, and a re-read does not move a document).
+    `origin` repeats (`?origin=upload&origin=path`, any of) and `attrs` repeats as
+    `key=value` (all of: `?attrs=collection%3D2026&attrs=year%3D2026`). All four are
+    applied server-side, so a filter over a large corpus does not silently stop at the
     first page the client happened to load, and `total` counts what the filter leaves.
 
     The origin tokens include `unknown` for documents whose ingest recorded no provenance.
@@ -260,8 +264,13 @@ async def reread_document(
     document_id: DocumentId,
     principal: NamedDependency[Principal],
     state: State,
+    effort: Effort = "auto",
 ) -> IngestAccepted:
     """Queue a re-read of every page of one document; human pages are left alone.
+
+    `effort=thorough` asks for the engine's best reading of every page it has to read
+    (ADR-0094). It is refused (`400`) when `/v1/info` says `ocr_thorough: false`: a job
+    that would read as usual under that name is worse than no job.
 
     The engine may have changed and the index should say what it says now. A document is
     168 OCR calls, so this is a durable job like an upload; the pages a person corrected are
@@ -270,6 +279,11 @@ async def reread_document(
     # Authorize before looking anything up: a 404 for a document the caller may not read is
     # an oracle, and a 403 for a missing one is not.
     principal.require("ingest")
+    thorough = effort == "thorough"
+    if thorough and not state.service.describe().ocr_thorough:
+        raise ConfigError("this pipeline's OCR has no thorough reading to offer")
     label = await state.service.document_label(document_id)
-    job = await state.jobs.submit(principal, reread_id=document_id, reread_label=label)
+    job = await state.jobs.submit(
+        principal, reread_id=document_id, reread_label=label, reread_thorough=thorough
+    )
     return IngestAccepted(job_id=job.id, state=job.state)

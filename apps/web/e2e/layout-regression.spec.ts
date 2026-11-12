@@ -157,6 +157,19 @@ async function routeWorkspace(page: Page) {
 test('the corpus search keeps a useful width on a 320px screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await routeWorkspace(page)
+  // The order is offered only where there is something to order (ADR-0095), so the row
+  // this test measures needs a second document. Registered last, it answers first.
+  const [first] = DOCUMENTS.documents
+  await page.route('**/documents**', (route) =>
+    route.fulfill({
+      json: {
+        ...DOCUMENTS,
+        documents: [first, { ...first, document_id: 'doc-2', title: 'Памятка по отпускам' }],
+        total: 2,
+        facets: { origins: [{ origin: 'upload', count: 2 }], attrs: [] },
+      },
+    }),
+  )
   await page.goto('/corpus')
 
   const search = page.getByRole('searchbox', { name: 'Найти документ' })

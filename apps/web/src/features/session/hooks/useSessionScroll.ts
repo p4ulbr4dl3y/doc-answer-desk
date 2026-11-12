@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { LiveTurn, useSession } from '@/api/queries'
 import { useScrolledPast } from '@/hooks/useScrolledPast'
-import { isReload, rememberPlace, takePlace } from '@/lib/nav'
+import { currentNavigationType, isReload, rememberPlace, takePlace } from '@/lib/nav'
 import { atEnd, followOnLoad } from '@/lib/scroll'
 
 /**
@@ -98,12 +98,7 @@ export function useSessionScroll({
     decidedFor.current = sessionId
     stick.current = null
     place.current = null
-    const restored = isReload(
-      typeof performance !== 'undefined'
-        ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
-            ?.type
-        : undefined,
-    )
+    const restored = isReload(currentNavigationType())
       ? takePlace(window.sessionStorage, sessionId)
       : null
     if (restored !== null) {

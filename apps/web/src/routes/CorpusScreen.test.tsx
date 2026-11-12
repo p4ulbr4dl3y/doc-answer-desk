@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DocumentInfo, DocumentFacets } from '@/api/types'
@@ -24,9 +25,10 @@ vi.mock('@/api/queries', () => ({
 }))
 
 const params = vi.hoisted(() => ({ search: {} as Record<string, unknown> }))
+const navigateMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
   useSearch: () => params.search,
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
     <a href={to}>{children}</a>
@@ -161,6 +163,90 @@ describe('the documents screen', () => {
     expect(screen.getByRole('button', { name: /Загруженные/ })).toBeTruthy()
   })
 
+  describe('the order of the list', () => {
+    const sortOf = () => hooks.useCorpusIndex.mock.lastCall?.[1]
+    const today = new Date().toISOString()
+
+    it('asks for the newest documents first unless the link says otherwise', () => {
+      // The one order a search box cannot reproduce, and the one a rename does not
+      // disturb: a row stays under the hand that just edited its name (ADR-0095).
+      given([document('a1'), document('b2')])
+      render(<CorpusScreen />)
+
+      expect(sortOf()).toBe('added')
+      expect(screen.getByRole('combobox', { name: 'Сортировка' }).textContent).toBe('Сначала новые')
+    })
+
+    it('reads by name when the link asks for it', () => {
+      params.search = { sort: 'title' }
+      given([document('a1'), document('b2')])
+      render(<CorpusScreen />)
+
+      expect(sortOf()).toBe('title')
+      expect(screen.getByRole('combobox', { name: 'Сортировка' }).textContent).toBe('По названию')
+    })
+
+    it('prints the day a row was sorted by, and only under that order', () => {
+      given([{ ...document('a1'), added_at: today }, document('b2')])
+      const { unmount } = render(<CorpusScreen />)
+      expect(screen.getAllByTitle(/ · сегодня$/)).toHaveLength(1)
+      unmount()
+
+      params.search = { sort: 'title' }
+      render(<CorpusScreen />)
+      expect(screen.queryByTitle(/сегодня/)).toBeNull()
+    })
+
+    it('offers no order where there is nothing to put in order', () => {
+      // A control that cannot change the list is noise: the same rule the chips follow.
+      given([document('a1')])
+      const { unmount } = render(<CorpusScreen />)
+      expect(screen.queryByRole('combobox', { name: 'Сортировка' })).toBeNull()
+      unmount()
+
+      given([])
+      render(<CorpusScreen />)
+      expect(screen.queryByRole('combobox', { name: 'Сортировка' })).toBeNull()
+      expect(screen.getByRole('searchbox', { name: 'Найти документ' })).toBeTruthy()
+    })
+
+    it('does not bring the control back while the reader types in a one-document corpus', async () => {
+      // Whether there is anything to order is a fact about the corpus, not about what a
+      // query happens to leave: a control arriving with the first letter would squeeze the
+      // field under the cursor.
+      const user = userEvent.setup()
+      given([document('a1')])
+      render(<CorpusScreen />)
+
+      await user.type(screen.getByRole('searchbox', { name: 'Найти документ' }), 'док')
+      expect(screen.queryByRole('combobox', { name: 'Сортировка' })).toBeNull()
+    })
+
+    it('keeps the control when a query narrows a larger corpus to one row', async () => {
+      const user = userEvent.setup()
+      given([document('a1'), document('b2')])
+      render(<CorpusScreen />)
+
+      await user.type(screen.getByRole('searchbox', { name: 'Найти документ' }), 'a1')
+      given([document('a1')])
+      await user.type(screen.getByRole('searchbox', { name: 'Найти документ' }), '!')
+
+      expect(screen.getByRole('combobox', { name: 'Сортировка' })).toBeTruthy()
+    })
+
+    it('keeps the control until the corpus has answered', () => {
+      given([])
+      hooks.useCorpusIndex.mockReturnValue({
+        ...hooks.useCorpusIndex(),
+        data: undefined,
+        isPending: true,
+      })
+      render(<CorpusScreen />)
+
+      expect(screen.getByRole('combobox', { name: 'Сортировка' })).toBeTruthy()
+    })
+  })
+
   it('invites only a reader who may upload an empty corpus', () => {
     given([], 0, { canIngest: false })
     render(<CorpusScreen />)
@@ -168,5 +254,83 @@ describe('the documents screen', () => {
     expect(screen.getByText('Документов пока нет')).toBeTruthy()
     // Everyone else would land on «Загрузка недоступна»: no button for an act they lack.
     expect(screen.queryByRole('button', { name: 'Загрузить' })).toBeNull()
+  })
+
+  describe('naming by heading', () => {
+    const scan = (id: string, heading: string): DocumentInfo => ({
+      ...document(id),
+      display_name: `${id}.pdf`,
+      title: heading,
+      heading,
+    })
+    const named: DocumentInfo = {
+      ...document('c'),
+      display_name: 'Мой акт',
+      title: 'Мой акт',
+      title_source: 'uploader',
+      heading: 'Акт',
+    }
+
+    it('is offered for the selected documents that still have a heading to take', async () => {
+      const user = userEvent.setup()
+      const mutateAsync = vi.fn().mockResolvedValue({ job_id: 'job-1' })
+      given([scan('a', 'Договор аренды'), scan('b', 'Акт сверки'), named])
+      hooks.useBatchDocuments.mockReturnValue({ mutate: vi.fn(), mutateAsync })
+      render(<CorpusScreen />)
+
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «a.pdf»' }))
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «Мой акт»' }))
+      // Two are selected and one name will change: the button says which number it means.
+      await user.click(screen.getByRole('button', { name: 'Назвать по заголовку (1)' }))
+
+      // The server reads each heading itself; the client only says which documents.
+      expect(mutateAsync).toHaveBeenCalledWith({
+        action: 'adopt_heading',
+        document_ids: ['a'],
+        attrs: {},
+      })
+    })
+
+    it('is not offered where every selected document already has a name', async () => {
+      const user = userEvent.setup()
+      given([scan('a', 'Договор аренды'), named])
+      render(<CorpusScreen />)
+
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «Мой акт»' }))
+
+      expect(screen.getByText(/Выбрано:/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Назвать по заголовку/ })).toBeNull()
+    })
+
+    it('is not offered to a reader who may not rename', async () => {
+      const user = userEvent.setup()
+      given([scan('a', 'Договор аренды')], 1, { canIngest: false })
+      render(<CorpusScreen />)
+
+      await user.click(screen.getByRole('checkbox', { name: 'Выбрать «a.pdf»' }))
+
+      expect(screen.queryByRole('button', { name: /Назвать по заголовку/ })).toBeNull()
+    })
+  })
+
+  it('restores the document search query from URL and syncs edits back to ?q=', async () => {
+    const user = userEvent.setup()
+    params.search = { q: 'договор' }
+    given([document('a1')], 1)
+    render(<CorpusScreen />)
+
+    const input = screen.getByRole('searchbox', { name: 'Найти документ' })
+    expect(input).toHaveValue('договор')
+    expect(hooks.useCorpusIndex).toHaveBeenCalledWith('договор', 'added', undefined, true, {
+      attrs: undefined,
+      origins: undefined,
+    })
+
+    await user.clear(input)
+    await user.type(input, 'акт')
+    const lastCall = navigateMock.mock.calls.at(-1)?.[0] as {
+      search: (prev: Record<string, unknown>) => Record<string, unknown>
+    }
+    expect(lastCall.search({ limit: 100 })).toMatchObject({ limit: 100, q: 'акт' })
   })
 })

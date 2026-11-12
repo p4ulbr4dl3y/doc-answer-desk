@@ -22,7 +22,7 @@ name: ocrrag
 
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-ocrrag}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ocrrag}
@@ -109,7 +109,7 @@ services:
   # ACME validation, OCRAG_TLS_BIND=0.0.0.0. The default binds only host loopback.
   edge:
     profiles: ["tls"]
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
     networks: [default, edge-backend]
     environment:
       OCRAG_SITE_ADDRESS: ${OCRAG_SITE_ADDRESS:-localhost}
@@ -133,7 +133,7 @@ services:
   # exists for your arch before `--profile models`. Start with: docker compose --profile models up -d
   embed:
     profiles: ["models"]
-    image: ghcr.io/ggml-org/llama-server:latest
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
     networks: [model-backend]
     command: ["-m", "/models/Giga-Embeddings-instruct-480M-Q8_0.gguf", "--embeddings", "--pooling", "mean", "--host", "0.0.0.0", "--port", "8098", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
     volumes:
@@ -145,7 +145,7 @@ services:
 
   rerank:
     profiles: ["models"]
-    image: ghcr.io/ggml-org/llama-server:latest
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
     networks: [model-backend]
     command: ["-m", "/models/ru-reranker-edge-150m-q8_0.gguf", "--host", "0.0.0.0", "--port", "8090", "-ub", "4096", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
     volumes:
@@ -157,7 +157,7 @@ services:
 
   answerer:
     profiles: ["models"]
-    image: ghcr.io/ggml-org/llama-server:latest
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
     networks: [model-backend]
     command: ["-m", "/models/LFM3-1.7B-Q8_0.gguf", "--host", "0.0.0.0", "--port", "8081", "--reasoning", "on", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
     volumes:
@@ -169,7 +169,7 @@ services:
 
   ocr:
     profiles: ["models"]
-    image: ghcr.io/ggml-org/llama-server:latest
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:6d581c788abba2dfa23ff78dba37ea0abfc7d838c49bcc98f4be2103df9772b3
     networks: [model-backend]
     command: ["-m", "/models/ocr-vlm.gguf", "--host", "0.0.0.0", "--port", "8099", "--api-key", "${OCRAG_MODELS_API_KEY:-}"]
     volumes:

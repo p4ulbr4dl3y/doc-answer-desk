@@ -18,15 +18,15 @@ from pathlib import Path
 
 import anyio
 from anyio.abc import TaskGroup
-from ocrrag_core import ConfigError, IngestEvent, OcrRagError, PermanentError, TransientError
+from ocrrag_core import ConfigError, OcrRagError, TransientError
 
-from ..documents import authorize_paths, expand_paths
+from ..documents import authorize_paths
 from ..policy import MAX_FILTER_DOCUMENTS
 from ..principal import Principal
 from ..service import PipelineService
-from .batch import apply_unit, validate_batch
+from .batch import validate_batch
 from .cluster import claim_loop, heartbeat, sweep_loop
-from .job_units import ingest_unit
+from .job_units import checked_titles
 from .model import (
     TERMINAL_STATES,
     Job,
@@ -35,15 +35,18 @@ from .model import (
     JobRetryActive,
     JobState,
     JobUnit,
+    JobUnitNotFound,
     UnitState,
     _describe,
     _fail_running,
     _now,
     _outcome,
     _refresh_progress,
-    _unit_error,
+    _release_running,
 )
 from .store import DEFAULT_JOBS_ROOT, FileLedger, JobLedger, LeaseLost, reset_interrupted
+from .unit_ops import rename_unit, skip_unit
+from .worker import ingest, planned_units
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +79,8 @@ class JobRegistry:
         self._jobs: dict[str, Job] = {}
         self._lock = anyio.Lock()
         self._scopes: dict[str, anyio.CancelScope] = {}
+        # The unit in flight, by job: its key and the scope that aborts only that file.
+        self._unit_scopes: dict[str, tuple[str, anyio.CancelScope]] = {}
         # One durability backend: the file journal (one JSON document per job), or the
         # Postgres `jobs` table behind `OCRAG_JOBS_BACKEND=pg`. `root` only applies to the
         # file backend; the pg factory builds the ledger.
@@ -109,12 +114,14 @@ class JobRegistry:
         *,
         paths: Sequence[str] = (),
         sources: Sequence[str] = (),
+        source_titles: dict[str, str] | None = None,
         upload_id: str = "",
         upload_name: str = "",
         upload_title: str = "",
         upload_items: Sequence[tuple[str, str, str]] = (),
         reread_id: str = "",
         reread_label: str = "",
+        reread_thorough: bool = False,
         batch_action: str = "",
         batch_ids: Sequence[str] = (),
         batch_labels: Sequence[str] = (),
@@ -142,17 +149,22 @@ class JobRegistry:
             principal=principal,
             paths=tuple(paths),
             sources=tuple(sources),
+            source_titles=checked_titles(sources, source_titles),
             upload_id=upload_id,
             upload_name=upload_name,
             upload_title=upload_title,
             upload_items=tuple(upload_items),
             reread_id=reread_id,
             reread_label=reread_label,
+            reread_thorough=reread_thorough and bool(reread_id),
             batch_action=batch_action,
             batch_ids=tuple(batch_ids),
             batch_labels=tuple(batch_labels),
             batch_attrs=dict(batch_attrs or {}),
         )
+        job.units = planned_units(job)
+        if job.units:
+            _refresh_progress(job)
         # Admission is one decision against the durable store: file mode counts this
         # process, Postgres counts the cluster (advisory lock + count + insert).
         await self._ledger.admit(job, MAX_PENDING_JOBS, _pending_count(self._jobs.values()))
@@ -214,14 +226,25 @@ class JobRegistry:
             await self._journal(job, strict=True)
         return job
 
-    async def retry(self, principal: Principal, job_id: str) -> Job | None:
+    async def skip_unit(self, principal: Principal, job_id: str, index: int) -> Job | None:
+        return await skip_unit(self, principal, job_id, index)
+
+    async def rename_unit(
+        self, principal: Principal, job_id: str, index: int, title: str
+    ) -> Job | None:
+        return await rename_unit(self, principal, job_id, index, title)
+
+    async def retry(
+        self, principal: Principal, job_id: str, *, unit: int | None = None
+    ) -> Job | None:
         """Start a new job over the parent's unfinished units; the parent never mutates.
 
-        A failed or partial job is history, not a paused job: reopening it would erase the
+        A finished job is history, not a paused job: reopening it would erase the
         difference between what was attempted and what the client sees now. The child has
-        `retry_of` and copies only failed and pending units, so successful OCR is not paid
-        for twice. An active retry is a conflict; a second click while it runs must not
-        start parallel work on the same files.
+        `retry_of` and copies only failed and unread units — with the names they had — so
+        successful OCR is not paid for twice and a cancelled job resumes where it stopped.
+        Files taken back stay taken back. `unit` narrows the child to one file. An active
+        retry is a conflict; a second click must not start parallel work on the same files.
         """
         principal.require("ingest")
         if self._leases:
@@ -232,7 +255,7 @@ class JobRegistry:
             not principal.sees_every_session() and parent.subject != principal.subject
         ):
             return None
-        if parent.state not in (JobState.failed, JobState.partial):
+        if parent.state not in (JobState.failed, JobState.partial, JobState.cancelled):
             raise JobNotRetryable(f"job {job_id!r} is {parent.state.value}, not retryable")
         local_active = any(
             job.retry_of == parent.id and job.state in (JobState.queued, JobState.running)
@@ -244,10 +267,13 @@ class JobRegistry:
         # empty connector, for example). Retrying it re-plans from the current source, while
         # a non-empty ledger is a snapshot and must not silently grow to include new files.
         units = [
-            JobUnit(key=unit.key, label=unit.label)
-            for unit in parent.units
-            if unit.state in (UnitState.failed, UnitState.pending)
+            JobUnit(key=each.key, label=each.label)
+            for index, each in enumerate(parent.units)
+            if each.state in (UnitState.failed, UnitState.pending, UnitState.running)
+            and unit in (None, index)
         ]
+        if unit is not None and not 0 <= unit < len(parent.units):
+            raise JobUnitNotFound(f"job {job_id!r} has no file {unit}")
         if parent.units and not units:
             raise JobNotRetryable(f"job {job_id!r} has nothing left to retry")
         child = Job(
@@ -255,12 +281,15 @@ class JobRegistry:
             principal=parent.principal,
             paths=parent.paths,
             sources=parent.sources,
+            source_titles=dict(parent.source_titles),
+            title_requested=dict(parent.title_requested),
             upload_id=parent.upload_id,
             upload_name=parent.upload_name,
             upload_title=parent.upload_title,
             upload_items=parent.upload_items,
             reread_id=parent.reread_id,
             reread_label=parent.reread_label,
+            reread_thorough=parent.reread_thorough,
             batch_action=parent.batch_action,
             batch_ids=parent.batch_ids,
             batch_labels=parent.batch_labels,
@@ -339,6 +368,7 @@ class JobRegistry:
                         # request makes the state terminal.
                         if job.cancel_requested and job.state is JobState.running:
                             job.state = JobState.cancelled
+                            _release_running(job)
                 finally:
                     self._scopes.pop(job.id, None)
                     if job.state in TERMINAL_STATES:
@@ -357,95 +387,8 @@ class JobRegistry:
                         # The database is the ledger; the working set stays lean.
                         self._jobs.pop(job.id, None)
 
-    async def _prepare(self, job: Job) -> None:
-        """Snapshot the work once; a restart or a retry reads the same list.
-
-        `paths` is expanded here rather than at submission so a directory is read once,
-        in the worker, where its cost does not delay the 202. The snapshot is journaled
-        before the first document is touched, so the next process knows what was planned
-        even if it never got to finish the first file.
-        """
-        if job.units:
-            _refresh_progress(job)
-            return
-        if job.batch_action:
-            labels = dict(zip(job.batch_ids, job.batch_labels, strict=False))
-            job.units = [
-                JobUnit(key=item, label=labels.get(item) or item) for item in job.batch_ids
-            ]
-        elif job.reread_id:
-            # One unit, because a re-read is one document: the ledger exists so a restart
-            # redoes the whole document instead of half of it — a document write is atomic.
-            job.units = [
-                JobUnit(key=job.reread_id, label=job.reread_label or job.reread_id),
-            ]
-        elif job.upload_items:
-            job.units = [
-                JobUnit(key=str(index), label=name or upload_id)
-                for index, (upload_id, name, _) in enumerate(job.upload_items)
-            ]
-        elif job.upload_id:
-            job.units = [
-                JobUnit(key=job.upload_id, label=job.upload_name or job.upload_id),
-            ]
-        elif job.paths:
-            authorize_paths(job.principal, job.paths)
-            files = await anyio.to_thread.run_sync(
-                expand_paths, tuple(Path(path) for path in job.paths)
-            )
-            job.units = [JobUnit(key=str(file.resolve()), label=file.name) for file in files]
-        elif job.sources:
-            job.units = [JobUnit(key=uri, label=uri) for uri in job.sources]
-        else:
-            view = await self._service.sources(job.principal)
-            if not view.sources:
-                raise ConfigError("connector found no sources")
-            job.units = [JobUnit(key=source.uri, label=source.uri) for source in view.sources]
-        _refresh_progress(job)
-
     async def _ingest(self, job: Job) -> None:
-        # The pipeline owns the stage names; the job only remembers the last one it heard.
-        # The callback is synchronous because the pipeline calls it in this same task, just
-        # before starting the work: no queue, no thread, no chance of a stale stage.
-        def progress(event: IngestEvent) -> None:
-            job.stage = str(event.stage)
-
-        await self._prepare(job)
-        await self._journal(job)
-        for unit in job.units:
-            # Done is done, and a permanent failure stays failed for this job: only a new
-            # retry job resets it. A unit left running by a crash is retried below.
-            if unit.state in (UnitState.done, UnitState.failed):
-                continue
-            job.current = unit.label
-            job.stage = ""
-            unit.state = UnitState.running
-            unit.attempts += 1
-            await self._journal(job)
-            if job.batch_action:
-                # Finish and journal the current write before observing a cancel. A lease
-                # loss still fences the journal and stops this worker at the next checkpoint.
-                with anyio.CancelScope(shield=True):
-                    await apply_unit(self._service, job, unit)
-                    _refresh_progress(job)
-                    await self._journal(job)
-                await anyio.lowlevel.checkpoint()
-                continue
-            try:
-                report = await ingest_unit(self._service, job, unit, progress)
-            except PermanentError as exc:
-                # One damaged file is not a broken pipeline: record it and keep going.
-                unit.state = UnitState.failed
-                unit.error = _unit_error(exc)
-                _refresh_progress(job)
-                await self._journal(job)
-                continue
-            unit.state = UnitState.done
-            unit.error = None
-            unit.document_id = report.document_id
-            job.documents.append(report)
-            _refresh_progress(job)
-            await self._journal(job)
+        await ingest(self, job)
 
     # --- journal -------------------------------------------------------------
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import uuid
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Any
 
@@ -57,7 +58,7 @@ async def test_upsert_is_idempotent_per_chunk_id(store: PgVectorStore, ns: str) 
     assert hits[0].chunk.text == "переписанный текст"
 
 
-async def test_stats_counters_migrate_from_old_schema() -> None:
+async def test_stats_counters_migrate_from_old_schema(pg_available: bool) -> None:
     """Rows written before this change still list, with counters backfilled."""
     table = f"mig_{uuid.uuid4().hex[:12]}"
     docs = f"{table}_documents"
@@ -189,6 +190,31 @@ async def test_delete_document_counts(store: PgVectorStore, ns: str) -> None:
     assert await store.delete_document(ns, "doc-a") == 3
     assert await store.delete_document(ns, "doc-a") == 0
     assert await store.count(ns) == 0
+
+
+async def test_a_reread_keeps_the_arrival_and_a_delete_ends_it(
+    store: PgVectorStore, ns: str
+) -> None:
+    """`replace_document` rewrites the metadata row; the arrival must not ride on it."""
+    doc = seed_document("doc-arrival")
+    items = seed_items(doc.id, 2, DIM)
+    await store.replace_document(ns, doc.id, items, source=doc.source, document=doc)
+    first = await store.document_stat(ns, doc.id)
+    assert first is not None
+    assert first.added_at is not None
+    assert first.added_at.utcoffset() == timedelta(0), "the port speaks UTC, not the session zone"
+
+    await store.replace_document(ns, doc.id, items[:1], source=doc.source, document=doc)
+    reread = await store.document_stat(ns, doc.id)
+    assert reread is not None
+    assert reread.added_at == first.added_at, "a re-read is the same document"
+
+    await store.delete_document(ns, doc.id)
+    await store.replace_document(ns, doc.id, items, source=doc.source, document=doc)
+    again = await store.document_stat(ns, doc.id)
+    assert again is not None
+    assert again.added_at is not None
+    assert again.added_at > first.added_at, "a deleted document that comes back is new"
 
 
 async def test_replace_document_rolls_back_mid_insert(

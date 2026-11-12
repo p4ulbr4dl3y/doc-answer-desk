@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { isReload, rememberPlace, takePlace } from './nav'
+import {
+  isReload,
+  readDraft,
+  rememberDocumentPlace,
+  rememberPlace,
+  takeDocumentPlace,
+  takePlace,
+  writeDraft,
+} from './nav'
 
 function fakeStore(): Storage {
   const map = new Map<string, string>()
@@ -54,5 +62,46 @@ describe('the place a dialogue was left at', () => {
     expect(isReload('reload')).toBe(true)
     expect(isReload('navigate')).toBe(false)
     expect(isReload(undefined)).toBe(false)
+  })
+})
+
+describe('the place a document was left at', () => {
+  it('restores window and split-pane positions once for the reloaded document', () => {
+    const store = fakeStore()
+    rememberDocumentPlace(store, { documentId: 'doc-1', y: 1800 })
+    expect(takeDocumentPlace(store, 'doc-1')).toEqual({ y: 1800, paneY: undefined })
+    expect(takeDocumentPlace(store, 'doc-1')).toBeNull()
+
+    rememberDocumentPlace(store, { documentId: 'doc-1', y: 0, paneY: 640 })
+    expect(takeDocumentPlace(store, 'doc-1')).toEqual({ y: 0, paneY: 640 })
+  })
+
+  it('discards a place recorded for another document or at the very top', () => {
+    const store = fakeStore()
+    rememberDocumentPlace(store, { documentId: 'doc-1', y: 1200 })
+    expect(takeDocumentPlace(store, 'doc-2')).toBeNull()
+
+    rememberDocumentPlace(store, { documentId: 'doc-1', y: 0 })
+    expect(takeDocumentPlace(store, 'doc-1')).toBeNull()
+  })
+})
+
+describe('unsent composer drafts in sessionStorage', () => {
+  it('keeps each session draft isolated, clears blank drafts and caps history', () => {
+    const store = fakeStore()
+    writeDraft(store, 'session:s1', 'сроки оплаты')
+    writeDraft(store, 'session:s2', 'кто подписал акт')
+    expect(readDraft(store, 'session:s1')).toBe('сроки оплаты')
+    expect(readDraft(store, 'session:s2')).toBe('кто подписал акт')
+
+    writeDraft(store, 'session:s1', '   ')
+    expect(readDraft(store, 'session:s1')).toBe('')
+    expect(readDraft(store, 'session:s2')).toBe('кто подписал акт')
+
+    for (let i = 0; i < 25; i++) {
+      writeDraft(store, `session:extra-${i}`, `вопрос ${i}`)
+    }
+    expect(readDraft(store, 'session:s2')).toBe('')
+    expect(readDraft(store, 'session:extra-24')).toBe('вопрос 24')
   })
 })

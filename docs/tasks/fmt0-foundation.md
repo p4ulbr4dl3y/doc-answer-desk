@@ -18,7 +18,7 @@ scope:
   - docs/EXPERIMENTS_INDEX.md
   - scripts/INVENTORY.md
 depends_on: []
-status: review
+status: done
 dod:
   - adr-0088-accepted
   - attrs-loss-protocol
