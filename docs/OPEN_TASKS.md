@@ -5,7 +5,7 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (47)
+## doing (46)
 
 | Задача | Owner в карточке |
 |---|---|
@@ -18,7 +18,6 @@
 | [fix-h-layout-pdf](tasks/fix-h-layout-pdf.md) | session-h |
 | [fix-p-delete-cleanup](tasks/fix-p-delete-cleanup.md) | session-p |
 | [fix-t4-storage-conformance](tasks/fix-t4-storage-conformance.md) | session-t4 |
-| [fmt0-foundation](tasks/fmt0-foundation.md) | arena |
 | [fmt1-pdf-digital](tasks/fmt1-pdf-digital.md) | arena |
 | [fmt2-pdf-scan](tasks/fmt2-pdf-scan.md) | arena |
 | [fmt3-images](tasks/fmt3-images.md) | arena |
@@ -57,10 +56,11 @@
 | [web-snippet-plain](tasks/web-snippet-plain.md) | arena |
 | [web-wire-vocab](tasks/web-wire-vocab.md) | arena |
 
-## review (13)
+## review (14)
 
 | Задача | Owner в карточке |
 |---|---|
+| [fmt0-foundation](tasks/fmt0-foundation.md) | arena |
 | [labs-mlx-servers](tasks/labs-mlx-servers.md) | session-mlx |
 | [s1-colab-quality-suite](tasks/s1-colab-quality-suite.md) | session-1 |
 | [s1-connector-multi](tasks/s1-connector-multi.md) | arena |
