@@ -7,7 +7,7 @@ scope:
   - packages/core/tests/test_configs.py
   - docs/tasks/s1-model-baseline.md
 depends_on: [s1-core, s1-embed-giga, s1-rerank-llamacpp]
-status: doing
+status: done
 dod: [adr0005-accepted, config-names-installed-plugins, config-test-green, make-check-green]
 ---
 
@@ -41,3 +41,10 @@ ADR-0005 перестаёт быть предложением и фиксиру�
   паритетного бенча (Q8_0 против fp32), а не из `packages/eval`. Пока этого прогона нет,
   ADR опирается на внешнюю метрику — это первое, что стоит закрыть.
 - латентность как отчётная величина: замеры сняты на загруженном общем хосте.
+
+## Итог
+
+Закрыто 2026-11-12 по DoD. Две поправки к тексту выше: вопрос об ответчике закрыт ADR-0058
+(`plain.yaml`, `agent.yaml`), а golden-прогон на `ru-reranker-edge-150m` есть
+(`docs/experiments/2026-10-30-golden-retrieval.md`). Head-to-head с `bge-m3` не делался —
+это не входило в DoD.

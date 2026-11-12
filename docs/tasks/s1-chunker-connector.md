@@ -6,7 +6,7 @@ scope:
   - packages/plugin-connector-files/**
   - docs/tasks/s1-chunker-connector.md
 depends_on: [s1-core, s1-ocr-unlimited]
-status: doing
+status: done
 dod:
   - conformance-chunker-and-connector-green
   - boilerplate-dropped
@@ -33,3 +33,9 @@ dod:
 ## DoD
 `check_chunker` и `check_connector` зелёные, реальные страницы корпуса дают осмысленные чанки,
 `make check` зелёный.
+
+## Итог
+
+Закрыто 2026-11-12: оба плагина в `main`, `check_chunker`/`check_connector` зелёные.
+Дальнейшее развитие чанкера (таблицы, границы ячеек, межстраничные шапки, дегифенация)
+вынесено в `s1-ideal-chunker`, который поглощает этот таск.

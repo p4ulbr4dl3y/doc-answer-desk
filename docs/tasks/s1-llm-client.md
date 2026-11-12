@@ -9,7 +9,7 @@ scope:
   - docs/adr/0015-llm-transport-lib.md
   - docs/tasks/s1-llm-client.md
 depends_on: [s1-agent-answerer]
-status: doing
+status: done
 dod: [lib-without-entry-point, one-status-to-error-table, answerer-on-lib, embed-failed-is-permanent, tests-green]
 ---
 

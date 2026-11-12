@@ -7,7 +7,7 @@ scope:
   - pyproject.toml
   - uv.lock
 depends_on: [fmt0-foundation]
-status: doing
+status: done
 dod:
   - markdown-commonmark-ast
   - markdown-fenced-code-and-frontmatter

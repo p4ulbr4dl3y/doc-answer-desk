@@ -5,43 +5,19 @@
 текущую активность, приоритет или готовность. Сверяйте с планом и результатами проверок.
 Полный технический реестр со scope — [tasks/README.md](tasks/README.md).
 
-## doing (39)
+## doing (15)
 
 | Задача | Owner в карточке |
 |---|---|
 | [d10-browser-smoke](tasks/d10-browser-smoke.md) | arena |
 | [d6-restore-safety](tasks/d6-restore-safety.md) | arena |
-| [fix-h-layout-pdf](tasks/fix-h-layout-pdf.md) | session-h |
-| [fix-p-delete-cleanup](tasks/fix-p-delete-cleanup.md) | session-p |
-| [fix-t4-storage-conformance](tasks/fix-t4-storage-conformance.md) | session-t4 |
-| [fmt1-pdf-digital](tasks/fmt1-pdf-digital.md) | arena |
 | [fmt2-pdf-scan](tasks/fmt2-pdf-scan.md) | arena |
-| [fmt3-images](tasks/fmt3-images.md) | arena |
-| [fmt4-docx](tasks/fmt4-docx.md) | arena |
-| [fmt7-markdown](tasks/fmt7-markdown.md) | arena |
-| [fmt8-txt](tasks/fmt8-txt.md) | arena |
 | [fmt9-crosscutting](tasks/fmt9-crosscutting.md) | arena |
 | [s1-answerer-escalation](tasks/s1-answerer-escalation.md) | session-1 |
-| [s1-chunker-connector](tasks/s1-chunker-connector.md) | session-1 |
-| [s1-context-eval](tasks/s1-context-eval.md) | session-1 |
-| [s1-contextualizer](tasks/s1-contextualizer.md) | session-1 |
-| [s1-embed-cache](tasks/s1-embed-cache.md) | session-1 |
-| [s1-embed-giga](tasks/s1-embed-giga.md) | session-1 |
-| [s1-escalation-ui](tasks/s1-escalation-ui.md) | session-1 |
 | [s1-golden-set](tasks/s1-golden-set.md) | session-1 |
-| [s1-ideal-chunker](tasks/s1-ideal-chunker.md) | session-1 |
-| [s1-layout-corrections](tasks/s1-layout-corrections.md) | session-1 |
-| [s1-llm-client](tasks/s1-llm-client.md) | session-1 |
 | [s1-llm-usage-details](tasks/s1-llm-usage-details.md) | session-1 |
-| [s1-model-baseline](tasks/s1-model-baseline.md) | session-1 |
-| [s1-plain-grounded-refusal](tasks/s1-plain-grounded-refusal.md) | session-1 |
-| [s1-rerank-cache](tasks/s1-rerank-cache.md) | session-1 |
-| [s1-rerank-llamacpp](tasks/s1-rerank-llamacpp.md) | session-1 |
-| [s2-branch-hygiene](tasks/s2-branch-hygiene.md) | session-2 |
 | [s2-deep-dataset-and-grpo](tasks/s2-deep-dataset-and-grpo.md) | session-2 |
-| [s2-plain-sft-dataset](tasks/s2-plain-sft-dataset.md) | session-2 |
 | [s2-sft-v4](tasks/s2-sft-v4.md) | session-2 |
-| [s2-store-pgvector](tasks/s2-store-pgvector.md) | session-2 |
 | [s3-picture-stand](tasks/s3-picture-stand.md) | session-3 |
 | [sec2-token-lifecycle](tasks/sec2-token-lifecycle.md) | arena |
 | [sec5-supply-chain](tasks/sec5-supply-chain.md) | arena |

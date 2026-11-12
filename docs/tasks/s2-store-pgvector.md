@@ -4,7 +4,7 @@ owner: session-2
 scope:
   - packages/plugin-store-pgvector/**
 depends_on: [s1-core]
-status: doing
+status: done
 dod:
   - conformance-store
   - conformance-lexical

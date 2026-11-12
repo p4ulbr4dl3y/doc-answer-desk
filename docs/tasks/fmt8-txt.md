@@ -6,7 +6,7 @@ scope:
   - packages/lib-office/**
   - packages/lib-storage/**
 depends_on: [fmt0-foundation, fmt6-csv]
-status: doing
+status: done
 dod:
   - txt-utf16-utf32-cyrillic-decoding
   - txt-conservative-headings-and-lists

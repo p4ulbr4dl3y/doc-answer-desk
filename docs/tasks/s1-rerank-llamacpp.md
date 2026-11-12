@@ -5,7 +5,7 @@ scope:
   - packages/plugin-rerank-llamacpp/**
   - docs/tasks/s1-rerank-llamacpp.md
 depends_on: [s1-core, s1-embed-giga]
-status: doing
+status: done
 dod: [conformance-reranker, edge150m-live, make-check-green, plugin-without-torch]
 ---
 

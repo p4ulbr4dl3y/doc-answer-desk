@@ -10,7 +10,7 @@ scope:
   - apps/web/src/components/Uploads.tsx
   - apps/web/src/lib/wire.ts
 depends_on: [fmt0-foundation, fmt2-pdf-scan]
-status: doing
+status: done
 dod:
   - exif-transpose-in-open-image
   - gif-multiframe-support

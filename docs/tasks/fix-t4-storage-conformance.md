@@ -7,7 +7,7 @@ scope:
   - packages/lib-layout/**
   - packages/plugin-ocr-unlimited/**
   - docs/tasks/fix-t4-storage-conformance.md
-status: doing
+status: done
 dod: [storage-conformance, negative-tests, make-check]
 ---
 

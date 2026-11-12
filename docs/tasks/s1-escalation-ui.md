@@ -16,7 +16,7 @@ scope:
   - docs/design/escalation-prototype.html
   - docs/tasks/s1-escalation-ui.md
 depends_on: [s1-answerer-escalation, s1-api-sse]
-status: doing
+status: done
 dod:
   - escalate-step
   - deep-name-on-info

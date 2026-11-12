@@ -12,7 +12,7 @@ scope:
   - services/tests/**
   - docs/tasks/fix-h-layout-pdf.md
 depends_on: [s1-lib-pdf, s1-layout-corrections]
-status: doing
+status: done
 dod:
   - layout-store-calls-off-the-event-loop
   - one-page-render-is-o1

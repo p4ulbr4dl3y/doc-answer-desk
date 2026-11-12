@@ -8,7 +8,7 @@ scope:
   - packages/plugin-ocr-unlimited/**
   - docs/adr/0062-delete-cleans-derived-data.md
   - docs/tasks/fix-p-delete-cleanup.md
-status: doing
+status: done
 dod: [delete-artifacts, idempotent-delete, make-check]
 ---
 

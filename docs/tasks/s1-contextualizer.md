@@ -9,7 +9,7 @@ scope:
   - docs/adr/0016-context-in-text.md
   - docs/tasks/s1-contextualizer.md
 depends_on: [s1-llm-client]
-status: doing
+status: done
 dod:
   - contextualizer-port-with-conformance
   - pipeline-runs-the-stage-between-chunker-and-embedder

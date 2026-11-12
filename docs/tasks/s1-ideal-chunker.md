@@ -10,7 +10,7 @@ scope:
   - scripts/size_baseline.json
   - docs/tasks/s1-ideal-chunker.md
 depends_on: [s1-core]
-status: doing
+status: done
 dod:
   - chunker-markup-and-tables
   - chunker-dehyphen-and-sentences

@@ -6,7 +6,7 @@ scope:
   - docs/adr/0013-embed-cache.md
   - docs/tasks/s1-embed-cache.md
 depends_on: [s1-golden-set]
-status: doing
+status: done
 dod:
   - cached-and-plain-run-share-namespace-and-metrics
   - key-separates-space-kind-and-text

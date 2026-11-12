@@ -11,7 +11,7 @@ scope:
   - docs/experiments/2026-11-02-plain-sft-dataset.md
   - docs/tasks/s2-plain-sft-dataset.md
 depends_on: [s1-answerer-escalation, s1-llm-usage-details]
-status: doing
+status: done
 dod: [builder-in-repo, real-window-real-prompt, negatives-judged, runs-append-only, throughput-measured]
 ---
 
@@ -66,3 +66,10 @@ Golden-set (`distill-subset30-v1`) - 250 вопросов, из них 50 с о�
    независимая оценка фактологии.
 4. `make eval` - офлайн-replay корпуса (OCR+чанкер+заглушки), к датасету не относится;
    для прогона по записанным окнам нужен режим `--store`/`scripts/eval_corpus.py`.
+
+## Итог
+
+Закрыто 2026-11-12: DoD выполнен. Сборка продолжилась в `plain-v8`/`plain-v10`
+(`docs/experiments/2026-11-09-plain-v8-and-search-v9.md`), поэтому `sft_build.py` из этой
+карточки — уже не единственный путь. Честный eval на 300–500 документах остаётся отдельной
+задачей: DoD её не требовал.

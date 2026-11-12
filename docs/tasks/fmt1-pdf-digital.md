@@ -6,7 +6,7 @@ scope:
   - packages/lib-pdf/**
   - packages/plugin-ocr-hybrid/**
 depends_on: [fmt0-foundation]
-status: doing
+status: done
 dod:
   - pdf-digital-columns-and-reading-order
   - pdf-running-headers-footers

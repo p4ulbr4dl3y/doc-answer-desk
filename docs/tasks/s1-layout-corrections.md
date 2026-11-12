@@ -15,7 +15,7 @@ scope:
   - docs/tasks/s1-layout-corrections.md
   - docs/experiments/2026-11-02-layout-audit.md
 depends_on: [s1-core]
-status: doing
+status: done
 dod:
   - audit-numbers
   - eval-baseline

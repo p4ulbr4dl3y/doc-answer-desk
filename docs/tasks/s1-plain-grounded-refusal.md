@@ -9,7 +9,7 @@ scope:
   - docs/tasks/s1-plain-grounded-refusal.md
   - docs/experiments/2026-11-01-plain-prompt-and-verdict.md
 depends_on: [s1-answer-events-and-flags]
-status: doing
+status: done
 dod:
   - prompt-rewritten
   - json-verdict

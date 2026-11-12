@@ -8,7 +8,7 @@ scope:
   - docs/adr/**
   - pyproject.toml
 depends_on: [s1-core]
-status: doing
+status: done
 dod: [embed-kind-contract, conformance-embedder, giga-live-8192, make-check-green]
 ---
 

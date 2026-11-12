@@ -23,7 +23,7 @@ scope:
   - AGENTS.md
   - docs/tasks/s2-branch-hygiene.md
 depends_on: []
-status: doing
+status: done
 dod: [pixel-hash-pins-pixels, extras-are-declared, refusal-cannot-cite, stand-serves-both-models, make-check-green]
 ---
 
@@ -74,3 +74,10 @@ edge-150m, `:8081` LFM3 Q4_K_M, `:8000` deepseek, `:8002` LFM3.
 ## Критерий готовности
 `make check` на чистом дереве (отдельный `git worktree`, чтобы не трогать чужие незакоммиченные
 правки) проходит целиком.
+
+## Итог
+
+Закрыто 2026-11-12: все четыре починки в `main` — хеш пинит распакованный RGB,
+`scripts/arch_check.py` читает `Package.extras`, `strip_citation_markers` живёт в `lib-answer`,
+`labs/stand.py` пишет четыре спеки. Ветки `feat/s1-answerer-escalation` больше нет ни локально,
+ни в `--all`. Остававшийся красным `ruff` (2×E501 из форматной серии) поправлен отдельно.

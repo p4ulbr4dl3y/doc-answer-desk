@@ -6,7 +6,7 @@ scope:
   - docs/experiments/**
   - docs/tasks/s1-context-eval.md
 depends_on: [s1-contextualizer, s1-golden-set]
-status: doing
+status: done
 dod:
   - spec-pair-differs-only-by-the-contextualizer-stage
   - dev-both-sides-scored-with-per-question-jsonl

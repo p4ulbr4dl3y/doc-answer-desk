@@ -6,7 +6,7 @@ scope:
   - docs/adr/0067-rerank-score-cache.md
   - docs/tasks/s1-rerank-cache.md
 depends_on: [s1-embed-cache, s1-rerank-llamacpp]
-status: doing
+status: done
 dod:
   - cached-and-plain-run-share-namespace-and-scores
   - key-separates-query-and-model

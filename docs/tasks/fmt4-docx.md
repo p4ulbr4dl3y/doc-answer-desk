@@ -5,7 +5,7 @@ scope:
   - docs/tasks/fmt4-docx.md
   - packages/lib-office/**
 depends_on: [fmt0-foundation]
-status: doing
+status: done
 dod:
   - docx-styleid-and-ru-styles
   - docx-headers-footers-footnotes-links-figures
